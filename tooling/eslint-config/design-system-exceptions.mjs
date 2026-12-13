@@ -98,7 +98,10 @@ export function designSystemExceptions({ scope, rootDir }) {
   ];
 
   for (const [owner, file, allow] of runtimeProperties) {
-    if (scope !== owner) continue;
+    if (scope !== owner) {
+      continue;
+    }
+
     entries.push({
       name: `core/design-system/runtime/${scope}/${file}`,
       basePath,
@@ -108,7 +111,10 @@ export function designSystemExceptions({ scope, rootDir }) {
   }
 
   for (const [owner, file, allow] of externalClasses) {
-    if (scope !== owner) continue;
+    if (scope !== owner) {
+      continue;
+    }
+
     entries.push({
       name: `core/design-system/external-css/${scope}/${file}`,
       basePath,

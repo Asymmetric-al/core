@@ -39,12 +39,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       user + "@example.test",
     ]);
 
-    if (withProfile)
+    if (withProfile) {
       await db.query(
         "INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
         [user, user + "@example.test"],
       );
-    else await db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]);
+    } else {
+      await db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]);
+    }
 
     const assignment = (
       await db.query(
@@ -135,11 +137,13 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         );
       }
 
-      for (const other of [peer, outsider])
+      for (const other of [peer, outsider]) {
         await db.query(
           "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,999,'usd','completed','2024-02-01')",
           [other.tenant, other.donor],
         );
+      }
+
       await db.query("SET CONSTRAINTS ALL IMMEDIATE");
       const result = await asCaller(db, owner, sql, [2024]);
       expect(result.message).toBeUndefined();

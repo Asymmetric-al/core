@@ -52,8 +52,9 @@ function mappingText(file: string) {
 
   const end = text.indexOf("\n$$;\n", start);
 
-  if (start < 0 || end < 0)
+  if (start < 0 || end < 0) {
     throw new Error(`${file} replaces no capability mapping`);
+  }
 
   return text.slice(start, end + "\n$$;".length);
 }
@@ -98,7 +99,9 @@ describe.skipIf(!ADMIN_URL)(
     const own = (who: Caller) => ({ tenant: who.tenant, profile: who.user });
 
     const answer = (a: Answer) => {
-      if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+      if (!a.ok) {
+        throw new Error(`refused: ${a.code} ${a.message}`);
+      }
 
       return a.rows[0]!.r as Record<string, unknown>;
     };
@@ -350,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const before = await retentionState(db, A);
 
-          for (const reason of [null, "", "   "])
+          for (const reason of [null, "", "   "]) {
             expect(
               await asCaller(
                 db,
@@ -363,6 +366,7 @@ describe.skipIf(!ADMIN_URL)(
               code: "22023",
               message: "invalid_eve_retention_hold_reason",
             });
+          }
 
           expect(await retentionState(db, A)).toEqual(before);
           expect(await rowOf(db, "eve_retention_holds", held)).toMatchObject({
@@ -400,12 +404,13 @@ describe.skipIf(!ADMIN_URL)(
             [replay, "application/json", 42, null],
             [replay, "text/plain", 42, SHA],
             [debug, "application/json", 42, SHA],
-          ] as const)
+          ] as const) {
             expect(await completeWith(id, type, size, sha)).toMatchObject({
               ok: false,
               code: "22023",
               message: "invalid_eve_replay_artifact_upload",
             });
+          }
 
           expect(await retentionState(db, A)).toEqual(before);
           expect(
@@ -442,10 +447,11 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(await retentionState(db, A)).toEqual(before);
 
-          for (const kept of [byArtifact, byCategory])
+          for (const kept of [byArtifact, byCategory]) {
             expect(await rowOf(db, "eve_replay_artifacts", kept)).toMatchObject(
               { tenant_id: A, status: "upload_pending" },
             );
+          }
         }));
 
       it("abandoning leaves its own lifecycle record beside the registration, naming A and the caller", () =>
@@ -518,8 +524,10 @@ describe.skipIf(!ADMIN_URL)(
             [await clearHold(adminA, holdB), "missing_eve_retention_hold"],
           ] as const;
 
-          for (const [refused, message] of refusals)
+          for (const [refused, message] of refusals) {
             expect(refused).toMatchObject({ ok: false, message });
+          }
+
           expect(await retentionState(db, A)).toEqual(beforeA);
           expect(await retentionState(db, B)).toEqual(beforeB);
         }));
@@ -550,11 +558,12 @@ describe.skipIf(!ADMIN_URL)(
             ["eve_run_summaries", runB],
             ["eve_audit_events", eventB],
             ["eve_retention_holds", holdB],
-          ] as const)
+          ] as const) {
             await holder.query(
               `SELECT 1 FROM public.${table} WHERE id = $1 FOR UPDATE`,
               [id],
             );
+          }
 
           await inTx(db, async () => {
             await db.query("SET LOCAL lock_timeout = '6s'");
@@ -725,9 +734,14 @@ describe.skipIf(!ADMIN_URL)(
               "audit_record",
             );
 
-            if (kind === "revoked") await revoke(db, who);
+            if (kind === "revoked") {
+              await revoke(db, who);
+            }
 
-            if (kind === "suspended") await suspend(db, A);
+            if (kind === "suspended") {
+              await suspend(db, A);
+            }
+
             const before = await retentionState(db, A);
 
             for (const refused of [
@@ -736,8 +750,10 @@ describe.skipIf(!ADMIN_URL)(
               await abandon(who, theirs),
               await setHold(who, "category", "run_summary"),
               await clearHold(who, held),
-            ])
+            ]) {
               expect(refused).toMatchObject({ ok: false, code: "42501" });
+            }
+
             expect(await retentionState(db, A)).toEqual(before);
           }),
       );
@@ -781,18 +797,19 @@ describe.skipIf(!ADMIN_URL)(
               [],
             ],
             ["TRUNCATE public.eve_retention_lifecycle_events", []],
-          ] as const)
+          ] as const) {
             expect(
               await asRoleInTx(db, "service_role", write[0], [...write[1]]),
               write[0],
             ).toMatchObject({ ok: false, code: "42501" });
+          }
 
           for (const table of [
             "eve_replay_artifacts",
             "eve_retention_holds",
             "eve_retention_lifecycle_events",
             "eve_retention_categories",
-          ])
+          ]) {
             expect(
               await asRoleInTx(
                 db,
@@ -801,6 +818,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
               table,
             ).toMatchObject({ ok: true });
+          }
 
           for (const call of [
             "SELECT public.prepare_eve_replay_artifact(NULL, 'replay', 'x')",
@@ -810,12 +828,14 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT public.clear_eve_retention_hold('${held}', 'x')`,
             `SELECT tenant_guard.set_eve_retention_hold('${A}', 'legal', 'category', 'audit_record', 'x')`,
             "SELECT * FROM private.eve_retention_category('replay_artifact')",
-          ])
-            for (const roleName of ["service_role", "anon"] as const)
+          ]) {
+            for (const roleName of ["service_role", "anon"] as const) {
               expect(
                 await asRoleInTx(db, roleName, call),
                 `${roleName}: ${call}`,
               ).toMatchObject({ ok: false, code: "42501" });
+            }
+          }
 
           const gone = await db.query(
             `SELECT array_agg(s ORDER BY s) FILTER (WHERE to_regprocedure(s) IS NOT NULL) AS present

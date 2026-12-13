@@ -97,7 +97,10 @@ async function recordDeferred(defer: () => Promise<void>) {
   try {
     await defer();
   } catch (error) {
-    if (error instanceof EveNotificationReportRefusal) throw error;
+    if (error instanceof EveNotificationReportRefusal) {
+      throw error;
+    }
+
     throw new EveNotificationDeferralUnrecorded();
   }
 }
@@ -106,7 +109,10 @@ async function recordDelivered(complete: () => Promise<void>) {
   try {
     await complete();
   } catch (first) {
-    if (first instanceof EveNotificationReportRefusal) throw first;
+    if (first instanceof EveNotificationReportRefusal) {
+      throw first;
+    }
+
     await complete().catch((second: unknown) => {
       throw second instanceof EveNotificationReportRefusal
         ? second
@@ -136,7 +142,9 @@ export function resolveEveNotificationAttemptState(input: {
       ? "retryable_failed"
       : "terminal_failed";
 
-  if (!retryable) return { retryable, status };
+  if (!retryable) {
+    return { retryable, status };
+  }
 
   const waitSeconds = Math.max(
     input.retryBaseSeconds * 2 ** input.attemptCount,
@@ -230,7 +238,10 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
     supabaseAdmin: input.supabaseAdmin,
   });
 
-  if (!governance) throw new Error("Eve governance state is unavailable.");
+  if (!governance) {
+    throw new Error("Eve governance state is unavailable.");
+  }
+
   await ensureEveNotificationChannelsForFinding({
     findingId: input.request.finding.id,
     supabaseAdmin: input.supabaseAdmin,
@@ -328,8 +339,12 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
         tenantId: input.request.finding.tenantId,
       });
 
-      if (saved.created) result.created += 1;
-      else result.deduplicated += 1;
+      if (saved.created) {
+        result.created += 1;
+      } else {
+        result.deduplicated += 1;
+      }
+
       await auditNotification({
         action: saved.created
           ? "notification.enqueued"
@@ -351,7 +366,10 @@ export async function enqueueEveEngineeringFindingNotifications(input: {
 }
 
 function validDiscordWebhook(value: string | undefined): string | undefined {
-  if (!value) return undefined;
+  if (!value) {
+    return undefined;
+  }
+
   let parsed: URL;
 
   try {
@@ -451,7 +469,7 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
       };
     case "pending":
     case "submitting":
-      if (outcome.status === "submitting" && !outcome.called)
+      if (outcome.status === "submitting" && !outcome.called) {
         return {
           success: false,
           retryable: true,
@@ -460,6 +478,7 @@ function providerOutcomeOf(outcome: MailOutcome): ProviderOutcome {
           errorCode: "provider_call_in_window",
           waitSeconds: MAIL_TAKE_UP_WAIT_SECONDS,
         };
+      }
 
       return {
         success: false,
@@ -550,7 +569,10 @@ export async function sendEveNotificationEmail(input: {
       now: input.now,
     },
   ).catch((error: unknown) => {
-    if (consentUnread) return null;
+    if (consentUnread) {
+      return null;
+    }
+
     throw error;
   });
 
@@ -581,7 +603,9 @@ async function sendEmailProvider(input: {
     .eq("tenant_id", input.record.tenantId)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   if (
     !settings?.is_connected ||

@@ -38,14 +38,22 @@ const NOT_IN_MAILBOX = /[\s\p{Cc}\p{Cf}。<>()[\]\\,;:"]/u;
 const DOMAIN_LABEL = /^[A-Za-z0-9-]+$/;
 
 export function isBareMailbox(value: string): boolean {
-  if (NOT_IN_MAILBOX.test(value) || value.normalize("NFKC") !== value)
+  if (NOT_IN_MAILBOX.test(value) || value.normalize("NFKC") !== value) {
     return false;
+  }
+
   const parts = value.split("@");
 
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2) {
+    return false;
+  }
+
   const [local, domain] = parts;
 
-  if (!local || !domain) return false;
+  if (!local || !domain) {
+    return false;
+  }
+
   const labels = domain.split(".");
 
   return labels.length > 1 && labels.every((label) => DOMAIN_LABEL.test(label));

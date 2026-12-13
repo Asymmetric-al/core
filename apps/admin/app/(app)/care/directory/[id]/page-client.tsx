@@ -76,7 +76,10 @@ function useLocalTime(timeZone: string) {
     minuteClock.getServerSnapshot,
   );
 
-  if (minute === null) return null;
+  if (minute === null) {
+    return null;
+  }
+
   const now = new Date(minute * 60_000);
 
   try {

@@ -98,8 +98,11 @@ function answering(...answers: Array<Response | Error>) {
   const fetchMock = vi.fn();
 
   for (const answer of answers) {
-    if (answer instanceof Error) fetchMock.mockRejectedValueOnce(answer);
-    else fetchMock.mockResolvedValueOnce(answer);
+    if (answer instanceof Error) {
+      fetchMock.mockRejectedValueOnce(answer);
+    } else {
+      fetchMock.mockResolvedValueOnce(answer);
+    }
   }
 
   vi.stubGlobal("fetch", fetchMock);

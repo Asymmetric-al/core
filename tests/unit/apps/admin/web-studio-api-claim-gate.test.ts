@@ -252,7 +252,10 @@ beforeEach(async () => {
   signedIn = true;
   readFails = false;
 
-  for (const handler of Object.values(routeHandlers)) handler.mockClear();
+  for (const handler of Object.values(routeHandlers)) {
+    handler.mockClear();
+  }
+
   cookie = `${WEB_STUDIO_TENANT_COOKIE}=${await signWebStudioSelection({ tenantId: TA, assignmentId: ROW.id }, SECRET)}`;
 });
 
@@ -269,7 +272,9 @@ const supabaseClient = {
     }),
   },
   rpc: async (fn: string) => {
-    if (fn !== "current_user_assignments") throw new Error(fn);
+    if (fn !== "current_user_assignments") {
+      throw new Error(fn);
+    }
 
     return readFails
       ? { data: null, error: { code: "57014", message: "statement timeout" } }

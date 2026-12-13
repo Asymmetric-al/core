@@ -26,15 +26,19 @@ function latestDefinition(dir = MIGRATIONS): string {
     .filter((f) => DEFINES.test(readFileSync(join(dir, f), "utf8")))
     .at(-1);
 
-  if (!owner) throw new Error("no migration defines normalize_safety_text");
+  if (!owner) {
+    throw new Error("no migration defines normalize_safety_text");
+  }
+
   const text = readFileSync(join(dir, owner), "utf8");
   const start = text.search(DEFINES);
   const end = text.indexOf("$fn$;", start);
 
-  if (end < 0)
+  if (end < 0) {
     throw new Error(
       `${owner} defines normalize_safety_text with no closing $fn$;`,
     );
+  }
 
   return text.slice(start, end);
 }
@@ -47,7 +51,10 @@ function klass(definition: string, marker: string, repeated: boolean) {
     "s",
   ).exec(definition);
 
-  if (!match) throw new Error(`no ${marker} class in the definition`);
+  if (!match) {
+    throw new Error(`no ${marker} class in the definition`);
+  }
+
   const out = new Set<number>();
   const token = /\\u([0-9A-F]{4})|\\U([0-9A-F]{8})/gy;
   const body = match[1]!;
@@ -55,7 +62,9 @@ function klass(definition: string, marker: string, repeated: boolean) {
   const next = () => {
     const m = token.exec(body);
 
-    if (!m) throw new Error(`unreadable class at ${token.lastIndex}`);
+    if (!m) {
+      throw new Error(`unreadable class at ${token.lastIndex}`);
+    }
 
     return parseInt(m[1] ?? m[2]!, 16);
   };
@@ -67,8 +76,12 @@ function klass(definition: string, marker: string, repeated: boolean) {
       token.lastIndex += 1;
       const last = next();
 
-      for (let c = first; c <= last; c++) out.add(c);
-    } else out.add(first);
+      for (let c = first; c <= last; c++) {
+        out.add(c);
+      }
+    } else {
+      out.add(first);
+    }
   }
 
   return out;
@@ -88,11 +101,15 @@ describe("AL-2678 r2b1 review fix: an alias the database's safety normalization 
     const wrong: string[] = [];
 
     for (let c = 0x0001; c <= 0x10ffff; c++) {
-      if (c >= 0xd800 && c <= 0xdfff) continue;
+      if (c >= 0xd800 && c <= 0xdfff) {
+        continue;
+      }
+
       const blank = removed.has(c) || spaces.has(c);
 
-      if (normalizesToNothing(String.fromCodePoint(c)) !== blank)
+      if (normalizesToNothing(String.fromCodePoint(c)) !== blank) {
         wrong.push(c.toString(16));
+      }
     }
 
     expect(wrong).toEqual([]);
@@ -115,14 +132,17 @@ describe("AL-2678 r2b1 last round: the finder of the migration that last defines
     const dir = mkdtempSync(join(tmpdir(), "wp5p2r2b1-"));
     dirs.push(dir);
 
-    for (const [name, text] of Object.entries(files))
+    for (const [name, text] of Object.entries(files)) {
       writeFileSync(join(dir, name), text);
+    }
 
     return dir;
   };
 
   afterAll(() => {
-    for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
+    for (const dir of dirs) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reads a later definition written in lower case, not the earlier one in capitals", () => {

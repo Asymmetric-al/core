@@ -31,7 +31,9 @@ it("preserves the expiry action and blocks duplicate activation while pending", 
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     expect(input).toBe("/api/admin/eve/retention");
 
-    if (init?.method === "POST") return pendingExpiry;
+    if (init?.method === "POST") {
+      return pendingExpiry;
+    }
 
     return Promise.resolve(
       new Response(

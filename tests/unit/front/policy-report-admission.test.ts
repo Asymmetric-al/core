@@ -65,7 +65,10 @@ vi.mock("@supabase/supabase-js", () => ({
 
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -303,7 +306,9 @@ function forwardedHeaders(response: Response): Headers {
   ).split(",")) {
     const value = forwarded(response, name);
 
-    if (name && value !== null) headers.set(name, value);
+    if (name && value !== null) {
+      headers.set(name, value);
+    }
   }
 
   return headers;
@@ -326,7 +331,10 @@ describe.each(["off", "on"] as const)(
     beforeEach(() => {
       reset(mode);
 
-      if (mode === "off") return;
+      if (mode === "off") {
+        return;
+      }
+
       vi.stubEnv("FRONT_STAMP_KEY", STAMP_KEY);
       vi.stubEnv("OPERATIONS_NAMES", OPERATIONS);
     });
@@ -488,7 +496,10 @@ describe.each(["off", "on"] as const)(
     ] as const)(
       "%s passes a same-origin report of either kind on, signed in, with its session cookies dropped",
       async (app, host) => {
-        if (mode === "on" && app !== "donor") return;
+        if (mode === "on" && app !== "donor") {
+          return;
+        }
+
         const proxy = { donor, admin, missionary }[app].proxy;
 
         for (const kind of [LEGACY, BATCH]) {
@@ -571,7 +582,9 @@ describe.each(["off", "on"] as const)(
     });
 
     it("Mission Control keeps a report behind a tenant address to the address rules", async () => {
-      if (mode === "on") return;
+      if (mode === "on") {
+        return;
+      }
 
       const response = await admin.proxy(
         donorRequest(

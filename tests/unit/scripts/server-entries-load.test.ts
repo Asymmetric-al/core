@@ -107,7 +107,9 @@ function inBun(script: string, env: Record<string, string> = {}): unknown {
 const fixtures: string[] = [];
 
 afterAll(() => {
-  for (const root of fixtures) rmSync(root, { recursive: true, force: true });
+  for (const root of fixtures) {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture(files: Record<string, string>): string {
@@ -198,8 +200,10 @@ describe("AL-2671 hotfix: every server entry loads on a Node that cannot require
       ...POSTS_ENTRIES,
       ...SUPPORT_HUB_WILDCARDS,
       ...APP_ROUTES,
-    ])
+    ]) {
       expect(outcome.loaded, name).toContain(name);
+    }
+
     expect(outcome.loaded.length).toBeGreaterThan(400);
   }, 300_000);
 });
@@ -228,8 +232,9 @@ describe("AL-2671 issue 2874 item 32, point 1: the gate keeps external exactly w
       "file-type",
       "drizzle-kit",
       "json-schema-to-typescript",
-    ])
+    ]) {
       expect(externals, name).toContain(name);
+    }
   }, 120_000);
 });
 
@@ -944,8 +949,9 @@ describe("AL-2671 issue 2874 item 32, point 3: the gate's coverage is widened, a
   it("lists each module a wildcard export of packages/api reaches, and every route file of the three apps", () => {
     const names = serverEntries().map((entry: { name: string }) => entry.name);
 
-    for (const name of [...SUPPORT_HUB_WILDCARDS, ...APP_ROUTES])
+    for (const name of [...SUPPORT_HUB_WILDCARDS, ...APP_ROUTES]) {
       expect(names, name).toContain(name);
+    }
   });
 
   it("fails an export whose file is missing, instead of dropping it", () => {
@@ -1066,14 +1072,19 @@ function layoutOf(externals: Set<string>) {
     },
   });
 
-  if (!resolve) throw new Error("the layout registered no resolver");
+  if (!resolve) {
+    throw new Error("the layout registered no resolver");
+  }
+
   const resolveWith = resolve;
 
   const load = (resolved: Resolved, resolveDir: string): string => {
     const loader = resolved?.namespace && loaders.get(resolved.namespace);
 
-    if (!resolved || !loader)
+    if (!resolved || !loader) {
       throw new Error(`no shim for ${JSON.stringify(resolved)}`);
+    }
+
     const contents = loader({ path: resolved.path })?.contents ?? "";
     const next = /from ("(?:[^"\\\n]|\\.)*")/.exec(contents)?.[1];
 
@@ -1147,8 +1158,10 @@ describe("AL-2671 issue 2874 item 32 fix round R5: the gate gives the same verdi
     expect(upper.get("SERVER_ENTRIES")).toBe("entries.json");
     expect(upper.get("NODE_ENV")).toBe("production");
 
-    for (const [name, value] of Object.entries(secrets))
+    for (const [name, value] of Object.entries(secrets)) {
       expect(Object.values(env), name).not.toContain(value);
+    }
+
     expect(
       Object.keys(env).filter((key) =>
         /secret|token|service_role|api_key|password|database_url/i.test(key),

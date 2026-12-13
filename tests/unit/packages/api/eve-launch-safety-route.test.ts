@@ -421,15 +421,17 @@ describe("the launch steps of the platform need the shared operator check", () =
           "p_deployment_id",
         );
 
-        for (const key of NO_ORGANIZATION_OR_ACTOR)
+        for (const key of NO_ORGANIZATION_OR_ACTOR) {
           expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+        }
       } else {
         expect(rpc).not.toHaveBeenCalled();
         expect(sessionRpc).toHaveBeenCalledTimes(1);
         expect(sessionRpc.mock.calls[0]![0]).toBe(fn);
 
-        for (const key of NO_ORGANIZATION_OR_ACTOR)
+        for (const key of NO_ORGANIZATION_OR_ACTOR) {
           expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+        }
       }
     },
   );
@@ -512,8 +514,9 @@ describe("the launch steps of the platform need the shared operator check", () =
       }),
     );
 
-    for (const key of NO_ORGANIZATION_OR_ACTOR)
+    for (const key of NO_ORGANIZATION_OR_ACTOR) {
       expect(sessionRpc.mock.calls[0]![1]).not.toHaveProperty(key);
+    }
 
     const engaged = await post({
       kind: "safety_control",

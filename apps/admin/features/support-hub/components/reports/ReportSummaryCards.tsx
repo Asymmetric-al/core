@@ -30,7 +30,10 @@ export function ReportSummaryCards({
   isError = false,
   label = "Report summary",
 }: ReportSummaryCardsProps) {
-  if (cards.length === 0) return null;
+  if (cards.length === 0) {
+    return null;
+  }
+
   const state = isError ? "unavailable" : isLoading ? "loading" : "ready";
 
   return (

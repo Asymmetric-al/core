@@ -130,16 +130,23 @@ function recording(inner: ReturnType<typeof serviceClient>) {
         get(chain, prop: string) {
           const value = chain[prop];
 
-          if (typeof value !== "function") return value;
+          if (typeof value !== "function") {
+            return value;
+          }
 
           return (...args: unknown[]) => {
-            if (["insert", "update", "upsert", "delete"].includes(prop))
+            if (["insert", "update", "upsert", "delete"].includes(prop)) {
               log.writes.push(`${prop} ${table}`);
+            }
 
-            if (prop === "select") read.select = String(args[0]);
+            if (prop === "select") {
+              read.select = String(args[0]);
+            }
 
-            if (["eq", "neq", "ilike", "in", "is"].includes(prop))
+            if (["eq", "neq", "ilike", "in", "is"].includes(prop)) {
               read.filters.push([prop, ...args]);
+            }
+
             const out = value.apply(chain, args);
 
             return out === chain ? proxy : out;
@@ -424,11 +431,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(stored).toHaveLength(2);
       const records = await recordsOf(db, own.tenant);
 
-      for (const r of records)
+      for (const r of records) {
         expect(stored).toContainEqual({
           id: r.source_id,
           membership_id: ownMembership,
         });
+      }
+
       expect(records.map((r) => r.idempotency_key).sort()).toEqual(
         recorder.calls.map((c) => c.options.idempotencyKey).sort(),
       );
@@ -523,23 +532,28 @@ describe.skipIf(!ADMIN_URL)(
 
       const recorder = useProvider();
 
-      for (const request of requests)
+      for (const request of requests) {
         expect(await refuseIssuedMail(request)).toBeNull();
+      }
 
-      for (const request of requests)
+      for (const request of requests) {
         await expect(
           deliverIssuedMail(request, recoveryMail("Org", LINK)),
         ).rejects.toMatchObject({
           code: "42501",
           message: "mail_anchor_not_found",
         });
+      }
+
       await suppress(other, own.email, "bounce");
 
-      for (const request of requests)
+      for (const request of requests) {
         await expect(refuseIssuedMail(request)).rejects.toMatchObject({
           code: "42501",
           message: "mail_anchor_not_found",
         });
+      }
+
       expect(recorder.calls).toEqual([]);
       expect(await recordsOf(db, own.tenant)).toEqual([]);
       expect(await recordsOf(db, other.tenant)).toEqual([]);
@@ -1277,12 +1291,14 @@ describe.skipIf(!ADMIN_URL)(
       const invite = (email: string) =>
         ask(s, "auth_invitation", { kind: "typed", id: inviter, email });
 
-      for (const email of [after, after.toUpperCase()])
+      for (const email of [after, after.toUpperCase()]) {
         expect(await consentAt(email)).toMatchObject({
           allowed: false,
           reason: "do_not_contact",
           flags: { donor_found: true },
         });
+      }
+
       expect(await refuseIssuedMail(await invite(after))).toMatchObject({
         status: "suppressed",
         called: false,
@@ -1345,12 +1361,14 @@ describe.skipIf(!ADMIN_URL)(
       try {
         useProvider([accepted(), refused(422), accepted()]);
 
-        for (const purpose of [...SELF_SERVICE, "auth_invitation" as const])
+        for (const purpose of [...SELF_SERVICE, "auth_invitation" as const]) {
           await authMailConsent({
             tenantId: s.tenant,
             purpose,
             email: s.email,
           });
+        }
+
         await deliverIssuedMail(
           await ask(s, "auth_recovery", {
             kind: "login",

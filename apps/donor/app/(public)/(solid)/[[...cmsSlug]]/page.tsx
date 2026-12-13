@@ -40,7 +40,10 @@ const CANONICAL_ID =
 const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
 
 function parsePositiveInteger(value: string | null): number | null {
-  if (value === null || !POSITIVE_INTEGER.test(value)) return null;
+  if (value === null || !POSITIVE_INTEGER.test(value)) {
+    return null;
+  }
+
   const parsed = Number(value);
 
   return Number.isSafeInteger(parsed) ? parsed : null;
@@ -80,13 +83,21 @@ type RequestedRelease = {
 async function requestedRelease(
   params: PageProps["params"],
 ): Promise<RequestedRelease | null> {
-  if (!isPublicReleaseAdmissionOn()) return null;
+  if (!isPublicReleaseAdmissionOn()) {
+    return null;
+  }
+
   const { cmsSlug } = await params;
   const path = publicPagePath(cmsSlug);
 
-  if (path === null) return null;
+  if (path === null) {
+    return null;
+  }
 
-  if (path !== "/" && isReservedPublicPageSlug(path.slice(1))) return null;
+  if (path !== "/" && isReservedPublicPageSlug(path.slice(1))) {
+    return null;
+  }
+
   const requestHeaders = await headers();
   const host = publicRequestHost(requestHeaders);
   const releaseId = requestHeaders.get(RELEASE_ID_HEADER);
@@ -121,14 +132,22 @@ async function requestedRelease(
 function normalizedPublicAuthority(rawHost: string): string | null {
   const trimmed = rawHost.trim().toLowerCase();
 
-  if (!trimmed || trimmed.includes("@") || trimmed.includes("/")) return null;
+  if (!trimmed || trimmed.includes("@") || trimmed.includes("/")) {
+    return null;
+  }
+
   const match = /^([a-z0-9.-]+?)\.?(:([0-9]{1,5}))?$/.exec(trimmed);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
+
   const hostname = match[1];
   const port = match[3];
 
-  if (!hostname || hostname.endsWith(".")) return null;
+  if (!hostname || hostname.endsWith(".")) {
+    return null;
+  }
 
   const isLocalDev =
     hostname === "localhost" || hostname.endsWith(".localhost");
@@ -141,7 +160,9 @@ function normalizedPublicAuthority(rawHost: string): string | null {
 function pageAddress(host: string, path: string): string | null {
   const authority = normalizedPublicAuthority(host);
 
-  if (!authority) return null;
+  if (!authority) {
+    return null;
+  }
 
   try {
     return new URL(path, `https://${authority}`).href;
@@ -155,7 +176,10 @@ export async function generateMetadata({
 }: PageProps): Promise<Metadata> {
   const requested = await requestedRelease(params);
 
-  if (!requested) return { title: "Page not found" };
+  if (!requested) {
+    return { title: "Page not found" };
+  }
+
   const { page, host, path } = requested;
   const served = await servedSite();
 
@@ -185,7 +209,10 @@ export async function generateMetadata({
 export default async function PublicReleasePageView({ params }: PageProps) {
   const requested = await requestedRelease(params);
 
-  if (!requested) notFound();
+  if (!requested) {
+    notFound();
+  }
+
   const { page, host, path, releaseId } = requested;
 
   const blocks = renderPublicBlocks(page.blocks, {

@@ -64,12 +64,17 @@ function ToggleGroup({
   const pressed = React.useRef<string | undefined>(undefined);
   const [placement, setPlacement] = React.useState(0);
   React.useEffect(() => {
-    if (placedFor.current === activeValue) return;
+    if (placedFor.current === activeValue) {
+      return;
+    }
+
     placedFor.current = activeValue;
     const fromPress = pressed.current === activeValue;
     pressed.current = undefined;
 
-    if (fromPress || activeValue === undefined) return;
+    if (fromPress || activeValue === undefined) {
+      return;
+    }
 
     const timer = window.setTimeout(() => {
       if (!rootRef.current?.contains(document.activeElement)) {
@@ -84,8 +89,11 @@ function ToggleGroup({
     (node: HTMLDivElement | null) => {
       rootRef.current = node;
 
-      if (typeof ref === "function") ref(node);
-      else if (ref) ref.current = node;
+      if (typeof ref === "function") {
+        ref(node);
+      } else if (ref) {
+        ref.current = node;
+      }
     },
     [ref],
   );

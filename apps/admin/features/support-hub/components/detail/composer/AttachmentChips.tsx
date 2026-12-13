@@ -33,7 +33,9 @@ export function AttachmentChips({
   const chipsRef = React.useRef<HTMLDivElement>(null);
 
   const handleFiles = (files: FileList | null) => {
-    if (!files) return;
+    if (!files) {
+      return;
+    }
 
     for (const file of Array.from(files)) {
       onAdd({
@@ -50,11 +52,16 @@ export function AttachmentChips({
   // The removed chip takes its focused button with it; the next chip's
   // Remove (or the previous one, or Attach) takes the focus instead.
   const removeAt = (index: number, button: HTMLButtonElement) => {
-    if (disabled) return;
+    if (disabled) {
+      return;
+    }
+
     const hadFocus = document.activeElement === button;
     flushSync(() => onRemove(index));
 
-    if (!hadFocus) return;
+    if (!hadFocus) {
+      return;
+    }
 
     const remaining = chipsRef.current?.querySelectorAll<HTMLButtonElement>(
       "[data-attachment-remove]",
@@ -86,7 +93,9 @@ export function AttachmentChips({
         onChange={(event) => {
           handleFiles(event.target.files);
 
-          if (inputRef.current) inputRef.current.value = "";
+          if (inputRef.current) {
+            inputRef.current.value = "";
+          }
         }}
       />
       {attachments.map((attachment, index) => (
@@ -130,9 +139,13 @@ export function AttachmentChips({
 }
 
 function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
 
-  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  if (bytes < 1024 * 1024) {
+    return `${Math.round(bytes / 1024)} KB`;
+  }
 
   return `${Math.round(bytes / (1024 * 1024))} MB`;
 }

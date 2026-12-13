@@ -12,7 +12,10 @@ export function base32(secret: string): Buffer {
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = BASE32_ALPHABET.indexOf(char);
 
-    if (index < 0) throw new Error("the TOTP secret is not base32");
+    if (index < 0) {
+      throw new Error("the TOTP secret is not base32");
+    }
+
     value = (value << 5) | index;
     bits += 5;
 

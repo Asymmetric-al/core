@@ -123,5 +123,7 @@ export function App() {
 if (typeof document !== "undefined") {
   const root = document.getElementById("root");
 
-  if (root) hydrateRoot(root, <App />);
+  if (root) {
+    hydrateRoot(root, <App />);
+  }
 }

@@ -53,7 +53,10 @@ function ok(body: unknown) {
 }
 
 function receipt(init: RequestInit, view: View) {
-  if (init.method === "DELETE") return { ...view, mutation: { deleted: true } };
+  if (init.method === "DELETE") {
+    return { ...view, mutation: { deleted: true } };
+  }
+
   const body = JSON.parse(String(init.body)) as { action?: string };
 
   return body.action === "set_auto_save"

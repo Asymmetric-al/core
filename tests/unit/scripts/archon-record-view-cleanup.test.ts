@@ -29,8 +29,9 @@ vi.mock(
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it.each(["pending", "stored", "unavailable", "clear"])(
@@ -61,7 +62,9 @@ it.each(["pending", "stored", "unavailable", "clear"])(
       ledger: { all: () => ({}), write: vi.fn() },
       archon: {
         get: async () => {
-          if (mode === "unavailable") throw new Error("transport unavailable");
+          if (mode === "unavailable") {
+            throw new Error("transport unavailable");
+          }
 
           return {
             value: mode === "stored" ? { cleanup: { receipt: {} } } : {},

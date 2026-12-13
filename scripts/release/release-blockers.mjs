@@ -106,7 +106,10 @@ export function queryReleaseBlockers({ run = runGh } = {}) {
     try {
       label = callGh(run, LABEL_ARGS);
     } catch (error) {
-      if (error.notFound) return { ok: false, reason: LABEL_MISSING };
+      if (error.notFound) {
+        return { ok: false, reason: LABEL_MISSING };
+      }
+
       throw error;
     }
 
@@ -168,6 +171,9 @@ export function assertNoReleaseBlockers({
 } = {}) {
   const verdict = evaluateReleaseBlockers(queryReleaseBlockers({ run }));
 
-  if (!verdict.allowed) throw new Error(verdict.message);
+  if (!verdict.allowed) {
+    throw new Error(verdict.message);
+  }
+
   log(`==> release blockers (${stage}): ${verdict.message}`);
 }

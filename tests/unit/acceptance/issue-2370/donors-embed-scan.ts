@@ -50,14 +50,18 @@ export type ScanMode = "git" | "no-index";
 
 /** "git" only when `root` is the top level of its own Git work tree. */
 export function scanMode(root: string): ScanMode {
-  if (!existsSync(root)) throw new Error(`scan root does not exist: ${root}`);
+  if (!existsSync(root)) {
+    throw new Error(`scan root does not exist: ${root}`);
+  }
 
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: root,
     encoding: "utf8",
   });
 
-  if (r.error) throw r.error;
+  if (r.error) {
+    throw r.error;
+  }
 
   return r.status === 0 && realpathSync(r.stdout.trim()) === realpathSync(root)
     ? "git"
@@ -122,7 +126,9 @@ function runGrep(
     { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
 
-  if (r.error) throw r.error;
+  if (r.error) {
+    throw r.error;
+  }
 
   // A file git cannot read is reported on stderr and skipped, and the grep can
   // still exit 0 or 1. A clean scan writes nothing to stderr.
@@ -132,7 +138,9 @@ function runGrep(
     );
   }
 
-  if (r.status === 1 && r.stdout === "") return [];
+  if (r.status === 1 && r.stdout === "") {
+    return [];
+  }
 
   if (r.status !== 0) {
     throw new Error(`git grep failed (status ${r.status})`);
@@ -159,10 +167,15 @@ export function grepRepo(
 
   // Tracked files, ignore rules not applied: covers committed files under
   // .gitignore'd paths, which the --no-index/--exclude-standard pass skips.
-  if (mode === "git") found.push(...runGrep(root, [], needle, paths));
+  if (mode === "git") {
+    found.push(...runGrep(root, [], needle, paths));
+  }
+
   const byKey = new Map<string, Hit>();
 
-  for (const h of found) byKey.set(`${h.file}\0${h.line}`, h);
+  for (const h of found) {
+    byKey.set(`${h.file}\0${h.line}`, h);
+  }
 
   return [...byKey.values()].sort((a, b) =>
     a.file === b.file ? a.line - b.line : a.file < b.file ? -1 : 1,

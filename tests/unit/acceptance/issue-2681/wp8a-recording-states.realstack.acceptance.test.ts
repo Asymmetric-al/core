@@ -81,7 +81,7 @@ describe.skipIf(!ADMIN_URL)(
       return work(db, event.id);
     }
 
-    for (const state of ["suspended organization", "restricted account"])
+    for (const state of ["suspended organization", "restricted account"]) {
       it(`${state}: the payment of an intake begun while it was active is applied, with one observation and one staged gift waiting for staff review, while a new intake is refused and writes nothing`, () =>
         inTx(db, async () => {
           const w = await rest2aWorld(db);
@@ -90,16 +90,18 @@ describe.skipIf(!ADMIN_URL)(
           await recordReference(db, first.donation_id, pi);
           await role(db, null);
 
-          if (state === "suspended organization")
+          if (state === "suspended organization") {
             await db.query(
               "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
               [w.A.tenant],
             );
-          else
+          } else {
             await db.query(
               "UPDATE public.payment_account_bindings SET status = 'restricted' WHERE id = $1",
               [w.A.binding],
             );
+          }
+
           const before = await intakeCounts(db, w.A.tenant);
           expect(refusal(await begin(db, guest(w.hostsA.site, w.A)))).toBe(
             state === "suspended organization"
@@ -116,6 +118,7 @@ describe.skipIf(!ADMIN_URL)(
             staged: [{ status: "needs_review", amount: AMOUNT }],
           });
         }));
+    }
 
     it("a disconnected account refuses new intake as binding_unavailable and writes nothing", () =>
       inTx(db, async () => {
@@ -608,7 +611,9 @@ describe.skipIf(!ADMIN_URL)(
           await paidPrior(db, w.A, r, minutes);
           const a = await signedInStep(db, r, "check", { provider: {} });
 
-          if (!a.ok) throw new Error(`check refused: ${a.code} ${a.message}`);
+          if (!a.ok) {
+            throw new Error(`check refused: ${a.code} ${a.message}`);
+          }
 
           return a.rows[0]!.r as Outcome;
         };

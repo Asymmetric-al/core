@@ -85,7 +85,9 @@ const heldKey = (act: HeldAct, entityId: string) => `${act}:${entityId}`;
 function without<T>(record: Record<string, T>, ids: Iterable<string>) {
   const next = { ...record };
 
-  for (const id of ids) delete next[id];
+  for (const id of ids) {
+    delete next[id];
+  }
 
   return next;
 }
@@ -93,8 +95,11 @@ function without<T>(record: Record<string, T>, ids: Iterable<string>) {
 function toggled(set: ReadonlySet<string>, id: string, on: boolean) {
   const next = new Set(set);
 
-  if (on) next.add(id);
-  else next.delete(id);
+  if (on) {
+    next.add(id);
+  } else {
+    next.delete(id);
+  }
 
   return next;
 }
@@ -151,13 +156,17 @@ async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
 function statusBadgeVariant(
   status: BindingStatus | null,
 ): "default" | "secondary" | "destructive" | "outline" {
-  if (status === "active") return "default";
+  if (status === "active") {
+    return "default";
+  }
 
   if (status === "restricted" || status === "disconnected") {
     return "destructive";
   }
 
-  if (status === "pending") return "secondary";
+  if (status === "pending") {
+    return "secondary";
+  }
 
   return "outline";
 }
@@ -196,7 +205,10 @@ export default function PaymentAccountsPage() {
     seq: number,
     result: FetchPaymentAccountsResult,
   ) => {
-    if (seq < appliedRead.current) return false;
+    if (seq < appliedRead.current) {
+      return false;
+    }
+
     appliedRead.current = seq;
     setLoading(false);
 
@@ -265,7 +277,9 @@ export default function PaymentAccountsPage() {
     const seq = ++readSeq.current;
     const applied = beginMountRead();
     void fetchPaymentAccounts().then((result) => {
-      if (active) applied(applyAccountsResult(seq, result));
+      if (active) {
+        applied(applyAccountsResult(seq, result));
+      }
     });
 
     return () => {
@@ -381,7 +395,9 @@ export default function PaymentAccountsPage() {
         description: `Updated receipt tax identifier for ${entity.legal_name}.`,
       });
       void readAccounts().then(({ applied }) => {
-        if (applied) dropDrafts([entity.id], { [entity.id]: taxId });
+        if (applied) {
+          dropDrafts([entity.id], { [entity.id]: taxId });
+        }
       });
     } catch (caught) {
       const message = failureText(caught, "Request failed.");

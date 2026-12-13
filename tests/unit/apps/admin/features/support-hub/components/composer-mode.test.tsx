@@ -329,10 +329,12 @@ describe("Composer initiating action through the real mutation hooks", () => {
         </QueryProvider>,
       );
 
-      if (mode === "note")
+      if (mode === "note") {
         fireEvent.click(
           screen.getByRole("button", { name: "Use internal note" }),
         );
+      }
+
       const body = screen.getByRole("textbox", { name: "Composer body" });
       fireEvent.change(body, { target: { value: bodyJson } });
 
@@ -378,7 +380,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
         authorAgentId: "agent-1",
       });
 
-      if (mutationMode)
+      if (mutationMode) {
         expect(payload).toMatchObject({
           mode: mutationMode,
           payload: {
@@ -387,11 +389,13 @@ describe("Composer initiating action through the real mutation hooks", () => {
             attachments: [],
           },
         });
-      else
+      } else {
         expect(payload).toMatchObject({
           bodyText: "A held response",
           bodyHtml: "<p>A held response</p>",
         });
+      }
+
       expect((body as HTMLInputElement).value).toBe(bodyJson);
       await act(async () =>
         finish?.(

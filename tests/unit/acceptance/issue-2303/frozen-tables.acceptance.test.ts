@@ -46,7 +46,10 @@ function unfrozen(
   path: string,
   seen = new Set<object>(),
 ): string[] {
-  if (typeof value !== "object" || value === null || seen.has(value)) return [];
+  if (typeof value !== "object" || value === null || seen.has(value)) {
+    return [];
+  }
+
   seen.add(value);
 
   const own: string[] = Reflect.ownKeys(value).flatMap((k) =>
@@ -156,13 +159,19 @@ describe("#2303 criterion 4: all five tables are wrapped by deepFreeze at declar
       );
       expect(call?.arguments).toHaveLength(1);
 
-      if (!satisfied || !call) return;
+      if (!satisfied || !call) {
+        return;
+      }
+
       const arg = call.arguments[0]!;
       expect(ts.isSatisfiesExpression(arg), "as const satisfies kept").toBe(
         true,
       );
 
-      if (!ts.isSatisfiesExpression(arg)) return;
+      if (!ts.isSatisfiesExpression(arg)) {
+        return;
+      }
+
       expect(arg.type.getText(sf)).toBe(satisfied);
       expect(
         ts.isAsExpression(arg.expression) && arg.expression.type.getText(sf),
@@ -195,8 +204,10 @@ describe("#2303 criterion 5: freezing changes no output", () => {
       H.sorted(H.SUBJECTS),
     );
 
-    for (const s of H.SUBJECTS)
+    for (const s of H.SUBJECTS) {
       expect(await H.resolveFor(s), s).toEqual(H.expected(s));
+    }
+
     const { capabilityRegistryRows } = await H.load("rows");
     expect(sha256(JSON.stringify(capabilityRegistryRows()))).toBe(ROWS_SHA);
   });
@@ -204,7 +215,10 @@ describe("#2303 criterion 5: freezing changes no output", () => {
   it("criterion 5: the Builder unit file carries the §2.4 freeze tests", () => {
     const unit = H.read(UNIT);
 
-    for (const name of EXPORTED) expect(unit, name).toContain(name);
+    for (const name of EXPORTED) {
+      expect(unit, name).toContain(name);
+    }
+
     expect(unit).toMatch(/Object\.isFrozen\(/);
     expect(unit).toMatch(/toThrow\(TypeError\)/);
     expect(unit).toMatch(/capabilityRegistryRows\(\)/);

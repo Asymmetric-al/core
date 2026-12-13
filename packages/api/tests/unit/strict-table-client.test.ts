@@ -233,11 +233,13 @@ describe("strict table fake", () => {
     for (const query of [
       from().select("id").eq("tenant_id", "tenant-a").maybeSingle(),
       from().select("id").eq("id", "g9").single(),
-    ])
+    ]) {
       expect(await query).toMatchObject({
         data: null,
         error: { code: "PGRST116" },
       });
+    }
+
     expect(
       await strictTableClient({}, { failures: { gifts: { message: "down" } } })
         .from("gifts")

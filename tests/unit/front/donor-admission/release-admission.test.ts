@@ -93,7 +93,9 @@ vi.mock("@supabase/supabase-js", () => ({
           return { abortSignal: () => Promise.resolve(answer) };
         }
 
-        if (fn !== "admit_public_request_v2") throw new Error(fn);
+        if (fn !== "admit_public_request_v2") {
+          throw new Error(fn);
+        }
 
         const answer = state.admit(
           args as { p_host: string; p_path: string | null },
@@ -902,7 +904,9 @@ describe("siteChromeProof requires a validated shared server signing key and exe
 
     let binary = "";
 
-    for (const byte of new Uint8Array(sig)) binary += String.fromCharCode(byte);
+    for (const byte of new Uint8Array(sig)) {
+      binary += String.fromCharCode(byte);
+    }
 
     const b64url = btoa(binary)
       .replace(/\+/g, "-")

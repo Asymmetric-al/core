@@ -31,7 +31,9 @@ function claims(generation?: string): Headers {
     "x-asym-web-studio-assignment": ROW_A,
   });
 
-  if (generation !== undefined) headers.set(GENERATION, generation);
+  if (generation !== undefined) {
+    headers.set(GENERATION, generation);
+  }
 
   return headers;
 }

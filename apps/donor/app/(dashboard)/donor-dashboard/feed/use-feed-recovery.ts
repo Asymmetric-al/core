@@ -116,7 +116,10 @@ export function useFeedRecovery(
   useEffect(() => {
     const pending = pendingFocus.current;
 
-    if (!pending) return;
+    if (!pending) {
+      return;
+    }
+
     const waiting = pending.kind !== "reset";
 
     // Wait until the press is answered. Its fetch may still be running (a
@@ -124,18 +127,24 @@ export function useFeedRecovery(
     // offline it may wait paused for the connection with nothing fetching.
     // Try again on a feed that failed to load also re-renders the page
     // before its reload answers, so wait on that reload too.
-    if (waiting && (feedQuery.isFetching || feedQuery.isPaused || reloading))
+    if (waiting && (feedQuery.isFetching || feedQuery.isPaused || reloading)) {
       return;
+    }
+
     pendingFocus.current = null;
     const lost = focusIsLost();
 
     if (waiting && feedQuery.error) {
-      if (lost) loadButton.current?.focus();
+      if (lost) {
+        loadButton.current?.focus();
+      }
 
       return;
     }
 
-    if (!lost && document.activeElement !== loadButton.current) return;
+    if (!lost && document.activeElement !== loadButton.current) {
+      return;
+    }
 
     const post =
       filteredPosts[pending.kind === "page" ? pending.from : 0] ??
@@ -169,7 +178,10 @@ export function useFeedRecovery(
 
   /** Try again on a feed that failed to load. */
   const reloadFeed = () => {
-    if (reloading) return;
+    if (reloading) {
+      return;
+    }
+
     pendingFocus.current = { kind: "reload" };
     setReload({
       from: feedQuery.error,

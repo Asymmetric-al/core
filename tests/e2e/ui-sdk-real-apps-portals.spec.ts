@@ -71,14 +71,20 @@ function collectConsole(page: Page) {
   page.on("console", (message) => {
     const text = `${message.type()}: ${message.text()}`;
 
-    if (HYDRATION.test(message.text())) collected.hydration.push(text);
-    else if (message.type() === "error") collected.errors.push(text);
+    if (HYDRATION.test(message.text())) {
+      collected.hydration.push(text);
+    } else if (message.type() === "error") {
+      collected.errors.push(text);
+    }
   });
   page.on("pageerror", (error) => {
     const text = `pageerror: ${error.message}`;
 
-    if (HYDRATION.test(error.message)) collected.hydration.push(text);
-    else collected.errors.push(text);
+    if (HYDRATION.test(error.message)) {
+      collected.hydration.push(text);
+    } else {
+      collected.errors.push(text);
+    }
   });
 }
 
@@ -122,7 +128,10 @@ async function requireApp(
 
     if (response instanceof Error) {
       // No server listening skips the block; a server that hangs or errors fails it.
-      if (!/ECONNREFUSED/.test(response.message)) throw response;
+      if (!/ECONNREFUSED/.test(response.message)) {
+        throw response;
+      }
+
       skipUnlessRequired(
         true,
         `The ${app.title} server at ${app.baseURL} did not answer: ${response.message}`,
@@ -253,7 +262,10 @@ async function tabTo(
   { backwards = false, limit = 40 } = {},
 ) {
   for (let presses = 0; presses < limit; presses += 1) {
-    if (await hasFocus(target)) return;
+    if (await hasFocus(target)) {
+      return;
+    }
+
     await page.keyboard.press(backwards ? "Shift+Tab" : "Tab");
   }
 
@@ -834,7 +846,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
   test.afterEach(async ({ page }, testInfo) => {
     const collected = consoleOf.get(page);
 
-    if (!collected) return;
+    if (!collected) {
+      return;
+    }
+
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
   });
@@ -892,7 +907,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await page.route(
         (url) => url.pathname === "/api/posts",
         (route) => {
-          if (route.request().method() !== "GET") return route.continue();
+          if (route.request().method() !== "GET") {
+            return route.continue();
+          }
+
           feedRequests.push(route.request().url());
 
           return json(route, { posts: DONOR_FEED });
@@ -1105,7 +1123,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
             return json(route, { portal: portalSnapshot(profile) });
           }
 
-          if (request.method() !== "PATCH") return route.continue();
+          if (request.method() !== "PATCH") {
+            return route.continue();
+          }
+
           const body = requestBody(route);
           patches.push({ method: "PATCH", url: request.url(), body });
 
@@ -1244,11 +1265,16 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await page.route(
         (url) => url.pathname === "/api/posts",
         async (route) => {
-          if (route.request().method() !== "GET") return route.continue();
+          if (route.request().method() !== "GET") {
+            return route.continue();
+          }
+
           feedRequests.push(route.request().url());
           const loads = feedLoads;
 
-          if (hold) await hold.released;
+          if (hold) {
+            await hold.released;
+          }
 
           return loads
             ? json(route, { posts: DONOR_FEED })
@@ -1462,7 +1488,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
   test.afterEach(async ({ page }, testInfo) => {
     const collected = consoleOf.get(page);
 
-    if (!collected) return;
+    if (!collected) {
+      return;
+    }
+
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
   });
@@ -1472,7 +1501,9 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
     await page.route(
       (url) => url.pathname === "/api/missionary/tasks",
       (route) => {
-        if (route.request().method() !== "GET") return route.continue();
+        if (route.request().method() !== "GET") {
+          return route.continue();
+        }
 
         const donorId = new URL(route.request().url()).searchParams.get(
           "donorId",
@@ -1490,7 +1521,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       (route) => {
         const request = route.request();
 
-        if (request.method() !== "PATCH") return route.continue();
+        if (request.method() !== "PATCH") {
+          return route.continue();
+        }
+
         const id = new URL(request.url()).pathname.split("/").at(-1);
         const body = requestBody(route) as Record<string, unknown>;
         patches.push({ method: "PATCH", url: request.url(), body });
@@ -1688,7 +1722,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
             ? null
             : await emptyDetail.boundingBox();
 
-          if (!viewport.phone) expect(emptyBefore).not.toBeNull();
+          if (!viewport.phone) {
+            expect(emptyBefore).not.toBeNull();
+          }
+
           profile.release();
           await expect(
             page
@@ -1841,7 +1878,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       });
 
       for (let step = 0; step < 8; step += 1) {
-        if (await hasFocus(givesMonthly)) break;
+        if (await hasFocus(givesMonthly)) {
+          break;
+        }
+
         await page.keyboard.press("ArrowDown");
       }
 
@@ -2213,7 +2253,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         async (route) => {
           const request = route.request();
 
-          if (request.method() !== "GET") return route.continue();
+          if (request.method() !== "GET") {
+            return route.continue();
+          }
+
           const status = new URL(request.url()).searchParams.get("status");
 
           if (status !== "draft") {
@@ -2223,7 +2266,9 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           draftRequests.push(request.url());
           const loads = draftsLoad;
 
-          if (hold) await hold.released;
+          if (hold) {
+            await hold.released;
+          }
 
           return loads
             ? json(route, { posts: DRAFT_UPDATES })

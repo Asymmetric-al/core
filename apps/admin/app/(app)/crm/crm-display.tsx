@@ -71,7 +71,9 @@ export function crmPanelError(
   error: Error | null | undefined,
   { resource, onRetry }: { resource: string; onRetry: () => void },
 ): { title: string; message: string; onRetry?: () => void } | null {
-  if (!error) return null;
+  if (!error) {
+    return null;
+  }
 
   if (isCrmPermissionError(error)) {
     return {
@@ -90,7 +92,10 @@ export function crmPanelError(
 
 /** "Oct 31, 2026", or null for a missing or unparseable value. */
 export function formatCrmDate(value: string | null | undefined): string | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const date = parseISO(value);
 
   return isValid(date) ? format(date, "MMM d, yyyy") : null;
@@ -182,7 +187,9 @@ export function CrmStatusBadge({
 }) {
   const key = normalizeCrmVocabulary(status);
 
-  if (!key) return <CrmEmptyValue />;
+  if (!key) {
+    return <CrmEmptyValue />;
+  }
 
   return (
     <Badge variant={LIFECYCLE_BADGE_VARIANT[key] ?? "outline"}>
@@ -266,7 +273,9 @@ export type CrmRecordOwner =
 export function crmRecordOwner(record: CrmGridRow): CrmRecordOwner {
   const name = record.assignedMissionaryName?.trim();
 
-  if (name) return { status: "named", label: name };
+  if (name) {
+    return { status: "named", label: name };
+  }
 
   return record.ownerAssignmentId?.trim()
     ? { status: "unavailable", label: "Assigned (name unavailable)" }
@@ -308,7 +317,10 @@ export function CrmSkipLink({
   const skip = (event: MouseEvent<HTMLAnchorElement>) => {
     const frame = document.getElementById(targetId);
 
-    if (!frame) return;
+    if (!frame) {
+      return;
+    }
+
     event.preventDefault();
 
     const target =

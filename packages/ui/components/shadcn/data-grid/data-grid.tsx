@@ -242,7 +242,9 @@ function DataGridViewport<TData extends Record<string, unknown>>({
           {virtualRows.map((virtualRow) => {
             const row = rows[virtualRow.index];
 
-            if (!row) return null;
+            if (!row) {
+              return null;
+            }
 
             return (
               <div
@@ -321,7 +323,9 @@ function copySelectedCellsToClipboard<TData extends Record<string, unknown>>({
   onCopy?: DataGridCallbacks<TData>["onCopy"];
   setCopiedData: React.Dispatch<React.SetStateAction<string[][]>>;
 }) {
-  if (selectedCells.length === 0) return;
+  if (selectedCells.length === 0) {
+    return;
+  }
 
   const rowIndices = [...new Set(selectedCells.map((c) => c.rowIndex))].sort();
   const columnIds = [...new Set(selectedCells.map((c) => c.columnId))];
@@ -359,7 +363,9 @@ async function pasteClipboardIntoGrid<TData extends Record<string, unknown>>({
   onPaste?: DataGridCallbacks<TData>["onPaste"];
   setGridData: React.Dispatch<React.SetStateAction<TData[]>>;
 }) {
-  if (selectedCells.length === 0) return;
+  if (selectedCells.length === 0) {
+    return;
+  }
 
   try {
     const text = await navigator.clipboard.readText();
@@ -379,12 +385,16 @@ async function pasteClipboardIntoGrid<TData extends Record<string, unknown>>({
         const targetRowIndex = startRow + rowOffset;
         const existingRow = newData[targetRowIndex];
 
-        if (!existingRow) return;
+        if (!existingRow) {
+          return;
+        }
 
         row.forEach((value, colOffset) => {
           const targetCol = columns[startColIndex + colOffset];
 
-          if (!targetCol || !targetCol.editable) return;
+          if (!targetCol || !targetCol.editable) {
+            return;
+          }
 
           const columnId = targetCol.id;
 
@@ -630,7 +640,10 @@ export function DataGrid<TData extends Record<string, unknown>>({
   }, [saveToUndo, onRowAdd]);
 
   const handleDeleteRows = React.useCallback(() => {
-    if (selectedRows.size === 0) return;
+    if (selectedRows.size === 0) {
+      return;
+    }
+
     saveToUndo();
     const indices = Array.from(selectedRows).sort((a, b) => b - a);
     setGridData((prev) => prev.filter((_, i) => !selectedRows.has(i)));
@@ -761,7 +774,10 @@ export function DataGrid<TData extends Record<string, unknown>>({
 
   const selectCell = React.useCallback(
     (rowIndex: number, columnId: string) => {
-      if (columnId === "select") return;
+      if (columnId === "select") {
+        return;
+      }
+
       setSelectedCells([{ rowIndex, columnId }]);
       onSelectionChange?.([{ rowIndex, columnId }]);
     },
@@ -772,10 +788,16 @@ export function DataGrid<TData extends Record<string, unknown>>({
     (rowIndex: number, columnId: string) => {
       selectCell(rowIndex, columnId);
 
-      if (columnId === "select" || !enableEditing) return;
+      if (columnId === "select" || !enableEditing) {
+        return;
+      }
+
       const column = columns.find((col) => col.id === columnId);
 
-      if (column?.editable === false) return;
+      if (column?.editable === false) {
+        return;
+      }
+
       setEditingCell({ rowIndex, columnId });
     },
     [columns, enableEditing, selectCell, setEditingCell],

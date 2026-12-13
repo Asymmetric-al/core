@@ -97,9 +97,14 @@ function donorAuth(overrides: Partial<AuthContext> = {}): AuthContext {
 
 /** Every element in `node`'s subtree, through `children` only. */
 function elementsIn(node: ReactNode): ReactElement[] {
-  if (Array.isArray(node)) return node.flatMap(elementsIn);
+  if (Array.isArray(node)) {
+    return node.flatMap(elementsIn);
+  }
 
-  if (!isValidElement(node)) return [];
+  if (!isValidElement(node)) {
+    return [];
+  }
+
   const children = (node.props as { children?: ReactNode }).children;
 
   return [node, ...elementsIn(children)];

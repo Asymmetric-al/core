@@ -282,7 +282,10 @@ function owedEffective(plan: Plan): Array<OriginalContributionValues> {
   for (const field of SCALAR_FIELDS) {
     const suppliers = plan.entries.filter((entry) => touches(entry, field));
 
-    if (suppliers.length === 0) continue;
+    if (suppliers.length === 0) {
+      continue;
+    }
+
     const values = new Set(suppliers.map((entry) => entry[field]));
     allowed = allowed.flatMap((candidate) =>
       [...values].map((value) => ({ ...candidate, [field]: value })),
@@ -408,7 +411,9 @@ function precisionStates(plan: Plan): Array<string> {
   const states = new Set<string>();
 
   for (const [index, entry] of plan.entries.entries()) {
-    if (entry.status !== "applied" || entry.amountCents === undefined) continue;
+    if (entry.status !== "applied" || entry.amountCents === undefined) {
+      continue;
+    }
 
     for (const other of plan.entries.slice(index + 1)) {
       if (
@@ -417,10 +422,13 @@ function precisionStates(plan: Plan): Array<string> {
         other.amountCents !== entry.amountCents &&
         other.at === entry.at
       ) {
-        if (other.micro === entry.micro) states.add(SAME_INSTANT);
+        if (other.micro === entry.micro) {
+          states.add(SAME_INSTANT);
+        }
 
-        if (Math.abs(other.micro - entry.micro) === 1)
+        if (Math.abs(other.micro - entry.micro) === 1) {
           states.add(SAME_MILLISECOND);
+        }
       }
     }
   }
@@ -849,7 +857,9 @@ function tiedAmounts(plan: Plan, writtenAlike = false): number {
   const amounts = new Map<string, Set<number>>();
 
   for (const entry of plan.entries) {
-    if (entry.status !== "applied" || entry.amountCents === undefined) continue;
+    if (entry.status !== "applied" || entry.amountCents === undefined) {
+      continue;
+    }
 
     const at = [
       microsOf(entry),
@@ -1278,7 +1288,10 @@ function owedAllocations(plan: Plan) {
       .slice(0, count)
       .flatMap((entry) => (entry.lines === undefined ? [] : [entry.lines]));
 
-    if (sets.length > 1) break;
+    if (sets.length > 1) {
+      break;
+    }
+
     allocations.push(allocationSet(sets[0] ?? null));
   }
 
@@ -1320,7 +1333,9 @@ function checkAllocations(
       { value: lines },
     );
 
-    if (violation) return violation;
+    if (violation) {
+      return violation;
+    }
   }
 
   return pass;
@@ -1694,7 +1709,10 @@ function planPosted(history: PostedHistory): PostedPlan {
     (line) => {
       let lineNumber = line.lineNumber;
 
-      while (usedPosted.has(lineNumber)) lineNumber += 1;
+      while (usedPosted.has(lineNumber)) {
+        lineNumber += 1;
+      }
+
       usedPosted.add(lineNumber);
 
       return {
@@ -1909,7 +1927,9 @@ function postedStates(plan: PostedPlan): Array<string> {
   for (const line of lines) {
     const previous = staged.get(line.line_number);
 
-    if (!previous) continue;
+    if (!previous) {
+      continue;
+    }
 
     if (
       previous.missionary_id === null &&
@@ -2604,7 +2624,9 @@ oracleProperty({
       corrupt: (trace, plan) => {
         const expected = owedPosted(plan)[0];
 
-        if (!expected || !("value" in expected)) return trace;
+        if (!expected || !("value" in expected)) {
+          return trace;
+        }
 
         return replaceAt(trace, "posted", {
           value: {
@@ -2624,7 +2646,9 @@ oracleProperty({
       corrupt: (trace, plan) => {
         const expected = owedPosted(plan)[0];
 
-        if (!expected || !("value" in expected)) return trace;
+        if (!expected || !("value" in expected)) {
+          return trace;
+        }
 
         return replaceAt(trace, "posted", {
           value: {
@@ -2644,7 +2668,9 @@ oracleProperty({
       corrupt: (trace, plan) => {
         const expected = owedPosted(plan)[0];
 
-        if (!expected || !("value" in expected)) return trace;
+        if (!expected || !("value" in expected)) {
+          return trace;
+        }
 
         return replaceAt(trace, "posted", {
           value: {
@@ -2662,7 +2688,9 @@ oracleProperty({
       corrupt: (trace, plan) => {
         const expected = owedPosted(plan)[0];
 
-        if (!expected || !("value" in expected)) return trace;
+        if (!expected || !("value" in expected)) {
+          return trace;
+        }
 
         return replaceAt(trace, "posted", {
           value: {

@@ -362,10 +362,11 @@ describe("operator Console compilation policy", () => {
       "factory-console",
     ]);
 
-    for (const invalid of ["[]", '["unknown"]', '"admin"', "{}", "not json"])
+    for (const invalid of ["[]", '["unknown"]', '"admin"', "{}", "not json"]) {
       expect(() => parseBuildSelection(invalid)).toThrow(
         "Invalid compilation app selection",
       );
+    }
   });
 
   it("gives every compilation target a root build script and a ci-build entry", () => {
@@ -374,10 +375,11 @@ describe("operator Console compilation policy", () => {
       COMPILATION_APPS,
     );
 
-    for (const app of COMPILATION_APPS)
+    for (const app of COMPILATION_APPS) {
       expect(scripts[`build:${app}`]).toBe(
         `node scripts/verify/ci-build.mjs --app ${app}`,
       );
+    }
   });
 });
 

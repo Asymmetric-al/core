@@ -113,8 +113,9 @@ describe("#2255 forward migration text", () => {
 
     for (const s of st.filter((x) =>
       /^CREATE (UNIQUE )?(TABLE|INDEX)\b/i.test(x),
-    ))
+    )) {
       expect(s).toMatch(/^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS /i);
+    }
 
     for (const [t, n] of POLICIES) {
       const c = st.findIndex((s) =>
@@ -181,7 +182,7 @@ describe("#2255 forward migration text", () => {
           s,
         );
 
-      if (m)
+      if (m) {
         expect(
           m[1]!
             .replace(/"/g, "")
@@ -189,10 +190,11 @@ describe("#2255 forward migration text", () => {
             .split(".")[0],
           s,
         ).toMatch(new RegExp(`^(${TABLES.join("|")})$`));
-      else if (!(i === 1 && LT_STMT.test(s)))
+      } else if (!(i === 1 && LT_STMT.test(s))) {
         expect(s, "unexpected statement kind").toMatch(
           /^(BEGIN|COMMIT|REVOKE|GRANT)\b/i,
         );
+      }
     }
   });
 
@@ -237,7 +239,7 @@ describe("#2255 forward migration text", () => {
       SIGNUP_MIGRATION,
     ];
 
-    for (const replacing of functionChanges)
+    for (const replacing of functionChanges) {
       expect(
         claimTableChanges(
           code(
@@ -251,6 +253,8 @@ describe("#2255 forward migration text", () => {
           ),
         ),
       ).toEqual([]);
+    }
+
     const PROOF_MIGRATION = /^\d{14}_wp5_claim_a_proof\.sql$/;
     const CLAIM_LINK_MIGRATION = /^\d{14}_wp5_claim_b_link\.sql$/;
 
@@ -381,7 +385,9 @@ describe("#2255 consumers and docs", () => {
   it(`16: ${DOC} covers both tables, columns, access matrix, Q15, Q16, writers and rollback order`, () => {
     const doc = sqlFile(DOC);
 
-    for (const t of TABLES) expect(doc).toContain(t);
+    for (const t of TABLES) {
+      expect(doc).toContain(t);
+    }
 
     for (const c of [
       "donor_id",
@@ -393,16 +399,19 @@ describe("#2255 consumers and docs", () => {
       "link_token_expires_at",
       "expires_at",
       "status",
-    ])
+    ]) {
       expect(doc, `column ${c}`).toContain(c);
+    }
 
     for (const r of [
       /\banon\b/,
       /\bauthenticated\b/,
       /\bservice_role\b/,
       /has_staff_membership/,
-    ])
+    ]) {
       expect(doc, `access matrix ${r}`).toMatch(r);
+    }
+
     expect(doc, "Q15").toMatch(/auth\.uid\(\)/);
     expect(doc, "Q16 hash").toMatch(/SHA-256/i);
     expect(doc, "Q16 never raw").toMatch(/never[^.]*raw|raw[^.]*never/i);
@@ -412,8 +421,9 @@ describe("#2255 consumers and docs", () => {
     expect(doc, "rollback file").toContain(path.basename(ROLLBACK));
     expect(doc, "rollback before #2254").toMatch(/#2254/);
 
-    for (const s of ["42501", "23514"])
+    for (const s of ["42501", "23514"]) {
       expect(doc, `contract ${s}`).toContain(s);
+    }
   });
 });
 

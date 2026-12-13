@@ -76,8 +76,9 @@ ${frontmatter}
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 // A refresh replaces the canonical tree with upstream content. Core's
@@ -240,7 +241,9 @@ describe("native policy derived from the final frontmatter", () => {
       await writeFile(outsideFile, "owner: someone-else\n");
       const isDirectoryLink = linked === "agents";
 
-      if (!isDirectoryLink) await mkdir(path.join(root, "agents"));
+      if (!isDirectoryLink) {
+        await mkdir(path.join(root, "agents"));
+      }
 
       try {
         await symlink(
@@ -250,7 +253,10 @@ describe("native policy derived from the final frontmatter", () => {
         );
       } catch (error) {
         // Windows without Developer Mode cannot create links; Linux CI can.
-        if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+        if ((error as NodeJS.ErrnoException).code === "EPERM") {
+          return;
+        }
+
         throw error;
       }
 
@@ -270,7 +276,10 @@ describe("native policy derived from the final frontmatter", () => {
       await symlink(real, linkedRoot, "dir");
     } catch (error) {
       // Windows without Developer Mode cannot create links; Linux CI can.
-      if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+      if ((error as NodeJS.ErrnoException).code === "EPERM") {
+        return;
+      }
+
       throw error;
     }
 
@@ -528,7 +537,10 @@ describe("staged skill entrypoint", () => {
       await symlink(outsideFile, path.join(root, "SKILL.md"), "file");
     } catch (error) {
       // Windows without Developer Mode cannot create links; Linux CI can.
-      if ((error as NodeJS.ErrnoException).code === "EPERM") return;
+      if ((error as NodeJS.ErrnoException).code === "EPERM") {
+        return;
+      }
+
       throw error;
     }
 
@@ -564,7 +576,8 @@ describe("staged skill entrypoint", () => {
       "await formatSkillTarget(staging)",
       "await restoreCoreOverlay(staging",
       "await applyPostRefreshReplacements(skillName, staging)",
-    ])
+    ]) {
       expect(check, transform).toBeLessThan(at(transform));
+    }
   });
 });

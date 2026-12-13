@@ -111,18 +111,29 @@ function resolve(
     preset.map(([name, value]) => [full(name), value]),
   );
 
-  for (const inherited of core.overrides)
-    if (matches(file, inherited.files))
-      for (const [name, value] of Object.entries(inherited.rules))
+  for (const inherited of core.overrides) {
+    if (matches(file, inherited.files)) {
+      for (const [name, value] of Object.entries(inherited.rules)) {
         state.set(full(name), value);
+      }
+    }
+  }
+
   blocks.forEach((override, index) => {
-    if (!pending && reasons.overrides[index]?.reason === pendingReason) return;
-
-    if (!matches(file, override.files) || matches(file, override.excludeFiles))
+    if (!pending && reasons.overrides[index]?.reason === pendingReason) {
       return;
+    }
 
-    for (const [name, value] of Object.entries(override.rules ?? {}))
+    if (
+      !matches(file, override.files) ||
+      matches(file, override.excludeFiles)
+    ) {
+      return;
+    }
+
+    for (const [name, value] of Object.entries(override.rules ?? {})) {
       state.set(full(name), value);
+    }
   });
 
   return state;
@@ -207,18 +218,23 @@ function launch(
     },
   );
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
-  if (result.status !== 1)
+  if (result.status !== 1) {
     throw new Error(
       `Launcher returned ${result.status}: ${result.stderr || result.stdout.slice(0, 1200)}`,
     );
+  }
+
   const report: unknown = JSON.parse(result.stdout);
 
-  if (!isReport(report) || report.number_of_files !== files.length)
+  if (!isReport(report) || report.number_of_files !== files.length) {
     throw new Error(
       `Expected an Oxlint JSON report over ${files.length} files: ${result.stdout.slice(0, 1200)}`,
     );
+  }
 
   return report.diagnostics.map((diagnostic) => {
     const [row] = countFindings({
@@ -244,15 +260,17 @@ const fired = (findings: Finding[], item: Seeded) =>
 function samplesOf(glob: string): string[] {
   const brace = /\{([^{}]+)\}/.exec(glob);
 
-  if (brace)
+  if (brace) {
     return (brace[1] ?? "")
       .split(",")
       .flatMap((choice) => samplesOf(glob.replace(brace[0], choice)));
+  }
 
-  if (glob.endsWith("/**"))
+  if (glob.endsWith("/**")) {
     return ["ts", "tsx", "js"].map(
       (ext) => `${glob.slice(0, -3)}/policy-sample/sample.${ext}`,
     );
+  }
 
   return [glob.replaceAll("**/", "policy-sample/").replaceAll("*", "sample")];
 }
@@ -364,7 +382,9 @@ test(
     const expected = new Map<string, string[]>();
 
     for (const group of groups) {
-      for (const name of group.rules) expected.set(name, group.files);
+      for (const name of group.rules) {
+        expected.set(name, group.files);
+      }
     }
 
     const canonical = JSON.stringify(
@@ -440,9 +460,13 @@ describe("parity rules with the pending list applied (C1)", () => {
 
   it("never pends a parity rule on its parity paths, and would report an entry for a package or for every workspace", () => {
     const within = (workspace: string | undefined, file: string) => {
-      if (workspace === undefined) return true;
+      if (workspace === undefined) {
+        return true;
+      }
 
-      if (workspace === "(root)") return !file.includes("/");
+      if (workspace === "(root)") {
+        return !file.includes("/");
+      }
 
       return file.startsWith(`${workspace}/`);
     };
@@ -606,7 +630,9 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
       for (const place of places) {
         const javascript = place.ext === "mjs";
 
-        if (javascript && !inJavaScript(rule)) continue;
+        if (javascript && !inJavaScript(rule)) {
+          continue;
+        }
 
         const text = javascript
           ? (javascriptSeeds.get(rule) ??
@@ -640,7 +666,7 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
   afterAll(() => removeFixture(tmpdir(), directory));
 
   it("seeds every rule in every place JavaScript or TypeScript can express it", () => {
-    for (const rule of shared)
+    for (const rule of shared) {
       expect(
         seeded.flatMap((item) => (item.rule === rule ? [item.place] : [])),
       ).toEqual(
@@ -648,6 +674,7 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
           place.ext !== "mjs" || inJavaScript(rule) ? [place.name] : [],
         ),
       );
+    }
   });
 
   it.each(shared.filter((rule) => rule !== unrestricted))(
@@ -922,11 +949,12 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
   const seedFiles = (rule: string) => {
     const name = rule.replace("/", "-");
 
-    if (!isNext(rule))
+    if (!isNext(rule)) {
       return reactPlaces.map((place) => ({
         place: place.name,
         file: `${place.dir}/${name}.tsx`,
       }));
+    }
 
     return [
       {
@@ -988,7 +1016,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
       "junction",
     );
 
-    for (const rule of scopedShared)
+    for (const rule of scopedShared) {
       for (const { place, file } of seedFiles(rule)) {
         mkdirSync(path.dirname(path.join(directory, file)), {
           recursive: true,
@@ -996,6 +1024,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
         writeFileSync(path.join(directory, file), seedText(rule));
         seeded.push({ rule, place, file });
       }
+    }
 
     for (const { bad, good, violation, twin } of controls) {
       mkdirSync(path.dirname(path.join(directory, bad)), { recursive: true });

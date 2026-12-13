@@ -168,7 +168,7 @@ describe("createMissionControlCrmNote", () => {
   });
 
   it("fails without a stored note or log ID", async () => {
-    for (const data of [null, { note: stored() }, { commandLogId: "log-1" }])
+    for (const data of [null, { note: stored() }, { commandLogId: "log-1" }]) {
       await expect(
         createMissionControlCrmNote({
           actor,
@@ -177,6 +177,7 @@ describe("createMissionControlCrmNote", () => {
           supabase: client({ data }),
         }),
       ).rejects.toThrow("Failed to save CRM note.");
+    }
   });
 
   it("refuses a blank title or body before calling the database", async () => {

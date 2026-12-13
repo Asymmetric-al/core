@@ -38,7 +38,10 @@ export function runWithInboundWorkerClient<T>(
 function activeWorkerClient(
   override?: InboundWorkerClient,
 ): InboundWorkerClient {
-  if (override) return override;
+  if (override) {
+    return override;
+  }
+
   const provider = getWorkerClientStorage().getStore();
 
   if (!provider) {

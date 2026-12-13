@@ -84,8 +84,11 @@ describe("isCoreName: the one rule for names Core controls", () => {
       }
     } finally {
       for (const key of Object.keys(env)) {
-        if (saved[key] === undefined) delete process.env[key];
-        else process.env[key] = saved[key];
+        if (saved[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = saved[key];
+        }
       }
     }
   });

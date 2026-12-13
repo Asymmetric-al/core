@@ -26,8 +26,9 @@ const samples = {
 };
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 function jsxMarkup(source: string) {
@@ -42,7 +43,9 @@ function jsxMarkup(source: string) {
 
   runInNewContext(compiled.outputText, { exports: exported, require: load });
 
-  if (!exported.Example) throw new Error("Missing JSX fixture");
+  if (!exported.Example) {
+    throw new Error("Missing JSX fixture");
+  }
 
   return renderToStaticMarkup(createElement(exported.Example));
 }
@@ -89,8 +92,10 @@ describe("skill scanner context preservation", () => {
       await writeFile(path.join(canonical, "SKILL.md"), "# Fixture\n");
       await writeFile(path.join(ecosystem, "SKILL.md"), "# Fixture\n");
 
-      for (const [file, text] of Object.entries(samples))
+      for (const [file, text] of Object.entries(samples)) {
         await writeFile(path.join(source, file), text);
+      }
+
       await writeFile(
         path.join(source, "legacy-jsx.tsx"),
         samples["jsx.tsx"].replaceAll("</label>", `</label> // ${pragma}`),
@@ -126,11 +131,11 @@ describe("skill scanner context preservation", () => {
         const before = path.join(source, file),
           after = path.join(destination, file);
 
-        if (file.endsWith(".tsx"))
+        if (file.endsWith(".tsx")) {
           expect(jsxMarkup(await readFile(after, "utf8"))).toBe(
             jsxMarkup(original),
           );
-        else {
+        } else {
           const baseline = execute(before);
           expect(baseline.exit, baseline.stderr).toBe(0);
           expect(execute(after)).toEqual(baseline);
@@ -366,11 +371,13 @@ it.each(
     const markdown = `# Payload\n\n\`\`\`${language}\n${content}\`\`\`\n`;
     await writeFile(path.join(source, "payload.md"), markdown);
 
-    if (extension === "yaml")
+    if (extension === "yaml") {
       await writeFile(
         path.join(source, "frontmatter.md"),
         `---\n${content}---\n\n# Payload\n`,
       );
+    }
+
     await writeFile(
       path.join(source, "ordinary.sh"),
       `printf '%s\\n' ${token}\n`,
@@ -400,10 +407,11 @@ it.each(
       markdown,
     );
 
-    if (extension === "yaml")
+    if (extension === "yaml") {
       expect(
         await readFile(path.join(destination, "frontmatter.md"), "utf8"),
       ).toBe(`---\n${content}---\n\n# Payload\n`);
+    }
 
     for (const control of ["ordinary.sh", "ordinary.yaml"]) {
       expect(await readFile(path.join(destination, control), "utf8")).toContain(

@@ -287,10 +287,11 @@ it.each(mailJobs)(
         failed === mail ? "failure" : "skipped",
       );
 
-      for (const n of RUNS_ONLY_AFTER_A_FAILURE)
+      for (const n of RUNS_ONLY_AFTER_A_FAILURE) {
         expect(run.outcomes.get(mailSteps.find((s) => s.name === n)!)).toBe(
           "success",
         );
+      }
     }
 
     expect(runJobSteps(mailSteps, { cancelled: true }).outcomes.get(mail)).toBe(

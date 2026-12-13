@@ -295,7 +295,9 @@ describe("UI SDK cascade layer", () => {
       /@layer\s+([\w-]+(?:\s*,\s*[\w-]+)*)\s*;/g,
     )) {
       for (const name of match[1]!.split(",").map((part) => part.trim())) {
-        if (!declaredOrder.includes(name)) declaredOrder.push(name);
+        if (!declaredOrder.includes(name)) {
+          declaredOrder.push(name);
+        }
       }
     }
 

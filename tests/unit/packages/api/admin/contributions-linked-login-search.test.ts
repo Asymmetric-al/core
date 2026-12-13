@@ -18,7 +18,10 @@ function searchClient(tables: Record<string, Row[]>) {
     from(table: string) {
       const rows = tables[table];
 
-      if (!rows) throw new Error(`unknown table "${table}"`);
+      if (!rows) {
+        throw new Error(`unknown table "${table}"`);
+      }
+
       const filters: ((row: Row) => boolean)[] = [];
       let sortBy: string | null = null;
       let max = MAX_ROWS;
@@ -46,7 +49,9 @@ function searchClient(tables: Record<string, Row[]>) {
           const terms = filter.split(",").map((part) => {
             const match = /^(\w+)\.ilike\.%(.*)%$/.exec(part);
 
-            if (!match) throw new Error(`unexpected or() part "${part}"`);
+            if (!match) {
+              throw new Error(`unexpected or() part "${part}"`);
+            }
 
             return [match[1]!, match[2]!.toLowerCase()] as const;
           });

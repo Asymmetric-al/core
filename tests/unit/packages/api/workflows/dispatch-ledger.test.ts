@@ -151,12 +151,16 @@ function storageCallsAfter(table: WorkflowLedgerTable, sent: () => boolean) {
 
   const client = {
     from: (name: string) => {
-      if (sent()) calls.push("from:" + name);
+      if (sent()) {
+        calls.push("from:" + name);
+      }
 
       return inner.from(name);
     },
     rpc: (name: string, args: unknown) => {
-      if (sent()) calls.push("rpc:" + name);
+      if (sent()) {
+        calls.push("rpc:" + name);
+      }
 
       return inner.rpc(name, args);
     },
@@ -669,8 +673,9 @@ describe("workflow dispatch ledger (#288)", () => {
       const { table, client } = ledgerTable();
       let landed = 0;
       table.beforeWrite = () => {
-        if (landed < 6 && table.refusedElsewhere(table.rows[0]!.id, 1, false))
+        if (landed < 6 && table.refusedElsewhere(table.rows[0]!.id, 1, false)) {
           landed += 1;
+        }
       };
 
       const dispatcher = vi.fn(async () => answer);
@@ -698,7 +703,9 @@ describe("workflow dispatch ledger (#288)", () => {
     table.refusedElsewhere(id, 4, false);
     let others = 5;
     table.beforeWrite = () => {
-      if (others > 0 && table.refusedElsewhere(id, 1, false)) others -= 1;
+      if (others > 0 && table.refusedElsewhere(id, 1, false)) {
+        others -= 1;
+      }
     };
 
     const result = await requestWorkflowDispatch(
@@ -708,7 +715,9 @@ describe("workflow dispatch ledger (#288)", () => {
 
     table.beforeWrite = null;
 
-    for (; others > 0; others -= 1) table.refusedElsewhere(id, 1, false);
+    for (; others > 0; others -= 1) {
+      table.refusedElsewhere(id, 1, false);
+    }
 
     expect(result.outcome).toBe("failed");
     expect(result.error).toBe(REFUSED.error);
@@ -1193,7 +1202,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 return chain;
               },
               single: async () => {
-                if (options.rereadAnswer) return options.rereadAnswer;
+                if (options.rereadAnswer) {
+                  return options.rereadAnswer;
+                }
 
                 const matches = filters.every(
                   ([col, val]) =>

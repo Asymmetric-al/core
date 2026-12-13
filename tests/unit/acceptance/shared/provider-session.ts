@@ -43,8 +43,9 @@ export async function createProviderSession(
     proofTenant,
   );
 
-  if (proofTenant && !recorded)
+  if (proofTenant && !recorded) {
     throw Error("Could not prepare the proved staff session");
+  }
 
   return session;
 }
@@ -59,8 +60,9 @@ export async function fixtureSessionId(
     (role !== "authenticated" && role !== "tenant_guard") ||
     !userId ||
     !uuid.test(userId)
-  )
+  ) {
     return undefined;
+  }
 
   return (await prepareProviderSession(admin, userId, proofTenant)).session;
 }
@@ -75,6 +77,7 @@ export async function proveOnlyProviderSession(
     [user, tenant],
   );
 
-  if (!result.rows[0]?.recorded)
+  if (!result.rows[0]?.recorded) {
     throw Error("Could not prove the fixture login");
+  }
 }

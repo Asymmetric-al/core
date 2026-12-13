@@ -343,10 +343,11 @@ describe("portaled content width delegation", () => {
         "h-32",
         "overflow-y-auto",
         "duration-500",
-      ])
+      ]) {
         expect(
           restyles.some((message) => message.message.includes(token)),
         ).toBe(true);
+      }
     },
   );
 

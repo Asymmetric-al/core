@@ -68,8 +68,10 @@ describe("#2253 static (1, 12)", () => {
       "verify:service-role-clients",
       "#516",
       ...KINDS,
-    ])
+    ]) {
       expect(sec, s).toContain(s);
+    }
+
     expect(sec).toMatch(/shrink[- ]only/i);
     expect(sec).toMatch(/re-?export/i);
   });

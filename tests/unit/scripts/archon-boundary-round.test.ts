@@ -60,8 +60,9 @@ const IMAGE = `sha256:${"c".repeat(64)}`;
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const plain = (cwd: string, ...args: string[]) =>
@@ -533,8 +534,10 @@ describe("ensureInstall", () => {
       "node_modules/vitest",
       "apps/admin/node_modules/x",
       "tests/a,b/c/d/node_modules/y",
-    ])
+    ]) {
       mkdirSync(`${repo}/${dir}`, { recursive: true });
+    }
+
     writeFileSync(
       `${repo}/node_modules/vitest/vitest.mjs`,
       "process.exit(0)\n",
@@ -804,8 +807,9 @@ describe("Core hooks are pinned and must be seen to run", () => {
     );
     expect(execute.mock.calls.length).toBe(2);
 
-    for (const [input] of execute.mock.calls)
+    for (const [input] of execute.mock.calls) {
       expect(input.env).toMatchObject({ ASYM_PRE_PUSH_PROFILE: "full" });
+    }
   });
 
   it("pushes to the outbox through the pinned pre-push hook", async () => {

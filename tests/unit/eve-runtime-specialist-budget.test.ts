@@ -30,7 +30,10 @@ describe("Eve specialist model budget", () => {
 
       expect(reservation.allowed).toBe(true);
 
-      if (reservation.allowed) state = reservation.state;
+      if (reservation.allowed) {
+        state = reservation.state;
+      }
+
       state = completeEveSpecialistModelStep({
         state,
         stepKey: `turn:${index}`,
@@ -64,7 +67,9 @@ describe("Eve specialist model budget", () => {
       stepKey: "turn:0",
     });
 
-    if (!reserved.allowed) throw new Error("Expected the first reservation.");
+    if (!reserved.allowed) {
+      throw new Error("Expected the first reservation.");
+    }
 
     const state = completeEveSpecialistModelStep({
       state: reserved.state,
@@ -91,7 +96,9 @@ describe("Eve specialist model budget", () => {
       stepKey: "turn:missing",
     });
 
-    if (!first.allowed) throw new Error("Expected the first reservation.");
+    if (!first.allowed) {
+      throw new Error("Expected the first reservation.");
+    }
 
     const incomplete = completeEveSpecialistModelStep({
       state: first.state,
@@ -115,7 +122,10 @@ describe("Eve specialist model budget", () => {
       stepKey: "turn:failed",
     });
 
-    if (!second.allowed) throw new Error("Expected the second reservation.");
+    if (!second.allowed) {
+      throw new Error("Expected the second reservation.");
+    }
+
     expect(
       failEveSpecialistModelStep({
         state: second.state,
@@ -151,8 +161,10 @@ describe("Eve specialist model budget", () => {
       stepKey: "turn:concurrent",
     });
 
-    if (!concurrent.allowed)
+    if (!concurrent.allowed) {
       throw new Error("Expected concurrent reservation.");
+    }
+
     let liveState = concurrent.state;
 
     const allowed = reserveEveSpecialistModelStepInState({

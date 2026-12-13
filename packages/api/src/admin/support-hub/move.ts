@@ -37,7 +37,9 @@ const retrySchema = z
   .strict();
 
 function assertMoveCommand(error: { code?: string; message?: string } | null) {
-  if (!error) return;
+  if (!error) {
+    return;
+  }
 
   if (error.code === "42501") {
     throw new ApiHttpError(403, "Forbidden");

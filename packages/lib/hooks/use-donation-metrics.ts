@@ -127,7 +127,10 @@ function qualifyShownMoney(
   let total = 0;
 
   for (const d of donations) {
-    if (d.status !== "completed" || giftTime(d) < shownStart) continue;
+    if (d.status !== "completed" || giftTime(d) < shownStart) {
+      continue;
+    }
+
     shown = true;
     total += d.amount;
 
@@ -201,7 +204,10 @@ function aggregateByMonth(
   }
 
   donations.forEach((d) => {
-    if (d.status !== "completed") return;
+    if (d.status !== "completed") {
+      return;
+    }
+
     const date = giftTime(d);
     const key = localMonthKey(date);
     const entry = monthMap.get(key);
@@ -334,7 +340,9 @@ export function useDonationMetrics(
           { signal: controller.signal },
         );
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          return;
+        }
 
         if (!response.ok) {
           const refusal: unknown =
@@ -350,7 +358,9 @@ export function useDonationMetrics(
 
         const result = await response.json();
 
-        if (!isMounted) return;
+        if (!isMounted) {
+          return;
+        }
 
         if (result.error) {
           throw new Error(result.error);
@@ -369,7 +379,9 @@ export function useDonationMetrics(
         });
         dispatch({ type: "settled", error: null });
       } catch (e) {
-        if (!isMounted) return;
+        if (!isMounted) {
+          return;
+        }
 
         dispatch({
           type: "settled",

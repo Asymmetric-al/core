@@ -78,7 +78,10 @@ export function readWebStudioRefusalDigest(
   for (const line of body.split(/\r?\n/)) {
     const match = FLIGHT_ERROR_LINE.exec(line);
 
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
+
     let parsed: unknown;
 
     try {
@@ -93,12 +96,19 @@ export function readWebStudioRefusalDigest(
 
     const digest = (parsed as { digest?: unknown }).digest;
 
-    if (typeof digest !== "string") continue;
+    if (typeof digest !== "string") {
+      continue;
+    }
 
-    if (!digest.startsWith(REFUSAL_DIGEST_PREFIX)) continue;
+    if (!digest.startsWith(REFUSAL_DIGEST_PREFIX)) {
+      continue;
+    }
+
     const named = digest.slice(REFUSAL_DIGEST_PREFIX.length);
 
-    if (isWebStudioRefusal(named)) return named;
+    if (isWebStudioRefusal(named)) {
+      return named;
+    }
   }
 
   return null;
@@ -113,7 +123,10 @@ export function markWebStudioRefusal(
   req: RequestWithContext | null | undefined,
   refusal: WebStudioRefusal,
 ): void {
-  if (!req) return;
+  if (!req) {
+    return;
+  }
+
   req.context ??= {};
   req.context[CONTEXT_KEY] = refusal;
 }
@@ -161,7 +174,10 @@ const REFUSAL_ERROR_NAMES = new Set(["Forbidden", "UnauthorizedError"]);
 export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
   const refusal = readWebStudioRefusal(req);
 
-  if (!refusal || !REFUSAL_ERROR_NAMES.has(error.name)) return;
+  if (!refusal || !REFUSAL_ERROR_NAMES.has(error.name)) {
+    return;
+  }
+
   // Payload merges the request's response headers into its error response.
   const request = req as RequestWithContext;
   request.responseHeaders ??= new Headers();

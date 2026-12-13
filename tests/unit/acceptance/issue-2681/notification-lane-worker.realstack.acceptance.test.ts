@@ -74,7 +74,9 @@ describe.skipIf(!ADMIN_URL)(
           supabaseAdmin: supabaseAdmin(),
         });
 
-        if (record) claimed.push(record);
+        if (record) {
+          claimed.push(record);
+        }
       }
 
       return claimed;
@@ -539,8 +541,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const mine: string[] = [];
 
-        for (let i = 0; i < 20; i += 1)
+        for (let i = 0; i < 20; i += 1) {
           mine.push(await laneRecord(db, w.tenant, { nextIn: -60 - i }));
+        }
 
         const [one, two] = await Promise.all([claimDue(mine), claimDue(mine)]);
         const oneIds = one.map((r) => r.id);
@@ -668,13 +671,15 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const backlog: string[] = [];
 
-        for (let i = 0; i < 101; i += 1)
+        for (let i = 0; i < 101; i += 1) {
           backlog.push(
             await laneRecord(db, a.tenant, {
               nextIn: -7_200 + i,
               createdIn: -7_300 + i,
             }),
           );
+        }
+
         const waiting = await laneRecord(db, b.tenant, { nextIn: -30 });
 
         const { data, error } = await supabaseAdmin().rpc(
@@ -701,13 +706,14 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const backlog: string[] = [];
 
-        for (let i = 0; i < 2_001; i += 1)
+        for (let i = 0; i < 2_001; i += 1) {
           backlog.push(
             await laneRecord(db, a.tenant, {
               ...ENDED,
               retentionIn: -2 * 86_400 + i,
             }),
           );
+        }
 
         const waiting = await laneRecord(db, b.tenant, {
           ...ENDED,
@@ -940,13 +946,14 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const mine: string[] = [];
 
-        for (let i = 0; i < 3; i += 1)
+        for (let i = 0; i < 3; i += 1) {
           mine.push(
             await laneRecord(db, w.tenant, {
               ...ENDED,
               retentionIn: -86_400 - i,
             }),
           );
+        }
 
         const cut = await expireEveNotificationRecords({
           limit: 2,
@@ -962,7 +969,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(all.remaining).toBe(false);
 
-        for (const id of mine) expect(await laneRow(db, id)).toBeUndefined();
+        for (const id of mine) {
+          expect(await laneRow(db, id)).toBeUndefined();
+        }
       } finally {
         await pauseLaneOrgs(db, [w]);
       }

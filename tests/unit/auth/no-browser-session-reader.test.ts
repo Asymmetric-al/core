@@ -76,7 +76,9 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     const aliasRoot = (from: string) => {
       const app = /^apps\/([^/]+)\//.exec(from)?.[1];
 
-      if (!app) return null;
+      if (!app) {
+        return null;
+      }
 
       return app === "factory-console" ? `apps/${app}/src` : `apps/${app}`;
     };
@@ -84,7 +86,9 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
     const resolve = (from: string, specifier: string) => {
       const root = specifier.startsWith("@/") ? aliasRoot(from) : null;
 
-      if (specifier.startsWith("@/") && !root) return undefined;
+      if (specifier.startsWith("@/") && !root) {
+        return undefined;
+      }
 
       const base = root
         ? path.posix.join(root, specifier.slice(2))

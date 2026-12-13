@@ -13,11 +13,17 @@ const ORIGINAL_BASE = process.env.CORE_APP_BASE_PATH;
 const ORIGINAL_SWITCH = process.env.CORE_SERVE_UNDER_PATHS;
 
 afterEach(() => {
-  if (ORIGINAL_BASE === undefined) delete process.env.CORE_APP_BASE_PATH;
-  else process.env.CORE_APP_BASE_PATH = ORIGINAL_BASE;
+  if (ORIGINAL_BASE === undefined) {
+    delete process.env.CORE_APP_BASE_PATH;
+  } else {
+    process.env.CORE_APP_BASE_PATH = ORIGINAL_BASE;
+  }
 
-  if (ORIGINAL_SWITCH === undefined) delete process.env.CORE_SERVE_UNDER_PATHS;
-  else process.env.CORE_SERVE_UNDER_PATHS = ORIGINAL_SWITCH;
+  if (ORIGINAL_SWITCH === undefined) {
+    delete process.env.CORE_SERVE_UNDER_PATHS;
+  } else {
+    process.env.CORE_SERVE_UNDER_PATHS = ORIGINAL_SWITCH;
+  }
 });
 
 describe("app base-path helpers in document-reload", () => {

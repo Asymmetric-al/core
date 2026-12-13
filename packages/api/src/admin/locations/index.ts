@@ -64,10 +64,13 @@ async function readMissionaryNames(sessionClient: RequestSessionClient) {
       { p_limit: DIRECTORY_PAGE, p_offset: page * DIRECTORY_PAGE },
     );
 
-    if (error) throw new ApiHttpError(500, error.message);
+    if (error) {
+      throw new ApiHttpError(500, error.message);
+    }
+
     const rows = z.array(directoryRowSchema).parse(data ?? []);
 
-    for (const row of rows)
+    for (const row of rows) {
       names.push({
         id: row.id,
         full_name:
@@ -75,8 +78,11 @@ async function readMissionaryNames(sessionClient: RequestSessionClient) {
           row.display_name?.trim() ||
           "Unnamed missionary",
       });
+    }
 
-    if (rows.length < DIRECTORY_PAGE) break;
+    if (rows.length < DIRECTORY_PAGE) {
+      break;
+    }
   }
 
   return names.sort((left, right) =>
@@ -93,7 +99,9 @@ export const GET = withOperation(
       .order("sort_key", { ascending: true })
       .order("title", { ascending: true });
 
-    if (error) throw new ApiHttpError(500, error.message);
+    if (error) {
+      throw new ApiHttpError(500, error.message);
+    }
 
     return NextResponse.json({
       locations: locations ?? [],

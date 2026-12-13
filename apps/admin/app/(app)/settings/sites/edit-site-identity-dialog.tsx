@@ -87,7 +87,10 @@ export function EditSiteIdentityDialog({
     footerCredit === target.footer_credit;
 
   const handleOpenChange = (next: boolean) => {
-    if (next || inFlightRef.current) return;
+    if (next || inFlightRef.current) {
+      return;
+    }
+
     focusInputAfterInvalidRef.current = false;
     setError(null);
     onClose();
@@ -96,7 +99,10 @@ export function EditSiteIdentityDialog({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (inFlightRef.current || !target) return;
+    if (inFlightRef.current || !target) {
+      return;
+    }
+
     inFlightRef.current = true;
     const stripped = stripNameEdges(name);
     const nameChanged = stripped !== target.name;
@@ -132,7 +138,9 @@ export function EditSiteIdentityDialog({
       inFlightRef.current = false;
       setPending(false);
 
-      if (saved) onClose();
+      if (saved) {
+        onClose();
+      }
     }
   };
 

@@ -54,7 +54,10 @@ const GATES_HEADING = "## What Each Gate Covers";
 const gatesSection = (() => {
   const start = guide.indexOf(GATES_HEADING);
 
-  if (start < 0) return "";
+  if (start < 0) {
+    return "";
+  }
+
   const next = guide.indexOf("\n## ", start + GATES_HEADING.length);
 
   return guide.slice(start, next < 0 ? undefined : next);
@@ -65,13 +68,20 @@ const subBullets = (gate: string): string[] => {
   const lines = gatesSection.split("\n");
   const at = lines.findIndex((l) => l.trim() === `- \`${gate}\` covers:`);
 
-  if (at < 0) return [];
+  if (at < 0) {
+    return [];
+  }
+
   const out: string[] = [];
 
   for (const line of lines.slice(at + 1)) {
-    if (/^- /.test(line) || line.trim() === "") break;
+    if (/^- /.test(line) || line.trim() === "") {
+      break;
+    }
 
-    if (/^ {2}- /.test(line)) out.push(line);
+    if (/^ {2}- /.test(line)) {
+      out.push(line);
+    }
   }
 
   return out;

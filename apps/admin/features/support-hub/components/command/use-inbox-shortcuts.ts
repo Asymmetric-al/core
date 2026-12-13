@@ -48,7 +48,9 @@ function inboxRegion({
   containerRef,
   sheetRef,
 }: Options): ShortcutOptions["within"] {
-  if (!containerRef || !sheetRef) return containerRef;
+  if (!containerRef || !sheetRef) {
+    return containerRef;
+  }
 
   return () => {
     const sheet = sheetRef.current;

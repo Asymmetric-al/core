@@ -60,10 +60,15 @@ const AMOUNT_PATTERN = /^\$?(\d{1,3}(?:,\d{3})+|\d+)?(?:\.(\d{1,2}))?$/;
 export function parseAmountToCents(text: string | undefined): number | null {
   const match = AMOUNT_PATTERN.exec((text ?? "").trim());
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
+
   const [, whole = "", fraction] = match;
 
-  if (whole === "" && fraction === undefined) return null;
+  if (whole === "" && fraction === undefined) {
+    return null;
+  }
 
   const cents =
     Number(whole.replaceAll(",", "") || "0") * 100 +
@@ -261,9 +266,13 @@ export function giftTakesCorrectedReceipt(
   },
   after: { paymentStatus?: string } = {},
 ): boolean {
-  if (gift.shared.receiptStatus === "sent") return true;
+  if (gift.shared.receiptStatus === "sent") {
+    return true;
+  }
 
-  if (!gift.stagedGift || gift.stagedGift.status === "refunded") return false;
+  if (!gift.stagedGift || gift.stagedGift.status === "refunded") {
+    return false;
+  }
 
   return isCompletedContributionPaymentStatus(
     after.paymentStatus ?? gift.shared.paymentStatus ?? null,

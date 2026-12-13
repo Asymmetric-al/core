@@ -53,14 +53,16 @@ it.each(["read", "claim", "send"])(
     admin.mockReturnValue({ client, error: null });
     const dispatch = vi.fn();
 
-    if (failure === "claim")
+    if (failure === "claim") {
       dispatch.mockRejectedValue(new Error("private diagnostic"));
-    else
+    } else {
       dispatch.mockResolvedValue({
         outcome: "failed",
         request: {} as WorkflowDispatchRequest,
         error: "private diagnostic",
       });
+    }
+
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     await handOffMemberInvitation(ref, { dispatchWithWorkClaim: dispatch });
     expect(warn).toHaveBeenCalledExactlyOnceWith(
@@ -80,13 +82,14 @@ it("returns host_remapped when mint returns 42501 for a live unminted invitation
   const inviter = randomUUID();
 
   const rpc = vi.fn(async (fn: string) => {
-    if (fn === "mint_member_invitation")
+    if (fn === "mint_member_invitation") {
       return {
         data: null,
         error: { code: "42501", message: "permission denied" },
       };
+    }
 
-    if (fn === "read_member_invitation_dispatch")
+    if (fn === "read_member_invitation_dispatch") {
       return {
         data: {
           status: "dispatched",
@@ -97,6 +100,7 @@ it("returns host_remapped when mint returns 42501 for a live unminted invitation
         },
         error: null,
       };
+    }
 
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
@@ -132,14 +136,16 @@ it.each([
   };
 
   const rpc = vi.fn(async (fn: string) => {
-    if (fn === "mint_member_invitation")
+    if (fn === "mint_member_invitation") {
       return {
         data: null,
         error: { code: "42501", message: "permission denied" },
       };
+    }
 
-    if (fn === "read_member_invitation_dispatch")
+    if (fn === "read_member_invitation_dispatch") {
       return { data: rereadData, error: null };
+    }
 
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
@@ -156,11 +162,12 @@ it("throws AuthMailStoreUnavailableError when rereading after a 42501 mint refus
   };
 
   const rpc = vi.fn(async (fn: string) => {
-    if (fn === "mint_member_invitation")
+    if (fn === "mint_member_invitation") {
       return {
         data: null,
         error: { code: "42501", message: "permission denied" },
       };
+    }
 
     return { data: null, error: { message: "db temporarily down" } };
   });
@@ -200,16 +207,17 @@ it("recovers and mints when a live unminted invitation remaps A -> B -> A betwee
     if (fn === "mint_member_invitation") {
       mintCalls += 1;
 
-      if (mintCalls === 1)
+      if (mintCalls === 1) {
         return {
           data: null,
           error: { code: "42501", message: "permission denied" },
         };
+      }
 
       return { data: mintedPayload, error: null };
     }
 
-    if (fn === "read_member_invitation_dispatch")
+    if (fn === "read_member_invitation_dispatch") {
       return {
         data: {
           status: "dispatched",
@@ -220,6 +228,7 @@ it("recovers and mints when a live unminted invitation remaps A -> B -> A betwee
         },
         error: null,
       };
+    }
 
     return { data: null, error: { message: `unexpected ${fn}` } };
   });
@@ -240,11 +249,12 @@ it("returns host_remapped when a flapping host remaps A -> B -> A -> B across th
   let readCalls = 0;
 
   const rpc = vi.fn(async (fn: string) => {
-    if (fn === "mint_member_invitation")
+    if (fn === "mint_member_invitation") {
       return {
         data: null,
         error: { code: "42501", message: "permission denied" },
       };
+    }
 
     if (fn === "read_member_invitation_dispatch") {
       readCalls += 1;
@@ -353,8 +363,9 @@ it.each(["pending", "dispatched", "failed"] as const)(
                 reject?: (reason: unknown) => unknown,
               ) => {
                 for (const row of rows) {
-                  if (filters.every((keep) => keep(row)))
+                  if (filters.every((keep) => keep(row))) {
                     Object.assign(row, patch);
+                  }
                 }
 
                 return Promise.resolve({ error: null }).then(resolve, reject);

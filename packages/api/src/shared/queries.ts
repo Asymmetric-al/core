@@ -72,7 +72,9 @@ export async function findOwnDonor<Row = { id: string }>(
 
   const partyId = (link as { party_id?: string | null } | null)?.party_id;
 
-  if (!partyId) return { status: "none" };
+  if (!partyId) {
+    return { status: "none" };
+  }
 
   const { data: donors, error: donorsError } = await supabase
     .from("donors")
@@ -87,9 +89,13 @@ export async function findOwnDonor<Row = { id: string }>(
 
   const rows = (donors ?? []) as unknown as Row[];
 
-  if (rows.length === 0) return { status: "none" };
+  if (rows.length === 0) {
+    return { status: "none" };
+  }
 
-  if (rows.length > 1) return { status: "multiple" };
+  if (rows.length > 1) {
+    return { status: "multiple" };
+  }
 
   return { status: "found", donor: rows[0]! };
 }
@@ -152,7 +158,9 @@ export async function linkedLoginsByParty(
   const logins = new Map<string, string>();
 
   for (const [party, users] of linked) {
-    if (users.length === 1) logins.set(party, users[0]!);
+    if (users.length === 1) {
+      logins.set(party, users[0]!);
+    }
   }
 
   return logins;
@@ -180,7 +188,9 @@ export async function missionariesWithLoginProfiles(
     .eq("tenant_id", tenantId)
     .in("id", missionaryIds);
 
-  if (workers.error) return { data: [], error: workers.error };
+  if (workers.error) {
+    return { data: [], error: workers.error };
+  }
 
   const rows = (workers.data ?? []) as {
     id: string;
@@ -209,7 +219,9 @@ export async function missionariesWithLoginProfiles(
           .in("id", loginIds)
       : { data: [], error: null };
 
-  if (profiles.error) return { data: [], error: profiles.error };
+  if (profiles.error) {
+    return { data: [], error: profiles.error };
+  }
 
   const byId = new Map(
     ((profiles.data ?? []) as (LoginProfileLabel & { id: string })[]).map(

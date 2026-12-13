@@ -85,7 +85,9 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
     };
 
     page.on("console", (message) => {
-      if (message.type() === "error") recordRenderError(message.text());
+      if (message.type() === "error") {
+        recordRenderError(message.text());
+      }
     });
     page.on("pageerror", (error) => recordRenderError(error.message));
 
@@ -321,7 +323,9 @@ test.describe("@cms Web Studio native shell (D-18: WP6 part 2b keys a Web Studio
             .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
             .first();
 
-          if (await toggle.isVisible()) await toggle.click();
+          if (await toggle.isVisible()) {
+            await toggle.click();
+          }
         }
 
         await combobox.click();

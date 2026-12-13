@@ -196,7 +196,10 @@ describe("Eve engineering monitor collectors", () => {
 
     const client = {
       from: (table: string) => {
-        if (table === "eve_audit_events") return { insert };
+        if (table === "eve_audit_events") {
+          return { insert };
+        }
+
         throw new Error(`Unexpected table: ${table}`);
       },
       rpc: async (name: string, args: Record<string, unknown>) => {

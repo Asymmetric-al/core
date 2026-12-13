@@ -89,7 +89,10 @@ const matches = (step: WorkflowStep, key: string) =>
 // The runner's reading of a step condition: one without a status function
 // runs only while every earlier step succeeded, as if it began `success() &&`.
 function stepCondition(step: WorkflowStep): string {
-  if (step.if === undefined) return "success()";
+  if (step.if === undefined) {
+    return "success()";
+  }
+
   const source = unwrapExpression(String(step.if));
 
   return usesStatusFunction(parseExpression(source))
@@ -132,23 +135,33 @@ function simulate(
     const id = typeof step.id === "string" ? step.id : null;
 
     if (!shouldRun) {
-      if (id) outcomes[id] = "skipped";
+      if (id) {
+        outcomes[id] = "skipped";
+      }
+
       continue;
     }
 
     ran.push(name);
 
     if (cancelledDuring !== undefined && matches(step, cancelledDuring)) {
-      if (id) outcomes[id] = "cancelled";
+      if (id) {
+        outcomes[id] = "cancelled";
+      }
+
       cancelled = true;
       continue;
     }
 
     const fails = failing.some((key) => matches(step, key));
 
-    if (id) outcomes[id] = fails ? "failure" : "success";
+    if (id) {
+      outcomes[id] = fails ? "failure" : "success";
+    }
 
-    if (fails) failed = true;
+    if (fails) {
+      failed = true;
+    }
   }
 
   return { ran, failed, cancelled, outcomes };
@@ -398,10 +411,12 @@ describe("Shadscan reporting workflow", () => {
     for (const step of [
       stepWith(publishScores, publishJob),
       stepWith(publishUnavailable, publishJob),
-    ])
+    ]) {
       expect((step.env as Record<string, unknown>).GH_TOKEN).toBe(
         "${{ github.token }}",
       );
+    }
+
     expect(job.permissions).toEqual({
       contents: "read",
       issues: "write",
@@ -456,7 +471,8 @@ describe("CI keeps Shadscan off the required path", () => {
     const integrity = (jobs.integrity?.steps ?? []) as WorkflowStep[];
     expect(integrity.length).toBeGreaterThan(0);
 
-    for (const step of integrity)
+    for (const step of integrity) {
       expect(JSON.stringify(step)).not.toMatch(/shadscan/i);
+    }
   });
 });

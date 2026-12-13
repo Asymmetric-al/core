@@ -110,7 +110,10 @@ export const STATUS_CONFIG: Record<
 };
 
 export function getDueDateStatus(dueDate: string | null | undefined) {
-  if (!dueDate) return null;
+  if (!dueDate) {
+    return null;
+  }
+
   const date = new Date(dueDate);
   const now = new Date();
   now.setHours(0, 0, 0, 0);

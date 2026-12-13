@@ -111,7 +111,9 @@ function column(columns: Columns, name: string) {
     (candidate) => candidate?.name === name,
   );
 
-  if (!found) throw new Error(`cms constraint: no column ${name}`);
+  if (!found) {
+    throw new Error(`cms constraint: no column ${name}`);
+  }
 
   return found as never;
 }
@@ -121,7 +123,9 @@ function tableColumns(table: unknown): Columns {
     candidate.description?.includes("Columns"),
   );
 
-  if (!symbol) throw new Error("cms constraint: table has no columns");
+  if (!symbol) {
+    throw new Error("cms constraint: table has no columns");
+  }
 
   return (table as Record<symbol, Columns>)[symbol] as Columns;
 }

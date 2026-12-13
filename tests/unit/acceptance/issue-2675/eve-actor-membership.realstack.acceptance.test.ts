@@ -108,11 +108,12 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           [id, role, tenant],
         );
 
-        if (tenant !== null)
+        if (tenant !== null) {
           await db.query(
             "insert into authz.memberships (user_id, tenant_id, role) values ($1, $2, 'donor')",
             [id, tenant],
           );
+        }
 
         if (staff) {
           const [staffTenant, flagged, live] = staff;
@@ -121,11 +122,12 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
             [id, staffTenant, flagged],
           );
 
-          if (!live)
+          if (!live) {
             await db.query(
               "update authz.memberships set is_active = false where user_id = $1 and role = 'staff'",
               [id],
             );
+          }
         }
       }
 
@@ -374,10 +376,12 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           ["superAdminFlagged", "super_admin"],
           ["staffProfileFlagged", "admin"],
           ["staffProfileFlagged", "super_admin"],
-        ] as const)
+        ] as const) {
           expect(
             await safetyControl(person, TA, role, "clear_emergency"),
           ).toMatch(/invalid_eve_release_safety_control/);
+        }
+
         expect(await state()).toEqual(disabled);
       }));
 
@@ -519,7 +523,10 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
     it("no longer admits a platform owner with no row in the tenant as the policy actor, on the operator list or not (WP2c)", () =>
       tx(async () => {
         for (const listed of [false, true]) {
-          if (listed) await onList("platformOwnerNoTenant");
+          if (listed) {
+            await onList("platformOwnerNoTenant");
+          }
+
           expect(
             await check(
               "assert_eve_policy_actor_tenant",
@@ -588,8 +595,9 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "staffProfileFlagged",
           "otherTenantProfileFlagged",
           "superAdminFlagged",
-        ] as const)
+        ] as const) {
           expect([person, await recipient(person)]).toEqual([person, null]);
+        }
       }));
 
     it("refuses as a notification recipient a super_admin profile, an operator, a member without the flag, a revoked row, another tenant's administrator, and one with no email", () =>
@@ -606,11 +614,12 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "revoked",
           "adminOfB",
           "staffProfileFlagged",
-        ] as const)
+        ] as const) {
           expect([person, await recipient(person)]).toEqual([
             person,
             expect.stringMatching(/eve_notification_platform_owner_required/),
           ]);
+        }
       }));
 
     async function triggerFixture(table: string, validate: string) {
@@ -719,13 +728,14 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           "adminOfB",
           "revoked",
           "platformOwnerNoTenant",
-        ] as const)
+        ] as const) {
           expect([person, await aiGrant(person)]).toEqual([
             person,
             expect.stringMatching(
               /eve_ai_settings_grant_profile_tenant_mismatch/,
             ),
           ]);
+        }
       }));
 
     // As WP2a's contribution triggers do (NR-49): a reference an update leaves
@@ -772,7 +782,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
           ["adminOfB", "staffProfileFlagged"],
           ["unflagged", "adminOfB"],
           ["revoked", "staffProfileFlagged"],
-        ] as const)
+        ] as const) {
           expect([
             grantee,
             granter,
@@ -784,6 +794,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
               /eve_policy_permission_profile_tenant_mismatch/,
             ),
           ]);
+        }
       }));
   });
 
@@ -836,10 +847,11 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       await db.query("savepoint signed_in");
 
       try {
-        if (person)
+        if (person) {
           await db.query("select set_config('request.jwt.claims', $1, true)", [
             JSON.stringify({ role: "authenticated", sub: people[person], aal }),
           ]);
+        }
 
         return await run();
       } finally {

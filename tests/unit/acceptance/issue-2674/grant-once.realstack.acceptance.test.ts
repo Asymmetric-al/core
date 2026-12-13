@@ -58,8 +58,10 @@ async function removeCommitted(
       "delete from public.eve_budget_emergency_overrides where tenant_id = any($1::uuid[])",
       "delete from public.eve_policy_permission_grants where tenant_id = any($1::uuid[])",
       "delete from public.eve_audit_events where tenant_id = any($1::uuid[])",
-    ])
+    ]) {
       await db.query(sql, [rows.tenants]);
+    }
+
     await db.query(
       "delete from public.eve_model_budget_overrides where created_by_profile_id = any($1::uuid[])",
       [rows.users],
@@ -81,8 +83,10 @@ async function removeCommitted(
       "delete from authz.memberships where user_id = any($1::uuid[])",
       "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
       "delete from auth.users where id = any($1::uuid[])",
-    ])
+    ]) {
       await db.query(sql, [rows.users]);
+    }
+
     await db.query("delete from public.tenants where id = any($1::uuid[])", [
       rows.tenants,
     ]);
@@ -135,13 +139,14 @@ describe.skipIf(!ADMIN_URL)(
             [id, `${key}-${id}@example.invalid`, TA],
           );
 
-          for (const tenant of [TA, TB])
+          for (const tenant of [TA, TB]) {
             rows[`${key}:${tenant}`] = (
               await db.query(
                 "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', true, true) returning id",
                 [id, tenant],
               )
             ).rows[0].id;
+          }
         }
 
         for (const person of ["actor", "other"] as const) {
@@ -150,11 +155,12 @@ describe.skipIf(!ADMIN_URL)(
             [people[person]],
           );
 
-          for (const tenant of [TA, TB])
+          for (const tenant of [TA, TB]) {
             await db.query(
               "insert into public.eve_policy_permission_grants (tenant_id, profile_id, granted_by_profile_id, permission) values ($1, $2, $3, 'budget.emergency_override')",
               [tenant, people[person], people.granter],
             );
+          }
         }
 
         await fn();
@@ -200,7 +206,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows.map((row) => row.locktype);
 
-        if (waits.length) return waits;
+        if (waits.length) {
+          return waits;
+        }
+
         await new Promise((done) => setTimeout(done, 25));
       }
 
@@ -275,7 +284,9 @@ describe.skipIf(!ADMIN_URL)(
         tx(async () => {
           const ids = [randomUUID(), randomUUID()];
 
-          for (const id of ids) expect((await grant(id)).error).toBeNull();
+          for (const id of ids) {
+            expect((await grant(id)).error).toBeNull();
+          }
 
           expect(await grants(ids)).toBe(2);
           expect(await decisions()).toBe(2);
@@ -309,7 +320,9 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].id as string;
 
-            if (user === actor) assignment = row;
+            if (user === actor) {
+              assignment = row;
+            }
           }
 
           await db.query(
@@ -528,8 +541,9 @@ describe.skipIf(!ADMIN_URL)(
           const policyId = await activePolicy();
           const ids = [randomUUID(), randomUUID()];
 
-          for (const id of ids)
+          for (const id of ids) {
             expect((await grant(id, policyId)).error).toBeNull();
+          }
 
           expect(await grants(ids)).toBe(2);
           expect(await audits()).toBe(2);

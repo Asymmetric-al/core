@@ -29,13 +29,18 @@ export async function withStaffPostAuthors<T extends { id: string }>(
   sessionClient: Pick<RequestSessionClient, "rpc">,
   posts: T[],
 ): Promise<(T & { author: StaffPostAuthor })[]> {
-  if (posts.length === 0) return [];
+  if (posts.length === 0) {
+    return [];
+  }
 
   const { data, error } = await sessionClient.rpc("staff_post_authors", {
     p_post_ids: posts.map((post) => post.id),
   });
 
-  if (error) throw error;
+  if (error) {
+    throw error;
+  }
+
   const parsed = staffPostAuthorRowsSchema.safeParse(data ?? []);
 
   if (!parsed.success) {
@@ -85,17 +90,25 @@ export const GET = withOperation(
       .order("created_at", { ascending: false })
       .range(offset, offset + limit - 1);
 
-    if (statuses.length === 1) query = query.eq("status", statuses[0]!);
-    else if (statuses.length > 1) query = query.in("status", statuses);
+    if (statuses.length === 1) {
+      query = query.eq("status", statuses[0]!);
+    } else if (statuses.length > 1) {
+      query = query.in("status", statuses);
+    }
 
-    if (reviewStates.length === 1)
+    if (reviewStates.length === 1) {
       query = query.eq("review_state", reviewStates[0]!);
-    else if (reviewStates.length > 1)
+    } else if (reviewStates.length > 1) {
       query = query.in("review_state", reviewStates);
+    }
 
-    if (visibility) query = query.eq("visibility", visibility);
+    if (visibility) {
+      query = query.eq("visibility", visibility);
+    }
 
-    if (postType) query = query.eq("post_type", postType);
+    if (postType) {
+      query = query.eq("post_type", postType);
+    }
 
     const { data: posts, error, count: filteredCount } = await query;
 
@@ -111,7 +124,9 @@ export const GET = withOperation(
         .select("*", { count: "exact", head: true })
         .eq("tenant_id", ctx.tenantId);
 
-      if (column && value) count = count.eq(column, value);
+      if (column && value) {
+        count = count.eq(column, value);
+      }
 
       return count;
     };

@@ -212,7 +212,9 @@ export function runEveBuild({
     stdio: "inherit",
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return result.status ?? 1;
 }
@@ -232,7 +234,10 @@ if (
           ? "artifacts"
           : undefined;
 
-    if (service || mode) args.shift();
+    if (service || mode) {
+      args.shift();
+    }
+
     process.exitCode = runEveBuild({ args, service, mode });
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);

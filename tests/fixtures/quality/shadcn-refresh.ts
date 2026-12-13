@@ -93,8 +93,9 @@ export function refreshFixture(root: string) {
     support,
     `packages/ui/${adapter}`,
     ...baseline.files.map((entry) => `packages/ui/${entry.localPath}`),
-  ])
+  ]) {
     write(file, `${file}\r\n`);
+  }
 
   for (const mapping of SHADCN_SOURCE_MAPPINGS) {
     write(`packages/ui/${mapping.entrypoint}`, "facade");
@@ -191,7 +192,9 @@ console.log(output);`,
       },
     });
 
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw result.error;
+    }
 
     return result;
   };

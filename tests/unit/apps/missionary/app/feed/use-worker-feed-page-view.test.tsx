@@ -390,8 +390,9 @@ describe("published request ownership", () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
 
-      if (url.includes("status=published"))
+      if (url.includes("status=published")) {
         return ++calls === 1 ? older.promise : newer.promise;
+      }
 
       return jsonResponse(
         200,
@@ -428,7 +429,9 @@ describe("published request ownership", () => {
       if (url.includes("status=published")) {
         calls += 1;
 
-        if (calls === 1) return jsonResponse(500, { error: "first failure" });
+        if (calls === 1) {
+          return jsonResponse(500, { error: "first failure" });
+        }
 
         return calls === 2 ? older.promise : newer.promise;
       }
@@ -614,17 +617,19 @@ describe("composer autosave", () => {
     let finishAutosave!: (response: Response) => void;
     const base = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation(async (input, init) => {
-      if (String(input).startsWith("/api/posts?status=draft"))
+      if (String(input).startsWith("/api/posts?status=draft")) {
         return jsonResponse(200, { posts: [remountDraft] });
+      }
 
       if (
         String(input) === "/api/posts/post-remount" &&
         init?.method === "PATCH"
       ) {
-        if (JSON.parse(String(init.body)).status === "draft")
+        if (JSON.parse(String(init.body)).status === "draft") {
           return new Promise<Response>((resolve) => {
             finishAutosave = resolve;
           });
+        }
 
         return jsonResponse(200, {
           post: { ...remountDraft, status: "published" },
@@ -799,7 +804,9 @@ describe("follower requests", () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
 
-      if (url.startsWith("/api/posts")) return jsonResponse(200, { posts: [] });
+      if (url.startsWith("/api/posts")) {
+        return jsonResponse(200, { posts: [] });
+      }
 
       if (url.startsWith("/api/follower-requests?")) {
         return jsonResponse(200, { requests: [request] });
@@ -911,7 +918,9 @@ describe("unsaved writing", () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
 
-      if (url.startsWith("/api/posts")) return jsonResponse(200, { posts: [] });
+      if (url.startsWith("/api/posts")) {
+        return jsonResponse(200, { posts: [] });
+      }
 
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
@@ -936,7 +945,9 @@ describe("a refused save", () => {
         return jsonResponse(status, { error: "refused" });
       }
 
-      if (url.startsWith("/api/posts")) return jsonResponse(200, { posts: [] });
+      if (url.startsWith("/api/posts")) {
+        return jsonResponse(200, { posts: [] });
+      }
 
       if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
@@ -1001,22 +1012,31 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
       const url = String(input);
 
       if (url === "/api/posts/post-1/withdraw") {
-        if (!["submitted", "approved"].includes(stored.review_state))
+        if (!["submitted", "approved"].includes(stored.review_state)) {
           return ALREADY_WITHDRAWN();
+        }
+
         const answer = await withdraw();
 
-        if (answer.ok) stored.review_state = "withdrawn";
+        if (answer.ok) {
+          stored.review_state = "withdrawn";
+        }
 
         return answer;
       }
 
-      if (url.startsWith("/api/posts?status=published"))
+      if (url.startsWith("/api/posts?status=published")) {
         return jsonResponse(200, { posts: [{ ...stored }] });
+      }
 
-      if (url.startsWith("/api/posts")) return jsonResponse(200, { posts: [] });
+      if (url.startsWith("/api/posts")) {
+        return jsonResponse(200, { posts: [] });
+      }
 
-      if (url.startsWith("/api/follower-requests"))
+      if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
+      }
+
       throw new Error(`unexpected fetch ${url}`);
     });
   }
@@ -1070,12 +1090,15 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
     fetchMock.mockImplementation(async (input, init) => {
       const url = String(input);
 
-      if (url === "/api/posts" && init?.method === "POST")
+      if (url === "/api/posts" && init?.method === "POST") {
         return jsonResponse(201, { post: { ...stored } });
+      }
 
       if (url === "/api/posts/post-1/withdraw") {
-        if (!["submitted", "approved"].includes(stored.review_state))
+        if (!["submitted", "approved"].includes(stored.review_state)) {
           return ALREADY_WITHDRAWN();
+        }
+
         stored.review_state = "withdrawn";
 
         return jsonResponse(200, { success: true });
@@ -1084,17 +1107,25 @@ describe("withdrawing one's own update (AL-2680, WP7 pull request 1)", () => {
       if (url.startsWith("/api/posts?status=published")) {
         reads += 1;
 
-        if (reads === 1) return jsonResponse(500, { error: "first failure" });
+        if (reads === 1) {
+          return jsonResponse(500, { error: "first failure" });
+        }
 
-        if (reads === 2) return retry.promise;
+        if (reads === 2) {
+          return retry.promise;
+        }
 
         return jsonResponse(200, { posts: [{ ...stored }] });
       }
 
-      if (url.startsWith("/api/posts")) return jsonResponse(200, { posts: [] });
+      if (url.startsWith("/api/posts")) {
+        return jsonResponse(200, { posts: [] });
+      }
 
-      if (url.startsWith("/api/follower-requests"))
+      if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
+      }
+
       throw new Error(`unexpected fetch ${url}`);
     });
     const { result } = renderHook(() => useWorkerFeedPageView());
@@ -1146,13 +1177,14 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
       if (url === "/api/posts" && init?.method === "POST") {
         const response = answer();
 
-        if (response.ok)
+        if (response.ok) {
           created = {
             ...(JSON.parse(String(init.body)) as Record<string, unknown>),
             id: "post-9",
             created_at: "2026-11-29T08:00:00.000Z",
             updated_at: "2026-11-29T08:00:00.000Z",
           };
+        }
 
         return response;
       }
@@ -1171,8 +1203,10 @@ describe("what the page says after a save (AL-2680, round 2, G2)", () => {
         });
       }
 
-      if (url.startsWith("/api/follower-requests"))
+      if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
+      }
+
       throw new Error(`unexpected fetch ${url}`);
     });
   }
@@ -1239,18 +1273,23 @@ describe("fix round C5: the not-set-up answer anywhere on Updates switches the p
       const url = String(input);
       const method = init?.method ?? "GET";
 
-      if (refused(url, method)) return jsonResponse(409, REFUSAL);
+      if (refused(url, method)) {
+        return jsonResponse(409, REFUSAL);
+      }
 
-      if (url.startsWith("/api/posts?status=published"))
+      if (url.startsWith("/api/posts?status=published")) {
         return jsonResponse(200, { posts: [published] });
+      }
 
-      if (url.startsWith("/api/posts?"))
+      if (url.startsWith("/api/posts?")) {
         return jsonResponse(200, { posts: [] });
+      }
 
-      if (url.startsWith("/api/follower-requests?"))
+      if (url.startsWith("/api/follower-requests?")) {
         return jsonResponse(200, {
           requests: [{ id: "req-1", name: "Pat", status: "pending" }],
         });
+      }
 
       return jsonResponse(200, { success: true });
     });
@@ -1323,7 +1362,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
   };
 
   const sentStatus = (value: unknown): Row["status"] => {
-    if (value === "draft" || value === "published") return value;
+    if (value === "draft" || value === "published") {
+      return value;
+    }
+
     throw new Error(`the page sent the status ${String(value)}`);
   };
 
@@ -1383,12 +1425,13 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       const url = String(input);
       const method = init?.method ?? "GET";
 
-      if (refuse(url, method))
+      if (refuse(url, method)) {
         return jsonResponse(409, {
           error:
             "Your sign-in isn’t connected to a worker record in this organization yet.",
           code: "WORKER_RECORD_NOT_SET_UP",
         });
+      }
 
       if (url === "/api/posts" && method === "POST") {
         const body = JSON.parse(String(init!.body)) as Record<string, unknown>;
@@ -1427,11 +1470,14 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         if (
           body.expected_updated_at != null &&
           body.expected_updated_at !== row.updated_at
-        )
+        ) {
           return jsonResponse(409, { error: CHANGED });
+        }
 
-        if (body.autosave === true && row.status !== "draft")
+        if (body.autosave === true && row.status !== "draft") {
           return jsonResponse(409, { error: CHANGED });
+        }
+
         saves += 1;
         Object.assign(row, {
           title: String(body.title ?? "").trim() || null,
@@ -1450,9 +1496,14 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           ? jsonResponse(200, { post: { id: row.id }, ...bound })
           : jsonResponse(200, { post: { ...row }, ...bound });
 
-        if (bare.includes(saves)) afterBareSave?.();
+        if (bare.includes(saves)) {
+          afterBareSave?.();
+        }
 
-        if (!holdNextAnswer) return answer;
+        if (!holdNextAnswer) {
+          return answer;
+        }
+
         holdNextAnswer = false;
 
         return new Promise<Response>((resolve) =>
@@ -1471,10 +1522,12 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       if (withdrawn) {
         const row = stored.get(withdrawn[1]!)!;
 
-        if (!["submitted", "approved"].includes(row.review_state ?? ""))
+        if (!["submitted", "approved"].includes(row.review_state ?? "")) {
           return jsonResponse(409, {
             error: "Only a submitted or approved update can be withdrawn",
           });
+        }
+
         Object.assign(row, { review_state: "withdrawn" });
 
         return jsonResponse(200, { success: true });
@@ -1486,7 +1539,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const status = params.get("status") ?? "published";
         const at = deferStatuses.findIndex((entry) => entry.status === status);
 
-        if (at === -1) return answer();
+        if (at === -1) {
+          return answer();
+        }
+
         const [entry] = deferStatuses.splice(at, 1);
         const snapshot = entry?.atRelease ? null : answer();
 
@@ -1498,8 +1554,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         );
       }
 
-      if (url.startsWith("/api/follower-requests"))
+      if (url.startsWith("/api/follower-requests")) {
         return jsonResponse(200, { requests: [] });
+      }
+
       throw new Error(`unexpected fetch ${url}`);
     });
 
@@ -1637,12 +1695,14 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       const srv = server();
       const { result } = await editing(srv);
 
-      for (let i = 1; i <= 10; i += 1)
+      for (let i = 1; i <= 10; i += 1) {
         srv.add({
           ...srv.stored.get("draft-1")!,
           id: `newer-${i}`,
           created_at: `2026-11-27T11:${String(i).padStart(2, "0")}:00.000Z`,
         });
+      }
+
       act(() => result.current.setPostContent("<p>Two</p>"));
       await act(() => result.current.handlePost("draft"));
       const saved = result.current.drafts.find((post) => post.id === "draft-1");
@@ -2108,10 +2168,11 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         fetchMock.mockImplementation(async (input, init) => {
           const answer = await base(input, init);
 
-          if (String(input) === "/api/posts" && init?.method === "POST")
+          if (String(input) === "/api/posts" && init?.method === "POST") {
             srv.otherTab([...srv.stored.keys()].at(-1)!, {
               content: "<p>Other tab</p>",
             });
+          }
 
           return answer;
         });
@@ -2223,8 +2284,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         expect(view.result.current.saveHold?.message).toBe(CHANGED);
         await act(() => view.result.current.refreshHeldUpdate());
 
-        if (view.result.current.pendingEdit)
+        if (view.result.current.pendingEdit) {
           act(() => view.result.current.confirmEditPost());
+        }
+
         expect(view.result.current.postContent).toBe("<p>Other tab</p>");
         expect(view.result.current.saveHold?.message).toBe(
           "Refresh this update before you save it. What you wrote is still here.",
@@ -2388,8 +2451,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       ) {
         await act(() => view.result.current.refreshHeldUpdate());
 
-        if (view.result.current.pendingEdit)
+        if (view.result.current.pendingEdit) {
           act(() => view.result.current.confirmEditPost());
+        }
+
         expect(view.result.current.editingPostId).toBe("draft-1");
         expect(view.result.current.saveHold).toBeNull();
       }
@@ -2455,8 +2520,10 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
       ) {
         await act(() => view.result.current.refreshHeldUpdate());
 
-        if (view.result.current.pendingEdit)
+        if (view.result.current.pendingEdit) {
           act(() => view.result.current.confirmEditPost());
+        }
+
         expect(view.result.current.saveHold).toBeNull();
       }
 
@@ -2789,8 +2856,12 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
               url.startsWith("/api/follower-requests") ||
               url.startsWith("/api/posts?status=draft");
 
-            if (url.startsWith("/api/posts?status=published") && publishedFails)
+            if (
+              url.startsWith("/api/posts?status=published") &&
+              publishedFails
+            ) {
               return jsonResponse(500, { error: "unavailable" });
+            }
 
             if (gated && mode === "refused") {
               await new Promise((resolve) => setTimeout(resolve, 15));
@@ -2802,8 +2873,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
               (gated && mode === "failing") ||
               (mode === "requests-only" &&
                 url.startsWith("/api/posts?status=draft"))
-            )
+            ) {
               return jsonResponse(500, { error: "unavailable" });
+            }
 
             return base(input, init);
           });
@@ -2855,8 +2927,9 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
             if (
               String(input).startsWith("/api/follower-requests") &&
               ++calls === 1
-            )
+            ) {
               return first.promise;
+            }
 
             return base(input, init);
           });
@@ -2884,10 +2957,11 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           const delayed = Promise.withResolvers<Response>();
           let calls = 0;
           fetchMock.mockImplementation((input, init) => {
-            if (String(input).startsWith("/api/follower-requests"))
+            if (String(input).startsWith("/api/follower-requests")) {
               return ++calls === 1
                 ? delayed.promise
                 : Promise.resolve(jsonResponse(500, { error: "unavailable" }));
+            }
 
             return base(input, init);
           });
@@ -2911,14 +2985,16 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           fetchMock.mockImplementation((input, init) => {
             const url = String(input);
 
-            if (url.includes("status=published") && ++publishedCalls === 1)
+            if (url.includes("status=published") && ++publishedCalls === 1) {
               return published.promise;
+            }
 
             if (
               url.startsWith("/api/follower-requests") &&
               ++followerCalls === 2
-            )
+            ) {
               return follower.promise;
+            }
 
             return base(input, init);
           });
@@ -2948,10 +3024,12 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
             window.dispatchEvent(new Event("focus"));
           });
 
-          for (let step = 0; step < 6; step += 1)
+          for (let step = 0; step < 6; step += 1) {
             await act(async () => {
               await new Promise((resolve) => setTimeout(resolve, 5));
             });
+          }
+
           await act(async () => {
             await new Promise((resolve) => setTimeout(resolve, 40));
           });

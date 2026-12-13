@@ -189,8 +189,9 @@ function DashboardHomeContent({
 
   const [inUse, setInUse] = React.useState(false);
 
-  if (!inUse && !notSetUp && (!portalLoading || portalRetry.retrying))
+  if (!inUse && !notSetUp && (!portalLoading || portalRetry.retrying)) {
     setInUse(true);
+  }
 
   if (notSetUp) {
     return (

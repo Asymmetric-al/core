@@ -20,8 +20,9 @@ const roots: string[] = [];
 afterEach(() => {
   vi.unstubAllEnvs();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function validConfig(): Json {

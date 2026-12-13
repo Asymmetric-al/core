@@ -171,8 +171,9 @@ describe.skipIf(!ADMIN_URL)(
         [tenant, fund],
       );
 
-      if (!answer.ok)
+      if (!answer.ok) {
         throw new Error(`refused: ${answer.code} ${answer.message}`);
+      }
 
       return answer.rows;
     }
@@ -304,7 +305,10 @@ describe.skipIf(!ADMIN_URL)(
     async function beginAs(client: pg.Client, who: Staff | null) {
       await client.query("BEGIN");
 
-      if (!who) return;
+      if (!who) {
+        return;
+      }
+
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),

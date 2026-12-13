@@ -44,7 +44,10 @@ describe("fetchResult", () => {
 
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("expected failure");
+    if (result.ok) {
+      throw new Error("expected failure");
+    }
+
     expect(result.error).toMatchObject({
       kind: "http",
       status: 422,
@@ -62,7 +65,10 @@ describe("fetchResult", () => {
 
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("expected failure");
+    if (result.ok) {
+      throw new Error("expected failure");
+    }
+
     expect(result.error).toMatchObject({
       kind: "http",
       status: 502,
@@ -106,7 +112,10 @@ describe("fetchJsonResult", () => {
 
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("expected failure");
+    if (result.ok) {
+      throw new Error("expected failure");
+    }
+
     expect(result.error.kind).toBe("parse");
     expect(result.error.message).toContain("/api/posts");
   });
@@ -118,7 +127,10 @@ describe("fetchJsonResult", () => {
 
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("expected failure");
+    if (result.ok) {
+      throw new Error("expected failure");
+    }
+
     expect(result.error).toMatchObject({
       kind: "http",
       status: 500,
@@ -133,7 +145,10 @@ describe("fetchJsonResult", () => {
 
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("expected failure");
+    if (result.ok) {
+      throw new Error("expected failure");
+    }
+
     expect(result.error.message).toBe("Request failed with status 503");
   });
 });

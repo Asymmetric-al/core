@@ -231,7 +231,9 @@ describe("Eve model-policy blocked mutation sentinels", () => {
       ({ rpcName }) => rpcName === "activate_eve_model_policy",
     );
 
-    if (!activation) throw new Error("missing activation mutation test case");
+    if (!activation) {
+      throw new Error("missing activation mutation test case");
+    }
 
     const rejection = await activation
       .invoke(supabaseAdmin)

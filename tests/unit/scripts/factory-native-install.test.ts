@@ -70,12 +70,14 @@ function snapshot(
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       const file = path.join(dir, entry.name);
 
-      if (entry.isDirectory()) visit(file);
-      else
+      if (entry.isDirectory()) {
+        visit(file);
+      } else {
         result[path.relative(root, file)] = {
           bytes: readFileSync(file).toString("base64"),
           mtime: statSync(file).mtimeMs,
         };
+      }
     }
   }
 
@@ -85,8 +87,9 @@ function snapshot(
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("installs generic native roles in both homes and copies exact skill bytes without changing source", () => {
@@ -360,9 +363,12 @@ it("rejects syntactically malformed source, role and destination TOML before any
 
     mkdirSync(path.dirname(file), { recursive: true });
 
-    if (location === "source")
+    if (location === "source") {
       writeFileSync(file, readFileSync(file, "utf8") + 'model = "unterminated');
-    else writeFileSync(file, 'model = "unterminated');
+    } else {
+      writeFileSync(file, 'model = "unterminated');
+    }
+
     const before = snapshot(path.dirname(f.sourceRoot));
     expect(() => installNative(f)).toThrow(/Invalid TOML/);
     expect(snapshot(path.dirname(f.sourceRoot))).toEqual(before);
@@ -419,7 +425,10 @@ it("keeps original bytes and cleans staging files when atomic writes or renames 
         writeFileSync(file, bytes);
       },
       renameSync(from: string, to: string) {
-        if (failure === "rename") throw new Error("Injected rename failure");
+        if (failure === "rename") {
+          throw new Error("Injected rename failure");
+        }
+
         renameSync(from, to);
       },
     };
@@ -427,8 +436,10 @@ it("keeps original bytes and cleans staging files when atomic writes or renames 
     expect(() => installNative({ ...f, atomicIO })).toThrow(/Injected/);
     expect(snapshot(f.home)).toEqual(before);
 
-    if (process.platform !== "win32")
+    if (process.platform !== "win32") {
       expect(statSync(destination).mode & 0o777).toBe(0o640);
+    }
+
     expect(readdirSync(path.dirname(destination)).sort()).toEqual([
       "AGENTS.md",
       "agents",

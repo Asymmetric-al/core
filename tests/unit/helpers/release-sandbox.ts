@@ -31,7 +31,9 @@ function which(name: string): string {
   for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
     const candidate = path.join(dir, name);
 
-    if (dir && existsSync(candidate)) return candidate;
+    if (dir && existsSync(candidate)) {
+      return candidate;
+    }
   }
 
   throw new Error(`${name} not found on PATH`);
@@ -171,7 +173,9 @@ export function createReleaseSandbox({
       )
     : "";
 
-  if (elsewhere) git(work, "update-ref", `refs/heads/${head}`, elsewhere);
+  if (elsewhere) {
+    git(work, "update-ref", `refs/heads/${head}`, elsewhere);
+  }
 
   const lines = (file: string) =>
     existsSync(file)

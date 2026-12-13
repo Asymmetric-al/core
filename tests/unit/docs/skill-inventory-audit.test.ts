@@ -1335,8 +1335,9 @@ describe("reviewed installed skill inventory", () => {
         )) {
           const target = match[1]!.split("#")[0]!;
 
-          if (!target || target.includes(":") || !target.endsWith(".md"))
+          if (!target || target.includes(":") || !target.endsWith(".md")) {
             continue;
+          }
 
           const resolved = path.resolve(
             absoluteRoot,

@@ -144,7 +144,9 @@ export function resolveBuildDecision({ app, changedFiles }) {
 function listChangedFiles() {
   const previous = process.env.VERCEL_GIT_PREVIOUS_SHA;
 
-  if (!/^[a-f0-9]{40}$/.test(previous ?? "")) return [];
+  if (!/^[a-f0-9]{40}$/.test(previous ?? "")) {
+    return [];
+  }
 
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
     encoding: "utf8",
@@ -174,7 +176,9 @@ function listChangedFiles() {
 function isRequestedQaPreviewBuild(app) {
   const marker = process.env.CORE_QA_FORCE_BUILD_SHA;
 
-  if (marker === undefined) return false;
+  if (marker === undefined) {
+    return false;
+  }
 
   let matched = false;
 
@@ -227,7 +231,9 @@ function headMatches(marker) {
 function isRequestedReleaseBuild(app) {
   const marker = process.env.CORE_RELEASE_FORCE_BUILD_SHA;
 
-  if (marker === undefined) return false;
+  if (marker === undefined) {
+    return false;
+  }
 
   const matched =
     Object.hasOwn(APPS, app) &&
@@ -236,7 +242,9 @@ function isRequestedReleaseBuild(app) {
     marker === process.env.VERCEL_GIT_COMMIT_SHA &&
     headMatches(marker);
 
-  if (matched) console.log("[vercel-ignore] release job marker matched");
+  if (matched) {
+    console.log("[vercel-ignore] release job marker matched");
+  }
 
   return matched;
 }
@@ -244,9 +252,14 @@ function isRequestedReleaseBuild(app) {
 function runCli(argv) {
   const [app] = argv;
 
-  if (isRequestedQaPreviewBuild(app)) return 1;
+  if (isRequestedQaPreviewBuild(app)) {
+    return 1;
+  }
 
-  if (isRequestedReleaseBuild(app)) return 1;
+  if (isRequestedReleaseBuild(app)) {
+    return 1;
+  }
+
   let changedFiles;
 
   try {

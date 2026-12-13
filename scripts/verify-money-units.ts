@@ -54,18 +54,24 @@ const MONEY_COLUMNS: ColumnCheck[] = [
 function loadEnvFile(fileName: string) {
   const filePath = join(process.cwd(), fileName);
 
-  if (!existsSync(filePath)) return;
+  if (!existsSync(filePath)) {
+    return;
+  }
 
   const content = readFileSync(filePath, "utf8");
 
   for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim();
 
-    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (!trimmed || trimmed.startsWith("#")) {
+      continue;
+    }
 
     const eqIndex = trimmed.indexOf("=");
 
-    if (eqIndex <= 0) continue;
+    if (eqIndex <= 0) {
+      continue;
+    }
 
     const key = trimmed.slice(0, eqIndex).trim();
     let value = trimmed.slice(eqIndex + 1).trim();
@@ -84,7 +90,9 @@ function loadEnvFile(fileName: string) {
 }
 
 function percentile(sorted: number[], p: number): number {
-  if (sorted.length === 0) return 0;
+  if (sorted.length === 0) {
+    return 0;
+  }
 
   const index = Math.min(
     sorted.length - 1,

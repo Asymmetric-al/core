@@ -59,9 +59,14 @@ function answersAt(answers: Record<string, Answer | Answer[]>) {
     const url = String(input);
     const answer = answers[url];
 
-    if (answer === undefined) return notFoundPage();
+    if (answer === undefined) {
+      return notFoundPage();
+    }
 
-    if (!Array.isArray(answer)) return json(answer);
+    if (!Array.isArray(answer)) {
+      return json(answer);
+    }
+
     const index = seen.get(url) ?? 0;
     seen.set(url, index + 1);
 
@@ -76,7 +81,9 @@ function vercelThen(
   return vi.fn(async (input: URL | RequestInfo, init?: RequestInit) => {
     const url = new URL(String(input));
 
-    if (url.host !== "api.vercel.com") return deployments(input, init);
+    if (url.host !== "api.vercel.com") {
+      return deployments(input, init);
+    }
 
     const body = await call(
       `${url.pathname}${url.search}`,
@@ -722,7 +729,7 @@ describe("release state convergence", () => {
         const prefix = mode === "1" && app !== "donor" ? `/${app}` : "";
         const url = `https://${PRODUCTION_HOSTS[app]}${prefix}/api/health/migrations`;
 
-        if (states[index] !== "unreadable")
+        if (states[index] !== "unreadable") {
           answers[url] = healthy({
             release: {
               commit:
@@ -733,6 +740,7 @@ describe("release state convergence", () => {
               serveUnderPaths: states[index],
             },
           });
+        }
       }
 
       const request = answersAt(answers);
@@ -754,8 +762,9 @@ describe("release state convergence", () => {
           `serveUnderPaths=${states[index] ?? "absent"}`,
         );
 
-        if (states[index] !== "unreadable")
+        if (states[index] !== "unreadable") {
           expect(logs[index]).toContain(`dpl_${app}`);
+        }
       }
     },
   );
@@ -892,7 +901,10 @@ describe("release state convergence", () => {
           (app, i) => url.host === `${app}-${i + 1}.vercel.app`,
         );
 
-        if (staged >= 0) return answer(`dpl_${staged + 1}`);
+        if (staged >= 0) {
+          return answer(`dpl_${staged + 1}`);
+        }
+
         const app = releaseApps.find((a) => PRODUCTION_HOSTS[a] === url.host)!;
 
         const live =
@@ -1032,8 +1044,9 @@ it("passes the configured state to deployment steps and each existing bypass to 
     job.indexOf(" run: node scripts/release/vercel-release.mjs plan"),
   );
 
-  for (const name of Object.values(BYPASS_SECRETS))
+  for (const name of Object.values(BYPASS_SECRETS)) {
     expect(plan).toContain(name + ": ${{ secrets." + name + " }}");
+  }
 });
 
 it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {

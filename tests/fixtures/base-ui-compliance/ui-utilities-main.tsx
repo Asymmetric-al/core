@@ -41,10 +41,15 @@ function MapObservation() {
   });
 
   useEffect(() => {
-    if (!map || !isLoaded) return;
+    if (!map || !isLoaded) {
+      return;
+    }
 
     const update = () => {
-      if (!map.isStyleLoaded()) return;
+      if (!map.isStyleLoaded()) {
+        return;
+      }
+
       setView({
         zoom: map.getZoom(),
         style: map.getStyle().name ?? "",

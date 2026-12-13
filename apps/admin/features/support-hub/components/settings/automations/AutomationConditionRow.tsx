@@ -62,7 +62,9 @@ export function AutomationConditionRow({
         }))}
         value={condition.kind}
         onValueChange={(value) => {
-          if (value !== null) handleKindChange(value);
+          if (value !== null) {
+            handleKindChange(value);
+          }
         }}
       >
         <div className="min-w-50 flex-1">
@@ -92,7 +94,10 @@ export function AutomationConditionRow({
             }))}
             value={condition.inboxId}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               onChange({ kind: "inbox_is", inboxId: value });
             }}
             aria-label={`${row} inbox`}
@@ -112,7 +117,10 @@ export function AutomationConditionRow({
             }))}
             value={condition.labelId}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               onChange({ kind: "label_includes", labelId: value });
             }}
             aria-label={`${row} label`}

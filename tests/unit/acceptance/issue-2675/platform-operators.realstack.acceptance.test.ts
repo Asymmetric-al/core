@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
           column_grants: [],
         });
 
-        for (const role of ["anon", "authenticated", "service_role"])
+        for (const role of ["anon", "authenticated", "service_role"]) {
           for (const sql of [
             "select * from authz.platform_operators",
             "insert into authz.platform_operators (user_id, added_by, reason) select id, 'x', 'x' from auth.users limit 1",
@@ -119,6 +119,7 @@ describe.skipIf(!ADMIN_URL)(
             const out = await as(role, { sub: "OP", aal: "aal2" }, sql);
             expect([role, sql, out.code]).toEqual([role, sql, "42501"]);
           }
+        }
       }));
 
     it("a login on the list cannot be deleted while it is there", () =>
@@ -192,7 +193,7 @@ describe.skipIf(!ADMIN_URL)(
         for (const fn of [
           "public.platform_operator_session()",
           "platform.operator_session()",
-        ])
+        ]) {
           for (const aal of ["aal1", "aal2"]) {
             const out = await as(
               "authenticated",
@@ -207,6 +208,7 @@ describe.skipIf(!ADMIN_URL)(
               NOT_OPERATOR,
             ]);
           }
+        }
       }));
 
     it("the shared check refuses an operator whose session has no second factor", () =>

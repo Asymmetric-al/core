@@ -448,8 +448,11 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       ).toBe(false);
 
       for (const writer of ["tenant_guard", "service_role", "postgres"]) {
-        if (writer === "tenant_guard") await enterAs(db, writer, A.tenant);
-        else await role(db, writer === "postgres" ? null : writer);
+        if (writer === "tenant_guard") {
+          await enterAs(db, writer, A.tenant);
+        } else {
+          await role(db, writer === "postgres" ? null : writer);
+        }
 
         for (const reference of [pi, paymentIntent()]) {
           expect(

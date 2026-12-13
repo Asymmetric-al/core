@@ -59,21 +59,26 @@ function context(decl: CssNode) {
   const selectors: string[] = [];
 
   for (let node = decl.parent; node && node.type !== "root";) {
-    if (node.type === "atrule" && node.name === "media")
+    if (node.type === "atrule" && node.name === "media") {
       media.push(node.params ?? "");
+    }
 
-    if (node.type === "rule") selectors.unshift(node.selector ?? "");
+    if (node.type === "rule") {
+      selectors.unshift(node.selector ?? "");
+    }
+
     node = node.parent;
   }
 
   let selector = "";
 
-  for (const part of selectors)
+  for (const part of selectors) {
     selector = !selector
       ? part
       : part.includes("&")
         ? part.replaceAll("&", `:is(${selector})`)
         : `${selector} ${part}`;
+  }
 
   return { selector, coarse: media.some((m) => m.includes("pointer: coarse")) };
 }
@@ -103,31 +108,46 @@ export async function touchTargetSizes(
   for (let node: Element | null = target; node; node = node.parentElement) {
     node.classList.forEach((name) => classes.add(name));
 
-    if (node === scope) break;
+    if (node === scope) {
+      break;
+    }
   }
 
   const utilities = postcss.parse((await tailwind()).build([...classes]));
   const tokens = new Map<string, string>();
 
-  for (const sheet of [globals, utilities])
+  for (const sheet of [globals, utilities]) {
     sheet.walkDecls((decl) => {
-      if (decl.prop?.startsWith("--")) tokens.set(decl.prop, decl.value ?? "");
+      if (decl.prop?.startsWith("--")) {
+        tokens.set(decl.prop, decl.value ?? "");
+      }
     });
+  }
 
   const toPx = (raw: string): number => {
     const value = raw.trim();
     const token = /^var\((--[\w-]+)\)$/.exec(value);
 
-    if (token) return toPx(tokens.get(token[1]!) ?? "");
+    if (token) {
+      return toPx(tokens.get(token[1]!) ?? "");
+    }
+
     const spacing = /^calc\(var\(--spacing\) \* ([\d.]+)\)$/.exec(value);
 
-    if (spacing)
+    if (spacing) {
       return toPx(tokens.get("--spacing") ?? "") * Number(spacing[1]);
+    }
+
     const length = /^([\d.]+)(px|rem)$/.exec(value);
 
-    if (length) return Number(length[1]) * (length[2] === "rem" ? 16 : 1);
+    if (length) {
+      return Number(length[1]) * (length[2] === "rem" ? 16 : 1);
+    }
 
-    if (value === "0") return 0;
+    if (value === "0") {
+      return 0;
+    }
+
     throw new Error(`Unsupported length: "${raw}"`);
   };
 
@@ -136,7 +156,7 @@ export async function touchTargetSizes(
     fine: { minWidth: 0, minHeight: 0 },
   };
 
-  for (const sheet of [globals, utilities])
+  for (const sheet of [globals, utilities]) {
     sheet.walkDecls((decl) => {
       const key =
         decl.prop === "min-width"
@@ -145,13 +165,20 @@ export async function touchTargetSizes(
             ? "minHeight"
             : null;
 
-      if (!key) return;
+      if (!key) {
+        return;
+      }
+
       const { selector, coarse } = context(decl);
 
-      if (!selector || !matches(target, selector)) return;
+      if (!selector || !matches(target, selector)) {
+        return;
+      }
+
       const bucket = coarse ? sizes.coarse : sizes.fine;
       bucket[key] = Math.max(bucket[key], toPx(decl.value ?? ""));
     });
+  }
 
   return sizes;
 }

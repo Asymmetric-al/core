@@ -49,32 +49,40 @@ const ALLOWANCE_IDENTITY_REUSED =
 function mapError(error: { message?: string } | null): never {
   const message = error?.message ?? "eve_approval_budget_mutation_failed";
 
-  if (message.includes("permission_required"))
+  if (message.includes("permission_required")) {
     throw new ApiHttpError(
       403,
       "A dedicated Eve policy permission is required.",
     );
+  }
 
-  if (message.includes("missing_eve_action_approval"))
+  if (message.includes("missing_eve_action_approval")) {
     throw new ApiHttpError(404, "Approval request was not found.");
+  }
 
-  if (message.includes("stale_eve_action_approval"))
+  if (message.includes("stale_eve_action_approval")) {
     throw new ApiHttpError(409, "Approval is no longer pending.");
+  }
 
-  if (message.includes("missing_eve_operational_budget"))
+  if (message.includes("missing_eve_operational_budget")) {
     throw new ApiHttpError(404, "Budget was not found.");
+  }
 
-  if (message.includes("invalid_eve_"))
+  if (message.includes("invalid_eve_")) {
     throw new ApiHttpError(400, "The approval or budget request is invalid.");
+  }
 
-  if (message.includes("actor_tenant_mismatch"))
+  if (message.includes("actor_tenant_mismatch")) {
     throw new ApiHttpError(403, "Actor ownership could not be verified.");
+  }
 
-  if (message.includes("runtime_session_identity_mismatch"))
+  if (message.includes("runtime_session_identity_mismatch")) {
     throw new ApiHttpError(
       403,
       "Runtime session ownership could not be verified.",
     );
+  }
+
   throw new Error(message);
 }
 
@@ -117,7 +125,9 @@ export async function executeEveRuntimePolicyConsult(input: {
       },
     );
 
-    if (error || !data) return mapError(error);
+    if (error || !data) {
+      return mapError(error);
+    }
 
     return evePolicyConsultResultSchema.parse(data);
   }
@@ -139,7 +149,9 @@ export async function executeEveRuntimePolicyConsult(input: {
     },
   );
 
-  if (error || !data) return mapError(error);
+  if (error || !data) {
+    return mapError(error);
+  }
 
   return evePolicyConsultResultSchema.parse(data);
 }
@@ -165,7 +177,9 @@ export async function executeEvePolicyTracer(input: {
       },
     );
 
-    if (error || !data) return mapError(error);
+    if (error || !data) {
+      return mapError(error);
+    }
 
     return evePolicyConsultResultSchema.parse(data);
   }
@@ -204,7 +218,9 @@ export async function executeEvePolicyTracerAsIdentity(input: {
     },
   );
 
-  if (error || !data) return mapError(error);
+  if (error || !data) {
+    return mapError(error);
+  }
 
   return evePolicyConsultResultSchema.parse(data);
 }
@@ -227,7 +243,9 @@ export async function requestEvePolicyApproval(input: {
       },
     );
 
-    if (error || typeof data !== "string") return mapError(error);
+    if (error || typeof data !== "string") {
+      return mapError(error);
+    }
 
     return data;
   }
@@ -246,7 +264,9 @@ export async function requestEvePolicyApproval(input: {
     },
   );
 
-  if (error || typeof data !== "string") return mapError(error);
+  if (error || typeof data !== "string") {
+    return mapError(error);
+  }
 
   return data;
 }
@@ -273,7 +293,9 @@ export async function decideEvePolicyApproval(input: {
     .eq("requested_by_profile_id", input.auth.profileId)
     .maybeSingle();
 
-  if (ownershipError) throw new Error(ownershipError.message);
+  if (ownershipError) {
+    throw new Error(ownershipError.message);
+  }
 
   if (!approval) {
     throw new ApiHttpError(
@@ -294,7 +316,9 @@ export async function decideEvePolicyApproval(input: {
       },
     );
 
-    if (error) mapError(error);
+    if (error) {
+      mapError(error);
+    }
 
     return;
   }
@@ -310,13 +334,17 @@ export async function decideEvePolicyApproval(input: {
     },
   );
 
-  if (error) mapError(error);
+  if (error) {
+    mapError(error);
+  }
 }
 
 function overrideRefusal(error: CommandRefusal | null): never {
   const staff = error ? staffRefusalError(error) : null;
 
-  if (staff) throw staff;
+  if (staff) {
+    throw staff;
+  }
 
   switch (error?.code) {
     case "23505":
@@ -364,7 +392,9 @@ export async function createEveBudgetEmergencyOverride(input: {
     },
   );
 
-  if (error) overrideRefusal(error);
+  if (error) {
+    overrideRefusal(error);
+  }
 
   return overrideAnswerSchema.parse(data).overrideId;
 }

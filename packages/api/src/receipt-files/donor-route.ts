@@ -32,7 +32,9 @@ function notFound() {
 }
 
 function assertRead(error: unknown, message: string) {
-  if (error) throw new Error(message);
+  if (error) {
+    throw new Error(message);
+  }
 }
 
 function positiveNumber(value: unknown): number | null {
@@ -107,7 +109,9 @@ async function downloadOwnReceiptFile(
     throw notFound();
   }
 
-  if (asString(current.donor_id) !== donor.id) throw notFound();
+  if (asString(current.donor_id) !== donor.id) {
+    throw notFound();
+  }
 
   const file = await supabaseAdmin
     .from("gift_receipt_files")
@@ -123,13 +127,15 @@ async function downloadOwnReceiptFile(
   assertRead(file.error, "Failed to load the receipt file.");
   const row = isRecord(file.data) ? file.data : null;
 
-  if (row?.receipt_file_reissue_pending === true)
+  if (row?.receipt_file_reissue_pending === true) {
     throw new ApiHttpError(
       409,
       "This receipt is being reissued.",
       undefined,
       "receipt_awaiting_safe_reissue",
     );
+  }
+
   const storageKey = row ? asString(row.storage_key) : null;
   const sha256 = row ? asString(row.sha256) : null;
   const byteSize = row ? positiveNumber(row.byte_size) : null;
@@ -187,7 +193,9 @@ export async function GET_DONOR_RECEIPT_FILE(
     const auth = await getAuthContext(request);
     requireAuth(auth);
 
-    if (!hasContextRoleClass(auth, "donor")) throw notFound();
+    if (!hasContextRoleClass(auth, "donor")) {
+      throw notFound();
+    }
 
     return await downloadOwnReceiptFile(supabaseAdmin, auth, context);
   } catch (error) {

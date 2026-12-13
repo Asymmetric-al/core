@@ -30,11 +30,12 @@ vi.mock("@asym/database/supabase/admin", () => ({
         rpc: async (fn: string, args: Record<string, unknown>) => {
           admin.calls.push({ fn, args });
 
-          if (fn === "take_intake_attempt")
+          if (fn === "take_intake_attempt") {
             return {
               data: { admitted: true, retry_after_seconds: null },
               error: null,
             };
+          }
 
           return {
             data: {
@@ -203,8 +204,10 @@ describe("AL-2681 WP8c fix round R1: a protected deployment with Cloudflare's pu
       env.serverEnv.GUEST_GIVING_ENABLED = true;
       vi.stubEnv("GUEST_GIVING_ENABLED", "true");
 
-      for (const [name, value] of Object.entries(target))
+      for (const [name, value] of Object.entries(target)) {
         vi.stubEnv(name, value);
+      }
+
       const res = await POST(giftRequest());
       expect(res.status).toBe(503);
       expect(await res.json()).toEqual({ error: "giving_unavailable" });

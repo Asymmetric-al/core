@@ -112,13 +112,14 @@ describe("#2258 resolver (criteria 3, 4, 5, 9, 17 S; DI fakes, no vi.mock)", () 
     const other = row(TA, "donor", null, randomUUID()).id;
     const inactive = row(TB, "missionary").id;
 
-    for (const p of [randomUUID(), other, inactive])
+    for (const p of [randomUUID(), other, inactive]) {
       expect(
         await r(
           { userId: U1, roleClass: "staff", proposedAssignmentId: p },
           fake([STAFF, DONOR_TB]),
         ),
       ).toEqual({ ok: false, reason: "not_owned_or_inactive" });
+    }
   });
   it("3: a non-UUID proposal gives not_owned_or_inactive with 0 reader calls", async () => {
     const f = fake([STAFF]);
@@ -434,7 +435,9 @@ function gate4(file: string, text: string): string[] {
   const out: string[] = [];
   const lines = text.split("\n");
   lines.forEach((l, i) => {
-    if (/\/\/ authz-exempt: display-only\s*$/.test(l)) return;
+    if (/\/\/ authz-exempt: display-only\s*$/.test(l)) {
+      return;
+    }
 
     if (/\/\/ authz-exempt: default-selection\s*$/.test(l)) {
       out.push(`${file}:${i + 1} default-selection: no role name selects`);
@@ -446,8 +449,9 @@ function gate4(file: string, text: string): string[] {
       /role\s*===|role\s*!==|\.role\)|profileRole|hasRole\(|is_super_admin|"super_admin"/.test(
         l,
       )
-    )
+    ) {
       out.push(`${file}:${i + 1} ${l.trim()}`);
+    }
   });
 
   return out;
@@ -482,8 +486,9 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
       "external",
       "service_account",
       "platform_operator",
-    ])
+    ]) {
       expect(t).toMatch(new RegExp(`kind\\s*:\\s*"${k}"`));
+    }
   });
   it.each([
     "profiles",
@@ -652,8 +657,10 @@ describe("#2258 pins (criteria 12, 13)", () => {
       "SECURITY INVOKER",
       "x-asym-role-class",
       "is_tenant_admin",
-    ])
+    ]) {
       expect(section).toContain(p);
+    }
+
     expect(doc.slice(keyFiles)).toMatch(/principal/);
   });
   it.todo(

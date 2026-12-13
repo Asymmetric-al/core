@@ -32,7 +32,10 @@ export function crmNoteLinkedRecordHref(note: CrmNoteRow): string | null {
 }
 
 export function CrmNoteLinkedRecord({ note }: { note: CrmNoteRow }) {
-  if (!note.linkedRecordLabel) return <CrmEmptyValue />;
+  if (!note.linkedRecordLabel) {
+    return <CrmEmptyValue />;
+  }
+
   const href = crmNoteLinkedRecordHref(note);
 
   return href ? (

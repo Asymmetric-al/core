@@ -81,15 +81,16 @@ const ANALYSIS = {
 const dirs: string[] = [];
 
 afterEach(() => {
-  for (const dir of dirs.splice(0))
+  for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("record nodes read the AI result from the node-outcome listing", () => {
   for (const [file, ai] of [
     ["answer/answer.yaml", "answer"],
     ["analyze/analyze.yaml", "analyst"],
-  ] as const)
+  ] as const) {
     it(`${file} binds nothing from the ${ai} node, so its failure cannot fail record`, () => {
       const record = node(file, "record");
       expect(record.trigger_rule).toBe("all_done");
@@ -104,6 +105,7 @@ describe("record nodes read the AI result from the node-outcome listing", () => 
       expect(source).toContain("NODE_OUTCOMES_FILE");
       expect(source).not.toMatch(/INPUTS_(ANSWER|ANALYST)/);
     });
+  }
 
   it("reads a completed node's certified output, and a failed node's error", () => {
     const outcomes = listing([
@@ -298,10 +300,11 @@ describe("analysis record (core-analyze)", () => {
       "text",
       { ...ANALYSIS, observations: "x" },
       { ...ANALYSIS, findings: [{ title: "t" }] },
-    ])
+    ]) {
       expect(assessAnalysis({ outcome: completed(output), ids })).toMatchObject(
         { status: "failed", result: null },
       );
+    }
   });
 
   it("marks unknown evidence, too many findings, uncited material findings and oversize output inconclusive", () => {
@@ -318,10 +321,11 @@ describe("analysis record (core-analyze)", () => {
       { ...ANALYSIS, findings: [] },
     ];
 
-    for (const output of cases)
+    for (const output of cases) {
       expect(assessAnalysis({ outcome: completed(output), ids })).toMatchObject(
         { status: "inconclusive", result: null },
       );
+    }
   });
 
   it("reads the analyst outcome from the listing", () => {

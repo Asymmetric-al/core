@@ -97,7 +97,10 @@ export function givingYear(gifts: AnalyticsGift[], now: Date) {
 }
 
 function median(values: number[]): number | null {
-  if (values.length === 0) return null;
+  if (values.length === 0) {
+    return null;
+  }
+
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
 
@@ -137,7 +140,10 @@ export function monthlyYearOverYear(gifts: AnalyticsGift[], now: Date) {
   const { priorStart, end } = periods(now);
   const done = between(completed(gifts), priorStart, end);
 
-  if (!summarizeMoney(done).currency) return [];
+  if (!summarizeMoney(done).currency) {
+    return [];
+  }
+
   const totals = new Map<string, number>();
 
   for (const gift of done) {
@@ -176,7 +182,10 @@ export function yearOverYearTable(months: YearOverYearMonth[]) {
   const first = months[0];
   const last = months.at(-1);
 
-  if (!first || !last) return { period: "", rows: [] };
+  if (!first || !last) {
+    return { period: "", rows: [] };
+  }
+
   const start = monthFromKey(first.key);
   const end = monthFromKey(last.key);
 

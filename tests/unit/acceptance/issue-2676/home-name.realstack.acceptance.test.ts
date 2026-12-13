@@ -116,10 +116,11 @@ describe.skipIf(!ADMIN_URL)(
           f.siteNameA.toUpperCase(),
           `${f.siteNameA}.`,
           `${f.siteNameA}:443`,
-        ])
+        ]) {
           expect(await homeAsAnon(db, spelling), spelling).toEqual(
             home(f.homeA),
           );
+        }
       }));
 
     it("gives nothing for the home itself, a ready or claimed name, an unknown name, an active name without website, over 300 bytes or NULL", () =>
@@ -151,8 +152,9 @@ describe.skipIf(!ADMIN_URL)(
           account,
           long,
           null,
-        ])
+        ]) {
           expect(await homeAsAnon(db, asked), String(asked)).toEqual([]);
+        }
       }));
 
     it("gives nothing for an empty name or a Unicode name, even the Unicode spelling of a name stored in its ASCII form (guard)", () =>
@@ -172,10 +174,11 @@ describe.skipIf(!ADMIN_URL)(
           "",
           "bücher.example.org",
           ascii.replace("xn--bcher-kva", "bücher"),
-        ])
+        ]) {
           expect(await homeAsAnon(db, asked), JSON.stringify(asked)).toEqual(
             [],
           );
+        }
       }));
 
     it("gives nothing when the home record names no host, the home is ready, or the home lacks donor_account", async () => {

@@ -44,7 +44,9 @@ let answer: { status: number; fields: Record<string, unknown> };
 function recorded(fields: Record<string, unknown>) {
   return new Proxy(fields, {
     get(target, key, receiver) {
-      if (typeof key === "string" && key !== "then") read.add(key);
+      if (typeof key === "string" && key !== "then") {
+        read.add(key);
+      }
 
       return Reflect.get(target, key, receiver);
     },

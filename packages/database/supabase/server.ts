@@ -94,7 +94,9 @@ export async function requestSessionCookiePolicy(): Promise<SessionCookiePolicy 
 export async function readSessionSignal(): Promise<string | null> {
   const policy = await requestSessionCookiePolicy();
 
-  if (!policy) return null;
+  if (!policy) {
+    return null;
+  }
 
   return sessionSignalOfCookies(policy, (await cookies()).getAll());
 }
@@ -104,7 +106,9 @@ export function createAnonymousClient(
 ) {
   const { url, key } = getSupabasePublicConfig();
 
-  if (!url || !key) return null;
+  if (!url || !key) {
+    return null;
+  }
 
   return createSessionlessClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },

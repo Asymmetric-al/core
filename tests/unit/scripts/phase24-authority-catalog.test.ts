@@ -18,8 +18,9 @@ const cli = path.join(repository, "scripts/verify/phase24-authority.mjs");
 const catalog = "docs/prds/sitestacker-parity/phase-24-authority-contract.json";
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("rejects duplicate JSON keys even when JSON.parse would preserve the approved value", () => {

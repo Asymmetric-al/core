@@ -77,11 +77,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(a.ok, `${why}: ${refusal(a)}`).toBe(true);
       expect(a.rows, `${why} must write exactly one row`).toHaveLength(1);
 
-      if (expected)
+      if (expected) {
         expect(
           a.rows[0],
           `${why} must persist the written value`,
         ).toMatchObject(expected);
+      }
     };
 
     async function legacyDonation(side: Tenant) {

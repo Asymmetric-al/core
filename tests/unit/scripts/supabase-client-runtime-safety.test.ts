@@ -168,7 +168,9 @@ function fakeTable(table: string) {
 
   const insert = vi.fn(
     async (values: FixtureRow[]): Promise<TableInsertResult> => {
-      for (const row of values) rows.set(row.id, { ...row });
+      for (const row of values) {
+        rows.set(row.id, { ...row });
+      }
 
       return { data: null, error: null };
     },
@@ -206,8 +208,11 @@ function fakeTable(table: string) {
     name: "SDK qualification owned run",
   };
 
-  if (table === "tenants") row.slug = "sdk-qualification-owned-run";
-  else row.tenant_id = "22222222-2222-4222-8222-222222222222";
+  if (table === "tenants") {
+    row.slug = "sdk-qualification-owned-run";
+  } else {
+    row.tenant_id = "22222222-2222-4222-8222-222222222222";
+  }
 
   return { rows, admin, insert, read, remove, row };
 }
@@ -467,8 +472,10 @@ describe("ambiguous fixture user creation", () => {
       {
         label: "delete-tenant",
         run: async () => {
-          if (fixture.profiles.size)
+          if (fixture.profiles.size) {
             throw new Error("Profile still owns tenant");
+          }
+
           tenantRemoved = true;
         },
       },
@@ -692,7 +699,8 @@ describe("the SDK fixture's legal entity", () => {
       "caller-token-reads-minor-units-and-currency",
       "caller-token-denied-under-other-tenant",
       "caller-token-non-member-denied",
-    ])
+    ]) {
       expect(verifier).toContain(`"${label}"`);
+    }
   });
 });

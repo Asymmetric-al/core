@@ -391,7 +391,9 @@ describe("installed Vitest dispatch", () => {
         const results: ReturnType<typeof spawnSync>[] = [];
 
         const spawn = (command: string, args: string[]) => {
-          if (args[0]?.endsWith("bun-version.mjs")) return { status: 0 };
+          if (args[0]?.endsWith("bun-version.mjs")) {
+            return { status: 0 };
+          }
 
           const result = spawnSync(command, args, {
             encoding: "utf8",

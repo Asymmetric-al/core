@@ -73,7 +73,9 @@ const databases: string[] = [];
 function psql(url: string, sql: string, role?: string) {
   const { connection, env } = psqlConnection(url);
 
-  if (role) env.PGOPTIONS = `-c role=${role}`;
+  if (role) {
+    env.PGOPTIONS = `-c role=${role}`;
+  }
 
   const result = spawnSync(
     "psql",
@@ -81,7 +83,9 @@ function psql(url: string, sql: string, role?: string) {
     { input: sql, encoding: "utf8", env, shell: false },
   );
 
-  if (result.status !== 0) throw new Error(`psql failed: ${result.stderr}`);
+  if (result.status !== 0) {
+    throw new Error(`psql failed: ${result.stderr}`);
+  }
 
   return result.stdout.trim();
 }
@@ -219,7 +223,10 @@ describe.skipIf(!ADMIN_URL)(
       applySupabaseChain(base.url);
       const migrated = migratePayload(base.url, 5);
 
-      if (!migrated.ok) throw new Error(migrated.message);
+      if (!migrated.ok) {
+        throw new Error(migrated.message);
+      }
+
       five = base.name;
       fiveUrl = base.url;
     }, 900_000);

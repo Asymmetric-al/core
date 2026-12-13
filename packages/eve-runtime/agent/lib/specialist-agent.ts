@@ -23,7 +23,10 @@ const verificationModel = mockModel({
 function isStepStartedEvent(
   event: unknown,
 ): event is { data: { stepIndex: number; turnId: string } } {
-  if (!event || typeof event !== "object" || !("data" in event)) return false;
+  if (!event || typeof event !== "object" || !("data" in event)) {
+    return false;
+  }
+
   const data = event.data;
 
   return (
@@ -51,7 +54,10 @@ export function createEveSpecialistAgent(specialistId: EveSpecialistId) {
       fallback: verificationModel,
       events: {
         "step.started": async (event, context) => {
-          if (!isStepStartedEvent(event)) return null;
+          if (!isStepStartedEvent(event)) {
+            return null;
+          }
+
           const nowMs = Date.now();
           const currentBudget = eveSpecialistBudgetState.get();
 
@@ -66,7 +72,9 @@ export function createEveSpecialistAgent(specialistId: EveSpecialistId) {
             }),
           });
 
-          if (!activation) return null;
+          if (!activation) {
+            return null;
+          }
 
           const resolvedLimits = resolveEveSpecialistBudgetLimits({
             catalog: specialist.budget,

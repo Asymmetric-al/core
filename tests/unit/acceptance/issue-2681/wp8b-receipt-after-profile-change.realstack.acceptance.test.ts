@@ -88,8 +88,10 @@ function memoryBucket(url: string) {
       ) => {
         const path = bucket + "/" + key;
 
-        if (objects.has(path))
+        if (objects.has(path)) {
           return { data: null, error: { statusCode: "409" } };
+        }
+
         const db = new pg.Client({ connectionString: url });
         await db.connect();
 

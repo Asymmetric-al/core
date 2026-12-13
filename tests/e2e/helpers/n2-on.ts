@@ -174,7 +174,9 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
   page.on("request", (request) => {
     const url = new URL(request.url());
 
-    if (!url.pathname.startsWith("/admin/api/")) return;
+    if (!url.pathname.startsWith("/admin/api/")) {
+      return;
+    }
 
     const call: OwnApiCall = {
       url: url.pathname + url.search,
@@ -191,7 +193,10 @@ export function recordOwnApi(page: Page): OwnApiCall[] {
   page.on("response", (response) => {
     const call = byRequest.get(response.request());
 
-    if (!call) return;
+    if (!call) {
+      return;
+    }
+
     call.status = response.status();
     call.refused = response.headers()["x-asym-scope-refused"] ?? null;
   });
@@ -264,7 +269,9 @@ export function claimsOf(call: OwnApiCall): Record<string, string> {
   ]) {
     const value = call.headers[name];
 
-    if (value !== undefined) claims[name] = value;
+    if (value !== undefined) {
+      claims[name] = value;
+    }
   }
 
   return claims;

@@ -76,7 +76,9 @@ test.afterAll(async () => {
 async function loadServerHtml(page: Page, theme: "light" | "dark") {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setContent(

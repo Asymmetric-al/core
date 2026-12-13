@@ -8,7 +8,9 @@ export const RECEIPT_FILE_MAX_BYTES = 2 * 1024 * 1024;
 export type ReceiptFileStoreClient = Pick<AdminSupabaseClient, "storage">;
 
 function errorFields(error: unknown) {
-  if (!error || typeof error !== "object") return null;
+  if (!error || typeof error !== "object") {
+    return null;
+  }
 
   const e = error as {
     statusCode?: unknown;
@@ -78,7 +80,10 @@ export async function readReceiptFile(
     .download(key);
 
   if (error || !data) {
-    if (!error || isNotStored(error)) return null;
+    if (!error || isNotStored(error)) {
+      return null;
+    }
+
     throw new Error("Failed to read the receipt file.");
   }
 
@@ -95,7 +100,10 @@ export async function openReceiptFileStream(
     .asStream();
 
   if (error || !data) {
-    if (!error || isNotStored(error)) return null;
+    if (!error || isNotStored(error)) {
+      return null;
+    }
+
     throw new Error("Failed to read the receipt file.");
   }
 

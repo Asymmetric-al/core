@@ -59,7 +59,9 @@ beforeAll(async () => {
   stub = child;
   await new Promise<void>((resolve, reject) => {
     child.stdout!.on("data", (chunk: Buffer) => {
-      if (String(chunk).includes("listening")) resolve();
+      if (String(chunk).includes("listening")) {
+        resolve();
+      }
     });
     child.once("exit", (code) => reject(new Error(`stub exited ${code}`)));
   });
@@ -156,7 +158,9 @@ function recordingPage() {
     session: () => {
       const cookie = cookies.find((c) => /^sb-.+-auth-token$/.test(c.name));
 
-      if (!cookie) throw new Error("no stub session cookie");
+      if (!cookie) {
+        throw new Error("no stub session cookie");
+      }
 
       return JSON.parse(
         Buffer.from(cookie.value.replace(/^base64-/, ""), "base64url").toString(
@@ -347,7 +351,9 @@ describe("the stub keeps each staff session's last activity, on a clock of its o
         },
       );
 
-      if (minute < 700) await advance(50 * MINUTE);
+      if (minute < 700) {
+        await advance(50 * MINUTE);
+      }
     }
 
     await advance(20 * MINUTE);

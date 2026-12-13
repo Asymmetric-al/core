@@ -189,7 +189,9 @@ export function LabelsCell({
 }
 
 export function RelativeTimeCell({ value }: { value: string | null }) {
-  if (!value) return <span className="text-sm text-muted-foreground">—</span>;
+  if (!value) {
+    return <span className="text-sm text-muted-foreground">—</span>;
+  }
 
   return (
     <span className="text-sm tabular-nums text-muted-foreground">

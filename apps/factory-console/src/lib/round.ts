@@ -176,19 +176,29 @@ export function plannedSteps(route: string | null): Set<StepId> {
 }
 
 function combine(states: StepState[]): StepState {
-  if (!states.length) return "pending";
+  if (!states.length) {
+    return "pending";
+  }
 
-  if (states.includes("failed")) return "failed";
+  if (states.includes("failed")) {
+    return "failed";
+  }
 
-  if (states.includes("running")) return "running";
-
-  if (states.every((state) => state === "skipped")) return "skipped";
-
-  if (states.every((state) => state === "completed" || state === "skipped"))
-    return "completed";
-
-  if (states.some((state) => state === "completed" || state === "skipped"))
+  if (states.includes("running")) {
     return "running";
+  }
+
+  if (states.every((state) => state === "skipped")) {
+    return "skipped";
+  }
+
+  if (states.every((state) => state === "completed" || state === "skipped")) {
+    return "completed";
+  }
+
+  if (states.some((state) => state === "completed" || state === "skipped")) {
+    return "running";
+  }
 
   return "pending";
 }
@@ -256,8 +266,9 @@ export function deriveSteps(
     const isPlanned = planned.has(definition.id) || roleRan;
     let state: StepState;
 
-    if (!detail) state = "unobserved";
-    else {
+    if (!detail) {
+      state = "unobserved";
+    } else {
       const seen = members.filter((member) => nodes.has(member.node));
       state = seen.length
         ? combine(seen.map((member) => member.state))
@@ -269,10 +280,13 @@ export function deriveSteps(
         state === "completed" &&
         roles.length > 0 &&
         roles.every((entry) => entry.state === "skipped")
-      )
+      ) {
         state = "skipped";
+      }
 
-      if (state === "pending" && !isPlanned) state = "not-planned";
+      if (state === "pending" && !isPlanned) {
+        state = "not-planned";
+      }
     }
 
     let note: string | null = null;
@@ -280,34 +294,35 @@ export function deriveSteps(
     if (
       definition.conditional &&
       roles.every((entry) => entry.state === "skipped")
-    )
+    ) {
       note = "Not needed: no genuine dispute reached Agabus";
-    else if (
+    } else if (
       definition.id === "scope" &&
       roles[0]?.state === "skipped" &&
       route !== "initial"
-    )
+    ) {
       note = "Reuses the recorded brief";
-    else if (
+    } else if (
       definition.id === "define" &&
       roles[0]?.state === "skipped" &&
       (route === "repair" || route === "review")
-    )
+    ) {
       note = "Acceptance unchanged";
-    else if (
+    } else if (
       definition.id === "build" &&
       route === "review" &&
       roles[0]?.state !== "running" &&
       roles[0]?.state !== "completed" &&
       roles[0]?.state !== "failed"
-    )
+    ) {
       note =
         "Review only: the frozen candidate is reviewed again without a new build";
-    else if (
+    } else if (
       definition.id === "claim" &&
       nodes.get("cooldown")?.state === "running"
-    )
+    ) {
       note = "Waiting for the cooldown to elapse";
+    }
 
     return {
       id: definition.id,
@@ -401,7 +416,7 @@ export function deriveLanes(
 
       let waiting: string | null = null;
 
-      if (!runId)
+      if (!runId) {
         waiting =
           issue.control === "hold"
             ? "Held by an operator; the next claim refuses"
@@ -410,6 +425,7 @@ export function deriveLanes(
               : issue.status === "pending"
                 ? "Admitted; waiting for its first round to start"
                 : `Waiting for the next round (${issue.route ?? "no route"})`;
+      }
 
       return {
         issue,

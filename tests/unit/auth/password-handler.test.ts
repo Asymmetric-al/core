@@ -121,7 +121,9 @@ type Call = { method: string; url: string; auth: string | null; body: string };
 function sessionInJar(): { access_token: string } | null {
   const value = fixture.cookies.get("sb-password-fixture-auth-token");
 
-  if (!value?.startsWith("base64-")) return null;
+  if (!value?.startsWith("base64-")) {
+    return null;
+  }
 
   return JSON.parse(Buffer.from(value.slice(7), "base64url").toString());
 }
@@ -170,7 +172,7 @@ function fakeProvider(
     if (url.includes("/auth/v1/token?grant_type=password")) {
       const body = JSON.parse(call.body) as { email: string; password: string };
 
-      if (options.checkRefusal)
+      if (options.checkRefusal) {
         return Response.json(
           {
             code: 400,
@@ -182,6 +184,8 @@ function fakeProvider(
           },
           { status: 400 },
         );
+      }
+
       const fresh = stored !== CURRENT;
 
       if (
@@ -223,7 +227,7 @@ function fakeProvider(
     }
 
     if (url.includes("/auth/v1/logout")) {
-      if (ended.has(call.auth))
+      if (ended.has(call.auth)) {
         return Response.json(
           {
             code: 403,
@@ -232,12 +236,14 @@ function fakeProvider(
           },
           { status: 403 },
         );
+      }
 
       if (options.logoutEndsUnconfirmed) {
         ended.add(call.auth);
 
-        if (options.logoutEndsUnconfirmed === "dropped")
+        if (options.logoutEndsUnconfirmed === "dropped") {
           throw new TypeError("fetch failed");
+        }
 
         return Response.json(
           { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
@@ -248,8 +254,9 @@ function fakeProvider(
       if (logoutsFailed < (options.failedLogouts ?? 0)) {
         logoutsFailed += 1;
 
-        if (options.logoutFailure === "dropped")
+        if (options.logoutFailure === "dropped") {
           throw new TypeError("fetch failed");
+        }
 
         return Response.json(
           { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
@@ -265,14 +272,15 @@ function fakeProvider(
       call.method === "GET" &&
       options.refuseFreshUser &&
       issued.some((token) => call.auth === `Bearer ${token}`)
-    )
+    ) {
       return Response.json(
         { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
         { status: 403 },
       );
+    }
 
     if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
-      if (options.updateRefusal)
+      if (options.updateRefusal) {
         return Response.json(
           {
             code: 422,
@@ -284,8 +292,9 @@ function fakeProvider(
           },
           { status: 422 },
         );
+      }
 
-      if (options.saveAnswer === "session not found")
+      if (options.saveAnswer === "session not found") {
         return Response.json(
           {
             code: 403,
@@ -294,8 +303,9 @@ function fakeProvider(
           },
           { status: 403 },
         );
+      }
 
-      if (options.saveAnswer === "429")
+      if (options.saveAnswer === "429") {
         return Response.json(
           {
             code: 429,
@@ -304,25 +314,32 @@ function fakeProvider(
           },
           { status: 429 },
         );
+      }
+
       stored = (JSON.parse(call.body) as { password: string }).password;
 
-      if (options.saveAnswer === "502 after saving")
+      if (options.saveAnswer === "502 after saving") {
         return new Response("Bad Gateway", { status: 502 });
+      }
 
-      if (options.saveAnswer === "500 after saving")
+      if (options.saveAnswer === "500 after saving") {
         return Response.json(
           { code: 500, error_code: "unexpected_failure", msg: "failure" },
           { status: 500 },
         );
+      }
 
-      if (options.saveAnswer === "dropped after saving")
+      if (options.saveAnswer === "dropped after saving") {
         throw new TypeError("fetch failed");
+      }
 
-      if (options.saveAnswer === "unreadable after saving")
+      if (options.saveAnswer === "unreadable after saving") {
         return new Response("<html>", { status: 200 });
+      }
 
-      if (options.saveAnswer === "no user after saving")
+      if (options.saveAnswer === "no user after saving") {
         return Response.json({});
+      }
 
       return Response.json(USER);
     }
@@ -333,14 +350,16 @@ function fakeProvider(
       if (
         options.userReadsAnswered !== undefined &&
         userReads > options.userReadsAnswered
-      )
+      ) {
         return new Response("Service Unavailable", { status: 503 });
+      }
 
-      if (!call.auth?.endsWith(`.${SIGNATURE}`))
+      if (!call.auth?.endsWith(`.${SIGNATURE}`)) {
         return Response.json(
           { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
           { status: 403 },
         );
+      }
 
       return Response.json(USER);
     }
@@ -398,10 +417,11 @@ beforeEach(() => {
   vi.stubGlobal("fetch", provider.fetch);
   logged.length = 0;
 
-  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logged.push(args);
     });
+  }
 });
 
 afterEach(() => {

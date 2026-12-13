@@ -113,7 +113,9 @@ function run(command: string, args: string[]) {
     maxBuffer: 64 * 1024 * 1024,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status ?? 1,
@@ -136,9 +138,13 @@ interface Hit {
 function grep(args: string[], pathspecs: string[]): Hit[] {
   const result = run("git", ["grep", "-n", "-I", ...args, "--", ...pathspecs]);
 
-  if (result.status === 1) return [];
+  if (result.status === 1) {
+    return [];
+  }
 
-  if (result.status !== 0) throw new Error(`git grep failed: ${args}`);
+  if (result.status !== 0) {
+    throw new Error(`git grep failed: ${args}`);
+  }
 
   return result.stdout
     .split("\n")
@@ -322,24 +328,30 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
       const problems: string[] = [];
       const needsTriage = row("needs-triage");
 
-      if (!NEGATED_READY.test(needsTriage) || /status:/.test(needsTriage))
+      if (!NEGATED_READY.test(needsTriage) || /status:/.test(needsTriage)) {
         problems.push(`needs-triage (no readiness label): ${needsTriage}`);
+      }
+
       const needsInfo = row("needs-info");
 
       if (
         !NEGATED_READY.test(needsInfo) ||
         !/triage[- ]notes/i.test(needsInfo) ||
         /factory:blocked|status:/.test(needsInfo)
-      )
+      ) {
         problems.push(`needs-info (triage notes, no Ready): ${needsInfo}`);
+      }
+
       const forAgent = row("ready-for-agent");
 
       if (
         !/`Ready`/.test(forAgent) ||
         NEGATED_READY.test(forAgent) ||
         /status:/.test(forAgent)
-      )
+      ) {
         problems.push(`ready-for-agent (Ready): ${forAgent}`);
+      }
+
       const forHuman = row("ready-for-human");
 
       if (
@@ -347,14 +359,18 @@ describe("issue #2154 done criterion 4: D1a triage mapping", () => {
         !/assign/i.test(forHuman) ||
         !/human/i.test(forHuman) ||
         /status:/.test(forHuman)
-      )
+      ) {
         problems.push(
           `ready-for-human (no Ready, human assignee): ${forHuman}`,
         );
+      }
+
       const wontfix = row("wontfix");
 
-      if (!/\bclos/i.test(wontfix) || !/comment/i.test(wontfix))
+      if (!/\bclos/i.test(wontfix) || !/comment/i.test(wontfix)) {
         problems.push(`wontfix (close with a comment): ${wontfix}`);
+      }
+
       expect(problems, `${file} rows not on the D1a mapping`).toEqual([]);
     },
   );

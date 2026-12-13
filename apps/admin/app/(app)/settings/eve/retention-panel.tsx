@@ -64,7 +64,9 @@ type RetentionAct =
 function sayIncompleteRun(payload: unknown) {
   const run = eveRetentionIncompleteRunAnswerSchema.safeParse(payload);
 
-  if (!run.success) return null;
+  if (!run.success) {
+    return null;
+  }
 
   return `${incompleteRunMessage(run.data.result.failedSteps)} What is stored is being read again: check it before you run expiry again.`;
 }

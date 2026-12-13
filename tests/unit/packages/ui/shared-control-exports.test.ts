@@ -26,8 +26,10 @@ describe("shared controls' public import contract", () => {
       Toggle,
       NavigationMenu,
       Combobox,
-    ])
+    ]) {
       expect(component).toBeTruthy();
+    }
+
     expect(buttonVariants({ variant: "maia", size: "sm" })).toContain(
       "rounded-2xl",
     );

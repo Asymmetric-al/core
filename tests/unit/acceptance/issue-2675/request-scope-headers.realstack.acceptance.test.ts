@@ -281,8 +281,10 @@ describe.skipIf(!ADMIN_URL)(
         [[OWNER, MORGAN]],
       );
 
-      for (const row of found)
+      for (const row of found) {
         rows.set(`${row.user_id}:${row.tenant_id}:${row.role}`, row.id);
+      }
+
       // The second organization's fixture rows, as its owner would add them.
       await db.query(
         `insert into public.funds (id, tenant_id, name, legal_entity_id)
@@ -391,9 +393,13 @@ describe.skipIf(!ADMIN_URL)(
         for (const r of READS[role]) {
           const got = await pin(r, sub, user, headers, tenant, "headers");
 
-          if (got.length > 0) readable += 1;
+          if (got.length > 0) {
+            readable += 1;
+          }
 
-          if (r.tenant && got.length > 0) tenantRowsRead += 1;
+          if (r.tenant && got.length > 0) {
+            tenantRowsRead += 1;
+          }
         }
 
         // The surface reads something, and something of its tenant: the
@@ -468,8 +474,9 @@ describe.skipIf(!ADMIN_URL)(
           for (const r of READS[role]) {
             const got = await pin(r, sub, user, headers, resolvesTo, label);
 
-            if (r.tenant && resolvesTo === null)
+            if (r.tenant && resolvesTo === null) {
               expect(got, `${label}: ${r.sql}`).toEqual([]);
+            }
           }
         }
       });

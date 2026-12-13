@@ -46,8 +46,10 @@ describe.skipIf(!required && !(url && anon && database))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
+
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
@@ -74,16 +76,20 @@ describe.skipIf(!required && !(url && anon && database))(
     });
 
     afterAll(async () => {
-      if (!db) return;
+      if (!db) {
+        return;
+      }
 
       try {
         await db.query("begin");
 
-        for (const table of CLEANUP)
+        for (const table of CLEANUP) {
           await db.query(
             `delete from public.${table} where tenant_id = any($1::uuid[])`,
             [tenants],
           );
+        }
+
         await db.query(
           "delete from public.tenants where id = any($1::uuid[])",
           [tenants],
@@ -105,7 +111,7 @@ describe.skipIf(!required && !(url && anon && database))(
     for (const [name, key] of [
       ["the publishable key", () => publishable],
       ["the legacy anon key", () => anon],
-    ] as const)
+    ] as const) {
       describe(`with ${name}`, () => {
         const client = () =>
           createClient(url!, key()!, {
@@ -226,5 +232,6 @@ describe.skipIf(!required && !(url && anon && database))(
           expect(error).not.toBeNull();
         });
       });
+    }
   },
 );

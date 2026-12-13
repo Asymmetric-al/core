@@ -43,13 +43,17 @@ export interface DataTableUrlState {
 }
 
 function sortingToString(sorting: SortingState): string {
-  if (sorting.length === 0) return "";
+  if (sorting.length === 0) {
+    return "";
+  }
 
   return sorting.map((sort) => `${sort.desc ? "-" : ""}${sort.id}`).join(",");
 }
 
 function stringToSorting(str: string | null): SortingState {
-  if (!str) return [];
+  if (!str) {
+    return [];
+  }
 
   return str
     .split(",")
@@ -63,7 +67,9 @@ function stringToSorting(str: string | null): SortingState {
 }
 
 function filtersToString(filters: ColumnFiltersState): string {
-  if (filters.length === 0) return "";
+  if (filters.length === 0) {
+    return "";
+  }
 
   return JSON.stringify(filters);
 }
@@ -77,7 +83,10 @@ function visibilityToString(visibility: VisibilityState): string {
 }
 
 function stringToVisibility(str: string | null): VisibilityState {
-  if (!str) return {};
+  if (!str) {
+    return {};
+  }
+
   const hidden = str.split(",").filter(Boolean);
 
   return hidden.reduce((acc, key) => {
@@ -159,7 +168,10 @@ export function useDataTableUrlState(
     !filterParse.ok && filterParse.shouldClearParam;
 
   useEffect(() => {
-    if (!shouldClearFilterParam) return;
+    if (!shouldClearFilterParam) {
+      return;
+    }
+
     startTransition(() => {
       setSearchParams({ [filterKey]: null });
     });

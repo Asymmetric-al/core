@@ -11,14 +11,22 @@ export async function installDonorPhotoFixture(page: Page) {
 
   const avatarUrl = `data:image/png;base64,${image.toString("base64")}`;
   await page.route("**/api/donor/portal", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+
     const response = await route.fetch();
 
-    if (!response.ok()) return route.fulfill({ response });
+    if (!response.ok()) {
+      return route.fulfill({ response });
+    }
+
     const payload = await response.json();
 
-    if (!payload.portal?.profile)
+    if (!payload.portal?.profile) {
       throw new Error("The donor portal profile is missing.");
+    }
+
     await route.fulfill({
       response,
       json: {

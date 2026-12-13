@@ -127,8 +127,9 @@ function acceptanceCallers({
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 async function oracleRound() {
@@ -289,8 +290,10 @@ describe("oracle continuation through the real acceptance callers", () => {
       expect(assignment).toMatchObject({ define: "yes", build: "yes" });
       expect(assignment.ezra_assignment).toContain(ORACLE);
 
-      if (correctTests)
+      if (correctTests) {
         fixture.write("tests/value.test.js", "expect(value).toBe(3);\n");
+      }
+
       const result = fixture.define();
       expect(result).toMatchObject({ build: "yes", freeze: "yes" });
       expect(result.bezalel_assignment).toContain(

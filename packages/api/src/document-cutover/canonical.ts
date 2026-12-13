@@ -13,9 +13,13 @@ export const DOCUMENT_CUTOVER_SERIALIZER_VERSION = "1";
 
 /** Locale-independent ordinal comparison; digests must never depend on ICU. */
 export function compareOrdinal(left: string, right: string): number {
-  if (left < right) return -1;
+  if (left < right) {
+    return -1;
+  }
 
-  if (left > right) return 1;
+  if (left > right) {
+    return 1;
+  }
 
   return 0;
 }

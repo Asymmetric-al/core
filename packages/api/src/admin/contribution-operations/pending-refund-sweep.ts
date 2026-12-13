@@ -33,7 +33,10 @@ export async function sweepAgedPendingContributionRefunds(input: {
   let wrapped = startAfter === null;
 
   for (let pages = 0; ; pages += 1) {
-    if (pages >= maxPages || spent()) return { ...totals, capped: true };
+    if (pages >= maxPages || spent()) {
+      return { ...totals, capped: true };
+    }
+
     let page: Awaited<ReturnType<typeof listLegacyRefundsForReview>>;
 
     try {
@@ -54,7 +57,10 @@ export async function sweepAgedPendingContributionRefunds(input: {
         : page;
 
     for (const attempt of rows) {
-      if (spent()) return { ...totals, capped: true };
+      if (spent()) {
+        return { ...totals, capped: true };
+      }
+
       totals.scanned++;
 
       try {
@@ -63,8 +69,9 @@ export async function sweepAgedPendingContributionRefunds(input: {
             supabaseAdmin: input.supabaseAdmin,
             attempt,
           })
-        )
+        ) {
           totals.adopted++;
+        }
       } catch {
         console.error("[refunds] legacy_refund_adoption_failed");
         totals.failed++;
@@ -76,7 +83,10 @@ export async function sweepAgedPendingContributionRefunds(input: {
       continue;
     }
 
-    if (wrapped) return totals;
+    if (wrapped) {
+      return totals;
+    }
+
     wrapped = true;
     afterId = null;
   }

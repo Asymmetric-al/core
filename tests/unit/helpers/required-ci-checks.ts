@@ -84,8 +84,11 @@ export function requiredCheckProblems(workflows: Workflows): string[] {
     const jobs = workflows[file]?.jobs ?? {};
 
     for (const id of required) {
-      if (!jobs[id]) problems.push(`${file}: required job ${id} is missing`);
-      else if (!GATES[id]) problems.push(...skipProblems(file, id, jobs[id]));
+      if (!jobs[id]) {
+        problems.push(`${file}: required job ${id} is missing`);
+      } else if (!GATES[id]) {
+        problems.push(...skipProblems(file, id, jobs[id]));
+      }
     }
 
     for (const id of closure(jobs, required)) {
@@ -97,7 +100,9 @@ export function requiredCheckProblems(workflows: Workflows): string[] {
     const jobs = workflows[gate.workflow]?.jobs ?? {};
     const job = jobs[gateId];
 
-    if (job) problems.push(...gateProblems(gate, gateId, job, jobs));
+    if (job) {
+      problems.push(...gateProblems(gate, gateId, job, jobs));
+    }
   }
 
   return problems;
@@ -108,10 +113,15 @@ function closure(jobs: WorkflowJobs, roots: readonly string[]): string[] {
   const seen = new Set<string>();
 
   const visit = (id: string) => {
-    if (seen.has(id) || !jobs[id]) return;
+    if (seen.has(id) || !jobs[id]) {
+      return;
+    }
+
     seen.add(id);
 
-    for (const need of needsList(jobs[id])) visit(need);
+    for (const need of needsList(jobs[id])) {
+      visit(need);
+    }
   };
 
   roots.forEach(visit);
@@ -146,7 +156,9 @@ function blockingProblems(
       problems.push(`${at}: step "${name}" sets continue-on-error`);
     }
 
-    if (onlyAfterFailure(step.if)) continue;
+    if (onlyAfterFailure(step.if)) {
+      continue;
+    }
 
     if (neverRuns(step, job)) {
       problems.push(
@@ -170,10 +182,16 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 /** Same-repo events whose results branch protection on `develop` reads. */
 const DEVELOP_EVENTS: readonly EventScenario[] = EVENT_SCENARIOS.filter(
   (scenario) => {
-    if (scenario.fork) return false;
+    if (scenario.fork) {
+      return false;
+    }
+
     const github = scenario.github;
 
-    if (!isRecord(github)) return false;
+    if (!isRecord(github)) {
+      return false;
+    }
+
     const ref = String(github.ref ?? "");
 
     switch (github.event_name) {
@@ -202,7 +220,9 @@ function healthyNeeds(job: WorkflowJob) {
  * succeeded. A condition the event model cannot evaluate fails closed.
  */
 function skipProblems(file: string, id: string, job: WorkflowJob): string[] {
-  if (job.if === undefined) return [];
+  if (job.if === undefined) {
+    return [];
+  }
 
   for (const scenario of DEVELOP_EVENTS) {
     let runs: boolean;
@@ -236,7 +256,9 @@ function skipProblems(file: string, id: string, job: WorkflowJob): string[] {
  * reported (heuristic).
  */
 function neverRuns(step: WorkflowStep, job: WorkflowJob): boolean {
-  if (step.if === undefined) return false;
+  if (step.if === undefined) {
+    return false;
+  }
 
   for (const scenario of EVENT_SCENARIOS) {
     const ctx = scenarioContext(scenario, healthyNeeds(job));
@@ -245,7 +267,9 @@ function neverRuns(step: WorkflowStep, job: WorkflowJob): boolean {
       try {
         const status = { success: !failed, failure: failed, cancelled: false };
 
-        if (evaluateIfCondition(step.if, { ...ctx, status })) return false;
+        if (evaluateIfCondition(step.if, { ...ctx, status })) {
+          return false;
+        }
       } catch {
         return false;
       }
@@ -306,11 +330,15 @@ function shellSyntax(script: string): string {
   const out = script.split("");
 
   const blank = (i: number, fill: string) => {
-    if (out[i] !== "\n") out[i] = fill;
+    if (out[i] !== "\n") {
+      out[i] = fill;
+    }
   };
 
   for (const m of script.matchAll(/\$\{\{[\s\S]*?\}\}/g)) {
-    for (let i = m.index; i < m.index + m[0].length; i += 1) blank(i, "_");
+    for (let i = m.index; i < m.index + m[0].length; i += 1) {
+      blank(i, "_");
+    }
   }
 
   let quote: string | null = null;
@@ -320,21 +348,30 @@ function shellSyntax(script: string): string {
     const ch = out[i]!;
 
     if (comment) {
-      if (ch === "\n") comment = false;
-      else out[i] = " ";
+      if (ch === "\n") {
+        comment = false;
+      } else {
+        out[i] = " ";
+      }
     } else if (quote) {
-      if (ch === quote) quote = null;
-      else if (quote === '"' && ch === "\\") {
+      if (ch === quote) {
+        quote = null;
+      } else if (quote === '"' && ch === "\\") {
         blank(i, "_");
         blank(i + 1, "_");
         i += 1;
-      } else blank(i, "_");
+      } else {
+        blank(i, "_");
+      }
     } else if (ch === "\\") {
       // An escaped character, or a line continuation, is not syntax.
       const fill = out[i + 1] === "\n" ? " " : "_";
       out[i] = fill;
 
-      if (i + 1 < out.length) out[i + 1] = fill;
+      if (i + 1 < out.length) {
+        out[i + 1] = fill;
+      }
+
       i += 1;
     } else if (ch === "'" || ch === '"') {
       quote = ch;
@@ -356,13 +393,20 @@ function unquote(word: string): string {
     const ch = word[i]!;
 
     if (quote === "'") {
-      if (ch === "'") quote = null;
-      else out += ch;
+      if (ch === "'") {
+        quote = null;
+      } else {
+        out += ch;
+      }
     } else if (ch === "\\" && i + 1 < word.length) {
       out += word[(i += 1)]!;
-    } else if (ch === quote) quote = null;
-    else if (!quote && (ch === "'" || ch === '"')) quote = ch;
-    else out += ch;
+    } else if (ch === quote) {
+      quote = null;
+    } else if (!quote && (ch === "'" || ch === '"')) {
+      quote = ch;
+    } else {
+      out += ch;
+    }
   }
 
   return out;
@@ -403,11 +447,17 @@ function groupCommands(tokens: ShellToken[], start: number): string[][] {
   for (let i = start; i < tokens.length; i += 1) {
     const token = tokens[i]!;
 
-    if (token.kind === "cmd") commands.push(token.words);
-    else if (token.value === "{" || token.value === "(") depth += 1;
-    else if (token.value === "}" || token.value === ")") depth -= 1;
+    if (token.kind === "cmd") {
+      commands.push(token.words);
+    } else if (token.value === "{" || token.value === "(") {
+      depth += 1;
+    } else if (token.value === "}" || token.value === ")") {
+      depth -= 1;
+    }
 
-    if (depth === 0) break;
+    if (depth === 0) {
+      break;
+    }
   }
 
   return commands;
@@ -430,7 +480,9 @@ export function swallowedFailures(script: string): string[] {
   const found = new Set<string>();
   tokens.forEach((token, i) => {
     if (token.kind === "cmd") {
-      if (disablesErrexit(token.words)) found.add(lineAt(token.at));
+      if (disablesErrexit(token.words)) {
+        found.add(lineAt(token.at));
+      }
 
       return;
     }
@@ -439,10 +491,15 @@ export function swallowedFailures(script: string): string[] {
       // A newline may follow `||` before its fallback command.
       let j = i + 1;
 
-      while (isOp(tokens[j], "\n")) j += 1;
+      while (isOp(tokens[j], "\n")) {
+        j += 1;
+      }
+
       const next = tokens[j];
 
-      if (!next) return;
+      if (!next) {
+        return;
+      }
 
       const swallowed =
         next.kind === "cmd"
@@ -450,12 +507,15 @@ export function swallowedFailures(script: string): string[] {
           : (next.value === "{" || next.value === "(") &&
             !groupFails(groupCommands(tokens, j));
 
-      if (swallowed) found.add(lineAt(token.at));
+      if (swallowed) {
+        found.add(lineAt(token.at));
+      }
     } else if (token.value === ";") {
       const next = tokens[i + 1];
 
-      if (next?.kind === "cmd" && isNoOp(next.words))
+      if (next?.kind === "cmd" && isNoOp(next.words)) {
         found.add(lineAt(token.at));
+      }
     }
   });
 
@@ -506,10 +566,15 @@ function gateProblems(
 }
 
 function gatedJobs(gate: Gate, gateId: string, jobs: WorkflowJobs): string[] {
-  if (gate.gates !== "every-other-job") return [...gate.gates];
+  if (gate.gates !== "every-other-job") {
+    return [...gate.gates];
+  }
 
   const downstream = (id: string, seen = new Set<string>()): boolean => {
-    if (seen.has(id) || !jobs[id]) return false;
+    if (seen.has(id) || !jobs[id]) {
+      return false;
+    }
+
     seen.add(id);
 
     return needsList(jobs[id]).some(
@@ -538,7 +603,9 @@ function isFalseOrUnset(value: unknown): boolean {
 
 /** A step whose condition is exactly failure() runs only once the job has failed. */
 function onlyAfterFailure(condition: unknown): boolean {
-  if (typeof condition !== "string") return false;
+  if (typeof condition !== "string") {
+    return false;
+  }
 
   const bare = condition
     .trim()
@@ -549,9 +616,13 @@ function onlyAfterFailure(condition: unknown): boolean {
 }
 
 function stringsOf(value: unknown): string[] {
-  if (typeof value === "string") return [value];
+  if (typeof value === "string") {
+    return [value];
+  }
 
-  if (Array.isArray(value)) return value.flatMap(stringsOf);
+  if (Array.isArray(value)) {
+    return value.flatMap(stringsOf);
+  }
 
   if (value && typeof value === "object") {
     return Object.values(value).flatMap(stringsOf);

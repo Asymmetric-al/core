@@ -119,7 +119,7 @@ describe(LIST, () => {
 
     for (const e of doc.entries.filter(
       (x) => x.outcome === "service_role_needed",
-    ))
+    )) {
       for (const p of e.code_paths) {
         const ref = fileRef(p);
 
@@ -130,9 +130,11 @@ describe(LIST, () => {
           !ref ||
           !text.includes(`"${e.table}"`) ||
           ref[1] > text.split("\n").length
-        )
+        ) {
           bad.push(`${e.table}: ${p}`);
+        }
       }
+    }
 
     expect(bad).toEqual([]);
   });
@@ -140,7 +142,9 @@ describe(LIST, () => {
   it('names a deny_by_default reach as "none", an existing script line, or a migration-defined DEFINER function', () => {
     const bad: string[] = [];
 
-    for (const e of doc.entries.filter((x) => x.outcome === "deny_by_default"))
+    for (const e of doc.entries.filter(
+      (x) => x.outcome === "deny_by_default",
+    )) {
       for (const p of e.code_paths) {
         const ref = fileRef(p);
         const definer = DEFINER.exec(p);
@@ -158,8 +162,11 @@ describe(LIST, () => {
                   ).test(migrationSql)
                 : false;
 
-        if (!ok) bad.push(`${e.table}: ${p}`);
+        if (!ok) {
+          bad.push(`${e.table}: ${p}`);
+        }
       }
+    }
 
     expect(bad).toEqual([]);
   });

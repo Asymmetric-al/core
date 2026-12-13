@@ -56,10 +56,12 @@ async function expectHome(page: Page) {
 }
 
 test.beforeAll(async () => {
-  if (!DB_URL)
+  if (!DB_URL) {
     throw new Error(
       "PUBLIC_RELEASE_E2E_DB_URL is not set: run this through `bun run test:e2e:public-release`, which reads it from the local Supabase stack.",
     );
+  }
+
   db = new pg.Client({ connectionString: DB_URL });
   await db.connect();
   giving = await createGivingWorld(db, journeyAccounts());
@@ -117,10 +119,14 @@ const ownAddress = (path: string) =>
   `https://${world.host}:${PUBLIC_RELEASE_PORT}${path}`;
 
 test.afterAll(async () => {
-  if (giving) await removeGivingWorld(db, giving);
+  if (giving) {
+    await removeGivingWorld(db, giving);
+  }
 
-  if (world)
+  if (world) {
     await db.query("DELETE FROM auth.users WHERE id = $1", [world.user]);
+  }
+
   await db?.end();
 });
 
@@ -174,8 +180,10 @@ test("a page renders its seven blocks through the registry: stored markup stays 
     WORDS.ctaHeadline,
     "Questions",
     "Our reach",
-  ])
+  ]) {
     await expect(main.getByRole("heading", { name: heading })).toBeVisible();
+  }
+
   await expect(main.getByText(WORDS.richParagraph)).toBeVisible();
   await expect(main.getByText(WORDS.faqAnswer)).toBeVisible();
   await expect(main.getByText(WORDS.statLabel)).toBeVisible();
@@ -222,8 +230,10 @@ test("a public release image revalidates on its organization host and stops serv
     !["127.0.0.1", "localhost", "[::1]"].includes(storage.hostname) ||
     storage.protocol !== "http:" ||
     !credential
-  )
+  ) {
     throw new Error("The image fixture needs loopback Storage.");
+  }
+
   const headers = { apikey: credential, Authorization: `Bearer ${credential}` };
   const width = 960;
   const height = 540;
@@ -358,14 +368,18 @@ test("a page load reads admission once, each prefetch that reaches the Site read
   await page.route(`${releaseOrigin(world.host)}/**`, async (route) => {
     const url = new URL(route.request().url());
 
-    if (url.pathname.startsWith("/_next/")) return route.continue();
+    if (url.pathname.startsWith("/_next/")) {
+      return route.continue();
+    }
 
     if (
       url.pathname !== "/" &&
       url.pathname !== "/privacy" &&
       !url.pathname.startsWith("/about-us")
-    )
+    ) {
       return route.abort();
+    }
+
     passed.push({
       path: url.pathname,
       prefetch: route.request().headers()["next-router-prefetch"] === "1",
@@ -565,8 +579,10 @@ test("the header and footer name the served Site and its menu leads to its pages
   const footer = page.getByRole("contentinfo");
   await expect(footer).toContainText(SITE_NAME);
 
-  for (const region of [banner, footer])
+  for (const region of [banner, footer]) {
     await expect(region).not.toContainText(/give ?hope/i);
+  }
+
   await expect(page.locator('meta[property="og:site_name"]')).toHaveAttribute(
     "content",
     SITE_NAME,
@@ -733,8 +749,10 @@ test("at phone width the menu opens from the keyboard as a dialog of plain links
     presses < 6 &&
     !(await trigger.evaluate((el) => el === document.activeElement));
     presses += 1
-  )
+  ) {
     await page.keyboard.press("Tab");
+  }
+
   await expect(trigger).toBeFocused();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Main navigation" });
@@ -1028,7 +1046,10 @@ test("at desktop width the menu's links keep their places when the fonts arrive"
 
     await expect(links).toHaveCount(2);
 
-    for (const link of await links.all()) await expect(link).toBeVisible();
+    for (const link of await links.all()) {
+      await expect(link).toBeVisible();
+    }
+
     await expect
       .poll(() => page.evaluate(() => document.fonts.status))
       .toBe("loading");

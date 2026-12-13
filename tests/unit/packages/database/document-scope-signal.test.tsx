@@ -32,7 +32,9 @@ const SIGNAL = "asym-session";
 function signalFor(value: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
 
-  if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
+  if (value !== null) {
+    document.cookie = `${SIGNAL}=${value}; path=/`;
+  }
 }
 
 const fetchMock = vi.fn(async () => Response.json({}));
@@ -71,7 +73,9 @@ afterEach(() => {
   for (const pair of document.cookie.split(";")) {
     const name = pair.trim().split("=")[0];
 
-    if (name) document.cookie = `${name}=; max-age=0; path=/`;
+    if (name) {
+      document.cookie = `${name}=; max-age=0; path=/`;
+    }
   }
 
   window.history.replaceState(null, "", "/");

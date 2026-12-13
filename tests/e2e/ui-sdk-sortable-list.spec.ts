@@ -99,7 +99,9 @@ const webMcpStandIn = () => {
 async function mount(page: Page, { webMcp = false } = {}) {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setContent(
@@ -107,7 +109,10 @@ async function mount(page: Page, { webMcp = false } = {}) {
   );
   await page.addStyleTag({ content: css });
 
-  if (webMcp) await page.evaluate(webMcpStandIn);
+  if (webMcp) {
+    await page.evaluate(webMcpStandIn);
+  }
+
   await page.addScriptTag({ content: javascript });
   await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
 

@@ -67,7 +67,10 @@ export function overviewAlerts({
   wallet: DonorWallet | undefined;
   now: Date;
 }): OverviewAlert[] {
-  if (!snapshot) return [];
+  if (!snapshot) {
+    return [];
+  }
+
   const alerts: OverviewAlert[] = [];
 
   const since = new Date(
@@ -81,9 +84,14 @@ export function overviewAlerts({
   );
 
   for (const gift of donations) {
-    if (gift.status !== "Failed") continue;
+    if (gift.status !== "Failed") {
+      continue;
+    }
 
-    if (makeDisplayDate(gift.date).getTime() < since) break;
+    if (makeDisplayDate(gift.date).getTime() < since) {
+      break;
+    }
+
     const name = recipientName(gift);
     // A separate paid gift does not establish that this charge recovered.
     // The alert clears when this gift's own status changes or it ages out.
@@ -102,13 +110,20 @@ export function overviewAlerts({
     const thisMonth = now.getFullYear() * 12 + now.getMonth();
 
     for (const method of wallet.methods) {
-      if (method.kind !== "card" || !method.expMonth || !method.expYear)
+      if (method.kind !== "card" || !method.expMonth || !method.expYear) {
         continue;
+      }
 
-      if (!method.isDefault && method.recurringGiftIds.length === 0) continue;
+      if (!method.isDefault && method.recurringGiftIds.length === 0) {
+        continue;
+      }
+
       const expires = method.expYear * 12 + (method.expMonth - 1);
 
-      if (expires > thisMonth + 1) continue;
+      if (expires > thisMonth + 1) {
+        continue;
+      }
+
       const card = `${brandName(method.brand)} ending in ${method.last4}`;
       const gifts = method.recurringGiftIds.length;
       const expired = expires < thisMonth;
@@ -172,7 +187,9 @@ export function noNextGiftNote(snapshot: DonorPortalSnapshot | undefined) {
     return "Your next gift date isn’t set yet.";
   }
 
-  if (statuses.includes("paused")) return "Your recurring gifts are paused.";
+  if (statuses.includes("paused")) {
+    return "Your recurring gifts are paused.";
+  }
 
   return "Set up a monthly gift on any missionary’s page.";
 }

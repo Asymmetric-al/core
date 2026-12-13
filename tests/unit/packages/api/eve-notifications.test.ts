@@ -227,10 +227,14 @@ describe("Eve operator notifications", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_audit_events") {
+          return { insert: insertAudit };
+        }
 
-        if (table === "eve_notification_records")
+        if (table === "eve_notification_records") {
           return storedRecord(recordId, other);
+        }
+
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc,
@@ -322,10 +326,14 @@ describe("Eve operator notifications", () => {
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        if (table === "eve_audit_events") return { insert: insertAudit };
+        if (table === "eve_audit_events") {
+          return { insert: insertAudit };
+        }
 
-        if (table === "eve_notification_records")
+        if (table === "eve_notification_records") {
           return storedRecord(recordId, TENANT_ID);
+        }
+
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: completeAttempt,
@@ -451,15 +459,18 @@ describe("Eve operator notifications by email go through the mail gateway", () =
 
     const supabaseAdmin = {
       from: vi.fn((table: string) => {
-        if (table === "donors")
+        if (table === "donors") {
           return query({ data: options.donor ?? null, error: null });
+        }
 
-        if (table === "email_suppressions")
+        if (table === "email_suppressions") {
           return query(
             options.suppressionsFail
               ? { data: null, error: { message: "read failed" } }
               : { data: suppressions, error: null },
           );
+        }
+
         throw new Error(`Unexpected table: ${table}`);
       }),
       rpc: vi.fn(
@@ -740,8 +751,9 @@ describe("Eve operator notifications by email wait out the mail claim's window",
           {},
           {
             get: (_target, name) => {
-              if (name === "then")
+              if (name === "then") {
                 return (resolve: (value: unknown) => void) => resolve(answer());
+              }
 
               return (...args: unknown[]) => {
                 calls.push([String(name), args]);
@@ -757,7 +769,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
         return chain;
       }),
       rpc: vi.fn(async (name: string, args: Record<string, unknown>) => {
-        if (name === "tenant_member_profiles")
+        if (name === "tenant_member_profiles") {
           return {
             data:
               args.p_after_membership_id === null
@@ -775,6 +787,7 @@ describe("Eve operator notifications by email wait out the mail claim's window",
                 : [],
             error: null,
           };
+        }
 
         if (name.endsWith("_eve_notification_attempt")) {
           attempts.push([name, args]);

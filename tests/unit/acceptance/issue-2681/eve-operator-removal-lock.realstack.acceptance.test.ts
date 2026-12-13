@@ -28,7 +28,9 @@ const SET_FORCE_APPROVAL =
 const NOT_AN_OPERATOR = "platform: the caller is not a platform operator";
 
 function refusal(error: unknown): Outcome {
-  if (!(error instanceof Error)) return { ok: false, message: String(error) };
+  if (!(error instanceof Error)) {
+    return { ok: false, message: String(error) };
+  }
 
   const code =
     "code" in error && typeof error.code === "string" ? error.code : undefined;
@@ -218,7 +220,9 @@ describe.skipIf(!ADMIN_URL)(
 
       const [row] = rows;
 
-      if (row === undefined) throw new Error("count(*) returned no row");
+      if (row === undefined) {
+        throw new Error("count(*) returned no row");
+      }
 
       return Number(row.n);
     }

@@ -511,7 +511,10 @@ function describeEarlierBatch(
 ): string {
   const intro = `An earlier receipt batch for ${formatGiftCount(earlierCount)} may not have finished. Resume it first.`;
 
-  if (outside === 0) return intro;
+  if (outside === 0) {
+    return intro;
+  }
+
   const verb = outside === 1 ? "isn’t" : "aren’t";
 
   return outside === selected
@@ -984,13 +987,18 @@ async function runHeldBulkReceipt(
 
     return body;
   } catch (error) {
-    if (!current()) throw error;
+    if (!current()) {
+      throw error;
+    }
 
     if (isUnknownOutcome(error)) {
       held.message = error.message;
       toast.warning(error.message);
     } else {
-      if (!held.continuation && held.message === null) heldBulkReceipt = null;
+      if (!held.continuation && held.message === null) {
+        heldBulkReceipt = null;
+      }
+
       toast.error(
         error instanceof Error
           ? error.message
@@ -1231,11 +1239,16 @@ export function ContributionsMainBody({
   );
 
   const submitBulkReceipt = useCallback(async () => {
-    if (!bulkReceiptDialogOpenRef.current) return;
+    if (!bulkReceiptDialogOpenRef.current) {
+      return;
+    }
+
     const openedFor = bulkReceiptOpenedForRef.current;
 
     if (openedFor && heldBulkReceipt !== openedFor) {
-      if (!isBulkReceiptSubmittingRef.current) closeBulkReceiptDialog();
+      if (!isBulkReceiptSubmittingRef.current) {
+        closeBulkReceiptDialog();
+      }
 
       return;
     }
@@ -1301,7 +1314,10 @@ export function ContributionsMainBody({
       bulkReceiptDialogOpenRef.current = true;
       const kept = heldBulkReceipt === batch;
 
-      if (!kept) bulkReceiptOpenedForRef.current = null;
+      if (!kept) {
+        bulkReceiptOpenedForRef.current = null;
+      }
+
       setBulkReceiptBatchLock(
         kept ? (batch.continuation ? "saved" : "held") : null,
       );

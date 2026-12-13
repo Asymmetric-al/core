@@ -74,7 +74,9 @@ function fakePayload({
   return {
     logger: { error: vi.fn() },
     count: vi.fn(async ({ collection, where }: CountArgs) => {
-      if (collection === failCountFor) throw new Error("database down");
+      if (collection === failCountFor) {
+        throw new Error("database down");
+      }
 
       if (where && collection === failDraftCountFor) {
         throw new Error("draft count down");
@@ -89,7 +91,9 @@ function fakePayload({
 
       const updatedAt = updated[collection];
 
-      if (!updatedAt) return { docs: [] };
+      if (!updatedAt) {
+        return { docs: [] };
+      }
 
       return {
         docs: [
@@ -103,7 +107,9 @@ function fakePayload({
       };
     }),
     findVersions: vi.fn(async ({ where }: { where: unknown }) => {
-      if (failVersions) throw new Error("versions down");
+      if (failVersions) {
+        throw new Error("versions down");
+      }
 
       const ids =
         (

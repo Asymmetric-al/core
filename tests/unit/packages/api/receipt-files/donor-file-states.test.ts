@@ -87,10 +87,16 @@ function fakeClient(tables: Record<string, Row[]>) {
       const latestFacts = new Map<string, Row>();
 
       for (const row of tables.gift_receipt_facts ?? []) {
-        if (row.tenant_id !== TENANT) continue;
+        if (row.tenant_id !== TENANT) {
+          continue;
+        }
+
         const gId = String(row.posted_gift_id);
 
-        if (!idSet.has(gId)) continue;
+        if (!idSet.has(gId)) {
+          continue;
+        }
+
         const seen = latestFacts.get(gId);
 
         if (!seen || Number(row.facts_version) > Number(seen.facts_version)) {
@@ -109,10 +115,16 @@ function fakeClient(tables: Record<string, Row[]>) {
       const latestFiles = new Map<string, Row>();
 
       for (const row of tables.gift_receipt_files ?? []) {
-        if (row.tenant_id !== TENANT) continue;
+        if (row.tenant_id !== TENANT) {
+          continue;
+        }
+
         const fId = String(row.facts_id);
 
-        if (!ownFactsById.has(fId)) continue;
+        if (!ownFactsById.has(fId)) {
+          continue;
+        }
+
         const seen = latestFiles.get(fId);
 
         if (

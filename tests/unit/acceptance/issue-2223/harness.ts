@@ -131,7 +131,10 @@ export function run(
   const calls = (kind: string) => {
     const f = path.join(fake, `${kind}.jsonl`);
 
-    if (!fs.existsSync(f)) return [];
+    if (!fs.existsSync(f)) {
+      return [];
+    }
+
     const lines = fs.readFileSync(f, "utf8").trim().split("\n");
 
     return lines.map((l) => JSON.parse(l) as string[]);

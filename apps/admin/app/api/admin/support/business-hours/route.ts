@@ -23,7 +23,9 @@ export async function POST(request: Request) {
   return withSupportHubAccess(request, async () => {
     const body = await readJsonBody(request, saveBusinessHoursSchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     try {
       const businessHours = await saveSupportBusinessHours(body.body);

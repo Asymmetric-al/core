@@ -75,7 +75,9 @@ beforeEach(() => {
       queueMicrotask(() => {
         this.onload?.();
 
-        for (const fn of this.listeners.get("load") ?? []) fn();
+        for (const fn of this.listeners.get("load") ?? []) {
+          fn();
+        }
       });
     }
   }

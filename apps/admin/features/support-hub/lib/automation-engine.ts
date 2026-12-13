@@ -67,7 +67,9 @@ export function evaluateSupportAutomationRule(
     const result = evaluateCondition(condition, context);
     reasons.push(result.reason);
 
-    if (!result.passed) matches = false;
+    if (!result.passed) {
+      matches = false;
+    }
   }
 
   if (!matches) {

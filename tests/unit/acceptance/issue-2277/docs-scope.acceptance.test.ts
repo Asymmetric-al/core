@@ -189,7 +189,10 @@ describe("issue #2277 criteria 9, 10, 13: diff against the merge base", () => {
         /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}\b|\bgithub_pat_[A-Za-z0-9_]{22,}\b/u;
 
       for (const file of changedFiles().files) {
-        if (!existsSync(`${REPO_ROOT}/${file}`)) continue;
+        if (!existsSync(`${REPO_ROOT}/${file}`)) {
+          continue;
+        }
+
         expect(read(file), file).not.toMatch(tokenRe);
       }
     },

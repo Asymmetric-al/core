@@ -152,10 +152,12 @@ export async function deployHostedPreview({
 
   const id = created?.id;
 
-  if (typeof id !== "string" || !/^dpl_[A-Za-z0-9]+$/.test(id))
+  if (typeof id !== "string" || !/^dpl_[A-Za-z0-9]+$/.test(id)) {
     throw new Error(
       "Hosted preview creation did not return a valid deployment identity",
     );
+  }
+
   const deadline = now() + WAIT_MS;
   const readPath = `/v13/deployments/${id}?teamId=${TEAM}&withGitRepoInfo=true`;
   let owned = false;
@@ -180,20 +182,25 @@ export async function deployHostedPreview({
         if (
           typeof host !== "string" ||
           !/^[A-Za-z0-9-]+\.vercel\.app$/.test(host)
-        )
+        ) {
           throw new Error(
             "Hosted preview did not return a plain Vercel deployment URL",
           );
+        }
 
         return `https://${host}`;
       }
 
-      if (TERMINAL.has(state))
+      if (TERMINAL.has(state)) {
         throw new Error(
           `Hosted preview ended in ${state}; provider details withheld`,
         );
+      }
 
-      if (now() >= deadline) throw new Error("Hosted preview build timed out");
+      if (now() >= deadline) {
+        throw new Error("Hosted preview build timed out");
+      }
+
       await sleep(5_000);
     }
   } finally {
@@ -218,8 +225,9 @@ export async function deployHostedPreview({
         const last = await json(await call(readPath));
         assertIdentity(last, id);
 
-        if (!TERMINAL.has(last.readyState))
+        if (!TERMINAL.has(last.readyState)) {
           throw new Error("Hosted preview cleanup is unconfirmed");
+        }
       }
     }
   }
@@ -232,8 +240,10 @@ if (
   try {
     const url = await deployHostedPreview({ app: process.argv[2] });
 
-    if (process.env.GITHUB_OUTPUT)
+    if (process.env.GITHUB_OUTPUT) {
       appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\n`);
+    }
+
     console.log(
       "Hosted preview READY at the approved PR SHA; application Secrets stayed with the provider.",
     );

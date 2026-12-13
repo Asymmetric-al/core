@@ -51,7 +51,9 @@ export function isActivePath(pathname: string, href: string) {
 function useOverdueTaskCount(enabled: boolean) {
   const portal = useMissionaryPortalSnapshot();
 
-  if (!enabled || !portal.data) return 0;
+  if (!enabled || !portal.data) {
+    return 0;
+  }
 
   return buildMissionaryDashboardView(portal.data).pendingTasks.filter(
     (task) => task.overdue,
@@ -96,7 +98,9 @@ export function AppSidebar({
   // The shell persists across routes, so the mobile sheet must close itself
   // when a destination is chosen.
   const closeOnMobile = () => {
-    if (isMobile) setOpenMobile(false);
+    if (isMobile) {
+      setOpenMobile(false);
+    }
   };
 
   const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);

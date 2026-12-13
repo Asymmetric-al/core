@@ -23,12 +23,16 @@ export async function readReceiptAttempt(
       .limit(1)
       .maybeSingle();
 
-    if (error) throw new Error("Could not read the receipt delivery history.");
+    if (error) {
+      throw new Error("Could not read the receipt delivery history.");
+    }
 
     return data;
   };
 
-  if (key) return read(scoped().eq("idempotency_key", key));
+  if (key) {
+    return read(scoped().eq("idempotency_key", key));
+  }
 
   return latestInChain((parent) =>
     read(parent ? scoped().eq("resend_of", parent) : scoped()),
@@ -42,12 +46,17 @@ async function latestInChain<T extends { id: string }>(
   const visited = new Set<string>();
 
   while (row) {
-    if (visited.has(row.id))
+    if (visited.has(row.id)) {
       throw new Error("Receipt delivery history contains a cycle.");
+    }
+
     visited.add(row.id);
     const child = await read(row.id);
 
-    if (!child) break;
+    if (!child) {
+      break;
+    }
+
     row = child;
   }
 
@@ -70,9 +79,13 @@ export async function readGiftReceiptAttempt(
       .eq("staged_gift_id", stagedGiftId)
       .in("purpose", ["receipt", "updated_receipt"]);
 
-    if (id) query = query.eq("id", id);
+    if (id) {
+      query = query.eq("id", id);
+    }
 
-    if (parent) query = query.eq("resend_of", parent);
+    if (parent) {
+      query = query.eq("resend_of", parent);
+    }
 
     const { data, error } = await query
       .order("requested_at", { ascending: false })
@@ -80,7 +93,9 @@ export async function readGiftReceiptAttempt(
       .limit(1)
       .maybeSingle();
 
-    if (error) throw new Error("Could not read the gift's receipt delivery.");
+    if (error) {
+      throw new Error("Could not read the gift's receipt delivery.");
+    }
 
     return data;
   };

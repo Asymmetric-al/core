@@ -69,8 +69,9 @@ const setsLimits = (sql: string) => {
     !u ||
     !/WHERE\s+id\s*=\s*'profiles'\s*$/i.test(u) ||
     /\bpublic\s*=/i.test(u)
-  )
+  ) {
     return false;
+  }
 
   const size =
     u.match(/file_size_limit\s*=\s*(\d+(?:\s*\*\s*\d+)*)/i)?.[1] ?? "";
@@ -214,8 +215,10 @@ describe("#2406 static contract", () => {
       /file_size_limit\s+BIGINT/i,
       /allowed_mime_types\s+TEXT\s*\[\]/i,
       /recorded_at\s+TIMESTAMPTZ\s+NOT\s+NULL\s+DEFAULT\s+now\(\)/i,
-    ])
+    ]) {
       expect(table).toMatch(col);
+    }
+
     expect(recordsFirst(sql)).toBe(true);
     expect(
       recordsFirst(
@@ -247,13 +250,15 @@ describe("#2406 static contract", () => {
   it("#2406 criterion 9 / §2.1: drops the three originals, creates the three named policies TO authenticated, leaves delete alone (M14)", () => {
     const sql = fwd();
 
-    for (const name of H.OLD_POLICIES)
+    for (const name of H.OLD_POLICIES) {
       expect(sql).toMatch(
         new RegExp(
           `DROP POLICY (IF EXISTS )?"${name}" ON storage\\.objects`,
           "i",
         ),
       );
+    }
+
     expect(statements(sql, /^CREATE POLICY "Public read profiles"/i)).toEqual(
       [],
     );
@@ -294,16 +299,21 @@ describe("#2406 static contract", () => {
     const sql = back();
     expect(sql, H.ROLLBACK).not.toBe("");
 
-    for (const name of H.NEW_POLICIES)
+    for (const name of H.NEW_POLICIES) {
       expect(sql).toMatch(
         new RegExp(
           `DROP POLICY (IF EXISTS )?"${name}" ON storage\\.objects`,
           "i",
         ),
       );
+    }
+
     const recreated = statements(sql, /^CREATE POLICY "/i);
 
-    for (const original of originals()) expect(recreated).toContain(original);
+    for (const original of originals()) {
+      expect(recreated).toContain(original);
+    }
+
     expect(sql).not.toContain(H.DELETE_POLICY);
     expect(restoresRecorded(sql)).toBe(true);
     expect(
@@ -332,13 +342,14 @@ describe("#2406 static contract", () => {
     for (const col of [
       "file_size_limit BIGINT",
       "allowed_mime_types TEXT\\[\\]",
-    ])
+    ]) {
       expect(sql).toMatch(
         new RegExp(
           `ALTER TABLE (IF EXISTS )?storage\\.buckets[^;]*ADD COLUMN IF NOT EXISTS ${col}`,
           "i",
         ),
       );
+    }
   });
   it("#2406 criteria 19/20: Builder's validator and handler unit tests exist", () => {
     expect(existsSync("packages/api/src/profile/image-url.ts")).toBe(true);
@@ -370,8 +381,10 @@ describe("#2406 static contract", () => {
       ...H.TYPES,
       H.BACKUP,
       "/storage/v1/object/public/profiles/",
-    ])
+    ]) {
       expect(doc).toContain(term);
+    }
+
     expect(doc).toMatch(
       /\{?(avatars\|covers|purpose)\}?\/\{tenantId\}\/\{(userId|uid)\}\//,
     );
@@ -380,8 +393,9 @@ describe("#2406 static contract", () => {
       /^#+ .*pre-deploy/im,
       /^#+ (?!.*pre-deploy).*deploy/im,
       /^#+ .*rollback/im,
-    ])
+    ]) {
       expect(doc).toMatch(heading);
+    }
   });
   it("#2406 criterion 22: the tenant isolation migrate step runs the #2406 real-stack file", () => {
     // The shared check also fails, naming the step, when the file is missing.

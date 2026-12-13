@@ -58,17 +58,22 @@ function stubApi(
       const url = String(input);
 
       if (init?.method === "DELETE") {
-        if (failDelete) return json(500, { error: "Delete failed." });
+        if (failDelete) {
+          return json(500, { error: "Delete failed." });
+        }
+
         policies = policies.filter((row) => row.id !== url.split("/").pop());
 
         return json(204, {});
       }
 
-      if (url.includes("sla-policies"))
+      if (url.includes("sla-policies")) {
         return json(200, { slaPolicies: policies });
+      }
 
-      if (url.includes("business-hours"))
+      if (url.includes("business-hours")) {
         return json(200, { businessHours: [] });
+      }
 
       return json(200, {});
     }),
@@ -93,7 +98,10 @@ function renderList() {
 async function openConfirm(name: string, { focus = true } = {}) {
   const remove = await screen.findByRole("button", { name: `Delete ${name}` });
 
-  if (focus) remove.focus();
+  if (focus) {
+    remove.focus();
+  }
+
   fireEvent.click(remove, { detail: 0 });
   await screen.findByRole("alertdialog");
 
@@ -238,10 +246,13 @@ function PlainList({ removal }: { removal: Removal }) {
                 title: `Delete ${name}?`,
                 confirmLabel: "Delete label",
                 action: async () => {
-                  if (removal === "before-close") remove(name);
+                  if (removal === "before-close") {
+                    remove(name);
+                  }
 
-                  if (removal === "after-close")
+                  if (removal === "after-close") {
                     setTimeout(() => remove(name), 50);
+                  }
                 },
               })
             }
@@ -366,8 +377,11 @@ function RowWithUntabbableControls({ late }: { late: boolean }) {
                   const drop = () =>
                     setRows((current) => current.filter((r) => r !== name));
 
-                  if (late) setTimeout(drop, 50);
-                  else drop();
+                  if (late) {
+                    setTimeout(drop, 50);
+                  } else {
+                    drop();
+                  }
                 },
               })
             }

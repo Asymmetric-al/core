@@ -51,7 +51,9 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint read");
 
       try {
-        if (role) await db.query(`set local role ${role}`);
+        if (role) {
+          await db.query(`set local role ${role}`);
+        }
 
         return (await db.query<T>(sql, params)).rows;
       } finally {
@@ -101,7 +103,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("answers the same to authenticated and service_role", async () => {
-      for (const role of ["authenticated", "service_role"])
+      for (const role of ["authenticated", "service_role"]) {
         expect(await admit(id.hosts.a, "/about-us", role), role).toEqual([
           {
             tenant_id: id.TA,
@@ -109,6 +111,7 @@ describe.skipIf(!ADMIN_URL)(
             listed: true,
           },
         ]);
+      }
     });
 
     it.each<[string, () => string | null, string | null]>([
@@ -243,8 +246,8 @@ describe.skipIf(!ADMIN_URL)(
         const results: string[] = [];
         const refusals = new Set<string>();
 
-        for (const [w, workers] of Object.entries(workerSets()))
-          for (const [f, funds] of Object.entries(fundSets()))
+        for (const [w, workers] of Object.entries(workerSets())) {
+          for (const [f, funds] of Object.entries(fundSets())) {
             for (const reach of ["listed", "link_only"]) {
               const refusal = await publishCheckRefusal(workers, funds, reach);
               const publishes = refusal === null;
@@ -256,13 +259,18 @@ describe.skipIf(!ADMIN_URL)(
                 )
               )[0]!.ok;
 
-              if (refusal) refusals.add(refusal);
+              if (refusal) {
+                refusals.add(refusal);
+              }
 
-              if (servable !== publishes)
+              if (servable !== publishes) {
                 results.push(
                   `${w} ${f} ${reach}: publish ${publishes}, serve ${servable}`,
                 );
+              }
             }
+          }
+        }
 
         expect(results).toEqual([]);
         expect([...refusals].sort()).toEqual([

@@ -35,7 +35,9 @@ export async function GET(
   // Explicit auth check — do not rely on RLS alone. (finding 06 Gap 3)
   const auth = await getAuthContext(request).catch(respondToSessionOutage);
 
-  if (auth instanceof Response) return auth;
+  if (auth instanceof Response) {
+    return auth;
+  }
 
   // Not `!auth.userId`: a person whose proposed scope the resolver refused
   // keeps their user id and has no scope (check of the fix lists, JR8). The
@@ -86,7 +88,9 @@ export async function GET(
   try {
     comments = await readCommentsForReader(supabase, postId);
   } catch (cause) {
-    if (!(cause instanceof CommentsForReaderError)) throw cause;
+    if (!(cause instanceof CommentsForReaderError)) {
+      throw cause;
+    }
 
     if (cause.cause) {
       logApiError("posts.comments.read", cause.cause);

@@ -35,7 +35,10 @@ describe("history and decisions", () => {
       limit: 100,
     });
 
-    if (page.view !== "history") throw new Error("expected history");
+    if (page.view !== "history") {
+      throw new Error("expected history");
+    }
+
     expect(new Set(page.events.map((event) => event.kind))).toEqual(
       new Set([
         "selection",
@@ -125,7 +128,10 @@ describe("history and decisions", () => {
       q: "ROADMAP",
     });
 
-    if (search.view !== "history") throw new Error("expected history");
+    if (search.view !== "history") {
+      throw new Error("expected history");
+    }
+
     expect(search.events.map((event) => event.kind)).toEqual([
       "selection",
       "selection",
@@ -138,15 +144,20 @@ describe("history and decisions", () => {
       kind: "delivery",
     });
 
-    if (deliveries.view !== "history") throw new Error("expected history");
+    if (deliveries.view !== "history") {
+      throw new Error("expected history");
+    }
+
     expect(deliveries.events.map((event) => event.issue).sort()).toEqual([
       103, 105,
     ]);
     const all = await factory.ledger({ view: "history", offset: 0, limit: 3 });
     const next = await factory.ledger({ view: "history", offset: 3, limit: 3 });
 
-    if (all.view !== "history" || next.view !== "history")
+    if (all.view !== "history" || next.view !== "history") {
       throw new Error("expected history");
+    }
+
     expect(all.events).toHaveLength(3);
     expect(all.total).toBeGreaterThan(6);
     expect(next.events[0].id).not.toBe(all.events[0].id);
@@ -186,7 +197,9 @@ describe("checks and reviews", () => {
       currency: "all",
     });
 
-    if (page.view !== "evidence") throw new Error("expected evidence");
+    if (page.view !== "evidence") {
+      throw new Error("expected evidence");
+    }
 
     const row = (source: string) =>
       page.rows.find((entry) => entry.source === source);
@@ -250,7 +263,10 @@ describe("checks and reviews", () => {
       currency: "superseded",
     });
 
-    if (page.view !== "evidence") throw new Error("expected evidence");
+    if (page.view !== "evidence") {
+      throw new Error("expected evidence");
+    }
+
     expect(page.rows.map((entry) => entry.source).sort()).toEqual(
       [
         "Ezra (final acceptance)",
@@ -273,7 +289,10 @@ describe("checks and reviews", () => {
       currency: "all",
     });
 
-    if (repairs.view !== "evidence") throw new Error("expected evidence");
+    if (repairs.view !== "evidence") {
+      throw new Error("expected evidence");
+    }
+
     expect(
       repairs.rows.find(
         (entry) => entry.issue === 101 && entry.current === true,
@@ -303,7 +322,10 @@ describe("checks and reviews", () => {
       currency: "current",
     });
 
-    if (failures.view !== "evidence") throw new Error("expected evidence");
+    if (failures.view !== "evidence") {
+      throw new Error("expected evidence");
+    }
+
     expect(failures.rows).toEqual([
       expect.objectContaining({
         issue: 104,
@@ -374,7 +396,10 @@ describe("checks and reviews", () => {
       limit: 100,
     });
 
-    if (page.view !== "history") throw new Error("expected history");
+    if (page.view !== "history") {
+      throw new Error("expected history");
+    }
+
     expect(
       page.events.find(
         (event) => event.kind === "direction" && event.issue === 104,
@@ -407,7 +432,10 @@ describe("checks and reviews", () => {
       currency: "all",
     });
 
-    if (evidence.view !== "evidence") throw new Error("expected evidence");
+    if (evidence.view !== "evidence") {
+      throw new Error("expected evidence");
+    }
+
     expect(
       evidence.rows.find((row) => row.source === "Review thread thread-1"),
     ).toMatchObject({
@@ -566,7 +594,8 @@ describe("ledger routes", () => {
       "ledger?view=history&offset=-1",
       "ledger?view=evidence&category=unknown",
       `ledger?view=history&q=${"x".repeat(300)}`,
-    ])
+    ]) {
       expect((await dispatch(request(bad), factory)).status).toBe(400);
+    }
   });
 });

@@ -44,9 +44,11 @@ beforeEach(() => {
 });
 
 function response(url: string) {
-  if (url.includes("publication-policies")) return { policies: [] };
+  if (url.includes("publication-policies")) {
+    return { policies: [] };
+  }
 
-  if (url.includes("comments"))
+  if (url.includes("comments")) {
     return {
       comments: [
         {
@@ -63,6 +65,7 @@ function response(url: string) {
       ],
       total: 50,
     };
+  }
 
   return {
     posts: [
@@ -107,13 +110,14 @@ it("uses staff labels, semantic badges and the shared date formatter", async () 
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data)
+      if ("posts" in data) {
         Object.assign(data.posts[0], {
           status: "pending_review",
           post_type: "prayer_request",
           visibility: "partners_only",
           created_at: "2026-11-10T12:00:00Z",
         });
+      }
 
       return Response.json(data);
     }),
@@ -181,9 +185,10 @@ it("preserves headings, links and lists without mounting an editable composer", 
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data)
+      if ("posts" in data) {
         data.posts[0].content =
           '<h2>Field report</h2><ul><li>Visit completed</li></ul><p><a href="https://example.org/report">Read the report</a></p>';
+      }
 
       return Response.json(data);
     }),
@@ -241,7 +246,7 @@ it("keeps rich-text paragraphs readable and searches the loaded real updates", a
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("posts" in data)
+      if ("posts" in data) {
         data.posts[0].content = JSON.stringify({
           type: "doc",
           content: [
@@ -255,6 +260,7 @@ it("keeps rich-text paragraphs readable and searches the loaded real updates", a
             },
           ],
         });
+      }
 
       return Response.json(data);
     }),
@@ -277,8 +283,9 @@ it("prefers a comment author's full name without losing the fallback", async () 
     vi.fn(async (url: string) => {
       const data = response(url);
 
-      if ("comments" in data)
+      if ("comments" in data) {
         Object.assign(data.comments[0].author, { full_name: "Ada Lovelace" });
+      }
 
       return Response.json(data);
     }),

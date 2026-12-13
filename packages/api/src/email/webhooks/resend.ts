@@ -152,13 +152,21 @@ export function getHeaderValue(
 
   if (Array.isArray(headers)) {
     for (const entry of headers) {
-      if (!isJsonRecord(entry)) continue;
+      if (!isJsonRecord(entry)) {
+        continue;
+      }
+
       const name = asString(entry.name)?.toLowerCase();
 
-      if (!name || !normalizedNames.has(name)) continue;
+      if (!name || !normalizedNames.has(name)) {
+        continue;
+      }
+
       const value = asString(entry.value);
 
-      if (value) return value;
+      if (value) {
+        return value;
+      }
     }
 
     return null;
@@ -169,10 +177,15 @@ export function getHeaderValue(
   }
 
   for (const [key, value] of Object.entries(headers)) {
-    if (!normalizedNames.has(key.toLowerCase())) continue;
+    if (!normalizedNames.has(key.toLowerCase())) {
+      continue;
+    }
+
     const stringValue = asString(value);
 
-    if (stringValue) return stringValue;
+    if (stringValue) {
+      return stringValue;
+    }
   }
 
   return null;

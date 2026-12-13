@@ -116,7 +116,9 @@ describe("authz SECURITY DEFINER EXECUTE grants (#2270)", () => {
             statement,
           )?.[1];
 
-        if (name && /\bSECURITY DEFINER\b/i.test(statement)) definers.add(name);
+        if (name && /\bSECURITY DEFINER\b/i.test(statement)) {
+          definers.add(name);
+        }
       }
     }
 

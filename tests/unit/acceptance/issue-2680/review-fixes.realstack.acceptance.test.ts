@@ -254,8 +254,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         await anonRefused(post);
 
-        for (const caller of [follower, nonFollower])
+        for (const caller of [follower, nonFollower]) {
           expect(await sees(caller, post)).toBe(false);
+        }
       }));
 
     it("S4: an approval or a rejection names the version the reviewer read: after the author's edit it is refused (22023) and the update waits with its new words; the version moves only with the words, and the current one approves", () =>
@@ -350,10 +351,12 @@ describe.skipIf(!ADMIN_URL)(
         const post = await submit(missionary, "Public words");
         await approve(post);
 
-        for (const column of [...REVIEW_COLUMNS, ...BASE_COLUMNS])
+        for (const column of [...REVIEW_COLUMNS, ...BASE_COLUMNS]) {
           await refusedToAnon(
             `select ${column} from public.posts where id = ${lit(post)}`,
           );
+        }
+
         await refusedToAnon(
           `select id, content, like_count, prayer_count, fires_count, comment_count from public.posts where id = ${lit(post)}`,
         );
@@ -414,8 +417,9 @@ describe.skipIf(!ADMIN_URL)(
     const unread = async (post: string) => {
       await anonRefused(post);
 
-      for (const caller of [follower, nonFollower])
+      for (const caller of [follower, nonFollower]) {
         expect(await sees(caller, post)).toBe(false);
+      }
     };
 
     it("G1: under automatic, an update a reviewer rejected stays waiting through its author's second edit, and no one but its author and a reviewer reads it", () =>
@@ -536,11 +540,13 @@ describe.skipIf(!ADMIN_URL)(
         await approve(post);
         const waiting = await submit(missionary, "Commented while waiting");
 
-        for (const target of [post, waiting])
+        for (const target of [post, waiting]) {
           await db.query(
             "select public.atomic_add_post_comment($1, $2, $3, 'Praying')",
             [target, id.UDA, id.TA],
           );
+        }
+
         expect((await commentAuthors(nonFollower, post)).rows).toHaveLength(1);
         const forWaiting = await commentAuthors(nonFollower, waiting);
         expect(forWaiting.code, forWaiting.message).toBeNull();
@@ -658,8 +664,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(await sees(reviewer, moderated), status).toBe(true);
           await anonRefused(moderated);
 
-          for (const caller of [follower, nonFollower])
+          for (const caller of [follower, nonFollower]) {
             expect(await sees(caller, moderated), status).toBe(false);
+          }
         }
       }));
 
@@ -670,8 +677,10 @@ describe.skipIf(!ADMIN_URL)(
         await restrict(id.pM2, "high_risk", "Oak", null);
         await anonRefused(post);
 
-        for (const caller of [follower, nonFollower, missionary])
+        for (const caller of [follower, nonFollower, missionary]) {
           expect(await sees(caller, post)).toBe(false);
+        }
+
         expect(await sees(secondMissionary, post)).toBe(true);
         expect(await sees(reviewer, post)).toBe(true);
       }));

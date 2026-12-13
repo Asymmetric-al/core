@@ -36,7 +36,9 @@ export function useSupportSignatures(
   const data = React.useMemo<SupportSignature[]>(() => {
     const rows = query.data ?? [];
 
-    if (!agentId) return rows;
+    if (!agentId) {
+      return rows;
+    }
 
     return rows.filter(
       (row) => row.ownerAgentId === null || row.ownerAgentId === agentId,

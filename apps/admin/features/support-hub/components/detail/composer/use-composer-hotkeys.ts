@@ -22,7 +22,9 @@ export function useComposerHotkeys({
   useShortcut(
     COMPOSER_PRIMARY_SHORTCUT,
     () => {
-      if (!disabled) onPrimaryAction();
+      if (!disabled) {
+        onPrimaryAction();
+      }
     },
     {
       allowInInput: true,

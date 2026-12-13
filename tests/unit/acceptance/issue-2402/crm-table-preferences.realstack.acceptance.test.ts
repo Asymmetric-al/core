@@ -33,7 +33,9 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
     await s.open();
   }, 120_000);
   afterAll(async () => {
-    if (s) await s.close();
+    if (s) {
+      await s.close();
+    }
   });
   const tx = (fn: () => Promise<void>) => s.tx(fn);
 
@@ -112,18 +114,23 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
 
     expect(grants.length).toBeGreaterThanOrEqual(15);
 
-    for (const schema of ["public", "private"])
-      for (const p of await s.catalog(schema))
+    for (const schema of ["public", "private"]) {
+      for (const p of await s.catalog(schema)) {
         await s.db.query(
           `grant execute on function ${schema}.${p.proname}(${p.args}) to public,anon,authenticated,service_role`,
         );
+      }
+    }
+
     await s.db.query(grants.join("\n"));
     await acl("public", ["authenticated", "postgres"]);
     await acl("private", ["postgres"]);
 
-    for (let i = 0; i < 5; i++)
-      for (const role of ["anon", "service_role"] as const)
+    for (let i = 0; i < 5; i++) {
+      for (const role of ["anon", "service_role"] as const) {
         await denied(role, "staff", i, s.ids.A!);
+      }
+    }
   });
   it.each(H.FNS)("3: private.%s denies all API roles", (fn) =>
     tx(async () => {
@@ -135,7 +142,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
         .split(",")
         .map((a) => a.trim().replace(/^\w+\s+/, ""));
 
-      for (const role of ["anon", "authenticated", "service_role"] as const)
+      for (const role of ["anon", "authenticated", "service_role"] as const) {
         expect(
           (
             await s.as(
@@ -145,6 +152,7 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
             )
           ).code,
         ).toBe("42501");
+      }
     }),
   );
 
@@ -197,9 +205,11 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
   check(
     "8 OQ2 (AL-2675): a super_admin profile with no membership has no authority in any tenant",
     async () => {
-      for (const tenant of [s.ids.A!, s.ids.B!, s.ids.missing!])
-        for (let i = 0; i < 5; i++)
+      for (const tenant of [s.ids.A!, s.ids.B!, s.ids.missing!]) {
+        for (let i = 0; i < 5; i++) {
           await denied("authenticated", "super", i, tenant, CRM_ROLE_MSG);
+        }
+      }
     },
   );
   check(
@@ -375,7 +385,9 @@ describe.skipIf(!URL)(`#2402 real-stack (${D18}) (${D18_CALLER_ORG})`, () => {
 
         values.push(r);
 
-        if (i !== 3) expect(r.code).toBeNull();
+        if (i !== 3) {
+          expect(r.code).toBeNull();
+        }
 
         return r.value as Record<string, unknown>;
       }

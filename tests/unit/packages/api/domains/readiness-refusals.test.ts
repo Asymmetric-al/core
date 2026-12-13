@@ -339,7 +339,10 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
 
     await vi.waitFor(() => expect(pending).toHaveLength(REFUSAL_PROBES.length));
 
-    for (const request of [...pending].reverse()) request.release();
+    for (const request of [...pending].reverse()) {
+      request.release();
+    }
+
     expect((await answer).status).toBe(200);
     const refusals = h.workerRecordCheck.mock.calls[0]![0].observations.at(-1);
     expect(refusals).toMatchObject({ proofStep: "refusals", passed: true });
@@ -391,7 +394,9 @@ describe("a website name is proved ready by its tested refusals (AL-2671 N5 part
             return { kind: "failed", reason: "The name has no address." };
           }
 
-          if (input.url.endsWith(outagePath)) return { kind: "lookup_outage" };
+          if (input.url.endsWith(outagePath)) {
+            return { kind: "lookup_outage" };
+          }
 
           return REFUSED;
         },

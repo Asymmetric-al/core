@@ -177,7 +177,10 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
   const now = useClock();
 
   const selectTab = useCallback((next: string) => {
-    if (!TABS.some(([id]) => id === next)) return;
+    if (!TABS.some(([id]) => id === next)) {
+      return;
+    }
+
     window.history.replaceState(null, "", `#${next}`);
     window.dispatchEvent(new HashChangeEvent("hashchange"));
   }, []);
@@ -187,10 +190,12 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
     queryFn: async (): Promise<Observed> => {
       const current = await api<Snapshot>(`snapshot?offset=${offset}`);
 
-      if (consoleScope(current.identity) !== scope)
+      if (consoleScope(current.identity) !== scope) {
         throw new Error(
           "Console identity changed. Reload the page before acting.",
         );
+      }
+
       const observed = { ...current, receivedAt: Date.now() };
       setLastGood({ snapshot: observed, offset });
 

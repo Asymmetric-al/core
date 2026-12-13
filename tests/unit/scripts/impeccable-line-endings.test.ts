@@ -20,8 +20,9 @@ const environment = Object.fromEntries(
 );
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("reviewed Impeccable launcher line endings", () => {
@@ -102,11 +103,12 @@ describe("reviewed Impeccable launcher line endings", () => {
             prefix,
           ).toEqual(expected);
 
-          for (const [relative, bytes] of unchanged)
+          for (const [relative, bytes] of unchanged) {
             expect(
               await readFile(path.join(skill, relative)),
               prefix + "/" + relative,
             ).toEqual(bytes);
+          }
         }
       }
 

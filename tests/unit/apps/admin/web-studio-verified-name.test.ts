@@ -125,7 +125,10 @@ async function redirectOf(run: () => Promise<unknown>) {
   try {
     await run();
   } catch (error) {
-    if (error instanceof RedirectError) return error.target;
+    if (error instanceof RedirectError) {
+      return error.target;
+    }
+
     throw error;
   }
 
@@ -204,7 +207,10 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
     async (_l, name) => {
       onName(null);
 
-      if (name) state.headers = new Headers({ [NAME]: name });
+      if (name) {
+        state.headers = new Headers({ [NAME]: name });
+      }
+
       state.signedIn = signedIn(Q);
       expect(
         await redirectOf(() => requireWebStudioAccess("/web-studio")),
@@ -295,7 +301,10 @@ describe("on: both choosers list the name's rows only", () => {
   ] as const)("both list nothing when the name is %s", async (_l, name) => {
     onName(null);
 
-    if (name) state.headers = new Headers({ [NAME]: name });
+    if (name) {
+      state.headers = new Headers({ [NAME]: name });
+    }
+
     await expect(loadWebStudioOrganizationChoices()).resolves.toEqual({
       kind: "ok",
       organizations: [],
@@ -321,7 +330,10 @@ describe.each([
       try {
         return await requireWebStudioAccess("/web-studio");
       } catch (error) {
-        if (error instanceof RedirectError) return error.target;
+        if (error instanceof RedirectError) {
+          return error.target;
+        }
+
         throw error;
       }
     }

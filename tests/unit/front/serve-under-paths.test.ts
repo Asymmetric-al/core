@@ -167,8 +167,11 @@ function upstreamsWith(
 ) {
   const env: Record<string, string | undefined> = { ...ON, ...BOTH_UPSTREAMS };
 
-  if (value === undefined) delete env[variable];
-  else env[variable] = value;
+  if (value === undefined) {
+    delete env[variable];
+  } else {
+    env[variable] = value;
+  }
 
   return env;
 }
@@ -578,7 +581,9 @@ function serverRewrite(pathname: string) {
       sensitive: false,
     })(pathname);
 
-    if (params) return { rule, params };
+    if (params) {
+      return { rule, params };
+    }
   }
 
   return null;

@@ -38,7 +38,10 @@ export function StaffProofPrompt() {
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (busy) return;
+    if (busy) {
+      return;
+    }
+
     const form = event.currentTarget;
     const password = String(new FormData(form).get("password") ?? "");
     form.reset();

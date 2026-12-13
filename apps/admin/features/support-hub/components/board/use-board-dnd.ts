@@ -131,9 +131,14 @@ export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
         const data = readDragData(event);
         reset();
 
-        if (!data) return;
+        if (!data) {
+          return;
+        }
 
-        if (data.fromStatus === status) return;
+        if (data.fromStatus === status) {
+          return;
+        }
+
         onDrop(data, status);
       },
     }),

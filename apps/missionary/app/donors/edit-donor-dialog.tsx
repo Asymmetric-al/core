@@ -90,7 +90,10 @@ export function EditDonorDialog({
   const identity = donor?.id ?? "";
   const shownIdentity = React.useRef(identity);
   React.useEffect(() => {
-    if (shownIdentity.current === identity) return;
+    if (shownIdentity.current === identity) {
+      return;
+    }
+
     shownIdentity.current = identity;
     form.reset(initialValues);
   }, [form, identity, initialValues]);

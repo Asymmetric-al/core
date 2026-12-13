@@ -102,8 +102,9 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
 
       for (const who of PEOPLE) {
         const created = await api("auth/v1/admin/users", {
@@ -136,11 +137,13 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
           [Object.values(user)],
         );
 
-        for (const who of PEOPLE)
+        for (const who of PEOPLE) {
           await db.query(
             "insert into authz.memberships (id, user_id, tenant_id, role) values ($1, $2, $3, 'donor')",
             [randomUUID(), user[who], TA],
           );
+        }
+
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $3, 'Worker'), ($2, $3, 'Recipient')",
           [k.pWorker, k.pTo, TA],
@@ -192,10 +195,12 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
           "donors",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await db.query(`delete from public.${table} where tenant_id = $1`, [
             TA,
           ]);
+        }
+
         await db.query("delete from authz.memberships where tenant_id = $1", [
           TA,
         ]);
@@ -208,14 +213,17 @@ describe.skipIf(!required && ![url, database, service].some(Boolean))(
         await db.end();
         const failures: string[] = [];
 
-        for (const id of PEOPLE.map((who) => user[who]))
+        for (const id of PEOPLE.map((who) => user[who])) {
           if (id) {
             const deleted = await api(`auth/v1/admin/users/${id}`, {
               method: "DELETE",
             });
 
-            if (!deleted.ok) failures.push(`${id}: ${deleted.status}`);
+            if (!deleted.ok) {
+              failures.push(`${id}: ${deleted.status}`);
+            }
           }
+        }
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }

@@ -37,7 +37,10 @@ function base32(secret: string): Buffer {
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
-    if (index < 0) throw new Error("the TOTP secret is not base32");
+    if (index < 0) {
+      throw new Error("the TOTP secret is not base32");
+    }
+
     value = (value << 5) | index;
     bits += 5;
 
@@ -201,7 +204,9 @@ describe.skipIf(!READY)(
     }
 
     async function mailCountFor(email: string): Promise<number> {
-      if (!MAIL_URL) return 0;
+      if (!MAIL_URL) {
+        return 0;
+      }
 
       const res = await fetch(
         `${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
@@ -224,7 +229,9 @@ describe.skipIf(!READY)(
     beforeAll(async () => {
       assertLoopbackHttp(API);
 
-      if (MAIL_URL) assertLoopbackHttp(MAIL_URL);
+      if (MAIL_URL) {
+        assertLoopbackHttp(MAIL_URL);
+      }
 
       if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");

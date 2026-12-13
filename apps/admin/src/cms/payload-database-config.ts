@@ -168,7 +168,10 @@ export function payloadSessionRoleIssueCodeOf(
       message.includes(text),
     );
 
-    if (found) return found[0];
+    if (found) {
+      return found[0];
+    }
+
     current = current.cause;
   }
 

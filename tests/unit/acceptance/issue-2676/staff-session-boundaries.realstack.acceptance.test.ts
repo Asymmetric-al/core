@@ -225,17 +225,17 @@ describe.skipIf(!ADMIN_URL)(
         for (const [sql, params] of commands) {
           await inStaffTx(org, async (sid) => {
             await asOwner(s1, async () => {
-              if (kind === "stale")
+              if (kind === "stale") {
                 await s1.query(
                   "update private.staff_session_proofs set proved_at = clock_timestamp() - interval '10 minutes 1 second' where session_id=$1",
                   [sid],
                 );
-              else if (kind === "elsewhere")
+              } else if (kind === "elsewhere") {
                 await s1.query(
                   "update private.staff_session_proofs set tenant_id=$2 where session_id=$1",
                   [sid, other.tenantId],
                 );
-              else {
+              } else {
                 const second = randomUUID();
                 await s1.query(
                   "insert into auth.sessions(id,user_id,created_at) values ($1,$2,clock_timestamp())",

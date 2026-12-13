@@ -50,9 +50,12 @@ describe.skipIf(!ADMIN_URL)(
       sql: string,
       params: unknown[] = [],
     ) => {
-      if (who === "tenant_guard")
+      if (who === "tenant_guard") {
         await enterAs(db, "tenant_guard", fx.A.tenant);
-      else await role(db, who === "postgres" ? null : who);
+      } else {
+        await role(db, who === "postgres" ? null : who);
+      }
+
       const r = await attempt(db, sql, params);
       await role(db, null);
 
@@ -107,7 +110,10 @@ describe.skipIf(!ADMIN_URL)(
         "usd",
       ]);
 
-      if (!g.ok) throw new Error(`stage refused: ${g.code} ${g.message}`);
+      if (!g.ok) {
+        throw new Error(`stage refused: ${g.code} ${g.message}`);
+      }
+
       const giftId = g.rows[0]!.id as string;
 
       for (const [i, line] of intake.lines.entries()) {
@@ -122,8 +128,9 @@ describe.skipIf(!ADMIN_URL)(
           line.amount,
         ]);
 
-        if (!r.ok)
+        if (!r.ok) {
           throw new Error(`allocation refused: ${r.code} ${r.message}`);
+        }
       }
 
       return giftId;
@@ -320,8 +327,9 @@ describe.skipIf(!ADMIN_URL)(
               50,
             ]);
 
-            if (!r.ok)
+            if (!r.ok) {
               throw Object.assign(new Error(r.message), { code: r.code });
+            }
           },
           [{ amount: 600 }, { amount: 400 }],
         );
@@ -359,14 +367,14 @@ describe.skipIf(!ADMIN_URL)(
         const giftId = await stage(fx, intake);
         const sealed: string[] = [];
 
-        for (const who of ["postgres", "tenant_guard"] as const)
+        for (const who of ["postgres", "tenant_guard"] as const) {
           for (const set of [
             "amount = amount + 1",
             "currency = 'eur'",
             "legal_entity_id = '" + fx.A.otherEntity + "'",
             "donation_id = '" + randomUUID() + "'",
             "intake_format = 'legacy_header'",
-          ])
+          ]) {
             sealed.push(
               short(
                 await as(
@@ -377,6 +385,9 @@ describe.skipIf(!ADMIN_URL)(
                 ),
               ),
             );
+          }
+        }
+
         sealed.push(
           short(
             await as(
@@ -394,7 +405,7 @@ describe.skipIf(!ADMIN_URL)(
           "legal_entity_id = '" + fx.A.otherEntity + "'",
           "intake_format = 'legacy_header'",
           "tenant_id = '" + fx.B.tenant + "'",
-        ])
+        ]) {
           sealed.push(
             short(
               await as(
@@ -405,6 +416,8 @@ describe.skipIf(!ADMIN_URL)(
               ),
             ),
           );
+        }
+
         const msg = (s: string) => s.replace(/^(\d{5}) .*$/, "$1");
         expect(sealed.map(msg)).toEqual(Array(16).fill("23514"));
         await role(db, null);

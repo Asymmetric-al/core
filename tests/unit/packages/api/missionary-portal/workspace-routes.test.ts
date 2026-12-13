@@ -296,7 +296,7 @@ beforeEach(() => {
   fake.role = "missionary";
   fake.filters.length = 0;
   fake.rpc.mockImplementation((fn: string) => {
-    if (COMMANDS.includes(fn))
+    if (COMMANDS.includes(fn)) {
       return query(
         fn,
         fake.placed
@@ -314,10 +314,15 @@ beforeEach(() => {
         fake.placed ? null : COMMAND_NOT_SET_UP,
         true,
       );
+    }
 
-    if (!WORKER_RPCS.has(fn)) return query(fn, []);
+    if (!WORKER_RPCS.has(fn)) {
+      return query(fn, []);
+    }
 
-    if (!fake.placed) return query(fn, null, NOT_SET_UP_ERROR);
+    if (!fake.placed) {
+      return query(fn, null, NOT_SET_UP_ERROR);
+    }
 
     if (
       fake.changed &&
@@ -325,18 +330,22 @@ beforeEach(() => {
         fn === "update_missionary_partner" ||
         fn === "write_missionary_task" ||
         fn === "decide_follower_request")
-    )
+    ) {
       return query(fn, null, CHANGED_ERROR);
+    }
 
     if (
       fn === "delete_own_ministry_update" ||
       fn === "update_missionary_partner"
-    )
+    ) {
       return query(fn, fake.answer, null, true);
+    }
 
-    if (fn === "missionary_own_workspace_record") return query(fn, RECORD);
+    if (fn === "missionary_own_workspace_record") {
+      return query(fn, RECORD);
+    }
 
-    if (fn === "update_own_profile")
+    if (fn === "update_own_profile") {
       return query(
         fn,
         {
@@ -352,20 +361,24 @@ beforeEach(() => {
         null,
         true,
       );
+    }
 
     if (
       fn === "write_missionary_task" ||
       fn === "decide_follower_request" ||
       fn === "record_missionary_partner_activity"
-    )
+    ) {
       return query(fn, { id: ID, donor_id: null });
+    }
 
     return query(fn, []);
   });
   fake.from.mockImplementation((table: string) => {
-    if (table === "field_policies") return fieldPolicyQuery();
+    if (table === "field_policies") {
+      return fieldPolicyQuery();
+    }
 
-    if (table === "profiles")
+    if (table === "profiles") {
       return query(table, {
         id: PROFILE,
         email: "worker@example.test",
@@ -373,16 +386,19 @@ beforeEach(() => {
         last_name: "Lovelace",
         avatar_url: null,
       });
+    }
 
-    if (table === "donors")
+    if (table === "donors") {
       return query(table, {
         id: ID,
         giving_preferences: { defaultAnonymousToRecipient: false },
         donor_is_restricted_party: false,
       });
+    }
 
-    if (table === "posts")
+    if (table === "posts") {
       return query(table, { id: ID, ministry_assignment_id: WORKER });
+    }
 
     return query(table, []);
   });
@@ -506,13 +522,18 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
       expect(response.status, await response.clone().text()).toBeLessThan(300);
       const called = fake.rpc.mock.calls.map(([fn]) => fn as string);
 
-      for (const fn of RELEASED) expect(called).not.toContain(fn);
+      for (const fn of RELEASED) {
+        expect(called).not.toContain(fn);
+      }
 
       for (const [fn, callArgs] of fake.rpc.mock.calls as [
         string,
         Record<string, unknown> | undefined,
       ][]) {
-        if (!callArgs || typeof callArgs !== "object") continue;
+        if (!callArgs || typeof callArgs !== "object") {
+          continue;
+        }
+
         expect(callArgs, fn).not.toHaveProperty("p_profile_id");
         expect(callArgs, fn).not.toHaveProperty("p_assignment_id");
       }
@@ -540,8 +561,9 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
     expect(by("donations")).toEqual([]);
     expect(by("donor_pledges")).toContainEqual(["missionary_id", WORKER]);
 
-    for (const table of ["donors", "posts"])
+    for (const table of ["donors", "posts"]) {
       expect(by(table)).not.toContainEqual(["missionary_id", PROFILE]);
+    }
   });
 
   it("the partner list reads partners through missionary_own_partners and pledges by the worker row (never-1)", async () => {
@@ -697,7 +719,10 @@ describe("AL-2678 WP5 rest part C: the workspace routes", () => {
   const staffReads = (byId: unknown, byProfile: unknown) => {
     fake.role = "staff";
     fake.from.mockImplementation((table: string) => {
-      if (table !== "missionaries") return query(table, []);
+      if (table !== "missionaries") {
+        return query(table, []);
+      }
+
       const asked = fake.filters.filter(([t]) => t === "missionaries").length;
 
       return query(table, asked === 0 ? byId : byProfile);

@@ -61,7 +61,9 @@ export function DataTableViewModeToggle({
         onValueChange={(next: unknown[]) => {
           const [mode] = next;
 
-          if (mode === "table" || mode === "card") onViewModeChange(mode);
+          if (mode === "table" || mode === "card") {
+            onViewModeChange(mode);
+          }
         }}
       >
         <ToggleGroupItem value="table" aria-label="Table view">
@@ -118,7 +120,9 @@ export function DataTableResponsiveToolbar<TData extends RowData>({
   onViewModeChange: (mode: ViewMode) => void;
   urlStatePending?: boolean;
 }) {
-  if (!enableFilters) return null;
+  if (!enableFilters) {
+    return null;
+  }
 
   return (
     toolbar ?? (

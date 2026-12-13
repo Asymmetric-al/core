@@ -74,7 +74,7 @@ describe("orphaned factory runs", () => {
     const fetchImpl = vi.fn(async (url: string, options?: RequestInit) => {
       calls.push(`${options?.method ?? "GET"} ${new URL(url).pathname}`);
 
-      if (!options?.method)
+      if (!options?.method) {
         return new Response(
           JSON.stringify({
             runs: [
@@ -84,6 +84,7 @@ describe("orphaned factory runs", () => {
             ],
           }),
         );
+      }
 
       return new Response("{}", {
         status: url.includes("dead-2") ? 409 : 200,

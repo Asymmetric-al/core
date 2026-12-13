@@ -37,7 +37,10 @@ vi.mock("./contribution-receipt-stub", async (orig) => {
 
       return Object.assign(client, {
         rpc: async (name: string, args: Record<string, unknown> = {}) => {
-          if (name !== "record_mail_suppression_audit") return rpc(name, args);
+          if (name !== "record_mail_suppression_audit") {
+            return rpc(name, args);
+          }
+
           await auditMock(args);
 
           return { data: "audit", error: null };
@@ -416,7 +419,7 @@ describe("AL-2681 issue 2857 item 45: stub constraint parity", () => {
       (await client.from("email_send_logs").insert(row)).error,
     ).toMatchObject({ code: "23505" });
 
-    for (const column of TABLE_RULES.email_send_logs!.required)
+    for (const column of TABLE_RULES.email_send_logs!.required) {
       expect(
         (
           await client
@@ -425,6 +428,8 @@ describe("AL-2681 issue 2857 item 45: stub constraint parity", () => {
         ).error,
         column,
       ).toMatchObject({ code: "23502" });
+    }
+
     expect(
       (
         await client
@@ -447,7 +452,10 @@ function filled(table: string, key: string[], value: string): Row {
   const row: Row = {};
 
   for (const column of new Set([...rules.required, ...rules.notNull])) {
-    if (column === "id" || column === "created_at") continue;
+    if (column === "id" || column === "created_at") {
+      continue;
+    }
+
     row[column] = ["metadata", "content", "effective_values"].includes(column)
       ? {}
       : ["recipient_count", "retry_count"].includes(column)
@@ -455,13 +463,16 @@ function filled(table: string, key: string[], value: string): Row {
         : `${column}-x`;
   }
 
-  for (const column of key) row[column] = `${column}-${value}`;
+  for (const column of key) {
+    row[column] = `${column}-${value}`;
+  }
 
   for (const other of rules.unique) {
     const last = other[other.length - 1]!;
 
-    if (!key.includes(last) && other.every((column) => row[column] != null))
+    if (!key.includes(last) && other.every((column) => row[column] != null)) {
       row[last] = `${last}-${value}`;
+    }
   }
 
   return row;
@@ -522,10 +533,12 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
       const state = freshState(false);
       const db = stub(state);
 
-      for (const value of ["a", "b"])
+      for (const value of ["a", "b"]) {
         expect(
           (await db.from(table).insert(filled(table, key, value))).error,
         ).toBeNull();
+      }
+
       const rules = TABLE_RULES[table]!;
 
       const shared = rules.required.find((column) =>

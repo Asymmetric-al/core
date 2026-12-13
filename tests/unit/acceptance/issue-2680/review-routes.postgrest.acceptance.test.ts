@@ -176,7 +176,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           : new NextRequest("http://localhost/api/posts?limit=100"),
       );
 
-      if (response.status !== 200) return response.status;
+      if (response.status !== 200) {
+        return response.status;
+      }
+
       const json = (await response.json()) as { posts?: { id: string }[] };
 
       return (json.posts ?? []).some((p) => p.id === post);

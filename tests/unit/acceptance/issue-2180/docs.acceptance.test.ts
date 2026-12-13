@@ -57,7 +57,10 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
       ).toBeGreaterThanOrEqual(4);
       let i = lines.indexOf(row!);
 
-      while (i > 0 && lines[i - 1]!.startsWith("|")) i--;
+      while (i > 0 && lines[i - 1]!.startsWith("|")) {
+        i--;
+      }
+
       const header = lines[i]!;
       expect(header, `T${n} table header`).toMatch(/control/i);
       expect(header, `T${n} table header`).toMatch(/owner/i);
@@ -82,8 +85,10 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
   it("admin checklist A1-A7 with read-only readback commands", () => {
     const text = runbook();
 
-    for (let n = 1; n <= 7; n++)
+    for (let n = 1; n <= 7; n++) {
       expect(text, `an A${n} checklist item`).toMatch(LEAD(`A${n}`));
+    }
+
     expect(text).toMatch(/`gh api [^`]+`|```(?:bash|sh)?\n[^`]*gh api /);
     expect(text).toMatch(/gh api [^\n`]*interaction-limits/);
     expect(text).not.toMatch(
@@ -106,7 +111,9 @@ describe("#2180 criterion 8: docs/ops/self-hosted-runners.md", () => {
       /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\./,
     ];
 
-    for (const re of SECRET) expect(text).not.toMatch(re);
+    for (const re of SECRET) {
+      expect(text).not.toMatch(re);
+    }
   });
 });
 
@@ -167,7 +174,10 @@ describe("#2180 criterion 10: docs/ci.md runner-security pointer", () => {
         continue;
       }
 
-      if (inFence) continue;
+      if (inFence) {
+        continue;
+      }
+
       const headingMatch = /^(#{1,6}) /.exec(line);
 
       if (headingMatch && headingMatch[1]!.length <= level) {

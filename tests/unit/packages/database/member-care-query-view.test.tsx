@@ -194,7 +194,9 @@ function heldAnswers(url: string) {
     vi.fn(async (input: RequestInfo | URL) => {
       const requested = input instanceof Request ? input.url : String(input);
 
-      if (requested !== url) return new Response(null, { status: 404 });
+      if (requested !== url) {
+        return new Response(null, { status: 404 });
+      }
 
       return await new Promise<Response>((resolve) => {
         answers.push(resolve);
@@ -206,7 +208,10 @@ function heldAnswers(url: string) {
     answer: (response: Response) => {
       const next = answers.shift();
 
-      if (!next) throw new Error(`No request to ${url} is waiting`);
+      if (!next) {
+        throw new Error(`No request to ${url} is waiting`);
+      }
+
       next(response);
     },
     waiting: () => answers.length,

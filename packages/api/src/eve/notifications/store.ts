@@ -124,7 +124,9 @@ export async function loadEveNotificationChannels(input: {
 }): Promise<EveNotificationChannelConfig[]> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve notification store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve notification store client is unavailable.");
+  }
 
   const { data, error } = await client
     .from("eve_notification_channel_configs")
@@ -132,7 +134,9 @@ export async function loadEveNotificationChannels(input: {
     .eq("tenant_id", input.tenantId)
     .order("channel");
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return (data ?? []).map(toChannel);
 }
@@ -163,10 +167,15 @@ export async function loadEveNotificationWorkerContext(input: {
     { p_notification_id: input.notificationId },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const parsed = workerNotificationContextSchema.parse(data);
 
-  if ("outcome" in parsed) return null;
+  if ("outcome" in parsed) {
+    return null;
+  }
 
   return {
     tenantId: parsed.tenant_id,
@@ -258,7 +267,10 @@ export async function listEveNotificationRecipients(input: {
 
       const parsedEmail = emailValidator.safeParse(member.email);
 
-      if (!parsedEmail.success) continue;
+      if (!parsedEmail.success) {
+        continue;
+      }
+
       seen.add(member.profile_id);
       const preference = preferenceMap.get(member.profile_id);
       results.push({
@@ -317,7 +329,9 @@ export async function listEveNotificationRecipients(input: {
     ),
   ]);
 
-  if (profiles.error) throw new Error(profiles.error.message);
+  if (profiles.error) {
+    throw new Error(profiles.error.message);
+  }
 
   const preferenceMap = new Map(
     z
@@ -361,26 +375,32 @@ function settingRefusal(error: CommandRefusal | null): never {
   const message = error?.message ?? "eve_notification_setting_failed";
   const refusal = error ? staffRefusalError(error) : null;
 
-  if (refusal) throw refusal;
+  if (refusal) {
+    throw refusal;
+  }
 
-  if (error?.code === "42501" || error?.code === "22004")
+  if (error?.code === "42501" || error?.code === "22004") {
     throw new ApiHttpError(403, "You cannot manage Eve notifications here.");
+  }
 
   if (
     error?.code === "P0002" ||
     message.includes("missing_eve_notification_recipient")
-  )
+  ) {
     throw new ApiHttpError(
       404,
       "Notification recipient is not a tenant administrator of this tenant.",
     );
+  }
 
   if (
     error?.code === "22023" ||
     error?.code === "23514" ||
     message.includes("violates check")
-  )
+  ) {
     throw new ApiHttpError(400, "The notification setting is invalid.");
+  }
+
   throw new Error(message);
 }
 
@@ -401,7 +421,9 @@ export async function setEveNotificationRecipient(input: {
     },
   );
 
-  if (error) settingRefusal(error);
+  if (error) {
+    settingRefusal(error);
+  }
 }
 
 export async function updateEveNotificationChannel(input: {
@@ -425,7 +447,9 @@ export async function updateEveNotificationChannel(input: {
     },
   );
 
-  if (error) settingRefusal(error);
+  if (error) {
+    settingRefusal(error);
+  }
 }
 
 const findingAnchorSchema = z.object({
@@ -458,16 +482,22 @@ export async function ensureEveNotificationChannelsForFinding(input: {
     { p_finding_id: input.findingId },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const answer = ensureAnswerSchema.parse(data);
 
-  if ("outcome" in answer) throw new Error("Notification finding is gone.");
+  if ("outcome" in answer) {
+    throw new Error("Notification finding is gone.");
+  }
 
   if (
     answer.tenant_id !== input.tenantId ||
     answer.finding_id !== input.findingId
-  )
+  ) {
     throw new Error("Notification channels answered for another organization.");
+  }
 }
 
 export async function enqueueEveNotificationRecord(input: {
@@ -496,16 +526,22 @@ export async function enqueueEveNotificationRecord(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const answer = enqueueAnswerSchema.parse(data);
 
-  if ("outcome" in answer) throw new Error("Notification finding is gone.");
+  if ("outcome" in answer) {
+    throw new Error("Notification finding is gone.");
+  }
 
   if (
     answer.tenant_id !== input.tenantId ||
     answer.finding_id !== input.findingId
-  )
+  ) {
     throw new Error("Notification enqueue answered for another organization.");
+  }
 
   return { created: answer.created, notificationId: answer.notification_id };
 }
@@ -604,7 +640,9 @@ function readClaim(
   );
 
   if ("outcome" in answer) {
-    if (answer.notification_id !== notificationId) throw mismatch;
+    if (answer.notification_id !== notificationId) {
+      throw mismatch;
+    }
 
     return { kind: "gone" };
   }
@@ -612,14 +650,19 @@ function readClaim(
   if (
     answer.notification_id !== notificationId ||
     (anchorTenantId !== undefined && answer.tenant_id !== anchorTenantId)
-  )
+  ) {
     throw mismatch;
+  }
 
-  if (!answer.claimed) return { kind: answer.busy ? "busy" : "not_due" };
+  if (!answer.claimed) {
+    return { kind: answer.busy ? "busy" : "not_due" };
+  }
+
   const record = toRecord(answer.record);
 
-  if (answer.tenant_id !== record.tenantId || record.id !== notificationId)
+  if (answer.tenant_id !== record.tenantId || record.id !== notificationId) {
     throw mismatch;
+  }
 
   if (answer.delivery_seconds_left !== undefined) {
     record.deliveryWindow = {
@@ -645,7 +688,9 @@ export async function claimEveNotificationRecord(input: {
 
   const answeredAtMs = performance.now();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   const reading = readClaim(data, input.notificationId, {
     askedAtMs,
@@ -676,7 +721,10 @@ export async function claimDueEveNotificationRecords(input: {
     { p_limit: input.limit },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const run: EveNotificationClaimRun = { failed: [], records: [], skipped: 0 };
 
   for (const anchor of anchorListSchema.parse(data ?? [])) {
@@ -711,9 +759,11 @@ export async function claimDueEveNotificationRecords(input: {
         anchor.tenant_id,
       );
 
-      if (reading.kind === "claimed") run.records.push(reading.record);
-      else if (reading.kind === "gone" || reading.kind === "busy")
+      if (reading.kind === "claimed") {
+        run.records.push(reading.record);
+      } else if (reading.kind === "gone" || reading.kind === "busy") {
         run.skipped += 1;
+      }
     } catch (readError) {
       if (readError instanceof EveOrganizationMismatch) {
         run.refusal = readError.message;
@@ -743,27 +793,32 @@ async function requireStoredOrganization(
     .eq("id", record.id)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
-  if (data && data.tenant_id !== record.tenantId)
+  if (data && data.tenant_id !== record.tenantId) {
     throw new EveNotificationReportRefusal(
       "Notification report names another organization than its record.",
     );
+  }
 }
 
 function requireReportEcho(data: unknown, record: EveNotificationRecord) {
   const answer = reportAnswerSchema.parse(data);
 
-  if ("outcome" in answer)
+  if ("outcome" in answer) {
     throw new EveNotificationReportRefusal("stale_eve_notification_lease");
+  }
 
   if (
     answer.tenant_id !== record.tenantId ||
     answer.notification_id !== record.id
-  )
+  ) {
     throw new EveNotificationReportRefusal(
       "Notification report answered for another organization.",
     );
+  }
 }
 
 export async function expireEveNotificationRecords(input: {
@@ -781,8 +836,9 @@ export async function expireEveNotificationRecords(input: {
       ? commandClient(input.supabaseAdmin)
       : null;
 
-  if (!rpcClient)
+  if (!rpcClient) {
     throw new Error("Eve notification store client is unavailable.");
+  }
 
   const listFn = useSession
     ? "platform_eve_retention_list_expired_notifications"
@@ -803,7 +859,10 @@ export async function expireEveNotificationRecords(input: {
 
   const { data, error } = await rpcClient.rpc(listFn, { p_limit: page + 1 });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const listed = anchorListSchema.parse(data ?? []);
   const anchors = listed.slice(0, page);
   let attempted = 0;
@@ -820,7 +879,9 @@ export async function expireEveNotificationRecords(input: {
   const mismatch = "Notification expiry answered for another organization.";
 
   for (const anchor of anchors) {
-    if (now() - startedAt >= budgetMs) break;
+    if (now() - startedAt >= budgetMs) {
+      break;
+    }
 
     const answer = await askOnceMore(
       () =>
@@ -870,7 +931,9 @@ export async function expireEveNotificationRecords(input: {
       continue;
     }
 
-    if (outcome.data.expired) run.expired += 1;
+    if (outcome.data.expired) {
+      run.expired += 1;
+    }
   }
 
   return {
@@ -913,8 +976,10 @@ export async function completeEveNotificationAttempt(input: {
   retryDelaySeconds?: number;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<void> {
-  if (!input.record.leaseToken)
+  if (!input.record.leaseToken) {
     throw new Error("Notification lease is missing.");
+  }
+
   await requireStoredOrganization(input.supabaseAdmin, input.record);
 
   const { data, error } = await input.supabaseAdmin.rpc(
@@ -930,10 +995,14 @@ export async function completeEveNotificationAttempt(input: {
     },
   );
 
-  if (error?.code === STALE_LEASE_SQLSTATE)
+  if (error?.code === STALE_LEASE_SQLSTATE) {
     throw new EveNotificationReportRefusal(error.message);
+  }
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   requireReportEcho(data, input.record);
 }
 
@@ -943,8 +1012,10 @@ export async function deferEveNotificationAttempt(input: {
   record: EveNotificationRecord;
   supabaseAdmin: AdminSupabaseClient;
 }): Promise<void> {
-  if (!input.record.leaseToken)
+  if (!input.record.leaseToken) {
     throw new Error("Notification lease is missing.");
+  }
+
   await requireStoredOrganization(input.supabaseAdmin, input.record);
 
   const { data, error } = await input.supabaseAdmin.rpc(
@@ -957,7 +1028,10 @@ export async function deferEveNotificationAttempt(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   requireReportEcho(data, input.record);
 }
 
@@ -969,7 +1043,9 @@ export async function loadEveNotificationAdminView(input: {
 }): Promise<EveNotificationAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve notification store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve notification store client is unavailable.");
+  }
 
   const [stored, recipients, records] = await Promise.all([
     loadEveNotificationChannels(input),
@@ -982,7 +1058,9 @@ export async function loadEveNotificationAdminView(input: {
       .limit(50),
   ]);
 
-  if (records.error) throw new Error(records.error.message);
+  if (records.error) {
+    throw new Error(records.error.message);
+  }
 
   return {
     channels: fillEveNotificationChannelDefaults({

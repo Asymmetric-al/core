@@ -101,14 +101,20 @@ export const CannedResponseSuggestionExtension =
   });
 
 function matchesCanned(row: SupportCannedResponse, query: string): boolean {
-  if (!query) return true;
+  if (!query) {
+    return true;
+  }
+
   const haystack = `${row.title} ${row.shortCode}`.toLowerCase();
 
   return haystack.includes(query.toLowerCase());
 }
 
 function previewBody(text: string | null | undefined): string {
-  if (!text) return "";
+  if (!text) {
+    return "";
+  }
+
   const collapsed = text.replace(/\s+/g, " ").trim();
 
   return collapsed.length > 80 ? `${collapsed.slice(0, 80)}…` : collapsed;

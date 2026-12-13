@@ -181,7 +181,9 @@ describe("issue #2066 — DC6 failure.message redaction the existing redactor al
     expect(messages.join("\n")).toContain(FAILURE_MARKER);
     expect(messages.join("\n")).toContain(THROWN_MARKER);
 
-    for (const message of messages) expectNoFailureValue(message, "failure");
+    for (const message of messages) {
+      expectNoFailureValue(message, "failure");
+    }
   });
 
   it("DC6: library — the recorded proof carries none of those values", async () => {

@@ -101,19 +101,24 @@ function mayReadDetail(
 ) {
   const offered = request?.headers.get(BYPASS_HEADER);
 
-  if (!secret || !offered) return false;
+  if (!secret || !offered) {
+    return false;
+  }
 
   return timingSafeEqual(digest(offered), digest(secret));
 }
 
 export function supabaseProjectRefOf(value: string | undefined) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
 
   try {
     const host = new URL(value).hostname;
 
-    if (["127.0.0.1", "localhost", "[::1]", "::1"].includes(host))
+    if (["127.0.0.1", "localhost", "[::1]", "::1"].includes(host)) {
       return "local";
+    }
 
     return /^([a-z0-9]{20})\.supabase\.co$/.exec(host)?.[1] ?? null;
   } catch {

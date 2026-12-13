@@ -47,10 +47,13 @@ const admin = H.named("tenant_admin");
 function sparse(length: number, entries: Record<number, object>) {
   const out = new Array<unknown>(length);
 
-  for (const [i, v] of Object.entries(entries)) out[Number(i)] = v;
+  for (const [i, v] of Object.entries(entries)) {
+    out[Number(i)] = v;
+  }
 
-  for (let i = 0; i < length; i += 1)
+  for (let i = 0; i < length; i += 1) {
     expect(i in out, `slot ${i} is a hole`).toBe(i in entries);
+  }
 
   return out;
 }
@@ -93,8 +96,9 @@ async function variant(edit: (src: string) => string): Promise<Resolve> {
   const src = edit(H.read(EFF));
   const deps = new Map<string, unknown>();
 
-  for (const [, name] of src.matchAll(/from "\.\/([\w-]+)"/g))
+  for (const [, name] of src.matchAll(/from "\.\/([\w-]+)"/g)) {
     deps.set(`./${name}`, await H.load(name!));
+  }
 
   const { outputText } = ts.transpileModule(src, {
     compilerOptions: {
@@ -106,7 +110,9 @@ async function variant(edit: (src: string) => string): Promise<Resolve> {
   const exports: Record<string, unknown> = {};
 
   const require = (id: string) => {
-    if (!deps.has(id)) throw new Error(`unexpected import ${id}`);
+    if (!deps.has(id)) {
+      throw new Error(`unexpected import ${id}`);
+    }
 
     return deps.get(id);
   };
@@ -142,8 +148,9 @@ describe("#2303 criterion 6: the hole tests kill the for…in and forEach refact
     expect(H.read(EFF)).toContain(LOOP);
     const resolve = await variant((s) => s);
 
-    for (const [label, make] of HOLES)
+    for (const [label, make] of HOLES) {
       expect(codeOf(resolve, make()), label).toBe("missing_context");
+    }
   });
 
   it.each(MUTANTS)(
@@ -223,8 +230,9 @@ describe("#2303 criterion 7: the suspension mapping is documented", () => {
       "active: false",
       "never omitted",
       "inactive_source",
-    ])
+    ]) {
       expect(section, s).toContain(s);
+    }
   });
 
   it("criterion 7: one suspended source fails the whole context with inactive_source", async () => {

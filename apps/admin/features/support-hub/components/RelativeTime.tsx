@@ -18,12 +18,13 @@ export function RelativeTime({
   const relative = formatRelative(value, now);
   const date = new Date(value);
 
-  if (!Number.isFinite(date.getTime()))
+  if (!Number.isFinite(date.getTime())) {
     return (
       <span className={cn("font-sans tabular-nums", className)}>
         Time unavailable
       </span>
     );
+  }
 
   const exact = date.toLocaleString(undefined, {
     dateStyle: "full",

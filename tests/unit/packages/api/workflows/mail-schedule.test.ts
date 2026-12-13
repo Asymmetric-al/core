@@ -263,14 +263,18 @@ function recordingClient(
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcs.push([fn, args]);
 
-      if (fn === "mail_suppression_key")
+      if (fn === "mail_suppression_key") {
         return { data: String(args.raw).trim().toLowerCase(), error: null };
+      }
 
-      if (fn === "mail_read_tenant_sender")
+      if (fn === "mail_read_tenant_sender") {
         return { data: tableRows.tenant_email_settings ?? null, error: null };
+      }
 
-      if (fn === "record_mail_suppression_audit")
+      if (fn === "record_mail_suppression_audit") {
         return { data: "audit", error: null };
+      }
+
       const data = answers[fn];
 
       return data
@@ -286,8 +290,9 @@ function recordingClient(
         {},
         {
           get: (_target, name) => {
-            if (name === "then")
+            if (name === "then") {
               return (resolve: (value: unknown) => void) => resolve(answer);
+            }
 
             return (...args: unknown[]) => {
               read.calls.push([String(name), args]);
@@ -774,11 +779,13 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
     async (problem) => {
       const { client, result } = await allowedRun(problem);
 
-      if (problem === "private")
+      if (problem === "private") {
         expect(client.reads.flatMap((read) => read.calls)).not.toContainEqual([
           "select",
           ["receipt_file_frozen_projection"],
         ]);
+      }
+
       expect(sendEmailMock).not.toHaveBeenCalled();
       expect(result).toMatchObject({ called: 0, sent: 0 });
       expect(client.objectReads).toEqual(

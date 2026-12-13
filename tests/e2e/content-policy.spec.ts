@@ -99,11 +99,17 @@ async function readsDatabaseDirectly(page: Page) {
 }
 
 function admittedEvidence(evidence: ReportEvidence, own: string): boolean {
-  if (evidence.origin === "null") return evidence.site === "same-origin";
+  if (evidence.origin === "null") {
+    return evidence.site === "same-origin";
+  }
 
-  if (evidence.origin !== null) return evidence.origin === own;
+  if (evidence.origin !== null) {
+    return evidence.origin === own;
+  }
 
-  if (evidence.site !== null && evidence.site !== "same-origin") return false;
+  if (evidence.site !== null && evidence.site !== "same-origin") {
+    return false;
+  }
 
   if (evidence.referer !== null) {
     return new URL(evidence.referer).origin === own;

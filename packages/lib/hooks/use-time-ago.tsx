@@ -26,21 +26,34 @@ function calculateTimeAgo(
   const diffHours = Math.floor(diffMins / 60);
   const diffDays = Math.floor(diffHours / 24);
 
-  if (diffMins < 1) return "Just now";
+  if (diffMins < 1) {
+    return "Just now";
+  }
 
   if (shortFormat) {
-    if (diffMins < 60) return `${diffMins}m ago`;
+    if (diffMins < 60) {
+      return `${diffMins}m ago`;
+    }
 
-    if (diffHours < 24) return `${diffHours}h ago`;
+    if (diffHours < 24) {
+      return `${diffHours}h ago`;
+    }
 
-    if (diffDays < 7) return `${diffDays}d ago`;
+    if (diffDays < 7) {
+      return `${diffDays}d ago`;
+    }
   } else {
-    if (diffMins < 60) return `${diffMins} min ago`;
+    if (diffMins < 60) {
+      return `${diffMins} min ago`;
+    }
 
-    if (diffHours < 24)
+    if (diffHours < 24) {
       return `${diffHours} hour${diffHours > 1 ? "s" : ""} ago`;
+    }
 
-    if (diffDays < 7) return `${diffDays} day${diffDays > 1 ? "s" : ""} ago`;
+    if (diffDays < 7) {
+      return `${diffDays} day${diffDays > 1 ? "s" : ""} ago`;
+    }
   }
 
   return formatCalendarDate(dateString, TIME_AGO_DATE_OPTIONS);

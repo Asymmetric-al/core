@@ -106,7 +106,9 @@ function stubSession(answers: Record<string, Answer>) {
     const resolveAnswer = async () => {
       const answer = answers[fn];
 
-      if (!answer) throw new Error(`unexpected rpc ${fn}`);
+      if (!answer) {
+        throw new Error(`unexpected rpc ${fn}`);
+      }
 
       const data =
         bounds && Array.isArray(answer.data)
@@ -246,7 +248,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
       withdraw_ministry_update: {},
     });
 
-    for (const decision of ["reject", "withdraw"])
+    for (const decision of ["reject", "withdraw"]) {
       for (const reason of [undefined, "", "   ", "​"]) {
         const refused = await REVIEW(
           send(`/api/admin/posts/${POST_ID}/review`, "POST", {
@@ -260,6 +262,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
         expect(refused.status, `${decision} ${String(reason)}`).toBe(400);
         expect(await body(refused)).toEqual({ error: "Give a reason." });
       }
+    }
 
     expect(rpc).not.toHaveBeenCalled();
 
@@ -432,7 +435,7 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
       "PGRST000",
       "PGRST001",
       "XX000",
-    ])
+    ]) {
       expect(await decide(code)).toEqual([
         code,
         503,
@@ -442,13 +445,15 @@ describe("POST /api/admin/posts/[postId]/review: approve, reject or withdraw ano
           code: "UNCONFIRMED",
         },
       ]);
+    }
 
-    for (const code of ["40P01", "40001", "55P03", "57014", "P0001", "23505"])
+    for (const code of ["40P01", "40001", "55P03", "57014", "P0001", "23505"]) {
       expect(await decide(code)).toEqual([
         code,
         500,
         { error: "Something went wrong. Nothing was changed." },
       ]);
+    }
   });
 });
 
@@ -552,7 +557,7 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
       return [code, response.status, await body(response)];
     };
 
-    for (const code of ["57P01", "08006", "PGRST001", "XX000"])
+    for (const code of ["57P01", "08006", "PGRST001", "XX000"]) {
       expect(await change(code)).toEqual([
         code,
         503,
@@ -562,13 +567,15 @@ describe("/api/admin/publication-policies: one policy per missionary path, set w
           code: "UNCONFIRMED",
         },
       ]);
+    }
 
-    for (const code of ["40P01", "55P03", "57014", "P0001"])
+    for (const code of ["40P01", "55P03", "57014", "P0001"]) {
       expect(await change(code)).toEqual([
         code,
         500,
         { error: "Something went wrong. Nothing was changed." },
       ]);
+    }
   });
 
   it("lists the organization's policies to a reviewer on their own token", async () => {

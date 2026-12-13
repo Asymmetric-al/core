@@ -52,18 +52,24 @@ export function readGuardReach(root = directory): string[] {
   for (const entry of readdirSync(root, { withFileTypes: true })) {
     const file = entry.name;
 
-    if (entry.isDirectory() || !file.endsWith(".json"))
+    if (entry.isDirectory() || !file.endsWith(".json")) {
       throw new Error("Unexpected guard-reach file: " + file);
+    }
+
     const fragment = readFragment(join(root, file));
 
     for (const entry of fragment.entries) {
-      if (entries.has(entry))
+      if (entries.has(entry)) {
         throw new Error(file + ": duplicate grant " + entry);
+      }
+
       entries.add(entry);
     }
   }
 
-  if (!entries.size) throw new Error(root + ": no guard-reach fragments");
+  if (!entries.size) {
+    throw new Error(root + ": no guard-reach fragments");
+  }
 
   return [...entries].sort();
 }

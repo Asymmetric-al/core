@@ -39,13 +39,15 @@ describe("#2364 static [A][S]", () => {
       "public read",
       "tenant scoped read",
       H.OWN,
-    ])
+    ]) {
       expect(text).toMatch(
         new RegExp(
           `DROP\\s+POLICY\\s+IF\\s+EXISTS\\s+"${name}"\\s+ON\\s+public\\.missionaries\\s*;`,
           "i",
         ),
       );
+    }
+
     expect(text).not.toMatch(/\bDROP\s+POLICY\b(?!\s+IF\s+EXISTS\b)/i);
 
     const revoke = text.match(
@@ -87,10 +89,12 @@ describe("#2364 static [A][S]", () => {
     expect(text).toMatch(/relrowsecurity/i);
     expect(text).toMatch(/to_regclass|pg_class/i);
 
-    for (const role of ["anon", "authenticated", "service_role"])
+    for (const role of ["anon", "authenticated", "service_role"]) {
       expect(text).toMatch(
         new RegExp(`has_table_privilege\\s*\\(\\s*'${role}'`, "i"),
       );
+    }
+
     expect(text).toMatch(/pg_policies/i);
     expect(text).toMatch(
       /ALTER\s+TABLE\s+public\.missionaries\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY/i,
@@ -106,8 +110,10 @@ describe("#2364 static [A][S]", () => {
       /\b(?:GRANT|REVOKE)[^;]*\bservice_role\b/i,
       /ALTER\s+PUBLICATION/i,
       /\bperson_id\b/i,
-    ])
+    ]) {
       expect(text).not.toMatch(pattern);
+    }
+
     // §1.1 says unforced. NO FORCE may be needed because #2251/#2312 now
     // force it; reject forcing, while preserving the approved target state.
     expect(text.replace(/\bNO\s+FORCE\b/gi, "")).not.toMatch(/\bFORCE\b/i);

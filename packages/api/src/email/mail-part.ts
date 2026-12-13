@@ -49,7 +49,9 @@ interface SweptRecord {
 }
 
 function sweptRecord(value: unknown): SweptRecord | null {
-  if (!isRecord(value)) return null;
+  if (!isRecord(value)) {
+    return null;
+  }
 
   const record = {
     id: asString(value.id),
@@ -125,7 +127,10 @@ export async function runMailPart(input: {
           code: withheld,
         });
 
-        if (ended.withheld) result.withheld += 1;
+        if (ended.withheld) {
+          result.withheld += 1;
+        }
+
         continue;
       }
 
@@ -154,9 +159,13 @@ export async function runMailPart(input: {
         input.deps,
       );
 
-      if (outcome.called) result.called += 1;
+      if (outcome.called) {
+        result.called += 1;
+      }
 
-      if (outcome.status === "sent") result.sent += 1;
+      if (outcome.status === "sent") {
+        result.sent += 1;
+      }
 
       if (
         (outcome.errorCode === "receipt_superseded" ||
@@ -183,7 +192,9 @@ export async function runMailPart(input: {
   }
 
   for (const task of Array.isArray(data.reissues) ? data.reissues : []) {
-    if (!isReissueDue(task)) continue;
+    if (!isReissueDue(task)) {
+      continue;
+    }
 
     try {
       const submission = await prepareStagedGiftReceipt({
@@ -208,9 +219,13 @@ export async function runMailPart(input: {
 
       result.listed++;
 
-      if (outcome.called) result.called++;
+      if (outcome.called) {
+        result.called++;
+      }
 
-      if (outcome.called && outcome.status === "sent") result.sent++;
+      if (outcome.called && outcome.status === "sent") {
+        result.sent++;
+      }
     } catch (error) {
       result.failures++;
       console.warn("Receipt reissue could not be opened", {

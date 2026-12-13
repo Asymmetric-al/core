@@ -78,7 +78,10 @@ function useStudioSites() {
         { credentials: "include" },
       );
 
-      if (!res.ok) throw new Error("Sites didn't load. Try again.");
+      if (!res.ok) {
+        throw new Error("Sites didn't load. Try again.");
+      }
+
       const json = (await res.json()) as { docs?: SiteOption[] };
 
       return (json.docs ?? []).map((doc) => ({ id: String(doc.id) }));
@@ -218,8 +221,10 @@ function StandardPageFromTemplateViewContent() {
       }>(res);
 
       if (!ok) {
-        if (body?.fieldErrors?.slug?.[0])
+        if (body?.fieldErrors?.slug?.[0]) {
           fieldErrors.report({ slug: body.fieldErrors.slug[0] });
+        }
+
         setSubmitError(body?.error ?? "Create failed");
 
         return;
@@ -324,7 +329,9 @@ function StandardPageFromTemplateViewContent() {
                       const slug = slugFromTitle(e.target.value);
                       form.setFieldValue("slug", slug);
 
-                      if (slug) fieldErrors.clear("slug");
+                      if (slug) {
+                        fieldErrors.clear("slug");
+                      }
                     }
                   }}
                   onBlur={field.handleBlur}

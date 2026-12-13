@@ -19,12 +19,13 @@ function recorder(
 ) {
   const query: Record<string, unknown> = {};
 
-  for (const name of ["select", "eq", "or", "in", "order", "range"])
+  for (const name of ["select", "eq", "or", "in", "order", "range"]) {
     query[name] = (...args: unknown[]) => {
       calls.push([name, ...args]);
 
       return query;
     };
+  }
 
   query.single = async () => ({ data: rows()[0] ?? null, error: error() });
   query.then = (resolve: (value: unknown) => unknown) =>
@@ -229,11 +230,13 @@ describe("AL-2680 fix round S5: the feed names its columns, and a reviewer's rea
     const columns = FEED_POST_SELECT.split(",").map((c) => c.trim());
     expect(columns).not.toContain("*");
 
-    for (const hidden of ["reviewed_by", "reviewed_by_assignment_id"])
+    for (const hidden of ["reviewed_by", "reviewed_by_assignment_id"]) {
       expect(columns).not.toContain(hidden);
+    }
 
-    for (const shown of ["id", "content", "review_state", "worker_withheld"])
+    for (const shown of ["id", "content", "review_state", "worker_withheld"]) {
       expect(columns).toContain(shown);
+    }
   });
 
   it("keeps the reason and the author's login on the caller's own update, and drops them from another person's update for every other reader, staff included", async () => {

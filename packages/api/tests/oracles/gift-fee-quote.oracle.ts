@@ -133,16 +133,20 @@ function judgeRefusal(
   owed: Owed,
   law: string,
 ): Verdict | undefined {
-  if (outcome === undefined)
+  if (outcome === undefined) {
     return violation("quoted", "no quote was observed", law);
+  }
 
-  if ("quote" in outcome) return undefined;
+  if ("quote" in outcome) {
+    return undefined;
+  }
 
-  if ("crash" in outcome)
+  if ("crash" in outcome) {
     return violation("quoted", "the quote failed with another error", law, {
       actual: outcome,
       expected: { refused: true },
     });
+  }
 
   return owed.refusalAllowed
     ? pass
@@ -250,11 +254,15 @@ function checkEstimate(
   const outcome = seenAt(trace, "quoted");
   const refusal = judgeRefusal(outcome, owed, "published rate");
 
-  if (refusal !== undefined) return refusal;
+  if (refusal !== undefined) {
+    return refusal;
+  }
+
   const quote = quoteOf(outcome);
 
-  if (quote === undefined)
+  if (quote === undefined) {
     return violation("quoted", "no quote", "published rate");
+  }
 
   const method = differs(
     "quoted",
@@ -264,15 +272,19 @@ function checkEstimate(
     "the quote names another payment method",
   );
 
-  if (method !== undefined) return method;
+  if (method !== undefined) {
+    return method;
+  }
 
-  if (!Number.isSafeInteger(quote.charged))
+  if (!Number.isSafeInteger(quote.charged)) {
     return violation(
       "quoted",
       "the rate needs a checked charge in cents",
       "published rate",
       { actual: quote.charged, expected: "a safe integer" },
     );
+  }
+
   const allowed = allowedEstimates(owed.rate, quote.charged);
 
   return allowed.includes(quote.estimate)
@@ -452,7 +464,10 @@ function checkChargeIsGift(
   const outcome = seenAt(trace, "quoted");
   const refusal = judgeRefusal(outcome, owed, "no cover");
 
-  if (refusal !== undefined) return refusal;
+  if (refusal !== undefined) {
+    return refusal;
+  }
+
   const quote = quoteOf(outcome);
 
   return (
@@ -568,10 +583,15 @@ function checkCoverNetsGift(
   const outcome = seenAt(trace, "quoted");
   const refusal = judgeRefusal(outcome, owed, "gross-up");
 
-  if (refusal !== undefined) return refusal;
+  if (refusal !== undefined) {
+    return refusal;
+  }
+
   const quote = quoteOf(outcome);
 
-  if (quote === undefined) return violation("quoted", "no quote", "gross-up");
+  if (quote === undefined) {
+    return violation("quoted", "no quote", "gross-up");
+  }
 
   const shape = differs(
     "quoted",
@@ -585,24 +605,29 @@ function checkCoverNetsGift(
     "the cover is not the charge less the gift",
   );
 
-  if (shape !== undefined) return shape;
+  if (shape !== undefined) {
+    return shape;
+  }
 
-  if (!Number.isSafeInteger(quote.charged))
+  if (!Number.isSafeInteger(quote.charged)) {
     return violation("quoted", "the charge is not a safe integer", "gross-up", {
       actual: quote.charged,
       expected: "a safe integer",
     });
+  }
+
   const allowed = allowedEstimates(owed.rate, quote.charged);
 
-  if (!allowed.includes(quote.charged - owed.gift))
+  if (!allowed.includes(quote.charged - owed.gift)) {
     return violation(
       "quoted",
       "the charge less the gift is not an estimate the rate allows on that charge",
       "gross-up",
       { actual: quote.charged - owed.gift, expected: allowed },
     );
+  }
 
-  if (request.method === "card" && owed.gift === 10_000)
+  if (request.method === "card" && owed.gift === 10_000) {
     return (
       differs(
         "quoted",
@@ -612,6 +637,7 @@ function checkCoverNetsGift(
         "the covered charge differs from the ADR's $100 card example",
       ) ?? pass
     );
+  }
 
   return pass;
 }
@@ -801,7 +827,9 @@ function withWallet(
   const pair = observedPair(trace);
   const wallet = quoteOf(pair?.wallet);
 
-  if (pair === undefined || wallet === undefined) return undefined;
+  if (pair === undefined || wallet === undefined) {
+    return undefined;
+  }
 
   return replaceAt(trace, "quoted", {
     ...pair,
@@ -815,32 +843,38 @@ function checkWalletAsCard(
 ): Verdict {
   const seen = observedPair(trace);
 
-  if (seen === undefined)
+  if (seen === undefined) {
     return violation("quoted", "no quotes were observed", "wallet as card");
+  }
 
-  if ("crash" in seen.wallet || "crash" in seen.card)
+  if ("crash" in seen.wallet || "crash" in seen.card) {
     return violation("quoted", "a quote crashed", "wallet as card", {
       actual: seen,
       expected: "quotes or policy refusals",
     });
+  }
+
   const cardQuote = quoteOf(seen.card);
 
-  if (cardQuote !== undefined && cardQuote.method !== "card")
+  if (cardQuote !== undefined && cardQuote.method !== "card") {
     return violation(
       "quoted",
       "the card quote names another method",
       "wallet as card",
       { actual: cardQuote.method, expected: "card" },
     );
+  }
+
   const walletQuote = quoteOf(seen.wallet);
 
-  if (walletQuote !== undefined && walletQuote.method !== "wallet")
+  if (walletQuote !== undefined && walletQuote.method !== "wallet") {
     return violation(
       "quoted",
       "the wallet quote names another method",
       "wallet as card",
       { actual: walletQuote.method, expected: "wallet" },
     );
+  }
 
   return (
     differs(
@@ -942,18 +976,27 @@ const UNSAFE_NEGATIVE = "a negative unsafe integer";
 const OTHER_FRACTION = "another fractional cent";
 
 function uncountedGiftStates(gift: number): Array<string> {
-  if (Number.isNaN(gift)) return ["not a number"];
+  if (Number.isNaN(gift)) {
+    return ["not a number"];
+  }
 
-  if (gift === Infinity) return ["positive infinity"];
+  if (gift === Infinity) {
+    return ["positive infinity"];
+  }
 
-  if (gift === -Infinity) return ["negative infinity"];
+  if (gift === -Infinity) {
+    return ["negative infinity"];
+  }
 
-  if (Number.isInteger(gift))
+  if (Number.isInteger(gift)) {
     return [gift > 0 ? UNSAFE_POSITIVE : UNSAFE_NEGATIVE];
+  }
+
   const nearest = Math.round(gift);
 
-  if (nearest > 0 && Math.abs(gift - nearest) < 1e-4)
+  if (nearest > 0 && Math.abs(gift - nearest) < 1e-4) {
     return [gift > nearest ? NEAR_ABOVE : NEAR_BELOW];
+  }
 
   return [OTHER_FRACTION];
 }
@@ -985,9 +1028,11 @@ function quoteUncountedGift(
   gift: number,
   observe: (checkpoint: string, value: unknown) => void,
 ): void {
-  for (const method of METHODS)
-    for (const coverFees of [false, true])
+  for (const method of METHODS) {
+    for (const coverFees of [false, true]) {
       observe(`${method}/${coverFees}`, outcomeOf(gift, coverFees, method));
+    }
+  }
 }
 
 function checkUncountedRefused(
@@ -1006,7 +1051,9 @@ function checkUncountedRefused(
         owed,
       );
 
-      if (wrong !== undefined) return wrong;
+      if (wrong !== undefined) {
+        return wrong;
+      }
     }
   }
 

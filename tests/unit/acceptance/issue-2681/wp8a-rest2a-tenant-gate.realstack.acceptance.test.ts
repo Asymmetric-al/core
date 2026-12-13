@@ -20,12 +20,17 @@ function gateStatements() {
     f.endsWith("_wp8a2_rest2a_tenant_not_null.sql"),
   );
 
-  if (!name) throw new Error("the tenant NOT NULL migration is missing");
+  if (!name) {
+    throw new Error("the tenant NOT NULL migration is missing");
+  }
+
   const text = readFileSync(join(MIGRATIONS, name), "utf8");
   const start = text.indexOf("-- gate: begin");
   const end = text.indexOf("-- gate: end");
 
-  if (start < 0 || end < start) throw new Error("the migration marks no gate");
+  if (start < 0 || end < start) {
+    throw new Error("the migration marks no gate");
+  }
 
   return text.slice(start, end);
 }
@@ -140,11 +145,13 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await beforeTheRule();
 
-        for (let i = 0; i < 2; i += 1)
+        for (let i = 0; i < 2; i += 1) {
           await db.query(
             "INSERT INTO public.donations (id, amount, currency, status) VALUES ($1, 500, 'usd', 'completed')",
             [randomUUID()],
           );
+        }
+
         await db.query("SAVEPOINT gate_detail");
 
         const detail = await db

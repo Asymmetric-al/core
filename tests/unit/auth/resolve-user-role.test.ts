@@ -61,7 +61,9 @@ function fakeSupabase({
     async rpc(fn: string, ...args: unknown[]) {
       rpcCalls?.push({ fn, args });
 
-      if (throwError !== undefined) throw throwError;
+      if (throwError !== undefined) {
+        throw throwError;
+      }
 
       return returnError !== undefined
         ? { data: null, error: returnError }
@@ -332,7 +334,10 @@ describe("preview role-resolution diagnostics", () => {
 
     const output = JSON.stringify(vi.mocked(console.warn).mock.calls);
 
-    for (const variant of variants) expect(output).not.toContain(variant);
+    for (const variant of variants) {
+      expect(output).not.toContain(variant);
+    }
+
     expect(serialize).not.toHaveBeenCalled();
   });
 
@@ -538,7 +543,10 @@ describe("the membership read failure log", () => {
 
     const output = JSON.stringify(vi.mocked(console.error).mock.calls);
 
-    for (const value of [secret, USER, TA]) expect(output).not.toContain(value);
+    for (const value of [secret, USER, TA]) {
+      expect(output).not.toContain(value);
+    }
+
     expect(serialize).not.toHaveBeenCalled();
   });
 

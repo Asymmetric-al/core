@@ -78,7 +78,9 @@ const OPEN_MODAL =
 function overlayOwningKeyboard(active: Element | null) {
   const around = active?.closest(OVERLAY);
 
-  if (around) return around;
+  if (around) {
+    return around;
+  }
 
   return !active || active === document.body
     ? document.querySelector(OPEN_MODAL)
@@ -92,18 +94,28 @@ function canRun({
   when,
   within,
 }: ShortcutOptions) {
-  if (when && !when()) return false;
+  if (when && !when()) {
+    return false;
+  }
+
   const active = document.activeElement;
   const region = elementOf(within);
 
-  if (within && !region?.contains(active)) return false;
+  if (within && !region?.contains(active)) {
+    return false;
+  }
+
   const owner = allowInOverlay ? null : overlayOwningKeyboard(active);
   const opened = elementOf(overlay);
   const inOpened = Boolean(owner && opened && owner.contains(opened));
 
-  if (!allowInInput && !inOpened && active?.closest(EDITABLE)) return false;
+  if (!allowInInput && !inOpened && active?.closest(EDITABLE)) {
+    return false;
+  }
 
-  if (!owner) return true;
+  if (!owner) {
+    return true;
+  }
 
   return inOpened || Boolean(region && owner.contains(region));
 }
@@ -124,7 +136,11 @@ function keysId(keys: string) {
 }
 
 function claimedByRegion(keys: string) {
-  for (const claim of regionClaims.get(keys) ?? []) if (claim()) return true;
+  for (const claim of regionClaims.get(keys) ?? []) {
+    if (claim()) {
+      return true;
+    }
+  }
 
   return false;
 }
@@ -141,7 +157,9 @@ type HeldShortcut = {
 const held = new Set<HeldShortcut>();
 
 function takeHeldKey(event: KeyboardEvent) {
-  if (!event.repeat || event.defaultPrevented || event.isComposing) return;
+  if (!event.repeat || event.defaultPrevented || event.isComposing) {
+    return;
+  }
 
   // Newest first, as UI SDK picks among same-key shortcuts for the first press.
   for (const shortcut of [...held].reverse()) {
@@ -155,13 +173,18 @@ function takeHeldKey(event: KeyboardEvent) {
 }
 
 function holdKeys(shortcut: HeldShortcut) {
-  if (!held.size) document.addEventListener("keydown", takeHeldKey);
+  if (!held.size) {
+    document.addEventListener("keydown", takeHeldKey);
+  }
+
   held.add(shortcut);
 
   return () => {
     held.delete(shortcut);
 
-    if (!held.size) document.removeEventListener("keydown", takeHeldKey);
+    if (!held.size) {
+      document.removeEventListener("keydown", takeHeldKey);
+    }
   };
 }
 
@@ -189,7 +212,10 @@ export function useShortcut(
     (Boolean(latest.current.within) || !keys || !claimedByRegion(keysId(keys)));
 
   useEffect(() => {
-    if (!claimKeys) return;
+    if (!claimKeys) {
+      return;
+    }
+
     const claim = () => canRun(latest.current);
     const claims = regionClaims.get(claimKeys) ?? new Set();
     regionClaims.set(claimKeys, claims.add(claim));
@@ -207,13 +233,17 @@ export function useShortcut(
   // Registered again whenever UI SDK registers the shortcut again, so a held
   // key picks among same-key shortcuts in the order the first press did.
   useEffect(() => {
-    if (!keys) return;
+    if (!keys) {
+      return;
+    }
 
     return holdKeys({
       keys,
       takes: () => latestRun.current.takes(),
       repeat: (event) => {
-        if (latest.current.repeat) latestRun.current.handler(event);
+        if (latest.current.repeat) {
+          latestRun.current.handler(event);
+        }
       },
     });
   }, [keys, allowInInput, description]);

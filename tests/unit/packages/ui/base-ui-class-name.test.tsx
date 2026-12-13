@@ -30,8 +30,10 @@ describe("Base UI className merging", () => {
     expect(callback).not.toHaveBeenCalled();
     expect(typeof className).toBe("function");
 
-    if (typeof className !== "function")
+    if (typeof className !== "function") {
       throw new Error("State callback was lost");
+    }
+
     const state = { open: true, disabled: false };
     expect(className(state)).toBe("baseline px-4 is-open");
     expect(callback).toHaveBeenCalledWith(state);

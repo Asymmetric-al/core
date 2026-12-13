@@ -187,7 +187,9 @@ export function FilterMultiSelectInput({
       onValueChange={onChange}
       filter={matchesFilterOption}
       onInputValueChange={(_query, details) => {
-        if (details.isItemPress) details.cancel();
+        if (details.isItemPress) {
+          details.cancel();
+        }
       }}
     >
       <div

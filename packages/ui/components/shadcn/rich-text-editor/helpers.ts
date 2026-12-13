@@ -28,7 +28,9 @@ export function isValidUrl(url: string): boolean {
  * Check whether a stored string is TipTap JSON or legacy plain text / HTML.
  */
 export function isRichText(value: string): boolean {
-  if (!value) return false;
+  if (!value) {
+    return false;
+  }
 
   try {
     const parsed = JSON.parse(value) as unknown;
@@ -48,7 +50,9 @@ export function isRichText(value: string): boolean {
  * Handles JSON (new), HTML, and plain text (legacy).
  */
 export function parseContent(value: string): JSONContent | string {
-  if (!value) return "";
+  if (!value) {
+    return "";
+  }
 
   try {
     const parsed = JSON.parse(value) as unknown;
@@ -72,7 +76,9 @@ export function parseContent(value: string): JSONContent | string {
  * Useful for search indexing, previews, or truncation.
  */
 export function extractPlainText(value: string): string {
-  if (!value) return "";
+  if (!value) {
+    return "";
+  }
 
   if (!isRichText(value)) {
     return value.replace(/<[^>]*>?/gm, "").trim();
@@ -88,17 +94,25 @@ export function extractPlainText(value: string): string {
 }
 
 function extractTextFromNode(node: JSONContent): string {
-  if (node.type === "text") return node.text ?? "";
+  if (node.type === "text") {
+    return node.text ?? "";
+  }
 
-  if (!node.content) return "";
+  if (!node.content) {
+    return "";
+  }
 
   return node.content.map(extractTextFromNode).join("");
 }
 
 function docHasImage(node: JSONContent): boolean {
-  if (node.type === "image") return true;
+  if (node.type === "image") {
+    return true;
+  }
 
-  if (!node.content) return false;
+  if (!node.content) {
+    return false;
+  }
 
   return node.content.some(docHasImage);
 }
@@ -108,7 +122,9 @@ function docHasImage(node: JSONContent): boolean {
  * Supports TipTap JSON, legacy HTML, and plain text.
  */
 export function isPostContentEmpty(value: string): boolean {
-  if (!value || !value.trim()) return true;
+  if (!value || !value.trim()) {
+    return true;
+  }
 
   if (isRichText(value)) {
     try {

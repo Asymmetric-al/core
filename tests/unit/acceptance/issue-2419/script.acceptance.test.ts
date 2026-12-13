@@ -210,8 +210,9 @@ describe.each(PRESENT_CASES)(
         /^auth key in use/i.test(l),
       );
 
-      for (const l of authLines)
+      for (const l of authLines) {
         expect(l, why(r)).toBe(`Auth key in use: ${KEY_VAR}`);
+      }
     });
   },
 );

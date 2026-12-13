@@ -185,7 +185,10 @@ describe("AL-2681 part C fix round F5: 'Try the security check again' really tri
   it("after three such loads, the button requests the script again, and the widget renders once it defines the API", async () => {
     await mount();
 
-    for (let attempt = 1; attempt <= 3; attempt += 1) await loadWithoutTheApi();
+    for (let attempt = 1; attempt <= 3; attempt += 1) {
+      await loadWithoutTheApi();
+    }
+
     await act(async () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Try the security check again" }),

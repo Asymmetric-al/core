@@ -143,19 +143,23 @@ export function planGift(c: GiftCase): Owed {
   const broken: Rule[] = [];
   const gift = total(c.lines.map((l) => l.amount));
 
-  if (c.lines.some((l) => l.amount < 1))
+  if (c.lines.some((l) => l.amount < 1)) {
     broken.push("a line is not a positive amount");
+  }
 
-  if (new Set(c.lines.map((l) => l.target.entity)).size > 1)
+  if (new Set(c.lines.map((l) => l.target.entity)).size > 1) {
     broken.push("the lines name two legal entities");
+  }
 
-  if (c.fee < 0 || c.fee > largestFee(gift))
+  if (c.fee < 0 || c.fee > largestFee(gift)) {
     broken.push(
       "the fee cover is negative or above five percent of the donor's lines plus 100 cents",
     );
+  }
 
-  if (outside(gift + c.fee))
+  if (outside(gift + c.fee)) {
     broken.push("the amount charged is outside the fee policy's bounds");
+  }
 
   return { accept: broken.length === 0, broken };
 }
@@ -167,16 +171,22 @@ export function planAllocations(
 ): Owed {
   const broken: Rule[] = [];
 
-  if (elements.some((e) => e.amount < 1))
+  if (elements.some((e) => e.amount < 1)) {
     broken.push("a line is not a positive amount");
+  }
 
-  if (elements.some((e) => e.entity !== gift.entity))
+  if (elements.some((e) => e.entity !== gift.entity)) {
     broken.push("the lines name two legal entities");
+  }
 
-  if (elements.every((e) => e.fee)) broken.push("no donor line");
+  if (elements.every((e) => e.fee)) {
+    broken.push("no donor line");
+  }
 
-  if (total(elements.map((e) => e.amount)) !== gift.amount)
+  if (total(elements.map((e) => e.amount)) !== gift.amount) {
     broken.push("the lines do not sum to the amount charged");
+  }
+
   const fees = elements.filter((e) => e.fee);
 
   const keptFee =
@@ -186,7 +196,9 @@ export function planAllocations(
         fees[0]!.fund_id === world.feeFund[gift.entity] &&
         fees[0]!.amount === gift.fee;
 
-  if (!keptFee) broken.push("the fee-cover line is not the intake's");
+  if (!keptFee) {
+    broken.push("the fee-cover line is not the intake's");
+  }
 
   return { accept: broken.length === 0, broken };
 }
@@ -202,15 +214,21 @@ function split(cents: number, weights: number[]): number[] {
 }
 
 function largestGiftCharging(charged: number, feeAt: (gift: number) => number) {
-  if (1 + feeAt(1) > charged) return 1;
+  if (1 + feeAt(1) > charged) {
+    return 1;
+  }
+
   let low = 1;
   let high = charged;
 
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
 
-    if (mid + feeAt(mid) <= charged) low = mid;
-    else high = mid - 1;
+    if (mid + feeAt(mid) <= charged) {
+      low = mid;
+    } else {
+      high = mid - 1;
+    }
   }
 
   return low;
@@ -545,15 +563,21 @@ export function editOf(
   if (
     gift.fee === 0 &&
     ["fee_changed", "fee_moved", "fee_doubled"].includes(edit)
-  )
+  ) {
     edit = "fee_added";
+  }
 
-  if (gift.fee > 0 && edit === "fee_added") edit = "fee_doubled";
+  if (gift.fee > 0 && edit === "fee_added") {
+    edit = "fee_doubled";
+  }
 
-  if (edit === "fee_doubled" && donor - gift.fee < 1) edit = "sum_high";
-
-  if ((edit === "sum_low" || edit === "fee_added") && donor < 2)
+  if (edit === "fee_doubled" && donor - gift.fee < 1) {
     edit = "sum_high";
+  }
+
+  if ((edit === "sum_low" || edit === "fee_added") && donor < 2) {
+    edit = "sum_high";
+  }
 
   const delta =
     edit === "fee_changed" && raw.delta % 2 === 1 && gift.fee > raw.delta

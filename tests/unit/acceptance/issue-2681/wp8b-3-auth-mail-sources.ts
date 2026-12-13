@@ -90,8 +90,9 @@ export async function storedMailChange(
     [[current.id, fresh.id]],
   );
 
-  if (landed.rowCount !== 2)
+  if (landed.rowCount !== 2) {
     throw new Error("Address-change fixture did not finish both links");
+  }
 
   return { id: result.rows[0]!.id, current, fresh };
 }

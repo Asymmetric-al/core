@@ -245,7 +245,10 @@ describe.skipIf(!ADMIN_URL)(
       const tenant = await tenantOf(caller, asset);
       expect(tenant.code, tenant.message).toBeNull();
 
-      if (tenant.rows.length === 0) return false;
+      if (tenant.rows.length === 0) {
+        return false;
+      }
+
       expect(tenant.rows).toEqual([{ tenant_id: id.TA }]);
 
       const r = await read(
@@ -409,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
           ["Web Studio's", cms],
           ["still uploading", uploading],
           ["of another organization", inB],
-        ] as const)
+        ] as const) {
           for (const where of ["content", "media"] as const) {
             const r = await act(
               missionary,
@@ -423,6 +426,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(r.code, `${label} in ${where}: ${r.message}`).toBe("22023");
             expect(r.message).toBe(NOT_OWN_IMAGE);
           }
+        }
 
         expect(await written()).toEqual(before);
 
@@ -839,8 +843,11 @@ describe.skipIf(!ADMIN_URL)(
         for (const kind of Object.keys(image) as (keyof typeof image)[]) {
           table[kind] = [];
 
-          for (const [label, caller] of callers)
-            if (await served(caller, image[kind])) table[kind]!.push(label);
+          for (const [label, caller] of callers) {
+            if (await served(caller, image[kind])) {
+              table[kind]!.push(label);
+            }
+          }
         }
 
         expect(table).toEqual(expected);
@@ -872,8 +879,10 @@ describe.skipIf(!ADMIN_URL)(
           nonFollower,
           secondMissionary,
           revokedAsDonor,
-        ])
+        ]) {
           expect(await served(caller, asset)).toBe(false);
+        }
+
         expect(await served(missionary, asset)).toBe(true);
         expect(await served(reviewer, asset)).toBe(true);
         await restrict(id.pMA, "standard");
@@ -1057,11 +1066,12 @@ describe.skipIf(!ADMIN_URL)(
           [id.UDA],
         );
 
-        for (const target of [partners, waiting, pub])
+        for (const target of [partners, waiting, pub]) {
           await db.query(
             "select public.atomic_add_post_comment($1, $2, $3, 'Praying')",
             [target, id.UDA, id.TA],
           );
+        }
 
         for (const caller of [follower, missionary, reviewer]) {
           const r = await commentAuthors(caller, partners);

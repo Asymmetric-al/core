@@ -57,7 +57,10 @@ vi.mock("@supabase/supabase-js", async (importOriginal) =>
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 function isScriptedAllowlist(target: unknown): boolean {
-  if (scripted.text === null) return false;
+  if (scripted.text === null) {
+    return false;
+  }
+
   const value = target instanceof URL ? target.pathname : String(target ?? "");
 
   return value.replaceAll("\\", "/").endsWith(scripted.suffix);

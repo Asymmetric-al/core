@@ -60,7 +60,9 @@ const expressionsIn = (value: unknown): string[] =>
   );
 
 const memberPath = (node: E.ExprNode): string | undefined => {
-  if (node.kind === "ident") return node.name.toLowerCase();
+  if (node.kind === "ident") {
+    return node.name.toLowerCase();
+  }
 
   if (node.kind === "member") {
     const base = memberPath(node.object);
@@ -155,7 +157,9 @@ describe("#2221 criterion 4: ci-gate is unchanged and does not depend on the new
     const steps = H.runSteps(H.commentJob());
     expect(steps.length).toBeGreaterThan(0);
 
-    for (const step of steps) expect(step["continue-on-error"]).toBe(true);
+    for (const step of steps) {
+      expect(step["continue-on-error"]).toBe(true);
+    }
   });
   it("ci-gate still passes and fails exactly as before for a same-repo PR", () => {
     H.commentJob();

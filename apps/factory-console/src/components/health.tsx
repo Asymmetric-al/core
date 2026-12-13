@@ -74,14 +74,19 @@ function time(value: string | null | undefined) {
 }
 
 function scopeLabel(scope: string) {
-  if (scope === "factory") return "Whole factory";
+  if (scope === "factory") {
+    return "Whole factory";
+  }
+
   const match = /^issue:(\d+)$/.exec(scope);
 
   return match ? `Issue #${match[1]}` : scope;
 }
 
 function Observed({ what, at }: { what: string; at?: string }) {
-  if (at === undefined) return <Skeleton className="h-4 w-56 max-w-full" />;
+  if (at === undefined) {
+    return <Skeleton className="h-4 w-56 max-w-full" />;
+  }
 
   return (
     <p className="text-xs text-muted-foreground tabular-nums">
@@ -597,7 +602,9 @@ function AnalyzeNow({ factory }: { factory: FactoryValue }) {
           items={choices}
           value={scope}
           onValueChange={(value) => {
-            if (value !== null) setChosen(value);
+            if (value !== null) {
+              setChosen(value);
+            }
           }}
         >
           <SelectControlLabel>Analysis scope</SelectControlLabel>
@@ -796,7 +803,9 @@ export function ReportDialog({
     <Dialog
       open={run !== null}
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) {
+          close();
+        }
       }}
     >
       <DialogContent scrollable className="sm:max-w-3xl">
@@ -895,7 +904,9 @@ function ReportView({
 type ReportResultValue = NonNullable<AnalysisReport["result"]>;
 
 function Evidence({ ids }: { ids: string[] }) {
-  if (!ids.length) return <>None cited</>;
+  if (!ids.length) {
+    return <>None cited</>;
+  }
 
   return (
     <ul aria-label="Evidence ids" className="flex min-w-0 flex-wrap gap-2">

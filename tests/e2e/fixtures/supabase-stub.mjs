@@ -106,7 +106,9 @@ function bearerClaimsOf(req) {
 function callerOf(req) {
   const payload = bearerClaimsOf(req);
 
-  if (!payload) return null;
+  if (!payload) {
+    return null;
+  }
 
   // An access token past its expiry is refused, as Supabase Auth refuses it.
   if (typeof payload.exp === "number" && payload.exp * 1000 < Date.now()) {
@@ -136,7 +138,10 @@ function refreshedSession(refreshToken) {
 
   const person = userId ? USERS.get(userId) : null;
 
-  if (!person) return null;
+  if (!person) {
+    return null;
+  }
+
   const expiresAt = Math.floor(Date.now() / 1000) + 6 * 3600;
 
   const accessToken = [
@@ -225,7 +230,9 @@ function sessionFor(person) {
  * organization where the person is not staff, and otherwise active.
  */
 function staffSessionState(person, sessionId, tenantId, touch) {
-  if (typeof sessionId !== "string" || !sessionId) return { state: "expired" };
+  if (typeof sessionId !== "string" || !sessionId) {
+    return { state: "expired" };
+  }
 
   const staffIn = person.memberships
     .filter((membership) => membership.role === "staff")
@@ -257,7 +264,9 @@ function staffSessionState(person, sessionId, tenantId, touch) {
     return { state: "forbidden" };
   }
 
-  if (touch && tenantId === null && record.seenAt < now) record.seenAt = now;
+  if (touch && tenantId === null && record.seenAt < now) {
+    record.seenAt = now;
+  }
 
   return {
     state: "active",
@@ -275,7 +284,10 @@ function moveClock(body) {
   if (typeof body.at === "string") {
     const at = Date.parse(body.at);
 
-    if (!Number.isFinite(at)) return null;
+    if (!Number.isFinite(at)) {
+      return null;
+    }
+
     stoppedAt = at;
     aheadMs = 0;
   } else if (
@@ -306,7 +318,9 @@ function assignmentRows(person) {
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, `http://${req.headers.host}`);
 
-  if (req.method === "OPTIONS") return send(res, 204);
+  if (req.method === "OPTIONS") {
+    return send(res, 204);
+  }
 
   let raw = "";
   req.on("data", (chunk) => (raw += chunk));
@@ -342,7 +356,9 @@ const server = http.createServer((req, res) => {
     }
 
     if (url.pathname === "/auth/v1/user") {
-      if (!person) return send(res, 401, { message: "invalid token" });
+      if (!person) {
+        return send(res, 401, { message: "invalid token" });
+      }
 
       return send(res, 200, userOf(person));
     }
@@ -388,7 +404,9 @@ const server = http.createServer((req, res) => {
       return send(res, 200, sessionFor(signingIn));
     }
 
-    if (url.pathname.startsWith("/auth/v1/")) return send(res, 200, {});
+    if (url.pathname.startsWith("/auth/v1/")) {
+      return send(res, 200, {});
+    }
 
     if (url.pathname === "/rest/v1/tenants") {
       // What Payload's strategy reads to mirror the organization it acts in.
@@ -436,7 +454,9 @@ const server = http.createServer((req, res) => {
         req.headers["x-asym-assignment"] ?? "",
       ).trim();
 
-      if (!headerTenant) return send(res, 200, []);
+      if (!headerTenant) {
+        return send(res, 200, []);
+      }
 
       const matches = person.memberships.filter(
         (m) =>
@@ -444,10 +464,15 @@ const server = http.createServer((req, res) => {
           (!headerAssignment || m.id === headerAssignment),
       );
 
-      if (matches.length !== 1) return send(res, 200, []);
+      if (matches.length !== 1) {
+        return send(res, 200, []);
+      }
+
       const selected = matches[0];
 
-      if (selected.role !== "staff") return send(res, 200, []);
+      if (selected.role !== "staff") {
+        return send(res, 200, []);
+      }
 
       const sessionState = staffSessionState(
         person,
@@ -456,10 +481,15 @@ const server = http.createServer((req, res) => {
         false,
       );
 
-      if (sessionState.state !== "active") return send(res, 200, []);
+      if (sessionState.state !== "active") {
+        return send(res, 200, []);
+      }
+
       const name = tenantNames[headerTenant];
 
-      if (!name) return send(res, 200, []);
+      if (!name) {
+        return send(res, 200, []);
+      }
 
       return send(res, 200, [{ id: headerTenant, name, slug: slugOf(name) }]);
     }

@@ -118,7 +118,10 @@ describe.skipIf(!ready)(
         const value = await step();
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         return value;
@@ -590,8 +593,10 @@ describe.skipIf(!ready)(
         const firstReference = "re_" + randomUUID();
 
         const create = vi.fn(async ({ amount }: { amount: number }) => {
-          if (amount === 4000 && initialStatus !== "succeeded")
+          if (amount === 4000 && initialStatus !== "succeeded") {
             return { id: firstReference, status: initialStatus };
+          }
+
           charge.amount_refunded += amount;
 
           return {
@@ -939,7 +944,9 @@ describe.skipIf(!ready)(
             amountRefunded: 0,
           });
 
-          if (mode === "park") charge.amount_refunded = 100;
+          if (mode === "park") {
+            charge.amount_refunded = 100;
+          }
 
           const outcome = await reconcileAgedClaimedContributionRefundAttempt({
             supabaseAdmin,
@@ -1020,11 +1027,13 @@ describe.skipIf(!ready)(
             [tenantId, key],
           );
 
-          if (correctionId)
+          if (correctionId) {
             await db.query(
               "DELETE FROM public.contribution_corrections WHERE tenant_id=$1 AND id=$2",
               [tenantId, correctionId],
             );
+          }
+
           await db.query(
             "DELETE FROM public.contribution_correction_requests WHERE tenant_id=$1 AND id=$2",
             [tenantId, requestId],
@@ -1064,8 +1073,10 @@ describe.skipIf(!ready)(
 
         const create = vi.fn().mockResolvedValue(pending);
 
-        if (path !== "holder")
+        if (path !== "holder") {
           create.mockRejectedValueOnce({ type: "StripeConnectionError" });
+        }
+
         const list = vi.fn().mockResolvedValue({ data: [], has_more: false });
 
         const stripe = {
@@ -1115,9 +1126,9 @@ describe.skipIf(!ready)(
             createStripe: () => stripe as never,
           });
 
-          if (path === "holder")
+          if (path === "holder") {
             await expect(submit).resolves.toMatchObject({ status: "pending" });
-          else {
+          } else {
             await expect(submit).rejects.toMatchObject({ status: 502 });
             const claimed = (await read())!;
             await db.query(
@@ -1125,13 +1136,14 @@ describe.skipIf(!ready)(
               [claimed.id],
             );
 
-            if (path.startsWith("legacy"))
+            if (path.startsWith("legacy")) {
               await db.query(
                 "UPDATE public.contribution_refund_attempts SET recovery_context=NULL,provider_reference_id=$2 WHERE id=$1",
                 [claimed.id, path === "legacy reference" ? ref : null],
               );
+            }
 
-            if (path === "metadata" || path === "legacy event")
+            if (path === "metadata" || path === "legacy event") {
               list.mockResolvedValueOnce({
                 has_more: false,
                 data: [
@@ -1144,6 +1156,8 @@ describe.skipIf(!ready)(
                   },
                 ],
               });
+            }
+
             await expect(
               reconcileAgedClaimedContributionRefundAttempt({
                 supabaseAdmin,

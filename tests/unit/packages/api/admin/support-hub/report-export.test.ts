@@ -117,7 +117,9 @@ function createPagedSessionClient(
               const av = String(a[col] ?? "");
               const bv = String(b[col] ?? "");
 
-              if (av !== bv) return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+              if (av !== bv) {
+                return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+              }
             }
 
             return 0;

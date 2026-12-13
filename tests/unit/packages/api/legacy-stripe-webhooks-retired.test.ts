@@ -38,8 +38,9 @@ describe("AL-2681 part C-2b: the legacy Stripe webhook, its job and Replay Strip
       "packages/api/src/workflows/functions/stripe-event-processing.ts",
       "packages/api/src/workflows/adapters/stripe-events.ts",
       "packages/api/src/admin/contribution-operations/action-handlers/stripe-replay.ts",
-    ])
+    ]) {
       expect(existsSync(join(root, file)), file).toBe(false);
+    }
   });
 
   it("the API package exports no legacy webhook and the job server registers no Stripe event job", () => {

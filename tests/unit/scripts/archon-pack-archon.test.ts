@@ -23,9 +23,13 @@ function cli(...replies: Reply[]) {
       calls.push({ argv, options });
       const reply = replies.shift();
 
-      if (!reply) throw new Error("unexpected Archon CLI call");
+      if (!reply) {
+        throw new Error("unexpected Archon CLI call");
+      }
 
-      if (reply instanceof Error) throw reply;
+      if (reply instanceof Error) {
+        throw reply;
+      }
 
       return {
         code: reply.code,

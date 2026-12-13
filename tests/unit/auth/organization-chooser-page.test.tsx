@@ -117,7 +117,10 @@ async function redirectOf(
   } catch (error) {
     const to = (error as { to?: string }).to;
 
-    if (typeof to === "string") return to;
+    if (typeof to === "string") {
+      return to;
+    }
+
     throw error;
   }
 }

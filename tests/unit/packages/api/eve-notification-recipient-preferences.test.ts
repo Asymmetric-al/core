@@ -45,13 +45,15 @@ function tenantWithManyPreferenceRows() {
 
   // Rows left by people who are administrators no longer; their profile ids
   // sort before the administrator's.
-  for (let n = 1; n <= STALE; n += 1)
+  for (let n = 1; n <= STALE; n += 1) {
     preferences.push({
       tenant_id: TENANT,
       profile_id: uuid("bbbbbbbb", n),
       enabled: false,
       opted_out: true,
     });
+  }
+
   preferences.push({
     tenant_id: TENANT,
     profile_id: ADMIN.profile,

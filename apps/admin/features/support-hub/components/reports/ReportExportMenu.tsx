@@ -90,7 +90,9 @@ export function ReportExportMenu({
       : null;
 
   const handle = (series: SupportReportSeries, format: "csv" | "json") => {
-    if (reason) return;
+    if (reason) {
+      return;
+    }
 
     if (typeof window === "undefined" || typeof document === "undefined") {
       toast.error("Unable to trigger download here.");
@@ -109,7 +111,7 @@ export function ReportExportMenu({
       });
   };
 
-  if (reason)
+  if (reason) {
     return (
       <>
         <Tooltip>
@@ -135,6 +137,7 @@ export function ReportExportMenu({
         </span>
       </>
     );
+  }
 
   return (
     <DropdownMenu>

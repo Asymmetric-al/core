@@ -150,7 +150,9 @@ const loopScripts = path.join(
 
 function python(): string {
   for (const candidate of ["python3", "python"]) {
-    if (spawnSync(candidate, ["--version"]).status === 0) return candidate;
+    if (spawnSync(candidate, ["--version"]).status === 0) {
+      return candidate;
+    }
   }
 
   throw new Error("single-agent-loop script tests need python3 or python");
@@ -205,7 +207,9 @@ describe("Anthropic agent-development skills", () => {
       }
 
       for (const [file, expected] of Object.entries(record.modifiedFiles)) {
-        if (file === "SKILL.md") continue;
+        if (file === "SKILL.md") {
+          continue;
+        }
 
         const restored = withoutCoreAdaptation(
           read(`${canonicalRoot}/${pkg.name}/${file}`),

@@ -47,8 +47,9 @@ function organizationGivingHref(
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
-  )
+  ) {
     return null;
+  }
 
   return `https://${normalized}/#support-our-ministry`;
 }
@@ -84,9 +85,13 @@ type GiftStanding = "Active" | "Paused" | "Stopped";
 function standing(status: string): GiftStanding {
   const normalized = status.toLowerCase();
 
-  if (ACTIVE.has(normalized)) return "Active";
+  if (ACTIVE.has(normalized)) {
+    return "Active";
+  }
 
-  if (PAUSED.has(normalized)) return "Paused";
+  if (PAUSED.has(normalized)) {
+    return "Paused";
+  }
 
   return "Stopped";
 }
@@ -273,7 +278,9 @@ export default function DonorPledgesPage() {
       candidate.recurringGiftIds.includes(gift.id),
     );
 
-    if (!method) return gift.paymentMethodLabel;
+    if (!method) {
+      return gift.paymentMethodLabel;
+    }
 
     return method.kind === "bank"
       ? `Bank account ending in ${method.last4}`

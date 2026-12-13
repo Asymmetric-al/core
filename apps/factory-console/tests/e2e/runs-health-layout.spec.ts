@@ -5,7 +5,9 @@ import { FIXTURE, panel } from "./helpers";
 async function position(locator: Locator) {
   const bounds = await locator.boundingBox();
 
-  if (!bounds) throw new Error(`No visible bounds for ${locator}`);
+  if (!bounds) {
+    throw new Error(`No visible bounds for ${locator}`);
+  }
 
   return { x: bounds.x, y: bounds.y, width: bounds.width };
 }
@@ -53,7 +55,10 @@ for (const view of [
       const current = panel(page);
       const anchors = view.anchors(current);
 
-      for (const anchor of anchors) await expect(anchor).toBeVisible();
+      for (const anchor of anchors) {
+        await expect(anchor).toBeVisible();
+      }
+
       await expect(page.getByText("Connecting", { exact: true })).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       const before = await Promise.all(anchors.map(position));

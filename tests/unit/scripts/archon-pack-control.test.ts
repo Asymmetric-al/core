@@ -51,8 +51,9 @@ type Dict = Record<string, unknown>;
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // The factory root is a POSIX path (control.mjs joins with path.posix). On
@@ -114,12 +115,14 @@ function fakeArchon(
 ) {
   const store = new Map<string, Doc>();
 
-  for (const [name, value] of Object.entries(seed))
+  for (const [name, value] of Object.entries(seed)) {
     store.set(name, {
       revision: 1,
       value: structuredClone(value),
       lease: leases[name] ?? null,
     });
+  }
+
   // Each pending interference is another writer landing between our read and
   // our conditional write.
   const interference: ((value: unknown) => unknown)[] = [];
@@ -154,14 +157,18 @@ function fakeArchon(
         value: unknown,
         { ifRevision }: { ifRevision?: number } = {},
       ) => {
-        if (putFailure) throw putFailure;
+        if (putFailure) {
+          throw putFailure;
+        }
 
         if (
           typeof ifRevision !== "number" ||
           !Number.isSafeInteger(ifRevision) ||
           ifRevision < 0
-        )
+        ) {
           throw new Error("put requires an explicit ifRevision");
+        }
+
         const other = interference.shift();
 
         if (other) {
@@ -176,11 +183,13 @@ function fakeArchon(
         const doc = store.get(name);
         const revision = doc?.revision ?? 0;
 
-        if (ifRevision !== revision)
+        if (ifRevision !== revision) {
           throw new StateConflict(
             `state put ${name}: revision or lease conflict`,
             null,
           );
+        }
+
         store.set(name, {
           revision: revision + 1,
           value: structuredClone(value),
@@ -374,9 +383,13 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
       run: authStatus,
       readManaged: () => ({}),
       readFile: (file: string) => {
-        if (file === releaseFile) return readFileSync(file, "utf8");
+        if (file === releaseFile) {
+          return readFileSync(file, "utf8");
+        }
 
-        if (!files.has(file)) throw new Error("fixture-file-missing");
+        if (!files.has(file)) {
+          throw new Error("fixture-file-missing");
+        }
 
         return files.get(file)!;
       },
@@ -1174,13 +1187,15 @@ describe("recovery compatibility proof", () => {
       if (change === "settings") {
         const name = `${fixture.root}/control/CLAUDE.md`;
         files.set(name, `${files.get(name)}\nChanged trusted policy`);
-      } else if (change === "binary")
+      } else if (change === "binary") {
         files.set(release.claudeBinary, "different-cli");
-      else if (change === "launcher") {
+      } else if (change === "launcher") {
         release.claudeLauncher.path = "/opt/factory/new-release/native-claude";
         files.set(release.claudeLauncher.path, "launcher");
         saveRelease();
-      } else auth.email = "other-fixture@example.invalid";
+      } else {
+        auth.email = "other-fixture@example.invalid";
+      }
 
       const expected = {
         settings: "identity-settings-drift",
@@ -2186,7 +2201,9 @@ describe("nativeEffects", () => {
       config: {},
       value,
       readRemoteHead: async () => {
-        if (remote instanceof Error) throw remote;
+        if (remote instanceof Error) {
+          throw remote;
+        }
 
         return remote;
       },
@@ -2349,24 +2366,32 @@ describe("cancel-run", () => {
       const failure = new Error(`${operation} connection reset`);
       fetchImpl.mockImplementation(async (url) => {
         if (url.endsWith("/cancel")) {
-          if (operation === "cancel") throw failure;
+          if (operation === "cancel") {
+            throw failure;
+          }
+
           const response = Response.json({ success: true });
 
-          if (operation === "cancel-body")
+          if (operation === "cancel-body") {
             response.text = async () => {
               throw failure;
             };
+          }
 
           return response;
         }
 
-        if (operation === "status") throw failure;
+        if (operation === "status") {
+          throw failure;
+        }
+
         const response = Response.json({ run: { status: "cancelled" } });
 
-        if (operation === "status-body")
+        if (operation === "status-body") {
           response.json = async () => {
             throw failure;
           };
+        }
 
         return response;
       });

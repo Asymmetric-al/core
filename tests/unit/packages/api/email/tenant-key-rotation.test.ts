@@ -31,8 +31,11 @@ function hold(config: Config): () => void {
 
   return () =>
     NAMES.forEach((name, index) => {
-      if (before[index] === undefined) delete process.env[name];
-      else process.env[name] = before[index];
+      if (before[index] === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = before[index];
+      }
     });
 }
 
@@ -106,7 +109,10 @@ class Table implements StoredTenantEmailKeys {
     this.beforeReplace?.(tenantId);
     const replaced = this.rows.get(tenantId) === expected;
 
-    if (replaced) this.rows.set(tenantId, next);
+    if (replaced) {
+      this.rows.set(tenantId, next);
+    }
+
     this.afterReplace?.();
 
     return replaced;
@@ -126,8 +132,9 @@ function unreadable(table: Table, deployments: Config[]): string[] {
         read = null;
       }
 
-      if (read !== table.saved.get(tenantId))
+      if (read !== table.saved.get(tenantId)) {
         problems.push(`${tenantId} unreadable by deployment ${index}`);
+      }
     });
   }
 
@@ -188,7 +195,9 @@ async function reencryptUntilSettled(table: Table, config: Config) {
 
     reports.push(report);
 
-    if (report.changed === 0 && report.conflicted === 0) break;
+    if (report.changed === 0 && report.conflicted === 0) {
+      break;
+    }
   }
 
   return reports;
@@ -208,7 +217,9 @@ function documentedSteps() {
 
 describe("issue 2760: tenant email keys read with a current and a previous key", () => {
   afterEach(() => {
-    for (const name of NAMES) delete process.env[name];
+    for (const name of NAMES) {
+      delete process.env[name];
+    }
   });
 
   it("writes the v2 format with a key ID and never the key, and reads it back", () => {
@@ -263,8 +274,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
 
     expect(message).toMatch(/does not hold/);
 
-    for (const secret of [stranger, steps.swap.current, steps.swap.previous])
+    for (const secret of [stranger, steps.swap.current, steps.swap.previous]) {
       expect(message).not.toContain(secret);
+    }
   });
 
   it("rotates the key with tenant saves before, during and after each step, and no stored key is ever unreadable by a deployment holding the documented configuration", async () => {
@@ -333,13 +345,21 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         const target = forward[index];
         const partial = index === step - 1 ? 2 : deployments.length;
 
-        if (target) rollout(table, deployments, target, checks, partial);
-        else await reencryptUntilSettled(table, steps.swap);
+        if (target) {
+          rollout(table, deployments, target, checks, partial);
+        } else {
+          await reencryptUntilSettled(table, steps.swap);
+        }
       }
 
-      if (step >= 4) rollout(table, deployments, steps.swap, checks);
+      if (step >= 4) {
+        rollout(table, deployments, steps.swap, checks);
+      }
 
-      if (step >= 2) rollout(table, deployments, steps.stage, checks);
+      if (step >= 2) {
+        rollout(table, deployments, steps.stage, checks);
+      }
+
       table.afterReplace = () => checks.push(unreadable(table, deployments));
       await reencryptUntilSettled(table, steps.stage);
       table.afterReplace = null;
@@ -711,8 +731,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       steps.swap.current,
       steps.swap.previous,
       table.saved.get("tenant-a")!,
-    ])
+    ]) {
       expect(lines.join("\n")).not.toContain(secret);
+    }
 
     table.save({ current: newKey() }, "tenant-b");
 
@@ -832,8 +853,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       "http://localhost:54321",
       LOCAL_DATABASE,
       "http://[::1]:54321",
-    ])
+    ]) {
       expect(await run(WRITE_LOCAL, address)).toBe(0);
+    }
+
     expect(
       lines.slice(4).filter((line) => line.startsWith("Database host: ")),
     ).toEqual([

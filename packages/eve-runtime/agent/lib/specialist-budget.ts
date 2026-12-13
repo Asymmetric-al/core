@@ -172,7 +172,9 @@ interface EveSpecialistStepUsage {
 function isValidUsage(
   usage: EveSpecialistStepUsage | undefined,
 ): usage is Required<EveSpecialistStepUsage> {
-  if (!usage) return false;
+  if (!usage) {
+    return false;
+  }
 
   return [usage.costUsd, usage.inputTokens, usage.outputTokens].every(
     (value) =>
@@ -184,7 +186,9 @@ function removePendingStep(
   state: EveSpecialistBudgetState,
   stepKey: string,
 ): EveSpecialistBudgetState | null {
-  if (!state.pendingStepKeys.includes(stepKey)) return null;
+  if (!state.pendingStepKeys.includes(stepKey)) {
+    return null;
+  }
 
   return {
     ...state,
@@ -199,7 +203,9 @@ export function completeEveSpecialistModelStep(input: {
 }): EveSpecialistBudgetState {
   const settled = removePendingStep(input.state, input.stepKey);
 
-  if (!settled) return input.state;
+  if (!settled) {
+    return input.state;
+  }
 
   if (!isValidUsage(input.usage)) {
     return { ...settled, meteringIncomplete: true };
@@ -220,7 +226,9 @@ export function failEveSpecialistModelStep(input: {
 }): EveSpecialistBudgetState {
   const settled = removePendingStep(input.state, input.stepKey);
 
-  if (!settled) return input.state;
+  if (!settled) {
+    return input.state;
+  }
 
   return { ...settled, meteringIncomplete: true };
 }

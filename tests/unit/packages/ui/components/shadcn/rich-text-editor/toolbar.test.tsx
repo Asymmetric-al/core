@@ -106,8 +106,9 @@ function createEditorMock(overrides?: {
   const editor = {
     chain: () => chain,
     isActive: (name: string, attrs?: { level?: number }) => {
-      if (name === "heading")
+      if (name === "heading") {
         return Boolean(isActive[`heading:${attrs?.level}`]);
+      }
 
       return Boolean(isActive[name]);
     },

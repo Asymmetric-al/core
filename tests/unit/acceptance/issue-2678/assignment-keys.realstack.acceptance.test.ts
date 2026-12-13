@@ -219,7 +219,7 @@ describe.skipIf(!ADMIN_URL)(
           [null, id.mA, null],
         ];
 
-        for (const table of TABLES)
+        for (const table of TABLES) {
           for (const [profile, supplied, derived] of cases) {
             const row = randomUUID();
             await db.query(INSERT_WITH_KEY[table], [
@@ -233,6 +233,7 @@ describe.skipIf(!ADMIN_URL)(
               `${table}: profile ${profile}, supplied ${supplied}`,
             ).toBe(derived);
           }
+        }
       });
     });
 
@@ -248,16 +249,18 @@ describe.skipIf(!ADMIN_URL)(
           const row = await child(table, id.TA, id.UM);
           expect(await keyOf(table, row), `${table} insert`).toBe(id.mA);
 
-          if (table === "donors")
+          if (table === "donors") {
             await db.query(
               "update public.donors set tenant_id = $2, party_id = $3 where id = $1",
               [row, id.TB, partyB],
             );
-          else
+          } else {
             await db.query(
               `update public.${table} set tenant_id = $2 where id = $1`,
               [row, id.TB],
             );
+          }
+
           const derived = id.mB;
           expect(await keyOf(table, row), `${table} T to TB`).toBe(derived);
           await db.query(
@@ -295,8 +298,9 @@ describe.skipIf(!ADMIN_URL)(
           rows[`${table} unowned`] = await child(table, id.TA, null);
           rows[`${table} sole`] = await child(table, id.TA, id.UM);
 
-          if (["posts", "follows"].includes(table))
+          if (["posts", "follows"].includes(table)) {
             rows[`${table} null tenant`] = await child(table, null, id.UM);
+          }
         }
 
         for (const [label, row] of Object.entries(rows)) {
@@ -358,7 +362,10 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const parts = cause.replaceAll("{fresh}", fresh).split("; ");
 
-        for (const part of parts.slice(0, -1)) await db.query(part);
+        for (const part of parts.slice(0, -1)) {
+          await db.query(part);
+        }
+
         await db.query(parts.at(-1)!, [id.TA, id.UM]);
 
         return null;
@@ -472,8 +479,9 @@ describe.skipIf(!ADMIN_URL)(
         const keys = async (rows: Record<Table, string>) => {
           const out: Record<string, string | null> = {};
 
-          for (const table of TABLES)
+          for (const table of TABLES) {
             out[table] = await keyOf(table, rows[table]);
+          }
 
           return out;
         };
@@ -484,7 +492,7 @@ describe.skipIf(!ADMIN_URL)(
         const versions = async () => {
           const out: string[] = [];
 
-          for (const table of TABLES)
+          for (const table of TABLES) {
             out.push(
               ...(
                 await db.query(
@@ -492,6 +500,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows.map((row: { v: string }) => `${table}:${row.v}`),
             );
+          }
 
           return out;
         };
@@ -551,11 +560,13 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.donations where missionary_id = $1",
           "delete from public.giving_target_entity_locks where missionary_id = $1",
           "delete from public.missionaries where id = $1",
-        ])
+        ]) {
           await db.query(sql, [id.mA]);
+        }
+
         expect(await keys(ofR), "MA deleted").toEqual(all(null));
 
-        for (const table of TABLES)
+        for (const table of TABLES) {
           expect(
             (
               await db.query(
@@ -565,6 +576,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].n,
             `${table} still on MA`,
           ).toBe(0);
+        }
       });
     });
 
@@ -615,7 +627,7 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(order(repaired.rows)).toEqual(order(expected));
 
-        for (const table of TABLES)
+        for (const table of TABLES) {
           expect(
             (
               await db.query(
@@ -625,6 +637,8 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].n,
             table,
           ).toBe(0);
+        }
+
         expect(
           (
             await db.query(
@@ -685,7 +699,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const stored: Record<string, unknown>[] = [];
 
-        for (const table of TABLES)
+        for (const table of TABLES) {
           stored.push({
             table_name: table,
             row_id: planted[table],
@@ -693,6 +707,7 @@ describe.skipIf(!ADMIN_URL)(
             old_assignment_id: id.mB,
             new_assignment_id: await keyOf(table, planted[table]),
           });
+        }
 
         const order = (rows: Record<string, unknown>[]) =>
           [...rows].sort((a, b) =>
@@ -712,16 +727,19 @@ describe.skipIf(!ADMIN_URL)(
           "a second run changes no stored key, so it reports nothing",
         ).toEqual([]);
 
-        for (const table of TABLES)
+        for (const table of TABLES) {
           expect(await keyOf(table, planted[table]), table).toBeNull();
+        }
+
         const after = await readReport(db);
 
-        for (const table of TABLES)
+        for (const table of TABLES) {
           expect(delta(after, before, table), table).toMatchObject({
             total: 1,
             pending: 1,
             invalid: 0,
           });
+        }
       });
     });
 
@@ -843,8 +861,8 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("12. catalog: the four functions are owned by postgres and executable by nobody else, the two trigger functions are definers with an empty search path; ours are the last BEFORE ROW triggers of each table but posts, where AL-2680's zzz_wp7_posts_review_on_write sorts after them so the review decides on the key they derive; no unique index or foreign key includes the key but public.publication_policies', a later table that keys its own rows to the worker (AL-2680, fix round T4: every table is looked at, and that one is named); the field-policy census passes (red: 42883)", async () => {
-      for (const fn of FUNCTIONS)
-        for (const role of ["anon", "authenticated", "service_role"])
+      for (const fn of FUNCTIONS) {
+        for (const role of ["anon", "authenticated", "service_role"]) {
           expect(
             (
               await db.query(
@@ -854,6 +872,8 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].ok,
             `${role} on ${fn}`,
           ).toBe(false);
+        }
+      }
 
       const shape = await db.query(
         `select p.oid::regprocedure::text as fn, p.proowner::regrole::text as owner, p.proacl::text[] as acl,

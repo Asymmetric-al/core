@@ -45,7 +45,9 @@ function snapshotEvent(
 
   const account = over.account === undefined ? "acct_alpha1" : over.account;
 
-  if (account !== null) event.account = account;
+  if (account !== null) {
+    event.account = account;
+  }
 
   return event;
 }
@@ -62,7 +64,9 @@ function request(rawBody: string, signature?: string) {
     "content-type": "application/json",
   };
 
-  if (signature !== undefined) headers["stripe-signature"] = signature;
+  if (signature !== undefined) {
+    headers["stripe-signature"] = signature;
+  }
 
   return new NextRequest(
     "https://admin.asymmetric.al/api/webhooks/stripe-payment-events",
@@ -131,11 +135,13 @@ function fakeDatabase(
               single: async () => {
                 if (
                   stored.some((e) => e.stripe_event_id === row.stripe_event_id)
-                )
+                ) {
                   return {
                     data: null,
                     error: { code: "23505", message: "duplicate" },
                   };
+                }
+
                 seq += 1;
 
                 const saved = {
@@ -171,7 +177,7 @@ function fakeDatabase(
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
 
-      if (fn === "claim_provider_event")
+      if (fn === "claim_provider_event") {
         return {
           data: options.claim ?? {
             claimed: true,
@@ -181,10 +187,12 @@ function fakeDatabase(
           },
           error: null,
         };
+      }
 
       if (fn === "apply_payment_outcome") {
-        if (options.applyError)
+        if (options.applyError) {
           return { data: null, error: options.applyError };
+        }
 
         return {
           data: options.applyData ?? {
@@ -194,11 +202,13 @@ function fakeDatabase(
         };
       }
 
-      if (fn === "defer_payment_event")
+      if (fn === "defer_payment_event") {
         return { data: { outcome: "deferred" }, error: null };
+      }
 
-      if (fn === "record_provider_event_failure")
+      if (fn === "record_provider_event_failure") {
         return { data: { outcome: "failed" }, error: null };
+      }
 
       return { data: null, error: { message: `unexpected ${fn}` } };
     }),
@@ -464,7 +474,9 @@ function latestApplyFunction() {
 
     const start = sql.indexOf(head);
 
-    if (start >= 0) return sql.slice(start, sql.indexOf("$$;", start));
+    if (start >= 0) {
+      return sql.slice(start, sql.indexOf("$$;", start));
+    }
   }
 
   throw new Error(
@@ -478,8 +490,11 @@ function appRouteFiles() {
   for (const app of ["admin", "donor", "missionary"]) {
     const dir = join(repoRoot, "apps", app, "app");
 
-    for (const entry of readdirSync(dir, { recursive: true }) as string[])
-      if (/(^|[\\/])route\.tsx?$/.test(entry)) files.push(join(dir, entry));
+    for (const entry of readdirSync(dir, { recursive: true }) as string[]) {
+      if (/(^|[\\/])route\.tsx?$/.test(entry)) {
+        files.push(join(dir, entry));
+      }
+    }
   }
 
   return files;

@@ -69,7 +69,10 @@ export function runNameCollisionGate({ databaseUrl, query = queryJson }) {
 }
 
 export function formatNameCollisionResult(result) {
-  if (result.ok) return "PASS: name-collision gate (recorded exceptions only).";
+  if (result.ok) {
+    return "PASS: name-collision gate (recorded exceptions only).";
+  }
+
   const lines = ["FAIL: name-collision gate"];
 
   for (const row of result.unexpected) {

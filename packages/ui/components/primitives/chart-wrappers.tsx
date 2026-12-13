@@ -242,7 +242,9 @@ export function ChartTooltip({
   label,
   formatValue = formatDollars,
 }: ChartTooltipProps) {
-  if (!active || !payload?.length) return null;
+  if (!active || !payload?.length) {
+    return null;
+  }
 
   return (
     <div className="bg-popover text-popover-foreground border-border/70 min-w-30 rounded-lg border p-3 shadow-sm animate-in fade-in zoom-in-95 duration-200">

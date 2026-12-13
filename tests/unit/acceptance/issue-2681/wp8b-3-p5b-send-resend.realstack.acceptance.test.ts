@@ -191,8 +191,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const changedBytes = originalBytes.slice();
     const firstByte = changedBytes.at(0);
 
-    if (firstByte === undefined)
+    if (firstByte === undefined) {
       throw new Error("the stored receipt file has no byte to change");
+    }
+
     changedBytes[0] = firstByte ^ 1;
     files.objects.set(objectKey, changedBytes);
     await expect(send(mail)).rejects.toMatchObject({
@@ -294,8 +296,11 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           const bytes = JSON.stringify(options);
           const previous = retained.get(key);
 
-          if (previous !== undefined) expect(bytes).toBe(previous);
-          else retained.set(key, bytes);
+          if (previous !== undefined) {
+            expect(bytes).toBe(previous);
+          } else {
+            retained.set(key, bytes);
+          }
 
           return send(sender, options);
         };
@@ -471,13 +476,20 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       const interleaved = {
         ...store,
         rpc: async (name: string, args: Record<string, unknown>) => {
-          if (name !== "mail_delivery_claim_anchored")
+          if (name !== "mail_delivery_claim_anchored") {
             return store.rpc(name, args);
+          }
 
-          if (restrictionFirst) await restrict();
+          if (restrictionFirst) {
+            await restrict();
+          }
+
           const claim = await store.rpc(name, args);
 
-          if (!restrictionFirst) await restrict();
+          if (!restrictionFirst) {
+            await restrict();
+          }
+
           crossed = true;
 
           return claim;
@@ -490,9 +502,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         mail,
       });
 
-      if (restrictionFirst)
+      if (restrictionFirst) {
         await expect(sending).rejects.toMatchObject({ status: 409 });
-      else expect((await sending).status).toBe("sent");
+      } else {
+        expect((await sending).status).toBe("sent");
+      }
+
       expect(crossed).toBe(true);
       expect(sink.calls).toHaveLength(restrictionFirst ? 0 : 1);
       expect((await downloadResponse(gift)).status).toBe(409);
@@ -1249,10 +1264,12 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       await Promise.all([claiming.connect(), opening.connect()]);
 
       try {
-        for (const session of [claiming, opening])
+        for (const session of [claiming, opening]) {
           await session.query(
             "SET ROLE service_role; SET statement_timeout='15s'",
           );
+        }
+
         const openPid = await pidOf(opening);
         const claimPid = await pidOf(claiming);
 
@@ -1279,12 +1296,16 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
 
         const stale = Promise.allSettled(competing ? [claim()] : []);
 
-        if (competing) expect(await blockedBy(db, claimPid)).toBe(true);
+        if (competing) {
+          expect(await blockedBy(db, claimPid)).toBe(true);
+        }
 
         const followUp = Promise.allSettled([
           send(async (name, args = {}) => {
-            if (name !== "mail_delivery_open_anchored")
+            if (name !== "mail_delivery_open_anchored") {
               return store.rpc(name, args);
+            }
+
             expect(args.p_request).toMatchObject({
               follow_up: true,
               resend_of: null,
@@ -1337,7 +1358,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           keys[0] + "/after/" + parent.sendLogId,
         ]);
       } finally {
-        if (competing) await db.query("ROLLBACK");
+        if (competing) {
+          await db.query("ROLLBACK");
+        }
+
         await Promise.all([claiming.end(), opening.end()]);
       }
     },
@@ -1353,8 +1377,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       supabaseAdmin: {
         ...store,
         rpc: async (name: string, args: Record<string, unknown>) => {
-          if (name === "mail_delivery_open_anchored")
+          if (name === "mail_delivery_open_anchored") {
             request = args.p_request as Record<string, unknown>;
+          }
 
           return store.rpc(name, args);
         },
@@ -1413,7 +1438,9 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
     const capturing = {
       ...store,
       rpc: async (name: string, args: Record<string, unknown>) => {
-        if (name === "mail_delivery_open_anchored") request = args.p_request;
+        if (name === "mail_delivery_open_anchored") {
+          request = args.p_request;
+        }
 
         return store.rpc(name, args);
       },

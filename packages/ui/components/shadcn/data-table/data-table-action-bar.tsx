@@ -75,7 +75,9 @@ function DataTableActionBarImpl<TData extends RowData>({
   const selectedRows = table.getFilteredSelectedRowModel().rows;
   const selectedCount = selectedRows.length;
 
-  if (selectedCount === 0) return null;
+  if (selectedCount === 0) {
+    return null;
+  }
 
   const selectedOriginalRows = selectedRows.map((row) => row.original);
   const visibleActions = actions ?? [];

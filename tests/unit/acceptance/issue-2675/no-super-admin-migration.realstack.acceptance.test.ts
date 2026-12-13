@@ -24,7 +24,9 @@ function downOf(text: string) {
   const start = lines.indexOf("-- Down begins");
   const end = lines.indexOf("-- Down ends");
 
-  if (start < 0 || end < start) throw new Error("the header has no Down block");
+  if (start < 0 || end < start) {
+    throw new Error("the header has no Down block");
+  }
 
   return lines
     .slice(start + 1, end)
@@ -239,8 +241,10 @@ describe.skipIf(!ADMIN_URL)(
         (await rows(POLICIES)).map((p) => [p.key as string, p]),
       );
 
-      for (const key of SUPERSEDED_BRANCH_KEYS)
+      for (const key of SUPERSEDED_BRANCH_KEYS) {
         expect(before.has(key), key).toBe(false);
+      }
+
       expect(
         before.has("public.pdf_templates pdf_templates tenant admin select"),
       ).toBe(true);

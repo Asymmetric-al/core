@@ -12,7 +12,9 @@ export async function POST(request: Request, context: RouteContext) {
   return withSupportHubAccess(request, async () => {
     const body = await readJsonBody(request, addPrivateNoteSchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     try {
       const { id } = await context.params;

@@ -26,7 +26,10 @@ function isLoopbackHostname(hostname) {
 }
 
 export function frontUpstreamOrigin(value) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   let url;
 
   try {
@@ -35,9 +38,13 @@ export function frontUpstreamOrigin(value) {
     return null;
   }
 
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    return null;
+  }
 
-  if (url.origin !== value) return null;
+  if (url.origin !== value) {
+    return null;
+  }
 
   if (url.protocol === "http:" && !isLoopbackHostname(url.hostname)) {
     return null;

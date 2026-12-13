@@ -83,7 +83,9 @@ export function downSql(file: string) {
   const start = text.indexOf("-- Down begins\n");
   const end = text.indexOf("-- Down ends\n");
 
-  if (start < 0 || end < start) throw new Error(`${file} has no Down block`);
+  if (start < 0 || end < start) {
+    throw new Error(`${file} has no Down block`);
+  }
 
   return text
     .slice(start, end)
@@ -105,7 +107,9 @@ export function checkSql(file: string) {
   const start = text.indexOf("-- Check begins\n");
   const end = text.indexOf("-- Check ends\n");
 
-  if (start < 0 || end < start) throw new Error(`${file} has no Check block`);
+  if (start < 0 || end < start) {
+    throw new Error(`${file} has no Check block`);
+  }
 
   return text
     .slice(start, end)
@@ -127,10 +131,11 @@ export async function repairOnDisposable(client: pg.Client) {
 
   const verdict = assessEnvironmentMarker(kind);
 
-  if (!verdict.ok)
+  if (!verdict.ok) {
     throw new Error(
       `refusing to run the global key repair: the database ${verdict.reason}`,
     );
+  }
 
   return (
     await client.query("select * from private.repair_ministry_assignment_ids()")

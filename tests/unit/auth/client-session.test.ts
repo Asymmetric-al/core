@@ -42,13 +42,18 @@ function deferred<T>(): Deferred<T> {
 }
 
 async function flushPromises() {
-  for (let turn = 0; turn < 6; turn += 1) await Promise.resolve();
+  for (let turn = 0; turn < 6; turn += 1) {
+    await Promise.resolve();
+  }
 }
 
 async function setSignal(userId: string | null) {
   document.cookie = "asym-session=; max-age=0; path=/";
 
-  if (userId === null) return;
+  if (userId === null) {
+    return;
+  }
+
   document.cookie = `asym-session=${signalOf(userId)}; path=/`;
 }
 
@@ -367,7 +372,9 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       window.localStorage.setItem(giftKey, gift);
       window.sessionStorage.setItem(paymentKey, payment);
 
-      for (const key of sharedKeys) window.localStorage.setItem(key, "b");
+      for (const key of sharedKeys) {
+        window.localStorage.setItem(key, "b");
+      }
 
       late.resolve(Response.json({ user: { id: "user-a" } }));
       await vi.waitFor(() => expect(first).toHaveBeenCalled());
@@ -375,8 +382,10 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       expect(window.localStorage.getItem(giftKey)).toBe(gift);
       expect(window.sessionStorage.getItem(paymentKey)).toBe(payment);
 
-      for (const key of sharedKeys)
+      for (const key of sharedKeys) {
         expect(window.localStorage.getItem(key)).toBe("b");
+      }
+
       expect(clearQueryClientMock).not.toHaveBeenCalled();
       expect(first.mock.calls).toEqual([[liveState]]);
       expect(second.mock.calls).toEqual([[liveState]]);
@@ -387,7 +396,9 @@ describe("AL-2671 N6 part 3f notes: a later subscription answered for another pe
       window.sessionStorage.removeItem(paymentKey);
       window.localStorage.removeItem(giftKey);
 
-      for (const key of sharedKeys) window.localStorage.removeItem(key);
+      for (const key of sharedKeys) {
+        window.localStorage.removeItem(key);
+      }
     }
   });
 

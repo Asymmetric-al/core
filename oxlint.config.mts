@@ -215,8 +215,10 @@ for (const { files, rules } of parity) {
   const settings: DummyRuleMap = {};
 
   for (const name of rules) {
-    if (parityRules.has(name) || files.length === 0)
+    if (parityRules.has(name) || files.length === 0) {
       throw new Error(`Duplicate or unscoped parity rule: ${name}`);
+    }
+
     parityRules.add(name);
     parityPaths.set(name, files);
 
@@ -702,8 +704,9 @@ const jsSyntaxRules = new Set([
 const jsRules: Record<string, "off"> = {};
 
 for (const rule of Object.keys({ ...core.rules, ...antiSlop.rules })) {
-  if (rule.startsWith("typescript/") && !jsSyntaxRules.has(rule))
+  if (rule.startsWith("typescript/") && !jsSyntaxRules.has(rule)) {
     jsRules[rule] = "off";
+  }
 }
 
 for (const rule of [
@@ -716,8 +719,9 @@ for (const rule of [
   "no-unknown-type-aliases",
   "no-unsafe-dictionary-type",
   "no-widen-then-assert",
-])
+]) {
   jsRules[`anti-slop/${rule}`] = "off";
+}
 
 const pendingGroups = new Map<string, OxlintOverride>();
 
@@ -728,10 +732,12 @@ for (const { rule, workspace } of process.env.CORE_LINT_AUDIT_PENDING === "1"
     !policyRules.has(rule) ||
     (parityRules.has(rule) &&
       overlapsParity(workspace, parityPaths.get(rule) ?? []))
-  )
+  ) {
     throw new Error(
       `Refusing to disable non-policy rule or parity rule on its parity paths: ${rule}`,
     );
+  }
+
   const key = workspace ?? "*";
 
   const group = pendingGroups.get(key) ?? {
@@ -969,15 +975,19 @@ const scoped: Reasoned[] = [
     Object.entries(tenantNavigationScopes).map(([area, helpers]) => {
       const [block] = tenantNavigationConfig({ workspace: area });
 
-      if (block === undefined)
+      if (block === undefined) {
         throw new Error(`Missing tenant navigation policy for ${area}`);
+      }
+
       const rules: DummyRuleMap = {};
 
       for (const [name, [severity, ...options]] of Object.entries(
         block.rules,
       )) {
-        if (severity !== "error")
+        if (severity !== "error") {
           throw new Error(`Expected an error for ${name}`);
+        }
+
         rules[name] = ["error", ...options];
       }
 

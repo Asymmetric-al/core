@@ -196,7 +196,9 @@ export function renderEnvValue(value: string, ctx: E.EvalContext): string {
   return value.replace(/\$\{\{([\s\S]*?)\}\}/g, (_whole, body: string) => {
     const result = E.evaluateExpression(E.parseExpression(body), ctx);
 
-    if (result === null) return "";
+    if (result === null) {
+      return "";
+    }
 
     return typeof result === "object" ? JSON.stringify(result) : String(result);
   });
@@ -541,7 +543,9 @@ function which(tool: string): string | undefined {
   for (const dir of ["/usr/bin", "/bin", "/usr/local/bin"]) {
     const candidate = path.join(dir, tool);
 
-    if (existsSync(candidate)) return candidate;
+    if (existsSync(candidate)) {
+      return candidate;
+    }
   }
 
   return undefined;
@@ -598,13 +602,18 @@ function shellArgv(step: W.WorkflowStep, job: W.WorkflowJob): string[] {
     );
   }
 
-  if (shell.value === undefined) return ["bash", "-e"];
+  if (shell.value === undefined) {
+    return ["bash", "-e"];
+  }
 
   if (shell.value === "bash") {
     return ["bash", "--noprofile", "--norc", "-eo", "pipefail"];
   }
 
-  if (shell.value === "sh") return ["sh", "-e"];
+  if (shell.value === "sh") {
+    return ["sh", "-e"];
+  }
+
   throw new Error(
     `shell ${JSON.stringify(shell.value)} is not modelled for ${JOB_ID} (default, bash or sh only)`,
   );
@@ -661,12 +670,16 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
 
     const jq = which("jq");
 
-    if (!jq) throw new Error("jq is required on the test host");
+    if (!jq) {
+      throw new Error("jq is required on the test host");
+    }
 
     for (const tool of SANDBOX_TOOLS) {
       const found = which(tool);
 
-      if (found) symlinkSync(found, path.join(toolDir, tool));
+      if (found) {
+        symlinkSync(found, path.join(toolDir, tool));
+      }
     }
 
     const gh = path.join(ghDir, "gh");
@@ -676,7 +689,9 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
     const outputFile = path.join(runnerTemp, "output");
     const envFile = path.join(runnerTemp, "env");
 
-    for (const file of [summary, outputFile, envFile]) writeFileSync(file, "");
+    for (const file of [summary, outputFile, envFile]) {
+      writeFileSync(file, "");
+    }
 
     const ctx: E.EvalContext = {
       contexts: {
@@ -699,7 +714,9 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
         );
       }
 
-      if (typeof step.run !== "string") continue;
+      if (typeof step.run !== "string") {
+        continue;
+      }
 
       if (step.if !== undefined) {
         const stepCtx = {
@@ -707,8 +724,12 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
           status: { success: !failed, failure: failed, cancelled: false },
         };
 
-        if (!W.evaluateIfCondition(step.if, stepCtx)) continue;
-      } else if (failed) continue;
+        if (!W.evaluateIfCondition(step.if, stepCtx)) {
+          continue;
+        }
+      } else if (failed) {
+        continue;
+      }
 
       const rawEnv = W.effectiveStepEnv(
         W.workflowEnvOf(job),
@@ -760,7 +781,9 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
         continueOnError,
       });
 
-      if (status !== 0 && !continueOnError) failed = true;
+      if (status !== 0 && !continueOnError) {
+        failed = true;
+      }
     }
 
     const final = JSON.parse(readFileSync(statePath, "utf8")) as FakeState;
@@ -784,7 +807,9 @@ export const posted = (out: SimulateOutcome) =>
   out.writes.filter((c) => c.method === "POST").map((c) => postedText(c));
 
 function postedText(call: ApiCall): string {
-  if (call.body === undefined) return "";
+  if (call.body === undefined) {
+    return "";
+  }
 
   try {
     const parsed = JSON.parse(call.body) as { body?: unknown };

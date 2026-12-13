@@ -47,7 +47,10 @@ export function resetOperatorAreaLogForTests(): void {
 }
 
 function logOnce(problem: string, message: string): void {
-  if (loggedProblems.has(problem)) return;
+  if (loggedProblems.has(problem)) {
+    return;
+  }
+
   loggedProblems.add(problem);
   console.error(message);
 }
@@ -94,7 +97,9 @@ export function transportTargets(pathname: string): string[] {
   const targets = [pathname];
   const data = DATA_ROUTE.exec(pathname);
 
-  if (data) targets.push(data[1]!);
+  if (data) {
+    targets.push(data[1]!);
+  }
 
   for (const marker of pathname.matchAll(SEGMENTS_MARKER)) {
     targets.push(pathname.slice(0, marker.index));
@@ -117,7 +122,10 @@ export function decodedForms(pathname: string): string[] {
   for (let round = 0; round < NORMALIZE_ROUNDS; round += 1) {
     const next = decodedPath(current);
 
-    if (next === current) break;
+    if (next === current) {
+      break;
+    }
+
     forms.push(next);
     current = next;
   }
@@ -194,7 +202,9 @@ export function refuseEveOffOperations(
   request: NextRequest,
   env: Record<string, string | undefined>,
 ): NextResponse | null {
-  if (!isEvePath(request.nextUrl.pathname)) return null;
+  if (!isEvePath(request.nextUrl.pathname)) {
+    return null;
+  }
 
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
@@ -216,7 +226,9 @@ export function operationsNamesFromEnv(
 ): string[] {
   const { names, problem } = parseOperationsNames(env.OPERATIONS_NAMES);
 
-  if (problem) logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
+  if (problem) {
+    logOnce(problem, `[operator] OPERATIONS_NAMES is ${problem}`);
+  }
 
   return names;
 }
@@ -257,13 +269,18 @@ function withoutAsymHeaders(request: NextRequest): Headers {
   const headers = new Headers(request.headers);
 
   for (const name of [...headers.keys()]) {
-    if (name.toLowerCase().startsWith(ASYM_HEADER_PREFIX)) headers.delete(name);
+    if (name.toLowerCase().startsWith(ASYM_HEADER_PREFIX)) {
+      headers.delete(name);
+    }
   }
 
   const cookie = request.headers.get("cookie");
 
-  if (cookie === null) headers.delete("cookie");
-  else headers.set("cookie", cookie);
+  if (cookie === null) {
+    headers.delete("cookie");
+  } else {
+    headers.set("cookie", cookie);
+  }
 
   return headers;
 }
@@ -286,7 +303,9 @@ function sessionFor(request: NextRequest, refresh: Refresh) {
 
   const policy = sessionCookiePolicyForRequest(request, { url });
 
-  if (!policy) return null;
+  if (!policy) {
+    return null;
+  }
 
   const session = sessionCookieClient(policy, {
     getAll() {
@@ -365,15 +384,18 @@ export function previousPostRoute(path: string) {
 }
 
 function previousJsonPost(request: NextRequest, path: string) {
-  if (request.headers.get("content-type") !== "application/json")
+  if (request.headers.get("content-type") !== "application/json") {
     throw new Error("The comparison only models JSON posts.");
+  }
+
   const route = previousPostRoute(path);
 
-  if (route === "invalid")
+  if (route === "invalid") {
     return NextResponse.json(
       { error: "Invalid request path." },
       { status: 400 },
     );
+  }
 
   if (
     route === "checked" &&
@@ -399,7 +421,9 @@ export async function admitOperatorArea(
     return isOperatorPath(address.innerPathname) ? frontNotFound() : null;
   }
 
-  if (isTenantContainedOperatorPath(pathname)) return frontNotFound();
+  if (isTenantContainedOperatorPath(pathname)) {
+    return frontNotFound();
+  }
 
   if (isServeUnderPathsEnabled() && subRoleStartsAnotherAuthority(pathname)) {
     return frontNotFound();
@@ -409,10 +433,15 @@ export async function admitOperatorArea(
     ? parseSubRoleAddress(pathname)
     : null;
 
-  if (named && isOperatorPath(named.innerPathname)) return frontNotFound();
+  if (named && isOperatorPath(named.innerPathname)) {
+    return frontNotFound();
+  }
+
   const api = isOperatorApiPath(pathname);
 
-  if (!api && !isOperatorAreaPath(pathname)) return null;
+  if (!api && !isOperatorAreaPath(pathname)) {
+    return null;
+  }
 
   if (
     request.headers.has(FRONT_STAMP_HEADER) ||
@@ -435,7 +464,9 @@ export async function admitOperatorArea(
   if (!reads) {
     const refusal = previousJsonPost(request, pathname);
 
-    if (refusal) return refusal;
+    if (refusal) {
+      return refusal;
+    }
   }
 
   const refresh = emptyRefresh();
@@ -443,7 +474,10 @@ export async function admitOperatorArea(
   try {
     const session = sessionFor(request, refresh);
 
-    if (!session) return unavailable();
+    if (!session) {
+      return unavailable();
+    }
+
     const { supabase } = session;
 
     const {
@@ -468,7 +502,9 @@ export async function admitOperatorArea(
       return withRefresh(unavailable(), refresh);
     }
 
-    if (!data) return withRefresh(frontNotFound(), refresh);
+    if (!data) {
+      return withRefresh(frontNotFound(), refresh);
+    }
 
     return admitted(request, refresh);
   } catch {

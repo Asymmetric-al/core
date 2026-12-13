@@ -69,7 +69,10 @@ describe("shared Base UI OTP Field", () => {
     );
     const form = screen.getByRole("form", { name: "Verification" });
 
-    if (!(form instanceof HTMLFormElement)) throw new Error("Expected form");
+    if (!(form instanceof HTMLFormElement)) {
+      throw new Error("Expected form");
+    }
+
     expect(new FormData(form).get("code")).toBe("1234");
   });
 

@@ -83,7 +83,10 @@ beforeEach(() => {
     },
   );
 
-  for (const fn of Object.values(mfa)) fn.mockReset();
+  for (const fn of Object.values(mfa)) {
+    fn.mockReset();
+  }
+
   mfa.readPlatformHistory.mockResolvedValue({ kind: "rows", rows: [] });
 });
 

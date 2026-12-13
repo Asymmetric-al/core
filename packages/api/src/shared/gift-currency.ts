@@ -31,7 +31,10 @@ export function effectiveGiftCurrency(
   for (const adjustment of adjustments) {
     const values = adjustment.effectiveValues;
 
-    if (!("currency" in values) || values.currency === undefined) continue;
+    if (!("currency" in values) || values.currency === undefined) {
+      continue;
+    }
+
     currency = typeof values.currency === "string" ? values.currency : null;
   }
 

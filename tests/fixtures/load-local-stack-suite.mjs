@@ -11,8 +11,9 @@ const status = spawnSync(
   { encoding: "utf8" },
 );
 
-if (status.status !== 0)
+if (status.status !== 0) {
   throw new Error("Could not read the local Supabase stack status");
+}
 
 const profile = process.env.ASYM_LOCAL_STACK_SUITE_PROFILE;
 

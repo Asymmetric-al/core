@@ -177,10 +177,12 @@ describe.skipIf(!ADMIN_URL)(
       }
     }, 240_000);
     beforeEach(async () => {
-      if (running.size > 0)
+      if (running.size > 0) {
         throw new Error(
           `${running.size} store, webhook, worker or scan call of an earlier case is still running`,
         );
+      }
+
       await db.query(
         "TRUNCATE public.email_inbound_messages, public.workflow_dispatch_requests, public.workflow_work_claims, private.mail_event_holds CASCADE",
       );
@@ -221,7 +223,9 @@ describe.skipIf(!ADMIN_URL)(
     afterEach(async () => {
       caseEnded.resolve();
 
-      while (running.size > 0) await Promise.allSettled([...running]);
+      while (running.size > 0) {
+        await Promise.allSettled([...running]);
+      }
     });
     afterAll(async () => {
       try {
@@ -356,7 +360,10 @@ describe.skipIf(!ADMIN_URL)(
           "local-fixture",
         );
 
-        for (let pass = 0; pass < 3; pass++) await scan();
+        for (let pass = 0; pass < 3; pass++) {
+          await scan();
+        }
+
         expect(sent()).toEqual([]);
         expect(provider()).toBe(0);
         expect(wire.route).not.toHaveBeenCalled();
@@ -471,7 +478,10 @@ describe.skipIf(!ADMIN_URL)(
       await work(envelope!);
       await status(held, "closed");
 
-      for (let pass = 0; pass < 3; pass++) await scan();
+      for (let pass = 0; pass < 3; pass++) {
+        await scan();
+      }
+
       expect(sent()).toHaveLength(1);
       expect(await ledger(mail.id)).toHaveLength(1);
       expect(await link(mail.id)).toBeNull();
@@ -489,7 +499,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(wire.body).toHaveBeenCalledTimes(1);
       expect(wire.route).toHaveBeenCalledTimes(1);
 
-      for (const mail of older) expect(await link(mail.id)).toBeNull();
+      for (const mail of older) {
+        expect(await link(mail.id)).toBeNull();
+      }
     });
 
     const outage = { dispatched: false, eventIds: [], error: "fixture outage" };
@@ -527,7 +539,10 @@ describe.skipIf(!ADMIN_URL)(
       const older = [await store(held), await store(held)];
       wire.dispatch.mockResolvedValue(outage);
 
-      for (const mail of older) await webhook(mail);
+      for (const mail of older) {
+        await webhook(mail);
+      }
+
       const mine = await store(active);
       await webhook(mine);
       await db.query(
@@ -543,7 +558,10 @@ describe.skipIf(!ADMIN_URL)(
         error: null,
       });
 
-      for (let pass = 0; pass < 2; pass++) await scan(1);
+      for (let pass = 0; pass < 2; pass++) {
+        await scan(1);
+      }
+
       expect(subjects()).toEqual([[active, mine.id]]);
 
       for (const mail of older) {
@@ -572,8 +590,10 @@ describe.skipIf(!ADMIN_URL)(
         await webhook(mail);
         const [envelope] = sent();
 
-        if (step === "attachments")
+        if (step === "attachments") {
           wire.settings.mockResolvedValueOnce(connection);
+        }
+
         wire.settings.mockImplementationOnce(async () => {
           await status(held, "suspended");
 
@@ -804,9 +824,12 @@ describe.skipIf(!ADMIN_URL)(
         await held_(mail);
         wire.dispatch.mockClear();
 
-        if (outcome === "failed") wire.dispatch.mockResolvedValueOnce(outage);
-        else
+        if (outcome === "failed") {
+          wire.dispatch.mockResolvedValueOnce(outage);
+        } else {
           wire.dispatch.mockRejectedValueOnce(new Error("handoff answer lost"));
+        }
+
         await webhook(mail);
         const [old] = sent();
         await status(held, "suspended");
@@ -865,7 +888,10 @@ describe.skipIf(!ADMIN_URL)(
         from(table: string) {
           const q = client.from(table);
 
-          if (table !== "workflow_dispatch_requests") return q;
+          if (table !== "workflow_dispatch_requests") {
+            return q;
+          }
+
           const read = q.maybeSingle;
           q.maybeSingle = async () => {
             const previous = await read();
@@ -992,8 +1018,9 @@ describe.skipIf(!ADMIN_URL)(
         .mockImplementation(async (name, args) => {
           const result = await rpc(name, args);
 
-          if (name === "acquire_workflow_work_claim")
+          if (name === "acquire_workflow_work_claim") {
             await status(held, "suspended");
+          }
 
           return result;
         });

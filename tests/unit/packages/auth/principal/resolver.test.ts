@@ -419,7 +419,10 @@ describe("resolveActiveAssignment: no default tenant, no cache", () => {
 
     expect(res.ok).toBe(true);
 
-    if (!res.ok) return;
+    if (!res.ok) {
+      return;
+    }
+
     expect(res.assignment.staffRole).toBeNull();
     expect(res.assignment.isTenantAdmin).toBe(false);
     expect(Object.isFrozen(res.assignment)).toBe(true);

@@ -75,7 +75,10 @@ function fakes({
       })),
     },
     rpc: vi.fn(async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       reads.assignments += 1;
 
       return readFails

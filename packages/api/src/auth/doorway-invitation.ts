@@ -43,7 +43,9 @@ const invitationSchema = z.object({
 type Invitation = z.infer<typeof invitationSchema>;
 
 function readInvitation(credential: string | null): Invitation | null {
-  if (!credential) return null;
+  if (!credential) {
+    return null;
+  }
 
   try {
     const read = invitationSchema.safeParse(JSON.parse(credential));
@@ -59,7 +61,9 @@ async function accept(
   supabase: Supabase | VerifiedClient,
   invitation: Invitation | null,
 ): Promise<Response | null> {
-  if (!invitation) return doorwayRefused(context);
+  if (!invitation) {
+    return doorwayRefused(context);
+  }
 
   const outcome = await acceptMembershipInvitation(
     supabase,
@@ -68,11 +72,17 @@ async function accept(
     context.tenantId,
   );
 
-  if (outcome.ok) return null;
+  if (outcome.ok) {
+    return null;
+  }
 
-  if (outcome.code === "INVITATION_INVALID") return doorwayRefused(context);
+  if (outcome.code === "INVITATION_INVALID") {
+    return doorwayRefused(context);
+  }
 
-  if (outcome.status >= 500) return doorwayUnavailable(context.recoveryPath);
+  if (outcome.status >= 500) {
+    return doorwayUnavailable(context.recoveryPath);
+  }
 
   return doorwayResponse(
     { title: "This invitation can’t be accepted", message: outcome.error },
@@ -92,7 +102,9 @@ const newPerson = passwordLandingProducer({
   async tokenOf(credential, visitor) {
     const invitation = readInvitation(credential);
 
-    if (!invitation) return null;
+    if (!invitation) {
+      return null;
+    }
 
     const token = await generateProviderToken(
       "signup",
@@ -100,7 +112,9 @@ const newPerson = passwordLandingProducer({
       visitor,
     );
 
-    if (token === "unavailable") return "unavailable";
+    if (token === "unavailable") {
+      return "unavailable";
+    }
 
     return token?.tokenHash ?? null;
   },
@@ -116,14 +130,17 @@ type Route =
 async function routeOf(context: DoorwayContext): Promise<Route> {
   const opening = await openProtectedLanding(landingKey(context), KIND);
 
-  if (opening.status === "refused") return { to: "refused" };
+  if (opening.status === "refused") {
+    return { to: "refused" };
+  }
 
-  if (opening.status === "sealed" && !opening.awaitsConfirmation)
+  if (opening.status === "sealed" && !opening.awaitsConfirmation) {
     return {
       to: "existing",
       recipientUserId: opening.recipientUserId,
       sealed: opening.sealed,
     };
+  }
 
   return { to: "new" };
 }
@@ -164,19 +181,30 @@ async function acceptExisting(
   route: Extract<Route, { to: "existing" }>,
   form: URLSearchParams,
 ): Promise<Response> {
-  if (form.get("step") !== "accept") return doorwayRefused(context);
+  if (form.get("step") !== "accept") {
+    return doorwayRefused(context);
+  }
 
   const invitation = readInvitation(
     openWithLanding(route.sealed, context.landingId, linkOf(context, KIND)),
   );
 
-  if (!invitation) return doorwayRefused(context);
+  if (!invitation) {
+    return doorwayRefused(context);
+  }
+
   const supabase = await signedInAs(route.recipientUserId);
 
-  if (!supabase) return doorwayResponse(signInView(), { status: 401 });
+  if (!supabase) {
+    return doorwayResponse(signInView(), { status: 401 });
+  }
+
   const stop = await accept(context, supabase, invitation);
 
-  if (stop) return stop;
+  if (stop) {
+    return stop;
+  }
+
   const key = landingKey(context);
   let confirmed: boolean;
 
@@ -186,7 +214,10 @@ async function acceptExisting(
     return doorwayUnavailable(context.recoveryPath);
   }
 
-  if (!confirmed) return doorwayRefused(context);
+  if (!confirmed) {
+    return doorwayRefused(context);
+  }
+
   let used = false;
 
   try {
@@ -216,9 +247,13 @@ export const invitationProducer: DoorwayProducer = {
   async landing(context, error) {
     const route = await routeOf(context);
 
-    if (route.to === "refused") return refusedView(context.recoveryPath);
+    if (route.to === "refused") {
+      return refusedView(context.recoveryPath);
+    }
 
-    if (route.to === "new") return newPerson.landing(context, error);
+    if (route.to === "new") {
+      return newPerson.landing(context, error);
+    }
 
     return (await signedInAs(route.recipientUserId))
       ? acceptView(context, error)
@@ -227,9 +262,13 @@ export const invitationProducer: DoorwayProducer = {
   async act(context, form) {
     const route = await routeOf(context);
 
-    if (route.to === "refused") return doorwayRefused(context);
+    if (route.to === "refused") {
+      return doorwayRefused(context);
+    }
 
-    if (route.to === "new") return newPerson.act(context, form);
+    if (route.to === "new") {
+      return newPerson.act(context, form);
+    }
 
     return acceptExisting(context, route, form);
   },

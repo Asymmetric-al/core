@@ -106,7 +106,10 @@ function annotateSecretScannerLine(
   }
 
   // A valid marker already in the correct language keeps formatting unchanged.
-  if (comment !== null && line.includes(comment)) return line;
+  if (comment !== null && line.includes(comment)) {
+    return line;
+  }
+
   // Older snapshots used // inside every fence. Repair only a trailing known
   // scanner marker, preserving the example's data and any other comments.
   line = line.replace(
@@ -152,7 +155,9 @@ function lineIsProtectedData(line, context) {
   const shell = /^(?:sh|bash|shell|zsh)$/u.test(language);
   const yaml = /^(?:yaml|yml)$/u.test(language);
 
-  if (context.preserveRemainder) return true;
+  if (context.preserveRemainder) {
+    return true;
+  }
 
   // Nested template interpolation is not a line-local grammar. Once a template
   // occurs, leave the remainder of this code block scanner-visible and intact.
@@ -190,8 +195,9 @@ function lineIsProtectedData(line, context) {
       ((shell || yaml || /^(?:py|python|graphql|gql)$/u.test(language)) &&
         line[index] === "#") ||
       (language === "sql" && line.startsWith("--", index))
-    )
+    ) {
       break;
+    }
 
     if (
       line.startsWith("/*", index) &&
@@ -238,11 +244,16 @@ function lineIsProtectedData(line, context) {
 }
 
 function annotateCodeLine(line, filePath, context) {
-  if (lineIsProtectedData(line, context)) return line;
+  if (lineIsProtectedData(line, context)) {
+    return line;
+  }
+
   const comment = secretScannerCommentForLanguage(context.language);
   const markup = /^(?:tsx|jsx|html|htm|svg|xml|mdx)$/u.test(context.language);
 
-  if (!markup && comment !== null && line.trim() === comment) return line;
+  if (!markup && comment !== null && line.trim() === comment) {
+    return line;
+  }
 
   // Removing the tool-owned trailing marker is safe outside quoted data. A
   // markup suffix can render as text; keep markup scanner-visible instead of
@@ -251,7 +262,9 @@ function annotateCodeLine(line, filePath, context) {
     preserveMarkdownTable: false,
   });
 
-  if (markup) return normalized;
+  if (markup) {
+    return normalized;
+  }
 
   if (/\\\s*$/u.test(normalized)) {
     // A continuation can split a shell operator across physical lines.
@@ -260,7 +273,9 @@ function annotateCodeLine(line, filePath, context) {
     return normalized;
   }
 
-  if (comment === null) return context.language === "json" ? normalized : line;
+  if (comment === null) {
+    return context.language === "json" ? normalized : line;
+  }
 
   return annotateSecretScannerLine(normalized, filePath, comment, {
     preserveMarkdownTable: false,
@@ -287,7 +302,9 @@ export function annotateSecretScannerMentions(content, filePath = "") {
   return lines
     .map((line, index) => {
       if (inFrontmatter) {
-        if (index === 0) return line;
+        if (index === 0) {
+          return line;
+        }
 
         if (line.trimEnd() === "---") {
           inFrontmatter = false;
@@ -318,15 +335,17 @@ export function annotateSecretScannerMentions(content, filePath = "") {
             marker[0] === fence.character &&
             marker.length >= fence.length &&
             info.trim() === ""
-          )
+          ) {
             fence = null;
+          }
 
           return line;
         }
       }
 
-      if (fence !== null)
+      if (fence !== null) {
         return annotateCodeLine(line, filePath, fence.context);
+      }
 
       return annotateSecretScannerLine(line, filePath);
     })

@@ -196,7 +196,7 @@ export function createEngine({
     [RUN.published103, 90],
     [RUN.blocked104, 95],
     [RUN.merged105, 160],
-  ] as const)
+  ] as const) {
     add({
       id,
       workflow_name: "core-deliver",
@@ -214,6 +214,8 @@ export function createEngine({
         ...completedNode(id, "record", minutes - 4, minutes - 5),
       ],
     });
+  }
+
   add({
     id: RUN.select,
     workflow_name: "core-select",
@@ -282,7 +284,10 @@ export function createEngine({
     finish(id: string, status: EngineRun["status"] = "completed") {
       const run = runs.get(id);
 
-      if (!run) return;
+      if (!run) {
+        return;
+      }
+
       run.status = status;
       run.completed_at = new Date().toISOString();
       run.nodes = run.nodes.map((node) => ({
@@ -298,14 +303,18 @@ export function createEngine({
     cancel(id: string) {
       const run = runs.get(id);
 
-      if (!run) return { status: 404, observed: null, detail: "Run not found" };
+      if (!run) {
+        return { status: 404, observed: null, detail: "Run not found" };
+      }
 
-      if (run.status !== "running" && run.status !== "paused")
+      if (run.status !== "running" && run.status !== "paused") {
         return {
           status: 409,
           observed: run.status,
           detail: `Run is ${run.status}`,
         };
+      }
+
       run.status = "cancelled";
       run.completed_at = new Date().toISOString();
       run.nodes = run.nodes.map((node) =>
@@ -327,9 +336,11 @@ export function createEngine({
       const parsed = new URL(url, "http://127.0.0.1");
       const path = parsed.pathname;
 
-      if (!healthy) return json({ error: "Synthetic engine outage" }, 503);
+      if (!healthy) {
+        return json({ error: "Synthetic engine outage" }, 503);
+      }
 
-      if (path === "/api/health")
+      if (path === "/api/health") {
         return json({
           status: "ok",
           version: "0.14.0",
@@ -344,6 +355,7 @@ export function createEngine({
             queuedTotal: 0,
           },
         });
+      }
 
       if (path === "/api/dashboard/runs") {
         const all = [...runs.values()].sort((left, right) =>
@@ -383,7 +395,9 @@ export function createEngine({
       if (detail) {
         const run = runs.get(detail[1]);
 
-        if (!run) return json({ error: "Run not found" }, 404);
+        if (!run) {
+          return json({ error: "Run not found" }, 404);
+        }
 
         return json({
           run: {
@@ -397,7 +411,7 @@ export function createEngine({
 
       const artifacts = /^\/api\/runs\/([^/]+)\/artifacts$/.exec(path);
 
-      if (artifacts)
+      if (artifacts) {
         return json({
           files: [
             {
@@ -407,6 +421,7 @@ export function createEngine({
             },
           ],
         });
+      }
 
       return json({ error: "No synthetic engine endpoint" }, 404);
     },

@@ -70,7 +70,9 @@ vi.mock("@supabase/ssr", async (importOriginal) => {
   const createServerClient = (...args: unknown[]) => {
     const who = signIn.as;
 
-    if (!who) return actual.createServerClient(...args);
+    if (!who) {
+      return actual.createServerClient(...args);
+    }
 
     return {
       auth: {
@@ -146,8 +148,9 @@ function adminRequestResolver() {
   const walk = (dir: string, rel: string) => {
     for (const entry of readdirSync(dir, { withFileTypes: true })) {
       if (entry.isDirectory()) {
-        if (!entry.name.startsWith("_"))
+        if (!entry.name.startsWith("_")) {
           walk(path.join(dir, entry.name), `${rel}/${entry.name}`);
+        }
       } else if (/^(page|route)\.(tsx?|jsx?|mdx)$/.test(entry.name)) {
         entries.push(`${rel}/${entry.name.replace(/\.[^.]+$/, "")}`);
       }
@@ -197,19 +200,24 @@ async function adminRouter() {
 
     const redirect = getRedirectUrl(configured);
 
-    if (redirect) return { status: configured.status, location: redirect };
+    if (redirect) {
+      return { status: configured.status, location: redirect };
+    }
+
     let target = new URL(url);
 
     if (unstable_doesMiddlewareMatch({ config, url, headers, nextConfig })) {
       const answer = await proxy(new NextRequest(url, { headers }));
       const rewritten = answer.headers.get("x-middleware-rewrite");
 
-      if (rewritten) target = new URL(rewritten, url);
-      else if (answer.headers.get("x-middleware-next") !== "1")
+      if (rewritten) {
+        target = new URL(rewritten, url);
+      } else if (answer.headers.get("x-middleware-next") !== "1") {
         return {
           status: answer.status,
           location: answer.headers.get("location"),
         };
+      }
     }
 
     const rewrite = getRewrittenUrl(

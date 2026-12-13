@@ -330,7 +330,9 @@ function TaskDetailsDescriptionSection({
 }
 
 function TaskDetailsNotesSection({ notes }: { notes: Task["notes"] }) {
-  if (!notes) return null;
+  if (!notes) {
+    return null;
+  }
 
   return (
     <div className="space-y-3">
@@ -372,7 +374,9 @@ export function TaskDetailsSheet({
   onEdit,
   onDelete,
 }: TaskDetailsSheetProps) {
-  if (!task) return null;
+  if (!task) {
+    return null;
+  }
 
   const isCompleted = task.status === "completed";
   const typeConfig = TASK_TYPE_CONFIG[task.task_type];

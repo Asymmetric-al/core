@@ -14,7 +14,9 @@ function gitGrepFiles(args: string[]): string[] {
     encoding: "utf8",
   });
 
-  if (result.status === 1) return [];
+  if (result.status === 1) {
+    return [];
+  }
 
   if (result.status !== 0) {
     throw new Error(`git grep failed: ${result.stderr}`);
@@ -75,8 +77,11 @@ function wildcardReexportsAuthConstants(path: string, text: string): boolean {
   return [...text.matchAll(WILDCARD_REEXPORT)].some(([, specifier = ""]) => {
     const bare = specifier.replace(/\.(ts|js|mjs)$/, "");
 
-    if (/(^|\/)packages\/auth\/constants$|^@asym\/auth\/constants$/.test(bare))
+    if (
+      /(^|\/)packages\/auth\/constants$|^@asym\/auth\/constants$/.test(bare)
+    ) {
       return true;
+    }
 
     return (
       path.startsWith("packages/auth/") && /^(\.\.?\/)+constants$/.test(bare)

@@ -150,7 +150,9 @@ export function NumberCell<TData extends RowData>({
   suffix,
 }: NumberCellProps<TData>) {
   const formattedValue = useMemo(() => {
-    if (value === null || value === undefined) return null;
+    if (value === null || value === undefined) {
+      return null;
+    }
 
     const options: Intl.NumberFormatOptions = {};
 

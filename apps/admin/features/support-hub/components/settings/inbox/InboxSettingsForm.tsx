@@ -71,13 +71,17 @@ export function InboxSettingsForm() {
     );
   }
 
-  if (!draft) return null;
+  if (!draft) {
+    return null;
+  }
 
   const isDirty = JSON.stringify(draft) !== JSON.stringify(activeSettings);
   const inboxName = inboxes.find((row) => row.id === draft.inboxId)?.name;
 
   const handleSave = async () => {
-    if (!isDirty) return;
+    if (!isDirty) {
+      return;
+    }
 
     try {
       await saveSettings.mutateAsync({
@@ -210,7 +214,10 @@ function InboxDefaultSelection({
           ]}
           value={value ?? "none"}
           onValueChange={(nextValue) => {
-            if (nextValue === null) return;
+            if (nextValue === null) {
+              return;
+            }
+
             onChange(nextValue === "none" ? null : nextValue);
           }}
           aria-label={label}

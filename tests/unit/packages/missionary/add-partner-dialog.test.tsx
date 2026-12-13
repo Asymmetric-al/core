@@ -127,14 +127,17 @@ describe("AddPartnerDialog public form behavior", () => {
         target: { value: "Unsaved partner" },
       });
 
-      if (action === "escape") fireEvent.keyDown(dialog, { key: "Escape" });
-      else
+      if (action === "escape") {
+        fireEvent.keyDown(dialog, { key: "Escape" });
+      } else {
         fireEvent.click(
           screen.getByRole("button", {
             name: action === "close" ? "Close" : "Cancel",
             exact: true,
           }),
         );
+      }
+
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       await openDialog();
       expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(

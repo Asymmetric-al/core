@@ -83,7 +83,9 @@ export function DataTableLoadingOverlay({
   isLoading = false,
   className,
 }: DataTableLoadingOverlayProps) {
-  if (!isLoading) return null;
+  if (!isLoading) {
+    return null;
+  }
 
   return (
     <div

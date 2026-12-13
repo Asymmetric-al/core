@@ -111,7 +111,9 @@ describe("Eve operator notification delivery: the time left and the budget windo
         },
         supabaseAdmin: {
           from: vi.fn((table: string) => {
-            if (table === "eve_audit_events") return { insert: insertAudit };
+            if (table === "eve_audit_events") {
+              return { insert: insertAudit };
+            }
 
             if (table === "eve_notification_records" && faultsLeft > 0) {
               faultsLeft -= 1;
@@ -119,8 +121,10 @@ describe("Eve operator notification delivery: the time left and the budget windo
               return failingLookup;
             }
 
-            if (table === "eve_notification_records")
+            if (table === "eve_notification_records") {
               return storedRecord(recordId, tenantId);
+            }
+
             throw new Error(`Unexpected table: ${table}`);
           }),
           rpc,
@@ -499,7 +503,10 @@ describe("Eve operator notification delivery: the time left and the budget windo
     let preSendCalls = 0;
 
     const spy = vi.spyOn(performance, "now").mockImplementation(() => {
-      if (phase === "gate") return 11_950;
+      if (phase === "gate") {
+        return 11_950;
+      }
+
       preSendCalls += 1;
 
       return preSendCalls === 1 ? 12_499.5 : 12_500.5;

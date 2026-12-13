@@ -99,7 +99,9 @@ function makeSessionClient() {
               const av = String(a[col] ?? "");
               const bv = String(b[col] ?? "");
 
-              if (av !== bv) return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+              if (av !== bv) {
+                return asc ? (av < bv ? -1 : 1) : av > bv ? -1 : 1;
+              }
             }
 
             return 0;
@@ -119,13 +121,21 @@ function makeSessionClient() {
 
   return {
     from: vi.fn((table: string) => {
-      if (table === "support_conversations") return query(data.conversations);
+      if (table === "support_conversations") {
+        return query(data.conversations);
+      }
 
-      if (table === "support_messages") return query(data.messages);
+      if (table === "support_messages") {
+        return query(data.messages);
+      }
 
-      if (table === "support_labels") return query(data.labels);
+      if (table === "support_labels") {
+        return query(data.labels);
+      }
 
-      if (table === "support_business_hours") return query(data.businessHours);
+      if (table === "support_business_hours") {
+        return query(data.businessHours);
+      }
 
       return query([]);
     }),

@@ -88,8 +88,10 @@ describe("#2254 migration text", () => {
       /\bSTRICT\b/i,
       /PARALLEL SAFE/i,
       /SET search_path\s*(?:=|TO)\s*''/i,
-    ])
+    ]) {
       expect(sql).toMatch(attr);
+    }
+
     expect(sql.toLowerCase()).toContain(
       "nullif(btrim(lower(normalize(raw, nfkc)), e' \\t\\r\\n'), '')",
     );

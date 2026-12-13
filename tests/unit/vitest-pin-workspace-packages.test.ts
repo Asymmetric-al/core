@@ -246,8 +246,9 @@ it.each(exportCases)(
       } else {
         expect((await resolved)?.id).toBe(path.join(dir, expected));
 
-        if (exports !== undefined)
+        if (exports !== undefined) {
           expect(fileURLToPath(nodeResolve())).toBe(path.join(dir, expected));
+        }
       }
     } finally {
       await server.close();

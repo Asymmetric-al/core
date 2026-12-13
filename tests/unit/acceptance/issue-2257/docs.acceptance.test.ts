@@ -61,8 +61,9 @@ describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {
       "`crm_command_logs` is not Phase 9's write-path or audit carrier (Phase 9 audits through `crm_audit_events`",
       "PR #1325 (merged 2026-08-19) already created an interim native `public.crm_notes`",
       "#616 must reach the columns above through an explicit forward migration that reshapes or replaces that table (a `CREATE TABLE IF NOT EXISTS` would silently no-op)",
-    ])
+    ]) {
       expect(prd).toContain(correction);
+    }
   });
   it("records the ruling, kept values + consumer, lockstep rule and parity test", () => {
     const a = amendment();
@@ -119,8 +120,10 @@ describe("#2257 criterion 11: Phase 7 PRD C4 (:278) and contract line (:330)", (
         "#2257",
         "0001-asym-postgres-owns-crm-truth-twenty-retired.md",
         "crm-identity-parity.test.ts",
-      ])
+      ]) {
         expect(b).toContain(s);
+      }
+
       expect(b).toMatch(/\btwo\b/i);
       expect(b).toMatch(/amendment/i);
     },

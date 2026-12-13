@@ -296,7 +296,9 @@ export async function runSupportMacro({
       failed: status === "failed",
     });
 
-    if (status === "failed" && stopOnError) break;
+    if (status === "failed" && stopOnError) {
+      break;
+    }
   }
 
   return {

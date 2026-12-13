@@ -84,27 +84,41 @@ export function ConversationComposer({
   React.useLayoutEffect(() => {
     const region = containerRef.current;
 
-    if (!region) return;
+    if (!region) {
+      return;
+    }
+
     const focused = document.activeElement;
 
     if (composer.isPending) {
       holdFocusRef.current = region.contains(focused);
 
-      if (holdFocusRef.current && focused?.getAttribute("aria-busy") !== "true")
+      if (
+        holdFocusRef.current &&
+        focused?.getAttribute("aria-busy") !== "true"
+      ) {
         region.focus({ preventScroll: true });
+      }
 
       return;
     }
 
-    if (!holdFocusRef.current) return;
+    if (!holdFocusRef.current) {
+      return;
+    }
 
-    if (focused && focused !== document.body && !region.contains(focused))
+    if (focused && focused !== document.body && !region.contains(focused)) {
       holdFocusRef.current = false;
-    else region.focus({ preventScroll: true });
+    } else {
+      region.focus({ preventScroll: true });
+    }
   }, [composer.isPending, containerRef]);
   // Runs after the editor's own effect makes it editable again.
   React.useEffect(() => {
-    if (composer.isPending || !holdFocusRef.current) return;
+    if (composer.isPending || !holdFocusRef.current) {
+      return;
+    }
+
     holdFocusRef.current = false;
     editorRef.current?.focus();
   }, [composer.isPending]);
@@ -173,7 +187,10 @@ export function ConversationComposer({
       <Tabs
         value={composer.mode}
         onValueChange={(next, { event }) => {
-          if (next !== "reply" && next !== "note") return;
+          if (next !== "reply" && next !== "note") {
+            return;
+          }
+
           setEditorTakesFocus(event instanceof MouseEvent && event.detail > 0);
           composer.setMode(next);
         }}
@@ -280,7 +297,9 @@ function ComposerMacros({
       conversation={conversation}
       disabled={disabled || !editor}
       onCannedResponseInsert={({ html, text }) => {
-        if (!editor?.isEditable) return;
+        if (!editor?.isEditable) {
+          return;
+        }
 
         const content =
           html ||

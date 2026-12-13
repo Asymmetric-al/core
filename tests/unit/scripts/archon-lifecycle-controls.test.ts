@@ -95,8 +95,10 @@ function claimCode(value: Record<string, any>, policyRevision: string) {
 
     return "claimed";
   } catch (error) {
-    if (error instanceof Refusal)
+    if (error instanceof Refusal) {
       return (error as Refusal & { code: string }).code;
+    }
+
     throw error;
   }
 }
@@ -355,10 +357,12 @@ describe("explicit policy transition (adopt-policy)", () => {
       null,
       {},
       { policyRevision: "not-a-digest" },
-    ])
+    ]) {
       expect(() => adopt(document, { installed })).toThrow(
         /policy-unavailable/,
       );
+    }
+
     expect(document).toEqual(before);
   });
 
@@ -371,10 +375,12 @@ describe("explicit policy transition (adopt-policy)", () => {
       null,
       {},
       { profileDigest: "not-a-digest" },
-    ])
+    ]) {
       expect(() => adopt(document, { identity })).toThrow(
         /identity-proof-unavailable/,
       );
+    }
+
     expect(document).toEqual(before);
     expect(adopt(document).value.assignment.profileDigest).toBe(VERIFIED);
   });

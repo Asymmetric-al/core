@@ -51,8 +51,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
   let created = false;
   const id: Record<string, string> = {};
 
-  for (const k of "TA TB U1 U2 U3 U4 m1 m2 m3 m4 m5 m6 m7 m8 m9".split(" "))
+  for (const k of "TA TB U1 U2 U3 U4 m1 m2 m3 m4 m5 m6 m7 m8 m9".split(" ")) {
     id[k] = randomUUID();
+  }
 
   /**
    * §4 R fixture. m1 U1/TA staff+finance; m2 U1/TB donor; m3 U1/TB missionary
@@ -138,8 +139,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       await db.end();
     } finally {
       try {
-        if (created)
+        if (created) {
           await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+        }
       } finally {
         await admin.end();
       }
@@ -210,7 +212,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
         `select coalesce(json_agg(t), '[]'::json) as rows from ${H.FN} t`,
       );
 
-      if (r.code) throw new Error(`rpc failed: ${r.code}`);
+      if (r.code) {
+        throw new Error(`rpc failed: ${r.code}`);
+      }
 
       return r.rows[0]!.rows as H.Row[];
     },
@@ -382,7 +386,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       }));
     it("9: U1 proposing U2's row, or its own inactive row, gets not_owned_or_inactive", () =>
       tx(async () => {
-        for (const m of ["m4", "m3"])
+        for (const m of ["m4", "m3"]) {
           expect(
             pick(
               await resolve("U1", "missionary", {
@@ -390,6 +394,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
               }),
             ),
           ).toEqual(["not_owned_or_inactive"]);
+        }
       }));
     it.each([
       [

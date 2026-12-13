@@ -110,8 +110,9 @@ describe("#2256 forward migration text", () => {
 
     for (const s of st.filter((x) =>
       /^CREATE (UNIQUE )?(TABLE|INDEX)\b/i.test(x),
-    ))
+    )) {
       expect(s).toMatch(/^CREATE (UNIQUE )?(TABLE|INDEX) IF NOT EXISTS /i);
+    }
 
     const c = st.findIndex((s) =>
       new RegExp(
@@ -132,13 +133,14 @@ describe("#2256 forward migration text", () => {
     expect(d).toBeLessThan(c);
     const sql = code(sqlFile(MIGRATION));
 
-    for (const [t] of SEAMS)
+    for (const [t] of SEAMS) {
       expect(sql, t).toMatch(
         new RegExp(
           `ALTER TABLE (ONLY )?(public\\.)?${t}\\s+ADD COLUMN IF NOT EXISTS person_id uuid(\\s+NULL)?\\s*[;,]`,
           "i",
         ),
       );
+    }
 
     for (const n of CONSTRAINTS) {
       expect(sql, `${n} guarded by a pg_constraint lookup`).toMatch(
@@ -171,10 +173,11 @@ describe("#2256 forward migration text", () => {
 
     expect(ins.length).toBeGreaterThan(0);
 
-    for (const s of ins)
+    for (const s of ins) {
       expect(s, "In 5").toMatch(
         /ON CONFLICT ON CONSTRAINT field_policies_lookup_key DO NOTHING$/i,
       );
+    }
   });
 
   it("no other forward migration names persons or person_id, except the WP5 drop (D-18, AL-2678: parties replaces the scaffold; the drop names it only to check it is empty and remove it)", () => {
@@ -203,10 +206,11 @@ describe("#2256 forward migration text", () => {
 
     expect(dropNaming.length).toBeGreaterThan(0);
 
-    for (const line of dropNaming)
+    for (const line of dropNaming) {
       expect(line).toMatch(
         /FROM public\.persons;|WHERE person_id IS NOT NULL;|'preflight failed: % persons rows|DROP COLUMN person_id;|AND field_key = 'person_id';|DROP TABLE public\.persons;/,
       );
+    }
 
     const policyMigration = readdirSync(DIR).find((f) =>
       POLICY_MIGRATION.test(f),
@@ -240,8 +244,10 @@ describe("#2256 rollback", () => {
 
     const drop = at(/DROP TABLE (IF EXISTS )?(public\.)?persons\b/i);
 
-    for (const i of [del, ...cons, ...cols, drop])
+    for (const i of [del, ...cons, ...cols, drop]) {
       expect(i).toBeGreaterThan(-1);
+    }
+
     expect(del).toBeLessThan(Math.min(...cons));
     expect(Math.max(...cons)).toBeLessThan(Math.min(...cols));
     expect(Math.max(...cols)).toBeLessThan(drop);
@@ -290,8 +296,9 @@ describe("#2256 seams, readers and writers", () => {
       'await admin.from("donors").select("id, profiles(id)").or("role.eq.admin", { foreignTable: "profiles" });',
     ];
 
-    for (const text of planted)
+    for (const text of planted) {
       expect(profileQueryFilterHits("planted.ts", text), text).not.toEqual([]);
+    }
 
     const clean = [
       'await admin.from("profiles").select("id").eq("id", profileId);',
@@ -303,8 +310,9 @@ describe("#2256 seams, readers and writers", () => {
       'await admin.from("donors").select("id, profiles(id)").order("created_at", { referencedTable: "profiles" });',
     ];
 
-    for (const text of clean)
+    for (const text of clean) {
       expect(profileQueryFilterHits("clean.ts", text), text).toEqual([]);
+    }
   });
 
   it("7: no app/script/tooling code names person_id or persons (D-18: AL-2671 ruling-pin-tax Q2)", () => {
@@ -314,7 +322,9 @@ describe("#2256 seams, readers and writers", () => {
     const hits: string[] = [];
 
     for (const f of lsFiles(...APP_DIRS, "supabase/functions")) {
-      if (f === "scripts/verify/field-policy-census.mjs") continue;
+      if (f === "scripts/verify/field-policy-census.mjs") {
+        continue;
+      }
 
       const lines = readFileSync(f, "utf8")
         .split("\n")
@@ -326,8 +336,9 @@ describe("#2256 seams, readers and writers", () => {
           PROSE.get(f) === lines.length &&
           lines.every((l) => !/\bperson_id\b/.test(l))
         )
-      )
+      ) {
         hits.push(`${f} (${lines.length})`);
+      }
     }
 
     expect(hits).toEqual([]);
@@ -404,15 +415,19 @@ describe("#2256 seams, readers and writers", () => {
 
     const bad: string[] = [];
 
-    for (const f of files)
-      for (const s of code(readFileSync(f, "utf8")).split(";"))
+    for (const f of files) {
+      for (const s of code(readFileSync(f, "utf8")).split(";")) {
         if (
           /\b(INSERT\s+INTO|UPDATE|COPY)\s+(ONLY\s+)?(public\.)?"?missionaries"?\b/i.test(
             s,
           ) &&
           /\bperson_id\b/i.test(s)
-        )
+        ) {
           bad.push(`${f}: ${s.trim().slice(0, 80)}`);
+        }
+      }
+    }
+
     expect(bad).toEqual([]);
   });
 });
@@ -467,8 +482,10 @@ describe("#2256 census artifacts and docs", () => {
       ...READER_APPS,
       // Every policy reader by name, incl. #2406 addendum 1's storage policies.
       ...READER_POLICIES.map((p) => p.replace(/^\S+ /, "")),
-    ])
+    ]) {
       expect(doc, n).toContain(n);
+    }
+
     const rollback = path.basename(ROLLBACK).replace(/\./g, "\\.");
 
     for (const re of [
@@ -476,8 +493,9 @@ describe("#2256 census artifacts and docs", () => {
       /person_id IS NULL OR tenant_id IS NOT NULL/i,
       ...[/23503/, /donor_merge_candidates/, /\banon\b/, new RegExp(rollback)],
       ...[/#2254/, /#2267/, /#2268/],
-    ])
+    ]) {
       expect(doc).toMatch(re);
+    }
   });
 
   it("14: the field-policies README states 176 / 880 and the v3 supplement", () => {
@@ -487,7 +505,8 @@ describe("#2256 census artifacts and docs", () => {
       /\b176\b/,
       /\b880\b/,
       new RegExp(V3.replace(/\./g, "\\.")),
-    ])
+    ]) {
       expect(readme).toMatch(re);
+    }
   });
 });

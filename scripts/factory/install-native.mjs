@@ -35,7 +35,10 @@ function readOptional(file, root) {
   try {
     return readFileSync(file);
   } catch (error) {
-    if (error.code === "ENOENT") return null;
+    if (error.code === "ENOENT") {
+      return null;
+    }
+
     throw error;
   }
 }
@@ -57,8 +60,9 @@ function ownedBlock(text, markers, label, required = false) {
     ends.length === 0 &&
     occurrences.every((count) => count === 0) &&
     !required
-  )
+  ) {
     return null;
+  }
 
   if (
     starts.length !== 1 ||
@@ -97,8 +101,9 @@ function mergeBlock(existing, block, markers, label) {
     );
   }
 
-  if (owned)
+  if (owned) {
     return existing.slice(0, owned.start) + block + existing.slice(owned.end);
+  }
 
   return (
     existing + (existing && !existing.endsWith("\n") ? "\n" : "") + block + "\n"
@@ -109,13 +114,15 @@ function treeFiles(directory, prefix = "") {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const relative = path.join(prefix, entry.name);
 
-    if (entry.isDirectory())
+    if (entry.isDirectory()) {
       return treeFiles(path.join(directory, entry.name), relative);
+    }
 
-    if (!entry.isFile())
+    if (!entry.isFile()) {
       throw new Error(
         `Source asset must be a regular file: ${path.join(directory, entry.name)}`,
       );
+    }
 
     return [relative];
   });
@@ -150,7 +157,9 @@ for asset in json.load(sys.stdin):
     },
   );
 
-  if (parser.status === 0) return;
+  if (parser.status === 0) {
+    return;
+  }
 
   if (parser.status === 1 && parser.stdout.trim()) {
     const failure = JSON.parse(parser.stdout);
@@ -173,7 +182,10 @@ function canonicalDirectory(directory) {
     try {
       lstatSync(ancestor);
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
+
       suffix.unshift(path.basename(ancestor));
       ancestor = path.dirname(ancestor);
       continue;
@@ -184,7 +196,10 @@ function canonicalDirectory(directory) {
     try {
       resolved = realpathSync(ancestor);
     } catch (error) {
-      if (error.code !== "ENOENT" && error.code !== "ELOOP") throw error;
+      if (error.code !== "ENOENT" && error.code !== "ELOOP") {
+        throw error;
+      }
+
       throw new Error(
         `Invalid or dangling destination directory alias: ${ancestor}. Files were left unchanged.`,
       );
@@ -213,8 +228,9 @@ function rejectDestinationSymlinks(file, root) {
 
   const paths = [root];
 
-  for (const segment of relative.split(path.sep))
+  for (const segment of relative.split(path.sep)) {
     paths.push(path.join(paths.at(-1), segment));
+  }
 
   for (const destination of paths) {
     try {
@@ -232,7 +248,9 @@ function rejectDestinationSymlinks(file, root) {
         );
       }
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
     }
   }
 }
@@ -244,7 +262,10 @@ function replaceAtomically(file, bytes, root, atomicIO) {
     try {
       return statSync(file).mode & 0o7777;
     } catch (error) {
-      if (error.code === "ENOENT") return null;
+      if (error.code === "ENOENT") {
+        return null;
+      }
+
       throw error;
     }
   })();
@@ -260,7 +281,10 @@ function replaceAtomically(file, bytes, root, atomicIO) {
     const candidate = path.join(staging, "replacement");
     atomicIO.writeFileSync(candidate, bytes);
 
-    if (existingMode !== null) chmodSync(candidate, existingMode);
+    if (existingMode !== null) {
+      chmodSync(candidate, existingMode);
+    }
+
     rejectDestinationSymlinks(file, root);
     atomicIO.renameSync(candidate, file);
   } finally {
@@ -277,7 +301,10 @@ export function installNative({
   planOnly = false,
   atomicIO = { writeFileSync, renameSync },
 } = {}) {
-  if (verify && planOnly) throw new Error("Choose either verify or planOnly.");
+  if (verify && planOnly) {
+    throw new Error("Choose either verify or planOnly.");
+  }
+
   const configSource = path.join(sourceRoot, ".codex/config.toml");
   const configBytes = readFileSync(configSource);
   const tomlFiles = [[configSource, configBytes]];
@@ -304,15 +331,18 @@ export function installNative({
     file.endsWith(".toml"),
   );
 
-  if (!roleFiles.length) throw new Error("Missing native role assets");
+  if (!roleFiles.length) {
+    throw new Error("Missing native role assets");
+  }
 
   const roles = roleFiles.map((file) => [
     file,
     readFileSync(path.join(agentsSource, file)),
   ]);
 
-  for (const [file, bytes] of roles)
+  for (const [file, bytes] of roles) {
     tomlFiles.push([path.join(agentsSource, file), bytes]);
+  }
 
   const references = [
     ...config.matchAll(
@@ -320,8 +350,9 @@ export function installNative({
     ),
   ];
 
-  if (!references.length)
+  if (!references.length) {
     throw new Error("Missing native config_file references");
+  }
 
   for (const reference of references) {
     const relative = JSON.parse(reference[1]);
@@ -329,16 +360,18 @@ export function installNative({
     if (
       !relative.startsWith("agents/") ||
       !roleFiles.includes(relative.slice(7))
-    )
+    ) {
       throw new Error(`Missing or invalid role asset: ${relative}`);
+    }
   }
 
   const skillSource = path.join(sourceRoot, "docs/ai/skills/samson-factory");
   const skillFiles = treeFiles(skillSource);
 
   for (const required of ["SKILL.md", path.join("references", "protocol.md")]) {
-    if (!skillFiles.includes(required))
+    if (!skillFiles.includes(required)) {
       throw new Error(`Missing skill asset: ${required}`);
+    }
   }
 
   const skill = skillFiles.map((file) => [
@@ -378,7 +411,10 @@ export function installNative({
       plan.push([file, merged, existing, destination]);
 
       if (name === "config.toml") {
-        if (existing) tomlFiles.push([file, existing]);
+        if (existing) {
+          tomlFiles.push([file, existing]);
+        }
+
         tomlFiles.push([`${file} (merged)`, merged]);
       }
     }
@@ -400,21 +436,27 @@ export function installNative({
   }
 
   // Complete all source and destination validation before the first write.
-  for (const [file, , , root] of plan) rejectDestinationSymlinks(file, root);
+  for (const [file, , , root] of plan) {
+    rejectDestinationSymlinks(file, root);
+  }
+
   validateToml(tomlFiles);
 
   const changed = plan.filter(
     ([, bytes, existing]) => !existing?.equals(bytes),
   );
 
-  if (verify && changed.length)
+  if (verify && changed.length) {
     throw new Error(
       `Native installation drift: ${changed.map(([file]) => file).join(", ")}`,
     );
+  }
 
-  if (!verify && !planOnly)
-    for (const [file, bytes, , root] of changed)
+  if (!verify && !planOnly) {
+    for (const [file, bytes, , root] of changed) {
       replaceAtomically(file, bytes, root, atomicIO);
+    }
+  }
 
   return { destinations, changedFiles: changed.map(([file]) => file) };
 }

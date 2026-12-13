@@ -16,7 +16,10 @@ export type MonthlyGivingPoint = { month: string; amount: number };
 
 /** Three even, round steps up to at least the biggest month. */
 export function roundTicks(max: number): number[] {
-  if (max <= 0) return [0];
+  if (max <= 0) {
+    return [0];
+  }
+
   const rough = max / 3;
   const magnitude = 10 ** Math.floor(Math.log10(rough));
 

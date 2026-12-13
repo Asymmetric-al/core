@@ -12,8 +12,10 @@ test("policy navigation keeps the current document and its heading in view", asy
   ] as const) {
     const policies = page.getByRole("navigation", { name: "Policies" });
 
-    if (label !== "Privacy")
+    if (label !== "Privacy") {
       await policies.getByRole("link", { name: label }).click();
+    }
+
     const heading = page.getByRole("heading", { level: 1, name: title });
     await expect(heading).toBeVisible();
     await expect(policies.getByRole("link", { name: label })).toHaveAttribute(

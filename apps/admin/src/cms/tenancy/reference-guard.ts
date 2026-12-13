@@ -43,7 +43,9 @@ function pushRelation(
   relationTo: string | string[] | undefined,
   value: unknown,
 ) {
-  if (value === null || value === undefined) return;
+  if (value === null || value === undefined) {
+    return;
+  }
 
   if (Array.isArray(relationTo)) {
     if (!isRecord(value) || typeof value.relationTo !== "string") {
@@ -79,17 +81,26 @@ function findBlock(
   blockType: unknown,
   configBlocks: readonly BlockLike[],
 ): BlockLike | null {
-  if (typeof blockType !== "string") return null;
+  if (typeof blockType !== "string") {
+    return null;
+  }
+
   const inline = (field.blocks ?? []).find((block) => block.slug === blockType);
 
-  if (inline) return inline;
+  if (inline) {
+    return inline;
+  }
 
   for (const reference of field.blockReferences ?? []) {
     const slug = typeof reference === "string" ? reference : reference.slug;
 
-    if (slug !== blockType) continue;
+    if (slug !== blockType) {
+      continue;
+    }
 
-    if (typeof reference !== "string") return reference;
+    if (typeof reference !== "string") {
+      return reference;
+    }
 
     return configBlocks.find((block) => block.slug === slug) ?? null;
   }
@@ -132,7 +143,10 @@ function collectFields(
       continue;
     }
 
-    if (prefix === "" && STAMPED_FIELDS.has(name)) continue;
+    if (prefix === "" && STAMPED_FIELDS.has(name)) {
+      continue;
+    }
+
     const value = values[name];
     const path = `${prefix}${name}`;
 
@@ -166,7 +180,9 @@ function collectFields(
         collectFields(field.fields ?? [], value, `${path}.`, out, configBlocks);
         break;
       case "richText":
-        if (value === null || value === undefined) break;
+        if (value === null || value === undefined) {
+          break;
+        }
 
         if (!isLexicalState(value)) {
           out.refusals.push({
@@ -224,7 +240,10 @@ function isLexicalState(
 }
 
 function visitNode(node: unknown, path: string, out: Collected) {
-  if (!isRecord(node)) return;
+  if (!isRecord(node)) {
+    return;
+  }
+
   const fields = isRecord(node.fields) ? node.fields : null;
 
   switch (node.type) {
@@ -290,7 +309,9 @@ function visitNode(node: unknown, path: string, out: Collected) {
       break;
   }
 
-  if (fields) walkData(fields, `${path}.fields`, out);
+  if (fields) {
+    walkData(fields, `${path}.fields`, out);
+  }
 
   if (Array.isArray(node.children)) {
     node.children.forEach((child, index) =>
@@ -308,13 +329,21 @@ function walkData(value: unknown, path: string, out: Collected) {
     return;
   }
 
-  if (!isRecord(value)) return;
+  if (!isRecord(value)) {
+    return;
+  }
+
   const lexical = isLexicalState(value);
 
-  if (lexical) visitNode(value.root, path ? `${path}.root` : "root", out);
+  if (lexical) {
+    visitNode(value.root, path ? `${path}.root` : "root", out);
+  }
 
   for (const [key, item] of Object.entries(value)) {
-    if (lexical && key === "root") continue;
+    if (lexical && key === "root") {
+      continue;
+    }
+
     walkData(item, path ? `${path}.${key}` : key, out);
   }
 }
@@ -325,7 +354,10 @@ function unique<T>(items: readonly T[], keyOf: (item: T) => string): T[] {
   return items.filter((item) => {
     const key = keyOf(item);
 
-    if (seen.has(key)) return false;
+    if (seen.has(key)) {
+      return false;
+    }
+
     seen.add(key);
 
     return true;
@@ -365,7 +397,10 @@ async function readTargets(
   const found = new Map<string, Target>();
   const valid = [...new Set(ids)].filter((id) => CANONICAL_UUID.test(id));
 
-  if (valid.length === 0) return found;
+  if (valid.length === 0) {
+    return found;
+  }
+
   const collection = relationTo as CollectionSlug;
   const where: Where = { id: { in: valid } };
   let docs: unknown[];

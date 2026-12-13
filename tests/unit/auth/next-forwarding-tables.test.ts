@@ -60,18 +60,27 @@ function organizationParameter(
 ): { name: string; rest: string } | null {
   const name = /^\/:(\w+)/.exec(path)?.[1];
 
-  if (!name) return null;
+  if (!name) {
+    return null;
+  }
+
   let end = 2 + name.length;
 
   if (path[end] === "(") {
     let depth = 0;
 
     for (; end < path.length; end += 1) {
-      if (path[end] === "(") depth += 1;
-      else if (path[end] === ")" && --depth === 0) break;
+      if (path[end] === "(") {
+        depth += 1;
+      } else if (path[end] === ")" && --depth === 0) {
+        break;
+      }
     }
 
-    if (depth !== 0) return null;
+    if (depth !== 0) {
+      return null;
+    }
+
     end += 1;
   }
 
@@ -88,7 +97,9 @@ function withOrganization(path: string, organization: string | null): string {
       ? `/${T}${parameter.rest}`
       : path;
 
-  if (/:\w/.test(expanded)) throw new Error(`the guard cannot expand ${path}`);
+  if (/:\w/.test(expanded)) {
+    throw new Error(`the guard cannot expand ${path}`);
+  }
 
   return expanded;
 }
@@ -115,20 +126,26 @@ function unseenSubtreeForwards(
   for (const row of rows) {
     const prefix = WHOLE_SUBTREE.exec(row.source)?.[1];
 
-    if (prefix === undefined) continue;
+    if (prefix === undefined) {
+      continue;
+    }
+
     const organization = organizationParameter(prefix)?.name ?? null;
     const source = withOrganization(prefix, organization);
 
     for (const page of REFUSED_PAGES) {
       const landed = landingOf(row.destination, page, organization);
 
-      if (safeNextParam(landed) !== null) continue;
+      if (safeNextParam(landed) !== null) {
+        continue;
+      }
 
       for (const spelling of [source, source.toUpperCase()]) {
         const asked = `${base}${spelling}/${page}`;
 
-        if (safeNextParam(asked) !== null)
+        if (safeNextParam(asked) !== null) {
           unseen.push(`${asked} lands on ${landed}`);
+        }
       }
     }
   }
@@ -158,8 +175,9 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
       ),
     ).toBe(true);
 
-    for (const [app, rows] of Object.entries(all))
+    for (const [app, rows] of Object.entries(all)) {
       expect(unseenSubtreeForwards(rows), app).toEqual([]);
+    }
   });
 
   it.each([
@@ -224,9 +242,12 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
   );
 
   it("every other forward is an exact alias reviewed by name, and lands on a page next may name", async () => {
-    for (const [app, rows] of Object.entries(await tables()))
+    for (const [app, rows] of Object.entries(await tables())) {
       for (const row of rows) {
-        if (WHOLE_SUBTREE.test(row.source)) continue;
+        if (WHOLE_SUBTREE.test(row.source)) {
+          continue;
+        }
+
         expect(REVIEWED_EXACT_ALIASES[app], `${app}: ${row.source}`).toContain(
           namedSource(row.source),
         );
@@ -235,8 +256,10 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
           `${app}: ${row.source} -> ${row.destination}`,
         ).not.toBeNull();
       }
+    }
 
-    for (const alias of REVIEWED_MIDDLEWARE_ALIASES)
+    for (const alias of REVIEWED_MIDDLEWARE_ALIASES) {
       expect(safeNextParam(alias)).toBe(alias);
+    }
   });
 });

@@ -22,7 +22,9 @@ function fakeSupabase(rowsByTenant: Record<string, TagRow[]>) {
       const builder = {
         select: vi.fn(() => builder),
         eq: vi.fn((column: string, value: string) => {
-          if (column === "tenant_id") tenantId = value;
+          if (column === "tenant_id") {
+            tenantId = value;
+          }
 
           return builder;
         }),

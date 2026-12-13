@@ -309,8 +309,9 @@ describe("AL-2678 r2b1: the workers' directory", () => {
         return reply(201, { worker: worker(A) });
       }
 
-      if (String(url).endsWith("/api/admin/workers/legal-entities"))
+      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
         return reply(200, { legalEntities: [ENTITY_ONE] });
+      }
 
       return reply(200, { workers: [] });
     });
@@ -377,8 +378,9 @@ describe("AL-2678 r2b1: the workers' directory", () => {
         return reply(status, replyBody);
       }
 
-      if (String(url).endsWith("/api/admin/workers/legal-entities"))
+      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
         return reply(200, { legalEntities: entities });
+      }
 
       return reply(200, { workers: [] });
     });
@@ -600,11 +602,12 @@ describe("AL-2678 r2b1: the workers' directory", () => {
     state.caps = ["safety.restrict_publication"];
     let reads = 0;
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
-      if (init?.method === "POST")
+      if (init?.method === "POST") {
         return reply(422, {
           error: "Choose the legal entity this worker serves under.",
           code: "LEGAL_ENTITY_REQUIRED",
         });
+      }
 
       if (String(url).endsWith("/api/admin/workers/legal-entities")) {
         reads += 1;
@@ -890,8 +893,10 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
           return reply(answer.status, answer.body);
         }
 
-        if (String(url).endsWith("/api/admin/workers/legal-entities"))
+        if (String(url).endsWith("/api/admin/workers/legal-entities")) {
           return reply(200, { legalEntities: [ENTITY_ONE] });
+        }
+
         await gate;
 
         return reply(200, { workers: [] });
@@ -942,8 +947,9 @@ describe("AL-2674: Add worker reads its route's answer through the routes' schem
         return reply(500, { message: "x" });
       }
 
-      if (String(url).endsWith("/api/admin/workers/legal-entities"))
+      if (String(url).endsWith("/api/admin/workers/legal-entities")) {
         return reply(200, { legalEntities: [ENTITY_ONE] });
+      }
 
       return readable
         ? reply(200, { workers: [] })

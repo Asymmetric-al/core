@@ -65,7 +65,9 @@ export function GridViewMenu({
   );
 
   // Phones show cards, not columns: the menu would only take a toolbar row.
-  if (isMobile) return null;
+  if (isMobile) {
+    return null;
+  }
 
   const visibility = (column: GridViewColumn, lockedId?: string) => (
     <label className="flex min-w-0 flex-1 items-center gap-2 text-sm">
@@ -148,7 +150,9 @@ export function GridViewMenu({
                 order.map((id, position) => {
                   const column = byId.get(id);
 
-                  if (!column) return null;
+                  if (!column) {
+                    return null;
+                  }
 
                   return (
                     <SortableListItem

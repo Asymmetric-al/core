@@ -69,7 +69,10 @@ export function useStudioFullscreen(
 ) {
   const { setFullscreen } = useShellNavigation();
   useEffect(() => {
-    if (!fullscreen || !rootRef.current) return;
+    if (!fullscreen || !rootRef.current) {
+      return;
+    }
+
     const previous = document.activeElement;
     const editor = rootRef.current;
     const previousTabIndex = editor.getAttribute("tabindex");
@@ -80,11 +83,15 @@ export function useStudioFullscreen(
     return () => {
       setFullscreen(null);
 
-      if (previousTabIndex === null) editor.removeAttribute("tabindex");
-      else editor.setAttribute("tabindex", previousTabIndex);
+      if (previousTabIndex === null) {
+        editor.removeAttribute("tabindex");
+      } else {
+        editor.setAttribute("tabindex", previousTabIndex);
+      }
 
-      if (previous instanceof HTMLElement && previous.isConnected)
+      if (previous instanceof HTMLElement && previous.isConnected) {
         previous.focus();
+      }
     };
   }, [fullscreen, rootRef, setFullscreen]);
 }
@@ -96,13 +103,19 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
   const [fullscreenElement, setFullscreen] = useState<HTMLElement | null>(null);
 
   const registerDirty = useCallback((id: string, dirty: boolean) => {
-    if (dirty) dirtyEditors.current.add(id);
-    else dirtyEditors.current.delete(id);
+    if (dirty) {
+      dirtyEditors.current.add(id);
+    } else {
+      dirtyEditors.current.delete(id);
+    }
   }, []);
 
   const requestAction = useCallback((action: () => void) => {
-    if (dirtyEditors.current.size) setPending(() => action);
-    else action();
+    if (dirtyEditors.current.size) {
+      setPending(() => action);
+    } else {
+      action();
+    }
   }, []);
 
   useEffect(() => {
@@ -115,8 +128,9 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
         event.ctrlKey ||
         event.shiftKey ||
         event.altKey
-      )
+      ) {
         return;
+      }
 
       const anchor =
         event.target instanceof Element
@@ -127,16 +141,20 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
         !(anchor instanceof HTMLAnchorElement) ||
         anchor.hasAttribute("download") ||
         (anchor.target && anchor.target !== "_self")
-      )
+      ) {
         return;
+      }
+
       const destination = new URL(anchor.href);
 
       if (
         destination.origin !== location.origin ||
         (destination.pathname === location.pathname &&
           destination.search === location.search)
-      )
+      ) {
         return;
+      }
+
       event.preventDefault();
       event.stopPropagation();
       requestAction(() => {
@@ -189,7 +207,10 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
     );
 
     const pushState: History["pushState"] = function (data, unused, url) {
-      if (!active) return originalPush.call(history, data, unused, url);
+      if (!active) {
+        return originalPush.call(history, data, unused, url);
+      }
+
       originalPush.call(
         history,
         { ...data, coreShellIndex: ++currentIndex },
@@ -199,7 +220,10 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
     };
 
     const replaceState: History["replaceState"] = function (data, unused, url) {
-      if (!active) return originalReplace.call(history, data, unused, url);
+      if (!active) {
+        return originalReplace.call(history, data, unused, url);
+      }
+
       originalReplace.call(
         history,
         { ...data, coreShellIndex: currentIndex },
@@ -223,7 +247,10 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (typeof nextIndex !== "number") return;
+      if (typeof nextIndex !== "number") {
+        return;
+      }
+
       const delta = nextIndex - currentIndex;
 
       if (approved || !dirtyEditors.current.size || delta === 0) {
@@ -249,10 +276,14 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
       // Next may wrap these methods after this child effect has mounted.
       active = false;
 
-      if (history.pushState === pushState) history.pushState = originalPush;
+      if (history.pushState === pushState) {
+        history.pushState = originalPush;
+      }
 
-      if (history.replaceState === replaceState)
+      if (history.replaceState === replaceState) {
         history.replaceState = originalReplace;
+      }
+
       window.removeEventListener("popstate", onPopState, true);
     };
   }, [requestAction]);
@@ -273,7 +304,9 @@ export function ShellNavigationProvider({ children }: { children: ReactNode }) {
       <AlertDialog
         open={pending !== null}
         onOpenChange={(open) => {
-          if (!open) setPending(null);
+          if (!open) {
+            setPending(null);
+          }
         }}
       >
         <AlertDialogContent>

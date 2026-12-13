@@ -13,7 +13,9 @@ describe("#492 criterion 9: four-eyes cannot collapse", () => {
       const caps = await H.resolveFor(s);
       expect(caps).toEqual(expect.arrayContaining(has));
 
-      for (const c of lacks) expect(caps).not.toContain(c);
+      for (const c of lacks) {
+        expect(caps).not.toContain(c);
+      }
     },
   );
 
@@ -22,11 +24,12 @@ describe("#492 criterion 9: four-eyes cannot collapse", () => {
       const caps = await H.resolveFor(s);
       expect(caps, s).not.toContain(H.APPROVE);
 
-      if (/^(member|staff):/.test(s))
+      if (/^(member|staff):/.test(s)) {
         expect(
           caps.filter((c) => H.PERMS.includes(c)),
           s,
         ).toEqual([]);
+      }
     }
   });
 
@@ -53,10 +56,11 @@ describe("#492 criterion 10: dormant tenantOverrides", () => {
     const values = [{}, null, [], 0, "", false, { [H.APPROVE]: true }];
     const c = H.ctx(H.sourceFor("tenant_admin"));
 
-    for (const v of values)
+    for (const v of values) {
       expect((await H.thrown(c, v)).code, JSON.stringify(v)).toBe(
         "tenant_overrides_dormant",
       );
+    }
   });
 
   it("criterion 10: tsc rejects tenantOverrides = {}", () => {

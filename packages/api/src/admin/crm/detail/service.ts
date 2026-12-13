@@ -241,7 +241,10 @@ function buildSupportSummary(input: {
   for (const line of input.postedLines) {
     const amountCents = Math.max(0, line.effective_amount_cents);
 
-    if (amountCents <= 0) continue;
+    if (amountCents <= 0) {
+      continue;
+    }
+
     postedTotalCents += amountCents;
 
     if (
@@ -638,7 +641,10 @@ export async function getAdminCrmDonorDetail(input: {
         ? candidate.incoming
         : candidate.existing;
 
-    if (!other) return [];
+    if (!other) {
+      return [];
+    }
+
     const label = other.name || other.organization || "Unnamed donor";
 
     return [

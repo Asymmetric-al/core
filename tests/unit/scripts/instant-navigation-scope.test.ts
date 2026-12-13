@@ -59,7 +59,9 @@ describe("changed-file reader", () => {
     vi.fn((args: string[]) => {
       const output = outputs[args[0]!];
 
-      if (output instanceof Error) throw output;
+      if (output instanceof Error) {
+        throw output;
+      }
 
       return output ?? "";
     });
@@ -294,8 +296,9 @@ function git(cwd: string, ...args: string[]) {
     { cwd, encoding: "utf8", shell: false },
   );
 
-  if (result.status !== 0)
+  if (result.status !== 0) {
     throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`);
+  }
 
   return result.stdout.trim();
 }
@@ -336,8 +339,11 @@ function runInstantNavigationCli(
   writeFileSync(output, "");
   const env: NodeJS.ProcessEnv = {};
 
-  for (const [name, value] of Object.entries(process.env))
-    if (!/^(GITHUB_|CI_BASE_SHA$|CI_HEAD_SHA$)/.test(name)) env[name] = value;
+  for (const [name, value] of Object.entries(process.env)) {
+    if (!/^(GITHUB_|CI_BASE_SHA$|CI_HEAD_SHA$)/.test(name)) {
+      env[name] = value;
+    }
+  }
 
   const result = spawnSync(process.execPath, [script], {
     cwd,

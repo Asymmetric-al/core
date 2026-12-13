@@ -65,18 +65,20 @@ function fakeRpc(
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
     calls.push({ fn, args });
 
-    if (fn === "money_due_work")
+    if (fn === "money_due_work") {
       return "error" in due
         ? { data: null, error: { message: due.error } }
         : { data: due, error: null };
+    }
 
-    if (fn === "claim_provider_operation")
+    if (fn === "claim_provider_operation") {
       return {
         data: { outcome: "not_due", operation_id: args.p_operation_id },
         error: null,
       };
+    }
 
-    if (fn === "claim_provider_event")
+    if (fn === "claim_provider_event") {
       return {
         data: {
           claimed: true,
@@ -86,6 +88,7 @@ function fakeRpc(
         },
         error: null,
       };
+    }
 
     if (fn in answers) {
       const answer = answers[fn];
@@ -96,7 +99,7 @@ function fakeRpc(
       };
     }
 
-    if (fn === "reconcile_payment_account")
+    if (fn === "reconcile_payment_account") {
       return {
         data: {
           outcome: "in_line",
@@ -106,6 +109,7 @@ function fakeRpc(
         },
         error: null,
       };
+    }
 
     return { data: { outcome: "ok" }, error: null };
   });
@@ -398,7 +402,9 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
     const clock = () => now;
 
     const slow = vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      if (fn === "abandon_unpaid_intake") now += 60_000;
+      if (fn === "abandon_unpaid_intake") {
+        now += 60_000;
+      }
 
       return rpc(fn, args);
     });
@@ -536,7 +542,9 @@ describe("AL-2681 part 2a fix round: the schedule tells the truth and keeps its 
     const timed = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await rpc(fn, args);
 
-      if (fn === "money_due_work") now = 40_000;
+      if (fn === "money_due_work") {
+        now = 40_000;
+      }
 
       return answer;
     });
@@ -1133,7 +1141,9 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
     const retrieve = vi.fn(async (id: string) => {
       now += 9_000;
 
-      if (id === "acct_n1") throw new Error("Stripe timed out");
+      if (id === "acct_n1") {
+        throw new Error("Stripe timed out");
+      }
 
       return { id, livemode: false };
     });
@@ -1440,8 +1450,9 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
   });
 
   it("R4: anything that is not an error object reads as failed", () => {
-    for (const value of [null, undefined, "account_invalid", 403])
+    for (const value of [null, undefined, "account_invalid", 403]) {
       expect(classifyProviderReadFailure(value)).toBe("read_failed");
+    }
   });
 
   it("R4: a 403 account_invalid on a page of the payment list flags the account once and stops its comparison", async () => {
@@ -1455,12 +1466,13 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
       });
 
       const list = vi.fn(async () => {
-        if (list.mock.calls.length >= failingPage)
+        if (list.mock.calls.length >= failingPage) {
           throw stripeError({
             type: "StripePermissionError",
             statusCode: 403,
             code: "account_invalid",
           });
+        }
 
         return { payments: [intent("pi_one")], hasMore: true };
       });
@@ -1518,7 +1530,9 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await base.rpc(fn, args);
 
-      if (fn === "money_due_work") now = 34_000;
+      if (fn === "money_due_work") {
+        now = 34_000;
+      }
 
       return answer;
     });
@@ -1564,9 +1578,13 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await base.rpc(fn, args);
 
-      if (fn === "money_due_work") now = 10_000;
+      if (fn === "money_due_work") {
+        now = 10_000;
+      }
 
-      if (fn === "reconcile_payment_account") now += 20_000;
+      if (fn === "reconcile_payment_account") {
+        now += 20_000;
+      }
 
       return answer;
     });
@@ -1746,7 +1764,9 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     const lateRpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await late.rpc(fn, args);
 
-      if (fn === "apply_payment_outcome") now = 44_000;
+      if (fn === "apply_payment_outcome") {
+        now = 44_000;
+      }
 
       return answer;
     });
@@ -2131,12 +2151,16 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       calls.push({ fn, args });
 
-      if (fn === "money_due_work") return { data: due, error: null };
+      if (fn === "money_due_work") {
+        return { data: due, error: null };
+      }
 
       if (fn === "auto_post_staged_gift") {
         const answer = answers[GIFTS.indexOf(String(args.p_staged_gift_id))]!;
 
-        if (answer instanceof Error) throw answer;
+        if (answer instanceof Error) {
+          throw answer;
+        }
 
         return answer;
       }
@@ -2225,7 +2249,9 @@ describe("AL-2681 WP8b 2a-worker: the schedule posts an organization's clean gif
     const timed = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await rpc(fn, args);
 
-      if (fn === "auto_post_staged_gift") now += 30_000;
+      if (fn === "auto_post_staged_gift") {
+        now += 30_000;
+      }
 
       return answer;
     });
@@ -2524,10 +2550,11 @@ describe("AL-2681 the money schedule's other commands (PR 2901 review, the class
       ),
     );
 
-    for (const result of [readRefused, listRefused])
+    for (const result of [readRefused, listRefused]) {
       expect(
         result.parts.find((p) => p.part === "reconciliation"),
       ).toMatchObject({ handled: 0, failures: 1 });
+    }
   });
 
   it("the sweep: abandon_unpaid_intake answers unknown_anchor, which is a failure, not an intake handled", async () => {
@@ -2656,9 +2683,14 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
   ) {
     return vi.fn(
       async (fn: string, args: Record<string, unknown>, options?: Options) => {
-        if (fn !== slowFn) return base.rpc(fn, args);
+        if (fn !== slowFn) {
+          return base.rpc(fn, args);
+        }
 
-        if (options?.signal) signals.push(options.signal);
+        if (options?.signal) {
+          signals.push(options.signal);
+        }
+
         const answer = await base.rpc(fn, args);
         await new Promise((resolve) => setTimeout(resolve, 300));
 
@@ -2851,7 +2883,9 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await base.rpc(fn, args);
 
-      if (fn === "money_due_work") now = 10_000;
+      if (fn === "money_due_work") {
+        now = 10_000;
+      }
 
       return answer;
     });
@@ -2955,9 +2989,11 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
     const compared: string[] = [];
 
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      if (fn === "money_due_work") return { data: [accountDue()], error: null };
+      if (fn === "money_due_work") {
+        return { data: [accountDue()], error: null };
+      }
 
-      if (fn === "reconcile_payment_account")
+      if (fn === "reconcile_payment_account") {
         return {
           data: {
             outcome: "in_line",
@@ -2968,6 +3004,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
           },
           error: null,
         };
+      }
 
       if (fn === "compare_provider_payments") {
         const page = args.p_page as Page;
@@ -3029,7 +3066,9 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
       ) => {
         listed += 1;
 
-        if (listed >= pages) now = 31_000;
+        if (listed >= pages) {
+          now = 31_000;
+        }
 
         return world.list(account, page);
       },
@@ -3215,9 +3254,14 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
       async (fn: string, args: Record<string, unknown>, options?: Options) => {
         const answer = await base.rpc(fn, args);
 
-        if (fn !== slow) return answer;
+        if (fn !== slow) {
+          return answer;
+        }
 
-        if (options?.signal) signals.push(options.signal);
+        if (options?.signal) {
+          signals.push(options.signal);
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 300));
 
         return answer;
@@ -3231,7 +3275,9 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       const answer = await base.rpc(fn, args);
 
-      if (fn === "money_due_work") now = at;
+      if (fn === "money_due_work") {
+        now = at;
+      }
 
       return answer;
     });
@@ -3617,9 +3663,14 @@ describe("AL-2681 every database call of the money schedule is bounded (PR 2901 
 
         const answer = await base.rpc(fn, args);
 
-        if (fn !== "record_provider_operation_result") return answer;
+        if (fn !== "record_provider_operation_result") {
+          return answer;
+        }
 
-        if (options?.signal) signals.push(options.signal);
+        if (options?.signal) {
+          signals.push(options.signal);
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 300));
 
         return answer;
@@ -3958,7 +4009,7 @@ describe("ended account payment reads", () => {
         (c) => c.fn === "ended_payment_comparison" && c.args.p_reply,
       );
 
-      if (statusCode === 404)
+      if (statusCode === 404) {
         expect(reports.map((c) => c.args.p_reply)).toEqual([
           expect.objectContaining({
             missing: true,
@@ -3966,7 +4017,7 @@ describe("ended account payment reads", () => {
             has_more: false,
           }),
         ]);
-      else {
+      } else {
         expect(reports).toHaveLength(0);
         expect(result.parts.at(-1)?.failures).toBe(1);
       }

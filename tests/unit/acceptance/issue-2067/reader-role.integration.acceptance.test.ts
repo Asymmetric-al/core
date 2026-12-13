@@ -129,7 +129,9 @@ function psql(url: string, script: string, password?: string): PsqlResult {
     { input: script, encoding: "utf8", env, timeout: 60_000 },
   );
 
-  if (child.error) throw child.error;
+  if (child.error) {
+    throw child.error;
+  }
 
   return {
     status: child.status,
@@ -168,7 +170,9 @@ function readerUrl(adminUrl = ADMIN_URL): string {
     .filter((pair) => decodeURIComponent(pair.split("=")[0]!) !== "password")
     .join("&");
 
-  if (!url.hostname || url.hostname.startsWith("/")) url.hostname = "127.0.0.1";
+  if (!url.hostname || url.hostname.startsWith("/")) {
+    url.hostname = "127.0.0.1";
+  }
 
   return url.toString();
 }
@@ -373,8 +377,9 @@ describe.skipIf(!enabled)(
           expect(mine, fn.name).toHaveLength(1);
 
           // A scalar SETOF would be a row stream, not a count.
-          if (mine[0]?.name === "")
+          if (mine[0]?.name === "") {
             expect(mine[0]?.retset, fn.name).toBe("false");
+          }
         }
       }
     });

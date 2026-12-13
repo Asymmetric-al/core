@@ -309,7 +309,9 @@ function rulesEmptyContent({
   isBlocked: boolean;
   isLoading: boolean;
 }) {
-  if (isLoading) return <RulesLoadingState />;
+  if (isLoading) {
+    return <RulesLoadingState />;
+  }
 
   if (isBlocked) {
     return (

@@ -46,9 +46,13 @@ async function loadLocations() {
   function LocationsProbe() {
     const { data, isLoading, isError } = hooks.useLocations();
 
-    if (isLoading) return <p role="status">Loading locations</p>;
+    if (isLoading) {
+      return <p role="status">Loading locations</p>;
+    }
 
-    if (isError) return <p role="alert">Locations could not load</p>;
+    if (isError) {
+      return <p role="alert">Locations could not load</p>;
+    }
 
     return (
       <ul>
@@ -66,7 +70,9 @@ async function loadLocations() {
 }
 
 async function flushMicrotasks() {
-  for (let i = 0; i < 5; i += 1) await Promise.resolve();
+  for (let i = 0; i < 5; i += 1) {
+    await Promise.resolve();
+  }
 }
 
 beforeEach(() => {

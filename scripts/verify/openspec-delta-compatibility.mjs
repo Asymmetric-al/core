@@ -43,7 +43,9 @@ export async function verifyOpenSpecDeltaCompatibility(
       ),
     ).changes;
   } catch (error) {
-    if (error.code !== "ENOENT") throw error;
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
   }
 
   async function verifyTree(directory) {
@@ -52,15 +54,19 @@ export async function verifyOpenSpecDeltaCompatibility(
     try {
       entries = await readdir(directory, { withFileTypes: true });
     } catch (error) {
-      if (error.code === "ENOENT") return;
+      if (error.code === "ENOENT") {
+        return;
+      }
+
       throw error;
     }
 
     for (const entry of entries) {
       const file = path.join(directory, entry.name);
 
-      if (entry.isDirectory()) await verifyTree(file);
-      else if (entry.name === "spec.md") {
+      if (entry.isDirectory()) {
+        await verifyTree(file);
+      } else if (entry.name === "spec.md") {
         const capability = path
           .relative(repoRoot, file)
           .split(`${path.sep}specs${path.sep}`)

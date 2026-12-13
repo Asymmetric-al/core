@@ -21,7 +21,9 @@ export function SupportAgentSetupNotice({
 }) {
   const [dismissed, setDismissed] = useState(false);
 
-  if (dismissed || !visible) return null;
+  if (dismissed || !visible) {
+    return null;
+  }
 
   return (
     <Alert role="status">

@@ -40,9 +40,14 @@ async function fetchSummary(
 ): Promise<OrganizationFundsSummaryResponse> {
   const searchParams = new URLSearchParams();
 
-  if (period.dateFrom) searchParams.set("dateFrom", period.dateFrom);
+  if (period.dateFrom) {
+    searchParams.set("dateFrom", period.dateFrom);
+  }
 
-  if (period.dateTo) searchParams.set("dateTo", period.dateTo);
+  if (period.dateTo) {
+    searchParams.set("dateTo", period.dateTo);
+  }
+
   const query = searchParams.toString();
 
   const response = await ownApiFetch(

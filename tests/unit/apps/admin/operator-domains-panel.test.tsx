@@ -647,7 +647,9 @@ describe("the operator domains panel reads its routes' answers through their sch
           ? reads[Math.min(read++, reads.length - 1)]
           : writes[url];
 
-      if (!reply || reply === "offline") throw new TypeError("Failed to fetch");
+      if (!reply || reply === "offline") {
+        throw new TypeError("Failed to fetch");
+      }
 
       return jsonResponse(reply.body, reply.status ?? 200);
     });

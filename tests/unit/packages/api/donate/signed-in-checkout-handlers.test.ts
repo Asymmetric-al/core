@@ -581,9 +581,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         expect(response.status, String(key)).toBe(200);
         const request = (t.calls[0]!.args as { p_request: object }).p_request;
 
-        if (sent === undefined)
+        if (sent === undefined) {
           expect(request, String(key)).not.toHaveProperty("key");
-        else expect(request).toMatchObject({ key: sent });
+        } else {
+          expect(request).toMatchObject({ key: sent });
+        }
       }
 
       const guest = config(
@@ -641,9 +643,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         expect(response.status, String(returnHost)).toBe(200);
         const request = (t.calls[0]!.args as { p_request: object }).p_request;
 
-        if (sent === undefined)
+        if (sent === undefined) {
           expect(request, String(returnHost)).not.toHaveProperty("return_host");
-        else expect(request).toMatchObject({ return_host: sent });
+        } else {
+          expect(request).toMatchObject({ return_host: sent });
+        }
       }
 
       const guest = config(

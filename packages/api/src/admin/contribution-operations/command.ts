@@ -167,8 +167,9 @@ export function parseContributionCommand(
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
             rawResendOf,
           ))
-      )
+      ) {
         throw new ApiHttpError(400, "Invalid receipt delivery id.");
+      }
 
       const resendOf =
         typeof rawResendOf === "string" ? rawResendOf.toLowerCase() : undefined;

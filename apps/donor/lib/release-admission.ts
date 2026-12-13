@@ -45,15 +45,23 @@ export async function answerHomeAlias(
   if (isPublicReleaseAdmissionOn()) {
     const admission = await admitPublicRequest(host, "/");
 
-    if (admission.kind === "unavailable") return verifiedNameUnavailable();
+    if (admission.kind === "unavailable") {
+      return verifiedNameUnavailable();
+    }
 
-    if (admission.kind === "refused") return frontNotFound();
+    if (admission.kind === "refused") {
+      return frontNotFound();
+    }
   } else {
     const name = await lookUpVerifiedName(host, "website");
 
-    if (name.kind === "unavailable") return verifiedNameUnavailable();
+    if (name.kind === "unavailable") {
+      return verifiedNameUnavailable();
+    }
 
-    if (name.kind !== "admitted") return frontNotFound();
+    if (name.kind !== "admitted") {
+      return frontNotFound();
+    }
   }
 
   return homeRedirect(request);
@@ -75,7 +83,10 @@ async function siteNotFound(
   const headers = new Headers(anonymousRequest(request).headers);
   headers.delete(ROLE_CLASS_HEADER);
 
-  for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
+  for (const name of PAGE_SCOPE_HEADERS) {
+    headers.delete(name);
+  }
+
   headers.set(PATHNAME_HEADER, SITE_NOT_FOUND_ROUTE);
   headers.set(SITE_ID_HEADER, site.siteId);
   headers.set(NAME_GENERATION_HEADER, String(site.generation));
@@ -101,7 +112,9 @@ export async function admitOnOrganizationName(
   const codeOwned = isCodeOwnedPath(pathname);
   const admission = await admitPublicRequest(host, codeOwned ? null : pathname);
 
-  if (admission.kind === "unavailable") return verifiedNameUnavailable();
+  if (admission.kind === "unavailable") {
+    return verifiedNameUnavailable();
+  }
 
   if (admission.kind === "refused") {
     return admission.site && !codeOwned

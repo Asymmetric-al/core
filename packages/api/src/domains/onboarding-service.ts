@@ -434,7 +434,10 @@ async function checkBeforeDeadline(
     return startUnavailable;
   }
 
-  if (started === DEADLINE_PASSED) return startUnavailable;
+  if (started === DEADLINE_PASSED) {
+    return startUnavailable;
+  }
+
   const observedAt = started;
 
   const expectedProjectId = EXPECTED_PROJECT_IDS[domain.expected_project];
@@ -443,7 +446,9 @@ async function checkBeforeDeadline(
     ports.projectReadback.readAttachment(domain.host, domain.expected_project),
   );
 
-  if (attachment === DEADLINE_PASSED) return deadlinePassed("routing");
+  if (attachment === DEADLINE_PASSED) {
+    return deadlinePassed("routing");
+  }
 
   if (attachment.kind === "unavailable") {
     return {
@@ -587,7 +592,9 @@ async function checkBeforeDeadline(
       };
     }
 
-    if (controlTxt === DEADLINE_PASSED) return deadlinePassed("control");
+    if (controlTxt === DEADLINE_PASSED) {
+      return deadlinePassed("control");
+    }
 
     if (!txtMatchesDigestHex(controlTxt, challengeSha)) {
       observations.push({
@@ -601,7 +608,9 @@ async function checkBeforeDeadline(
       });
       const saved = await persistObservations(observations, "control");
 
-      if (!saved.ok) return saved.outcome;
+      if (!saved.ok) {
+        return saved.outcome;
+      }
 
       return {
         ok: false,
@@ -639,7 +648,9 @@ async function checkBeforeDeadline(
     };
   }
 
-  if (dnsAddresses === DEADLINE_PASSED) return deadlinePassed("routing");
+  if (dnsAddresses === DEADLINE_PASSED) {
+    return deadlinePassed("routing");
+  }
 
   const hasDnsPointing =
     dnsAddresses.a.length > 0 ||
@@ -659,7 +670,9 @@ async function checkBeforeDeadline(
     });
     const saved = await persistObservations(observations, "routing");
 
-    if (!saved.ok) return saved.outcome;
+    if (!saved.ok) {
+      return saved.outcome;
+    }
 
     return {
       ok: false,
@@ -704,7 +717,9 @@ async function checkBeforeDeadline(
     }),
   );
 
-  if (frontProbe === DEADLINE_PASSED) return deadlinePassed("https");
+  if (frontProbe === DEADLINE_PASSED) {
+    return deadlinePassed("https");
+  }
 
   const frontAnswer = await within((signal) =>
     ports.probeTransport.fetchSignedProbe({
@@ -715,7 +730,9 @@ async function checkBeforeDeadline(
     }),
   );
 
-  if (frontAnswer === DEADLINE_PASSED) return deadlinePassed("https");
+  if (frontAnswer === DEADLINE_PASSED) {
+    return deadlinePassed("https");
+  }
 
   if (!frontAnswer.ok && frontAnswer.outage) {
     return {
@@ -749,7 +766,9 @@ async function checkBeforeDeadline(
     });
     const saved = await persistObservations(observations, "https");
 
-    if (!saved.ok) return saved.outcome;
+    if (!saved.ok) {
+      return saved.outcome;
+    }
 
     return {
       ok: false,
@@ -821,7 +840,9 @@ async function checkBeforeDeadline(
   }
 
   if (refused && outage) {
-    if (unfinished) return deadlinePassed("refusals");
+    if (unfinished) {
+      return deadlinePassed("refusals");
+    }
 
     return {
       ok: false,
@@ -841,7 +862,9 @@ async function checkBeforeDeadline(
   });
   const saved = await persistObservations(observations, "refusals");
 
-  if (!saved.ok) return saved.outcome;
+  if (!saved.ok) {
+    return saved.outcome;
+  }
 
   if (!refused) {
     return {

@@ -296,7 +296,10 @@ function useNativeCollectionWorkspace({
               showSlugChip?: boolean;
             }>(studioConfig.preferences.workspace);
 
-            if (!pref) return;
+            if (!pref) {
+              return;
+            }
+
             setWorkspace({
               inspectorOpen:
                 typeof pref.inspectorOpen === "boolean"

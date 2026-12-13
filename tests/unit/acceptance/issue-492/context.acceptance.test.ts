@@ -62,8 +62,10 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
     const lines = (f: string) =>
       diags.filter((d) => d.file.endsWith(f)).map((d) => d.line);
 
-    for (const f of Object.keys(cases))
+    for (const f of Object.keys(cases)) {
       expect(lines(f), f).toEqual(f.endsWith("ok.ts") ? [] : [4]);
+    }
+
     expect(
       diags.filter(H.inCapDir).filter((d) => !d.file.includes("acc492-")),
     ).toEqual([]);
@@ -135,10 +137,15 @@ describe("#492 criterion 8: errors disclose only the code", () => {
     expect(err.message).toBe(code);
     const own = Object.values(err).map(String);
 
-    for (const v of own) expect([code, err.name]).toContain(v);
+    for (const v of own) {
+      expect([code, err.name]).toContain(v);
+    }
+
     const surface = `${err.message} ${String(err)} ${JSON.stringify(err)} ${own}`;
 
-    for (const s of SECRETS) expect(surface, `leaks ${s}`).not.toContain(s);
+    for (const s of SECRETS) {
+      expect(surface, `leaks ${s}`).not.toContain(s);
+    }
   });
 });
 

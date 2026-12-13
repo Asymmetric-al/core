@@ -79,13 +79,17 @@ export const SuggestionList = React.forwardRef<
     const viewport = viewportRef.current;
     const option = activeOptionRef.current;
 
-    if (!viewport || !option) return;
+    if (!viewport || !option) {
+      return;
+    }
+
     // Scroll only the popup, so keyboard navigation never moves the editor/page.
     const top = option.offsetTop - viewport.offsetTop;
     const bottom = top + option.offsetHeight;
 
-    if (top < viewport.scrollTop) viewport.scrollTop = top;
-    else if (bottom > viewport.scrollTop + viewport.clientHeight) {
+    if (top < viewport.scrollTop) {
+      viewport.scrollTop = top;
+    } else if (bottom > viewport.scrollTop + viewport.clientHeight) {
       viewport.scrollTop = bottom - viewport.clientHeight;
     }
   }, [activeIndex, items]);
@@ -93,7 +97,10 @@ export const SuggestionList = React.forwardRef<
   const select = (index: number) => {
     const item = items[index];
 
-    if (!item) return;
+    if (!item) {
+      return;
+    }
+
     command(item);
   };
 

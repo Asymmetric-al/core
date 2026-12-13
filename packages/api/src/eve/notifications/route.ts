@@ -41,7 +41,9 @@ async function adminView(input: {
     tenantId: input.tenantId,
   });
 
-  if (!governance) throw new Error("Eve governance state is unavailable.");
+  if (!governance) {
+    throw new Error("Eve governance state is unavailable.");
+  }
 
   return loadEveNotificationAdminView({
     policyVersion: governance.stateVersion,

@@ -182,7 +182,8 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       decisionSummary: "decision_summary",
     });
 
-    for (const column of Object.values(PLATFORM_HISTORY_COLUMNS))
+    for (const column of Object.values(PLATFORM_HISTORY_COLUMNS)) {
       expect(ROW).toHaveProperty(column);
+    }
   });
 });

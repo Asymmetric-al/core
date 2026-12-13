@@ -37,7 +37,9 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (directory) await rm(directory, { recursive: true, force: true });
+  if (directory) {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 for (const theme of ["light", "dark"]) {

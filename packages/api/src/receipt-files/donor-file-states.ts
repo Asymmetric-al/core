@@ -41,9 +41,14 @@ function inGroups<T>(values: readonly T[]): T[][] {
 }
 
 function claimIsLive(file: StateRow | undefined, now: number) {
-  if (file?.status !== "rendering") return false;
+  if (file?.status !== "rendering") {
+    return false;
+  }
 
-  if (typeof file.claimed_at !== "string") return false;
+  if (typeof file.claimed_at !== "string") {
+    return false;
+  }
+
   const claimedAt = Date.parse(file.claimed_at);
 
   return Number.isFinite(claimedAt) && claimedAt >= now - CLAIM_LEASE_MS;
@@ -69,7 +74,9 @@ export async function loadDonorReceiptFiles(
   const files = new Map<string, DonorPortalReceiptFile>();
   const giftIds = [...new Set(input.postedGiftIds)];
 
-  if (giftIds.length === 0) return files;
+  if (giftIds.length === 0) {
+    return files;
+  }
 
   const rpcClient = sessionClient as unknown as ReceiptFileStateClient;
   const latestByGift = new Map<string, StateRow>();

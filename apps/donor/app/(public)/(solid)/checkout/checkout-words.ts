@@ -90,9 +90,13 @@ export type RepeatPrompt = {
 };
 
 export function repeatAge(minutes: number): string {
-  if (minutes < 1) return "just now";
+  if (minutes < 1) {
+    return "just now";
+  }
 
-  if (minutes < 2) return "about a minute ago";
+  if (minutes < 2) {
+    return "about a minute ago";
+  }
 
   return `about ${Math.floor(minutes)} minutes ago`;
 }
@@ -114,7 +118,9 @@ export function repeatRecipient(
 ): string {
   const shown = name ? printable(name) : "";
 
-  if (shown) return shown;
+  if (shown) {
+    return shown;
+  }
 
   return kind === "missionary" ? "this missionary" : "this fund";
 }
@@ -126,12 +132,14 @@ export function repeatPromptWords(
 ): { text: string; confirm: string; stop: string } {
   const gift = money(prompt.amountCents);
 
-  if (prompt.state === "unavailable")
+  if (prompt.state === "unavailable") {
     return {
       text: `We couldn't check your earlier payment. This page hasn't taken another payment. Continue with this ${gift} gift or stop here.`,
       confirm: `Continue with this ${gift} gift`,
       stop: "Stop here",
     };
+  }
+
   const earlier = money(prompt.priorAmountCents ?? 0);
   const when = repeatAge(prompt.minutesAgo ?? 0);
 
@@ -151,7 +159,9 @@ export function recipientLine(
   kind: "fund" | "missionary",
   name: string | null,
 ): string {
-  if (name) return `Your gift goes to ${name}.`;
+  if (name) {
+    return `Your gift goes to ${name}.`;
+  }
 
   return kind === "missionary"
     ? CHECKOUT_WORDS.toMissionary
@@ -217,9 +227,13 @@ export function claimWords(
     | { state: "unsupported" }
     | { state: "unstorable"; mayHavePayment: boolean },
 ): string {
-  if (claim.state === "busy") return CHECKOUT_WORDS.openElsewhere;
+  if (claim.state === "busy") {
+    return CHECKOUT_WORDS.openElsewhere;
+  }
 
-  if (claim.state === "unsupported") return CHECKOUT_WORDS.noLocks;
+  if (claim.state === "unsupported") {
+    return CHECKOUT_WORDS.noLocks;
+  }
 
   return notStoredWords(claim.mayHavePayment);
 }
@@ -264,10 +278,14 @@ function waitOf(seconds: unknown): string | null {
     !Number.isInteger(seconds) ||
     seconds < 1 ||
     seconds > 600
-  )
+  ) {
     return null;
+  }
 
-  if (seconds < 60) return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  if (seconds < 60) {
+    return seconds === 1 ? "1 second" : `${seconds} seconds`;
+  }
+
   const minutes = Math.ceil(seconds / 60);
 
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
@@ -276,10 +294,11 @@ function waitOf(seconds: unknown): string | null {
 function bucketWords(refusal: IntakeRefusal): string {
   const wait = waitOf(refusal.retryAfterSeconds);
 
-  if (refusal.bucket === "person")
+  if (refusal.bucket === "person") {
     return wait
       ? `You've started several gifts recently. Your card wasn't charged. Try again in ${wait}.`
       : CHECKOUT_WORDS.personBucket;
+  }
 
   return wait
     ? `Many people are giving from this network. Your card wasn't charged. Your details are saved: try again in ${wait}.`
@@ -294,49 +313,78 @@ export function intakeRefusalWords(
   const { status, error } = refusal;
 
   if (paymentMayExist && !ABOUT_THIS_ATTEMPT.has(error)) {
-    if (status === 401) return CHECKOUT_WORDS.signInRequiredUnconfirmed;
+    if (status === 401) {
+      return CHECKOUT_WORDS.signInRequiredUnconfirmed;
+    }
 
-    if (error === "giving_unavailable")
+    if (error === "giving_unavailable") {
       return CHECKOUT_WORDS.unavailableUnconfirmed;
+    }
 
-    if (error === "no_donor_account")
+    if (error === "no_donor_account") {
       return CHECKOUT_WORDS.noDonorAccountUnconfirmed;
+    }
 
     return CHECKOUT_WORDS.unconfirmed;
   }
 
-  if (status === 429) return bucketWords(refusal);
+  if (status === 429) {
+    return bucketWords(refusal);
+  }
 
-  if (status === 401)
+  if (status === 401) {
     return guestOffered
       ? CHECKOUT_WORDS.signInRequired
       : CHECKOUT_WORDS.signInRequiredNoGuest;
+  }
 
-  if (error === "giving_unavailable") return CHECKOUT_WORDS.unavailable;
+  if (error === "giving_unavailable") {
+    return CHECKOUT_WORDS.unavailable;
+  }
 
-  if (error === "payment_not_started") return CHECKOUT_WORDS.notStarted;
+  if (error === "payment_not_started") {
+    return CHECKOUT_WORDS.notStarted;
+  }
 
-  if (error === "challenge_required" || error === "challenge_failed")
+  if (error === "challenge_required" || error === "challenge_failed") {
     return CHECKOUT_WORDS.challenge;
+  }
 
-  if (error === "lines_span_entities") return CHECKOUT_WORDS.linesSpanEntities;
+  if (error === "lines_span_entities") {
+    return CHECKOUT_WORDS.linesSpanEntities;
+  }
 
-  if (error === "target_not_found") return CHECKOUT_WORDS.targetNotFound;
+  if (error === "target_not_found") {
+    return CHECKOUT_WORDS.targetNotFound;
+  }
 
-  if (error === "contact_required") return CHECKOUT_WORDS.contactRequired;
+  if (error === "contact_required") {
+    return CHECKOUT_WORDS.contactRequired;
+  }
 
-  if (error === "actor_not_admitted" || error === "actor_required")
+  if (error === "actor_not_admitted" || error === "actor_required") {
     return CHECKOUT_WORDS.actorRefused;
+  }
 
-  if (error === "no_donor_account") return CHECKOUT_WORDS.noDonorAccount;
+  if (error === "no_donor_account") {
+    return CHECKOUT_WORDS.noDonorAccount;
+  }
 
-  if (error === "idempotency_key_reused") return CHECKOUT_WORDS.keyReused;
+  if (error === "idempotency_key_reused") {
+    return CHECKOUT_WORDS.keyReused;
+  }
 
-  if (error === "gift_closed") return CHECKOUT_WORDS.giftClosed;
+  if (error === "gift_closed") {
+    return CHECKOUT_WORDS.giftClosed;
+  }
 
-  if (error === "payment_unconfirmed") return CHECKOUT_WORDS.earlierConfirming;
+  if (error === "payment_unconfirmed") {
+    return CHECKOUT_WORDS.earlierConfirming;
+  }
 
-  if (error === "gift_already_completed") return CHECKOUT_WORDS.alreadyReceived;
+  if (error === "gift_already_completed") {
+    return CHECKOUT_WORDS.alreadyReceived;
+  }
 
   if (
     error === "amount_out_of_range" &&
@@ -344,15 +392,17 @@ export function intakeRefusalWords(
     typeof refusal.maxCents === "number" &&
     typeof refusal.currency === "string" &&
     refusal.currency.length === 3
-  )
+  ) {
     return amountOutOfRange(
       refusal.minCents,
       refusal.maxCents,
       refusal.currency,
     );
+  }
 
-  if (DETAIL_REFUSALS.has(error) || error === "amount_out_of_range")
+  if (DETAIL_REFUSALS.has(error) || error === "amount_out_of_range") {
     return CHECKOUT_WORDS.detailsRefused;
+  }
 
   return CHECKOUT_WORDS.notStarted;
 }
@@ -367,26 +417,32 @@ export const FINAL_STATES = new Set(["succeeded", "processing"]);
 export function paymentStateNotice(payment: HeldPayment): CheckoutNotice {
   const { status } = payment;
 
-  if (status === "succeeded")
+  if (status === "succeeded") {
     return { tone: "success", text: CHECKOUT_WORDS.received };
+  }
 
-  if (status === "processing")
+  if (status === "processing") {
     return { tone: "info", text: CHECKOUT_WORDS.pending };
+  }
 
-  if (status === "canceled")
+  if (status === "canceled") {
     return { tone: "error", text: CHECKOUT_WORDS.paymentCancelled };
+  }
 
-  if (status === "requires_action")
+  if (status === "requires_action") {
     return { tone: "error", text: CHECKOUT_WORDS.cardCheckUnfinished };
+  }
 
   if (
     status === "requires_payment_method" &&
     payment.last_payment_error?.code === "payment_intent_authentication_failure"
-  )
+  ) {
     return { tone: "error", text: CHECKOUT_WORDS.cancelled };
+  }
 
-  if (status === "requires_payment_method" && payment.last_payment_error)
+  if (status === "requires_payment_method" && payment.last_payment_error) {
     return { tone: "error", text: CHECKOUT_WORDS.declined };
+  }
 
   return { tone: "error", text: CHECKOUT_WORDS.notStarted };
 }

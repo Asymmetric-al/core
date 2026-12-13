@@ -51,7 +51,10 @@ const recordAnswerSchema = z.union([
 export type RecordDomainCheckAnswer = z.infer<typeof recordAnswerSchema>;
 
 function resolveAdmin(client?: DomainWorkerRpcClient): DomainWorkerRpcClient {
-  if (client) return client;
+  if (client) {
+    return client;
+  }
+
   const admin = getAdminClient();
 
   if (!admin.client) {
@@ -122,7 +125,9 @@ const DATABASE_OFFSET_HOURS_MAX = 15;
 function isDatabaseTimestamp(text: string): boolean {
   const parts = DATABASE_TIMESTAMP.exec(text);
 
-  if (!parts) return false;
+  if (!parts) {
+    return false;
+  }
 
   const [
     year = 0,

@@ -105,18 +105,23 @@ export const REFUSAL_TEXT: Record<string, string> = {
 };
 
 export function restoreEnv(name: string, value: string | undefined) {
-  if (value === undefined) delete process.env[name];
-  else process.env[name] = value;
+  if (value === undefined) {
+    delete process.env[name];
+  } else {
+    process.env[name] = value;
+  }
 }
 
 export function absent(value: unknown, extra: string[] = []) {
   const text = JSON.stringify(value).toLowerCase();
 
-  for (const word of [...IDENTITY, ...extra])
+  for (const word of [...IDENTITY, ...extra]) {
     expect(text, `the body holds ${word}`).not.toContain(word.toLowerCase());
+  }
 
-  for (const key of IDENTITY_KEYS)
+  for (const key of IDENTITY_KEYS) {
     expect(text, `the body holds the key ${key}`).not.toContain(`"${key}"`);
+  }
 }
 
 export async function api(
@@ -282,8 +287,10 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
     ![url, database].every((value) =>
       ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
     )
-  )
+  ) {
     throw Error("A disposable local Supabase stack is required");
+  }
+
   process.env.NEXT_PUBLIC_SUPABASE_URL = url;
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
   delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -321,7 +328,9 @@ export async function provisionWorkerRecordStack(): Promise<pg.Client> {
     const sql = (text: string, values: unknown[] = []) =>
       db.query(
         text.replace(/:(\w+)/g, (_m, key: string) => {
-          if (!(key in v)) throw Error(`no fixture value ${key}`);
+          if (!(key in v)) {
+            throw Error(`no fixture value ${key}`);
+          }
 
           return `'${v[key]}'`;
         }),
@@ -476,7 +485,7 @@ export async function cleanupWorkerRecordStack() {
   restoreEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", publicEnv.publishable);
 
   try {
-    if (db)
+    if (db) {
       try {
         await db.query("rollback").catch(() => undefined);
         await db.query("begin");
@@ -499,8 +508,10 @@ export async function cleanupWorkerRecordStack() {
             "delete from authz.memberships where tenant_id = any($1::uuid[])",
             "delete from private.staff_session_proofs where tenant_id = any($1::uuid[])",
             "delete from public.tenants where id = any($1::uuid[])",
-          ])
+          ]) {
             await db.query(statement, [[TA, TB]]);
+          }
+
           await db.query("commit");
         } catch (error) {
           await db.query("rollback");
@@ -509,6 +520,7 @@ export async function cleanupWorkerRecordStack() {
       } finally {
         await db.end();
       }
+    }
   } finally {
     const failures: string[] = [];
 
@@ -520,7 +532,7 @@ export async function cleanupWorkerRecordStack() {
       ...extra.map((userId): [string, string] => [userId, userId]),
     ];
 
-    for (const [who, userId] of logins)
+    for (const [who, userId] of logins) {
       try {
         const deleted = await api(`auth/v1/admin/users/${userId}`, {
           key: service,
@@ -528,10 +540,13 @@ export async function cleanupWorkerRecordStack() {
           method: "DELETE",
         });
 
-        if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
+        if (!deleted.ok) {
+          failures.push(`${who}: ${deleted.status}`);
+        }
       } catch (error) {
         failures.push(`${who}: ${String(error)}`);
       }
+    }
 
     expect(failures, "auth users the fixture could not delete").toEqual([]);
   }

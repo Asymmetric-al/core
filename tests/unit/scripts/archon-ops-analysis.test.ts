@@ -69,8 +69,9 @@ describe("analysis evidence redaction", () => {
       "whsec_QUJD",
       "abc.def",
       "ghs_123",
-    ])
+    ]) {
       expect(text).not.toContain(secret);
+    }
   });
 });
 

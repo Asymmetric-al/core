@@ -154,7 +154,8 @@ describe("the admin's verdict on Payload's own pool (832)", () => {
       'createMigrationHealthRoute("admin", {\n  readCmsPool: readAdminPayloadPoolVerdict,\n})',
     );
 
-    for (const app of ["donor", "missionary"])
+    for (const app of ["donor", "missionary"]) {
       expect(route(app)).not.toContain("readCmsPool");
+    }
   });
 });

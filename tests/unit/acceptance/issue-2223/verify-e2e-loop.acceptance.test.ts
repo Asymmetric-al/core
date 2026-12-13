@@ -69,8 +69,10 @@ describe("#2223 criterion 8: attempt count is validated before any spawn", () =>
       expect(r.status, r.stderr).toBe(1);
       expect(r.calls.loop).toEqual(Array.from({ length: n }, () => VERIFY));
 
-      for (let k = 1; k <= n; k++)
+      for (let k = 1; k <= n; k++) {
         expect(r.stderr).toContain(`Attempt ${k}/${n}\n`);
+      }
+
       expect(r.stderr).toContain(`Reached max attempts (${n}) without a pass`);
       expect(r.stdout.trim().split("\n")).toEqual(
         Array.from({ length: n }, () => FAIL.stdout!.trim()),
@@ -180,10 +182,12 @@ describe("#2223 criterion 6: loop interface unchanged", () => {
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("Failures:\n");
 
-    for (const n of [1, 2, 3])
+    for (const n of [1, 2, 3]) {
       expect(r.stderr).toContain(
         `t${n}: m${n} | trace: /t${n}.zip | video: /v${n}.webm`,
       );
+    }
+
     expect(r.stderr).not.toContain("t4: m4");
   });
   it("end to end through the real wrapper: a failing E2E run is never a loop pass", () => {

@@ -94,7 +94,9 @@ async function signInOnOrigin(
 
       return;
     } catch {
-      if (away(new URL(page.url()))) return;
+      if (away(new URL(page.url()))) {
+        return;
+      }
     }
   }
 
@@ -183,7 +185,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
   let recorder: Awaited<ReturnType<typeof invitationRecorder>> | undefined;
 
   test.beforeAll(async () => {
-    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
+    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") {
+      return;
+    }
 
     adminUser = await createConfirmedLogin(env, "admin");
     regularStaff = await createConfirmedLogin(env, "staff");
@@ -302,7 +306,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
   }
 
   async function removeProofRecords() {
-    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") return;
+    if (!env?.dbUrl || test.info().project.name !== "auth-mail-admin") {
+      return;
+    }
 
     const people = [
       adminUser,
@@ -362,7 +368,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
       ]);
     });
 
-    for (const id of newLogins) await deleteUser(env, id);
+    for (const id of newLogins) {
+      await deleteUser(env, id);
+    }
 
     for (const person of people) {
       await deleteUser(env, person.userId);
@@ -573,8 +581,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
           "CDN-Cache-Control": "no-store",
           "Vercel-CDN-Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",
-        }))
+        })) {
           expect(res.headers.get(name), `${method} ${name}`).toBe(value);
+        }
       }
 
       expect(
@@ -752,7 +761,10 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
 
         await expect(button.or(refused).first()).toBeVisible();
 
-        if (await refused.isVisible()) break;
+        if (await refused.isVisible()) {
+          break;
+        }
+
         await button.click();
       }
 
@@ -1109,8 +1121,9 @@ test.describe("AL-2676 WP3c: Members screen, invitations, doorway, and role chan
     for (const row of records.rows) {
       expect(row.recipient_kind).toBe("typed");
 
-      for (const address of [noContact, bounced, spam, uncertain, failing])
+      for (const address of [noContact, bounced, spam, uncertain, failing]) {
         expect(row.text).not.toContain(address);
+      }
     }
 
     await withOwner(stack, (db) =>

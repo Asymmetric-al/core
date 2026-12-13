@@ -117,10 +117,11 @@ function splitArgs(args) {
 export function guardConfigPush(args) {
   const { words } = splitArgs(args);
 
-  if (words[0] === "config" && words[1] === "push")
+  if (words[0] === "config" && words[1] === "push") {
     throw new Error(
       "refusing to run config push: supabase/config.toml would switch TOTP multi-factor off on the hosted project and replace its site URL and redirect allowlist with local values. WP3 makes each hosted project's site URL and redirect allowlist source; until then change hosted Auth settings in the Supabase dashboard.",
     );
+  }
 }
 
 /**
@@ -131,7 +132,9 @@ export function guardConfigPush(args) {
 export function parseResetTarget(args) {
   const { words, flags } = splitArgs(args);
 
-  if (words[0] !== "db" || words[1] !== "reset") return null;
+  if (words[0] !== "db" || words[1] !== "reset") {
+    return null;
+  }
 
   const refuse = (why) => {
     throw new Error(`refusing to reset: ${why}`);
@@ -141,11 +144,15 @@ export function parseResetTarget(args) {
   const on = (name) => flags.has(name) && last(name) !== "false";
 
   const valued = (name) => {
-    if (!flags.has(name)) return null;
+    if (!flags.has(name)) {
+      return null;
+    }
+
     const value = last(name);
 
-    if (typeof value !== "string" || !value.trim())
+    if (typeof value !== "string" || !value.trim()) {
       refuse(`${name} needs a value`);
+    }
 
     return value.trim();
   };
@@ -155,15 +162,21 @@ export function parseResetTarget(args) {
   const workdir = valued("--workdir");
   const linked = on("--linked");
 
-  if ([url !== null, linked, on("--local")].filter(Boolean).length > 1)
+  if ([url !== null, linked, on("--local")].filter(Boolean).length > 1) {
     refuse("the command names more than one of --db-url, --linked and --local");
+  }
 
-  if (projectRef !== null && !linked)
+  if (projectRef !== null && !linked) {
     refuse("--project-ref is accepted only with --linked");
+  }
 
-  if (url !== null) return { kind: "db-url", url };
+  if (url !== null) {
+    return { kind: "db-url", url };
+  }
 
-  if (linked) return { kind: "linked", projectRef, workdir };
+  if (linked) {
+    return { kind: "linked", projectRef, workdir };
+  }
 
   return { kind: "local", workdir };
 }
@@ -180,10 +193,11 @@ export function parseQueryRows(output) {
     rows = null;
   }
 
-  if (!Array.isArray(rows))
+  if (!Array.isArray(rows)) {
     throw new Error(
       `the CLI printed no rows: ${output.trim().split("\n").pop()?.slice(0, 200) ?? ""}`,
     );
+  }
 
   return rows;
 }
@@ -197,7 +211,9 @@ let invocation;
  * or, under SUPABASE_CLI_FORCE_PINNED=1, an error that says to install it.
  */
 function cliInvocation() {
-  if (invocation) return invocation;
+  if (invocation) {
+    return invocation;
+  }
 
   const probe = spawnSync("supabase", ["--version"], {
     stdio: "pipe",
@@ -208,13 +224,16 @@ function cliInvocation() {
   const found =
     !probe.error && probe.status === 0 ? probe.stdout.toString().trim() : null;
 
-  if (found === pinnedVersion)
+  if (found === pinnedVersion) {
     return (invocation = { command: "supabase", prefix: [], global: true });
+  }
 
-  if (forcePinned)
+  if (forcePinned) {
     throw new Error(
       `the Supabase CLI ${pinnedVersion} must be installed on the PATH (found ${found || "none"}). The release workflow installs it with supabase/setup-cli; elsewhere install that version (https://supabase.com/docs/guides/local-development/cli/getting-started) and run again.`,
     );
+  }
+
   const npmProject = mkdtempSync(path.join(tmpdir(), "core-supabase-npx-"));
   process.on("exit", () =>
     rmSync(npmProject, { recursive: true, force: true }),
@@ -237,8 +256,9 @@ function captureCli(args) {
     shell: useShell,
   });
 
-  if (result.error)
+  if (result.error) {
     throw new Error(`could not run the Supabase CLI: ${result.error.message}`);
+  }
 
   return result;
 }
@@ -255,10 +275,11 @@ function readLocalDatabaseUrl({ workdir }) {
   const url =
     result.status === 0 ? parseStatusDatabaseUrl(result.stdout ?? "") : null;
 
-  if (!url)
+  if (!url) {
     throw new Error(
       "refusing to reset: the local Supabase stack's database URL could not be read (is `bun run supabase -- start` running?)",
     );
+  }
 
   return url;
 }
@@ -287,10 +308,11 @@ function readLinkedMarker({ projectRef, workdir }) {
 
     const rows = parseQueryRows(`${result.stdout ?? ""}`);
 
-    if (result.status !== 0 || rows.length !== 1)
+    if (result.status !== 0 || rows.length !== 1) {
       throw new Error(
         `the CLI could not read the marker: ${(result.stderr ?? "").trim().split("\n").pop() ?? ""}`,
       );
+    }
 
     return rows[0]?.kind ?? null;
   } finally {
@@ -312,18 +334,21 @@ export function guardReset(
 ) {
   const target = parseResetTarget(args);
 
-  if (!target) return null;
+  if (!target) {
+    return null;
+  }
 
-  if (target.kind === "db-url")
+  if (target.kind === "db-url") {
     requireUrl({ databaseUrl: target.url, action: "reset" });
-  else if (target.kind === "local")
+  } else if (target.kind === "local") {
     requireUrl({ databaseUrl: localUrl(target), action: "reset" });
-  else
+  } else {
     requireDisposableTarget({
       where: `the linked project${target.projectRef ? ` ${target.projectRef}` : ""}`,
       action: "reset",
       readKind: () => readLinked(target),
     });
+  }
 
   return target;
 }
@@ -374,12 +399,13 @@ export function main(args = process.argv.slice(2)) {
     shell: useShell,
   });
 
-  if (result.error)
+  if (result.error) {
     console.error(
       global
         ? `error: Failed to execute global supabase CLI: ${result.error.message}`
         : `error: Failed to execute pinned Supabase CLI fallback: ${result.error.message}`,
     );
+  }
 
   return result.status ?? 1;
 }
@@ -388,4 +414,6 @@ const invokedDirectly =
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-if (invokedDirectly) process.exit(main());
+if (invokedDirectly) {
+  process.exit(main());
+}

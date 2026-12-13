@@ -72,8 +72,9 @@ const gitExecutable =
 afterEach(() => {
   vi.restoreAllMocks();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture(route = "review") {
@@ -253,8 +254,9 @@ describe("freeze caller cleanup boundary", () => {
     async (failure) => {
       const { head, receipt, entries } = fixture();
       state.execute.mockImplementation(async () => {
-        if (failure === "executor cleanup error")
+        if (failure === "executor cleanup error") {
           throw new CheckCleanupError(receipt);
+        }
 
         return receipt;
       });
@@ -312,7 +314,9 @@ describe("freeze caller cleanup boundary", () => {
         if (operation === step) {
           receipt.command = input.command;
 
-          if (failure === "thrown") throw new CheckCleanupError(receipt);
+          if (failure === "thrown") {
+            throw new CheckCleanupError(receipt);
+          }
 
           return receipt;
         }
@@ -384,8 +388,9 @@ describe("freeze caller cleanup boundary", () => {
           ) => {
             const document = documents.get(name);
 
-            if (document.revision !== options.ifRevision)
+            if (document.revision !== options.ifRevision) {
               throw new StateConflict("conflict", null);
+            }
 
             const lease =
               options.lease === "release"

@@ -61,11 +61,12 @@ describe("packages/missionary/components/add-partner-form-model", () => {
       { type: "Individual" as const },
       { frequency: "Monthly" as const },
       { location: "Boulder, CO" },
-    ])
+    ]) {
       expect([changed, partnerIntent({ ...VALUES, ...changed })]).not.toEqual([
         changed,
         intent,
       ]);
+    }
   });
 
   it("leaves a name blank exactly when the database's safety normalization leaves nothing, for every code point alone", () => {

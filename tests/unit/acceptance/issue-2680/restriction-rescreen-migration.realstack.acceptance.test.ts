@@ -219,8 +219,10 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
         directFund,
         designation,
         rich,
-      ])
+      ]) {
         expected(id, "withdrawn", "worker_restriction");
+      }
+
       expected(unreadable, "withdrawn", "manual");
       expected(world.releases.home, "live", null);
       expected(foreign, "live", null);

@@ -43,11 +43,17 @@ export function localSupabaseSteps(): WorkflowStep[] {
 export function expectedCondition(step: WorkflowStep): string | undefined {
   const name = String(step.name ?? "");
 
-  if (RUNS_ONLY_WHEN_NOTHING_FAILED.includes(name)) return undefined;
+  if (RUNS_ONLY_WHEN_NOTHING_FAILED.includes(name)) {
+    return undefined;
+  }
 
-  if (RUNS_ONLY_AFTER_A_FAILURE.includes(name)) return "failure()";
+  if (RUNS_ONLY_AFTER_A_FAILURE.includes(name)) {
+    return "failure()";
+  }
 
-  if (BROWSER_JOURNEYS.includes(name)) return SETUP_AND_BROWSER_READY;
+  if (BROWSER_JOURNEYS.includes(name)) {
+    return SETUP_AND_BROWSER_READY;
+  }
 
   return SETUP_READY;
 }

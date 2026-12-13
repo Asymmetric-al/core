@@ -46,7 +46,10 @@ type ConnectedPaymentIntents = {
 };
 
 function chargeTime(charge: unknown): number | null {
-  if (typeof charge !== "object" || charge === null) return null;
+  if (typeof charge !== "object" || charge === null) {
+    return null;
+  }
+
   const created = (charge as { created?: unknown }).created;
 
   return typeof created === "number" ? created : null;
@@ -212,7 +215,9 @@ export async function moneyScheduleHandler(
     /^comparison_(refused|unrecorded)/.test(p.error ?? ""),
   );
 
-  if (refused?.error) throw new Error(refused.error);
+  if (refused?.error) {
+    throw new Error(refused.error);
+  }
 
   return result;
 }

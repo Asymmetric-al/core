@@ -207,7 +207,10 @@ it.skipIf(!ADMIN_URL)(
       await replay.build(
         (file) => file.slice(0, 14) > "20270152020000",
         async (file) => {
-          if (!file.startsWith(start + "_")) return;
+          if (!file.startsWith(start + "_")) {
+            return;
+          }
+
           const db = await replay.db();
           await db.query("begin");
           await plant(db, org, "upgrade");
@@ -273,10 +276,13 @@ describe.skipIf(!ADMIN_URL)(
 
         let result = await db.query(sql, params);
 
-        if (role === "service_role") await db.query("reset role");
+        if (role === "service_role") {
+          await db.query("reset role");
+        }
 
-        for (const [next, nextParams] of then)
+        for (const [next, nextParams] of then) {
           result = await db.query(next, nextParams);
+        }
 
         return { rows: result.rows };
       } catch (error) {

@@ -61,7 +61,10 @@ describe.skipIf(!ADMIN_URL)(
 
     // UWS: development staff in TA (wsA) and finance staff in TB (wsB), and a
     // donor in TB (wsDon). UB, from the shared fixture, is finance staff in TB.
-    for (const key of ["UWS", "wsA", "wsB", "wsDon"]) id[key] = randomUUID();
+    for (const key of ["UWS", "wsA", "wsB", "wsDon"]) {
+      id[key] = randomUUID();
+    }
+
     const as = asRole(db, id);
 
     beforeAll(async () => {
@@ -104,7 +107,9 @@ describe.skipIf(!ADMIN_URL)(
           "select a.*, to_json(a.updated_at) #>> '{}' as updated_at from public.current_user_assignments() a",
         );
 
-        if (r.code) throw new Error(r.message);
+        if (r.code) {
+          throw new Error(r.message);
+        }
 
         return r.rows as never;
       },
@@ -135,7 +140,9 @@ describe.skipIf(!ADMIN_URL)(
           }),
         },
         rpc: async (fn: string) => {
-          if (fn !== "current_user_assignments") throw new Error(fn);
+          if (fn !== "current_user_assignments") {
+            throw new Error(fn);
+          }
 
           try {
             return { data: await reader.listActiveAssignments(), error: null };
@@ -212,7 +219,9 @@ describe.skipIf(!ADMIN_URL)(
     async function decide(value: string | null) {
       const read = await readActiveAssignments(id.UWS!, reader);
 
-      if (!read.ok) throw new Error("rows unreadable");
+      if (!read.ok) {
+        throw new Error("rows unreadable");
+      }
 
       const decision = decideWebStudioAccess({
         assignments: read.assignments,

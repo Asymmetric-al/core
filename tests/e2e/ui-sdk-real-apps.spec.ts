@@ -191,14 +191,20 @@ function collectConsole(page: Page) {
   page.on("console", (message) => {
     const text = `${message.type()}: ${message.text()}`;
 
-    if (HYDRATION.test(message.text())) collected.hydration.push(text);
-    else if (message.type() === "error") collected.errors.push(text);
+    if (HYDRATION.test(message.text())) {
+      collected.hydration.push(text);
+    } else if (message.type() === "error") {
+      collected.errors.push(text);
+    }
   });
   page.on("pageerror", (error) => {
     const text = `pageerror: ${error.message}`;
 
-    if (HYDRATION.test(error.message)) collected.hydration.push(text);
-    else collected.errors.push(text);
+    if (HYDRATION.test(error.message)) {
+      collected.hydration.push(text);
+    } else {
+      collected.errors.push(text);
+    }
   });
 }
 
@@ -472,7 +478,9 @@ function readCascadeLayers(page: Page) {
     const declared = new Map<string, Set<string>>();
 
     const name = (layer: string) => {
-      if (layer && !order.includes(layer)) order.push(layer);
+      if (layer && !order.includes(layer)) {
+        order.push(layer);
+      }
     };
 
     const declarations = (rules: CSSRuleList, into: Set<string>) => {
@@ -503,9 +511,13 @@ function readCascadeLayers(page: Page) {
           declared.set(rule.name, into);
           declarations(rule.cssRules, into);
         } else if (rule instanceof CSSImportRule) {
-          if (rule.layerName) name(rule.layerName);
+          if (rule.layerName) {
+            name(rule.layerName);
+          }
 
-          if (rule.styleSheet) visit(rule.styleSheet.cssRules);
+          if (rule.styleSheet) {
+            visit(rule.styleSheet.cssRules);
+          }
         } else if (
           rule instanceof CSSMediaRule ||
           rule instanceof CSSSupportsRule
@@ -617,7 +629,9 @@ function callTool(page: Page, name: string, input: unknown) {
     async ([toolName, toolInput]) => {
       const tool = (window as SpecWindow).__tools?.get(toolName);
 
-      if (!tool) return { missing: toolName };
+      if (!tool) {
+        return { missing: toolName };
+      }
 
       try {
         return { result: await tool.execute(toolInput) };
@@ -660,7 +674,10 @@ for (const app of APPS) {
     test.afterEach(async ({ page }, testInfo) => {
       const collected = consoleOf.get(page);
 
-      if (!collected) return;
+      if (!collected) {
+        return;
+      }
+
       await attachJson(testInfo, "console-errors", collected.errors);
       expect(collected.hydration, "hydration errors").toEqual([]);
     });
@@ -878,8 +895,12 @@ for (const app of APPS) {
           const url = page.url();
 
           for (const where of ["page", "text field"] as const) {
-            if (where === "page") await focusBody(page);
-            else await addProbeField(page);
+            if (where === "page") {
+              await focusBody(page);
+            } else {
+              await addProbeField(page);
+            }
+
             await page.keyboard.press("Control+B");
             await nextFrames(page);
             expect(await lastKey(page), where).toEqual(leftToBrowser("b"));

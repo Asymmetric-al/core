@@ -132,7 +132,9 @@ describe("#2201 criteria 7-9, 16: test-e2e skipped by its job-level if:", () => 
     const job = ci["test-e2e"]!;
 
     for (const s of W.EVENT_SCENARIOS) {
-      if (eventOf(s) === "merge_group") continue;
+      if (eventOf(s) === "merge_group") {
+        continue;
+      }
 
       for (const smoke of ["success", "failure"]) {
         const ctx = ctxFor(s, job, { smoke });

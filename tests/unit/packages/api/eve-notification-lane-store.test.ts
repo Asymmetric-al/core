@@ -69,12 +69,15 @@ function client(
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     const answer = answers[name];
 
-    if (!answer)
+    if (!answer) {
       return { data: null, error: { message: `unexpected ${name}` } };
+    }
+
     const data = answer(args);
 
-    if (data instanceof RpcFault)
+    if (data instanceof RpcFault) {
       return { data: null, error: { message: data.message } };
+    }
 
     return { data, error: null };
   });
@@ -357,7 +360,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
 
   it("AL-2681 late finding 4: an expiry refused for the whole run ends the run with its cause and keeps what it did: the record expired before, the record that failed twice with its cause, and records remain", async () => {
     const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
-      if (name === "expired_eve_notification_records")
+      if (name === "expired_eve_notification_records") {
         return {
           data: [
             { id: R1, tenant_id: T1 },
@@ -367,15 +370,18 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           ],
           error: null,
         };
+      }
 
-      if (args.p_notification_id === R1)
+      if (args.p_notification_id === R1) {
         return {
           data: { tenant_id: T1, notification_id: R1, expired: true },
           error: null,
         };
+      }
 
-      if (args.p_notification_id === R2)
+      if (args.p_notification_id === R2) {
         return { data: null, error: { message: "connection reset" } };
+      }
 
       return {
         data: null,
@@ -494,8 +500,10 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     };
 
     const rpc = vi.fn(async (name: string) => {
-      if (name === "due_eve_notification_records")
+      if (name === "due_eve_notification_records") {
         return { data: [{ id: R1, tenant_id: T1 }], error: null };
+      }
+
       clock += 3_000;
 
       return { data: answer, error: null };
@@ -981,7 +989,7 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
     let clock = 0;
 
     const rpc = vi.fn(async (name: string) => {
-      if (name === "expired_eve_notification_records")
+      if (name === "expired_eve_notification_records") {
         return {
           data: [
             { id: R1, tenant_id: T1 },
@@ -989,6 +997,8 @@ describe("the operator-notification lane's store calls (AL-2681)", () => {
           ],
           error: null,
         };
+      }
+
       clock += 25_000;
 
       return { data: null, error: { message: "connection reset" } };

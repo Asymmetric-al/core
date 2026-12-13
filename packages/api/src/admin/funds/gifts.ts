@@ -22,7 +22,9 @@ interface OrganizationFundRow {
 }
 
 function assertRead(error: { message?: string } | null, message: string) {
-  if (error) throw new ApiHttpError(500, error.message || message);
+  if (error) {
+    throw new ApiHttpError(500, error.message || message);
+  }
 }
 
 async function readOrganizationFund(
@@ -42,7 +44,9 @@ async function readOrganizationFund(
   assertRead(error, "Failed to load the fund.");
   const fund = ((data ?? []) as OrganizationFundRow[])[0];
 
-  if (!fund) throw new ApiHttpError(404, "Organization fund not found.");
+  if (!fund) {
+    throw new ApiHttpError(404, "Organization fund not found.");
+  }
 
   return fund;
 }
@@ -71,7 +75,9 @@ async function readPostedDonationIds(
       id: string;
       donation_id: string | null;
     }>) {
-      if (row.donation_id) donationByPostedGift.set(row.id, row.donation_id);
+      if (row.donation_id) {
+        donationByPostedGift.set(row.id, row.donation_id);
+      }
     }
   }
 
@@ -128,7 +134,9 @@ export async function buildOrganizationFundGifts(input: {
       ? donationByPostedGift.get(id)
       : id;
 
-    if (donationId) donationIds.add(donationId);
+    if (donationId) {
+      donationIds.add(donationId);
+    }
   }
 
   const currencies = [

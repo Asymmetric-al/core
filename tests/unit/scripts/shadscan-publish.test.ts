@@ -123,19 +123,23 @@ function runRealPublisher(args: string[], withSummary: boolean) {
   const root = mkdtempSync(path.join(os.tmpdir(), "core-shadscan-reporter-"));
 
   try {
-    for (const file of ["shadscan-publish.mjs", "shadscan-summary.mjs"])
+    for (const file of ["shadscan-publish.mjs", "shadscan-summary.mjs"]) {
       writeFileSync(
         path.join(root, file),
         readFileSync(path.resolve("scripts", file)),
       );
+    }
+
     const reportRoot = path.join(root, "report");
     mkdirSync(reportRoot);
 
-    if (withSummary)
+    if (withSummary) {
       writeFileSync(
         path.join(reportRoot, "shadscan.summary.json"),
         JSON.stringify(summary()),
       );
+    }
+
     const trigger = context();
     trigger.event.pull_request.head.repo.full_name = "contributor/core";
     const eventPath = path.join(root, "event.json");

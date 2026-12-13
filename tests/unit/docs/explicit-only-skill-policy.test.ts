@@ -37,13 +37,20 @@ function hasNativeFalsePolicy(metadata: string): boolean {
   const lines = metadata.split(/\r?\n/);
   const start = lines.findIndex((line) => /^policy:[ \t]*(?:#.*)?$/.test(line));
 
-  if (start < 0) return false;
+  if (start < 0) {
+    return false;
+  }
+
   const children: string[] = [];
 
   for (const line of lines.slice(start + 1)) {
-    if (/^[^\s#]/.test(line)) break;
+    if (/^[^\s#]/.test(line)) {
+      break;
+    }
 
-    if (!IS_BLANK_OR_COMMENT.test(line)) children.push(line);
+    if (!IS_BLANK_OR_COMMENT.test(line)) {
+      children.push(line);
+    }
   }
 
   const indentOf = (line: string) => /^[ \t]*/.exec(line)![0].length;

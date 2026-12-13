@@ -101,10 +101,15 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   let detailReads = 0;
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-    if (String(input).includes("/actions")) return answerAction();
+    if (String(input).includes("/actions")) {
+      return answerAction();
+    }
+
     detailReads += 1;
 
-    if (detailReads > 1) await reread.opened;
+    if (detailReads > 1) {
+      await reread.opened;
+    }
 
     return Response.json(detailAnswer());
   });
@@ -322,7 +327,9 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
 
         readsOfSent += 1;
 
-        if (readsOfSent > 1) await rereadOfSent.opened;
+        if (readsOfSent > 1) {
+          await rereadOfSent.opened;
+        }
 
         return Response.json(detailAnswer());
       }),
@@ -514,7 +521,10 @@ describe("The contribution overlay's writes read their route's answer (rule A)",
 
         detailReads += 1;
 
-        if (detailReads > 1) await reread.opened;
+        if (detailReads > 1) {
+          await reread.opened;
+        }
+
         const answer = detailAnswer();
 
         return Response.json({

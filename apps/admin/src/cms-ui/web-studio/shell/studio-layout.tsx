@@ -49,7 +49,10 @@ export function StudioLayout({
           onClick={(event) => {
             const records = document.getElementById(recordsId);
 
-            if (!records) return;
+            if (!records) {
+              return;
+            }
+
             event.preventDefault();
 
             const firstRecord = Array.from(

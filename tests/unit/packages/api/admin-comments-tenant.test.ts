@@ -63,8 +63,10 @@ function commentsQuery(rows: unknown[]) {
     then?: PromiseLike<unknown>["then"];
   } = {};
 
-  for (const name of ["select", "eq", "order", "range"])
+  for (const name of ["select", "eq", "order", "range"]) {
     query[name] = vi.fn(() => query);
+  }
+
   query.then = (onFulfilled, onRejected) =>
     Promise.resolve({ data: rows, error: null, count: rows.length }).then(
       onFulfilled,

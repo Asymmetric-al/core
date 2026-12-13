@@ -99,11 +99,14 @@ describe.skipIf(!ADMIN_URL)(
       ..."dSG dMG dDON dOther dB misMG misMIS misB g1 g2 g3 g4 g5 aA aB tkA tkB fA fAfee fB nStd nRes nB pDON pSG".split(
         " ",
       ),
-    ])
+    ]) {
       id[k] = randomUUID();
+    }
 
-    for (const k of "agAdm agDev vWork vAdm vDev vNull vB fpA fpB".split(" "))
+    for (const k of "agAdm agDev vWork vAdm vDev vNull vB fpA fpB".split(" ")) {
       id[k] = `acc2675b-${k}-${id.TA!.slice(0, 8)}`;
+    }
+
     const q = (k: string) => `'${id[k]}'`;
 
     const keyOf = (value: unknown) =>
@@ -144,24 +147,27 @@ describe.skipIf(!ADMIN_URL)(
           ["dDON", "TA", "UDON"],
           ["dOther", "TA", null],
           ["dB", "TB", null],
-        ] as const)
+        ] as const) {
           await insertRow("donors", {
             id: q(d),
             tenant_id: q(tenant),
             profile_id: profile ? q(profile) : "null",
             email: `'${d.toLowerCase()}-${id[d]}@example.org'`,
           });
+        }
 
         for (const [m, tenant, profile] of [
           ["misMG", "TA", "UMG"],
           ["misMIS", "TA", "UMIS"],
           ["misB", "TB", null],
-        ] as const)
+        ] as const) {
           await insertRow("missionaries", {
             id: q(m),
             tenant_id: q(tenant),
             profile_id: profile ? q(profile) : "null",
           });
+        }
+
         await db.query(
           `update public.missionaries set party_id = id where id in (${q("misMG")}, ${q("misMIS")}, ${q("misB")});
            update public.donors set party_id = id where id in (${q("dSG")}, ${q("dDON")}, ${q("dOther")}, ${q("dB")});
@@ -181,68 +187,74 @@ describe.skipIf(!ADMIN_URL)(
           ["g3", "TA", "dOther", "misMG"],
           ["g4", "TA", "dDON", "misMIS"],
           ["g5", "TB", "dB", "misB"],
-        ] as const)
+        ] as const) {
           await insertRow("donations", {
             id: q(g),
             tenant_id: q(tenant),
             donor_id: q(donor),
             missionary_id: q(missionary),
           });
+        }
 
         for (const [k, tenant] of [
           ["aA", "TA"],
           ["aB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow("audit_logs", {
             id: q(k),
             tenant_id: q(tenant),
             action: "'acc2675b.safety'",
             resource_type: "'acc2675b'",
           });
+        }
 
         for (const [k, tenant] of [
           ["tkA", "TA"],
           ["tkB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow("support_tickets", {
             id: q(k),
             tenant_id: q(tenant),
             public_id: `'acc2675b-${id[k]}'`,
           });
+        }
 
         for (const [k, tenant] of [
           ["fpA", "TA"],
           ["fpB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow("field_policies", {
             tenant_id: q(tenant),
             record_type: "'acc2675b'",
             field_key: q(k),
             surface: "'admin'",
           });
+        }
 
         for (const [k, tenant, purpose] of [
           ["fA", "TA", null],
           ["fAfee", "TA", "fee_cover"],
           ["fB", "TB", null],
-        ] as const)
+        ] as const) {
           await insertRow("funds", {
             id: q(k),
             tenant_id: q(tenant),
             system_purpose: purpose ? `'${purpose}'` : "null",
             fund_kind: purpose ? "'system'" : "'other'",
           });
+        }
 
         for (const [k, user] of [
           ["agAdm", "UADM"],
           ["agDev", "UDEV"],
-        ] as const)
+        ] as const) {
           await insertRow("support_agents", {
             id: q(k),
             tenant_id: q("TA"),
             user_id: q(user),
             email: `'${k.toLowerCase()}@example.org'`,
           });
+        }
 
         for (const [k, tenant, scope, owner] of [
           ["vWork", "TA", "workspace", null],
@@ -250,7 +262,7 @@ describe.skipIf(!ADMIN_URL)(
           ["vDev", "TA", "personal", "agDev"],
           ["vNull", "TA", "personal", null],
           ["vB", "TB", "workspace", null],
-        ] as const)
+        ] as const) {
           await insertRow("support_saved_views", {
             id: q(k),
             tenant_id: q(tenant),
@@ -258,27 +270,31 @@ describe.skipIf(!ADMIN_URL)(
             owner_agent_id: owner ? q(owner) : "null",
             slug: q(k),
           });
+        }
 
         for (const [k, tenant, visibility] of [
           ["nStd", "TA", "standard"],
           ["nRes", "TA", "restricted"],
           ["nB", "TB", "standard"],
-        ] as const)
+        ] as const) {
           await insertRow("crm_notes", {
             id: q(k),
             tenant_id: q(tenant),
             visibility: `'${visibility}'`,
           });
+        }
 
         for (const [k, donor] of [
           ["pDON", "dDON"],
           ["pSG", "dSG"],
-        ] as const)
+        ] as const) {
           await insertRow("donor_feed_preferences", {
             id: q(k),
             tenant_id: q("TA"),
             donor_id: q(donor),
           });
+        }
+
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -513,20 +529,23 @@ describe.skipIf(!ADMIN_URL)(
           "field_policies_read: every member with a resolved assignment, donor and missionary rows too",
       };
 
-      for (const table of Object.keys(expected))
+      for (const table of Object.keys(expected)) {
         it(`${table}, ${kind[table]}: each membership row reads exactly its rows; no header reads none`, async () => {
-          for (const [m] of PEOPLE_ROWS)
+          for (const [m] of PEOPLE_ROWS) {
             expect(
               await reads(userOf(m), under(m), table),
               `${table} under ${m}`,
             ).toEqual(read(expected[table]!(m)));
+          }
 
-          for (const who of ["UX", "UDON", "UADM"] as const)
+          for (const who of ["UX", "UDON", "UADM"] as const) {
             expect(
               await reads(who, {}, table),
               `${table}, ${who} with no header`,
             ).toEqual(read([]));
+          }
         });
+      }
 
       it("a write policy refuses as before: a donor's note, a staff member's feed preference for a donor, a staff member's audit row", async () => {
         const insert = (who: User, m: string, sql: string) =>

@@ -47,8 +47,9 @@ describe("#2260 static (17-20)", () => {
       /FUNCTION\s+authz\.current_tenant_id\s*\(|ALTER\s+PUBLICATION/i,
     );
 
-    for (const g of body.match(/\bGRANT\b[^;]*;/gi) ?? [])
+    for (const g of body.match(/\bGRANT\b[^;]*;/gi) ?? []) {
       expect(g).not.toMatch(/\b(DELETE|ALL|TRUNCATE)\b/i);
+    }
   });
   it("18: the exceptions list never names #2260's own table (D-18: AL-2671 ruling-pin-tax Q2)", () => {
     const raw = H.read(H.EXCEPTIONS);
@@ -76,7 +77,9 @@ describe("#2260 static (17-20)", () => {
       [],
     );
 
-    if (!existsSync(H.ALLOWLIST)) return;
+    if (!existsSync(H.ALLOWLIST)) {
+      return;
+    }
 
     const a = (
       JSON.parse(H.read(H.ALLOWLIST)) as {

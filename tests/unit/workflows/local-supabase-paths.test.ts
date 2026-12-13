@@ -279,7 +279,9 @@ function resolveImport(from: string, specifier: string): string | null {
     `${base}.js`,
     `${base}/index.ts`,
   ]) {
-    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
+    if (existsSync(candidate) && statSync(candidate).isFile()) {
+      return candidate;
+    }
   }
 
   return null;
@@ -299,10 +301,15 @@ function journeyImports(entry: string): string[] {
       const target = resolveImport(file, specifier!);
       expect(target, `${file} imports ${specifier}`).not.toBeNull();
 
-      if (!target || seen.has(target)) continue;
+      if (!target || seen.has(target)) {
+        continue;
+      }
+
       seen.add(target);
 
-      if (target.startsWith("tests/")) queue.push(target);
+      if (target.startsWith("tests/")) {
+        queue.push(target);
+      }
     }
   }
 

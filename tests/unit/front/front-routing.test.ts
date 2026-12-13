@@ -28,7 +28,9 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn !== "resolve_verified_host") {
+        throw new Error(fn);
+      }
 
       const data = ["one.asymmetric.al", "two.asymmetric.al"].includes(
         args.p_host,
@@ -470,7 +472,9 @@ describe("the front hands a dashboard's error tunnel to that dashboard, which fo
       ).split(",")) {
         const value = routed.headers.get(`x-middleware-request-${name}`);
 
-        if (name && value !== null) headers.set(name, value);
+        if (name && value !== null) {
+          headers.set(name, value);
+        }
       }
 
       headers.set("host", new URL(target!).host);

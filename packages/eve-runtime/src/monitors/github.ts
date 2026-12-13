@@ -122,8 +122,9 @@ export async function runEveEngineeringMonitorFollowup(input: {
   if (destination.kind === "comment") {
     const number = pullRequestNumber(input.finding);
 
-    if (!number)
+    if (!number) {
       return { executed: false, reason: "comment_target_is_not_pr" } as const;
+    }
 
     return publishEveGithubMonitorComment(
       {

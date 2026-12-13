@@ -60,11 +60,17 @@ export function mergeTimeline(
 }
 
 export function classifyMessage(message: SupportMessage): TimelineEntryKind {
-  if (message.type === "system") return "activity";
+  if (message.type === "system") {
+    return "activity";
+  }
 
-  if (message.type === "note") return "note";
+  if (message.type === "note") {
+    return "note";
+  }
 
-  if (message.deliveryState === "draft") return "draft";
+  if (message.deliveryState === "draft") {
+    return "draft";
+  }
 
   return "email";
 }
@@ -96,9 +102,13 @@ function labelForDay(
   yesterdayKey: string,
   rawDate: Date,
 ): string {
-  if (dayKey === todayKey) return "Today";
+  if (dayKey === todayKey) {
+    return "Today";
+  }
 
-  if (dayKey === yesterdayKey) return "Yesterday";
+  if (dayKey === yesterdayKey) {
+    return "Yesterday";
+  }
 
   return LONG_DATE_FORMAT.format(rawDate);
 }

@@ -138,12 +138,17 @@ const DAY_ORDER = [
 function parseClockMinutes(value: string): number | null {
   const normalized = normalizeSupportClockTime(value);
 
-  if (!normalized) return null;
+  if (!normalized) {
+    return null;
+  }
+
   const [hoursRaw, minutesRaw] = normalized.split(":");
   const hours = Number(hoursRaw);
   const minutes = Number(minutesRaw);
 
-  if (Number.isNaN(hours) || Number.isNaN(minutes)) return null;
+  if (Number.isNaN(hours) || Number.isNaN(minutes)) {
+    return null;
+  }
 
   return hours * 60 + minutes;
 }
@@ -151,7 +156,9 @@ function parseClockMinutes(value: string): number | null {
 function isWithinBusinessHours(hours: RawBusinessHours, iso: string): boolean {
   const date = new Date(iso);
 
-  if (Number.isNaN(date.getTime())) return false;
+  if (Number.isNaN(date.getTime())) {
+    return false;
+  }
 
   const dateKey = date.toISOString().slice(0, 10);
 
@@ -162,12 +169,16 @@ function isWithinBusinessHours(hours: RawBusinessHours, iso: string): boolean {
   const dayName = DAY_ORDER[(date.getUTCDay() + 6) % 7];
   const dayEntry = hours.weekly_schedule.find((entry) => entry.day === dayName);
 
-  if (!dayEntry || !dayEntry.enabled) return false;
+  if (!dayEntry || !dayEntry.enabled) {
+    return false;
+  }
 
   const openMinutes = parseClockMinutes(dayEntry.openTime);
   const closeMinutes = parseClockMinutes(dayEntry.closeTime);
 
-  if (openMinutes === null || closeMinutes === null) return false;
+  if (openMinutes === null || closeMinutes === null) {
+    return false;
+  }
 
   const minutes = date.getUTCHours() * 60 + date.getUTCMinutes();
 
@@ -190,23 +201,31 @@ function periodKey(
 ): string {
   const date = new Date(iso);
 
-  if (Number.isNaN(date.getTime())) return "unknown";
+  if (Number.isNaN(date.getTime())) {
+    return "unknown";
+  }
 
   let year = 0;
   let month = 0;
   let day = 0;
 
   for (const part of formatter.formatToParts(date)) {
-    if (part.type === "year") year = Number(part.value);
-    else if (part.type === "month") month = Number(part.value);
-    else if (part.type === "day") day = Number(part.value);
+    if (part.type === "year") {
+      year = Number(part.value);
+    } else if (part.type === "month") {
+      month = Number(part.value);
+    } else if (part.type === "day") {
+      day = Number(part.value);
+    }
   }
 
   const y = String(year).padStart(4, "0");
   const m = String(month).padStart(2, "0");
   const d = String(day).padStart(2, "0");
 
-  if (groupBy === "month") return `${y}-${m}`;
+  if (groupBy === "month") {
+    return `${y}-${m}`;
+  }
 
   if (groupBy === "week") {
     const start = new Date(Date.UTC(year, month - 1, day));
@@ -228,7 +247,10 @@ function withinRange(
   fromMs: number,
   toMs: number,
 ): boolean {
-  if (!iso) return false;
+  if (!iso) {
+    return false;
+  }
+
   const ts = new Date(iso).getTime();
 
   return !Number.isNaN(ts) && ts >= fromMs && ts < toMs;
@@ -316,7 +338,9 @@ function durationBuckets(
 }
 
 function averageDuration(samples: Array<{ minutes: number }>): number {
-  if (samples.length === 0) return 0;
+  if (samples.length === 0) {
+    return 0;
+  }
 
   return Math.round(
     samples.reduce((sum, entry) => sum + entry.minutes, 0) / samples.length,
@@ -578,17 +602,25 @@ export async function buildServerSupportReportSeries(
   }
 
   const scoped = conversations.filter((conv) => {
-    if (params.scopeKind === "all" || !params.scopeId) return true;
+    if (params.scopeKind === "all" || !params.scopeId) {
+      return true;
+    }
 
-    if (params.scopeKind === "inbox") return conv.inbox_id === params.scopeId;
+    if (params.scopeKind === "inbox") {
+      return conv.inbox_id === params.scopeId;
+    }
 
-    if (params.scopeKind === "agent")
+    if (params.scopeKind === "agent") {
       return conv.assignee_agent_id === params.scopeId;
+    }
 
-    if (params.scopeKind === "team") return conv.team_id === params.scopeId;
+    if (params.scopeKind === "team") {
+      return conv.team_id === params.scopeId;
+    }
 
-    if (params.scopeKind === "label")
+    if (params.scopeKind === "label") {
       return labelsByConv.get(conv.id)?.has(params.scopeId) === true;
+    }
 
     return true;
   });

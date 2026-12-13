@@ -261,7 +261,10 @@ describe("Support overview report", () => {
     // instead of stretching the three-row card to a month of days.
     let grid: HTMLElement | null = waiting.parentElement;
 
-    while (grid && !grid.contains(created)) grid = grid.parentElement;
+    while (grid && !grid.contains(created)) {
+      grid = grid.parentElement;
+    }
+
     expect(grid!.className.split(" ")).toContain("items-start");
   });
 

@@ -72,12 +72,15 @@ function store(seed: Record<string, Doc>) {
       ) => {
         const doc = docs.get(name) ?? { revision: 0, value: null, lease: null };
 
-        if (doc.revision !== options.ifRevision)
+        if (doc.revision !== options.ifRevision) {
           throw new StateConflict("conflict", null);
+        }
+
         const bytes = Buffer.byteLength(JSON.stringify(value), "utf8");
 
-        if (bytes > 65_536)
+        if (bytes > 65_536) {
           throw new Error(`StateDocumentTooLarge: ${bytes} > 65536`);
+        }
 
         const lease =
           options.lease === "release" && doc.lease
@@ -597,10 +600,11 @@ describe("executor capacity and native faults", () => {
         faults: [{ transcript: "\u754c".repeat(24_000) }],
       };
 
-      if (fault === "snapshot-failure")
+      if (fault === "snapshot-failure") {
         mkdirSync(path.join(artifactsDir, "round", "native-fault-state.json"), {
           recursive: true,
         });
+      }
 
       try {
         const { state, result, fire } = settle(
@@ -643,8 +647,10 @@ describe("executor capacity and native faults", () => {
           expect(
             JSON.parse(archived.toString("utf8")).workItem.nativeFaults,
           ).toEqual(nativeFaults);
-        } else
+        } else {
           expect(document.value.blocker.recovery).toContain("archival failed");
+        }
+
         expect(state.doc("core/reservations")?.value.areas).toEqual({
           lockfile: 12,
         });
@@ -972,8 +978,9 @@ describe("freeze cleanup settlement", () => {
       const outcome = await result;
       expect(reconcileCleanup).toHaveBeenCalledTimes(2);
 
-      if (allConfirmed) expect(outcome.cleanupPending).toBe(false);
-      else {
+      if (allConfirmed) {
+        expect(outcome.cleanupPending).toBe(false);
+      } else {
         expect(outcome).toMatchObject({
           cleanupPending: true,
           reservations: "kept",
@@ -1270,8 +1277,9 @@ describe("freeze cleanup settlement", () => {
       const original = JSON.stringify(ledger.freeze, null, 2);
       writeFileSync(path.join(artifactsDir, "round", "freeze.json"), original);
 
-      if (fault === "unwritable-receipt")
+      if (fault === "unwritable-receipt") {
         mkdirSync(path.join(artifactsDir, "round", "cleanup-state.json"));
+      }
 
       if (fault === "linked-receipt") {
         const target = path.join(artifactsDir, "original-receipt.json");
@@ -1478,8 +1486,11 @@ describe("freeze cleanup settlement", () => {
           state.doc("core/issues/12")!.value.cleanup,
         );
 
-        if (fault === "absent") rmSync(original.receiptReference.path);
-        else writeFileSync(original.receiptReference.path, "{}");
+        if (fault === "absent") {
+          rmSync(original.receiptReference.path);
+        } else {
+          writeFileSync(original.receiptReference.path, "{}");
+        }
 
         const reconcileCleanup = vi.fn(async () => ({
           ok: true,
@@ -1560,16 +1571,19 @@ describe("freeze cleanup settlement", () => {
       let referencePath = expectedPath;
       let artifactsDir: string | null = trustedRoot;
 
-      if (fault === "outside") referencePath = path.join(root, "outside.json");
+      if (fault === "outside") {
+        referencePath = path.join(root, "outside.json");
+      }
 
-      if (fault === "sibling-prefix")
+      if (fault === "sibling-prefix") {
         referencePath = path.join(
           `${trustedRoot}-other`,
           "round",
           "cleanup-state.json",
         );
+      }
 
-      if (fault === "other-run")
+      if (fault === "other-run") {
         referencePath = path.join(
           root,
           "artifacts",
@@ -1577,19 +1591,24 @@ describe("freeze cleanup settlement", () => {
           "round",
           "cleanup-state.json",
         );
+      }
 
-      if (fault === "other-file")
+      if (fault === "other-file") {
         referencePath = path.join(directory, "other.json");
+      }
 
       if (referencePath !== expectedPath) {
         mkdirSync(path.dirname(referencePath), { recursive: true });
         writeFileSync(referencePath, content);
       }
 
-      if (fault === "missing-root") artifactsDir = null;
+      if (fault === "missing-root") {
+        artifactsDir = null;
+      }
 
-      if (fault === "relative-root")
+      if (fault === "relative-root") {
         artifactsDir = path.relative(process.cwd(), trustedRoot);
+      }
 
       if (fault === "file-symlink") {
         const target = path.join(root, "linked-receipt.json");
@@ -1678,8 +1697,9 @@ describe("freeze cleanup settlement", () => {
         const content = readFileSync(retained.receiptReference.path);
         const receipt = JSON.parse(content.toString("utf8"));
 
-        if (JSON.stringify(receipt.labels) !== JSON.stringify(labels))
+        if (JSON.stringify(receipt.labels) !== JSON.stringify(labels)) {
           throw new Error("Exact labels were not supplied");
+        }
 
         return {
           ok: true,
@@ -1804,7 +1824,9 @@ describe("freeze cleanup settlement", () => {
       active.value.head = "a".repeat(40);
       active.value.run.head = active.value.head;
 
-      if (route === "review") active.value.head = "b".repeat(40);
+      if (route === "review") {
+        active.value.head = "b".repeat(40);
+      }
 
       const evidence = {
         ok: true,
@@ -1897,8 +1919,9 @@ describe("oversized repair settlement", () => {
         original,
       );
 
-      if (fault === "snapshot-unavailable")
+      if (fault === "snapshot-unavailable") {
         mkdirSync(path.join(artifactsDir, "round", "repair-state.json"));
+      }
 
       try {
         const { state, result, fire } = settle(

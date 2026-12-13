@@ -37,12 +37,17 @@ function record(value: unknown): value is Record<string, unknown> {
 }
 
 export function parsePending(value: unknown): Pending[] {
-  if (!Array.isArray(value))
+  if (!Array.isArray(value)) {
     throw new Error("Expected an array of pending rules");
+  }
+
   const scopes = new Map<string, Set<string>>();
 
   return value.map((item: unknown, index) => {
-    if (!record(item)) throw new Error(`Invalid pending entry ${index + 1}`);
+    if (!record(item)) {
+      throw new Error(`Invalid pending entry ${index + 1}`);
+    }
+
     const { rule, workspace, task, count } = item;
 
     if (
@@ -61,15 +66,19 @@ export function parsePending(value: unknown): Pending[] {
           !/^(?:\(root\)|\.?[a-z0-9][\w-]*|(?:apps|packages|tooling)\/[a-z0-9][\w-]*)$/.test(
             workspace,
           )))
-    )
+    ) {
       throw new Error(
         `Malformed pending entry ${index + 1}: ${JSON.stringify(item)}`,
       );
+    }
+
     const seen = scopes.get(rule) ?? new Set<string>();
     const key = workspace ?? "*";
 
-    if (seen.has(key) || seen.has("*") || (key === "*" && seen.size > 0))
+    if (seen.has(key) || seen.has("*") || (key === "*" && seen.size > 0)) {
       throw new Error(`Overlapping entry: ${rule} ${key}`);
+    }
+
     seen.add(key);
     scopes.set(rule, seen);
 
@@ -89,9 +98,14 @@ export function overlapsParity(
   return globs.some((glob) => {
     const head = glob.slice(0, glob.search(/[*?[{]|$/));
 
-    if (workspace === undefined) return true;
+    if (workspace === undefined) {
+      return true;
+    }
 
-    if (workspace === "(root)") return !head.includes("/");
+    if (workspace === "(root)") {
+      return !head.includes("/");
+    }
+
     const scope = `${workspace}/`;
 
     return head.startsWith(scope) || scope.startsWith(head);
@@ -125,8 +139,10 @@ export function readPending(): Pending[] {
       JSON.parse(readFileSync(path.join(root, pendingPath), "utf8")),
     );
   } catch (error) {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") {
       return [];
+    }
+
     throw error;
   }
 }
@@ -137,8 +153,10 @@ export function countFindings(report: unknown): Count[] {
     typeof report.number_of_files !== "number" ||
     report.number_of_files < 1 ||
     !Array.isArray(report.diagnostics)
-  )
+  ) {
     throw new Error("Expected a nonempty Oxlint JSON audit");
+  }
+
   const counts = new Map<string, Count>();
 
   for (const item of report.diagnostics) {
@@ -146,10 +164,11 @@ export function countFindings(report: unknown): Count[] {
       !record(item) ||
       typeof item.code !== "string" ||
       typeof item.filename !== "string"
-    )
+    ) {
       throw new Error(
         `Unclassified Oxlint diagnostic: ${JSON.stringify(item)}`,
       );
+    }
 
     const native =
       typeof item.url === "string" &&
@@ -159,8 +178,10 @@ export function countFindings(report: unknown): Count[] {
 
     const names = native || /^([\w-]+)\(([\w-]+)\)$/.exec(item.code);
 
-    if (!names?.[1] || !names[2])
+    if (!names?.[1] || !names[2]) {
       throw new Error(`Unclassified Oxlint rule: ${item.code}`);
+    }
+
     const rule = `${names[1].replaceAll("_", "-")}/${names[2]}`;
     const file = item.filename.replaceAll("\\", "/").replace(/^\.\//, "");
     const [first, second] = file.split("/");
@@ -169,8 +190,9 @@ export function countFindings(report: unknown): Count[] {
       !first ||
       path.posix.isAbsolute(file) ||
       /^(?:[a-z]:|\.\.(?:\/|$))/i.test(file)
-    )
+    ) {
       throw new Error(`Expected repository-relative path: ${file}`);
+    }
 
     const workspace = !second
       ? "(root)"
@@ -210,20 +232,21 @@ export function pendingProblems(
     const label = `${entry.rule} (${entry.workspace ?? "all workspaces"})`;
     const paths = parity.get(entry.rule);
 
-    if (paths && overlapsParity(entry.workspace, paths))
+    if (paths && overlapsParity(entry.workspace, paths)) {
       problems.push(
         `Parity rule cannot be pending on its parity paths: ${label}`,
       );
-    else if (!policy.has(entry.rule))
+    } else if (!policy.has(entry.rule)) {
       problems.push(`Rule not in the policy: ${label}`);
-    else if (
+    } else if (
       !counts.some(
         (row) =>
           row.rule === entry.rule &&
           (!entry.workspace || row.workspace === entry.workspace),
       )
-    )
+    ) {
       problems.push(`Delete clean pending entry: ${label}`);
+    }
 
     if (
       !base ||
@@ -232,8 +255,9 @@ export function pendingProblems(
           old.rule === entry.rule &&
           (!old.workspace || old.workspace === entry.workspace),
       )
-    )
+    ) {
       continue;
+    }
 
     const addition = additions.find(
       (item) =>
@@ -254,13 +278,14 @@ export function pendingProblems(
       )
       .reduce((total, row) => total + row.count, 0);
 
-    if (entry.count > addition.count || measured > addition.count)
+    if (entry.count > addition.count || measured > addition.count) {
       problems.push(
         `One-time pending entry exceeds its ceiling of ${addition.count}: ${label}`,
       );
+    }
   }
 
-  for (const row of additions)
+  for (const row of additions) {
     if (
       !entries.some(
         (entry) =>
@@ -268,10 +293,12 @@ export function pendingProblems(
           entry.workspace === row.workspace &&
           entry.task === row.task,
       )
-    )
+    ) {
       problems.push(
         `Delete the one-time row whose entry is gone: ${row.rule} (${row.workspace ?? "all workspaces"}) ${row.task}`,
       );
+    }
+  }
 
   return problems;
 }
@@ -299,10 +326,15 @@ function isOxlintMapped(
 function parityNames(value: unknown) {
   const names = new Set<string>();
 
-  if (!record(value) || !Array.isArray(value.rules)) return names;
+  if (!record(value) || !Array.isArray(value.rules)) {
+    return names;
+  }
 
-  for (const item of value.rules)
-    if (isOxlintMapped(item)) names.add(item.mapping.name);
+  for (const item of value.rules) {
+    if (isOxlintMapped(item)) {
+      names.add(item.mapping.name);
+    }
+  }
 
   return names;
 }
@@ -312,14 +344,18 @@ function isRuleName(value: unknown): value is string {
 }
 
 function readBaseParity(revision: string) {
-  if (!git("ls-tree", "--name-only", revision, "--", parityPath))
+  if (!git("ls-tree", "--name-only", revision, "--", parityPath)) {
     return git("ls-tree", "--name-only", revision, "--", legacyParityPath)
       ? parityNames(JSON.parse(git("show", `${revision}:${legacyParityPath}`)))
       : new Set<string>();
+  }
+
   const groups: unknown = JSON.parse(git("show", `${revision}:${parityPath}`));
 
-  if (!Array.isArray(groups))
+  if (!Array.isArray(groups)) {
     throw new TypeError("Expected parity groups at the merge base");
+  }
+
   const names = new Set<string>();
 
   for (const group of groups) {
@@ -328,12 +364,15 @@ function readBaseParity(revision: string) {
       !Array.isArray(group.rules) ||
       !Array.isArray(group.files) ||
       group.files.length === 0
-    )
+    ) {
       throw new Error("Invalid parity scope at the merge base");
+    }
 
     for (const name of group.rules) {
-      if (!isRuleName(name) || names.has(name))
+      if (!isRuleName(name) || names.has(name)) {
         throw new Error("Invalid parity rule at the merge base");
+      }
+
       names.add(name);
     }
   }
@@ -350,13 +389,14 @@ function baseline(ref: string) {
 
   const parity = readBaseParity(revision);
 
-  if (git("ls-tree", "--name-only", revision, "--", pendingPath))
+  if (git("ls-tree", "--name-only", revision, "--", pendingPath)) {
     return {
       entries: parsePending(
         JSON.parse(git("show", `${revision}:${pendingPath}`)),
       ),
       parity,
     };
+  }
 
   return {
     entries: git("log", "-1", "--format=%H", revision, "--", pendingPath)
@@ -391,15 +431,23 @@ function isCountRow(row: unknown): row is Count {
 }
 
 function indexCounts(rows: unknown) {
-  if (!Array.isArray(rows))
+  if (!Array.isArray(rows)) {
     throw new TypeError("Expected an array of count rows");
+  }
+
   const counts = new Map<string, number>();
 
   for (const row of rows) {
-    if (!isCountRow(row)) throw new Error("Malformed lint count row");
+    if (!isCountRow(row)) {
+      throw new Error("Malformed lint count row");
+    }
+
     const key = [row.rule, row.workspace, row.scope].join("\t");
 
-    if (counts.has(key)) throw new Error(`Duplicate lint count row: ${key}`);
+    if (counts.has(key)) {
+      throw new Error(`Duplicate lint count row: ${key}`);
+    }
+
     counts.set(key, row.count);
   }
 
@@ -413,7 +461,10 @@ function checkCounts(rows: Count[]) {
 
   const saved: unknown = JSON.parse(readFileSync(countsFile, "utf-8"));
 
-  if (!record(saved)) throw new Error("Invalid lint-counts.json");
+  if (!record(saved)) {
+    throw new Error("Invalid lint-counts.json");
+  }
+
   const before = indexCounts(saved.counts);
   const after = indexCounts(rows);
 
@@ -460,10 +511,11 @@ function cleanRevision() {
     .filter(Boolean)
     .map((entry) => entry.slice(3));
 
-  if (dirty.length)
+  if (dirty.length) {
     throw new Error(
       `Cannot stamp a revision with uncommitted files:\n${dirty.join("\n")}`,
     );
+  }
 
   return revision;
 }
@@ -477,10 +529,11 @@ async function main(args: string[]) {
     args.length &&
     !snapshot &&
     !(args.length === 2 && args[0] === "--base" && args[1])
-  )
+  ) {
     throw new Error(
       "Run: node scripts/verify/lint-pending.mts [--base <ref> | --counts | --check | --write]",
     );
+  }
 
   const revision =
     snapshot && args[0] !== "--check" ? cleanRevision() : undefined;
@@ -508,24 +561,32 @@ async function main(args: string[]) {
     shell: false,
   });
 
-  if (audit.error) throw audit.error;
+  if (audit.error) {
+    throw audit.error;
+  }
 
-  if (audit.status !== 0 && audit.status !== 1)
+  if (audit.status !== 0 && audit.status !== 1) {
     throw new Error(
       `Typed lint audit failed (${audit.signal ?? audit.status}): ${audit.stderr || audit.stdout.slice(0, 2000)}`,
     );
+  }
+
   const counts = countFindings(JSON.parse(audit.stdout));
 
-  if ((audit.status === 1) !== counts.length > 0)
+  if ((audit.status === 1) !== counts.length > 0) {
     throw new Error(
       "Inconsistent typed lint audit status and diagnostic count",
     );
+  }
 
   if (snapshot) {
-    if (args[0] === "--check") return checkCounts(counts);
+    if (args[0] === "--check") {
+      return checkCounts(counts);
+    }
 
-    if (revision !== cleanRevision())
+    if (revision !== cleanRevision()) {
       throw new Error("HEAD changed during the lint count audit");
+    }
 
     const snapshotJson = JSON.stringify(
       {
@@ -542,7 +603,9 @@ async function main(args: string[]) {
     if (args[0] === "--write") {
       writeCounts(content);
       console.log(`Wrote lint-counts.json (${counts.length} rows).`);
-    } else process.stdout.write(content);
+    } else {
+      process.stdout.write(content);
+    }
 
     return 0;
   }

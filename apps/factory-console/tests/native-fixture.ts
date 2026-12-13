@@ -174,11 +174,13 @@ function environmentProblem(env: Invocation["env"]) {
     env.ARCHON_USER_ID !== "core-factory" ||
     !env.HOME ||
     !env.PATH
-  )
+  ) {
     return "fixture: missing or unexpected factory environment";
+  }
 
-  if (Object.keys(env).some((key) => /PASSWORD|CONSOLE_/.test(key)))
+  if (Object.keys(env).some((key) => /PASSWORD|CONSOLE_/.test(key))) {
     return "fixture: Console variables leaked into the child environment";
+  }
 
   return null;
 }
@@ -186,22 +188,29 @@ function environmentProblem(env: Invocation["env"]) {
 async function archonCli({ argv = [], env }: Invocation) {
   const problem = environmentProblem(env);
 
-  if (problem) return { code: 64, stdout: "", stderr: problem };
+  if (problem) {
+    return { code: 64, stdout: "", stderr: problem };
+  }
+
   const project = argv[argv.indexOf("--project") + 1];
 
-  if (project !== "_folder/control")
+  if (project !== "_folder/control") {
     return { code: 64, stdout: "", stderr: "fixture: wrong project" };
+  }
+
   const [group, verb] = argv;
 
-  if (group !== "state")
+  if (group !== "state") {
     return { code: 64, stdout: "", stderr: "fixture: unsupported command" };
+  }
 
   try {
-    if (verb === "get")
+    if (verb === "get") {
       return {
         code: 0,
         stdout: JSON.stringify(await world.state.get(argv[2])),
       };
+    }
 
     if (verb === "list" && argv.includes("--values")) {
       const prefix = argv[argv.indexOf("--prefix") + 1];
@@ -221,7 +230,10 @@ async function archonCli({ argv = [], env }: Invocation) {
 async function controlCli({ argv = [], env }: Invocation) {
   const problem = environmentProblem(env);
 
-  if (problem) return { code: 64, stdout: "", stderr: problem };
+  if (problem) {
+    return { code: 64, stdout: "", stderr: problem };
+  }
+
   const result = await world.control.run(argv);
 
   return {
@@ -233,7 +245,9 @@ async function controlCli({ argv = [], env }: Invocation) {
 async function readJson(request: AsyncIterable<Buffer | string>) {
   let body = "";
 
-  for await (const chunk of request) body += chunk;
+  for await (const chunk of request) {
+    body += chunk;
+  }
 
   return body ? (JSON.parse(body) as Record<string, unknown>) : {};
 }
@@ -244,7 +258,10 @@ const server = createServer(async (request, response) => {
 
   try {
     if (path === "/fixture/reset" && request.method === "POST") {
-      for (const timer of world.timers) clearTimeout(timer);
+      for (const timer of world.timers) {
+        clearTimeout(timer);
+      }
+
       world = build();
 
       return send(response, 200, { reset: true });
@@ -260,8 +277,9 @@ const server = createServer(async (request, response) => {
 
       for (const [name, value] of Object.entries(
         seedScale({ issues, history }),
-      ))
+      )) {
         world.state.set(name, value);
+      }
 
       return send(response, 200, { issues, history });
     }
@@ -281,22 +299,25 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { healthy: body.healthy !== false });
     }
 
-    if (path === "/fixture/calls")
+    if (path === "/fixture/calls") {
       return send(response, 200, { calls: world.control.calls });
+    }
 
-    if (path === "/fixture/cli" && request.method === "POST")
+    if (path === "/fixture/cli" && request.method === "POST") {
       return send(
         response,
         200,
         await archonCli((await readJson(request)) as Invocation),
       );
+    }
 
-    if (path === "/fixture/control" && request.method === "POST")
+    if (path === "/fixture/control" && request.method === "POST") {
       return send(
         response,
         200,
         await controlCli((await readJson(request)) as Invocation),
       );
+    }
 
     if (path.startsWith("/api/")) {
       const result = await world.engine.handle(request.method ?? "GET", url);

@@ -42,7 +42,10 @@ export function isIncompleteWrite(
 }
 
 export function readRefusalError(payload: unknown): string | null {
-  if (!payload || typeof payload !== "object") return null;
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
   const { error } = payload as { error?: unknown };
 
   return typeof error === "string" && error.trim() ? error : null;
@@ -95,7 +98,9 @@ export async function readRouteAnswer<Schema extends z.ZodType>(
 
   const parsed = schema.safeParse(payload);
 
-  if (!parsed.success) throw new Error(words.unread);
+  if (!parsed.success) {
+    throw new Error(words.unread);
+  }
 
   return parsed.data;
 }
@@ -142,7 +147,9 @@ export async function writeRoute<Schema extends z.ZodType>(
   if (!response.ok) {
     const incomplete = words.incomplete?.(payload);
 
-    if (incomplete) throw new IncompleteWriteError(incomplete);
+    if (incomplete) {
+      throw new IncompleteWriteError(incomplete);
+    }
 
     if (outcomeUnknown(response.status, payload)) {
       throw new UnknownOutcomeError(unknown);
@@ -166,7 +173,9 @@ export async function writeRoute<Schema extends z.ZodType>(
 
   const parsed = schema.safeParse(payload);
 
-  if (!parsed.success) throw new UnknownOutcomeError(unknown);
+  if (!parsed.success) {
+    throw new UnknownOutcomeError(unknown);
+  }
 
   return parsed.data;
 }
@@ -185,7 +194,10 @@ export async function writeRouteNoContent(
     throw new UnknownOutcomeError(unknown);
   }
 
-  if (response.status === 204) return;
+  if (response.status === 204) {
+    return;
+  }
+
   const payload: unknown = await response.json().catch(() => null);
 
   if (response.ok || outcomeUnknown(response.status, payload)) {
@@ -229,7 +241,10 @@ export async function writeRouteWithRefusal<
   const payload: unknown = await response.json().catch(() => null);
 
   if (!response.ok) {
-    if (response.status === 408) throw new UnknownOutcomeError(unknown);
+    if (response.status === 408) {
+      throw new UnknownOutcomeError(unknown);
+    }
+
     const refused = refusal.safeParse(payload);
 
     if (refused.success) {
@@ -253,7 +268,9 @@ export async function writeRouteWithRefusal<
 
   const parsed = schema.safeParse(payload);
 
-  if (!parsed.success) throw new UnknownOutcomeError(unknown);
+  if (!parsed.success) {
+    throw new UnknownOutcomeError(unknown);
+  }
 
   return parsed.data;
 }

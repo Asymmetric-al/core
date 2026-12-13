@@ -59,7 +59,9 @@ export function buildEditDonorPatch(
   const patch: Record<string, unknown> = {};
 
   for (const key of Object.keys(values) as Array<keyof EditDonorFormValues>) {
-    if (values[key] !== initial[key]) patch[key] = values[key];
+    if (values[key] !== initial[key]) {
+      patch[key] = values[key];
+    }
   }
 
   return patch as EditDonorPatch;

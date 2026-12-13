@@ -52,7 +52,9 @@ function readLocalVercelConfig(project) {
 function listEnabledBranches(config) {
   const setting = config?.git?.deploymentEnabled;
 
-  if (!setting || typeof setting !== "object") return [];
+  if (!setting || typeof setting !== "object") {
+    return [];
+  }
 
   return Object.entries(setting)
     .filter(([, enabled]) => enabled === true)

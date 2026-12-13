@@ -18,10 +18,11 @@ type Outcome =
 function answerRow(result: pg.QueryResult): Record<string, unknown> {
   const answer: unknown = result.rows.length === 1 ? result.rows[0].r : null;
 
-  if (typeof answer !== "object" || answer === null || Array.isArray(answer))
+  if (typeof answer !== "object" || answer === null || Array.isArray(answer)) {
     throw new Error(
       `expected one object answer, got ${JSON.stringify(result.rows)}`,
     );
+  }
 
   return answer as Record<string, unknown>;
 }
@@ -114,7 +115,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const answer = await run(c);
 
-        if (answer.ok) await c.query("commit");
+        if (answer.ok) {
+          await c.query("commit");
+        }
 
         return answer;
       } finally {
@@ -220,7 +223,10 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        for (const c of opened) await c.end().catch(() => undefined);
+        for (const c of opened) {
+          await c.end().catch(() => undefined);
+        }
+
         await admin.query(
           "delete from private.party_restricted where tenant_id = $1",
           [tenant],
@@ -233,11 +239,13 @@ describe.skipIf(!ADMIN_URL)(
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await admin.query(
             `delete from public.${table} where tenant_id = $1`,
             [tenant],
           );
+        }
+
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, users],
@@ -425,10 +433,14 @@ describe.skipIf(!ADMIN_URL)(
             await admin.query("select pg_blocking_pids($1) as pids", [pidB])
           ).rows[0].pids as number[];
 
-          if (blockers.map(Number).includes(pidA)) break;
+          if (blockers.map(Number).includes(pidA)) {
+            break;
+          }
 
-          if (Date.now() > deadline)
+          if (Date.now() > deadline) {
             throw new Error("session B was never blocked by session A");
+          }
+
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
 

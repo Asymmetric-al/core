@@ -36,7 +36,9 @@ export function resolveEveLaunchRuntimeTarget(input: {
 
   const parsed = eveLaunchTargetSchema.safeParse(candidate);
 
-  if (!parsed.success || !input.activeModelPolicy) return undefined;
+  if (!parsed.success || !input.activeModelPolicy) {
+    return undefined;
+  }
 
   if (
     parsed.data.policyVersion !== input.activeModelPolicy.version ||

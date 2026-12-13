@@ -429,7 +429,10 @@ describe("bulk support move and retry failed (#297)", () => {
 
     expect(result.status).toBe("retried");
 
-    if (result.status !== "retried") throw new Error("unreachable");
+    if (result.status !== "retried") {
+      throw new Error("unreachable");
+    }
+
     expect(result.moved).toBe(2);
     expect(result.failed).toBe(0);
 
@@ -479,7 +482,10 @@ describe("bulk support move and retry failed (#297)", () => {
 
     expect(result.status).toBe("retried");
 
-    if (result.status !== "retried") throw new Error("unreachable");
+    if (result.status !== "retried") {
+      throw new Error("unreachable");
+    }
+
     expect(result.moved).toBe(2);
     expect(result.failed).toBe(0);
 

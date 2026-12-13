@@ -28,7 +28,9 @@ const drop = (src: string, id: string) => {
 const tmp = (files: Record<string, string>) => {
   const dir = mkdtempSync(join(tmpdir(), "acc2257-"));
 
-  for (const [f, s] of Object.entries(files)) writeFileSync(join(dir, f), s);
+  for (const [f, s] of Object.entries(files)) {
+    writeFileSync(join(dir, f), s);
+  }
 
   return dir;
 };
@@ -67,8 +69,10 @@ function parity(mutate: (root: string) => void = () => {}) {
     "vitest.config.mts": `export default { test: { include: [${JSON.stringify(PARITY)}] } };\n`,
   });
 
-  for (const p of [MIG, "packages/api/src/crm", PARITY])
+  for (const p of [MIG, "packages/api/src/crm", PARITY]) {
     cpSync(p, join(root, p), { recursive: true });
+  }
+
   symlinkSync(resolve("node_modules"), join(root, "node_modules"));
   mutate(root);
   const vitest = resolve("node_modules/vitest/vitest.mjs");

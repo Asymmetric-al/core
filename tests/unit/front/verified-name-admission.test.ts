@@ -98,7 +98,9 @@ vi.mock("@supabase/ssr", () => ({
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -107,13 +109,18 @@ vi.mock("@supabase/ssr", () => ({
 
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
-    if (state.offMode)
+    if (state.offMode) {
       throw new Error("no lookup client when the switch is off");
+    }
+
     state.lookupClients += 1;
 
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -321,8 +328,12 @@ describe.each([
   beforeEach(() => {
     state.offMode = true;
 
-    if (value === undefined) vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
-    else vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+    if (value === undefined) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
+    } else {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+    }
+
     vi.stubEnv("CORE_APP_BASE_PATH", "");
   });
 

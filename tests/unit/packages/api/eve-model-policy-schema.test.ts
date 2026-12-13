@@ -89,7 +89,7 @@ describe("Eve model-policy schemas", () => {
       }).success,
     ).toBe(false);
 
-    for (const overrideId of [undefined, "press-1"])
+    for (const overrideId of [undefined, "press-1"]) {
       expect(
         mutateEveModelPolicySchema.safeParse({
           ...base,
@@ -97,5 +97,6 @@ describe("Eve model-policy schemas", () => {
           expiresAt: new Date(Date.now() + 60_000).toISOString(),
         }).success,
       ).toBe(false);
+    }
   });
 });

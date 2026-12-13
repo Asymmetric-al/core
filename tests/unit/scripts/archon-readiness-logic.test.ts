@@ -94,8 +94,9 @@ describe("Samson's disposition choices", () => {
       "decline-nit",
       "rerun-flake",
       "adjudicate",
-    ])
+    ]) {
       expect(DISPOSITION_CHOICES).toContain(`- ${action}:`);
+    }
   });
 
   it("is what feedback-facts.ts gives Samson", () => {
@@ -662,8 +663,10 @@ describe("withMergeLane (lease-control#11, publication-merge#11, wiring-bugs#11)
       })),
       put: vi.fn(
         async (_name: string, value: unknown, options: { lease?: string }) => {
-          if (conflict && options.lease === "take")
+          if (conflict && options.lease === "take") {
             throw new StateConflict("held", null);
+          }
+
           puts.push({ value, options });
           revision += 1;
 

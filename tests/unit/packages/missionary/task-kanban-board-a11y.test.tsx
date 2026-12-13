@@ -72,7 +72,9 @@ function layout(element: Element): [number, number, number, number] {
 
   const section = element.closest("section[aria-label]");
 
-  if (!section) return [0, 0, 1200, 1000];
+  if (!section) {
+    return [0, 0, 1200, 1000];
+  }
 
   const column = Array.from(
     document.querySelectorAll("section[aria-label]"),
@@ -80,13 +82,18 @@ function layout(element: Element): [number, number, number, number] {
 
   const list = section.querySelector(":scope > div:last-child");
 
-  if (element === list) return [column * 250, 60, 230, 900];
+  if (element === list) {
+    return [column * 250, 60, 230, 900];
+  }
 
   const card = Array.from(list?.children ?? []).find((child) =>
     child.contains(element),
   );
 
-  if (!card) return [0, 0, 0, 0];
+  if (!card) {
+    return [0, 0, 0, 0];
+  }
+
   const index = Array.from(list!.children).indexOf(card);
 
   return [column * 250 + 10, 70 + index * 110, 210, 100];
@@ -170,7 +177,10 @@ function Board({
       onCompleteTask={async (task) => {
         await Promise.resolve();
 
-        if (!saves) return false;
+        if (!saves) {
+          return false;
+        }
+
         setStatus(task.id, toggled(task));
 
         return true;
@@ -354,7 +364,10 @@ it.each([
 
     // Like the page: the card changes column before the save resolves.
     const onMoveTask = vi.fn(async (id: string, status: TaskStatus) => {
-      if (saves) controls.current?.setStatus(id, status);
+      if (saves) {
+        controls.current?.setStatus(id, status);
+      }
+
       await Promise.resolve();
 
       return saves;

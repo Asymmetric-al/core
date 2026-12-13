@@ -86,9 +86,11 @@ it("WP7 1e, issue 2835 point 2: a read that started before a refusal does not cl
     vi.fn(
       (_url: string, init?: RequestInit) =>
         new Promise<Response>((resolve) => {
-          if ((init?.method ?? "GET") === "GET")
+          if ((init?.method ?? "GET") === "GET") {
             pending.push(() => resolve(Response.json({ tasks: [TASK] })));
-          else resolve(NOT_SET_UP());
+          } else {
+            resolve(NOT_SET_UP());
+          }
         }),
     ),
   );

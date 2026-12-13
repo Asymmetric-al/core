@@ -69,7 +69,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
       from: (table: string) => {
-        if (table === "posted_gifts")
+        if (table === "posted_gifts") {
           return strictTableClient({
             posted_gifts: [
               {
@@ -84,8 +84,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
               },
             ],
           }).from(table);
+        }
 
-        if (table === "gift_receipt_facts")
+        if (table === "gift_receipt_facts") {
           return strictTableClient({
             gift_receipt_facts: [
               {
@@ -100,6 +101,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
               },
             ],
           }).from(table);
+        }
 
         if (table === "contribution_receipt_snapshots") {
           throw new Error(
@@ -572,7 +574,10 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       expect(response.status, body).toBe(status);
       expect(body).toContain(message);
 
-      if (hint) expect(JSON.parse(body).code).toBe(hint);
+      if (hint) {
+        expect(JSON.parse(body).code).toBe(hint);
+      }
+
       expect(body).not.toContain("case-private-123");
       expect(command.authorize).toHaveBeenCalledWith(
         "authorize_receipt_resend",
@@ -810,8 +815,9 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       },
       { ...body, receiptEvidence: { ...body.receiptEvidence, reference: "" } },
       { ...body, receiptEvidence: { ...body.receiptEvidence, identifier: "" } },
-    ])
+    ]) {
       expect(actionRequestSchema.safeParse(input).success).toBe(false);
+    }
   });
 
   it("passes the recorded corrected-PDF refusal through the detail parser only for receipt managers", async () => {

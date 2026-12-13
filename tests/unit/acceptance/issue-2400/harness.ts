@@ -227,31 +227,45 @@ export function guard(run: string, text: (file: string) => string) {
   const replaying: string[] = [];
   const problems: string[] = [];
 
-  if (files.length < 2) return { replaying, problems };
+  if (files.length < 2) {
+    return { replaying, problems };
+  }
 
   for (const file of files) {
     const t = text(file);
 
-    if (!t) problems.push(`${file}: missing`);
+    if (!t) {
+      problems.push(`${file}: missing`);
+    }
 
-    if (!REPLAY.test(t)) continue;
+    if (!REPLAY.test(t)) {
+      continue;
+    }
+
     replaying.push(file);
     const bad = (m: string) => problems.push(`${file}: ${m}`);
 
-    if (!/TEMPLATE\s+template0/i.test(t))
+    if (!/TEMPLATE\s+template0/i.test(t)) {
       bad("no CREATE DATABASE … TEMPLATE template0");
+    }
 
-    if (!/DROP DATABASE[^;`]*WITH\s*\(\s*FORCE\s*\)/i.test(t))
+    if (!/DROP DATABASE[^;`]*WITH\s*\(\s*FORCE\s*\)/i.test(t)) {
       bad("no DROP DATABASE … WITH (FORCE)");
+    }
+
     const admin = groups(t, ADMIN_VAR);
     const clients = [...new Set(groups(t, CLIENT_CALL))];
 
-    if (!clients.length) bad("replay not run through a traceable client");
+    if (!clients.length) {
+      bad("replay not run through a traceable client");
+    }
 
     for (const c of clients) {
       const urls = groups(t, new RegExp(`\\b${c}${CTOR}`, "g"));
 
-      if (!urls.length) bad(`client ${c}: no pg.Client construction`);
+      if (!urls.length) {
+        bad(`client ${c}: no pg.Client construction`);
+      }
 
       for (const u of urls) {
         const base = u.replace(/^this\./, "").replace(/\.toString\(\)$/, "");
@@ -260,8 +274,13 @@ export function guard(run: string, text: (file: string) => string) {
           `\\b${base}\\.pathname\\s*=|\\b${base}\\s*=\\s*Object\\.assign\\(\\s*new URL\\([^)]*\\)\\s*,\\s*\\{\\s*pathname`,
         );
 
-        if (admin.includes(base) || /process\.env/.test(u) || !pathname.test(t))
+        if (
+          admin.includes(base) ||
+          /process\.env/.test(u) ||
+          !pathname.test(t)
+        ) {
           bad(`client ${c} connects to ${u}, not a private database`);
+        }
       }
     }
   }

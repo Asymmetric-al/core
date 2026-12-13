@@ -12,7 +12,9 @@ export class MoneyError extends Error {
 function metadata(code: string): CurrencyMetadata {
   const value = CURRENCY_METADATA[code.trim().toUpperCase()];
 
-  if (!value) throw new MoneyError(`Unknown monetary currency: ${code}`);
+  if (!value) {
+    throw new MoneyError(`Unknown monetary currency: ${code}`);
+  }
 
   return value;
 }
@@ -45,7 +47,10 @@ export function parseMoneyToMinorUnits(
   const decimal = String(input).trim();
   const match = /^([+-]?)(\d+)(?:\.(\d+))?$/.exec(decimal);
 
-  if (!match) throw new MoneyError("Money must be a plain decimal amount.");
+  if (!match) {
+    throw new MoneyError("Money must be a plain decimal amount.");
+  }
+
   const [, sign, whole, fraction = ""] = match;
 
   if (fraction.slice(exponent).replace(/0/g, "").length > 0) {
@@ -71,8 +76,9 @@ export function formatMoney(
   checkedInteger(minorUnits);
   const { code: currency, exponent } = metadata(code);
 
-  if (!locale?.trim())
+  if (!locale?.trim()) {
     throw new MoneyError("Money formatting requires an explicit locale.");
+  }
 
   const digits = BigInt(minorUnits < 0 ? -minorUnits : minorUnits)
     .toString()
@@ -116,8 +122,9 @@ export type StripeMoneyOperation = "charge" | "payout";
 function providerRules(code: string, operation: StripeMoneyOperation) {
   const value = metadata(code);
 
-  if (operation !== "charge" && operation !== "payout")
+  if (operation !== "charge" && operation !== "payout") {
     throw new MoneyError("Unknown provider money operation.");
+  }
 
   return {
     exponent:
@@ -168,8 +175,9 @@ export function toStripeMinorUnits(
     rules.exponent,
   );
 
-  if (providerUnits % rules.multiple !== 0)
+  if (providerUnits % rules.multiple !== 0) {
     throw new MoneyError("Amount violates provider minor-unit constraints.");
+  }
 
   return providerUnits;
 }
@@ -182,8 +190,9 @@ export function fromStripeMinorUnits(
   const rules = providerRules(code, operation);
   checkedInteger(units);
 
-  if (units % rules.multiple !== 0)
+  if (units % rules.multiple !== 0) {
     throw new MoneyError("Amount violates provider minor-unit constraints.");
+  }
 
   return convertUnits(units, rules.exponent, rules.canonicalExponent);
 }

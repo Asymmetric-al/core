@@ -25,7 +25,10 @@ describe("Eve GitHub webhook ingress", () => {
       candidate.path.endsWith("/github"),
     );
 
-    if (!route) throw new Error("GitHub webhook route is missing");
+    if (!route) {
+      throw new Error("GitHub webhook route is missing");
+    }
+
     const send = vi.fn();
 
     const response = await route.handler(

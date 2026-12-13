@@ -39,7 +39,10 @@ describe("#2225 C3 Support Hub smoke", () => {
     for (const t of spec.tests) {
       const { steps } = await spec.run(t);
 
-      if (!asserted(steps, /not found/i).length) continue;
+      if (!asserted(steps, /not found/i).length) {
+        continue;
+      }
+
       hits.push(t.title);
 
       const urls = steps
@@ -70,8 +73,9 @@ describe("#2225 C3 Support Hub smoke", () => {
   it("criterion 2: the Table switch keeps the same conversation visible", async () => {
     const [conversation] = SUPPORT_CONVERSATIONS_FIXTURE;
 
-    if (!conversation)
+    if (!conversation) {
       throw new Error("Support Hub needs a conversation fixture.");
+    }
 
     const spec = loadSpec(HUB, HUB_OPTIONS);
     const cases = spec.tests.filter(({ title }) => /click/i.test(title));
@@ -105,10 +109,12 @@ describe("#2225 C3 Support Hub smoke", () => {
             }
           },
           async goto(url: string) {
-            if (!conversations)
+            if (!conversations) {
               throw new Error(
                 "Register the conversation GET before navigation.",
               );
+            }
+
             await conversations(readConversation);
             await conversations(writeConversation);
 
@@ -202,7 +208,9 @@ describe("#2225 C3 Support Hub smoke", () => {
           (step) => step.kind === "goto" && step.pathname === pathname,
         );
 
-        if (!visits) continue;
+        if (!visits) {
+          continue;
+        }
 
         const visible = healthy.steps.filter(
           (step) => step.pathname === pathname && step.requiresVisible,

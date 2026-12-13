@@ -81,7 +81,9 @@ function matchesNew(
   pattern: RegExp,
   item: { surfaceKind: string; surfaceId: string; detectorId?: string },
 ): boolean {
-  if (REPO_INVENTORY_KINDS.has(item.surfaceKind)) return false;
+  if (REPO_INVENTORY_KINDS.has(item.surfaceKind)) {
+    return false;
+  }
 
   return (
     pattern.test(item.surfaceKind) ||

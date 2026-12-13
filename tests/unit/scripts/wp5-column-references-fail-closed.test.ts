@@ -248,7 +248,10 @@ function escapedColumnReads(shift: number) {
       for (const escape of [...E_FORMS, ...U_FORMS]) {
         const name = spelled(column, position, escape, shift);
 
-        if (name === null) continue;
+        if (name === null) {
+          continue;
+        }
+
         const label = `${table}.${column}, ${escape.form} at ${position}`;
         execute.push(
           {
@@ -297,11 +300,17 @@ function escapedColumnReads(shift: number) {
 
     for (const first of E_FORMS) {
       for (const last of E_FORMS) {
-        if (first === last) continue;
+        if (first === last) {
+          continue;
+        }
+
         const head = first.encode(column.charCodeAt(0) + shift);
         const tail = last.encode(column.charCodeAt(column.length - 1) + shift);
 
-        if (head === null || tail === null) continue;
+        if (head === null || tail === null) {
+          continue;
+        }
+
         const name = `${head}${column.slice(1, -1)}${tail}`;
         execute.push({
           label: `${table}.${column}, ${first.form} first and ${last.form} last`,
@@ -465,7 +474,10 @@ function escapedCalls(shift: number) {
       for (const escape of [...E_FORMS, ...U_FORMS]) {
         const name = spelled(target.name, position, escape, shift);
 
-        if (name === null) continue;
+        if (name === null) {
+          continue;
+        }
+
         const label = `${target.schema}.${target.name}, ${escape.form} at ${position}`;
         variants.push({
           label: `${label}, in EXECUTE text`,
@@ -1076,8 +1088,9 @@ describe("WP5 scanner decisions that require a complete expression or relation",
     for (const q of [
       "SELECT x.link FROM (SELECT * FROM public.donors) x(id, tenant, link);",
       "WITH x(id, tenant, link) AS (SELECT d.* FROM public.donors d) SELECT link FROM x;",
-    ])
+    ]) {
       expect(findings(fn(q))).toContain(`sql-column@${STATEMENT_LINE} donors`);
+    }
   });
 
   it("continues correlated lookup past a kept table whose column list renames its original columns", () => {

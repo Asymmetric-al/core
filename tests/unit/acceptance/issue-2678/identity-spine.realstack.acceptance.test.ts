@@ -82,8 +82,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(shape["parties.public_alias"]?.[0]).toBe("YES");
       expect(shape["parties.display_name"]?.[0]).toBe("NO");
 
-      for (const t of ["parties", "donors", "missionaries", "funds"])
+      for (const t of ["parties", "donors", "missionaries", "funds"]) {
         expect(shape[`${t}.import_batch_id`], t).toEqual(["YES", null]);
+      }
+
       expect(shape["donors.party_id"]?.[0]).toBe("NO");
       expect(shape["missionaries.party_id"]?.[0]).toBe("NO");
       await tx(db, async () => {
@@ -93,7 +95,7 @@ describe.skipIf(!ADMIN_URL)(
           ["security_level = 'secret'", "23514"],
           ["security_level_source = 'guess'", "23514"],
           ["security_level_source = 'country_default'", null],
-        ] as const)
+        ] as const) {
           expect(
             await failure(
               db,
@@ -101,6 +103,8 @@ describe.skipIf(!ADMIN_URL)(
             ),
             set,
           ).toBe(code);
+        }
+
         expect(
           await failure(
             db,
@@ -150,11 +154,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(r.rows.length).toBeGreaterThan(10);
 
-      for (const row of r.rows)
+      for (const row of r.rows) {
         expect(
           [row.ins, row.upd, row.anon_sel, row.sel, row.forced],
           `${row.relname}.${row.attname}`,
         ).toEqual([false, false, false, true, true]);
+      }
     });
 
     describe("the donor Party contract after r5b (W5-R2, amended; D-18: r5b drops donors_fill_party_after_insert_temp and sets donors.party_id NOT NULL)", () => {
@@ -451,13 +456,15 @@ describe.skipIf(!ADMIN_URL)(
             [person],
           );
 
-          for (let i = 0; i < 2; i += 1)
+          for (let i = 0; i < 2; i += 1) {
             expect(
               await failure(
                 db,
                 `select public.begin_donation_saga(p_tenant_id => '${id.TA}', p_profile_id => '${person}', p_actor_user_id => '${person}', p_amount => 100, p_idempotency_key => '${randomUUID()}')`,
               ),
             ).toBe("42883");
+          }
+
           expect(
             (
               await db.query(

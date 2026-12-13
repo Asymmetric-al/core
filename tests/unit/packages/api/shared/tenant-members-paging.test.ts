@@ -153,7 +153,7 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
 
   it("lists the administrator as an approver", async () => {
     // Only staff rows hold the approver capability: the read asks for them.
-    for (const role of ["donor", "missionary"] as const)
+    for (const role of ["donor", "missionary"] as const) {
       expect(
         membershipHasCapability(
           {
@@ -166,6 +166,7 @@ describe("the tenant's people in bounded pages (council round 1 on WP2a, F7)", (
           "contributions.approve_corrections",
         ),
       ).toBe(false);
+    }
 
     const approvers = await listEligibleApprovers(
       largeTenant() as never,

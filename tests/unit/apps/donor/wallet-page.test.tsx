@@ -374,7 +374,10 @@ describe("WalletPage", () => {
   function failToLoad({ cached = false } = {}) {
     const loaded = state.wallet.data;
 
-    if (!cached) state.wallet.data = undefined;
+    if (!cached) {
+      state.wallet.data = undefined;
+    }
+
     state.wallet.error = new Error("stripe down");
     const view = render(<WalletPage />);
     const retry = screen.getByRole("button", { name: "Try again" });

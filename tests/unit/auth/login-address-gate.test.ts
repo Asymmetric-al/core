@@ -37,14 +37,19 @@ function repositorySources(): Sources {
     { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
   );
 
-  if (listed.status !== 0) throw new Error(listed.stderr);
+  if (listed.status !== 0) {
+    throw new Error(listed.stderr);
+  }
+
   const files = new Map<string, string>();
   const packages: PackageInfo[] = [];
 
   for (const file of new Set(listed.stdout.split("\0").filter(Boolean))) {
     const full = path.join(ROOT, file);
 
-    if (SKIP_DIR.test(file) || !existsSync(full)) continue;
+    if (SKIP_DIR.test(file) || !existsSync(full)) {
+      continue;
+    }
 
     if (/^(apps|packages|tooling)\/[^/]+\/package\.json$/.test(file)) {
       const manifest = JSON.parse(readFileSync(full, "utf8")) as {
@@ -52,17 +57,20 @@ function repositorySources(): Sources {
         exports?: unknown;
       };
 
-      if (manifest.name)
+      if (manifest.name) {
         packages.push({
           name: manifest.name,
           dir: path.posix.dirname(file),
           exports: manifest.exports ?? null,
         });
+      }
+
       continue;
     }
 
-    if (SOURCE.test(file) && !TEST_FILE.test(file))
+    if (SOURCE.test(file) && !TEST_FILE.test(file)) {
       files.set(file, readFileSync(full, "utf8"));
+    }
   }
 
   return { files, packages };
@@ -267,7 +275,7 @@ const BYPASSES: Array<[string, Record<string, string>]> = [
 ];
 
 describe("AL-2671 N4 2c fix round R5: the rule-5 gate refuses each spelling the review tried", () => {
-  for (const [spelling, overlay] of BYPASSES)
+  for (const [spelling, overlay] of BYPASSES) {
     it(`refuses ${spelling}`, () => {
       const violations = violationsWith(overlay);
       const [file] = Object.keys(overlay);
@@ -276,4 +284,5 @@ describe("AL-2671 N4 2c fix round R5: the rule-5 gate refuses each spelling the 
         `${spelling}: ${JSON.stringify(violations)}`,
       ).toBe(true);
     });
+  }
 });

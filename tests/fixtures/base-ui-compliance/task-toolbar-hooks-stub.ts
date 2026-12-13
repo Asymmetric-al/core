@@ -31,7 +31,9 @@ let pendingDelete: { id: string; resolve: (success: boolean) => void } | null =
 function publish(next: typeof snapshot) {
   snapshot = next;
 
-  for (const listener of listeners) listener();
+  for (const listener of listeners) {
+    listener();
+  }
 }
 
 function subscribe(listener: () => void) {
@@ -51,7 +53,10 @@ export function useTaskDeleteFixtureState() {
 }
 
 export function setTaskDeleteFixtureMode(mode: FixtureDeleteMode) {
-  if (pendingDelete) return;
+  if (pendingDelete) {
+    return;
+  }
+
   publish({ ...snapshot, deleteMode: mode });
 }
 
@@ -62,7 +67,10 @@ export function setTaskLoadingFixture(loading: boolean) {
 export function settleTaskDeleteFixture(success: boolean) {
   const pending = pendingDelete;
 
-  if (!pending) return;
+  if (!pending) {
+    return;
+  }
+
   pendingDelete = null;
   publish({
     ...snapshot,
@@ -122,9 +130,13 @@ export function useTasks() {
     deleteTask: async (id: string) => {
       record("delete");
 
-      if (snapshot.deleteMode === "false") return false;
+      if (snapshot.deleteMode === "false") {
+        return false;
+      }
 
-      if (snapshot.deleteMode === "throw") throw new Error("Offline fixture");
+      if (snapshot.deleteMode === "throw") {
+        throw new Error("Offline fixture");
+      }
 
       if (snapshot.deleteMode === "deferred") {
         publish({ ...snapshot, deletePending: true });

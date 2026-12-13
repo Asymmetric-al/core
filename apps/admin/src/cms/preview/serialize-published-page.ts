@@ -204,7 +204,10 @@ const HEX_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function mediaRoute(id: unknown, variant?: "w320") {
-  if (typeof id !== "string" || !HEX_UUID.test(id)) return null;
+  if (typeof id !== "string" || !HEX_UUID.test(id)) {
+    return null;
+  }
+
   const path = `/api/media/${id.toLowerCase()}`;
 
   return withAppBasePath(variant ? `${path}?variant=${variant}` : path);

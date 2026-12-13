@@ -42,7 +42,9 @@ const isPostgresUrl = (value) =>
  * `postgres`; Payload's runtime logs in as cms_runtime.
  */
 export const isRoleLoginUrl = (role) => (value) => {
-  if (!isPostgresUrl(value)) return false;
+  if (!isPostgresUrl(value)) {
+    return false;
+  }
 
   try {
     const user = decodeURIComponent(new URL(value).username);
@@ -248,11 +250,17 @@ export function parseVercelEnvEntries(jsonText) {
 }
 
 function appliesToProduction(env) {
-  if (env?.gitBranch) return false;
+  if (env?.gitBranch) {
+    return false;
+  }
 
-  if (env?.target === "production") return true;
+  if (env?.target === "production") {
+    return true;
+  }
 
-  if (Array.isArray(env?.target)) return env.target.includes("production");
+  if (Array.isArray(env?.target)) {
+    return env.target.includes("production");
+  }
 
   if (
     Array.isArray(env?.customEnvironmentIds) &&
@@ -278,9 +286,14 @@ export function resolveProductionEnv(jsonText) {
   const byKey = new Map();
 
   for (const env of envs) {
-    if (typeof env?.key !== "string" || env.key.length === 0) continue;
+    if (typeof env?.key !== "string" || env.key.length === 0) {
+      continue;
+    }
 
-    if (!appliesToProduction(env)) continue;
+    if (!appliesToProduction(env)) {
+      continue;
+    }
+
     const list = byKey.get(env.key) ?? [];
     list.push(env);
     byKey.set(env.key, list);
@@ -344,7 +357,9 @@ function escapeRegExp(value) {
 }
 
 export function branchPatternMatches(pattern, branch) {
-  if (pattern === branch) return true;
+  if (pattern === branch) {
+    return true;
+  }
 
   const regex = new RegExp(
     `^${pattern.split("*").map(escapeRegExp).join(".*")}$`,
@@ -356,17 +371,25 @@ export function branchPatternMatches(pattern, branch) {
 export function isBranchDeploymentEnabled(vercelConfig, branch) {
   const setting = vercelConfig?.git?.deploymentEnabled;
 
-  if (typeof setting === "boolean") return setting;
+  if (typeof setting === "boolean") {
+    return setting;
+  }
 
-  if (!setting || typeof setting !== "object") return true;
+  if (!setting || typeof setting !== "object") {
+    return true;
+  }
 
   const matchingValues = Object.entries(setting)
     .filter(([pattern]) => branchPatternMatches(pattern, branch))
     .map(([, enabled]) => enabled);
 
-  if (matchingValues.some((enabled) => enabled === true)) return true;
+  if (matchingValues.some((enabled) => enabled === true)) {
+    return true;
+  }
 
-  if (matchingValues.some((enabled) => enabled === false)) return false;
+  if (matchingValues.some((enabled) => enabled === false)) {
+    return false;
+  }
 
   return true;
 }
@@ -390,17 +413,23 @@ export function parseDotEnv(text) {
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim();
 
-    if (!line || line.startsWith("#")) continue;
+    if (!line || line.startsWith("#")) {
+      continue;
+    }
 
     const normalizedLine = line.startsWith("export ") ? line.slice(7) : line;
     const equalsIndex = normalizedLine.indexOf("=");
 
-    if (equalsIndex === -1) continue;
+    if (equalsIndex === -1) {
+      continue;
+    }
 
     const key = normalizedLine.slice(0, equalsIndex).trim();
     const value = normalizedLine.slice(equalsIndex + 1);
 
-    if (!key) continue;
+    if (!key) {
+      continue;
+    }
 
     values[key] = parseDotEnvValue(value);
   }
@@ -443,9 +472,13 @@ export function invalidEnvValues(envValues, requiredEnv, envTypes = {}) {
     const key = requirementKey(requirement);
     const value = envValues[key];
 
-    if (!isNonEmpty(value)) return [];
+    if (!isNonEmpty(value)) {
+      return [];
+    }
 
-    if (isSensitivePlaceholder(key, envValues, envTypes)) return [];
+    if (isSensitivePlaceholder(key, envValues, envTypes)) {
+      return [];
+    }
 
     if (isSensitivePlaceholderText(value)) {
       return [
@@ -934,7 +967,9 @@ export async function readHealth(
   env = process.env,
   request = fetch,
 ) {
-  if (skipHealth) return null;
+  if (skipHealth) {
+    return null;
+  }
 
   const url = paths
     ? new URL(

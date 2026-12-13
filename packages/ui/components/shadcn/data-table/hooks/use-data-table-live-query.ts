@@ -153,9 +153,13 @@ export function useDataTableWithLiveQuery<
   const rawData = React.useMemo(() => {
     const data = liveQueryResult?.data;
 
-    if (Array.isArray(data)) return data as TData[];
+    if (Array.isArray(data)) {
+      return data as TData[];
+    }
 
-    if (data) return [data] as TData[];
+    if (data) {
+      return [data] as TData[];
+    }
 
     return [] as TData[];
   }, [liveQueryResult?.data]);
@@ -178,13 +182,17 @@ export function useDataTableWithLiveQuery<
   }, [liveQueryResult]);
 
   const advancedFilterFn = React.useMemo(() => {
-    if (advancedFilter.conditions.length === 0) return null;
+    if (advancedFilter.conditions.length === 0) {
+      return null;
+    }
 
     return createAdvancedFilterFn<TData>(advancedFilter);
   }, [advancedFilter]);
 
   const filteredData = React.useMemo(() => {
-    if (!advancedFilterFn) return rawData;
+    if (!advancedFilterFn) {
+      return rawData;
+    }
 
     return rawData.filter((row) =>
       advancedFilterFn(row, (r, columnId) => {

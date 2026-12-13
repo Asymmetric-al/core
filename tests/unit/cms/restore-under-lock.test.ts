@@ -27,8 +27,9 @@ function makeReq({
   const find = vi.fn(async () => ({ docs: locks }));
 
   const findVersionByID = vi.fn(async () => {
-    if (versionMissing)
+    if (versionMissing) {
       throw Object.assign(new Error("Not Found"), { status: 404 });
+    }
 
     return { id: VERSION, parent: PAGE };
   });

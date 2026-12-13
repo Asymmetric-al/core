@@ -58,13 +58,15 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 
-  if (scrollDescriptor)
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
 
 describe("Mission Control navigation search", () => {

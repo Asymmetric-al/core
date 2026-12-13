@@ -20,18 +20,24 @@ export default class VitestFailureSummary {
   }
 
   onTestRunEnd(modules, errors, reason) {
-    if (reason !== "failed") return;
+    if (reason !== "failed") {
+      return;
+    }
+
     const entries = [];
 
     for (const module of modules) {
-      if (module.state() !== "failed") continue;
+      if (module.state() !== "failed") {
+        continue;
+      }
 
       const names = [...module.children.allTests("failed")].map(
         (test) => test.fullName,
       );
 
-      if (!names.length)
+      if (!names.length) {
         names.push("Module failed during collection or setup.");
+      }
 
       if (
         /\.(?:realstack|localstack|postgrest)\./.test(module.relativeModuleId)

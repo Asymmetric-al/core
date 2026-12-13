@@ -42,7 +42,9 @@ function outOfOrderAgainst(
     .sort()
     .at(-1);
 
-  if (!newest) return [];
+  if (!newest) {
+    return [];
+  }
 
   return tree
     .filter((name) => {
@@ -61,7 +63,9 @@ function developMigrations(): string[] | null {
     { encoding: "utf8" },
   );
 
-  if (r.error || r.status !== 0) return null;
+  if (r.error || r.status !== 0) {
+    return null;
+  }
 
   return r.stdout.split("\n").filter((name) => FORWARD.test(name));
 }

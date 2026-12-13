@@ -104,11 +104,13 @@ describe.skipIf(!ADMIN_URL)(
         const other = await guardIntake(db, fx.A);
         const same = await guardIntake(db, fx.A);
 
-        for (const i of [other, same])
+        for (const i of [other, same]) {
           expect(await claim(db, i.operationId)).toMatchObject({
             outcome: "claimed",
             attempt: 1,
           });
+        }
+
         const existing = paymentIntent();
         const sameObject = paymentIntent();
         await role(db, null);

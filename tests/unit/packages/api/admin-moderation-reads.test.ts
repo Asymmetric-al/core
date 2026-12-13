@@ -50,8 +50,9 @@ function query(result: object) {
     then: Promise.resolve(result).then.bind(Promise.resolve(result)),
   };
 
-  for (const fn of [q.select, q.eq, q.in, q.order, q.range])
+  for (const fn of [q.select, q.eq, q.in, q.order, q.range]) {
     fn.mockReturnValue(q);
+  }
 
   return q;
 }
@@ -112,7 +113,9 @@ it.each([
     ]);
     expect(await list("?missionaryId=login-1")).toEqual(all);
 
-    if (read === feed) expect(all[0]).not.toHaveProperty("missionary_id");
+    if (read === feed) {
+      expect(all[0]).not.toHaveProperty("missionary_id");
+    }
   },
 );
 

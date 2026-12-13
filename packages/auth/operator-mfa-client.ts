@@ -44,9 +44,13 @@ function post(path: string, body: unknown): Promise<Response> {
 function outcome<T extends { ok: true }>(
   value: unknown,
 ): T | OperatorMfaFailure {
-  if (!isRecord(value) || typeof value.ok !== "boolean") return failure();
+  if (!isRecord(value) || typeof value.ok !== "boolean") {
+    return failure();
+  }
 
-  if (value.ok) return value as T;
+  if (value.ok) {
+    return value as T;
+  }
 
   return typeof value.message === "string"
     ? (value as unknown as OperatorMfaFailure)

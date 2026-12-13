@@ -71,10 +71,12 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
   beforeEach(() => {
     logs.length = 0;
 
-    for (const level of ["log", "info", "warn", "error", "debug"] as const)
+    for (const level of ["log", "info", "warn", "error", "debug"] as const) {
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
         logs.push(args.map(String).join(" "));
       });
+    }
+
     vi.stubEnv("SUPABASE_SECRET_KEY", SECRET);
   });
 
@@ -245,7 +247,7 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
           }),
     );
 
-    for (let i = 0; i < 2; i += 1)
+    for (let i = 0; i < 2; i += 1) {
       expect(
         await links.generateProviderToken("signup", "new@example.test", null),
       ).toEqual({
@@ -253,6 +255,8 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
         email: "new@example.test",
         tokenHash: TOKEN_HASH,
       });
+    }
+
     expect(
       await links.generateProviderToken("signup", "taken@example.test", null),
     ).toBeNull();
@@ -266,11 +270,17 @@ describe("AL-2671 N4 2a: the Auth module, the one holder of the provider's secre
       "signup",
     ]);
 
-    for (const body of bodies) expect(body.password).toHaveLength(64);
+    for (const body of bodies) {
+      expect(body.password).toHaveLength(64);
+    }
+
     expect(new Set(bodies.map((body) => body.password)).size).toBe(3);
 
-    for (const line of logs)
-      for (const body of bodies) expect(line).not.toContain(body.password);
+    for (const line of logs) {
+      for (const body of bodies) {
+        expect(line).not.toContain(body.password);
+      }
+    }
   });
 
   it("sends no password with a recovery token, and redeems a sign-up token hash as a sign-up (N4 2b)", async () => {

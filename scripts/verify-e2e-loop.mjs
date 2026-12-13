@@ -5,7 +5,10 @@ import { fileURLToPath } from "node:url";
 
 /** Absent or "" → 3; otherwise digits only, ≥ 1 and exact; else null. */
 export const parseAttemptCount = (raw) => {
-  if (raw === undefined || raw === "") return 3;
+  if (raw === undefined || raw === "") {
+    return 3;
+  }
+
   const count = /^[0-9]+$/.test(raw) ? Number(raw) : Number.NaN;
 
   return count >= 1 && Number.isSafeInteger(count) ? count : null;
@@ -35,9 +38,13 @@ const runOnce = () =>
 const formatFailure = (failure) => {
   const parts = [`${failure.test}: ${failure.message}`];
 
-  if (failure.tracePath) parts.push(`trace: ${failure.tracePath}`);
+  if (failure.tracePath) {
+    parts.push(`trace: ${failure.tracePath}`);
+  }
 
-  if (failure.videoPath) parts.push(`video: ${failure.videoPath}`);
+  if (failure.videoPath) {
+    parts.push(`video: ${failure.videoPath}`);
+  }
 
   return parts.join(" | ");
 };
@@ -126,4 +133,6 @@ const isEntrypoint = () => {
   }
 };
 
-if (process.argv[1] && isEntrypoint()) main();
+if (process.argv[1] && isEntrypoint()) {
+  main();
+}

@@ -27,8 +27,9 @@ export function refundedGiftUnits(gift: GiftAmounts) {
 }
 
 export function historyGiftStatus(gift: GiftAmounts) {
-  if (isSettledGift(gift.status) && (gift.reversedAmountCents ?? 0) > 0)
+  if (isSettledGift(gift.status) && (gift.reversedAmountCents ?? 0) > 0) {
     return "Partially reversed";
+  }
 
   return isSettledGift(gift.status) && refundedGiftUnits(gift) > 0
     ? "Partially refunded"
@@ -36,7 +37,9 @@ export function historyGiftStatus(gift: GiftAmounts) {
 }
 
 export function settledGiftCents(gift: GiftAmounts) {
-  if (!isSettledGift(gift.status)) return 0;
+  if (!isSettledGift(gift.status)) {
+    return 0;
+  }
 
   return Math.max(
     0,
@@ -63,8 +66,10 @@ export function giftCurrencyTotals(gifts: GiftAmounts[]) {
 
     total.paidUnits += settledGiftCents(gift);
 
-    if (gift.status === "Processing")
+    if (gift.status === "Processing") {
       total.processingUnits += originalGiftUnits(gift);
+    }
+
     totals.set(currency, total);
   }
 
@@ -74,8 +79,9 @@ export function giftCurrencyTotals(gifts: GiftAmounts[]) {
 }
 
 export function formatGiftMoney(units: number, currency = "USD") {
-  if (!Number.isSafeInteger(units) || !isSupportedCurrency(currency))
+  if (!Number.isSafeInteger(units) || !isSupportedCurrency(currency)) {
     return "Amount unavailable";
+  }
 
   return formatMoney(units, currency, "en-US");
 }

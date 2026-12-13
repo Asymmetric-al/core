@@ -198,7 +198,10 @@ function pathGenerator(seed: number, raw: boolean) {
   const encodeOneLetter = (text: string) => {
     const letters = [...text.matchAll(/[a-z~.]/gi)];
 
-    if (letters.length === 0) return text;
+    if (letters.length === 0) {
+      return text;
+    }
+
     const { index } = pick(letters);
     const escape = `%${text.charCodeAt(index).toString(16)}`;
     const shaped = next() < 0.5 ? escape.toUpperCase() : escape;
@@ -216,17 +219,28 @@ function pathGenerator(seed: number, raw: boolean) {
   return () => {
     let path = pick(HEADS);
 
-    if (next() < 0.2) path += pick([";x", "//", "%2F", ";"]);
+    if (next() < 0.2) {
+      path += pick([";x", "//", "%2F", ";"]);
+    }
+
     path += pick(WORDS);
     const tails = Math.floor(next() * 5);
 
-    for (let count = 0; count < tails; count += 1) path += pick(pieces);
+    for (let count = 0; count < tails; count += 1) {
+      path += pick(pieces);
+    }
 
-    if (next() < 0.3) path = encodeOneLetter(path);
+    if (next() < 0.3) {
+      path = encodeOneLetter(path);
+    }
 
-    if (next() < 0.3) path = addLayer(path);
+    if (next() < 0.3) {
+      path = addLayer(path);
+    }
 
-    if (next() < 0.3) path = flipCase(path);
+    if (next() < 0.3) {
+      path = flipCase(path);
+    }
 
     return path.startsWith("/") ? path : `/${path}`;
   };
@@ -300,7 +314,9 @@ function requestFor(base: string, path: string, variant: Variant) {
 }
 
 async function answerOf(response: Response | null) {
-  if (response === null) return "not the gate's";
+  if (response === null) {
+    return "not the gate's";
+  }
 
   return JSON.stringify({
     status: response.status,
@@ -383,7 +399,10 @@ async function compare(mode: (typeof MODES)[number], path: string) {
     if (reason) {
       expect(after, `${reason} ${path}`).toBe(NOT_FOUND);
 
-      if (after !== before) differences.add(reason);
+      if (after !== before) {
+        differences.add(reason);
+      }
+
       continue;
     }
 
@@ -505,8 +524,11 @@ describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate 
       for (const path of paths) {
         const [signedOutRead] = await compare(mode, path);
 
-        if (signedOutRead === "not the gate's") passed += 1;
-        else if (signedOutRead?.startsWith('{"status":404')) refused += 1;
+        if (signedOutRead === "not the gate's") {
+          passed += 1;
+        } else if (signedOutRead?.startsWith('{"status":404')) {
+          refused += 1;
+        }
       }
 
       expect(refused).toBeGreaterThan(paths.length / 10);

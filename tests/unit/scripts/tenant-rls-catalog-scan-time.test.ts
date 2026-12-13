@@ -87,7 +87,9 @@ function lineOf(source: ts.SourceFile, node: ts.Node): number {
 }
 
 function namesTheQuery(node: ts.Node): boolean {
-  if (ts.isIdentifier(node)) return node.text === NAME;
+  if (ts.isIdentifier(node)) {
+    return node.text === NAME;
+  }
 
   return (
     (ts.isStringLiteralLike(node) ||
@@ -109,8 +111,10 @@ function linesNaming(
   const found = new Set<number>();
 
   const visit = (node: ts.Node): void => {
-    if (namesTheQuery(node) && !allowed(node, tree))
+    if (namesTheQuery(node) && !allowed(node, tree)) {
       found.add(lineOf(tree, node));
+    }
+
     ts.forEachChild(node, visit);
   };
 
@@ -133,8 +137,9 @@ function printedStatement(text: string): string {
 function allowedInTheDefiner(node: ts.Node, tree: ts.SourceFile): boolean {
   let statement = node;
 
-  while (statement.parent && statement.parent !== tree)
+  while (statement.parent && statement.parent !== tree) {
     statement = statement.parent;
+  }
 
   if (
     ts.isVariableStatement(statement) &&
@@ -153,7 +158,10 @@ function allowedInTheDefiner(node: ts.Node, tree: ts.SourceFile): boolean {
 }
 
 function isQueryCall(node: ts.Node): boolean {
-  if (!ts.isCallExpression(node)) return false;
+  if (!ts.isCallExpression(node)) {
+    return false;
+  }
+
   const callee = node.expression;
 
   return (
@@ -205,7 +213,10 @@ function readerSends(reader: Source): string[] {
           ? `a database client, "${node.text}"`
           : null;
 
-    if (what) found.push(`${reader.file}:${lineOf(source, node)} ${what}`);
+    if (what) {
+      found.push(`${reader.file}:${lineOf(source, node)} ${what}`);
+    }
+
     ts.forEachChild(node, visit);
   };
 

@@ -118,7 +118,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   try {
-    for (const witness of testWitnesses.splice(0)) witness.disconnect();
+    for (const witness of testWitnesses.splice(0)) {
+      witness.disconnect();
+    }
+
     cleanup();
     await act(async () => {
       await Promise.resolve();

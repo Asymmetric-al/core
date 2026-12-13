@@ -71,13 +71,18 @@ async function waitedOn(
   const end = Date.now() + ms;
 
   for (;;) {
-    if (settled) return false;
+    if (settled) {
+      return false;
+    }
 
-    if ((await observer.query(BLOCKED, [waiter, holder])).rows[0].blocked)
+    if ((await observer.query(BLOCKED, [waiter, holder])).rows[0].blocked) {
       return true;
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(`backend ${waiter} neither waited nor settled`);
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -188,11 +193,12 @@ describe.skipIf(!ADMIN_URL)(
           [f.ministry, f.tenant, f.party],
         );
 
-        if (linked)
+        if (linked) {
           await admin.query(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
             [f.tenant, f.author, f.party],
           );
+        }
 
         const inserted = await admin.query(
           "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Moving', 'Body', 'published', 'public') returning id, ministry_assignment_id",
@@ -220,8 +226,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.parties where tenant_id = $1",
           "delete from authz.memberships where tenant_id = $1",
           "delete from public.legal_entities where tenant_id = $1",
-        ])
+        ]) {
           await admin.query(sql, [f.tenant]);
+        }
+
         await admin.query("delete from auth.users where id = any($1::uuid[])", [
           users,
         ]);
@@ -403,7 +411,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         try {
-          for (const fn of REACTIONS)
+          for (const fn of REACTIONS) {
             expect(
               await outcome(
                 settlesWithoutWaiting(
@@ -419,6 +427,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
               fn,
             ).toBe("done");
+          }
         } finally {
           await holder.query("rollback");
         }

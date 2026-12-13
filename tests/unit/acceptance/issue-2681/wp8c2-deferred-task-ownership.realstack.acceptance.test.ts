@@ -186,12 +186,14 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           await drain(third);
         }
 
-        for (const e of [second, third])
+        for (const e of [second, third]) {
           expect(await fields(e)).toMatchObject({
             task: second.task,
             ...(exhaust && { case_id: parked.id }),
             task_status: "open",
           });
+        }
+
         const links = await cases(A);
         expect(links).toHaveLength(2);
         expect(links).toEqual(
@@ -428,17 +430,21 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         const order =
           first === "open" ? [open, won, repeat] : [won, repeat, open];
 
-        if (park)
+        if (park) {
           for (const e of order) {
             await age(e, 7);
             await drain(e);
           }
+        }
 
         expect(await cases(A)).toHaveLength(park ? 1 : 0);
         const gift = await intake(A);
         await pay(db, gift, pi);
 
-        for (const e of order) expect((await drain(e)).outcome).toBe("applied");
+        for (const e of order) {
+          expect((await drain(e)).outcome).toBe("applied");
+        }
+
         expect(await disputes(A)).toMatchObject([
           {
             dispute_id: open.objectId,
@@ -495,10 +501,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           }),
         );
 
-        if (park)
+        if (park) {
           expect(await cases(A)).toMatchObject([
             { task: open.task, resolution: "matched", status: "completed" },
           ]);
+        }
+
         expect(
           await post((await giftOf(db, gift.donationId))!.id),
         ).toMatchObject({ waiting_on: "dispute_reserved" });

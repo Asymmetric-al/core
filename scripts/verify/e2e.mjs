@@ -39,7 +39,9 @@ const isFailureStatus = (status) =>
 const getErrorMessage = (result) => {
   const error = result?.error || result?.errors?.[0];
 
-  if (!error) return "Unknown error";
+  if (!error) {
+    return "Unknown error";
+  }
 
   return error.message || error.value || error.stack || "Unknown error";
 };
@@ -84,7 +86,10 @@ const collectFailures = (suite, parents = []) => {
 
       const status = test.status || result?.status;
 
-      if (!isFailureStatus(status)) continue;
+      if (!isFailureStatus(status)) {
+        continue;
+      }
+
       const { tracePath, videoPath } = collectAttachments(result);
       failures.push({
         test: testTitleBase,

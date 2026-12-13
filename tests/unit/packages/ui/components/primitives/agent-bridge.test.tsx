@@ -412,7 +412,9 @@ describe("AgentBridge acts under Core's allowlist", () => {
           aria-label="Meal quality"
           defaultValue={3}
           onValueChange={(_value, details) => {
-            if (details.source === "agent") details.cancel();
+            if (details.source === "agent") {
+              details.cancel();
+            }
           }}
         />
       </>,

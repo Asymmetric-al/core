@@ -114,7 +114,9 @@ export const PINNED_JOB_IFS: Record<
 };
 
 function pinnedText(value: unknown): string | null {
-  if (value === undefined || value === null) return null;
+  if (value === undefined || value === null) {
+    return null;
+  }
 
   return typeof value === "string"
     ? normalizeWorkflowExpression(value)
@@ -130,7 +132,10 @@ export function pinnedIfProblems(job: WorkflowJob): string[] {
   const jobId = jobIdByJob.get(job);
   const pin = jobId === undefined ? undefined : PINNED_JOB_IFS[jobId];
 
-  if (!pin) return [];
+  if (!pin) {
+    return [];
+  }
+
   const problems: string[] = [];
 
   // "Absent" means the `if` key does not exist. A key that is present with a
@@ -169,13 +174,16 @@ export function pinnedIfProblems(job: WorkflowJob): string[] {
   for (const [index, step] of allSteps(job).entries()) {
     let expected: string | null = null;
 
-    if (pin.role === "reject" && index === 0) expected = FORK_REJECT_IF;
-    else if (
+    if (pin.role === "reject" && index === 0) {
+      expected = FORK_REJECT_IF;
+    } else if (
       jobId &&
       MIGRATION_JOBS.includes(jobId) &&
       !Object.hasOwn(MIGRATION_SETUP_KEYS, stepIdentity(step))
-    )
+    ) {
       expected = SEED_READY;
+    }
+
     check(`Job '${jobId}' step ${index}`, step, expected);
   }
 
@@ -294,11 +302,15 @@ function expandDatabaseAction(
   }
 
   return inner.map((step) => {
-    if (step.run === undefined) return structuredClone(step);
+    if (step.run === undefined) {
+      return structuredClone(step);
+    }
+
     const { shell, ...expanded } = step;
 
-    if (shell !== "bash")
+    if (shell !== "bash") {
       throw new Error("Database setup run steps must use bash");
+    }
 
     return structuredClone(expanded);
   });
@@ -314,7 +326,9 @@ export function workflowJobs(
   }
 
   for (const [jobId, job] of Object.entries(doc.jobs)) {
-    if (!job || typeof job !== "object") continue;
+    if (!job || typeof job !== "object") {
+      continue;
+    }
 
     if (job.steps?.some((s) => s.uses === DATABASE_SETUP_ACTION)) {
       job.steps = job.steps.flatMap((s) =>
@@ -328,7 +342,9 @@ export function workflowJobs(
     jobIdByJob.set(job, jobId);
 
     for (const step of job.steps ?? []) {
-      if (step && typeof step === "object") jobByStep.set(step, job);
+      if (step && typeof step === "object") {
+        jobByStep.set(step, job);
+      }
     }
   }
 
@@ -646,9 +662,13 @@ export const PINNED_STEP_BODIES: Record<
 
 /** `name:<name>`, else `uses:<action>` without its ref; how {@link MODELLED_KEYS_BY_JOB} keys steps. */
 export function stepIdentity(step: WorkflowStep): string {
-  if (typeof step.name === "string") return `name:${step.name}`;
+  if (typeof step.name === "string") {
+    return `name:${step.name}`;
+  }
 
-  if (typeof step.uses === "string") return `uses:${step.uses.split("@")[0]}`;
+  if (typeof step.uses === "string") {
+    return `uses:${step.uses.split("@")[0]}`;
+  }
 
   return "(unnamed step)";
 }
@@ -658,7 +678,10 @@ function assertKeysModelled(
   allowed: readonly string[],
   where: string,
 ): void {
-  if (!value || typeof value !== "object") return;
+  if (!value || typeof value !== "object") {
+    return;
+  }
+
   const extra = Object.keys(value).filter((key) => !allowed.includes(key));
 
   if (extra.length > 0) {
@@ -700,7 +723,10 @@ export function modelledKeyProblems(
 
   const doc = workflowDocByJob.get(job);
 
-  if (doc) check(() => assertWorkflowKeysModelled(doc));
+  if (doc) {
+    check(() => assertWorkflowKeysModelled(doc));
+  }
+
   const jobId = jobIdByJob.get(job);
   const exact = jobId === undefined ? undefined : MODELLED_KEYS_BY_JOB[jobId];
   check(() =>
@@ -774,7 +800,9 @@ export function assertJobKeysModelled(
 ): void {
   const [first] = modelledKeyProblems(job, role);
 
-  if (first !== undefined) throw new Error(first);
+  if (first !== undefined) {
+    throw new Error(first);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -790,7 +818,9 @@ function runDefaults(
   defaults: unknown,
   label: string,
 ): Record<string, unknown> {
-  if (defaults === undefined || defaults === null) return {};
+  if (defaults === undefined || defaults === null) {
+    return {};
+  }
 
   if (typeof defaults !== "object" || Array.isArray(defaults)) {
     throw new Error(
@@ -806,7 +836,9 @@ function runDefaults(
     );
   }
 
-  if (run === undefined || run === null) return {};
+  if (run === undefined || run === null) {
+    return {};
+  }
 
   if (typeof run !== "object" || Array.isArray(run)) {
     throw new Error(
@@ -832,7 +864,9 @@ export function resolveRunSettings(
   const workflowRun = runDefaults(doc?.defaults, "Workflow");
 
   const resolve = (key: "shell" | "working-directory"): RunSetting => {
-    if (step[key] !== undefined) return { value: step[key], source: "step" };
+    if (step[key] !== undefined) {
+      return { value: step[key], source: "step" };
+    }
 
     if (jobRun[key] !== undefined) {
       return { value: jobRun[key], source: "job defaults.run" };
@@ -859,7 +893,9 @@ export function stepEnvContextOf(job: WorkflowJob): StepEnvContext {
 }
 
 function envLevel(level: unknown, label: string): Record<string, unknown> {
-  if (level === undefined || level === null) return {};
+  if (level === undefined || level === null) {
+    return {};
+  }
 
   if (typeof level !== "object" || Array.isArray(level)) {
     throw new Error(`${label} env is not a map: ${JSON.stringify(level)}`);
@@ -869,9 +905,13 @@ function envLevel(level: unknown, label: string): Record<string, unknown> {
 }
 
 function envValueText(key: string, value: unknown): string {
-  if (value === null || value === undefined) return "";
+  if (value === null || value === undefined) {
+    return "";
+  }
 
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    return value;
+  }
 
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);
@@ -1025,7 +1065,9 @@ export function envKeyProblems(job: WorkflowJob): string[] {
     allowed?: readonly string[],
     values?: Readonly<Record<string, string>>,
   ) => {
-    if (!env || typeof env !== "object" || Array.isArray(env)) return;
+    if (!env || typeof env !== "object" || Array.isArray(env)) {
+      return;
+    }
 
     for (const [key, value] of Object.entries(env)) {
       if (DENIED_ENV_KEY_PATTERNS.some((pattern) => pattern.test(key))) {
@@ -1098,11 +1140,18 @@ export function loadWorkflowJobs(relativePath: string): WorkflowJobs {
 export function workflowTriggerEvents(doc: WorkflowDocument): string[] {
   const on = doc.on;
 
-  if (typeof on === "string") return [on];
+  if (typeof on === "string") {
+    return [on];
+  }
 
-  if (Array.isArray(on)) return on.map(String).sort();
+  if (Array.isArray(on)) {
+    return on.map(String).sort();
+  }
 
-  if (on && typeof on === "object") return Object.keys(on).sort();
+  if (on && typeof on === "object") {
+    return Object.keys(on).sort();
+  }
+
   throw new Error("Workflow has no on: triggers");
 }
 
@@ -1120,7 +1169,9 @@ export function normalizeWorkflowExpression(expression: string): string {
 export function normalizeRunsOn(
   runsOn: string | string[] | undefined,
 ): string[] {
-  if (runsOn === undefined) return [];
+  if (runsOn === undefined) {
+    return [];
+  }
 
   if (Array.isArray(runsOn)) {
     return runsOn.map(String);
@@ -1133,7 +1184,10 @@ export function labelsEqual(
   a: readonly string[],
   b: readonly string[],
 ): boolean {
-  if (a.length !== b.length) return false;
+  if (a.length !== b.length) {
+    return false;
+  }
+
   const left = [...a].sort();
   const right = [...b].sort();
 
@@ -1220,7 +1274,9 @@ export function isHostedUbuntuSlim(
 export function isForkAwareRunsOnExpression(
   runsOn: string | string[] | undefined,
 ): boolean {
-  if (typeof runsOn !== "string" || !runsOn.includes("${{")) return false;
+  if (typeof runsOn !== "string" || !runsOn.includes("${{")) {
+    return false;
+  }
 
   try {
     return EVENT_SCENARIOS.every((scenario) =>
@@ -1246,7 +1302,9 @@ export function ifExpression(job: WorkflowJob): string {
 }
 
 function conditionText(value: unknown): string | undefined {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    return value;
+  }
 
   if (typeof value === "boolean" || typeof value === "number") {
     return String(value);
@@ -1258,7 +1316,9 @@ function conditionText(value: unknown): string | undefined {
 export function needsList(job: WorkflowJob): string[] {
   const needs = job.needs;
 
-  if (needs === undefined) return [];
+  if (needs === undefined) {
+    return [];
+  }
 
   return Array.isArray(needs) ? [...needs] : [needs];
 }
@@ -1279,7 +1339,10 @@ function tryParse(expression: string): ExprNode | undefined {
 export function containsSameRepoGuard(expression: string): boolean {
   const ast = tryParse(expression);
 
-  if (!ast) return false;
+  if (!ast) {
+    return false;
+  }
+
   const guard = parseExpression(SAME_REPO_GUARD);
 
   return conjuncts(ast).some((part) => exprEquals(part, guard));
@@ -1287,10 +1350,16 @@ export function containsSameRepoGuard(expression: string): boolean {
 
 /** Structural: every conjunct of the fork-only condition is a top-level conjunct of the step `if`. */
 export function isForkOnlyStepGuard(expression: unknown): boolean {
-  if (typeof expression !== "string" || !expression) return false;
+  if (typeof expression !== "string" || !expression) {
+    return false;
+  }
+
   const ast = tryParse(expression);
 
-  if (!ast) return false;
+  if (!ast) {
+    return false;
+  }
+
   const parts = conjuncts(ast);
 
   return conjuncts(parseExpression(FORK_ONLY_STEP_GUARD)).every((required) =>
@@ -1300,7 +1369,10 @@ export function isForkOnlyStepGuard(expression: unknown): boolean {
 
 /** Structural: the expression is exactly `always()` (optionally `${{ }}`-wrapped). */
 export function isAlwaysExpression(expression: unknown): boolean {
-  if (typeof expression !== "string" || !expression) return false;
+  if (typeof expression !== "string" || !expression) {
+    return false;
+  }
+
   const ast = tryParse(expression);
 
   return (
@@ -1560,9 +1632,14 @@ export function evaluateRunsOn(
   if (typeof runsOn === "string" && runsOn.includes("${{")) {
     const value = evaluateExpression(parseExpression(runsOn), ctx);
 
-    if (Array.isArray(value)) return value.map(String);
+    if (Array.isArray(value)) {
+      return value.map(String);
+    }
 
-    if (typeof value === "string") return [value];
+    if (typeof value === "string") {
+      return [value];
+    }
+
     throw new Error(`runs-on evaluated to ${JSON.stringify(value)}`);
   }
 
@@ -1578,7 +1655,9 @@ export function isHostedUbuntuLabels(labels: readonly string[]): boolean {
  * {@link RUNNER_FALLBACK_VAR} state, would put it on self-hosted labels.
  */
 export function isSelfHostedJob(job: WorkflowJob): boolean {
-  if (jobCallsReusableWorkflow(job)) return false;
+  if (jobCallsReusableWorkflow(job)) {
+    return false;
+  }
 
   return EVENT_SCENARIOS.filter((scenario) => !scenario.fork).some((scenario) =>
     RUNNER_FALLBACK_VALUES.some((fallback) =>
@@ -1595,10 +1674,11 @@ export function isSelfHostedJob(job: WorkflowJob): boolean {
 // ---------------------------------------------------------------------------
 
 function collectStrings(value: unknown, out: string[] = []): string[] {
-  if (typeof value === "string") out.push(value);
-  else if (Array.isArray(value))
+  if (typeof value === "string") {
+    out.push(value);
+  } else if (Array.isArray(value)) {
     value.forEach((item) => collectStrings(item, out));
-  else if (value && typeof value === "object") {
+  } else if (value && typeof value === "object") {
     Object.values(value).forEach((item) => collectStrings(item, out));
   }
 
@@ -1608,8 +1688,9 @@ function collectStrings(value: unknown, out: string[] = []): string[] {
 function expressionUsesSecret(ast: ExprNode): boolean {
   let found = false;
   walkExpression(ast, (node) => {
-    if (node.kind === "ident" && node.name.toLowerCase() === "secrets")
+    if (node.kind === "ident" && node.name.toLowerCase() === "secrets") {
       found = true;
+    }
 
     const isGithubRoot = (n: ExprNode) =>
       n.kind === "ident" && n.name.toLowerCase() === "github";
@@ -1643,7 +1724,9 @@ function expressionUsesSecret(ast: ExprNode): boolean {
 export function referencesSecrets(value: unknown): boolean {
   if (value && typeof value === "object" && !Array.isArray(value)) {
     // `secrets: inherit` on a reusable-workflow call.
-    if ((value as Record<string, unknown>).secrets !== undefined) return true;
+    if ((value as Record<string, unknown>).secrets !== undefined) {
+      return true;
+    }
   }
 
   return collectStrings(value).some((text) => {
@@ -1652,11 +1735,16 @@ export function referencesSecrets(value: unknown): boolean {
       const ast = tryParse(body);
 
       if (!ast) {
-        if (/secrets|token/i.test(body)) return true;
+        if (/secrets|token/i.test(body)) {
+          return true;
+        }
+
         continue;
       }
 
-      if (expressionUsesSecret(ast)) return true;
+      if (expressionUsesSecret(ast)) {
+        return true;
+      }
     }
 
     return false;
@@ -1673,7 +1761,10 @@ export const PINNED_SERVICE_CREDENTIALS = {
 } as const;
 
 export function isPinnedServiceCredentials(value: unknown): boolean {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+
   const entries = value as Record<string, unknown>;
 
   return (
@@ -1684,13 +1775,16 @@ export function isPinnedServiceCredentials(value: unknown): boolean {
 }
 
 function withoutPinnedServiceCredentials(services: unknown): unknown {
-  if (!services || typeof services !== "object" || Array.isArray(services))
+  if (!services || typeof services !== "object" || Array.isArray(services)) {
     return services;
+  }
 
   return Object.fromEntries(
     Object.entries(services).map(([id, service]) => {
-      if (!service || typeof service !== "object" || Array.isArray(service))
+      if (!service || typeof service !== "object" || Array.isArray(service)) {
         return [id, service];
+      }
+
       const { credentials, ...rest } = service as Record<string, unknown>;
 
       return [id, isPinnedServiceCredentials(credentials) ? rest : service];
@@ -1701,8 +1795,9 @@ function withoutPinnedServiceCredentials(services: unknown): unknown {
 export function jobLevelReferencesSecrets(job: WorkflowJob): boolean {
   const keys = JOB_LEVEL_KEYS_EXCLUDING_STEPS(job);
 
-  if ("services" in keys)
+  if ("services" in keys) {
     keys.services = withoutPinnedServiceCredentials(keys.services);
+  }
 
   return referencesSecrets(keys);
 }
@@ -1731,16 +1826,24 @@ export function isForkRejectStep(
 ): boolean {
   const run = step.run;
 
-  if (typeof run !== "string" || step.uses !== undefined) return false;
+  if (typeof run !== "string" || step.uses !== undefined) {
+    return false;
+  }
 
-  if (!isPinnedForkRejectIf(step.if)) return false;
+  if (!isPinnedForkRejectIf(step.if)) {
+    return false;
+  }
+
   const owner = jobByStep.get(step);
   const envCtx = ctx ?? (owner ? stepEnvContextOf(owner) : {});
 
   try {
     assertStepKeysModelled(step, "reject");
 
-    if (owner) assertJobKeysModelled(owner, "reject");
+    if (owner) {
+      assertJobKeysModelled(owner, "reject");
+    }
+
     const env = effectiveStepEnv(envCtx.workflowEnv, envCtx.jobEnv, step.env);
 
     if ([run, ...Object.values(env)].some((text) => text.includes("${{"))) {
@@ -1751,7 +1854,10 @@ export function isForkRejectStep(
       evaluateFlag(step["continue-on-error"], scenarioContext(scenario, {})),
     );
 
-    if (neutralized) return false;
+    if (neutralized) {
+      return false;
+    }
+
     const result = executeRunScript(step, run, env, owner);
 
     return (
@@ -1792,8 +1898,12 @@ export function forkRejectProblems(job: WorkflowJob): string[] {
     // so report the job-level secret use alongside the missing reject step.
     // A step that prints the reject message under a different `if:` is named.
     const unpinned = steps.flatMap((step, index) => {
-      if (typeof step.run !== "string" || !step.run.includes(FORK_FAIL_MESSAGE))
+      if (
+        typeof step.run !== "string" ||
+        !step.run.includes(FORK_FAIL_MESSAGE)
+      ) {
         return [];
+      }
 
       try {
         assertPinnedForkRejectIf(step);
@@ -1911,7 +2021,10 @@ export function analyzeSelfHostedForkSafety(
         const runs = evaluateIfCondition(ifExpression(job) || undefined, ctx);
 
         if (!scenario.fork) {
-          if (runs) runsForSomeSameRepo = true;
+          if (runs) {
+            runsForSomeSameRepo = true;
+          }
+
           continue;
         }
 
@@ -1934,10 +2047,13 @@ export function analyzeSelfHostedForkSafety(
     }
   }
 
-  if (!runsForSomeSameRepo)
+  if (!runsForSomeSameRepo) {
     problems.push("job never runs for a same-repo event");
+  }
 
-  if (forkReachable) problems.push(...forkRejectProblems(job));
+  if (forkReachable) {
+    problems.push(...forkRejectProblems(job));
+  }
 
   return {
     forkReachable,
@@ -2298,29 +2414,45 @@ export type ScriptVariables = {
 function scanDollar(script: string, start: number, refs: Set<string>): number {
   const next = script[start + 1];
 
-  if (next === "(") notModelled("with $( ) command or arithmetic substitution");
+  if (next === "(") {
+    notModelled("with $( ) command or arithmetic substitution");
+  }
 
   if (next === "{") {
     const close = script.indexOf("}", start + 2);
 
-    if (close === -1) notModelled("with an unterminated ${");
+    if (close === -1) {
+      notModelled("with an unterminated ${");
+    }
+
     const body = script.slice(start + 2, close);
 
-    if (/[{`]|\$\(/.test(body))
+    if (/[{`]|\$\(/.test(body)) {
       notModelled(`with a nested expansion \${${body}}`);
+    }
 
-    if (body.startsWith("!")) notModelled(`with \${!...} indirection`);
+    if (body.startsWith("!")) {
+      notModelled(`with \${!...} indirection`);
+    }
+
     const name = /^#?([A-Za-z_][A-Za-z0-9_]*)/.exec(body);
     const special = /^#?(?:[0-9]+|[?#$!@*-])/.exec(body);
     const match = name ?? special;
 
-    if (!match) notModelled(`with \${${body}}`);
+    if (!match) {
+      notModelled(`with \${${body}}`);
+    }
 
-    if (name) refs.add(name[1]!);
+    if (name) {
+      refs.add(name[1]!);
+    }
+
     const rest = body.slice(match[0].length);
 
     if (rest.includes("$")) {
-      for (const ref of scanScriptVariables(rest).references) refs.add(ref);
+      for (const ref of scanScriptVariables(rest).references) {
+        refs.add(ref);
+      }
     }
 
     return close + 1;
@@ -2334,7 +2466,9 @@ function scanDollar(script: string, start: number, refs: Set<string>): number {
       end += script[end] === "\\" ? 2 : 1;
     }
 
-    if (end >= script.length) notModelled("with an unterminated $'");
+    if (end >= script.length) {
+      notModelled("with an unterminated $'");
+    }
 
     return end + 1;
   }
@@ -2347,7 +2481,9 @@ function scanDollar(script: string, start: number, refs: Set<string>): number {
     return start + 1 + name[0].length;
   }
 
-  if (next !== undefined && /[0-9?#$!@*-]/.test(next)) return start + 2;
+  if (next !== undefined && /[0-9?#$!@*-]/.test(next)) {
+    return start + 2;
+  }
 
   return start + 1; // A lone `$` (or `$"..."`) is literal.
 }
@@ -2356,22 +2492,31 @@ function scanDollar(script: string, start: number, refs: Set<string>): number {
 function collectLocals(tokens: string[], locals: Set<string>): void {
   let i = 0;
 
-  while (i < tokens.length && SEGMENT_PREFIX_WORDS.has(tokens[i]!)) i += 1;
+  while (i < tokens.length && SEGMENT_PREFIX_WORDS.has(tokens[i]!)) {
+    i += 1;
+  }
+
   const first = tokens[i];
 
-  if (first === undefined) return;
+  if (first === undefined) {
+    return;
+  }
 
   if (first === "for" || first === "select") {
     const name = tokens[i + 1] ?? "";
 
-    if (NAME.test(name)) locals.add(name);
+    if (NAME.test(name)) {
+      locals.add(name);
+    }
 
     return;
   }
 
   if (first === "read") {
     for (const token of tokens.slice(i + 1)) {
-      if (NAME.test(token)) locals.add(token);
+      if (NAME.test(token)) {
+        locals.add(token);
+      }
     }
 
     return;
@@ -2379,10 +2524,15 @@ function collectLocals(tokens: string[], locals: Set<string>): void {
 
   if (DECLARATION_COMMANDS.has(first)) {
     for (const token of tokens.slice(i + 1)) {
-      if (/^-\w*p/.test(token)) notModelled(`listing variables (${first} -p)`);
+      if (/^-\w*p/.test(token)) {
+        notModelled(`listing variables (${first} -p)`);
+      }
+
       const assigned = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/.exec(token);
 
-      if (assigned) locals.add(assigned[1]!);
+      if (assigned) {
+        locals.add(assigned[1]!);
+      }
     }
 
     return;
@@ -2391,7 +2541,10 @@ function collectLocals(tokens: string[], locals: Set<string>): void {
   while (i < tokens.length) {
     const assigned = /^([A-Za-z_][A-Za-z0-9_]*)\+?=/.exec(tokens[i]!);
 
-    if (!assigned) break;
+    if (!assigned) {
+      break;
+    }
+
     locals.add(assigned[1]!);
     i += 1;
   }
@@ -2431,7 +2584,10 @@ function collectLocals(tokens: string[], locals: Set<string>): void {
  *   any mention of `/proc/` (e.g. `/proc/self/environ`).
  */
 export function scanScriptVariables(script: string): ScriptVariables {
-  if (script.includes("/proc/")) notModelled("reading /proc");
+  if (script.includes("/proc/")) {
+    notModelled("reading /proc");
+  }
+
   const refs = new Set<string>();
   let bare = "";
   let inDouble = false;
@@ -2444,7 +2600,10 @@ export function scanScriptVariables(script: string): ScriptVariables {
       if (c === "'") {
         const end = script.indexOf("'", i + 1);
 
-        if (end === -1) notModelled("with an unterminated single quote");
+        if (end === -1) {
+          notModelled("with an unterminated single quote");
+        }
+
         bare += PLACEHOLDER;
         i = end + 1;
         continue;
@@ -2473,25 +2632,38 @@ export function scanScriptVariables(script: string): ScriptVariables {
     }
 
     if (c === "\\") {
-      if (!inDouble) bare += PLACEHOLDER;
+      if (!inDouble) {
+        bare += PLACEHOLDER;
+      }
+
       i += 2;
       continue;
     }
 
-    if (c === "`") notModelled("with backtick command substitution");
+    if (c === "`") {
+      notModelled("with backtick command substitution");
+    }
 
     if (c === "$") {
       i = scanDollar(script, i, refs);
 
-      if (!inDouble) bare += PLACEHOLDER;
+      if (!inDouble) {
+        bare += PLACEHOLDER;
+      }
+
       continue;
     }
 
-    if (!inDouble) bare += c;
+    if (!inDouble) {
+      bare += c;
+    }
+
     i += 1;
   }
 
-  if (inDouble) notModelled("with an unterminated double quote");
+  if (inDouble) {
+    notModelled("with an unterminated double quote");
+  }
 
   const locals = new Set<string>();
 
@@ -2622,7 +2794,10 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
     });
 
   const flush = () => {
-    if (word) tokens.push({ kind: "word", word });
+    if (word) {
+      tokens.push({ kind: "word", word });
+    }
+
     word = undefined;
     plain = true;
   };
@@ -2645,7 +2820,10 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
         continue;
       }
 
-      if (next === undefined) notAllowed("A trailing backslash");
+      if (next === undefined) {
+        notAllowed("A trailing backslash");
+      }
+
       const w = current();
       w.text += next;
       w.quoted = true;
@@ -2657,7 +2835,10 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
     if (c === "'") {
       const end = script.indexOf("'", i + 1);
 
-      if (end === -1) notAllowed("An unterminated single quote");
+      if (end === -1) {
+        notAllowed("An unterminated single quote");
+      }
+
       const w = current();
       w.text += script.slice(i + 1, end);
       w.quoted = true;
@@ -2673,7 +2854,10 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
       i += 1;
 
       for (;;) {
-        if (i >= script.length) notAllowed("An unterminated double quote");
+        if (i >= script.length) {
+          notAllowed("An unterminated double quote");
+        }
+
         const d = script[i]!;
 
         if (d === '"') {
@@ -2681,7 +2865,9 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
           break;
         }
 
-        if (d === "`") notAllowed("Backtick command substitution");
+        if (d === "`") {
+          notAllowed("Backtick command substitution");
+        }
 
         if (d === "$") {
           i = readExpansion(script, i, true, w);
@@ -2735,7 +2921,10 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
     }
 
     if (c === ";") {
-      if (script[i + 1] === ";") notAllowed("`;;`");
+      if (script[i + 1] === ";") {
+        notAllowed("`;;`");
+      }
+
       op(";");
       i += 1;
       continue;
@@ -2771,11 +2960,18 @@ function tokenizeAllowedScript(script: string): ShellToken[] {
 
     const w = current();
 
-    if (c === "[" || c === "]") w.bracket = true;
-    else if (!UNQUOTED_WORD_CHAR.test(c)) notAllowed(`Unquoted \`${c}\``);
+    if (c === "[" || c === "]") {
+      w.bracket = true;
+    } else if (!UNQUOTED_WORD_CHAR.test(c)) {
+      notAllowed(`Unquoted \`${c}\``);
+    }
+
     w.text += c;
 
-    if (plain) w.plainPrefix += c;
+    if (plain) {
+      w.plainPrefix += c;
+    }
+
     i += 1;
   }
 
@@ -2789,10 +2985,15 @@ const plainWord = (word: ShellWord | undefined): string | undefined =>
 
 /** An argument: literal or quoted text; expansions must be double-quoted. */
 function checkArgument(word: ShellWord): void {
-  if (word.bracket) notAllowed(`Word \`${word.text}\``);
+  if (word.bracket) {
+    notAllowed(`Word \`${word.text}\``);
+  }
+
   const bare = word.expansions.find((expansion) => !expansion.quoted);
 
-  if (bare) notAllowed(`Unquoted expansion \`$${bare.name}\``);
+  if (bare) {
+    notAllowed(`Unquoted expansion \`$${bare.name}\``);
+  }
 }
 
 function checkTest(inner: ShellWord[]): void {
@@ -2839,7 +3040,9 @@ function checkSimpleCommand(words: ShellWord[]): void {
       notAllowed(`A prefix assignment before \`${words[1]!.text}\``);
     }
 
-    if (first.bracket) notAllowed(`Assignment \`${first.text}\``);
+    if (first.bracket) {
+      notAllowed(`Assignment \`${first.text}\``);
+    }
 
     return; // NAME=value (no word splitting in assignments)
   }
@@ -2867,7 +3070,9 @@ function checkSimpleCommand(words: ShellWord[]): void {
         /^\d+$/.test(plainWord(code) ?? "") ||
         (code.text === "$?" && code.expansions.length === 1));
 
-    if (!ok) notAllowed(`\`exit ${args.map((w) => w.text).join(" ")}\``);
+    if (!ok) {
+      notAllowed(`\`exit ${args.map((w) => w.text).join(" ")}\``);
+    }
 
     return;
   }
@@ -2903,24 +3108,36 @@ function checkSegment(words: ShellWord[], stack: BlockState[]): void {
       stack.push("if-cond");
       rest = rest.slice(1);
 
-      if (rest.length === 0) notAllowed("An empty `if` condition");
+      if (rest.length === 0) {
+        notAllowed("An empty `if` condition");
+      }
+
       continue;
     }
 
     if (head === "then") {
-      if (top !== "if-cond") notAllowed("`then` outside an `if` condition");
+      if (top !== "if-cond") {
+        notAllowed("`then` outside an `if` condition");
+      }
+
       advance("if-body");
       continue;
     }
 
     if (head === "else") {
-      if (top !== "if-body") notAllowed("`else` outside an `if` body");
+      if (top !== "if-body") {
+        notAllowed("`else` outside an `if` body");
+      }
+
       advance("else-body");
       continue;
     }
 
     if (head === "do") {
-      if (top !== "for-head") notAllowed("`do` outside a `for` loop");
+      if (top !== "for-head") {
+        notAllowed("`do` outside a `for` loop");
+      }
+
       advance("for-body");
       continue;
     }
@@ -2928,9 +3145,14 @@ function checkSegment(words: ShellWord[], stack: BlockState[]): void {
     if (head === "fi" || head === "done") {
       const open = head === "fi" ? ["if-body", "else-body"] : ["for-body"];
 
-      if (!open.includes(top ?? "")) notAllowed(`An unmatched \`${head}\``);
+      if (!open.includes(top ?? "")) {
+        notAllowed(`An unmatched \`${head}\``);
+      }
 
-      if (rest.length > 1) notAllowed(`Words after \`${head}\``);
+      if (rest.length > 1) {
+        notAllowed(`Words after \`${head}\``);
+      }
+
       stack.pop();
 
       return;
@@ -2988,7 +3210,10 @@ function checkSegment(words: ShellWord[], stack: BlockState[]): void {
  * `bash`, `sh`, `node`, `python3`, …).
  */
 export function assertScriptAllowed(script: string): void {
-  if (script.trim() === PINNED_CI_GATE_BODY) return;
+  if (script.trim() === PINNED_CI_GATE_BODY) {
+    return;
+  }
+
   const stack: BlockState[] = [];
   let segment: ShellWord[] = [];
 
@@ -3001,11 +3226,16 @@ export function assertScriptAllowed(script: string): void {
       continue;
     }
 
-    if (segment.length > 0) checkSegment(segment, stack);
+    if (segment.length > 0) {
+      checkSegment(segment, stack);
+    }
+
     segment = [];
   }
 
-  if (stack.length > 0) notAllowed(`An unterminated \`${stack.at(-1)}\` block`);
+  if (stack.length > 0) {
+    notAllowed(`An unterminated \`${stack.at(-1)}\` block`);
+  }
 }
 
 /**
@@ -3029,7 +3259,9 @@ export function executeRunScript(
   const key = JSON.stringify([command, args, script, spawnEnv, process.cwd()]);
   const cached = scriptExecutionCache.get(key);
 
-  if (cached) return cached;
+  if (cached) {
+    return cached;
+  }
 
   const startMarker =
     process.platform === "win32" ? "workflow-script-started\n" : "";
@@ -3083,9 +3315,13 @@ export function executeRunScript(
  * other non-empty string other than `false` counts as true (fail closed).
  */
 export function evaluateFlag(value: unknown, ctx: EvalContext): boolean {
-  if (value === undefined || value === null) return false;
+  if (value === undefined || value === null) {
+    return false;
+  }
 
-  if (typeof value === "boolean") return value;
+  if (typeof value === "boolean") {
+    return value;
+  }
 
   if (typeof value === "string") {
     if (value.includes("${{")) {
@@ -3148,7 +3384,10 @@ export function executeGateJob(
   assertJobKeysModelled(job, "gate");
   const [pinProblem] = pinnedIfProblems(job);
 
-  if (pinProblem !== undefined) throw new Error(pinProblem);
+  if (pinProblem !== undefined) {
+    throw new Error(pinProblem);
+  }
+
   const jobCtx = scenarioContext(scenario, needsStateFromContext(context));
 
   if (!evaluateIfCondition(ifExpression(job) || undefined, jobCtx)) {
@@ -3217,7 +3456,9 @@ export function executeGateJob(
 
     steps.push({ ...base, ran: true, continueOnError, ...result });
 
-    if (result.status !== 0 && !continueOnError) failed = true;
+    if (result.status !== 0 && !continueOnError) {
+      failed = true;
+    }
   }
 
   const continueOnError = evaluateFlag(job["continue-on-error"], jobCtx);

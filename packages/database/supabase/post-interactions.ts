@@ -25,11 +25,17 @@ export function toUserPostInteractionSets(rows: UserPostInteractionRow[]) {
   const firedPostIds = new Set<string>();
 
   for (const row of rows) {
-    if (row.user_liked) likedPostIds.add(row.post_id);
+    if (row.user_liked) {
+      likedPostIds.add(row.post_id);
+    }
 
-    if (row.user_prayed) prayedPostIds.add(row.post_id);
+    if (row.user_prayed) {
+      prayedPostIds.add(row.post_id);
+    }
 
-    if (row.user_fired) firedPostIds.add(row.post_id);
+    if (row.user_fired) {
+      firedPostIds.add(row.post_id);
+    }
   }
 
   return {

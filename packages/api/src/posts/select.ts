@@ -12,10 +12,15 @@ export interface FeedPostRow extends Record<string, unknown> {
 }
 
 function custodyMedia(media: unknown): unknown {
-  if (!Array.isArray(media)) return media;
+  if (!Array.isArray(media)) {
+    return media;
+  }
 
   return media.flatMap((item: unknown) => {
-    if (!item || typeof item !== "object") return [];
+    if (!item || typeof item !== "object") {
+      return [];
+    }
+
     const { type, url } = item as { type?: unknown; url?: unknown };
     const path = type === "image" ? custodyImagePath(url) : null;
 
@@ -40,7 +45,10 @@ export function forReader<T extends FeedPostRow>(
 ): FeedPostRow {
   const withheld = withheldImages(post);
 
-  if (post.author_user_id === userId) return withheld;
+  if (post.author_user_id === userId) {
+    return withheld;
+  }
+
   const shown: FeedPostRow = { ...withheld, review_reason: null };
   delete shown.author_user_id;
 

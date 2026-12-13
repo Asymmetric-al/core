@@ -36,7 +36,9 @@ const SIGNAL = "asym-session";
 function signalFor(value: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
 
-  if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
+  if (value !== null) {
+    document.cookie = `${SIGNAL}=${value}; path=/`;
+  }
 }
 
 const fetchMock = vi.fn(async () => Response.json({}));
@@ -103,7 +105,10 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       expect.soft(hookReads.at(-1)).toEqual([null, null]);
       expect(listener).not.toHaveBeenCalled();
 
-      if (restored) signalFor(SIGNAL_A);
+      if (restored) {
+        signalFor(SIGNAL_A);
+      }
+
       await act(async () => {
         await Promise.resolve();
       });

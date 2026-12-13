@@ -154,8 +154,10 @@ beforeEach(() => {
     h.clear,
     ...Object.values(h.auth),
     ...Object.values(h.verified),
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.order.length = 0;
   h.verified.setSession.mockResolvedValue({ error: null });
   h.verified.getUser.mockResolvedValue({ data: { user: USER }, error: null });

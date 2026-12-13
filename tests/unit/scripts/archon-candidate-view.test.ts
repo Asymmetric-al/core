@@ -19,8 +19,9 @@ import { prepareCandidateView } from "../../../scripts/archon-factory/pack/.shar
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture() {
@@ -174,13 +175,15 @@ it.each([
     const { input, git } = fixture();
     const objectId = git("rev-parse", `${input.candidateSha}:source.txt`);
 
-    for (const relativePath of [first, second])
+    for (const relativePath of [first, second]) {
       git(
         "update-index",
         "--add",
         "--cacheinfo",
         `100644,${objectId},${relativePath}`,
       );
+    }
+
     const tree = git("write-tree");
 
     const candidateSha = git(
@@ -274,10 +277,12 @@ it("materializes a candidate larger than one object read", async () => {
   const view = await prepareCandidateView({ ...made.input, candidateSha });
   expect(view.fileCount).toBe(273);
 
-  for (const name of [names[0], names[135], names[271]])
+  for (const name of [names[0], names[135], names[271]]) {
     expect(
       readFileSync(path.join(view.workspaceDirectory, name)).equals(megabyte),
     ).toBe(true);
+  }
+
   expect(readdirSync(path.join(view.workspaceDirectory, "bulk"))).toHaveLength(
     272,
   );
@@ -305,12 +310,13 @@ it("reads objects in bounded batches and still writes every file exactly", async
   expect(batched.contentDigest).toBe(whole.contentDigest);
   expect(batched.fileCount).toBe(5);
 
-  for (const [relativePath, bytes] of Object.entries(files))
+  for (const [relativePath, bytes] of Object.entries(files)) {
     expect(
       readFileSync(path.join(batched.workspaceDirectory, relativePath)).equals(
         Buffer.from(bytes),
       ),
     ).toBe(true);
+  }
 });
 
 it.each([

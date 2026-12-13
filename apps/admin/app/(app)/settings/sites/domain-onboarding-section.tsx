@@ -56,7 +56,10 @@ function surfaceLabel(surface: DomainSurface): string {
 }
 
 function isAttemptExpired(attempt: AttemptView): boolean {
-  if (attempt.attempt_status === "expired") return true;
+  if (attempt.attempt_status === "expired") {
+    return true;
+  }
+
   const expiresMs = Date.parse(attempt.expires_at);
 
   return !Number.isNaN(expiresMs) && expiresMs <= Date.now();
@@ -218,7 +221,10 @@ export function DomainOnboardingSection({
   async function handleAdd(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey("add");
     setFeedback(null);
     setHostingPrompt(null);
@@ -243,7 +249,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleCheckAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`attempt:${attempt.id}`);
     setFeedback(null);
     setHostingPrompt(null);
@@ -279,7 +288,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleCancelAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`cancel:${attempt.id}`);
     setFeedback(null);
 
@@ -299,7 +311,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleCheckDomain(domain: DomainView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`check:${domain.host}`);
     setFeedback(null);
     setHostingPrompt(null);
@@ -337,7 +352,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleActivate(domain: DomainView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`activate:${domain.host}`);
     setFeedback(null);
     setHostingPrompt(null);
@@ -362,7 +380,10 @@ export function DomainOnboardingSection({
   }
 
   async function handleRestartAttempt(attempt: AttemptView) {
-    if (busyKey) return;
+    if (busyKey) {
+      return;
+    }
+
     setBusyKey(`restart:${attempt.id}`);
     setFeedback(null);
     setHostingPrompt(null);

@@ -96,7 +96,9 @@ async function closeLoaded(target: Page | BrowserContext, name: string) {
     await test.step(
       `${name} finishes loading`,
       async () => {
-        for (const open of pages) await open.waitForLoadState("load");
+        for (const open of pages) {
+          await open.waitForLoadState("load");
+        }
       },
       CLOSE_LIMIT,
     );
@@ -168,7 +170,9 @@ const FIRST_CASE_RETRY_LIMIT = 180_000;
 test.beforeEach(async () => {
   test.setTimeout(test.info().retry === 0 ? FIRST_ATTEMPT_LIMIT : RETRY_LIMIT);
 
-  if (signsInThroughStub) await stubControl("reset");
+  if (signsInThroughStub) {
+    await stubControl("reset");
+  }
 });
 
 async function signIn(page: Page) {
@@ -224,7 +228,10 @@ async function deleteDocumentsInDb(
   collection: "pages" | "navigation",
   ids: string[],
 ) {
-  if (ids.length === 0) return;
+  if (ids.length === 0) {
+    return;
+  }
+
   const table = collection === "pages" ? "cms.pages" : "cms.navigation";
 
   const client = new pg.Client({
@@ -349,7 +356,10 @@ async function openStarted(page: Page, url: string) {
 
     const from = request.headers()["referer"];
 
-    if (!from || new URL(from).pathname !== opened) return;
+    if (!from || new URL(from).pathname !== opened) {
+      return;
+    }
+
     inFlight.add(request);
   };
 
@@ -390,7 +400,9 @@ async function openStarted(page: Page, url: string) {
 function requestSeen(page: Page, pathname: string) {
   let seen = false;
   page.on("request", (request) => {
-    if (new URL(request.url()).pathname === pathname) seen = true;
+    if (new URL(request.url()).pathname === pathname) {
+      seen = true;
+    }
   });
 
   return () => seen;
@@ -424,7 +436,10 @@ async function holdOwnCalls(page: Page) {
         return;
       }
 
-      if (request.method() === "GET") return; // never answered
+      if (request.method() === "GET") {
+        return;
+      } // never answered
+
       await route.continue();
     },
   );
@@ -511,7 +526,10 @@ function copyFetchBodies() {
     __asymAwaiting?: number;
   };
 
-  if (store.__asymReceived) return;
+  if (store.__asymReceived) {
+    return;
+  }
+
   store.__asymReceived = [];
   store.__asymAwaiting = 0;
   const original = window.fetch.bind(window);
@@ -520,13 +538,18 @@ function copyFetchBodies() {
       init?.headers ?? (input instanceof Request ? input.headers : undefined),
     ).has("next-action");
 
-    if (counted) store.__asymAwaiting = (store.__asymAwaiting ?? 0) + 1;
+    if (counted) {
+      store.__asymAwaiting = (store.__asymAwaiting ?? 0) + 1;
+    }
+
     let response: Response;
 
     try {
       response = await original(input, init);
     } finally {
-      if (counted) store.__asymAwaiting = (store.__asymAwaiting ?? 1) - 1;
+      if (counted) {
+        store.__asymAwaiting = (store.__asymAwaiting ?? 1) - 1;
+      }
     }
 
     const copy: PageCopy = {
@@ -553,7 +576,10 @@ function copyFetchBodies() {
       for (;;) {
         const { done, value } = await reader.read();
 
-        if (done) break;
+        if (done) {
+          break;
+        }
+
         copy.text += decoder.decode(value, { stream: true });
       }
     })()
@@ -605,7 +631,9 @@ async function takePageCopies(page: Page) {
       { timeout: 5_000 },
     )
     .catch((error: unknown) => {
-      if (!(error instanceof playwrightErrors.TimeoutError)) throw error;
+      if (!(error instanceof playwrightErrors.TimeoutError)) {
+        throw error;
+      }
     });
 
   return page.evaluate(() => {
@@ -645,11 +673,16 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   let lastStart = Date.now();
 
   const onRequest = (request: Request) => {
-    if (!recorded(request.url())) return;
+    if (!recorded(request.url())) {
+      return;
+    }
+
     lastStart = Date.now();
     documentOf.set(request, openDocument);
 
-    if (!isFetch(request)) inFlight.add(request);
+    if (!isFetch(request)) {
+      inFlight.add(request);
+    }
   };
 
   const onEnded = (request: Request) => {
@@ -657,16 +690,25 @@ async function switchRecordingResponses(page: Page, tenant: string) {
   };
 
   const onNavigated = (frame: ReturnType<Page["mainFrame"]>) => {
-    if (frame !== page.mainFrame()) return;
+    if (frame !== page.mainFrame()) {
+      return;
+    }
+
     inFlight.clear();
     openDocument += 1;
   };
 
   const onResponse = (response: PlaywrightResponse) => {
-    if (!recorded(response.url())) return;
+    if (!recorded(response.url())) {
+      return;
+    }
+
     const status = response.status();
 
-    if (status >= 300 && status < 400) return;
+    if (status >= 300 && status < 400) {
+      return;
+    }
+
     const request = response.request();
     const url = new URL(response.url());
     const label = `${request.method()} ${url.pathname}${url.search}`;
@@ -1001,7 +1043,9 @@ test("@cms a person in two organizations sees each one's pages, documents and me
     }
   }
 
-  if (failures.length === 1) throw failures[0];
+  if (failures.length === 1) {
+    throw failures[0];
+  }
 
   if (failures.length > 1) {
     throw new AggregateError(
@@ -1587,7 +1631,9 @@ test("@cms searching, sorting and paging a list stay in the same document", asyn
       await title.click();
       await expect.poll(sortedBy).not.toBe(before);
 
-      if (sortedBy() === "title") break;
+      if (sortedBy() === "title") {
+        break;
+      }
     }
 
     expect(sortedBy()).toBe("title");
@@ -1910,10 +1956,15 @@ test("@cms signing in with a Web Studio page next renders that page once, as one
   const documents: string[] = [];
   const flightsBeforeDocument: string[] = [];
   page.on("request", (request) => {
-    if (request.frame() !== page.mainFrame()) return;
+    if (request.frame() !== page.mainFrame()) {
+      return;
+    }
+
     const url = new URL(request.url());
 
-    if (url.pathname !== target) return;
+    if (url.pathname !== target) {
+      return;
+    }
 
     if (request.resourceType() === "document") {
       documents.push(url.pathname);
@@ -2203,8 +2254,11 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
   ] as const) {
     seen.length = 0;
 
-    if (tenant === DEMO) await enter(page, DEMO);
-    else await switchOrganization(page, base, SECOND);
+    if (tenant === DEMO) {
+      await enter(page, DEMO);
+    } else {
+      await switchOrganization(page, base, SECOND);
+    }
 
     await page.goto(
       `${base}/web-studio/pages/new-from-template?template=missionary-giving`,
@@ -2389,7 +2443,9 @@ async function draftPreviewPage(page: Page) {
 
   const id = listed.docs[0]?.id;
 
-  if (!id) throw new Error("The organization has no draft preview page.");
+  if (!id) {
+    throw new Error("The organization has no draft preview page.");
+  }
 
   return String(id);
 }
@@ -2804,7 +2860,9 @@ async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
   });
 
   await page.route(matches, async (route) => {
-    if (route.request().isNavigationRequest()) await released;
+    if (route.request().isNavigationRequest()) {
+      await released;
+    }
 
     return route.fallback();
   });
@@ -2836,7 +2894,9 @@ test("@cms what one person copied is gone at a sign-out in Mission Control that 
     expect(await storedIn(watcher)).not.toBeNull();
     await page.goto(`${base}/${DEMO}`);
     await page.route(signInPage, (route) => {
-      if (route.request().isNavigationRequest()) stoppedSignInPageLoads += 1;
+      if (route.request().isNavigationRequest()) {
+        stoppedSignInPageLoads += 1;
+      }
 
       return route.abort();
     });
@@ -2917,7 +2977,9 @@ test("@cms what was copied after the sign-in page opened is gone once the next p
     await page.route(isAuthService, (route) => route.abort());
     await page.route(isDataService, (route) => route.abort());
     await page.route(isAdminServer, (route) => {
-      if (route.request().isNavigationRequest()) stoppedAppPageLoads += 1;
+      if (route.request().isNavigationRequest()) {
+        stoppedAppPageLoads += 1;
+      }
 
       return route.request().method() === "POST" &&
         new URL(route.request().url()).pathname.endsWith("/api/auth/sign-in")
@@ -3038,7 +3100,10 @@ test("@cms what was copied in another tab while the organization choice was on i
   await page.route(
     (url) => url.pathname === "/web-studio/organization",
     async (route) => {
-      if (route.request().method() !== "POST") return route.continue();
+      if (route.request().method() !== "POST") {
+        return route.continue();
+      }
+
       posted();
       await held;
 

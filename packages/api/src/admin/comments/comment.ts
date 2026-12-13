@@ -24,8 +24,9 @@ export const PATCH = withOperation<CommentContext>(
       { notFound: NOT_FOUND, fallback: "Failed to update comment" },
     );
 
-    if (!comment)
+    if (!comment) {
       return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
+    }
 
     const authors = comment.user_id
       ? await readCommentAuthors(sessionClient, [comment.user_id])

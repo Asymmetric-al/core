@@ -69,8 +69,9 @@ vi.mock("@supabase/ssr", () => ({
             maybeSingle: async () => {
               store.reads.push({ ...filters });
 
-              if (store.readError)
+              if (store.readError) {
                 return { data: null, error: store.readError };
+              }
 
               const row = store.rows.find(
                 (candidate) =>

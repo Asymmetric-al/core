@@ -119,20 +119,22 @@ describe("AL-2680 WP7 pull request 1, fix round C3: the own-ministry lane pins i
       [helperRow({ definer: true })],
       [helperRow({ authenticated: true })],
       [helperRow({ owner: "tenant_guard" })],
-    ])
+    ]) {
       expect(run([row(), ...helper], listFor())).toContain(
         `COMMAND_EXCEPTION_UNREVIEWED ${HELPER}`,
       );
+    }
   });
 
   it("fails a listed command whose reason is blank or differs from the reviewed one", () => {
-    for (const reason of ["  ", "another reason"])
+    for (const reason of ["  ", "another reason"]) {
       expect(
         run([row(), helperRow()], {
           ...listFor(),
           entries: [{ function: NAME, reason }],
         }),
       ).toContain(`COMMAND_EXCEPTION_UNREVIEWED ${NAME}`);
+    }
   });
 
   it("fails a command listed twice", () => {

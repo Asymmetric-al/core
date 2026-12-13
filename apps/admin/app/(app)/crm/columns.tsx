@@ -130,7 +130,9 @@ function cellTagsIncludeAny(
 ) {
   const tags = row.getValue(columnId);
 
-  if (!Array.isArray(filterValue) || filterValue.length === 0) return true;
+  if (!Array.isArray(filterValue) || filterValue.length === 0) {
+    return true;
+  }
 
   return Array.isArray(tags) && tags.some((tag) => filterValue.includes(tag));
 }
@@ -249,7 +251,9 @@ export function CrmRecordSubline({
   subline: string | null | undefined;
   stacked?: boolean;
 }) {
-  if (!subline && !recordType && !owner) return null;
+  if (!subline && !recordType && !owner) {
+    return null;
+  }
 
   if (stacked) {
     return (
@@ -546,7 +550,10 @@ export function getCrmColumns({
       cell: ({ row }) => {
         const tags = row.original.tags ?? [];
 
-        if (tags.length === 0) return <CrmEmptyValue />;
+        if (tags.length === 0) {
+          return <CrmEmptyValue />;
+        }
+
         const [first, ...rest] = tags;
 
         return (

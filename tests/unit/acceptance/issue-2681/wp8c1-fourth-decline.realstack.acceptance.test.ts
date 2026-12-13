@@ -205,8 +205,10 @@ describe.skipIf(!ADMIN_URL)(
         const w = await rest2aWorld(db);
         const paidFirst = await openGift(db, w.A, w.hostsA.site);
 
-        for (let n = 1; n <= 3; n += 1)
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, paidFirst.pi)).id);
+        }
+
         await work(
           db,
           (
@@ -227,8 +229,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const closedFirst = await openGift(db, w.A, w.hostsA.site);
 
-        for (let n = 1; n <= 4; n += 1)
+        for (let n = 1; n <= 4; n += 1) {
           await work(db, (await decline(w.A, closedFirst.pi)).id);
+        }
+
         expect((await intakeState(db, closedFirst.donationId)).status).toBe(
           "abandoned",
         );
@@ -269,8 +273,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("BEGIN");
         const gift = await openGift(db, fx.A, hosts.site);
 
-        for (let n = 1; n <= 2; n += 1)
+        for (let n = 1; n <= 2; n += 1) {
           await work(db, (await decline(fx.A, gift.pi)).id);
+        }
+
         const third = await decline(fx.A, gift.pi);
         const fourth = await decline(fx.A, gift.pi);
         await role(db, null);
@@ -301,14 +307,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(await cancels(db, gift.donationId)).toHaveLength(1);
       }));
 
-    for (const order of ["sweep first", "decline first"] as const)
+    for (const order of ["sweep first", "decline first"] as const) {
       it(`two sessions, ${order}: the unpaid sweep and the fourth decline close the gift once, with one cancel request`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
 
-          for (let n = 1; n <= 3; n += 1)
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
           await ageIntake(db, gift.donationId, 8);
           await role(db, null);
@@ -370,15 +378,18 @@ describe.skipIf(!ADMIN_URL)(
           expect(await cancels(db, gift.donationId)).toHaveLength(1);
           expect(await stagedCount(db, gift.donationId)).toBe(0);
         }));
+    }
 
-    for (const order of ["decline first", "success first"] as const)
+    for (const order of ["decline first", "success first"] as const) {
       it(`two sessions, ${order} (fix round R5 b): a success and the fourth decline give one staged recovery or one abandonment, never both, and never close a paid gift`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
 
-          for (let n = 1; n <= 3; n += 1)
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
 
           const success = await storeEvent(db, fx.A, {
@@ -435,6 +446,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(await stagedCount(db, gift.donationId)).toBe(1);
         }));
+    }
 
     it("fix round R8: a fourth decline after the binding disconnected parks its cancel on the binding's disconnect task, as a queued cancel is parked when an account closes", () =>
       inTx(db, async () => {
@@ -456,8 +468,10 @@ describe.skipIf(!ADMIN_URL)(
           provider_object_id: gift.pi,
         });
 
-        for (let n = 1; n <= 3; n += 1)
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, gift.pi)).id);
+        }
+
         const closed = await accountClosedEvent(db, w.A);
         await role(db, "service_role");
         await db.query("SELECT public.apply_account_event($1, 1, NULL) AS r", [
@@ -519,7 +533,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
       }));
 
-    for (const winner of ["first session", "second session"] as const)
+    for (const winner of ["first session", "second session"] as const) {
       it(`fix round R10, two sessions, the ${winner} first: racing on one payment event's claim, one applies and the other is deferred; the event is applied once`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
@@ -576,13 +590,17 @@ describe.skipIf(!ADMIN_URL)(
           expect(observed).toBe(1);
           expect(await stagedCount(db, gift.donationId)).toBe(1);
         }));
+    }
+
     it("addendum A1: three declines, a processing event, then the fourth decline commits its observation, closes the gift by the sweep's path and queues one cancel; a fifth changes nothing", () =>
       inTx(db, async () => {
         const w = await rest2aWorld(db);
         const gift = await openGift(db, w.A, w.hostsA.site);
 
-        for (let n = 1; n <= 3; n += 1)
+        for (let n = 1; n <= 3; n += 1) {
           await work(db, (await decline(w.A, gift.pi)).id);
+        }
+
         await work(
           db,
           (
@@ -625,14 +643,16 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    for (const order of ["processing first", "decline first"] as const)
+    for (const order of ["processing first", "decline first"] as const) {
       it(`addendum A1, two sessions, ${order}: a processing event racing the fourth decline closes the gift once with one cancel`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
 
-          for (let n = 1; n <= 3; n += 1)
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
 
           const processing = await storeEvent(db, fx.A, {
@@ -678,6 +698,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(await cancels(db, gift.donationId)).toHaveLength(1);
         }));
+    }
 
     type Replayed = {
       outcome: string;
@@ -689,7 +710,9 @@ describe.skipIf(!ADMIN_URL)(
     async function replay(client: pg.Client, request: GiftRequest) {
       const a = await begin(client, request);
 
-      if (!a.ok) throw new Error(`replay refused: ${a.code} ${a.message}`);
+      if (!a.ok) {
+        throw new Error(`replay refused: ${a.code} ${a.message}`);
+      }
 
       return a.rows[0]!.r as Replayed;
     }
@@ -731,8 +754,10 @@ describe.skipIf(!ADMIN_URL)(
         for (const ending of ["cancel confirmed", "cancelled event"] as const) {
           const gift = await openGift(db, w.A, w.hostsA.site);
 
-          for (let n = 1; n <= 4; n += 1)
+          for (let n = 1; n <= 4; n += 1) {
             await work(db, (await decline(w.A, gift.pi)).id);
+          }
+
           expect(await replay(db, gift.request), ending).toMatchObject({
             outcome: "replayed",
             donation_id: gift.donationId,
@@ -822,14 +847,16 @@ describe.skipIf(!ADMIN_URL)(
     for (const order of [
       "decline first, success late",
       "success first",
-    ] as const)
+    ] as const) {
       it(`second addendum A10, two sessions, ${order}: the next submission of the same key begins nothing more and never answers closed while the payment may be paid`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
           const gift = await openGift(db, fx.A, hosts.site);
 
-          for (let n = 1; n <= 3; n += 1)
+          for (let n = 1; n <= 3; n += 1) {
             await work(db, (await decline(fx.A, gift.pi)).id);
+          }
+
           const fourth = await decline(fx.A, gift.pi);
 
           const success = await storeEvent(db, fx.A, {
@@ -896,6 +923,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(await stagedCount(db, gift.donationId)).toBe(1);
         }));
+    }
 
     async function due(client: pg.Client, operationId: string) {
       await role(client, null);
@@ -910,8 +938,10 @@ describe.skipIf(!ADMIN_URL)(
     async function closedGift(client: pg.Client, side: Side, host: string) {
       const gift = await openGift(client, side, host);
 
-      for (let n = 1; n <= 4; n += 1)
+      for (let n = 1; n <= 4; n += 1) {
         await work(client, (await decline(side, gift.pi)).id);
+      }
+
       const [cancel] = await cancels(client, gift.donationId);
 
       return { ...gift, cancel: cancel!.id };

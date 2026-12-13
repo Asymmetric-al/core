@@ -113,13 +113,17 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint change");
 
       try {
-        if (replica)
+        if (replica) {
           await db.query("set local session_replication_role = replica");
+        }
 
-        for (const statement of change) await db.query(statement);
+        for (const statement of change) {
+          await db.query(statement);
+        }
 
-        if (replica)
+        if (replica) {
           await db.query("set local session_replication_role = origin");
+        }
 
         return await read();
       } finally {
@@ -188,16 +192,18 @@ describe.skipIf(!ADMIN_URL)(
 
       const siteId = known ?? found[0]?.id ?? randomUUID();
 
-      if (known || found.length === 0)
+      if (known || found.length === 0) {
         await db.query(
           "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, $3, $4, 'active')",
           [siteId, tenant, name, !known],
         );
-      else
+      } else {
         await db.query("update public.sites set name = $2 where id = $1", [
           siteId,
           name,
         ]);
+      }
+
       await db.query(claimSql({ host, tenant, site: siteId }));
       await db.query(
         "update public.sites set primary_domain = $2 where id = $1",
@@ -689,8 +695,9 @@ describe.skipIf(!ADMIN_URL)(
             restore!,
             "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
             before,
-          ])
+          ]) {
             await db.query(statement);
+          }
 
           expect(await shape(SITE_READ)).toEqual([]);
           expect(await pagePath("give")).toBeNull();
@@ -861,8 +868,10 @@ describe.skipIf(!ADMIN_URL)(
           restore,
           "update public.field_policies set sensitivity_category = 'contact', editable = false where tenant_id is null and record_type = 'sites' and field_key = 'name'",
           before,
-        ])
+        ]) {
           await db.query(statement);
+        }
+
         notices.length = 0;
         await db.query(text.replace(/^BEGIN;$/m, "").replace(/^COMMIT;$/m, ""));
 
@@ -967,8 +976,9 @@ describe.skipIf(!ADMIN_URL)(
           const counted = await applyAgain();
           const statuses: Record<string, string | undefined> = {};
 
-          for (const [key, release] of Object.entries(linked))
+          for (const [key, release] of Object.entries(linked)) {
             statuses[key] = await status(release);
+          }
 
           return {
             admitted,
@@ -1021,8 +1031,9 @@ describe.skipIf(!ADMIN_URL)(
           await applyAgain();
           const statuses: Record<string, string | undefined> = {};
 
-          for (const [key, release] of Object.entries(kept))
+          for (const [key, release] of Object.entries(kept)) {
             statuses[key] = await status(release);
+          }
 
           return statuses;
         });

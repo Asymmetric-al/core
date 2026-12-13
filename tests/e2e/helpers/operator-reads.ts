@@ -17,8 +17,9 @@ export function operatorDocumentProblems(reads: Read[]) {
   const problems: string[] = [];
   const canceled = reads.filter((read) => read.noBrowserResponse);
 
-  if (canceled.length > 1)
+  if (canceled.length > 1) {
     problems.push("multiple operator documents canceled before any response");
+  }
 
   for (const navigation of ["enrolment", "challenge", "delisting"] as const) {
     const status = navigation === "delisting" ? 404 : 200;

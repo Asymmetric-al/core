@@ -556,7 +556,10 @@ function AsymSelectField({
           }
         }}
         onValueChange={(value) => {
-          if (value === null) return;
+          if (value === null) {
+            return;
+          }
+
           field.handleChange(value);
         }}
         value={(field.state.value as string | undefined) ?? null}

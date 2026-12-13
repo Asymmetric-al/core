@@ -80,11 +80,13 @@ describe("donations composite donor FK migration (#2252)", () => {
     for (const name of [
       "donations_donor_same_tenant_fk",
       "donations_donor_requires_tenant",
-    ])
+    ]) {
       expect(
         rollback.indexOf(`DROP CONSTRAINT IF EXISTS ${name}`),
         name,
       ).toBeGreaterThan(revalidated);
+    }
+
     expect(rollbackSql).toMatch(/^-- Rollback for 20261025100000_/);
   });
 

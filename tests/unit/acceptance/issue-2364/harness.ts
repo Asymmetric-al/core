@@ -107,8 +107,9 @@ export class Stack {
       await this.db.end();
     } finally {
       try {
-        if (this.created)
+        if (this.created) {
           await this.admin.query(`drop database ${this.database} with (force)`);
+        }
       } finally {
         await this.admin.end();
       }
@@ -133,11 +134,13 @@ export class Stack {
       ["pO", "other", "A"],
       ["pS", "staff", "A"],
       ["pB", "foreign", "B"],
-    ])
+    ]) {
       await this.db.query(
         "insert into public.profiles(id,user_id,tenant_id,role) values($1,$2,$3,'donor')",
         [this.id[p!], this.id[user!], this.id[tenant!]],
       );
+    }
+
     await this.db
       .query(`insert into authz.memberships(user_id,tenant_id,role,staff_role,is_active) values
       (${q("staff")},${q("A")},'staff','finance',true),(${q("missionary")},${q("A")},'missionary',null,true);`);
@@ -148,13 +151,13 @@ export class Stack {
       )
     ).rows[0].present as boolean;
 
-    if (!spine)
+    if (!spine) {
       await this.db
         .query(`insert into public.donors(id,tenant_id,profile_id) values
       (${q("dD")},${q("A")},${q("pD")}),(${q("dO")},${q("A")},${q("pO")}),(${q("dB")},${q("B")},${q("pB")});
       insert into public.missionaries(id,tenant_id,profile_id) values
       (${q("mA")},${q("A")},${q("pM")}),(${q("mOther")},${q("A")},${q("pO")}),(${q("mB")},${q("B")},${q("pB")});`);
-    else
+    } else {
       await this.db
         .query(`insert into public.parties(id,tenant_id,display_name) values
       (${q("mA")},${q("A")},'Fixture'),(${q("mOther")},${q("A")},'Fixture'),(${q("mB")},${q("B")},'Fixture');
@@ -166,14 +169,15 @@ export class Stack {
       select distinct tenant_id, profile_id, party_id, 'profile_backfill' from (
         select tenant_id, profile_id, party_id from public.donors where id in (${q("dD")},${q("dO")},${q("dB")})
         union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("mA")},${q("mOther")},${q("mB")})) as linked;`);
+    }
 
-    for (const table of ["donations", "donor_pledges"])
+    for (const table of ["donations", "donor_pledges"]) {
       for (const [gift, donor, missionary, tenant] of [
         ["giftD", "dD", "mOther", "A"],
         ["giftM", "dO", "mA", "A"],
         ["giftOther", "dO", "mOther", "A"],
         ["giftB", "dB", "mB", "B"],
-      ])
+      ]) {
         await this.db.query(
           `insert into public.${table}(id,donor_id,missionary_id,tenant_id,amount) values($1,$2,$3,$4,10000)`,
           [
@@ -183,6 +187,8 @@ export class Stack {
             this.id[tenant!],
           ],
         );
+      }
+    }
   }
   async tx(fn: () => Promise<void>) {
     await this.db.query("begin");

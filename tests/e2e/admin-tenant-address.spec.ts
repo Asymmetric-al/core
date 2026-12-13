@@ -619,7 +619,10 @@ test.describe("production build", () => {
     page.on("response", (response) => {
       const request = response.request();
 
-      if (!request.headers()["next-router-prefetch"]) return;
+      if (!request.headers()["next-router-prefetch"]) {
+        return;
+      }
+
       prefetches.push({
         path: new URL(request.url()).pathname,
         body: response.text().catch(() => ""),
@@ -658,7 +661,9 @@ test.describe("production build", () => {
           const text = document.documentElement.innerText ?? "";
           const row = /Person \d\d/.exec(text);
 
-          if (row) report(row[0]);
+          if (row) {
+            report(row[0]);
+          }
         };
 
         new MutationObserver(check).observe(document.documentElement, {
@@ -724,7 +729,10 @@ test.describe("production build", () => {
     page.on("response", (response) => {
       const request = response.request();
 
-      if (!request.headers()["next-router-prefetch"]) return;
+      if (!request.headers()["next-router-prefetch"]) {
+        return;
+      }
+
       prefetches.push({
         path: new URL(request.url()).pathname,
         body: response.text().catch(() => ""),

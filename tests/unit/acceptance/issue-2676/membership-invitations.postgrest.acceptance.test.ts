@@ -53,11 +53,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "Content-Type": "application/json",
       };
 
-      if (options?.tenant !== undefined)
+      if (options?.tenant !== undefined) {
         headers["x-asym-tenant"] = options.tenant;
+      }
 
-      if (options?.assignment !== undefined)
+      if (options?.assignment !== undefined) {
         headers["x-asym-assignment"] = options.assignment;
+      }
 
       return fetch(`${url}/${path}`, {
         method: options?.method ?? (options?.body ? "POST" : "GET"),
@@ -520,7 +522,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         } catch (cleanupError) {
           await db!.query("rollback").catch(() => {});
 
-          if (!testError) throw cleanupError;
+          if (!testError) {
+            throw cleanupError;
+          }
         }
       }
     });
@@ -849,7 +853,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         } catch (cleanupError) {
           await db!.query("rollback").catch(() => {});
 
-          if (!testError) throw cleanupError;
+          if (!testError) {
+            throw cleanupError;
+          }
         }
       }
     });

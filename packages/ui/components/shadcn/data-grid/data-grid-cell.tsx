@@ -158,7 +158,10 @@ function DataGridSelectCell({
       }))}
       value={String(value ?? "")}
       onValueChange={(val) => {
-        if (val === null) return;
+        if (val === null) {
+          return;
+        }
+
         onChange(val);
         onEndEdit();
       }}

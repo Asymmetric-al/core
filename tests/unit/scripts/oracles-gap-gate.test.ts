@@ -23,8 +23,10 @@ const DONE = "oracle-gaps: done completed, 0 gaps, report /tmp/x/summary.md";
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
+
   vi.restoreAllMocks();
 });
 

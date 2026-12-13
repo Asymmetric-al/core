@@ -32,7 +32,10 @@ function onMissionaryProject() {
 test.beforeAll(async () => {
   const { project } = test.info();
 
-  if (!env?.dbUrl || !onMissionaryProject() || !project.use.baseURL) return;
+  if (!env?.dbUrl || !onMissionaryProject() || !project.use.baseURL) {
+    return;
+  }
+
   person = await createPerson(env, "notsetup", [
     { role: "missionary", tenantId: DEMO },
   ]);
@@ -43,7 +46,10 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (!env?.dbUrl || !person) return;
+  if (!env?.dbUrl || !person) {
+    return;
+  }
+
   await deletePerson(env, person);
 });
 

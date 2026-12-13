@@ -124,7 +124,9 @@ function fakeClient(calls: string[]) {
         return query(tables.missionaries!);
       }
 
-      if (name === "missionary_own_partners") return query(tables.donors!);
+      if (name === "missionary_own_partners") {
+        return query(tables.donors!);
+      }
 
       if (name === "missionary_own_legacy_gifts") {
         return query(tables.legacy_gifts!);
@@ -174,8 +176,11 @@ function query(source: Row[]) {
   const rows = () => {
     let out = source.filter((r) => filters.every((f) => f(r)));
 
-    if (rangeVal) out = out.slice(rangeVal[0], rangeVal[1] + 1);
-    else if (limitVal !== null) out = out.slice(0, limitVal);
+    if (rangeVal) {
+      out = out.slice(rangeVal[0], rangeVal[1] + 1);
+    } else if (limitVal !== null) {
+      out = out.slice(0, limitVal);
+    }
 
     return out;
   };

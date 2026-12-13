@@ -21,18 +21,21 @@ function fixture(files: { supabase?: string[]; payload?: string[] }) {
   mkdirSync(sql, { recursive: true });
   mkdirSync(cms, { recursive: true });
 
-  for (const name of files.supabase ?? [])
+  for (const name of files.supabase ?? []) {
     writeFileSync(path.join(sql, name), "");
+  }
 
-  for (const name of files.payload ?? [])
+  for (const name of files.payload ?? []) {
     writeFileSync(path.join(cms, name), "");
+  }
 
   return root;
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("source migration heads", () => {

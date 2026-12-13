@@ -57,7 +57,9 @@ function policyPagesOf(app) {
     POLICY_PAGE_PATHS[app].map((path) => {
       const adds = PAGE_HOSTS[/** @type {keyof typeof PAGE_HOSTS} */ (path)];
 
-      if (!adds) throw new Error(`No hosts for the policy page ${path}.`);
+      if (!adds) {
+        throw new Error(`No hosts for the policy page ${path}.`);
+      }
 
       return Object.freeze({ path, tenant: app !== "donor", adds });
     }),
@@ -102,7 +104,10 @@ const STORAGE_USE = Object.freeze({
 
 /** @param {string | undefined} value */
 function originOf(value) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   let url;
 
   try {
@@ -111,7 +116,9 @@ function originOf(value) {
     return null;
   }
 
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.protocol !== "https:" && url.protocol !== "http:") {
+    return null;
+  }
 
   if (url.hostname.includes("*")) {
     throw new Error(
@@ -194,10 +201,15 @@ function serialize(policy) {
 export function contentPolicy(app, options = {}) {
   const base = basePolicy(app, options);
 
-  if (!options.page) return serialize(base);
+  if (!options.page) {
+    return serialize(base);
+  }
+
   const page = POLICY_PAGES[app].find((entry) => entry.path === options.page);
 
-  if (!page) throw new Error(`No policy page ${options.page} in ${app}.`);
+  if (!page) {
+    throw new Error(`No policy page ${options.page} in ${app}.`);
+  }
 
   return serialize(withAdds(base, page.adds));
 }

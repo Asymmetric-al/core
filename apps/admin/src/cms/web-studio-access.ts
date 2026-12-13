@@ -211,11 +211,17 @@ export async function requireWebStudioAccess(
 export async function readWebStudioSelection(): Promise<WebStudioSelectionState> {
   const { signedIn, decision, generation } = await decideWebStudioRequest();
 
-  if (signedIn.kind === "signed_out") return { kind: "signed_out" };
+  if (signedIn.kind === "signed_out") {
+    return { kind: "signed_out" };
+  }
 
-  if (signedIn.kind === "unavailable") return { kind: "unavailable" };
+  if (signedIn.kind === "unavailable") {
+    return { kind: "unavailable" };
+  }
 
-  if (decision?.kind !== "allow") return { kind: "none" };
+  if (decision?.kind !== "allow") {
+    return { kind: "none" };
+  }
 
   return {
     kind: "selected",

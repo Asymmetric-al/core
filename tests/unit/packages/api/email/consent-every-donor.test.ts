@@ -84,7 +84,10 @@ function withoutRetiredColumns(query: StrictTableQuery, filtered: string[]) {
   for (const method of ["eq", "in", "is", "neq", "not", "or"]) {
     const original = target[method];
 
-    if (typeof original !== "function") continue;
+    if (typeof original !== "function") {
+      continue;
+    }
+
     target[method] = (column: string, ...rest: unknown[]) => {
       filtered.push(column);
 
@@ -130,24 +133,29 @@ function database(world: World, hooks: Hooks) {
 
   return {
     rpc: async (name: string, args: Row) => {
-      if (hooks.failing === name) return { data: null, error: UNAVAILABLE };
+      if (hooks.failing === name) {
+        return { data: null, error: UNAVAILABLE };
+      }
 
-      if (name === "normalize_email" || name === "mail_suppression_key")
+      if (name === "normalize_email" || name === "mail_suppression_key") {
         return { data: keyOf(args.raw), error: null };
+      }
 
-      if (name === "login_ids_at_address")
+      if (name === "login_ids_at_address") {
         return {
           data: (world.logins ?? [])
             .filter((login) => keyOf(login.email) === keyOf(args.p_email))
             .map((login) => login.id),
           error: null,
         };
+      }
 
       return { data: null, error: { message: `unexpected ${name}` } };
     },
     from(table: string) {
-      if (table === "email_suppressions")
+      if (table === "email_suppressions") {
         return suppressionRead(hooks.failing === table);
+      }
 
       const query = afterEachRead(tables.from(table), () =>
         hooks.afterRead?.(table),
@@ -244,7 +252,10 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
     let donorReads = 0;
 
     const leave = (table: string) => {
-      if (table !== "donors" || (donorReads += 1) > 1) return;
+      if (table !== "donors" || (donorReads += 1) > 1) {
+        return;
+      }
+
       world.donors[0]!.email = "elsewhere@example.org";
       world.donors[0]!.email_normalized = "elsewhere@example.org";
     };
@@ -279,7 +290,10 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
       let donorReads = 0;
 
       const optOutMidway = (table: string) => {
-        if (table !== "donors" || (donorReads += 1) > 1) return;
+        if (table !== "donors" || (donorReads += 1) > 1) {
+          return;
+        }
+
         world.donors[0]!.do_not_contact = !flaggedFirst;
       };
 

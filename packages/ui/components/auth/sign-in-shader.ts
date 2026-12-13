@@ -60,7 +60,10 @@ export function resolveCssColorHex(color: string): string | null {
   probe.height = 1;
   const context = probe.getContext("2d");
 
-  if (!context) return null;
+  if (!context) {
+    return null;
+  }
+
   context.fillStyle = "transparent";
   context.fillStyle = color;
   context.fillRect(0, 0, 1, 1);
@@ -72,7 +75,9 @@ export function resolveCssColorHex(color: string): string | null {
     1,
   ).data;
 
-  if (alpha < 255) return null;
+  if (alpha < 255) {
+    return null;
+  }
 
   return `#${[red, green, blue].map((value) => value.toString(16).padStart(2, "0")).join("")}`;
 }
@@ -132,7 +137,10 @@ function animate(
   }
 
   function render() {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
+
     const progress = played / SIGN_IN_SWAY_SECONDS;
 
     try {
@@ -147,7 +155,9 @@ function animate(
   }
 
   function schedule() {
-    if (!frame && canDraw()) frame = requestAnimationFrame(tick);
+    if (!frame && canDraw()) {
+      frame = requestAnimationFrame(tick);
+    }
   }
 
   function refresh() {
@@ -155,7 +165,9 @@ function animate(
       cancelAnimationFrame(frame);
       frame = 0;
       previous = null;
-    } else schedule();
+    } else {
+      schedule();
+    }
   }
 
   function tick(now: number) {
@@ -190,11 +202,16 @@ function animate(
     const timedOut =
       playing && !completed && watched >= SIGN_IN_MOTION_LIMIT_SECONDS;
 
-    if (timedOut) played = SIGN_IN_SWAY_SECONDS;
+    if (timedOut) {
+      played = SIGN_IN_SWAY_SECONDS;
+    }
+
     previous = playing ? now : null;
     render();
 
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
 
     if (playing && (completed || timedOut)) {
       settled = true;
@@ -204,27 +221,41 @@ function animate(
       return;
     }
 
-    if (advancing()) schedule();
+    if (advancing()) {
+      schedule();
+    }
   }
 
   const observer = new ResizeObserver(([entry]) => {
-    if (disposed || !entry) return;
+    if (disposed || !entry) {
+      return;
+    }
+
     const next = entry.contentRect;
 
-    if (width === next.width && height === next.height) return;
+    if (width === next.width && height === next.height) {
+      return;
+    }
+
     width = next.width;
     height = next.height;
     refresh();
   });
 
   const intersection = new IntersectionObserver(([entry]) => {
-    if (disposed || !entry || visible === entry.isIntersecting) return;
+    if (disposed || !entry || visible === entry.isIntersecting) {
+      return;
+    }
+
     visible = entry.isIntersecting;
     refresh();
   });
 
   function destroy() {
-    if (disposed) return;
+    if (disposed) {
+      return;
+    }
+
     disposed = true;
     cancelAnimationFrame(frame);
     frame = 0;
@@ -242,12 +273,18 @@ function animate(
   document.addEventListener("visibilitychange", refresh);
   options.signal?.addEventListener("abort", destroy, { once: true });
 
-  if (options.signal?.aborted) destroy();
-  else schedule();
+  if (options.signal?.aborted) {
+    destroy();
+  } else {
+    schedule();
+  }
 
   return {
     begin() {
-      if (disposed || moving) return;
+      if (disposed || moving) {
+        return;
+      }
+
       moving = true;
       previous = null;
       schedule();
@@ -265,8 +302,9 @@ export async function createShader(
   const light = parseHex(options.background?.light ?? "#ffffff");
   options.signal?.throwIfAborted();
 
-  if (!navigator.gpu)
+  if (!navigator.gpu) {
     throw new Error("WebGPU is not available in this browser.");
+  }
 
   const adapter = await navigator.gpu.requestAdapter({
     powerPreference: "low-power",
@@ -274,7 +312,10 @@ export async function createShader(
 
   options.signal?.throwIfAborted();
 
-  if (!adapter) throw new Error("No WebGPU adapter is available.");
+  if (!adapter) {
+    throw new Error("No WebGPU adapter is available.");
+  }
+
   const device = await adapter.requestDevice();
   let context: GPUCanvasContext | null = null;
   let configured = false;
@@ -283,28 +324,42 @@ export async function createShader(
   let handle: Playback | null = null;
 
   function release() {
-    if (released) return;
+    if (released) {
+      return;
+    }
+
     released = true;
     options.signal?.removeEventListener("abort", abort);
     device.removeEventListener("uncapturederror", gpuError);
 
-    if (configured) context?.unconfigure();
+    if (configured) {
+      context?.unconfigure();
+    }
+
     device.destroy();
   }
 
   function abort() {
-    if (handle) handle.destroy();
-    else release();
+    if (handle) {
+      handle.destroy();
+    } else {
+      release();
+    }
   }
 
   function fail(error: Error) {
-    if (released) return;
+    if (released) {
+      return;
+    }
+
     failure = error;
 
     if (handle) {
       handle.destroy();
       options.onError(error);
-    } else release();
+    } else {
+      release();
+    }
   }
 
   function gpuError(event: GPUUncapturedErrorEvent) {
@@ -315,7 +370,9 @@ export async function createShader(
   function checkActive() {
     options.signal?.throwIfAborted();
 
-    if (failure) throw failure;
+    if (failure) {
+      throw failure;
+    }
   }
 
   options.signal?.addEventListener("abort", abort, { once: true });
@@ -390,7 +447,9 @@ export async function createShader(
           buffer.unmap();
           buffer.destroy();
 
-          if (released) return;
+          if (released) {
+            return;
+          }
 
           if (first + second + third === 0) {
             throw new Error("The sign-in shader drew a blank first frame.");
@@ -442,7 +501,9 @@ export async function createShader(
 
         device.queue.submit([encoder.finish()]);
 
-        if (check) verifyFirstFrame(check);
+        if (check) {
+          verifyFirstFrame(check);
+        }
       },
       canvas,
       release,

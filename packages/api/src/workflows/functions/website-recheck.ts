@@ -31,7 +31,9 @@ interface Worker {
 async function frontServes(binding: Binding) {
   const key = process.env.FRONT_STAMP_KEY_ADMIN ?? process.env.FRONT_STAMP_KEY;
 
-  if (!key || !Number.isSafeInteger(Number(binding.generation))) return false;
+  if (!key || !Number.isSafeInteger(Number(binding.generation))) {
+    return false;
+  }
 
   const signed = await signDomainProbe({
     host: binding.host,
@@ -86,7 +88,10 @@ export async function recheckPage(
     p_after: after,
   });
 
-  if (error) throw new Error("Website recheck listing unavailable");
+  if (error) {
+    throw new Error("Website recheck listing unavailable");
+  }
+
   const page = pageSchema.parse(data);
 
   for (let offset = 0; offset < page.length; offset += 4) {
@@ -100,8 +105,9 @@ export async function recheckPage(
           ...result,
         });
 
-        if (saved.error || typeof saved.data !== "boolean")
+        if (saved.error || typeof saved.data !== "boolean") {
           throw new Error("Website recheck record unavailable");
+        }
       }),
     );
   }

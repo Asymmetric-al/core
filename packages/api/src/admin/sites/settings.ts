@@ -73,10 +73,15 @@ export const GET = withNoStore(
         p_tenant_id: auth.tenantId,
       });
 
-      if (error) return commandRefusal("read", error, {}, requestId);
+      if (error) {
+        return commandRefusal("read", error, {}, requestId);
+      }
+
       const parsed = siteSettingsRpcSchema.safeParse(data);
 
-      if (!parsed.success) return sitesFailure("read", null, requestId);
+      if (!parsed.success) {
+        return sitesFailure("read", null, requestId);
+      }
 
       return NextResponse.json(parsed.data, { status: 200 });
     },
@@ -92,7 +97,10 @@ export function createSitePost(
       async ({ auth, request, sessionClient, requestId }) => {
         const body = await readBody(request, createSiteBodySchema, "name");
 
-        if (!body.ok) return body.response;
+        if (!body.ok) {
+          return body.response;
+        }
+
         const client = sessionClient as unknown as SitesRpcClient;
 
         const { data, error } = await client.rpc("create_site", {
@@ -111,7 +119,9 @@ export function createSitePost(
 
         const site = siteFromCommand(data, auth.tenantId);
 
-        if (!site) return sitesFailure("create", null, requestId);
+        if (!site) {
+          return sitesFailure("create", null, requestId);
+        }
 
         if (afterCreate) {
           try {

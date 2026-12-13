@@ -18,7 +18,10 @@ export default class PlaywrightFailureSummary {
     this.suite = suite;
     const file = process.env.GITHUB_STEP_SUMMARY;
 
-    if (!file) return;
+    if (!file) {
+      return;
+    }
+
     appendFileSync(
       file,
       [
@@ -54,10 +57,16 @@ export default class PlaywrightFailureSummary {
   }
 
   onEnd(result) {
-    if (!this.suite) return;
+    if (!this.suite) {
+      return;
+    }
+
     this.reportOutcome(result.status);
 
-    if (result.status === "passed") return;
+    if (result.status === "passed") {
+      return;
+    }
+
     const config = path.relative(process.cwd(), this.config.configFile);
 
     const rerun =
@@ -68,7 +77,10 @@ export default class PlaywrightFailureSummary {
     const entries = [];
 
     for (const test of this.suite.allTests()) {
-      if (test.outcome() !== "unexpected") continue;
+      if (test.outcome() !== "unexpected") {
+        continue;
+      }
+
       const file = path.relative(process.cwd(), test.location.file);
       const project = test.parent.project()?.name;
 
@@ -103,11 +115,13 @@ export default class PlaywrightFailureSummary {
 
     const lines = ["**" + escapeSummaryText(headline) + "**", ""];
 
-    if (details.length)
+    if (details.length) {
       lines.push(
         "<pre>" + escapeSummaryText(details.join("\n")) + "</pre>",
         "",
       );
+    }
+
     appendFileSync(file, lines.join("\n") + "\n");
   }
 }

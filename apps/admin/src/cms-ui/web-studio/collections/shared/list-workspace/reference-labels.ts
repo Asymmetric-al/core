@@ -38,7 +38,9 @@ const REFERENCE_SOURCES: Record<string, ReferenceSource> = {
           profile?: { full_name?: unknown; display_name?: unknown } | null;
         };
 
-        if (typeof row.id !== "string") return [];
+        if (typeof row.id !== "string") {
+          return [];
+        }
 
         const label =
           trimmed(row.profile?.full_name) || trimmed(row.profile?.display_name);
@@ -56,7 +58,10 @@ const REFERENCE_SOURCES: Record<string, ReferenceSource> = {
       return (rows ?? []).flatMap((raw) => {
         const row = (raw ?? {}) as { id?: unknown; name?: unknown };
 
-        if (typeof row.id !== "string") return [];
+        if (typeof row.id !== "string") {
+          return [];
+        }
+
         const label = trimmed(row.name);
 
         return label ? [{ value: row.id, label }] : [];
@@ -154,7 +159,9 @@ export async function loadReferenceLabels({
     accessors.flatMap((accessor) => {
       const source = referenceSource(accessor);
 
-      if (!source) return [];
+      if (!source) {
+        return [];
+      }
 
       return [
         (async () => {
@@ -164,7 +171,9 @@ export async function loadReferenceLabels({
               signal,
             });
 
-            if (!response.ok) return [accessor, []] as const;
+            if (!response.ok) {
+              return [accessor, []] as const;
+            }
 
             return [accessor, source.read(await response.json())] as const;
           } catch {
@@ -187,13 +196,18 @@ export function useReferenceLabels(
   const [labels, setLabels] = useState<RelationshipFilterOptions>({});
 
   useEffect(() => {
-    if (!key) return;
+    if (!key) {
+      return;
+    }
+
     const controller = new AbortController();
     void loadReferenceLabels({
       accessors: key.split(","),
       signal: controller.signal,
     }).then((loaded) => {
-      if (!controller.signal.aborted) setLabels(loaded);
+      if (!controller.signal.aborted) {
+        setLabels(loaded);
+      }
     });
 
     return () => controller.abort();

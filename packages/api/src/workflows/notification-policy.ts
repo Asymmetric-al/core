@@ -110,8 +110,11 @@ export function countWorkflowNotifications(
   const counts: WorkflowNotificationCounts = { urgent: 0, visible: 0 };
 
   for (const decision of decisions) {
-    if (decision.level === "urgent") counts.urgent += 1;
-    else counts.visible += 1;
+    if (decision.level === "urgent") {
+      counts.urgent += 1;
+    } else {
+      counts.visible += 1;
+    }
   }
 
   return counts;

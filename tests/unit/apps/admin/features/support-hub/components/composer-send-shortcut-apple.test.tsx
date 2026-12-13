@@ -103,7 +103,10 @@ async function focusedEditorWith(name: string, html: string) {
   // Tiptap keeps its editor on the editor element for tests.
   const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
 
-  if (!editor) throw new Error(`No editor behind ${name}`);
+  if (!editor) {
+    throw new Error(`No editor behind ${name}`);
+  }
+
   await act(async () => {
     editor.commands.setContent(html);
     editor.commands.focus("end");

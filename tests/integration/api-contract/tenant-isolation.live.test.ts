@@ -235,8 +235,12 @@ describeLive("tenant isolation through the Data API", (stack) => {
     if (db) {
       const problems: string[] = [];
 
-      for (const fixture of [a, b])
-        if (fixture) problems.push(...(await removeTenantFixture(db, fixture)));
+      for (const fixture of [a, b]) {
+        if (fixture) {
+          problems.push(...(await removeTenantFixture(db, fixture)));
+        }
+      }
+
       await db.end();
       expect(problems, "fixture cleanup").toEqual([]);
     }
@@ -273,10 +277,15 @@ describeLive("tenant isolation through the Data API", (stack) => {
       [relation.schema, relation.table, role],
     );
 
-    if (rows.length === 0) return null;
+    if (rows.length === 0) {
+      return null;
+    }
+
     const key = rows.find((row) => row.is_key);
 
-    if (key) return { column: key.column };
+    if (key) {
+      return { column: key.column };
+    }
 
     return {
       problem: `${role} may select ${rows.map((r) => r.column).join(", ")} but no single-column primary key, so the sweep cannot attribute its rows to tenants; extend the probe`,
@@ -297,11 +306,16 @@ describeLive("tenant isolation through the Data API", (stack) => {
           .order(column)
           .range(from, to);
 
-        if (foreignOnly && caller.tenantId)
+        if (foreignOnly && caller.tenantId) {
           query = query.neq("tenant_id", caller.tenantId);
+        }
+
         const { data, error } = await query;
 
-        if (error) return { error };
+        if (error) {
+          return { error };
+        }
+
         const rows = (data ?? []) as unknown as Record<string, unknown>[];
 
         return { rows: rows.map((row) => String(row[column])) };
@@ -340,22 +354,27 @@ describeLive("tenant isolation through the Data API", (stack) => {
       ruledPublic: 0,
     };
 
-    if (rows.length !== new Set(values).size)
+    if (rows.length !== new Set(values).size) {
       probe.error = `read ${values.length} row(s) by ${column}, the database resolved ${rows.length}`;
+    }
 
     for (const row of rows) {
       const foreign =
         caller.tenantId === null ||
         (row.tenant_id !== null && row.tenant_id !== caller.tenantId);
 
-      if (!foreign) continue;
+      if (!foreign) {
+        continue;
+      }
 
-      if (row.is_public) probe.ruledPublic += 1;
-      else {
+      if (row.is_public) {
+        probe.ruledPublic += 1;
+      } else {
         probe.leaked += 1;
 
-        if (probe.sample.length < 3)
+        if (probe.sample.length < 3) {
           probe.sample.push({ [column]: row.key, tenant_id: row.tenant_id });
+        }
       }
     }
 
@@ -370,46 +389,60 @@ describeLive("tenant isolation through the Data API", (stack) => {
       // Read each foreign row's key so every row is checked against the ruling.
       const read = await readKeys(caller, relation, "id", true);
 
-      if ("values" in read)
+      if ("values" in read) {
         return judgeKeys(caller, relation, "id", read.values, "table");
+      }
+
       refusal = read.error;
     } else {
       let query = api(caller.client, relation).select("tenant_id", {
         count: "exact",
       });
 
-      if (caller.tenantId) query = query.neq("tenant_id", caller.tenantId);
+      if (caller.tenantId) {
+        query = query.neq("tenant_id", caller.tenantId);
+      }
+
       const { data, error, count } = await query.limit(3);
 
-      if (!error)
+      if (!error) {
         return {
           access: "table",
           leaked: count ?? data?.length ?? 0,
           sample: data ?? [],
           ruledPublic: 0,
         };
+      }
+
       refusal = error;
     }
 
     const failed = { leaked: 0, sample: [], ruledPublic: 0 } as const;
 
-    if (!isRefusalOf(refusal, relation))
+    if (!isRefusalOf(refusal, relation)) {
       return { access: "table", ...failed, error: describeError(refusal) };
+    }
+
     const key = await readableKey(caller.role, relation);
 
-    if (key === null) return { access: "refused", ...failed };
+    if (key === null) {
+      return { access: "refused", ...failed };
+    }
 
-    if ("problem" in key)
+    if ("problem" in key) {
       return { access: "columns", ...failed, error: key.problem };
+    }
+
     const read = await readKeys(caller, relation, key.column, false);
 
-    if ("error" in read)
+    if ("error" in read) {
       return {
         access: "columns",
         via: key.column,
         ...failed,
         error: describeError(read.error),
       };
+    }
 
     return judgeKeys(caller, relation, key.column, read.values, "columns");
   }
@@ -447,27 +480,34 @@ describeLive("tenant isolation through the Data API", (stack) => {
       const name = qualifiedName(relation);
       const p = await probe(caller, relation);
 
-      if (p.error) result.errors.push(`${name}: ${p.error}`);
+      if (p.error) {
+        result.errors.push(`${name}: ${p.error}`);
+      }
 
-      if (p.leaked > 0)
+      if (p.leaked > 0) {
         result.leaks.push(
           `${name}: ${p.leaked} row(s) ${caller.tenantId ? "of another tenant" : "readable without signing in"} that no ruling makes public${p.via ? ` (read by ${p.via} through column privileges)` : ""}, e.g. ${JSON.stringify(p.sample)}`,
         );
+      }
 
-      if (p.ruledPublic > 0)
+      if (p.ruledPublic > 0) {
         result.ruledPublic.push(`${relation.table} (${p.ruledPublic})`);
+      }
 
       if (p.access === "refused") {
         result.refused.push(relation.table);
         continue;
       }
 
-      if (p.access === "columns")
+      if (p.access === "columns") {
         result.columnsOnly.push(`${relation.table} by ${p.via ?? "?"}`);
+      }
 
-      if ((await forbiddenRows(caller, relation)) > 0)
+      if ((await forbiddenRows(caller, relation)) > 0) {
         result.evidenced.push(relation.table);
-      else result.unevidenced.push(relation.table);
+      } else {
+        result.unevidenced.push(relation.table);
+      }
     }
 
     const readable = tables.length - result.refused.length;
@@ -519,10 +559,11 @@ describeLive("tenant isolation through the Data API", (stack) => {
     const problems: string[] = [];
     const profile = await client.from("profiles").select("id").eq("id", userId);
 
-    if (profile.error)
+    if (profile.error) {
       problems.push(`its own profiles row: ${describeError(profile.error)}`);
-    else if ((profile.data ?? []).length !== 1)
+    } else if ((profile.data ?? []).length !== 1) {
       problems.push(`its own profiles row ${userId} is not visible`);
+    }
 
     let own = 0;
     const errors: string[] = [];
@@ -533,14 +574,18 @@ describeLive("tenant isolation through the Data API", (stack) => {
         .select("tenant_id", { count: "exact", head: true })
         .eq("tenant_id", tenantId);
 
-      if (error) errors.push(`${table}: ${describeError(error)}`);
+      if (error) {
+        errors.push(`${table}: ${describeError(error)}`);
+      }
+
       own += count ?? 0;
     }
 
-    if (own === 0)
+    if (own === 0) {
       problems.push(
         `${claimGateProblem(tenantId)}${errors.length ? ` (${errors.join("; ")})` : ""}`,
       );
+    }
 
     return problems;
   }
@@ -620,8 +665,11 @@ describeLive("tenant isolation through the Data API", (stack) => {
       ...(claims.app_metadata as Record<string, unknown>),
     };
 
-    if (tenantId === undefined) delete appMetadata.tenant_id;
-    else appMetadata.tenant_id = tenantId;
+    if (tenantId === undefined) {
+      delete appMetadata.tenant_id;
+    } else {
+      appMetadata.tenant_id = tenantId;
+    }
 
     return { ...claims, app_metadata: appMetadata };
   }

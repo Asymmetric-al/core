@@ -53,10 +53,15 @@ function normalizePath(filePath) {
 function parseRgLine(line) {
   const first = line.indexOf(":");
 
-  if (first === -1) return null;
+  if (first === -1) {
+    return null;
+  }
+
   const second = line.indexOf(":", first + 1);
 
-  if (second === -1) return null;
+  if (second === -1) {
+    return null;
+  }
 
   return {
     path: normalizePath(line.slice(0, first)),

@@ -61,10 +61,11 @@ export function runSetupCloud({
       shell: false,
     });
 
-    if (result.status !== 0)
+    if (result.status !== 0) {
       throw new Error(
         `Cloud setup command failed: bun ${commandArgs.join(" ")} (status ${result.status ?? "unavailable"})`,
       );
+    }
   }
 
   if (args[0] === "--verify-only") {
@@ -80,8 +81,9 @@ export function runSetupCloud({
     "verify:bun-lock-drift",
     "skills:verify",
     "verify:workspace-contract",
-  ])
+  ]) {
     run(["run", command]);
+  }
 }
 
 if (

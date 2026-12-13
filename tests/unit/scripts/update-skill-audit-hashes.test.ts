@@ -90,8 +90,9 @@ function update(root: string, ...names: string[]) {
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("targeted installed skill audit hashes", () => {
@@ -125,20 +126,24 @@ describe("targeted installed skill audit hashes", () => {
       const original = await readFile(auditPath, "utf8");
       const canonical = path.join(root, "docs/ai/skills/example");
 
-      if (difference === "changed")
+      if (difference === "changed") {
         await writeFile(
           path.join(canonical, "SKILL.md"),
           "# Raw upstream guidance\n",
         );
+      }
 
-      if (difference === "missing")
+      if (difference === "missing") {
         await rm(path.join(canonical, "references/raw.md"));
+      }
 
-      if (difference === "extra")
+      if (difference === "extra") {
         await writeFile(
           path.join(canonical, "references/extra.md"),
           "Unpublished\n",
         );
+      }
+
       const result = update(root, "example");
       expect(result.status, result.stdout + result.stderr).not.toBe(0);
       expect(result.stderr).toContain(

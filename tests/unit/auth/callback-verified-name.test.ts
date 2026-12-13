@@ -52,17 +52,19 @@ function fakeAuthFetch(
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    if (url.includes("/auth/v1/token") && outcome === "refused exchange")
+    if (url.includes("/auth/v1/token") && outcome === "refused exchange") {
       return Response.json(
         { error_code: "flow_state_not_found", msg: "invalid flow state" },
         { status: 404 },
       );
+    }
 
-    if (url.endsWith("/auth/v1/user") && outcome === "no user")
+    if (url.endsWith("/auth/v1/user") && outcome === "no user") {
       return Response.json(
         { error_code: "unexpected_failure", msg: "unavailable" },
         { status: 500 },
       );
+    }
 
     if (url.includes("/auth/v1/token")) {
       return Response.json({
@@ -74,7 +76,9 @@ function fakeAuthFetch(
       });
     }
 
-    if (url.endsWith("/auth/v1/user")) return Response.json(USER);
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json(USER);
+    }
 
     if (url.includes("/rest/v1/rpc/current_user_assignments")) {
       fixture.rowReads += 1;

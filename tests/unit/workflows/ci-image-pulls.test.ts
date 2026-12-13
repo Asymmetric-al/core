@@ -62,16 +62,19 @@ function workflowImages(file: string, text: string) {
   text.split("\n").forEach((line, index) => {
     const image = /^\s*image:\s*["']?([^"'\s#]+)/.exec(line)?.[1];
 
-    if (image) found.push({ at: `${file}:${index + 1}`, image });
+    if (image) {
+      found.push({ at: `${file}:${index + 1}`, image });
+    }
   });
 
   for (const [id, job] of Object.entries(parse(text).jobs ?? {})) {
     const at = `${file} ${id}`;
 
-    for (const service of Object.values(job.services ?? {}))
+    for (const service of Object.values(job.services ?? {})) {
       found.push({ at, image: String(service?.image) });
+    }
 
-    if (job.container !== undefined)
+    if (job.container !== undefined) {
       found.push({
         at,
         image: String(
@@ -80,10 +83,13 @@ function workflowImages(file: string, text: string) {
             : job.container,
         ),
       });
+    }
 
-    for (const step of job.steps ?? [])
-      if (step.uses?.startsWith("docker://"))
+    for (const step of job.steps ?? []) {
+      if (step.uses?.startsWith("docker://")) {
         found.push({ at, image: step.uses.slice("docker://".length) });
+      }
+    }
   }
 
   return found;
@@ -122,17 +128,21 @@ function scriptPullProblems(text: string): string[] {
   const runs = [...text.matchAll(/\[\s*"run",\s*"-d",/g)];
   const problems: string[] = [];
 
-  if (runs.length < 2) problems.push("fewer than two docker run calls found");
+  if (runs.length < 2) {
+    problems.push("fewer than two docker run calls found");
+  }
 
   for (const match of runs) {
     const after = text.slice(match.index! + match[0].length);
 
-    if (!/^\s*"--pull",\s*"never",/.test(after))
+    if (!/^\s*"--pull",\s*"never",/.test(after)) {
       problems.push(`docker run at offset ${match.index} may pull`);
+    }
   }
 
-  if (/\[\s*"pull"|"--pull",\s*"(?!never")/.test(text))
+  if (/\[\s*"pull"|"--pull",\s*"(?!never")/.test(text)) {
     problems.push("the script asks Docker to pull");
+  }
 
   return problems;
 }
@@ -147,8 +157,9 @@ function registryLoginProblems(job: Job, script: string): string[] {
   const steps = job.steps ?? [];
   const problems: string[] = [];
 
-  if (JSON.stringify(steps[0]) !== JSON.stringify(FORK_REJECT))
+  if (JSON.stringify(steps[0]) !== JSON.stringify(FORK_REJECT)) {
     problems.push("step 0 is not the fork-reject step of ci-integration.yml");
+  }
 
   const holders = steps
     .map((step, index) => ({ step, index }))
@@ -168,20 +179,26 @@ function registryLoginProblems(job: Job, script: string): string[] {
   const step = holders[0]!.step;
   const run = step.run ?? "";
 
-  if (step.if !== undefined || step["continue-on-error"] !== undefined)
+  if (step.if !== undefined || step["continue-on-error"] !== undefined) {
     problems.push("the login step is conditional");
+  }
 
-  if (step.uses !== undefined) problems.push("the login step uses an action");
+  if (step.uses !== undefined) {
+    problems.push("the login step uses an action");
+  }
 
-  if (REPOSITORY_CODE.test(run))
+  if (REPOSITORY_CODE.test(run)) {
     problems.push("the login step runs repository code");
+  }
 
   if (
     /(^|[^/])\b(docker|mktemp|rm)\b(?= )/m.test(
       run.replace(/\/usr\/bin\/(docker|mktemp|rm)/g, ""),
     )
-  )
+  ) {
     problems.push("the login step calls a tool by a relative name");
+  }
+
   const lines = run.split("\n").map((line) => line.trim());
 
   const config = lines.findIndex((line) =>
@@ -200,35 +217,49 @@ function registryLoginProblems(job: Job, script: string): string[] {
     ),
   );
 
-  if (config < 0) problems.push("no throwaway DOCKER_CONFIG");
+  if (config < 0) {
+    problems.push("no throwaway DOCKER_CONFIG");
+  }
 
-  if (trap < 0) problems.push("no logout on every exit");
+  if (trap < 0) {
+    problems.push("no logout on every exit");
+  }
 
-  if (login < 0) problems.push("no login with the token on standard input");
+  if (login < 0) {
+    problems.push("no login with the token on standard input");
+  }
 
-  if (!(config < trap && trap < login))
+  if (!(config < trap && trap < login)) {
     problems.push("the logout trap is not set before the login");
+  }
 
   const pull = lines.findIndex((line) =>
     /^\/usr\/bin\/docker pull "\$POSTGREST_IMAGE"$/.test(line),
   );
 
-  if (pull < 0) problems.push("no pull of the PostgREST image");
-  else if (pull < login) problems.push("the image is pulled before the login");
+  if (pull < 0) {
+    problems.push("no pull of the PostgREST image");
+  } else if (pull < login) {
+    problems.push("the image is pulled before the login");
+  }
+
   const pulled = String(step.env?.POSTGREST_IMAGE);
 
-  if (!pullReferences.includes(pulled))
+  if (!pullReferences.includes(pulled)) {
     problems.push(`it pulls ${pulled}, which the list does not mirror`);
+  }
 
   const scripted = /export const POSTGREST_IMAGE =\s*"([^"]+)"/.exec(
     script,
   )?.[1];
 
-  if (pulled !== scripted)
+  if (pulled !== scripted) {
     problems.push(`it pulls ${pulled}, not stack.mjs's ${scripted}`);
+  }
 
-  if (step.env?.REGISTRY_TOKEN !== "${{ github.token }}")
+  if (step.env?.REGISTRY_TOKEN !== "${{ github.token }}") {
     problems.push("the token is not the workflow's own");
+  }
 
   return problems;
 }
@@ -290,7 +321,9 @@ describe("CI pulls its pinned images only from the organization's mirror (ruling
     const holders = Object.entries(workflowTexts).flatMap(([file, text]) => {
       const doc = parse(text);
 
-      if (!/pull_request/.test(JSON.stringify(doc.on))) return [];
+      if (!/pull_request/.test(JSON.stringify(doc.on))) {
+        return [];
+      }
 
       return Object.entries(doc.jobs ?? {})
         .filter(([, job]) =>

@@ -26,8 +26,9 @@ describe("AL-2681 part C-2a: the legacy saga writers are retired (records 873, 8
       "packages/graphql/gift-intake.ts",
       "packages/api/src/workflows/functions/donation-saga-recovery.ts",
       "packages/api/src/workflows/adapters/donations.ts",
-    ])
+    ]) {
       expect(existsSync(join(root, file)), file).toBe(false);
+    }
   });
 
   it("the API package exports none of the retired writers", () => {
@@ -41,8 +42,9 @@ describe("AL-2681 part C-2a: the legacy saga writers are retired (records 873, 8
       "./donate/outbox",
       "./donate/begin-gift-intake",
       "./donate/idempotency",
-    ])
+    ]) {
       expect(exports[name], name).toBeUndefined();
+    }
   });
 
   it("the job server registers no donation saga recovery function", () => {

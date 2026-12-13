@@ -81,7 +81,10 @@ beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
-  for (const fn of Object.values(store)) fn.mockReset();
+  for (const fn of Object.values(store)) {
+    fn.mockReset();
+  }
+
   store.origin.mockResolvedValue({
     tenantId: TENANT,
     host: HOST,

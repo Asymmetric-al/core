@@ -54,7 +54,9 @@ const codeOf = (run: () => unknown) => errorOf(run).code;
 
 /** Paths of every object or array node under `value` that is not frozen. */
 function unfrozenPaths(value: unknown, path: string): string[] {
-  if (typeof value !== "object" || value === null) return [];
+  if (typeof value !== "object" || value === null) {
+    return [];
+  }
 
   const nested = Reflect.ownKeys(value).flatMap((key) =>
     unfrozenPaths(
@@ -79,8 +81,9 @@ function counted<T extends object>(
       const count = (reads.get(key) ?? 0) + 1;
       reads.set(key, count);
 
-      if (count > after && typeof key === "string" && key in later)
+      if (count > after && typeof key === "string" && key in later) {
         return later[key];
+      }
 
       return Reflect.get(object, key, receiver);
     },
@@ -184,8 +187,9 @@ describe("resolveEffectiveCapabilities", () => {
 
     expect(resolved).toEqual(resolveUntyped(assignment(), named()));
 
-    for (const { reads } of [context, ...sources])
+    for (const { reads } of [context, ...sources]) {
       expect(Math.max(...reads.values())).toBe(1);
+    }
   });
 
   it("uses the first read of a source kind that changes afterwards", () => {

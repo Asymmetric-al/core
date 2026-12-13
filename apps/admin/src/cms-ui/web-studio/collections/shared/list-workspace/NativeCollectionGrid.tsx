@@ -155,9 +155,13 @@ function resolveUpdater<T>(updater: T | ((previous: T) => T), previous: T): T {
 function documentTitle(doc: Record<string, unknown>, useAsTitle: string) {
   const value = doc[useAsTitle];
 
-  if (typeof value === "string" && value.trim().length > 0) return value;
+  if (typeof value === "string" && value.trim().length > 0) {
+    return value;
+  }
 
-  if (typeof value === "number") return String(value);
+  if (typeof value === "number") {
+    return String(value);
+  }
 
   return `Untitled (${String(doc.id)})`;
 }
@@ -183,7 +187,9 @@ function DocumentStatusBadge({ doc }: { doc: Record<string, unknown> }) {
 function DocumentThumbnail({ doc }: { doc: Record<string, unknown> }) {
   const src = useContext(DocumentThumbnailSource)(doc);
 
-  if (!src) return null;
+  if (!src) {
+    return null;
+  }
 
   return (
     <Image
@@ -207,10 +213,14 @@ function DocumentThumbnail({ doc }: { doc: Record<string, unknown> }) {
 function selectOptionLabel(field: unknown, value: unknown): string | null {
   const options = (field as { options?: unknown[] } | undefined)?.options;
 
-  if (!Array.isArray(options) || typeof value !== "string") return null;
+  if (!Array.isArray(options) || typeof value !== "string") {
+    return null;
+  }
 
   for (const option of options) {
-    if (typeof option === "string" && option === value) return option;
+    if (typeof option === "string" && option === value) {
+      return option;
+    }
 
     if (
       option &&
@@ -764,7 +774,10 @@ export function NativeCollectionGrid({
   const filtered = search.length > 0 || whereCount > 0;
 
   const refine = (run: (() => Promise<void>) | undefined) => {
-    if (!run) return;
+    if (!run) {
+      return;
+    }
+
     setRefiningFrom(data ?? null);
     void run();
   };
@@ -817,7 +830,9 @@ export function NativeCollectionGrid({
   const pendingWhere = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
-      if (pendingWhere.current) clearTimeout(pendingWhere.current);
+      if (pendingWhere.current) {
+        clearTimeout(pendingWhere.current);
+      }
     },
     [],
   );
@@ -832,10 +847,16 @@ export function NativeCollectionGrid({
   const changeFilters = (next: AdvancedFilterState) => {
     setFilterState(next);
 
-    if (pendingWhere.current) clearTimeout(pendingWhere.current);
+    if (pendingWhere.current) {
+      clearTimeout(pendingWhere.current);
+    }
+
     const where = filterStateToWhere(next, filterFields);
 
-    if (JSON.stringify(where) === appliedWhere) return;
+    if (JSON.stringify(where) === appliedWhere) {
+      return;
+    }
+
     pendingWhere.current = setTimeout(() => {
       pendingWhere.current = null;
       refine(() => handleWhereChange?.(where) ?? Promise.resolve());
@@ -893,8 +914,12 @@ export function NativeCollectionGrid({
     const movable = new Set(movableIds);
 
     // Never save an order that drops or adds a column.
-    if (order.length !== movable.size || !order.every((id) => movable.has(id)))
+    if (
+      order.length !== movable.size ||
+      !order.every((id) => movable.has(id))
+    ) {
       return;
+    }
 
     const byAccessor = new Map(
       columns.map((column) => [column.accessor, column]),
@@ -966,7 +991,10 @@ export function NativeCollectionGrid({
   // One refinement: Payload merges each call into the render-time query, so
   // clearing search and filters in two calls would restore the old search.
   const clearFilters = () => {
-    if (pendingWhere.current) clearTimeout(pendingWhere.current);
+    if (pendingWhere.current) {
+      clearTimeout(pendingWhere.current);
+    }
+
     pendingWhere.current = null;
     setFilterState(createEmptyFilterState());
     refine(() => refineListData({ search: undefined, where: {} }));

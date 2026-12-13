@@ -31,7 +31,9 @@ export function localDatabaseCommand(argv, env = process.env) {
 
   const admitted = isLoopbackDatabaseUrl(env[variable]);
 
-  if (command === "admit") return admitted ? 0 : 1;
+  if (command === "admit") {
+    return admitted ? 0 : 1;
+  }
 
   if (!admitted) {
     process.stderr.write(
@@ -56,5 +58,6 @@ export function localDatabaseCommand(argv, env = process.env) {
   return result.status ?? 1;
 }
 
-if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url))
+if (path.resolve(process.argv[1] ?? "") === fileURLToPath(import.meta.url)) {
   process.exitCode = localDatabaseCommand(process.argv.slice(2));
+}

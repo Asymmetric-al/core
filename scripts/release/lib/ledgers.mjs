@@ -30,17 +30,22 @@ SELECT json_build_object(
 function ledgerFailureReason(error) {
   const code = error?.code;
 
-  if (code === "42501") return "The database refused the read.";
+  if (code === "42501") {
+    return "The database refused the read.";
+  }
 
-  if (code === "55P03" || code === "ETIMEDOUT") return "The read timed out.";
+  if (code === "55P03" || code === "ETIMEDOUT") {
+    return "The read timed out.";
+  }
 
   if (
     (typeof code === "string" && /^08[A-Z0-9]{3}$/.test(code)) ||
     ["ECONNREFUSED", "ECONNRESET", "EPIPE", "57P01", "57P02", "57P03"].includes(
       code,
     )
-  )
+  ) {
     return "The connection failed.";
+  }
 
   return "The read failed.";
 }

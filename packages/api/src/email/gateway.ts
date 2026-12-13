@@ -218,7 +218,9 @@ export function suppressionAudit(
       { p_email_send_log_id: entry.recordId, p_details: entry.details },
     );
 
-    if (error) console.warn("[audit] Audit write failed");
+    if (error) {
+      console.warn("[audit] Audit write failed");
+    }
   };
 }
 
@@ -262,7 +264,9 @@ export function defaultMailDependencies(
 }
 
 function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  if (Array.isArray(value)) {
+    return `[${value.map(canonical).join(",")}]`;
+  }
 
   if (value !== null && typeof value === "object") {
     return `{${Object.keys(value)
@@ -327,7 +331,10 @@ function verdictOf(
   result: EmailSendResult,
   repeat: boolean,
 ): { outcome: Verdict; code?: string } {
-  if (result.success) return { outcome: "sent" };
+  if (result.success) {
+    return { outcome: "sent" };
+  }
+
   const status = result.providerStatus;
 
   const refused =
@@ -348,8 +355,9 @@ function verdictOf(
   if (
     status === 409 &&
     result.providerErrorName === "invalid_idempotent_request"
-  )
+  ) {
     return { outcome: "unknown" };
+  }
 
   return { outcome: "uncertain" };
 }
@@ -367,7 +375,9 @@ async function call(
     });
   }
 
-  if (!isRecord(data)) throw new Error(`${fn} returned no record`);
+  if (!isRecord(data)) {
+    throw new Error(`${fn} returned no record`);
+  }
 
   return data;
 }
@@ -381,7 +391,9 @@ async function openForDelivery(
   try {
     return await open();
   } catch (error) {
-    if (!isRecord(error) || error.code !== "40P01") throw error;
+    if (!isRecord(error) || error.code !== "40P01") {
+      throw error;
+    }
 
     return open();
   }
@@ -435,7 +447,10 @@ async function auditSuppressed(
 ) {
   const recordId = asString(record);
 
-  if (!recordId) throw new Error("The suppressed send returned no record id.");
+  if (!recordId) {
+    throw new Error("The suppressed send returned no record id.");
+  }
+
   await deps.audit?.({
     recordId,
     details: {
@@ -481,13 +496,18 @@ export async function refuseMail(
   deps: MailDependencies,
   checkedConsent?: EmailConsentRecord,
 ): Promise<MailOutcome | null> {
-  if (!isBareMailbox(refusal.recipient.email)) return unaddressableMail();
+  if (!isBareMailbox(refusal.recipient.email)) {
+    return unaddressableMail();
+  }
+
   const now = deps.now?.() ?? new Date();
 
   const consent =
     checkedConsent ?? (await deps.evaluateConsent(consentInput(refusal)));
 
-  if (consent.allowed) return null;
+  if (consent.allowed) {
+    return null;
+  }
 
   const opened = await call(client, "mail_delivery_open_anchored", {
     p_expected_tenant_id: refusal.tenantId,
@@ -529,7 +549,9 @@ export async function deliverMail(
   submission: MailSubmission,
   deps: MailDependencies,
 ): Promise<MailOutcome> {
-  if (!isBareMailbox(submission.recipient.email)) return unaddressableMail();
+  if (!isBareMailbox(submission.recipient.email)) {
+    return unaddressableMail();
+  }
 
   const requestTime =
     submission.requestedAt ?? (deps.now?.() ?? new Date()).toISOString();
@@ -658,8 +680,9 @@ export async function deliverMail(
     return outcomeOf(opened, consent, { created, called: false });
   }
 
-  if (payload && "refusal" in payload)
+  if (payload && "refusal" in payload) {
     throw new Error("A withheld corrected receipt cannot be submitted.");
+  }
 
   const requestedAt = asString(opened.requested_at);
 
@@ -698,8 +721,10 @@ export async function deliverMail(
       for (const amount of amounts) {
         const legacy = preCutover(originalTime, stamp, amount);
 
-        if (attachment)
+        if (attachment) {
           candidates.push({ ...legacy, attachments: [attachment] });
+        }
+
         candidates.push(legacy);
       }
     }
@@ -888,8 +913,9 @@ export async function deliverMail(
 
   const outcome = outcomeOf(settled, consent, { created, called: true });
 
-  if (!("error_message" in settled) && settled.current_claim !== false)
+  if (!("error_message" in settled) && settled.current_claim !== false) {
     outcome.errorMessage = errorMessage;
+  }
 
   return outcome;
 }

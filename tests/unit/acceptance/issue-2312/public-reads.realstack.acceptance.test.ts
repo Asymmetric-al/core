@@ -53,7 +53,10 @@ describe.skipIf(!ADMIN_URL)(
     const KEYS =
       "A B UD1 UD2 UD3 SA SB M1 M2 D1 D2 D3 MA MB MN FA FB FN AA AB AN CA CB F1 F2 F3 FX FN2";
 
-    for (const k of KEYS.split(" ")) id[k] = randomUUID();
+    for (const k of KEYS.split(" ")) {
+      id[k] = randomUUID();
+    }
+
     const q = (k: string) => `'${id[k]}'`;
 
     /**
@@ -343,7 +346,7 @@ describe.skipIf(!ADMIN_URL)(
           `grant select on table public.${t} to anon, authenticated`,
         );
 
-        for (const name of state[t] ?? [])
+        for (const name of state[t] ?? []) {
           await db.query(
             name === "public read"
               ? `create policy "public read" on public.${t} for select to anon using (true)`
@@ -351,6 +354,7 @@ describe.skipIf(!ADMIN_URL)(
                 ? `create policy "tanstack browser read" on public.${t} for select to anon, authenticated using (true)`
                 : `create policy "${name}" on public.${t} for select to authenticated using (true)`,
           );
+        }
       }
     }
 
@@ -610,8 +614,9 @@ describe.skipIf(!ADMIN_URL)(
               `insert into public.${t} default values`,
               `update public.${t} set tenant_id = tenant_id where id = ${row}`,
               `delete from public.${t} where id = ${row}`,
-            ])
+            ]) {
               expect((await as(who, s)).code, s).toBe("42501");
+            }
           }),
       );
       it.each(H.FLOOR_TABLES)(
@@ -666,11 +671,12 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("criterion 3: live-name tolerance (migration re-run in a rolled-back transaction)", () => {
       const postState = async () => {
-        for (const t of H.TABLES)
+        for (const t of H.TABLES) {
           expect(
             (await policies(t)).map((p) => p.policyname),
             t,
           ).toEqual([H.policyName(t)]);
+        }
       };
 
       it('3 (i): all five carry "public read" (live state): succeeds, with criterion 1\'s post-state', () =>
@@ -679,8 +685,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(await rerun()).toBeNull();
           await postState();
 
-          for (const t of H.TABLES)
+          for (const t of H.TABLES) {
             expect((await acl(t)).anon ?? []).toEqual([]);
+          }
         }));
       it("3 (ii): develop's post-backlog state succeeds", () =>
         tx(async () => {

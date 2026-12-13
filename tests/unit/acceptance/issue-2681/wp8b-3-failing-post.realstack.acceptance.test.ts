@@ -126,7 +126,9 @@ describe.skipIf(!ADMIN_URL)(
     async function installFault() {
       await role(db, null);
 
-      for (const statement of FAULT) await db.query(statement);
+      for (const statement of FAULT) {
+        await db.query(statement);
+      }
     }
 
     async function failWith(
@@ -293,7 +295,7 @@ describe.skipIf(!ADMIN_URL)(
         await setting(adminA);
         const gifts: Array<{ id: string; sqlstate: string }> = [];
 
-        for (const [index, sqlstate] of TRANSIENT.entries())
+        for (const [index, sqlstate] of TRANSIENT.entries()) {
           gifts.push({
             id: await paidGift(
               fx.A,
@@ -302,6 +304,8 @@ describe.skipIf(!ADMIN_URL)(
             ),
             sqlstate,
           });
+        }
+
         await installFault();
         const sequence = await sequenceOf(fx.A);
 
@@ -364,10 +368,12 @@ describe.skipIf(!ADMIN_URL)(
         await setting(adminA);
         const failing: string[] = [];
 
-        for (let index = 0; index < 25; index += 1)
+        for (let index = 0; index < 25; index += 1) {
           failing.push(
             await paidGift(fx.A, { lines: [{ amount: 1000 + index }] }, index),
           );
+        }
+
         const clean = await paidGift(fx.A, { lines: [{ amount: 1500 }] }, 30);
         await installFault();
         await failWith(db, failing, "P0001");
@@ -375,7 +381,9 @@ describe.skipIf(!ADMIN_URL)(
         const first = await due(25);
         expect(first).toEqual(failing);
 
-        for (const id of first) await autoPost(id);
+        for (const id of first) {
+          await autoPost(id);
+        }
 
         expect(await dueOf([...failing, clean])).toEqual([clean]);
         expect(outcomeOf(await autoPost(clean))).toMatchObject({
@@ -405,11 +413,16 @@ describe.skipIf(!ADMIN_URL)(
         await pay(db, intake);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
         const id = (await giftOf(db, intake.donationId))!.id as string;
 
-        for (const statement of FAULT) await db.query(statement);
+        for (const statement of FAULT) {
+          await db.query(statement);
+        }
 
         await Promise.all([s1.connect(), s2.connect()]);
 

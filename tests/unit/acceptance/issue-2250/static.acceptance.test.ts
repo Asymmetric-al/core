@@ -161,7 +161,9 @@ describe("#2250 routed callers (criterion 10)", () => {
 
       expect(calls.length).toBeGreaterThan(0);
 
-      for (const c of calls) expect(c[1]).toMatch(/\btenantId\b/);
+      for (const c of calls) {
+        expect(c[1]).toMatch(/\btenantId\b/);
+      }
     },
   );
 });

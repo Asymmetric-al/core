@@ -91,7 +91,7 @@ describe("release database target", () => {
     for (const host of [
       "aws-0-us-west-2.pooler.supabase.com",
       "aws-1-us-east-1.pooler.supabase.com",
-    ])
+    ]) {
       expect(() =>
         assertDatabaseTarget({
           databaseUrl: `postgresql://postgres.${ref}@${host}:5432/postgres?sslmode=verify-full`,
@@ -99,6 +99,7 @@ describe("release database target", () => {
           role: "postgres",
         }),
       ).not.toThrow();
+    }
   });
 
   it("never echoes the connection string in an error", () => {

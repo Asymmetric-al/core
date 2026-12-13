@@ -7,7 +7,9 @@ import type { BrowserContext, TestInfo } from "@playwright/test";
 function contextWith(count: number, refuse: number[] = []) {
   const pages = Array.from({ length: count }, (_page, index) => ({
     close: vi.fn(async () => {
-      if (refuse.includes(index)) throw new Error(`page ${index} refused`);
+      if (refuse.includes(index)) {
+        throw new Error(`page ${index} refused`);
+      }
     }),
   }));
 
@@ -38,7 +40,9 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
     const { context, pages } = contextWith(2);
     await closePagesAfterFailure(outcome("passed"), context);
 
-    for (const page of pages) expect(page.close).not.toHaveBeenCalled();
+    for (const page of pages) {
+      expect(page.close).not.toHaveBeenCalled();
+    }
   });
 
   it("still closes the others when one page refuses, then reports it", async () => {
@@ -47,6 +51,8 @@ describe("AL-2675 WP2c part 2a, F6: no page snapshot of the operator journey aft
       closePagesAfterFailure(outcome("failed"), context),
     ).rejects.toThrow("page 0 refused");
 
-    for (const page of pages) expect(page.close).toHaveBeenCalled();
+    for (const page of pages) {
+      expect(page.close).toHaveBeenCalled();
+    }
   });
 });

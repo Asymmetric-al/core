@@ -134,8 +134,10 @@ function validateDisplayMetadata(content) {
 }
 
 function validateBundle(bytes) {
-  if (bytes.length > maxBundleBytes)
+  if (bytes.length > maxBundleBytes) {
     throw new Error("ReUI bundle exceeds the size limit");
+  }
+
   const bundle = JSON.parse(bytes.toString("utf8"));
 
   if (
@@ -172,12 +174,16 @@ function validateBundle(bytes) {
       );
     }
 
-    if (filePath === "agents/openai.yaml")
+    if (filePath === "agents/openai.yaml") {
       validateDisplayMetadata(file.content);
+    }
+
     const portablePath = filePath.toLowerCase();
 
-    if (portablePaths.has(portablePath))
+    if (portablePaths.has(portablePath)) {
       throw new Error("ReUI bundle contains duplicate file paths");
+    }
+
     portablePaths.add(portablePath);
 
     if (file.content.includes(begin) || file.content.includes(end)) {
@@ -214,8 +220,9 @@ function validateBundle(bytes) {
 function frontmatter(content) {
   const match = /^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/.exec(content);
 
-  if (!match)
+  if (!match) {
     throw new Error("ReUI skill or provenance frontmatter is missing");
+  }
 
   return match[0];
 }
@@ -255,8 +262,12 @@ async function readCanonical(directory, prefix = "") {
     }
 
     if (stat.isDirectory()) {
-      for (const [name, bytes] of await readCanonical(absolute, `${relative}/`))
+      for (const [name, bytes] of await readCanonical(
+        absolute,
+        `${relative}/`,
+      )) {
         files.set(name, bytes);
+      }
     } else {
       files.set(relative, await readFile(absolute));
     }
@@ -269,7 +280,9 @@ function overlay(content) {
   const starts = content.split(begin).length - 1;
   const ends = content.split(end).length - 1;
 
-  if (!starts && !ends) return null;
+  if (!starts && !ends) {
+    return null;
+  }
 
   if (
     starts !== 1 ||
@@ -289,19 +302,24 @@ function preserveOverlay(filePath, fresh, current) {
   const preserved = overlay(current);
 
   if (filePath === "SKILL.md") {
-    if (!preserved)
+    if (!preserved) {
       throw new Error("Canonical ReUI skill is missing its Core overlay");
+    }
 
     return `${frontmatter(current).trimEnd()}\n\n${preserved}\n\n${fresh.slice(frontmatter(fresh).length).trimStart()}`;
   }
 
-  if (!preserved) return fresh;
+  if (!preserved) {
+    return fresh;
+  }
+
   const title = /^# [^\r\n]+(?:\r?\n|$)/.exec(fresh);
 
-  if (!title)
+  if (!title) {
     throw new Error(
       "Updated ReUI file has no heading for its preserved Core overlay",
     );
+  }
 
   return `${title[0].trimEnd()}\n\n${preserved}\n\n${fresh.slice(title[0].length).trimStart()}`;
 }
@@ -368,7 +386,9 @@ async function assertScratchDestination(destination) {
   for (const relative of protectedTrees) {
     const protectedTree = await realpath(path.join(repoRoot, relative)).catch(
       (error) => {
-        if (error.code !== "ENOENT") throw error;
+        if (error.code !== "ENOENT") {
+          throw error;
+        }
 
         return path.join(physicalRoot, relative);
       },
@@ -477,8 +497,10 @@ async function main() {
     }
   }
 
-  if (!currentFiles.has("SKILL.md"))
+  if (!currentFiles.has("SKILL.md")) {
     throw new Error("Canonical ReUI entrypoint is missing");
+  }
+
   const stagedAt = new Date().toISOString();
   const bundleSha256 = sha256(bytes);
 
@@ -504,8 +526,10 @@ async function main() {
   delete manifest.reviewedAt;
   staged.set(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
 
-  if (!currentFiles.has(provenancePath))
+  if (!currentFiles.has(provenancePath)) {
     throw new Error("Canonical ReUI provenance is missing");
+  }
+
   staged.set(
     provenancePath,
     updateProvenance(currentFiles.get(provenancePath).toString("utf8"), {

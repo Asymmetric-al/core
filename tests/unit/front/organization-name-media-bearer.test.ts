@@ -67,8 +67,10 @@ vi.mock("@supabase/supabase-js", () => ({
         };
       }
 
-      if (fn !== "resolve_verified_host" && fn !== "admit_public_request_v2")
+      if (fn !== "resolve_verified_host" && fn !== "admit_public_request_v2") {
         throw new Error(fn);
+      }
+
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -123,7 +125,9 @@ function handlerRequest(sent: NextRequest, proxied: Response): NextRequest {
     for (const name of listed.split(",").map((entry) => entry.trim())) {
       const value = proxied.headers.get(`x-middleware-request-${name}`);
 
-      if (name && value !== null) headers.set(name, value);
+      if (name && value !== null) {
+        headers.set(name, value);
+      }
     }
   }
 
@@ -181,8 +185,12 @@ describe.each(["off", "on"] as const)(
   "routing mode %s: nothing on an organization's name carries a credential to an anonymous path (AL-2671)",
   (mode) => {
     beforeEach(() => {
-      if (mode === "on") resetOnMode(state);
-      else vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+      if (mode === "on") {
+        resetOnMode(state);
+      } else {
+        vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+      }
+
       state.sessionReads = 0;
       state.lookups = [];
       state.handlerTokens = [];

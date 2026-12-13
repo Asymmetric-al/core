@@ -14,13 +14,22 @@ const HOST_AND_PORT = /^(\[[^\]]*\]|[^:[\]]*)(?::\d{1,5})?$/;
 export function normalizeRequestHost(
   raw: string | null | undefined,
 ): string | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string") {
+    return null;
+  }
+
   const trimmed = raw.replace(ASCII_EDGES, "");
 
-  if (!trimmed || /\s/.test(trimmed)) return null;
+  if (!trimmed || /\s/.test(trimmed)) {
+    return null;
+  }
+
   const match = HOST_AND_PORT.exec(trimmed);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
+
   const name = match[1]!.endsWith(".") ? match[1]!.slice(0, -1) : match[1]!;
 
   return name ? name.toLowerCase() : null;
@@ -62,8 +71,9 @@ function hostAccepted(
     secret === CHALLENGE_TESTING_SECRET &&
     isRecord(verdict.metadata) &&
     verdict.metadata.result_with_testing_key === true
-  )
+  ) {
     return true;
+  }
 
   const named =
     typeof verdict.hostname === "string"
@@ -78,15 +88,25 @@ export async function verifyGuestChallenge(
 ): Promise<ChallengeVerdict> {
   const secret = input.secret?.trim();
 
-  if (!secret) return UNAVAILABLE;
+  if (!secret) {
+    return UNAVAILABLE;
+  }
+
   const token = typeof input.token === "string" ? input.token.trim() : "";
 
-  if (!token) return { ok: false, reason: "missing" };
+  if (!token) {
+    return { ok: false, reason: "missing" };
+  }
 
-  if (token.length > MAX_TOKEN_LENGTH) return { ok: false, reason: "invalid" };
+  if (token.length > MAX_TOKEN_LENGTH) {
+    return { ok: false, reason: "invalid" };
+  }
+
   const expectedHost = normalizeRequestHost(input.expectedHost);
 
-  if (expectedHost === null) return { ok: false, reason: "invalid" };
+  if (expectedHost === null) {
+    return { ok: false, reason: "invalid" };
+  }
 
   const controller = new AbortController();
 
@@ -106,7 +126,10 @@ export async function verifyGuestChallenge(
       signal: controller.signal,
     });
 
-    if (response.status !== 200) return UNAVAILABLE;
+    if (response.status !== 200) {
+      return UNAVAILABLE;
+    }
+
     let verdict: unknown;
 
     try {
@@ -115,7 +138,7 @@ export async function verifyGuestChallenge(
       return UNAVAILABLE;
     }
 
-    if (isRecord(verdict) && verdict.success === true)
+    if (isRecord(verdict) && verdict.success === true) {
       return hostAccepted(
         verdict,
         expectedHost,
@@ -124,6 +147,7 @@ export async function verifyGuestChallenge(
       )
         ? { ok: true }
         : { ok: false, reason: "invalid" };
+    }
 
     const codes =
       isRecord(verdict) && Array.isArray(verdict["error-codes"])

@@ -79,7 +79,9 @@ vi.mock("@supabase/ssr", () => ({
           return { data: [], error: null };
         }
 
-        if (state.rpcThrows) throw new Error("network down");
+        if (state.rpcThrows) {
+          throw new Error("network down");
+        }
 
         return state.listAnswer;
       },

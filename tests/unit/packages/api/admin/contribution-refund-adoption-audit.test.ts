@@ -23,9 +23,13 @@ function matches(row: Row, filters: Filter[]) {
   return filters.every(({ column, op, value }) => {
     const actual = read(row, column);
 
-    if (op === "is") return actual === value;
+    if (op === "is") {
+      return actual === value;
+    }
 
-    if (op === "in") return (value as unknown[]).map(String).includes(actual!);
+    if (op === "in") {
+      return (value as unknown[]).map(String).includes(actual!);
+    }
 
     return actual === String(value);
   });
@@ -53,14 +57,17 @@ function fakeDatabase(row: Row) {
         if (op === "insert") {
           await db.beforeAuditInsert?.();
 
-          if (values.id && db.audits.some((audit) => audit.id === values.id))
+          if (values.id && db.audits.some((audit) => audit.id === values.id)) {
             return {
               data: null,
               error: { code: "23505", message: "duplicate primary key" },
             };
+          }
 
-          if (db.auditMode === "error")
+          if (db.auditMode === "error") {
             return { data: null, error: { message: "audit unavailable" } };
+          }
+
           const inserted = { id: `audit-${db.audits.length + 1}`, ...values };
           db.audits.push(inserted);
 
@@ -71,7 +78,11 @@ function fakeDatabase(row: Row) {
 
         const found = rows.filter((r) => matches(r, filters)).slice(0, limit);
 
-        if (op === "update") for (const r of found) Object.assign(r, values);
+        if (op === "update") {
+          for (const r of found) {
+            Object.assign(r, values);
+          }
+        }
 
         return { data: found.map((r) => ({ ...r })), error: null };
       };

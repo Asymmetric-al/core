@@ -93,16 +93,21 @@ class DraftStore {
     const epoch = this.epoch;
 
     return () => {
-      if (epoch !== this.epoch) return false;
+      if (epoch !== this.epoch) {
+        return false;
+      }
+
       this.close();
 
       return true;
     };
   };
   setWritable(writable: boolean) {
-    if (writable === this.writable) return;
+    if (writable === this.writable) {
+      return;
+    }
 
-    if (!writable)
+    if (!writable) {
       for (const resource of this.entries.keys()) {
         this.automaticBlocked.add(resource);
         this.generations.set(
@@ -110,12 +115,15 @@ class DraftStore {
           (this.generations.get(resource) ?? 0) + 1,
         );
       }
+    }
 
     this.writable = writable;
     this.publish();
   }
   read<Value>(resource: string) {
-    if (!this.active || this.unreadable.has(resource)) return null;
+    if (!this.active || this.unreadable.has(resource)) {
+      return null;
+    }
 
     return (
       (this.entries.get(resource) as DraftEntry<Value> | undefined) ?? null
@@ -126,21 +134,33 @@ class DraftStore {
     value: Value,
     options: DraftUpdateOptions = {},
   ) {
-    if (!this.canWrite(resource)) return;
+    if (!this.canWrite(resource)) {
+      return;
+    }
+
     const dirty = options.dirty ?? true;
     this.entries.set(resource, { value, revision: ++this.sequence, dirty });
 
-    if (dirty) this.automaticBlocked.delete(resource);
+    if (dirty) {
+      this.automaticBlocked.delete(resource);
+    }
+
     this.publish();
   }
   discard(resource: string) {
-    if (!this.active) return;
+    if (!this.active) {
+      return;
+    }
+
     this.entries.delete(resource);
     this.generations.set(resource, (this.generations.get(resource) ?? 0) + 1);
     this.publish();
   }
   revoke(resource: string, read: boolean) {
-    if (!this.active) return;
+    if (!this.active) {
+      return;
+    }
+
     this.unwritable.add(resource);
     this.automaticBlocked.add(resource);
 
@@ -148,8 +168,11 @@ class DraftStore {
       this.discard(resource);
       this.unreadable.add(resource);
 
-      for (const save of this.saves)
-        if (save.resource === resource) this.saves.delete(save);
+      for (const save of this.saves) {
+        if (save.resource === resource) {
+          this.saves.delete(save);
+        }
+      }
     } else {
       this.generations.set(resource, (this.generations.get(resource) ?? 0) + 1);
     }
@@ -166,8 +189,9 @@ class DraftStore {
       !entry ||
       !this.canWrite(resource) ||
       (options.automatic && !this.canAutosave(resource))
-    )
+    ) {
       return null;
+    }
 
     if (
       !options.automatic &&
@@ -175,8 +199,10 @@ class DraftStore {
         (save) =>
           save.resource === resource && !save.automatic && save.isCurrent(),
       )
-    )
+    ) {
       return null;
+    }
+
     const epoch = this.epoch;
     const generation = this.generations.get(resource);
 
@@ -203,25 +229,31 @@ class DraftStore {
     rebase?: (value: Value) => Value,
     options: { retain?: boolean } = {},
   ) {
-    if (!this.saves.delete(save)) return false;
+    if (!this.saves.delete(save)) {
+      return false;
+    }
+
     const current = this.read<Value>(save.resource);
 
     const matches =
       saved && save.isCurrent() && current?.revision === save.revision;
 
-    if (matches && options.retain)
+    if (matches && options.retain) {
       this.entries.set(save.resource, {
         ...current,
         value: rebase ? rebase(current.value) : current.value,
         dirty: false,
       });
-    else if (matches) this.entries.delete(save.resource);
-    else if (saved && save.isCurrent() && current)
+    } else if (matches) {
+      this.entries.delete(save.resource);
+    } else if (saved && save.isCurrent() && current) {
       this.entries.set(save.resource, {
         ...current,
         value: rebase ? rebase(current.value) : current.value,
         dirty: true,
       });
+    }
+
     this.publish();
 
     return matches;
@@ -260,11 +292,17 @@ function OwnedDraftProvider({
     const sync = () => {
       const needed = store.hasWork();
 
-      if (needed === listening) return;
+      if (needed === listening) {
+        return;
+      }
+
       listening = needed;
 
-      if (needed) window.addEventListener("beforeunload", warn);
-      else window.removeEventListener("beforeunload", warn);
+      if (needed) {
+        window.addEventListener("beforeunload", warn);
+      } else {
+        window.removeEventListener("beforeunload", warn);
+      }
     };
 
     const unsubscribe = store.subscribe(sync);
@@ -356,8 +394,10 @@ export function SessionRetainedDraftProvider({
 export function useRetainedDraft<Value>(resource: string) {
   const store = useContext(DraftContext);
 
-  if (!store)
+  if (!store) {
     throw new Error("Retained drafts require a root RetainedDraftProvider");
+  }
+
   useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
 
   const update = useCallback(

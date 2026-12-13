@@ -35,19 +35,28 @@ export type StaffSessionState =
   | ActiveStaffSession;
 
 export function isActivitySignal(request: Request, pathname: string): boolean {
-  if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH)
+  if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH) {
     return false;
+  }
+
   const { headers } = request;
 
-  if (headers.get(STAFF_ACTIVITY_HEADER) !== "1") return false;
+  if (headers.get(STAFF_ACTIVITY_HEADER) !== "1") {
+    return false;
+  }
+
   const expected = requestOrigin(request);
 
-  if (!expected) return false;
+  if (!expected) {
+    return false;
+  }
+
   const origin = headers.get("origin");
   const site = headers.get("sec-fetch-site");
 
-  if (site !== null)
+  if (site !== null) {
     return site === "same-origin" && (origin === null || origin === expected);
+  }
 
   return origin === expected;
 }
@@ -68,8 +77,9 @@ export async function readStaffSession(
         data.state === "expired" ||
         data.state === "forbidden" ||
         data.state === "unrestricted"
-      )
+      ) {
         return { state: data.state };
+      }
 
       if (
         data.state === "active" &&
@@ -143,12 +153,17 @@ export async function staffSessionRefusal(
 ): Promise<NextResponse | null> {
   const decision = await readStaffSession(client, null, options.touch);
 
-  if (decision.state === "active") options.onActive?.(decision);
+  if (decision.state === "active") {
+    options.onActive?.(decision);
+  }
 
-  if (decision.state === "active" || decision.state === "unrestricted")
+  if (decision.state === "active" || decision.state === "unrestricted") {
     return null;
+  }
 
-  if (decision.state === "unavailable") return sessionUnavailable();
+  if (decision.state === "unavailable") {
+    return sessionUnavailable();
+  }
 
   const response = options.api
     ? NextResponse.json(
@@ -160,7 +175,9 @@ export async function staffSessionRefusal(
         headers: SESSION_CACHE_HEADERS,
       });
 
-  if (!options.api) expiryRedirects.add(response);
+  if (!options.api) {
+    expiryRedirects.add(response);
+  }
 
   if (options.endSession) {
     const clears = sessionCookieClears(
@@ -172,8 +189,9 @@ export async function staffSessionRefusal(
       await options.endSession();
     } catch {}
 
-    for (const clear of clears)
+    for (const clear of clears) {
       response.cookies.set(clear.name, clear.value, clear.options);
+    }
   }
 
   return response;

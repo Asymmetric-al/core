@@ -190,7 +190,9 @@ function respond(ctx: QueryContext) {
 
   const failure = failureResult();
 
-  if (failure) return failure;
+  if (failure) {
+    return failure;
+  }
 
   if (ctx.key !== FAKE_SERVICE_ROLE_KEY) {
     // RLS on the prototype tables filters every row for a restricted role.
@@ -257,9 +259,13 @@ function queryBuilder(ctx: QueryContext): unknown {
           ) => Promise.resolve(respond(ctx)).then(resolve, reject);
         }
 
-        if (typeof prop === "symbol") return undefined;
+        if (typeof prop === "symbol") {
+          return undefined;
+        }
 
-        if (WRITE_METHODS.has(prop)) return writeSpy(ctx.table, prop);
+        if (WRITE_METHODS.has(prop)) {
+          return writeSpy(ctx.table, prop);
+        }
 
         if (prop === "select") {
           return (_columns?: string, options?: { head?: boolean }) =>

@@ -17,11 +17,17 @@ function isJsonValue(value: unknown): value is EveSharedContextValue {
     return true;
   }
 
-  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value === "number") {
+    return Number.isFinite(value);
+  }
 
-  if (Array.isArray(value)) return value.every(isJsonValue);
+  if (Array.isArray(value)) {
+    return value.every(isJsonValue);
+  }
 
-  if (typeof value !== "object") return false;
+  if (typeof value !== "object") {
+    return false;
+  }
 
   return Object.values(value).every(isJsonValue);
 }

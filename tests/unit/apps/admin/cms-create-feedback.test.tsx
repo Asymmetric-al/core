@@ -116,7 +116,9 @@ function renderFlow() {
   const form = () => {
     const element = view.container.querySelector("form");
 
-    if (!element) throw new Error("Draft form missing");
+    if (!element) {
+      throw new Error("Draft form missing");
+    }
 
     return element;
   };

@@ -75,7 +75,9 @@ vi.mock("pg", () => {
         });
       }
 
-      if (/\bpg_has_role\b/.test(text)) return Promise.resolve({ rows: [] });
+      if (/\bpg_has_role\b/.test(text)) {
+        return Promise.resolve({ rows: [] });
+      }
 
       if (/^set default_transaction_read_only/.test(text)) {
         return Promise.resolve({ rows: [] });
@@ -131,7 +133,10 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 
-  if (scratchDir) rmSync(scratchDir, { recursive: true, force: true });
+  if (scratchDir) {
+    rmSync(scratchDir, { recursive: true, force: true });
+  }
+
   scratchDir = null;
 });
 

@@ -130,8 +130,11 @@ function main() {
     } catch {}
 
     if (actual !== expected) {
-      if (check) problems.push(`${file} is stale`);
-      else writeFileSync(target, expected);
+      if (check) {
+        problems.push(`${file} is stale`);
+      } else {
+        writeFileSync(target, expected);
+      }
     }
   }
 
@@ -144,8 +147,11 @@ function main() {
   } catch {}
 
   if (actualManifest !== expectedManifest) {
-    if (check) problems.push("roles/manifest.json is stale");
-    else writeFileSync(manifestFile, expectedManifest);
+    if (check) {
+      problems.push("roles/manifest.json is stale");
+    } else {
+      writeFileSync(manifestFile, expectedManifest);
+    }
   }
 
   if (problems.length) {
@@ -161,5 +167,6 @@ function main() {
   );
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1])
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   main();
+}

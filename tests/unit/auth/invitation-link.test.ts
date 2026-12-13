@@ -97,7 +97,10 @@ const logs: string[] = [];
 beforeEach(() => {
   logs.length = 0;
 
-  for (const fn of Object.values(h)) fn.mockReset();
+  for (const fn of Object.values(h)) {
+    fn.mockReset();
+  }
+
   h.admit.mockResolvedValue(true);
   h.refuse.mockResolvedValue(null);
   h.lease.mockResolvedValue(LEASE);
@@ -112,10 +115,11 @@ beforeEach(() => {
   h.deliver.mockResolvedValue({ status: "sent", called: true });
   h.end.mockResolvedValue(true);
 
-  for (const level of ["log", "info", "warn", "error"] as const)
+  for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
     });
+  }
 });
 
 afterEach(() => {
@@ -322,12 +326,16 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     expect(await deliver()).toBe("unavailable");
     expect(h.release).toHaveBeenCalledTimes(7);
 
-    for (const call of h.release.mock.calls)
+    for (const call of h.release.mock.calls) {
       expect(call).toEqual([ADDRESS, LEASE]);
+    }
+
     h.refuse.mockRejectedValueOnce(new Error(`consent for ${ADDRESS}`));
     expect(await deliver()).toBe("unavailable");
 
-    for (const line of logs) expect(line).not.toContain(ADDRESS);
+    for (const line of logs) {
+      expect(line).not.toContain(ADDRESS);
+    }
   });
 
   describe("a link whose mail certainly did not go is ended in the same request (review of pull request 2993)", () => {
@@ -405,7 +413,9 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
         expect(await deliver()).toBe("suppressed");
         expect(logs.join("\n")).toContain("invitation_link_not_ended");
 
-        for (const line of logs) expect(line).not.toContain(ADDRESS);
+        for (const line of logs) {
+          expect(line).not.toContain(ADDRESS);
+        }
       },
     );
   });
@@ -417,8 +427,9 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
       "suppressed",
       "do_not_contact",
       "unavailable",
-    ] as const)
+    ] as const) {
       expect(deliveryOf(reason)).toEqual({ delivery: "not-mailed", reason });
+    }
   });
 });
 

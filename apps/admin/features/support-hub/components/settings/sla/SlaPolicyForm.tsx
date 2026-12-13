@@ -218,7 +218,10 @@ export function SlaPolicyForm({
             ]}
             value={businessHoursId ?? "none"}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               setBusinessHoursId(value === "none" ? null : value);
             }}
             aria-label="Business hours"

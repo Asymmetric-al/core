@@ -68,16 +68,23 @@ export async function fetchStudioMissionaries(
       { credentials: "include", signal },
     );
 
-    if (!response.ok) throw new Error(LOAD_ERROR);
+    if (!response.ok) {
+      throw new Error(LOAD_ERROR);
+    }
 
     const page = (await response.json()) as {
       missionaries?: StudioMissionaryRow[];
     };
 
-    if (!Array.isArray(page.missionaries)) throw new Error(LOAD_ERROR);
+    if (!Array.isArray(page.missionaries)) {
+      throw new Error(LOAD_ERROR);
+    }
+
     missionaries.push(...page.missionaries);
 
-    if (page.missionaries.length < PAGE_SIZE) return missionaries;
+    if (page.missionaries.length < PAGE_SIZE) {
+      return missionaries;
+    }
   }
 }
 

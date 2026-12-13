@@ -30,8 +30,9 @@ import { ensureInstall, runInIssueRepo } from "../pack/.shared/round.mjs";
 const posix = path.posix;
 const number = Number(process.argv[2]);
 
-if (!Number.isSafeInteger(number) || number < 900000)
+if (!Number.isSafeInteger(number) || number < 900000) {
   throw new Error("Use a synthetic workspace number >= 900000");
+}
 
 const config = loadConfig();
 const paths = factoryPaths(config);

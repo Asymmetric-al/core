@@ -191,8 +191,10 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
       "Real local admin sessions only.",
     );
 
-    if (!env?.dbUrl)
+    if (!env?.dbUrl) {
       throw new Error("The worker journeys need the local stack's database");
+    }
+
     await withOwner(env, async (db) => {
       await db.query(
         "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
@@ -227,7 +229,9 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
   );
 
   test.afterAll(async () => {
-    if (!env?.dbUrl) return;
+    if (!env?.dbUrl) {
+      return;
+    }
 
     try {
       await withOwner(env, async (db) => {
@@ -424,8 +428,10 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     for (let step = 0; step < 80; step += 1) {
       if (
         await opener.evaluate((element) => element === document.activeElement)
-      )
+      ) {
         break;
+      }
+
       await page.keyboard.press("Tab");
     }
 
@@ -443,8 +449,10 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     for (let step = 0; step < 40; step += 1) {
       if (
         await reason.evaluate((element) => element === document.activeElement)
-      )
+      ) {
         break;
+      }
+
       await page.keyboard.press("Tab");
     }
 
@@ -455,8 +463,10 @@ test.describe("AL-2678 WP5 part 2-r2b1: the worker's record in Mission Control o
     for (let step = 0; step < 40; step += 1) {
       if (
         await submit.evaluate((element) => element === document.activeElement)
-      )
+      ) {
         break;
+      }
+
       await page.keyboard.press("Tab");
     }
 

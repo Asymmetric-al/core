@@ -8,7 +8,9 @@ const MIGRATIONS = join(process.cwd(), "supabase/migrations");
 function file(version: string) {
   const name = readdirSync(MIGRATIONS).find((n) => n.startsWith(`${version}_`));
 
-  if (!name) throw new Error(`no migration ${version}`);
+  if (!name) {
+    throw new Error(`no migration ${version}`);
+  }
 
   return readFileSync(join(MIGRATIONS, name), "utf8");
 }

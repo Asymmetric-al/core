@@ -415,7 +415,9 @@ describe("Macro action editor for an agent", () => {
   const itemsOf = async (bridge: AgentBridgeHandle) => {
     const found = await bridge.query({ within: "Macro actions" });
 
-    if (!Array.isArray(found)) throw new Error(found.error);
+    if (!Array.isArray(found)) {
+      throw new Error(found.error);
+    }
 
     return found[0]?.items;
   };

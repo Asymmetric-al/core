@@ -40,7 +40,9 @@ export function StatusFilter({ value, onValueChange }: StatusFilterProps) {
       ]}
       value={value}
       onValueChange={(next) => {
-        if (next !== null) onValueChange(next);
+        if (next !== null) {
+          onValueChange(next);
+        }
       }}
     >
       <div className="w-full sm:w-40">

@@ -261,7 +261,10 @@ test("drawer snap positioning and touch movement follow Base UI state", async ({
   );
   const bounds = await popup.boundingBox();
 
-  if (!bounds) throw new Error("Open drawer must have a bounding box");
+  if (!bounds) {
+    throw new Error("Open drawer must have a bounding box");
+  }
+
   const client = await context.newCDPSession(page);
   const x = bounds.x + bounds.width / 2;
   const y = bounds.y + 20;

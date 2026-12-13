@@ -329,8 +329,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const pid2 = await pidOf(s2);
 
-        for (const client of [s1, s2])
+        for (const client of [s1, s2]) {
           await client.query("SET ROLE service_role");
+        }
+
         await s1.query("BEGIN");
         const first = await launch(s1, sql, [account, closed]);
         await s2.query("BEGIN");

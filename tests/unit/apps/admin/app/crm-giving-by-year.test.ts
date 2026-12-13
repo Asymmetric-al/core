@@ -94,7 +94,10 @@ describe("crmGivingByYear", () => {
 
     expect(result.kind).toBe("chart");
 
-    if (result.kind !== "chart") return;
+    if (result.kind !== "chart") {
+      return;
+    }
+
     expect(result.years.map((year) => year.year)).toEqual([2025, 2026]);
   });
 
@@ -153,7 +156,10 @@ describe("crmGivingByYear", () => {
 
     expect(result.kind).toBe("chart");
 
-    if (result.kind !== "chart") return;
+    if (result.kind !== "chart") {
+      return;
+    }
+
     expect(result.years).toHaveLength(10);
     expect(result.years[0]?.year).toBe(2017);
     expect(result.olderYearsLeftOut).toBe(true);

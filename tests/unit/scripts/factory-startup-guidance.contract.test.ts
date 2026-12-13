@@ -55,8 +55,10 @@ it("documents the validator's consumed-path and exact instruction outputs", () =
     "roleInstructions",
     "developer_instructions",
     "requestedRoleSettings",
-  ])
+  ]) {
     expect(text).toContain(name);
+  }
+
   expect(text).toMatch(/sourceRoot/);
   expect(text).toMatch(
     /(?:exact|unchanged).{0,100}(?:parsed|instructions)|(?:parsed|instructions).{0,100}(?:exact|unchanged)/i,

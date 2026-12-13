@@ -189,18 +189,25 @@ function changeSentence(
   priorCents: number | null,
   currency: string | null,
 ) {
-  if (!currency) return MONEY_UNAVAILABLE;
+  if (!currency) {
+    return MONEY_UNAVAILABLE;
+  }
 
-  if (changePct === null) return "Nothing to compare with from the year before";
+  if (changePct === null) {
+    return "Nothing to compare with from the year before";
+  }
 
-  if (changePct === 0)
+  if (changePct === 0) {
     return `The same as the 12 months before (${formatMoney(priorCents, currency)})`;
+  }
 
   return `${changePct > 0 ? "Up" : "Down"} ${Math.abs(changePct)}% on the 12 months before (${formatMoney(priorCents, currency)})`;
 }
 
 function typicalGiftDescription(year: ReturnType<typeof givingYear>) {
-  if (year.giftCount === 0) return "No completed gifts in this period";
+  if (year.giftCount === 0) {
+    return "No completed gifts in this period";
+  }
 
   if (!year.currency) {
     const count = year.giftCount === 1 ? "One gift" : `${year.giftCount} gifts`;
@@ -208,7 +215,9 @@ function typicalGiftDescription(year: ReturnType<typeof givingYear>) {
     return `${count}. ${MONEY_UNAVAILABLE}`;
   }
 
-  if (year.giftCount === 1) return "One completed gift in the last 12 months";
+  if (year.giftCount === 1) {
+    return "One completed gift in the last 12 months";
+  }
 
   return `Middle of ${year.giftCount} gifts · average ${formatMoney(year.averageGiftCents, year.currency)}`;
 }

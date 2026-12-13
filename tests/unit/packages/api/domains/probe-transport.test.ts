@@ -113,7 +113,10 @@ function makeFakeResponse(input: {
 
   queueMicrotask(() => {
     for (const chunk of input.chunks ?? []) {
-      if (destroyed) return;
+      if (destroyed) {
+        return;
+      }
+
       res.emit("data", chunk);
     }
 
@@ -452,7 +455,9 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
 
       onResponse(res);
       queueMicrotask(() => {
-        if (wasDestroyed()) responseDestroyed = true;
+        if (wasDestroyed()) {
+          responseDestroyed = true;
+        }
       });
     });
 

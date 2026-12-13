@@ -100,7 +100,7 @@ describe("after-define route outputs (I1)", () => {
   });
 
   it("builds and freezes on a delivery round", () => {
-    for (const route of ["initial", "repair", "oracle"])
+    for (const route of ["initial", "repair", "oracle"]) {
       expect(
         afterDefinePlan({
           route,
@@ -109,6 +109,7 @@ describe("after-define route outputs (I1)", () => {
           scopeStopped: false,
         }),
       ).toMatchObject({ build: true, freeze: true });
+    }
   });
 
   it("stays quiet when after-scope already ended the round (parked, blocked or returned)", () => {

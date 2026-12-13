@@ -337,7 +337,10 @@ describe.skipIf(!ADMIN_URL)(
           [waiterPid, holderPid],
         );
 
-        if (res.rows[0]?.blocked) return;
+        if (res.rows[0]?.blocked) {
+          return;
+        }
+
         await new Promise((r) => setTimeout(r, 15));
       }
 

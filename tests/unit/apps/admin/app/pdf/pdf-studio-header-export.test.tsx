@@ -109,7 +109,9 @@ function renderHeader(
     ).toBeTruthy();
   }
 
-  if (openMenu) fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  if (openMenu) {
+    fireEvent.click(screen.getByRole("button", { name: "Export" }));
+  }
 }
 
 describe("PDF Studio export menu", () => {

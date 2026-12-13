@@ -116,7 +116,9 @@ export function sessionEmail(cookies: { name: string; value: string }[]) {
     .map((cookie) => cookie.value)
     .join("");
 
-  if (!value.startsWith("base64-")) return null;
+  if (!value.startsWith("base64-")) {
+    return null;
+  }
 
   const session = JSON.parse(
     Buffer.from(value.slice(7), "base64url").toString("utf8"),
@@ -124,7 +126,9 @@ export function sessionEmail(cookies: { name: string; value: string }[]) {
 
   const claims = session.access_token?.split(".")[1];
 
-  if (!claims) return null;
+  if (!claims) {
+    return null;
+  }
 
   return (
     JSON.parse(Buffer.from(claims, "base64url").toString("utf8")) as {
@@ -184,7 +188,10 @@ export function organizationSender() {
   test.afterAll(async () => {
     await handle.stub?.close();
 
-    if (savedSender === undefined) return;
+    if (savedSender === undefined) {
+      return;
+    }
+
     sql(
       savedSender
         ? `UPDATE public.tenant_email_settings AS s SET is_connected = saved.is_connected, domain_authenticated = saved.domain_authenticated, default_from_email = saved.default_from_email, default_from_name = saved.default_from_name, reply_to_email = saved.reply_to_email, resend_api_key_encrypted = saved.resend_api_key_encrypted FROM json_populate_record(NULL::public.tenant_email_settings, ${quote(savedSender)}::json) AS saved WHERE s.tenant_id = '${TA}'`

@@ -204,9 +204,12 @@ describe("getAuthContext E2E cookie", () => {
       it.each(answers)(
         "classifies %s",
         async (_label, delivery, error, expected) => {
-          if (delivery === "thrown") mockGetUser.mockRejectedValueOnce(error);
-          else
+          if (delivery === "thrown") {
+            mockGetUser.mockRejectedValueOnce(error);
+          } else {
             mockGetUser.mockResolvedValueOnce({ data: { user: null }, error });
+          }
+
           const answer = await getSignedInAssignments();
 
           if (enabled && expected === "absent") {
@@ -286,13 +289,15 @@ describe("getAuthContext E2E cookie", () => {
         expect.objectContaining({ method: "GET" }),
       );
 
-      if (kind === "unavailable") expect(mockCookieSet).not.toHaveBeenCalled();
-      else
+      if (kind === "unavailable") {
+        expect(mockCookieSet).not.toHaveBeenCalled();
+      } else {
         expect(mockCookieSet).toHaveBeenCalledWith(
           cookieName,
           "",
           expect.objectContaining({ maxAge: 0 }),
         );
+      }
     });
   });
 
@@ -318,9 +323,11 @@ describe("getAuthContext E2E cookie", () => {
         code: "bad_jwt",
       });
 
-      if (delivery === "thrown") mockGetUser.mockRejectedValue(refusal);
-      else
+      if (delivery === "thrown") {
+        mockGetUser.mockRejectedValue(refusal);
+      } else {
         mockGetUser.mockResolvedValue({ data: { user: null }, error: refusal });
+      }
 
       const value = await createE2EAuthCookieValue({
         userId: "e2e-donor-user",

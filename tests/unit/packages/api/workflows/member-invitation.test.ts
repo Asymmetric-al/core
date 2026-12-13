@@ -111,9 +111,12 @@ describe("member invitation dispatch", () => {
   it.each(["settings", "profile"])(
     "retries a transient %s failure before minting, then sends once",
     async (cause) => {
-      if (cause === "settings") h.sender.mockResolvedValueOnce("unavailable");
-      else
+      if (cause === "settings") {
+        h.sender.mockResolvedValueOnce("unavailable");
+      } else {
         h.profile.mockRejectedValueOnce(new Error("temporarily unavailable"));
+      }
+
       await expect(processMemberInvitation(event, eventId)).rejects.toThrow();
       expect(h.mint).not.toHaveBeenCalled();
       expect(h.mail).not.toHaveBeenCalled();

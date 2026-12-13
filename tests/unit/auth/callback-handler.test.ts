@@ -66,7 +66,9 @@ function fakeAuthFetch(
       );
     }
 
-    if (url.endsWith("/auth/v1/user")) return Response.json(USER);
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json(USER);
+    }
 
     if (url.includes("/rest/v1/rpc/current_user_assignments")) {
       return Response.json(
@@ -82,13 +84,16 @@ function fakeAuthFetch(
       );
     }
 
-    if (url.includes("/rest/v1/account_links?"))
+    if (url.includes("/rest/v1/account_links?")) {
       return Response.json([
         { party_id: "00000000-0000-4000-8000-000000000101" },
       ]);
+    }
 
-    if (url.includes("/rest/v1/donors?"))
+    if (url.includes("/rest/v1/donors?")) {
       return Response.json([{ id: "00000000-0000-4000-8000-000000000102" }]);
+    }
+
     throw new Error(`Unexpected fake auth request: ${url}`);
   });
 }

@@ -65,8 +65,11 @@ function checkout() {
     ...Object.values(catalog.authorities),
   ]);
 
-  for (const name of readdirSync(path.join(repository, base)))
-    if (/^phase-24-.*\.md$/.test(name)) files.add(`${base}/${name}`);
+  for (const name of readdirSync(path.join(repository, base))) {
+    if (/^phase-24-.*\.md$/.test(name)) {
+      files.add(`${base}/${name}`);
+    }
+  }
 
   for (const relative of files) {
     mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
@@ -117,8 +120,9 @@ function run(root: string, sha: string) {
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("accepts clean committed proof bytes without modifying the Git index", () => {
@@ -214,8 +218,10 @@ it.skipIf(process.platform === "win32")(
       .map((directory) => path.join(directory, "git"))
       .find((filename) => existsSync(filename));
 
-    if (!actualGit)
+    if (!actualGit) {
       throw new Error("The test requires the installed Git executable.");
+    }
+
     const bin = mkdtempSync(path.join(tmpdir(), "phase24-git-transport ' -"));
     roots.push(bin);
     const marker = path.join(bin, "calls.jsonl");

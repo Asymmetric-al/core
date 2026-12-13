@@ -44,7 +44,9 @@ const UTC_DAY = new Intl.DateTimeFormat("en-US", {
 });
 
 function lastGiftTimestamp(value: string | null): number {
-  if (!value) return Number.NEGATIVE_INFINITY;
+  if (!value) {
+    return Number.NEGATIVE_INFINITY;
+  }
 
   const parsed = DATE_ONLY.test(value)
     ? new Date(`${value}T00:00:00.000Z`).getTime()
@@ -54,7 +56,10 @@ function lastGiftTimestamp(value: string | null): number {
 }
 
 function lastGift(value: string | null) {
-  if (!value) return "—";
+  if (!value) {
+    return "—";
+  }
+
   const timestamp = lastGiftTimestamp(value);
 
   return Number.isFinite(timestamp) ? UTC_DAY.format(new Date(timestamp)) : "—";

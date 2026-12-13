@@ -113,10 +113,12 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
     }
   }, 240_000);
   beforeEach(async () => {
-    if (running.size > 0)
+    if (running.size > 0) {
       throw new Error(
         `${running.size} store, webhook or scan call of an earlier case is still running`,
       );
+    }
+
     await db.query(
       "TRUNCATE public.email_inbound_messages, public.workflow_dispatch_requests, public.workflow_work_claims, private.mail_event_holds CASCADE",
     );
@@ -132,7 +134,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   afterEach(async () => {
     caseEnded.resolve();
 
-    while (running.size > 0) await Promise.allSettled([...running]);
+    while (running.size > 0) {
+      await Promise.allSettled([...running]);
+    }
   });
   afterAll(async () => {
     try {
@@ -443,8 +447,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
       const releaseFailure = vi
         .spyOn(client, "rpc")
         .mockImplementation(async (name, args) => {
-          if (name === "release_workflow_work_claim")
+          if (name === "release_workflow_work_claim") {
             throw new Error("release unavailable");
+          }
 
           return rpc(name, args);
         });
@@ -500,7 +505,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
   it("keeps the ordinary due ledger batch and leaves excess inbox work for the next scan", async () => {
     const messages = [];
 
-    for (let i = 0; i < 26; i++) messages.push(await store(owners[i % 2]!));
+    for (let i = 0; i < 26; i++) {
+      messages.push(await store(owners[i % 2]!));
+    }
 
     const due = await createOrReuseDispatchRequest(client as never, {
       tenantId: owners[0]!,
@@ -545,8 +552,9 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
           }),
         ]);
 
-        if (path === "scan") await scan();
-        else {
+        if (path === "scan") {
+          await scan();
+        } else {
           const response = await webhook(mail);
           expect(response.status).toBe(200);
           expect(await response.json()).toMatchObject({

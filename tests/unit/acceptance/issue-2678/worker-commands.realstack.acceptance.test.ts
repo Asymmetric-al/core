@@ -28,13 +28,20 @@ async function blockedOrSettled(
   const end = Date.now() + ms;
 
   for (;;) {
-    if (settled) return false;
+    if (settled) {
+      return false;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) return true;
+    if (r.rows[0].blocked) {
+      return true;
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(`backend ${waiter} neither finished nor waited`);
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -188,11 +195,13 @@ describe.skipIf(!ADMIN_URL)(
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await admin.query(
             `delete from public.${table} where tenant_id = $1`,
             [tenant],
           );
+        }
+
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, staff],
@@ -302,7 +311,9 @@ describe.skipIf(!ADMIN_URL)(
         await finish(lifter);
         await pending?.catch(() => undefined);
 
-        if (confirmer) await finish(confirmer);
+        if (confirmer) {
+          await finish(confirmer);
+        }
       }
 
       expect(await state(party)).toEqual({
@@ -606,7 +617,7 @@ describe.skipIf(!ADMIN_URL)(
     for (const [label, level] of [
       ["prepared at a level the worker no longer has", "standard"],
       ["prepared at the level it has", "sensitive"],
-    ] as const)
+    ] as const) {
       it(`W2 (fix round of 2869), two sessions: while an administrator's removal of the confirmer's Restrict publication is held, a confirm ${label} waits for it and is then refused 42501, never told whether the level matched (red: 22023 for a stale level)`, async () => {
         const user = await staffLogin();
         const party = await worker("sensitive", "unreviewed_default");
@@ -633,7 +644,9 @@ describe.skipIf(!ADMIN_URL)(
           await remover.end();
           await pending?.catch(() => undefined);
 
-          if (confirmer) await finish(confirmer);
+          if (confirmer) {
+            await finish(confirmer);
+          }
         }
 
         expect(await state(party)).toEqual({
@@ -641,6 +654,7 @@ describe.skipIf(!ADMIN_URL)(
           security_level_source: "unreviewed_default",
         });
       });
+    }
 
     it("W2 (fix round of 2869), two sessions: while an administrator's removal of the creator's Restrict publication is held, a create naming another organization's legal entity waits for it and is refused 42501, not told about the entity, and writes nothing (red: P0002 at once)", async () => {
       const user = await staffLogin();
@@ -677,7 +691,10 @@ describe.skipIf(!ADMIN_URL)(
         await remover.end();
         await pending?.catch(() => undefined);
 
-        if (creator) await finish(creator);
+        if (creator) {
+          await finish(creator);
+        }
+
         await admin.query(
           "delete from public.legal_entities where tenant_id = $1",
           [other],
@@ -722,7 +739,9 @@ describe.skipIf(!ADMIN_URL)(
         await finish(confirmer);
         await pending?.catch(() => undefined);
 
-        if (lifter) await finish(lifter);
+        if (lifter) {
+          await finish(lifter);
+        }
       }
 
       expect(await state(party)).toEqual({
@@ -757,7 +776,9 @@ describe.skipIf(!ADMIN_URL)(
         await finish(one);
         await pending?.catch(() => undefined);
 
-        if (two) await finish(two);
+        if (two) {
+          await finish(two);
+        }
       }
 
       expect(await state(party)).toEqual({

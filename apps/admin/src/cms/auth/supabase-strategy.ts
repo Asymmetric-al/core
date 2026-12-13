@@ -126,7 +126,10 @@ async function signInPrincipal({
   assignment: ActiveAssignment;
   strategy: string;
 }): Promise<AuthenticationOutcome> {
-  if (!CANONICAL_UUID.test(userId)) return refused(null);
+  if (!CANONICAL_UUID.test(userId)) {
+    return refused(null);
+  }
+
   const row = await ensurePrincipalLink(payload, { userId, email });
 
   return {
@@ -178,7 +181,10 @@ function isFromCurrentDocument(
   assignment: ActiveAssignment,
   generation: NameGenerationState,
 ): boolean {
-  if (!request) return true;
+  if (!request) {
+    return true;
+  }
+
   const tenantId = headers.get(TENANT_HEADER)?.trim() || null;
   const assignmentId = headers.get(ASSIGNMENT_HEADER)?.trim() || null;
 

@@ -31,7 +31,9 @@ export async function resolveEveSpecialistActivation(input: {
     sessionId: input.sessionId,
   });
 
-  if (!access) return null;
+  if (!access) {
+    return null;
+  }
 
   const clientArgs =
     access.kind === "session"
@@ -81,7 +83,9 @@ export async function resolveEveSpecialistActivation(input: {
             ] as const,
         );
 
-  if (!governance || !activePolicy) return null;
+  if (!governance || !activePolicy) {
+    return null;
+  }
 
   if (
     governance.source !== "persisted" ||

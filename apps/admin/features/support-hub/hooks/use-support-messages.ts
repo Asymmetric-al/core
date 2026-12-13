@@ -46,7 +46,10 @@ export function useSupportMessages(
   });
 
   const data = React.useMemo<SupportMessage[]>(() => {
-    if (!conversationId) return [];
+    if (!conversationId) {
+      return [];
+    }
+
     const rows = query.data ?? [];
 
     const filtered = options.excludePrivate

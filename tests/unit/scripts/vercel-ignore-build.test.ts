@@ -168,7 +168,10 @@ describe.each([false, true])(
       delete env.VERCEL_GIT_COMMIT_SHA;
       delete env.VERCEL_ENV;
 
-      if (previous !== undefined) env.VERCEL_GIT_PREVIOUS_SHA = previous;
+      if (previous !== undefined) {
+        env.VERCEL_GIT_PREVIOUS_SHA = previous;
+      }
+
       Object.assign(env, patch);
 
       return spawnSync(process.execPath, [script, app], {
@@ -222,9 +225,13 @@ describe.each([false, true])(
       expect(check(unrelated).status).toBe(1);
     });
     afterAll(() => {
-      if (root) rmSync(root, { recursive: true, force: true });
+      if (root) {
+        rmSync(root, { recursive: true, force: true });
+      }
 
-      if (foreign) rmSync(foreign, { recursive: true, force: true });
+      if (foreign) {
+        rmSync(foreign, { recursive: true, force: true });
+      }
     });
     it("keeps the foreign hook repository unchanged", () => {
       expect(readFileSync(path.join(foreign, ".git/config"), "utf8")).toBe(

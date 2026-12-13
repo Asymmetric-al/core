@@ -857,8 +857,9 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
       "127.0.0.1",
       "pooler.supabase.com",
       "postgresql://",
-    ])
+    ]) {
       expect(message).not.toContain(secret);
+    }
   });
 
   const DRIVER_TEXT = [
@@ -879,7 +880,9 @@ describe("the role a protected deployment's Payload session runs as (832, T-B6)"
   }
 
   function expectNoDriverText(text: string) {
-    for (const leaked of DRIVER_TEXT) expect(text).not.toContain(leaked);
+    for (const leaked of DRIVER_TEXT) {
+      expect(text).not.toContain(leaked);
+    }
   }
 
   it("refuses with fixed words and its own code when the role query fails, carrying no driver message, cause or stack", async () => {
@@ -1051,7 +1054,9 @@ describe("what the installed Postgres adapter's logger receives when the role ch
   }
 
   function expectNothingLeaked(text: string) {
-    for (const leaked of LEAKS) expect(text).not.toContain(leaked);
+    for (const leaked of LEAKS) {
+      expect(text).not.toContain(leaked);
+    }
   }
 
   it.each([

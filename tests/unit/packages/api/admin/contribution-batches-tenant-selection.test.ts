@@ -243,12 +243,13 @@ describe("AL-2671: a bulk contribution action names only the caller's organizati
           "the batch row is stamped with the caller's tenant",
         ).toBe(OWN);
 
-        if (mode === "background")
+        if (mode === "background") {
           expect(
             (own.writes[1]?.rows as Array<{ donation_id: string }>).map(
               (row) => row.donation_id,
             ),
           ).toEqual(records.map((record) => record.id.toLowerCase()));
+        }
       }, 30_000);
 
       it("treats two spellings of one id as one id: refused as the same id sent twice, writing nothing", async () => {

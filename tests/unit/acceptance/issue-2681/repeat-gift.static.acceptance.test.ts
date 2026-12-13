@@ -13,7 +13,10 @@ const body = SQL.slice(SQL.indexOf("\nBEGIN;\n"));
 const section = (name: string) => {
   const start = header.indexOf(`-- ${name}`);
 
-  if (start < 0) return "";
+  if (start < 0) {
+    return "";
+  }
+
   const next = header.slice(start + 3).search(/\n-- (Locks|Recovery|Down)\b/);
 
   return next < 0 ? header.slice(start) : header.slice(start, start + 3 + next);
@@ -61,8 +64,9 @@ describe("AL-2681 item 61 fix round: the repeat-gift migration leaves one catalo
       "SET LOCAL lock_timeout = '5s';",
       "RAISE EXCEPTION",
       "COMMIT;",
-    ])
+    ]) {
       expect(down).toContain(line);
+    }
   });
 
   it("R10: the check takes no host and declares nothing it does not use", () => {
@@ -110,9 +114,10 @@ describe("AL-2681 item 61 fix round: the repeat-gift migration leaves one catalo
       return checked.slice(checked.lastIndexOf("PERFORM 1", end), end);
     };
 
-    for (const alias of ["o", "d"])
+    for (const alias of ["o", "d"]) {
       expect(lockQuery(alias), alias).toContain(
         "AND d.created_at >= v_now - INTERVAL '24 hours'",
       );
+    }
   });
 });

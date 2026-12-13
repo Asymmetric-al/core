@@ -76,19 +76,23 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
     ].join("\n"),
   );
 
-  if (options.linkedSkillDirectory)
+  if (options.linkedSkillDirectory) {
     await symlink(
       path.join("..", "..", "elsewhere", SKILL),
       path.join(skillsRoot, SKILL),
       "dir",
     );
+  }
+
   await mkdir(path.join(source, "cursor-team-kit/agents"), { recursive: true });
 
-  for (const agent of ["ci-watcher.md", `${SKILL}.md`])
+  for (const agent of ["ci-watcher.md", `${SKILL}.md`]) {
     await cp(
       path.join(repo, ".cursor/agents", agent),
       path.join(source, "cursor-team-kit/agents", agent),
     );
+  }
+
   git(source, ["init", "-b", "main"]);
   git(source, ["add", "."]);
   git(source, [

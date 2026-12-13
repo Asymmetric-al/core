@@ -77,8 +77,9 @@ export function SlaPolicyList() {
     // works, so focus moves to the row's Edit button, its first action.
     const actions = rowActionsRefs.current.get(row.id);
 
-    if (actions?.contains(document.activeElement))
+    if (actions?.contains(document.activeElement)) {
       actions.querySelector("button")?.focus();
+    }
 
     try {
       await setDefault.mutateAsync({ id: row.id });
@@ -151,8 +152,11 @@ export function SlaPolicyList() {
                   </ItemContent>
                   <ItemActions
                     ref={(element) => {
-                      if (element) rowActionsRefs.current.set(row.id, element);
-                      else rowActionsRefs.current.delete(row.id);
+                      if (element) {
+                        rowActionsRefs.current.set(row.id, element);
+                      } else {
+                        rowActionsRefs.current.delete(row.id);
+                      }
                     }}
                   >
                     <SettingsIconButton

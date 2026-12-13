@@ -99,7 +99,7 @@ export function RunMacroPopover({
     }
   };
 
-  if (macroQuery.isError)
+  if (macroQuery.isError) {
     return (
       <Alert variant="destructive">
         <AlertTitle>Macros couldn’t load</AlertTitle>
@@ -115,15 +115,17 @@ export function RunMacroPopover({
         </AlertDescription>
       </Alert>
     );
+  }
 
-  if (macroQuery.isLoading || !macroQuery.isReady)
+  if (macroQuery.isLoading || !macroQuery.isReady) {
     return (
       <p role="status" className="p-4 text-sm text-muted-foreground">
         Loading macros…
       </p>
     );
+  }
 
-  if (macros.length === 0)
+  if (macros.length === 0) {
     return (
       <div className="p-4 text-sm">
         <p>No macros yet.</p>
@@ -135,6 +137,7 @@ export function RunMacroPopover({
         </Link>
       </div>
     );
+  }
 
   return (
     <Command>

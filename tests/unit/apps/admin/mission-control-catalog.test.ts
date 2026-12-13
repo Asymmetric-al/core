@@ -10,7 +10,9 @@ describe("Mission Control supported destinations", () => {
     const appRoot = resolve("apps/admin/app/(app)");
 
     for (const tile of tiles) {
-      if (tile.unavailableReason) continue;
+      if (tile.unavailableReason) {
+        continue;
+      }
 
       for (const href of [
         tile.route,

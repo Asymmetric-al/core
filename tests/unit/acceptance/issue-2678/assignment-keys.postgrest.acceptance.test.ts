@@ -24,8 +24,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
       throw new Error(`Unexpected privileged table ${table}`);
     },
     rpc(fn: string, args: Record<string, unknown>) {
-      if (fn !== "record_export_audit")
+      if (fn !== "record_export_audit") {
         throw new Error(`Unexpected privileged call ${fn}`);
+      }
 
       return createClient(
         process.env.WP5_IDENTITY_IT_URL!,
@@ -111,8 +112,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
+
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
 
@@ -184,11 +187,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["P", "Pat Assignment"],
           ["Q", "Quinn Twice"],
           ["R", "Rae Absent"],
-        ] as const)
+        ] as const) {
           await db.query(
             "update public.profiles set display_name = $2, full_name = $2 where id = $1",
             [user[who], name],
           );
+        }
+
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $5, 'Worker A'), ($2, $6, 'Worker B'), ($3, $5, 'Worker Q1'), ($4, $5, 'Worker Q2')",
           [ids.MA, ids.MB, ids.MQ1, ids.MQ2, TA, TB],
@@ -233,7 +238,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         if (db) {
           await db.query("rollback");
 
-          if (planted)
+          if (planted) {
             try {
               await db.query(
                 "select * from private.repair_ministry_assignment_ids()",
@@ -241,6 +246,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             } catch (error) {
               failures.push(`repair: ${String(error)}`);
             }
+          }
 
           for (const sql of [
             "delete from public.audit_logs where tenant_id = any($1::uuid[])",
@@ -253,18 +259,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             "delete from public.legal_entities where tenant_id = any($1::uuid[])",
             "delete from authz.memberships where tenant_id = any($1::uuid[])",
             "delete from public.tenants where id = any($1::uuid[])",
-          ])
+          ]) {
             try {
               await db.query(sql, [[TA, TB]]);
             } catch (error) {
               failures.push(`${sql}: ${String(error)}`);
             }
+          }
 
           await db.end();
         }
       } finally {
-        for (const who of PEOPLE)
-          if (user[who])
+        for (const who of PEOPLE) {
+          if (user[who]) {
             try {
               const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
                 key: service,
@@ -272,10 +279,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 method: "DELETE",
               });
 
-              if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
+              if (!deleted.ok) {
+                failures.push(`${who}: ${deleted.status}`);
+              }
             } catch (error) {
               failures.push(`${who}: ${String(error)}`);
             }
+          }
+        }
       }
 
       expect(failures, "the fixture's cleanup").toEqual([]);
@@ -343,11 +354,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ]);
       expect(ids.MA).not.toBe(user.P);
 
-      for (const donor of [ids.DQ!, ids.DR!])
+      for (const donor of [ids.DQ!, ids.DR!]) {
         expect(await owner("staffA", donor)).toMatchObject({
           missionaryName: null,
           ownerAssignmentId: null,
         });
+      }
 
       for (const query of PATHS) {
         const list = await rows("staffA", query);

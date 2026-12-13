@@ -98,7 +98,9 @@ afterEach(() => {
 function getForm(container: HTMLElement) {
   const form = container.querySelector("form");
 
-  if (!form) throw new Error("Form was not rendered");
+  if (!form) {
+    throw new Error("Form was not rendered");
+  }
 
   return form;
 }
@@ -241,10 +243,12 @@ describe("support ticket intake", () => {
   it("names shared selectors and serializes required placeholders/default priority", () => {
     const form = intake();
 
-    for (const name of ["Contact", "Support track", "Priority"])
+    for (const name of ["Contact", "Support track", "Priority"]) {
       expect(screen.getByRole("combobox", { name, exact: true }).tagName).toBe(
         "BUTTON",
       );
+    }
+
     expect(Object.fromEntries(new FormData(form))).toEqual(defaults);
     expect(form.checkValidity()).toBe(false);
   });
@@ -408,7 +412,10 @@ describe("The new ticket form reads the create's answer through its route's sche
 describe("an unconfirmed ticket create stays held until a read of the support tickets says what is stored, and never quietly becomes two (note 6)", () => {
   function serve(reads: Array<() => Promise<Response>>) {
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "POST") throw new TypeError("Failed to fetch");
+      if (init?.method === "POST") {
+        throw new TypeError("Failed to fetch");
+      }
+
       const next = reads.length > 1 ? reads.shift()! : reads[0]!;
 
       return next();

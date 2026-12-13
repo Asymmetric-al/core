@@ -276,7 +276,9 @@ async function collectProtectedPullRequests(
   const findings: EveEngineeringMonitorEvidence[] = [];
 
   for (const pull of pulls) {
-    if (!pull.number || !pull.head?.sha || !pull.html_url) continue;
+    if (!pull.number || !pull.head?.sha || !pull.html_url) {
+      continue;
+    }
 
     const files = await github<Array<{ filename?: string }>>(
       `/repos/Asymmetric-al/core/pulls/${pull.number}/files?per_page=100`,
@@ -286,7 +288,10 @@ async function collectProtectedPullRequests(
       files.flatMap((file) => (file.filename ? [file.filename] : [])),
     );
 
-    if (protectedAreas.length === 0) continue;
+    if (protectedAreas.length === 0) {
+      continue;
+    }
+
     findings.push({
       type: "protected_area_pull_request",
       matchedRules: [...new Set(protectedAreas.flatMap((area) => area.rules))],

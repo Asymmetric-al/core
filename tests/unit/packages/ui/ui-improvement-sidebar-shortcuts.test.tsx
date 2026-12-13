@@ -109,7 +109,10 @@ describe("sidebar shortcut ownership", () => {
         repeat: state === "repeat",
       });
 
-      if (state === "defaultPrevented") event.preventDefault();
+      if (state === "defaultPrevented") {
+        event.preventDefault();
+      }
+
       fireEvent(document.body, event);
       expect(sidebarState()).toBe("open");
     },

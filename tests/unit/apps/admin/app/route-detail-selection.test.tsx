@@ -40,7 +40,9 @@ const queries = vi.hoisted(() => ({
 function navigate(search: string) {
   route.search = search;
 
-  for (const listener of route.listeners) listener();
+  for (const listener of route.listeners) {
+    listener();
+  }
 }
 
 vi.mock("next/navigation", async () => {

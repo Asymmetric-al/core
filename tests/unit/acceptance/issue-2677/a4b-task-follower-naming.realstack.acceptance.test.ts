@@ -83,9 +83,13 @@ function codePointsJavaScriptTrims() {
   const trimmed: number[] = [];
 
   for (let cp = 0; cp <= 0x10ffff; cp += 1) {
-    if (cp >= 0xd800 && cp <= 0xdfff) continue;
+    if (cp >= 0xd800 && cp <= 0xdfff) {
+      continue;
+    }
 
-    if (String.fromCodePoint(cp).trim() === "") trimmed.push(cp);
+    if (String.fromCodePoint(cp).trim() === "") {
+      trimmed.push(cp);
+    }
   }
 
   return trimmed;
@@ -256,8 +260,9 @@ describe.skipIf(!ADMIN_URL)(
         const res = await db.query<T>(sql, params);
         await db.query("RESET ROLE");
 
-        if (keep) await db.query(`RELEASE SAVEPOINT ${sp}`);
-        else {
+        if (keep) {
+          await db.query(`RELEASE SAVEPOINT ${sp}`);
+        } else {
           await db.query(`ROLLBACK TO SAVEPOINT ${sp}`);
           await db.query(`RELEASE SAVEPOINT ${sp}`);
         }
@@ -344,8 +349,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const outcomes = [];
 
-        for (const patch of patches)
+        for (const patch of patches) {
           outcomes.push(await updatePartner(patch, true));
+        }
 
         const read = await db.query<{
           name: string | null;
@@ -396,8 +402,10 @@ describe.skipIf(!ADMIN_URL)(
       return rolledBack(async () => {
         const sent: unknown[] = [];
         route.rpc = async (fn, args) => {
-          if (fn !== "update_missionary_partner")
+          if (fn !== "update_missionary_partner") {
             throw new Error(`unexpected RPC ${fn}`);
+          }
+
           sent.push(args.p_patch);
 
           const outcome = await asCaller<{ id: string | null }>(
@@ -462,8 +470,10 @@ describe.skipIf(!ADMIN_URL)(
         ["a boolean", true],
         ["an object", { first: "Ann" }],
         ["an array", ["Ann"]],
-      ] as const)
+      ] as const) {
         entries.push({ label, body: { name }, patch: { name } });
+      }
+
       entries.push(
         {
           label: "a patch without the name key",
@@ -483,7 +493,9 @@ describe.skipIf(!ADMIN_URL)(
     function expectedName(entry: Entry): string | null {
       const body = entry.body as Record<string, unknown>;
 
-      if (!("name" in body)) return identity.named.name;
+      if (!("name" in body)) {
+        return identity.named.name;
+      }
 
       return typeof body.name === "string" ? body.name.trim() : null;
     }
@@ -527,7 +539,10 @@ describe.skipIf(!ADMIN_URL)(
     function readerRpc(fn: string, args: Record<string, unknown> = {}) {
       const reader = READER_SQL[fn];
 
-      if (!reader) throw new Error(`unexpected RPC ${fn}`);
+      if (!reader) {
+        throw new Error(`unexpected RPC ${fn}`);
+      }
+
       const [sql, params, keep] = reader(args);
       const columns: string[] = [];
       const filters: [string, unknown][] = [];
@@ -535,7 +550,7 @@ describe.skipIf(!ADMIN_URL)(
       const result = Promise.resolve().then(async (): Promise<ReaderResult> => {
         const outcome = await asCaller<Row>(ctxA, sql, params, keep);
 
-        if (!outcome.ok)
+        if (!outcome.ok) {
           return {
             data: null,
             error: {
@@ -545,6 +560,7 @@ describe.skipIf(!ADMIN_URL)(
               hint: null,
             },
           };
+        }
 
         const rows = outcome.rows
           .filter((row) =>
@@ -1308,7 +1324,10 @@ describe.skipIf(!ADMIN_URL)(
     const described = (entry: Entry) => {
       const name = (entry.body as Record<string, unknown>).name;
 
-      if (typeof name !== "string") return entry.label;
+      if (typeof name !== "string") {
+        return entry.label;
+      }
+
       const cps = [...name].map((c) => c.codePointAt(0)!.toString(16));
 
       return `${cps.length} code points, ${name.length} UTF-16 units, first U+${cps[0] ?? "-"}, last U+${cps.at(-1) ?? "-"}`;
@@ -1346,13 +1365,21 @@ describe.skipIf(!ADMIN_URL)(
             isDeepStrictEqual(viaRoute.stored, direct.stored));
 
         if (agreed && storedAlike) {
-          if (routeAccepts) bothAccept += 1;
-          else bothRefuse += 1;
+          if (routeAccepts) {
+            bothAccept += 1;
+          } else {
+            bothRefuse += 1;
+          }
+
           continue;
         }
 
-        if (agreed) storedDiffers += 1;
-        else decisionsDiffer += 1;
+        if (agreed) {
+          storedDiffers += 1;
+        } else {
+          decisionsDiffer += 1;
+        }
+
         disagreements.push(
           `${described(entry)}: route ${viaRoute.status}, partner update ${
             direct.outcome.ok

@@ -19,7 +19,10 @@ async function deleteNavigationDirectly(id: string | number) {
   const connectionString =
     process.env.PAYLOAD_DATABASE_URI || process.env.DATABASE_URL;
 
-  if (!connectionString) return;
+  if (!connectionString) {
+    return;
+  }
+
   const client = new pg.Client({ connectionString });
   await client.connect();
 

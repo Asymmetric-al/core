@@ -205,7 +205,9 @@ describe("repairWorkspaceLinks", () => {
     expect(() =>
       repairWorkspaceLinks(repoRoot, {
         existsSync(filePath) {
-          if (filePath.includes(".repair-backup-")) return true;
+          if (filePath.includes(".repair-backup-")) {
+            return true;
+          }
 
           return existsSync(filePath);
         },

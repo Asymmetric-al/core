@@ -10,7 +10,10 @@ const config: NextConfig = {
   outputFileTracingRoot: path.resolve(import.meta.dirname, "../.."),
   poweredByHeader: false,
   webpack(config, { dev }) {
-    if (!dev) config.cache = false;
+    if (!dev) {
+      config.cache = false;
+    }
+
     config.resolve.modules = [
       path.resolve(import.meta.dirname, "node_modules"),
       ...(config.resolve.modules ?? []),

@@ -118,11 +118,14 @@ describe.skipIf(!READY)(
     beforeAll(async () => {
       const host = new URL(API).hostname;
 
-      if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host))
+      if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) {
         throw new Error(`Expected loopback URL, got ${host}`);
+      }
 
-      if (!isLoopbackDatabaseUrl(DB_URL))
+      if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");
+      }
+
       await db.connect();
       connected = true;
       await db.query(
@@ -168,42 +171,52 @@ describe.skipIf(!READY)(
         }
       }
 
-      if (written.length > 0)
+      if (written.length > 0) {
         await attempt(async () => {
           const removed = await remove(written, SERVICE);
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `removing proof objects returned ${removed.status}`,
             );
+          }
         });
+      }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
-          if (donor.id)
+          if (donor.id) {
             await db.query("delete from authz.memberships where user_id = $1", [
               donor.id,
             ]);
+          }
+
           await db.query("delete from public.tenants where id = $1", [
             tenantId,
           ]);
         });
+      }
 
-      if (donor.id)
+      if (donor.id) {
         await attempt(async () => {
           const removed = await call(`${API}/auth/v1/admin/users/${donor.id}`, {
             method: "DELETE",
             headers: headers(SERVICE),
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(`deleting proof login returned ${removed.status}`);
+          }
         });
+      }
 
-      if (connected) await attempt(() => db.end());
+      if (connected) {
+        await attempt(() => db.end());
+      }
 
-      if (errors.length > 0)
+      if (errors.length > 0) {
         throw new AggregateError(errors, "Storage status proof cleanup failed");
+      }
     });
 
     it("lets a donor of an active organization upload, read and delete in its own avatar folder, with only the grants the migrations leave", async () => {

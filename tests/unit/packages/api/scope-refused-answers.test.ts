@@ -103,7 +103,9 @@ const answers: Array<[string, Answer]> = [
         request("/api/admin/support-hub/tickets"),
       );
 
-      if (result.ok) throw new Error("expected a refusal");
+      if (result.ok) {
+        throw new Error("expected a refusal");
+      }
 
       return result.response;
     },

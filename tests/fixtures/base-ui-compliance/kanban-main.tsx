@@ -122,15 +122,20 @@ function App() {
               setSaving(false);
             }
 
-            if (saveResult === "throw" || saveResult === "pending-throw")
+            if (saveResult === "throw" || saveResult === "pending-throw") {
               throw new Error("Simulated task persistence failure");
+            }
 
-            if (saveResult === "false" || saveResult === "pending-false")
+            if (saveResult === "false" || saveResult === "pending-false") {
               return false;
+            }
+
             setTasks((current) => {
               const moving = current.find((task) => task.id === taskId);
 
-              if (!moving) return current;
+              if (!moving) {
+                return current;
+              }
 
               const destination = current
                 .filter((task) => task.status === status && task.id !== taskId)

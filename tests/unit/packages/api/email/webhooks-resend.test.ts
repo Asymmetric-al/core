@@ -79,8 +79,10 @@ const {
   const read = (result: () => unknown) => {
     const query: Record<string, unknown> = {};
 
-    for (const step of ["select", "eq", "is", "order"])
+    for (const step of ["select", "eq", "is", "order"]) {
       query[step] = vi.fn(() => query);
+    }
+
     query.maybeSingle = vi.fn(async () => result());
     query.then = (
       resolve: (value: unknown) => unknown,

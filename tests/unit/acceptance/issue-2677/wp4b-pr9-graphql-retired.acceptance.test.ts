@@ -95,10 +95,15 @@ function routePath(file: string): string | null {
     file,
   );
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
+
   const segments = match[1]!.split("/");
 
-  if (segments.some((segment) => segment.startsWith("_"))) return null;
+  if (segments.some((segment) => segment.startsWith("_"))) {
+    return null;
+  }
 
   return segments
     .filter((segment) => !/^\(.*\)$/.test(segment) && !segment.startsWith("@"))
@@ -160,8 +165,9 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"].sort(),
     );
 
-    for (const [method, handler] of Object.entries(route))
+    for (const [method, handler] of Object.entries(route)) {
       expect(handler, method).toBe(frontNotFound);
+    }
   });
 
   it("no proxy, Next configuration or deployment file rewrites a request to /api/graphql", () => {
@@ -175,8 +181,9 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
 
     expect(configs.length).toBeGreaterThan(2);
 
-    for (const file of configs)
+    for (const file of configs) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(NAMES_ROUTE);
+    }
   });
 
   it("the service-role ceiling is at or below 51 entries and 70 sites, with no row or allowlist entry for the GraphQL handler", () => {
@@ -296,8 +303,9 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       "packages/api/src/posts/ministry-update-comment.ts",
       "packages/api/tests/unit/ministry-update-reaction.test.ts",
       "packages/api/tests/unit/ministry-update-comment.test.ts",
-    ])
+    ]) {
       expect(existsSync(file), file).toBe(false);
+    }
 
     const { exports } = readJson("packages/api/package.json", ApiManifest);
     expect(

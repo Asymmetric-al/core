@@ -35,7 +35,10 @@ function distinctShortcuts(
   return quickActionsForRole(tile, role).flatMap((action) => {
     const href = resolveMissionControlHref(action.href);
 
-    if (seen.has(href)) return [];
+    if (seen.has(href)) {
+      return [];
+    }
+
     seen.add(href);
 
     return [{ ...action, href }];

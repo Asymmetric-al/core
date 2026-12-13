@@ -41,10 +41,15 @@ function secretRepresentations() {
   for (const name of secretKeys) {
     const configured = process.env[name];
 
-    if (!configured) continue;
+    if (!configured) {
+      continue;
+    }
 
     for (const secret of new Set([configured, configured.trim()])) {
-      if (!secret) continue;
+      if (!secret) {
+        continue;
+      }
+
       const base64 = Buffer.from(secret, "utf8").toString("base64");
       const base64url = base64.replaceAll("+", "-").replaceAll("/", "_");
 
@@ -57,8 +62,9 @@ function secretRepresentations() {
         base64.replace(/=+$/u, ""),
         base64url,
         base64url.replace(/=+$/u, ""),
-      ])
+      ]) {
         variants.add(variant);
+      }
     }
   }
 
@@ -66,7 +72,9 @@ function secretRepresentations() {
 }
 
 function redact(value: unknown, limit = 200): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
 
   const patterns = secretRepresentations().map((variant) =>
     variant
@@ -98,12 +106,20 @@ function canonicalPath(path: string): string {
     } catch (error) {
       // Follow the nearest existing parent for new run directories. A dangling
       // symlink or inaccessible/non-directory parent is not a missing suffix.
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
 
-      if (lstatSync(current, { throwIfNoEntry: false })) throw error;
+      if (lstatSync(current, { throwIfNoEntry: false })) {
+        throw error;
+      }
+
       const parent = dirname(current);
 
-      if (parent === current) throw error;
+      if (parent === current) {
+        throw error;
+      }
+
       missing.unshift(basename(current));
       current = parent;
     }
@@ -156,7 +172,10 @@ export function assertSmokeArtifactDirectories(
 }
 
 function safeEvidence(value: unknown) {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
   const record = value as Record<string, unknown>;
   let location = null;
 
@@ -179,7 +198,10 @@ function safeEvidence(value: unknown) {
         : null,
     network: Array.isArray(record.network)
       ? record.network.slice(-50).flatMap((entry: unknown) => {
-          if (!entry || typeof entry !== "object") return [];
+          if (!entry || typeof entry !== "object") {
+            return [];
+          }
+
           const response = entry as Record<string, unknown>;
 
           if (
@@ -198,8 +220,9 @@ function safeEvidence(value: unknown) {
             response.status < 100 ||
             response.status > 599 ||
             typeof response.url !== "string"
-          )
+          ) {
             return [];
+          }
 
           try {
             const url = new URL(response.url);
@@ -275,8 +298,9 @@ export default class DevelopmentSmokeReporter implements Reporter {
         try {
           const resolved = canonicalPath(attachment.path);
 
-          if (this.outputDirectories.some((root) => inside(root, resolved)))
+          if (this.outputDirectories.some((root) => inside(root, resolved))) {
             ownedPath = resolved;
+          }
         } catch {
           // Unresolvable paths are not owned evidence sources.
         }
@@ -287,8 +311,9 @@ export default class DevelopmentSmokeReporter implements Reporter {
           const contents =
             attachment.body ?? (ownedPath ? readFileSync(ownedPath) : null);
 
-          if (contents)
+          if (contents) {
             evidence = safeEvidence(JSON.parse(contents.toString("utf8")));
+          }
         } catch {
           // Malformed/unavailable attachments do not enter the public bundle.
         }
@@ -321,7 +346,9 @@ export default class DevelopmentSmokeReporter implements Reporter {
   }
 
   onEnd(result: FullResult) {
-    if (!this.prepared) return;
+    if (!this.prepared) {
+      return;
+    }
 
     const current = assertSmokeArtifactDirectories(
       this.reportDirectory,

@@ -126,13 +126,14 @@ export async function qualifyCandidateViews({ root, image }) {
   ]) {
     git("read-tree", candidateSha);
 
-    for (const relativePath of [firstPath, secondPath])
+    for (const relativePath of [firstPath, secondPath]) {
       git(
         "update-index",
         "--add",
         "--cacheinfo",
         `100644,${blob},${relativePath}`,
       );
+    }
 
     const collisionSha = git(
       "commit-tree",
@@ -196,7 +197,7 @@ export async function qualifyCandidateViews({ root, image }) {
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-)
+) {
   console.log(
     JSON.stringify(
       await qualifyCandidateViews({
@@ -205,3 +206,4 @@ if (
       }),
     ),
   );
+}

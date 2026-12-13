@@ -190,13 +190,17 @@ function findElement(
   node: unknown,
   type: unknown,
 ): ReactElement<Record<string, unknown>> | null {
-  if (!node || typeof node !== "object") return null;
+  if (!node || typeof node !== "object") {
+    return null;
+  }
 
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
 
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
 
     return null;
@@ -204,12 +208,16 @@ function findElement(
 
   const element = node as ReactElement<Record<string, unknown>>;
 
-  if (element.type === type) return element;
+  if (element.type === type) {
+    return element;
+  }
 
   for (const value of Object.values(element.props ?? {})) {
     const found = findElement(value, type);
 
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
 
   return null;

@@ -23,7 +23,9 @@ export function fixtureGiftPage(
   function row(key: string): NonNullable<ReturnType<typeof rows.get>> {
     const existing = rows.get(key);
 
-    if (existing) return existing;
+    if (existing) {
+      return existing;
+    }
 
     const next = {
       gift_key: key,
@@ -37,13 +39,15 @@ export function fixtureGiftPage(
     return next;
   }
 
-  for (const donation of donations.slice(0, 250))
+  for (const donation of donations.slice(0, 250)) {
     row("i:" + donation.id).donation = donation;
+  }
 
-  for (const line of postedLines)
+  for (const line of postedLines) {
     row(
       line.donation_id ? "i:" + line.donation_id : "p:" + line.posted_gift_id,
     ).posted_lines.push(line);
+  }
 
   return [...rows.values()]
     .filter((r) => r.gift_key > String(args.p_after))
@@ -109,10 +113,16 @@ export function fakeAdmin(input: {
         const latestFacts = new Map<string, Row>();
 
         for (const row of input.tables.gift_receipt_facts ?? []) {
-          if (row.tenant_id !== "t-1") continue;
+          if (row.tenant_id !== "t-1") {
+            continue;
+          }
+
           const gId = String(row.posted_gift_id);
 
-          if (!idSet.has(gId)) continue;
+          if (!idSet.has(gId)) {
+            continue;
+          }
+
           const seen = latestFacts.get(gId);
 
           if (!seen || Number(row.facts_version) > Number(seen.facts_version)) {
@@ -123,16 +133,24 @@ export function fakeAdmin(input: {
         const ownFacts = new Map<string, Row>();
 
         for (const f of latestFacts.values()) {
-          if (f.donor_id === PORTAL_DONOR) ownFacts.set(String(f.id), f);
+          if (f.donor_id === PORTAL_DONOR) {
+            ownFacts.set(String(f.id), f);
+          }
         }
 
         const latestFiles = new Map<string, Row>();
 
         for (const row of input.tables.gift_receipt_files ?? []) {
-          if (row.tenant_id !== "t-1") continue;
+          if (row.tenant_id !== "t-1") {
+            continue;
+          }
+
           const fId = String(row.facts_id);
 
-          if (!ownFacts.has(fId)) continue;
+          if (!ownFacts.has(fId)) {
+            continue;
+          }
+
           const seen = latestFiles.get(fId);
 
           if (
@@ -206,11 +224,13 @@ export function fakeAdmin(input: {
           return { data: null, count: rows?.length ?? null, error: null };
         }
 
-        if (table === "profiles" || table === "account_links")
+        if (table === "profiles" || table === "account_links") {
           return { data: rows?.[0] ?? null, error: null };
+        }
 
-        if (table === "donations")
+        if (table === "donations") {
           return { data: input.donations, error: null };
+        }
 
         return {
           data: span && rows ? rows.slice(span[0], span[1] + 1) : rows,

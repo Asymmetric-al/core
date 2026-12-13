@@ -47,7 +47,9 @@ export function useSupportConversations(
   const data = React.useMemo<SupportConversation[]>(() => {
     const rows = query.data ?? [];
 
-    if (!options.filter) return rows;
+    if (!options.filter) {
+      return rows;
+    }
 
     return selectConversations(rows, options.filter);
   }, [options.filter, query.data]);

@@ -137,8 +137,9 @@ it.each(["request", "decision"])(
   async (kind) => {
     show(async () => Response.json({}));
 
-    if (kind === "request") fireEvent.click(await fillRequest());
-    else {
+    if (kind === "request") {
+      fireEvent.click(await fillRequest());
+    } else {
       await fillDecision();
       fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
     }
@@ -146,11 +147,12 @@ it.each(["request", "decision"])(
     expect((await screen.findByRole("alert")).textContent).toBeTruthy();
     expect(screen.queryByText("Request recorded.")).toBeNull();
 
-    if (kind === "request")
+    if (kind === "request") {
       expect(screen.getByLabelText("Request reason")).toHaveProperty(
         "value",
         "Check amount",
       );
+    }
   },
 );
 
@@ -277,8 +279,9 @@ it.each(["submit", "approve", "refuse"])(
     show(gate.write);
     let button;
 
-    if (kind === "submit") button = await fillRequest();
-    else {
+    if (kind === "submit") {
+      button = await fillRequest();
+    } else {
       await fillDecision();
       button = screen.getByRole("button", {
         name: kind === "approve" ? "Approve request" : "Refuse request",
@@ -322,16 +325,18 @@ it.each(["request", "decision"])(
     );
 
     vi.stubGlobal("fetch", (url: RequestInfo | URL, init?: RequestInit) => {
-      if (init?.method === "POST" || init?.method === "PATCH")
+      if (init?.method === "POST" || init?.method === "PATCH") {
         return gate.write();
+      }
 
       return String(url).includes(nextId) ? readNext() : readOriginal();
     });
 
     const view = render(panel(giftId));
 
-    if (kind === "request") fireEvent.click(await fillRequest());
-    else {
+    if (kind === "request") {
+      fireEvent.click(await fillRequest());
+    } else {
       await fillDecision();
       fireEvent.click(screen.getByRole("button", { name: "Approve request" }));
     }

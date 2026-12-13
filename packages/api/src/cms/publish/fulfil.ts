@@ -50,7 +50,9 @@ function parseNullableString(value: unknown): string | null {
 }
 
 function parseNullableNumber(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
 
   if (typeof value === "string" && value.length > 0) {
     const parsed = Number(value);

@@ -39,11 +39,16 @@ export function keySetWatch(inner?: typeof fetch): KeySetWatch {
           ? await inner(input, init)
           : await fetch(input, init);
 
-        if (keySet && !response.ok) watch.failed = true;
+        if (keySet && !response.ok) {
+          watch.failed = true;
+        }
 
         return response;
       } catch (error) {
-        if (keySet) watch.failed = true;
+        if (keySet) {
+          watch.failed = true;
+        }
+
         throw error;
       }
     }) as typeof fetch,
@@ -59,10 +64,14 @@ export async function readRecoveryWindow(
 ): Promise<{ secondsLeft: number; startedAt: number } | null> {
   const { data, error } = await supabase.auth.getClaims();
 
-  if (error && (keySet.failed || providerDidNotAnswer(error)))
+  if (error && (keySet.failed || providerDidNotAnswer(error))) {
     throw new RecoveryWindowUnreadableError();
+  }
 
-  if (error || !data?.claims) return null;
+  if (error || !data?.claims) {
+    return null;
+  }
+
   const secondsLeft = passwordRecoverySecondsLeft(data.claims.amr, nowSeconds);
   const startedAt = passwordRecoveryStartedAt(data.claims.amr, nowSeconds);
 

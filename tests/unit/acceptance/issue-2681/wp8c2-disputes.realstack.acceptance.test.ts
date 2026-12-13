@@ -59,7 +59,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     const r = await attempt(c, sql, args);
     await role(c, null);
 
-    if (!r.ok) throw Error(r.code + " " + r.message);
+    if (!r.ok) {
+      throw Error(r.code + " " + r.message);
+    }
 
     return r.rows[0]?.r as Record<string, unknown>;
   }
@@ -76,7 +78,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       [A.entity],
     );
 
-    if (enabled)
+    if (enabled) {
       outcomeOf(
         await asCaller(
           db,
@@ -85,6 +87,8 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
           [A.tenant, "Post clean gifts"],
         ),
       );
+    }
+
     const email = randomUUID() + "@example.test";
     const donor = await existingDonor(db, A, { name: "Dispute Donor", email });
     const fee = await feeFund(db, A);
@@ -103,10 +107,11 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     const { pi } = await pay(db, intake);
     const stage = (await giftOf(db, intake.donationId))!.id as string;
 
-    if (post)
+    if (post) {
       expect(
         await command(db, "select public.auto_post_staged_gift($1) r", [stage]),
       ).toMatchObject({ outcome: "posted" });
+    }
 
     return {
       A,
@@ -689,10 +694,12 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const f = await gift(false, false),
         id = disputeId();
 
-      for (const status of ["needs_response", "won"])
+      for (const status of ["needs_response", "won"]) {
         expect(
           await drain(db, (await defer(f.A, f.pi, id, status, 2000)).id),
         ).toMatchObject({ outcome: "applied" });
+      }
+
       expect(
         (
           await db.query(
@@ -913,8 +920,10 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const f = await gift(false),
         id = disputeId();
 
-      for (const state of ["lost", "won", "lost"])
+      for (const state of ["lost", "won", "lost"]) {
         await drain(db, (await defer(f.A, f.pi, id, state, 5000)).id);
+      }
+
       expect(
         (
           await db.query(
@@ -1242,7 +1251,9 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     async (variant) => {
       const f = await committed(() => gift());
 
-      if (variant === "pending") await files.readyFile(f.A.tenant, f.stage);
+      if (variant === "pending") {
+        await files.readyFile(f.A.tenant, f.stage);
+      }
 
       const client = mailClient(),
         fake = provider([accepted()]);

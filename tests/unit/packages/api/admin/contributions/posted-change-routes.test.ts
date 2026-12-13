@@ -9,8 +9,9 @@ const { rpc, auth } = vi.hoisted(() => ({
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   requireCapability: (ctx: typeof auth, capability: string) => {
-    if (!ctx.grants.has(capability))
+    if (!ctx.grants.has(capability)) {
       throw new Error("Forbidden: requires " + capability);
+    }
   },
 }));
 
@@ -82,8 +83,9 @@ it.each([
     expect(reply.status).toBe(status);
     expect(await reply.json()).toEqual(body);
 
-    if (status === 401)
+    if (status === 401) {
       expect(reply.headers.get("cache-control")).toContain("no-store");
+    }
   },
 );
 
@@ -160,11 +162,13 @@ it.each([
 
     expect(res.status).toBe(status);
 
-    if (status === 403) expect(rpc).not.toHaveBeenCalled();
-    else
+    if (status === 403) {
+      expect(rpc).not.toHaveBeenCalled();
+    } else {
       expect(rpc.mock.calls[0]?.[0]).toBe(
         execute ? "apply_posted_gift_item" : "request_contribution_change",
       );
+    }
   },
 );
 

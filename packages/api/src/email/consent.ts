@@ -200,7 +200,10 @@ async function loadEveryDonorAtAddress(
 ): Promise<DonorConsentFlags | null> {
   const key = await addressKey(input, typed);
 
-  if (!key) return null;
+  if (!key) {
+    return null;
+  }
+
   const loginIds = await loginIdsAt(input, key);
 
   const donorsOfTenant = () =>
@@ -216,7 +219,9 @@ async function loadEveryDonorAtAddress(
 
   const rows = reads.flat();
 
-  if (rows.length === 0) return null;
+  if (rows.length === 0) {
+    return null;
+  }
 
   return {
     doNotEmail: rows.some((row) => asBooleanFlag(row.do_not_email)),

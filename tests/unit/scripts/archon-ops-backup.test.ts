@@ -42,8 +42,9 @@ const GIT_ENV = {
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 // backup.mjs joins POSIX paths. On Windows the root keeps its drive letter
@@ -70,8 +71,10 @@ function factory() {
     "issues",
     "archon",
     "origin",
-  ])
+  ]) {
     mkdirSync(`${root}/${dir}`, { recursive: true });
+  }
+
   writeFileSync(`${root}/control/core-factory.json`, "{}\n");
   git(`${root}/origin`, "init", "-q", "-b", "develop");
   writeFileSync(`${root}/origin/readme.md`, "base\n");
@@ -104,7 +107,9 @@ function publishedClone(root: string, issue: number, { trusted = true } = {}) {
   git(root, "clone", "-q", `${root}/origin`, repo);
   git(repo, "checkout", "-q", "-B", `factory/${issue}-x`, "origin/develop");
 
-  if (trusted) trust(root, issue);
+  if (trusted) {
+    trust(root, issue);
+  }
 
   return repo;
 }
@@ -148,7 +153,7 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
       env: options.env,
     });
 
-    if (command === "/usr/bin/git")
+    if (command === "/usr/bin/git") {
       return execFileSync("git", args, {
         encoding: "utf8",
         maxBuffer: 64 * 1024 * 1024,
@@ -157,6 +162,7 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
         // from the test process.
         env: { ...GIT_ENV, ...(options.env ?? {}) },
       });
+    }
 
     if (command === "/usr/bin/tar") {
       writeFileSync(args[args.indexOf("-czf") + 1], "archive");
@@ -458,11 +464,12 @@ describe("factory backup: retention", () => {
     const name = `2026-10-${String(day).padStart(2, "0")}T03-30-00-000Z`;
     mkdirSync(`${root}/backups/${name}`, { recursive: true });
 
-    if (manifest)
+    if (manifest) {
       writeFileSync(
         `${root}/backups/${name}/manifest.json`,
         JSON.stringify(manifest),
       );
+    }
 
     return name;
   }
@@ -487,15 +494,18 @@ describe("factory backup: retention", () => {
 
     expect(kept).toEqual(expected);
 
-    for (const name of leftovers) expect(kept).not.toContain(name);
+    for (const name of leftovers) {
+      expect(kept).not.toContain(name);
+    }
   });
 
   it("never prunes the newest complete backup while recent ones are partial", async () => {
     const root = factory();
     const complete = previous(root, 1, { complete: true });
 
-    for (let day = 2; day <= 16; day += 1)
+    for (let day = 2; day <= 16; day += 1) {
       previous(root, day, { complete: false, failures: [{ part: "issue-9" }] });
+    }
 
     await backup(root);
 

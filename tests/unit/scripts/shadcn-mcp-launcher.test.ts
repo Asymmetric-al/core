@@ -99,7 +99,10 @@ describe("installed shadcn CLI detection", () => {
   let fixture: string | undefined;
 
   afterEach(() => {
-    if (fixture) rmSync(fixture, { recursive: true, force: true });
+    if (fixture) {
+      rmSync(fixture, { recursive: true, force: true });
+    }
+
     fixture = undefined;
   });
 

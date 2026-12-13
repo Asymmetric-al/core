@@ -28,7 +28,10 @@ vi.mock("pg", () => {
     while (stack.length > 0) {
       const next = stack.pop() as string;
 
-      if (seen.has(next)) continue;
+      if (seen.has(next)) {
+        continue;
+      }
+
       seen.add(next);
       stack.push(...(fakePg.memberOf.get(next) ?? []));
     }

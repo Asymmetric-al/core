@@ -249,7 +249,10 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("SELECT pg_blocking_pids($1) AS pids", [pid])
           ).rows[0].pids as number[];
 
-          if (blockers.length > 0) return true;
+          if (blockers.length > 0) {
+            return true;
+          }
+
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
 
@@ -589,7 +592,9 @@ describe.skipIf(!ADMIN_URL)(
             effect(model.before as never, model.after as never),
           );
 
-          if (answer.outcome === "unchanged") expect(after).toEqual(before);
+          if (answer.outcome === "unchanged") {
+            expect(after).toEqual(before);
+          }
 
           if (after.dispatched_at !== before.dispatched_at) {
             const stamped = Date.parse(after.dispatched_at ?? "");
@@ -1175,11 +1180,12 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const answer of answers.filter(
           (item) => item.outcome === "unchanged",
-        ))
+        )) {
           expect(answer.request).toMatchObject({
             status: "dispatched",
             event_ids: ["evt-won"],
           });
+        }
       });
 
       it("keeps the first of two deliveries sent at once", async () => {
@@ -1203,7 +1209,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(final.event_ids).toEqual(winner?.request?.event_ids);
 
-        for (const answer of answers) expect(answer.request).toEqual(final);
+        for (const answer of answers) {
+          expect(answer.request).toEqual(final);
+        }
       });
 
       it("meets the recovery scan's dead-letter write in either order without a deadlock", async () => {

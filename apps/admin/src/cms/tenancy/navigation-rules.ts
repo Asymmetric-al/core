@@ -8,7 +8,9 @@ function hasControlOrSpace(text: string): boolean {
   for (const character of text) {
     const code = character.codePointAt(0) ?? 0;
 
-    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) return true;
+    if (code <= 0x20 || (code >= 0x7f && code <= 0x9f)) {
+      return true;
+    }
   }
 
   return false;

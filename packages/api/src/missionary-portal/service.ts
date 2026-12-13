@@ -368,7 +368,9 @@ export async function getMissionaryPortalSnapshot(
     if (existing) {
       existing.amount += Math.max(0, line.effective_amount_cents);
 
-      if (line.is_anonymous) existing.donor_id = null;
+      if (line.is_anonymous) {
+        existing.donor_id = null;
+      }
     } else {
       postedByGift.set(line.posted_gift_id, {
         id: line.posted_gift_id,
@@ -404,7 +406,10 @@ export async function getMissionaryPortalSnapshot(
   >();
 
   for (const gift of postedDonations) {
-    if (!gift.donor_id) continue;
+    if (!gift.donor_id) {
+      continue;
+    }
+
     const giftDate = gift.gift_date || gift.created_at || null;
     const existing = postedByDonor.get(gift.donor_id);
 
@@ -506,7 +511,9 @@ export async function getMissionaryPortalSnapshot(
       .order("id", { ascending: true })
       .limit(PLEDGE_PAGE_SIZE);
 
-    if (afterId) query = query.gt("id", afterId);
+    if (afterId) {
+      query = query.gt("id", afterId);
+    }
 
     const page = assertArrayResult(
       (await query) as unknown as SupabaseResult<PledgePageRow[]>,
@@ -516,18 +523,28 @@ export async function getMissionaryPortalSnapshot(
     pledges.push(...page);
     const last = page.at(-1);
 
-    if (!last || page.length < PLEDGE_PAGE_SIZE) break;
+    if (!last || page.length < PLEDGE_PAGE_SIZE) {
+      break;
+    }
+
     afterId = last.id;
   }
 
   pledges.sort((a, b) => {
     if (a.created_at !== b.created_at) {
-      if (a.created_at === null) return -1;
+      if (a.created_at === null) {
+        return -1;
+      }
 
-      if (b.created_at === null) return 1;
+      if (b.created_at === null) {
+        return 1;
+      }
+
       const dateOrder = Date.parse(b.created_at) - Date.parse(a.created_at);
 
-      if (dateOrder) return dateOrder;
+      if (dateOrder) {
+        return dateOrder;
+      }
     }
 
     return b.id.localeCompare(a.id);
@@ -596,7 +613,9 @@ export async function writeMissionaryTask(
     "Missionary task or donor relationship not found",
   );
 
-  if (operation === "delete") return;
+  if (operation === "delete") {
+    return;
+  }
 
   let donor: MissionaryPortalTaskRow["donor"] = null;
 

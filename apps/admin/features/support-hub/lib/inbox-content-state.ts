@@ -9,13 +9,21 @@ export function inboxContentState({
   total: number;
   matching: number;
 }) {
-  if (isError && total === 0) return "error";
+  if (isError && total === 0) {
+    return "error";
+  }
 
-  if (isLoading) return "loading";
+  if (isLoading) {
+    return "loading";
+  }
 
-  if (total === 0) return "no-conversations";
+  if (total === 0) {
+    return "no-conversations";
+  }
 
-  if (matching === 0) return "no-matches";
+  if (matching === 0) {
+    return "no-matches";
+  }
 
   return "ready";
 }

@@ -401,7 +401,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         const pending = await defer(A, pi, "refund", { status });
         const win = await defer(A, pi, "dispute", { status: "won" });
 
-        for (const e of [pending, failure, win]) await drain(e);
+        for (const e of [pending, failure, win]) {
+          await drain(e);
+        }
+
         expect(
           (
             await db.query(

@@ -32,7 +32,9 @@ export const dispatchRecoveryScan = inngest.createFunction(
           sweepAgedPendingContributionRefunds({ supabaseAdmin: client }),
         ]);
 
-        if (!dispatch.ok) throw dispatch.error;
+        if (!dispatch.ok) {
+          throw dispatch.error;
+        }
 
         return { ...dispatch.value, refunds };
       } finally {

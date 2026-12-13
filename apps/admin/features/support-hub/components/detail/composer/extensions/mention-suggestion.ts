@@ -52,7 +52,9 @@ export function buildMentionExtension({
           ])
           .run();
 
-        if (matched) onMention?.(matched);
+        if (matched) {
+          onMention?.(matched);
+        }
       },
       render: buildSuggestionRenderer<SuggestionItem>({
         heading: "Mention agent",
@@ -63,7 +65,10 @@ export function buildMentionExtension({
 }
 
 function matchesAgent(agent: SupportAssignee, query: string): boolean {
-  if (!query) return true;
+  if (!query) {
+    return true;
+  }
+
   const haystack = `${agent.name} ${agent.email ?? ""}`.toLowerCase();
 
   return haystack.includes(query.toLowerCase());

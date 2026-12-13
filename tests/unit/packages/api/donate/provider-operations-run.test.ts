@@ -79,8 +79,9 @@ function memoryRpc(
   ) => {
     calls.push({ fn, args });
 
-    if (fn === "claim_provider_operation")
+    if (fn === "claim_provider_operation") {
       return typeof claim === "function" ? claim() : claim;
+    }
 
     return report;
   };
@@ -107,7 +108,9 @@ function fakeAdapter(...behaviours: FakeBehaviour[]) {
 
 function stubAdapter(answer: PaymentProviderAnswer | Error) {
   const createPayment = vi.fn(async () => {
-    if (answer instanceof Error) throw answer;
+    if (answer instanceof Error) {
+      throw answer;
+    }
 
     return answer;
   });
@@ -503,7 +506,9 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
       fn: ProviderOperationRpcName,
       args: ProviderOperationRpcArgs[ProviderOperationRpcName],
     ) => {
-      if (fn === "claim_provider_operation") now += 85_000;
+      if (fn === "claim_provider_operation") {
+        now += 85_000;
+      }
 
       return inner(fn as "claim_provider_operation", args as never);
     };

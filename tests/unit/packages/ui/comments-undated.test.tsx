@@ -45,7 +45,9 @@ beforeEach(() => {
 function rowText(content: string): string {
   const row = screen.getByText(content).parentElement;
 
-  if (!row) throw new Error(`no comment row for ${content}`);
+  if (!row) {
+    throw new Error(`no comment row for ${content}`);
+  }
 
   return row.textContent ?? "";
 }

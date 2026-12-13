@@ -39,8 +39,9 @@ function migratedColumns(): Map<string, Set<string>> {
             !/^(constraint|primary|unique|foreign|check|exclude|like)$/i.test(
               name,
             )
-          )
+          ) {
             columns.add(name);
+          }
         }
 
         tables.set(create[1]!, columns);
@@ -60,21 +61,29 @@ function migratedColumns(): Map<string, Set<string>> {
         /ALTER TABLE (?:IF EXISTS )?(?:ONLY )?(?:public\.)?(\w+)\b([\s\S]*)/i,
       );
 
-      if (!alter) continue;
+      if (!alter) {
+        continue;
+      }
+
       const columns = tables.get(alter[1]!);
 
-      if (!columns) continue;
+      if (!columns) {
+        continue;
+      }
+
       const body = alter[2] ?? "";
 
       for (const [, name] of body.matchAll(
         /ADD COLUMN (?:IF NOT EXISTS )?"?(\w+)"?/gi,
-      ))
+      )) {
         columns.add(name!);
+      }
 
       for (const [, name] of body.matchAll(
         /DROP COLUMN (?:IF EXISTS )?"?(\w+)"?/gi,
-      ))
+      )) {
         columns.delete(name!);
+      }
 
       for (const [, from, to] of body.matchAll(
         /RENAME COLUMN "?(\w+)"? TO "?(\w+)"?/gi,
@@ -95,9 +104,13 @@ function topLevel(list: string): string[] {
   let current = "";
 
   for (const char of list) {
-    if (char === "(") depth += 1;
+    if (char === "(") {
+      depth += 1;
+    }
 
-    if (char === ")") depth -= 1;
+    if (char === ")") {
+      depth -= 1;
+    }
 
     if (char === "," && depth === 0) {
       parts.push(current.trim());
@@ -107,7 +120,9 @@ function topLevel(list: string): string[] {
     }
   }
 
-  if (current.trim()) parts.push(current.trim());
+  if (current.trim()) {
+    parts.push(current.trim());
+  }
 
   return parts;
 }
@@ -131,24 +146,32 @@ function recordingClient(selects: Map<string, string[]>) {
       if (
         name === "missionary_own_workspace_record" ||
         name === "missionary_workspace_record"
-      )
+      ) {
         return this.from("missionaries");
+      }
 
-      if (name === "missionary_own_partners") return this.from("donors");
+      if (name === "missionary_own_partners") {
+        return this.from("donors");
+      }
 
       if (
         name === "missionary_own_tasks" ||
         name === "missionary_workspace_tasks"
-      )
+      ) {
         return this.from("missionary_tasks");
+      }
 
       if (
         name === "missionary_posted_effective_lines" ||
         name === "posted_gift_effective_lines_for_tenant"
-      )
+      ) {
         return this.from("posted_gift_effective_lines");
+      }
 
-      if (name === "missionary_own_legacy_gifts") return this.from("donations");
+      if (name === "missionary_own_legacy_gifts") {
+        return this.from("donations");
+      }
+
       throw Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {

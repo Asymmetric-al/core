@@ -93,7 +93,9 @@ export async function ensureJsonBody(request: Request): Promise<unknown> {
       for (;;) {
         const { done, value } = await reader.read();
 
-        if (done) break;
+        if (done) {
+          break;
+        }
 
         if (value.byteLength > 0) {
           await reader.cancel().catch(() => undefined);
@@ -101,7 +103,10 @@ export async function ensureJsonBody(request: Request): Promise<unknown> {
         }
       }
     } catch (error) {
-      if (error instanceof ApiHttpError) throw error;
+      if (error instanceof ApiHttpError) {
+        throw error;
+      }
+
       throw new ApiHttpError(400, "Invalid JSON body");
     } finally {
       reader.releaseLock();
@@ -124,7 +129,9 @@ export async function readJsonBodyOrNull(request: Request): Promise<unknown> {
   try {
     return await ensureJsonBody(request);
   } catch (error) {
-    if (error instanceof ApiHttpError && error.status === 415) throw error;
+    if (error instanceof ApiHttpError && error.status === 415) {
+      throw error;
+    }
 
     return null;
   }
@@ -183,7 +190,9 @@ function getDatabaseErrorFromUnknown(
   if ("code" in error && typeof error.code === "string") {
     const mapped = DATABASE_ERROR_BY_CODE[error.code];
 
-    if (mapped) return mapped;
+    if (mapped) {
+      return mapped;
+    }
   }
 
   if ("cause" in error && error.cause !== error) {
@@ -272,7 +281,9 @@ function getStatusFromUnknown(error: unknown, depth = 0): number | undefined {
   if ("cause" in error && error.cause !== error) {
     const causeStatus = getStatusFromUnknown(error.cause, depth + 1);
 
-    if (causeStatus !== undefined) return causeStatus;
+    if (causeStatus !== undefined) {
+      return causeStatus;
+    }
   }
 
   return undefined;
@@ -290,7 +301,9 @@ function getZodErrorMessage(error: ZodError): string {
 
     if (Array.isArray(branchErrors)) {
       for (const branch of branchErrors) {
-        if (!Array.isArray(branch)) continue;
+        if (!Array.isArray(branch)) {
+          continue;
+        }
 
         for (const nestedIssue of branch) {
           if (
@@ -350,11 +363,15 @@ export function toApiHttpError(
 
   const workspace = workspaceRefusal(error);
 
-  if (workspace) return workspace;
+  if (workspace) {
+    return workspace;
+  }
 
   const refusal = authRefusal(error);
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
 
   const databaseError = getDatabaseErrorFromUnknown(error);
 
@@ -382,24 +399,27 @@ export function toApiHttpError(
 }
 
 function workspaceRefusal(error: unknown): ApiHttpError | null {
-  if (typeof error !== "object" || error === null || !("hint" in error))
+  if (typeof error !== "object" || error === null || !("hint" in error)) {
     return null;
+  }
 
-  if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT)
+  if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT) {
     return new ApiHttpError(
       409,
       WORKER_RECORD_NOT_SET_UP_MESSAGE,
       undefined,
       WORKER_RECORD_NOT_SET_UP,
     );
+  }
 
-  if (error.hint === WORKER_RECORD_CHANGED_HINT)
+  if (error.hint === WORKER_RECORD_CHANGED_HINT) {
     return new ApiHttpError(
       409,
       WORKER_RECORD_CHANGED_MESSAGE,
       undefined,
       WORKER_RECORD_CHANGED,
     );
+  }
 
   return null;
 }
@@ -408,7 +428,10 @@ export function errorResponseHeaders(
   status: number,
   headers?: Headers | Readonly<Record<string, string>>,
 ) {
-  if (status !== 401 && status !== 403) return headers;
+  if (status !== 401 && status !== 403) {
+    return headers;
+  }
+
   const result = new Headers(headers);
 
   for (const [name, value] of Object.entries(SESSION_CACHE_HEADERS)) {
@@ -461,7 +484,9 @@ export function toErrorResponse(
 }
 
 export function respondToSessionOutage(error: unknown) {
-  if (!isSessionUnavailable(error)) throw error;
+  if (!isSessionUnavailable(error)) {
+    throw error;
+  }
 
   return toErrorResponse(error);
 }

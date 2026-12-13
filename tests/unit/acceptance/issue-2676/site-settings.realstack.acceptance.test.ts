@@ -43,8 +43,10 @@ describe.skipIf(!ADMIN_URL)(
       "siteB2",
       "homeA",
       "homeB",
-    ])
+    ]) {
       id[key] = randomUUID();
+    }
+
     const run = caller(db, id);
 
     const ADM: Caller = {
@@ -169,8 +171,10 @@ describe.skipIf(!ADMIN_URL)(
           "Zeta A",
         ]);
 
-        for (const site of answer.sites)
+        for (const site of answer.sites) {
           expect(Object.keys(site).sort()).toEqual(SITE_KEYS);
+        }
+
         expect(
           answer.sites.find((site) => site.id === id.siteA2),
         ).toMatchObject({
@@ -181,8 +185,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(answer.brand).toEqual({ display_name: "Brand A" });
         const text = JSON.stringify(answer);
 
-        for (const absent of [id.TB!, id.siteB!, id.siteB2!, "secret", id.TA!])
+        for (const absent of [
+          id.TB!,
+          id.siteB!,
+          id.siteB2!,
+          "secret",
+          id.TA!,
+        ]) {
           expect(text).not.toContain(absent);
+        }
       }));
 
     it("refuses with 42501 every caller who may not manage A's Sites, and NULL with 22004", () =>

@@ -56,7 +56,10 @@ const SIGNAL = "asym-session";
 function signInBrowserAs(userId: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
 
-  if (userId === null) return;
+  if (userId === null) {
+    return;
+  }
+
   document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
 }
 
@@ -147,8 +150,9 @@ afterEach(() => {
   for (const pair of document.cookie.split(";")) {
     const name = pair.trim().split("=")[0];
 
-    if (name?.startsWith("sb-"))
+    if (name?.startsWith("sb-")) {
       document.cookie = `${name}=; max-age=0; path=/`;
+    }
   }
 
   window.history.replaceState(null, "", "/");

@@ -48,7 +48,10 @@ type Parsed<T> = { ok: true; value: T } | { ok: false; response: Response };
 async function openSession(req: PayloadRequest) {
   const session = await openCoreSession(req);
 
-  if (session) return session;
+  if (session) {
+    return session;
+  }
+
   markWebStudioRefusal(req, "no_session");
   throw new Forbidden(req.t);
 }
@@ -83,7 +86,10 @@ export const webStudioMediaRegisterEndpoint: Endpoint = {
     const actor = requireEditingActor(req);
     const body = await readBody(req, registerSchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
+
     const session = await openSession(req);
     const custody = await readMediaCustody(session, body.value.assetId);
 
@@ -139,7 +145,10 @@ export const webStudioMediaRemoveEndpoint: Endpoint = {
     const actor = requireEditingActor(req);
     const body = await readBody(req, removeSchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
+
     const session = await openSession(req);
     const custody = await readMediaCustody(session, body.value.assetId);
 
@@ -154,7 +163,9 @@ export const webStudioMediaRemoveEndpoint: Endpoint = {
     try {
       await deleteMediaRecord(req.payload, body.value.assetId, actor.tenantId);
     } catch (error) {
-      if (!isAnotherOrganizationRefusal(error)) throw error;
+      if (!isAnotherOrganizationRefusal(error)) {
+        throw error;
+      }
     }
 
     return json({ id: body.value.assetId });

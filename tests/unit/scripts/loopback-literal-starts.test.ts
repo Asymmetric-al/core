@@ -85,11 +85,15 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
         ? [config.webServer]
         : [];
 
-    for (const server of servers)
+    for (const server of servers) {
       starts.push({ where: file, command: server.command });
+    }
   }
 
-  for (const file of PLAYWRIGHT_CONFIGS) await readStarts(file);
+  for (const file of PLAYWRIGHT_CONFIGS) {
+    await readStarts(file);
+  }
+
   vi.stubEnv("CMS_LOCAL_STRICT", "1");
   vi.stubEnv("PLAYWRIGHT_BASE_URL", "http://localhost:3005");
   vi.stubEnv("PLAYWRIGHT_MISSIONARY_BASE_URL", "http://localhost:4000");
@@ -106,11 +110,12 @@ async function resolvedPlaywrightStarts(): Promise<Start[]> {
   ]) {
     const server = shared.defineBoneyardConfig(surface, process.env).webServer;
 
-    if (server)
+    if (server) {
       starts.push({
         where: `tests/e2e/playwright-shared.ts (${surface.app})`,
         command: server.command,
       });
+    }
   }
 
   return starts;
@@ -176,7 +181,10 @@ describe("no start command binds a product app to a loopback IP literal, where N
   ] as const)(
     "on %s, no server a Playwright config starts resolves to a loopback IP literal",
     async (_label, env) => {
-      for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+      for (const [key, value] of Object.entries(env)) {
+        vi.stubEnv(key, value);
+      }
+
       const starts = await resolvedPlaywrightStarts();
       expect(starts).toEqual(
         expect.arrayContaining([

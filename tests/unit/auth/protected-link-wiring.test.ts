@@ -101,8 +101,9 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
         expect(response.headers.get("location"), method).toBeNull();
         expect(response.status, method).toBe(200);
 
-        for (const [name, value] of Object.entries(PROTECTED))
+        for (const [name, value] of Object.entries(PROTECTED)) {
           expect(response.headers.get(name), `${method} ${name}`).toBe(value);
+        }
       }
 
       expect(state.getUserCalls).toBe(0);
@@ -115,12 +116,13 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
   });
 
   it("scrubs the verifier from a doorway address in monitoring, under any base path", () => {
-    for (const base of ["", "/admin", "/missionary"])
+    for (const base of ["", "/admin", "/missionary"]) {
       expect(
         scrubInviteFragmentFromUrl(
           `https://a.example.test${base}/auth/link/${SELECTOR}#v1.${VERIFIER}`,
         ),
       ).toBe(`https://a.example.test${base}/auth/link/${SELECTOR}`);
+    }
   });
 
   it.each(["admin", "missionary", "donor"] as const)(
@@ -148,10 +150,11 @@ describe("AL-2671 N4 2a: the doorway's path is wired on all three apps", () => {
 
       expect(headers).toMatchObject(PROTECTED);
 
-      for (const later of rules.slice(doorwayRule + 1))
+      for (const later of rules.slice(doorwayRule + 1)) {
         expect(
           later.headers.some((h) => h.key.toLowerCase() === "referrer-policy"),
         ).toBe(false);
+      }
     },
   );
 

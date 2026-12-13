@@ -27,7 +27,9 @@ export function parseStatusDatabaseUrl(output) {
   for (const raw of output.split(/\r?\n/)) {
     const m = /^\s*(?:export\s+)?DB_URL\s*=\s*"?([^"\s]+)"?\s*$/.exec(raw);
 
-    if (m) return m[1];
+    if (m) {
+      return m[1];
+    }
   }
 
   return null;
@@ -47,10 +49,11 @@ function localDatabaseUrl() {
   const url =
     result.status === 0 ? parseStatusDatabaseUrl(result.stdout ?? "") : null;
 
-  if (!url)
+  if (!url) {
     throw new Error(
       "refusing: the local Supabase stack's database URL could not be read (is `bun run supabase -- start` running?)",
     );
+  }
 
   return url;
 }
@@ -61,13 +64,16 @@ export function resolveTarget(
   env = process.env,
   local = localDatabaseUrl,
 ) {
-  if (argv.length === 1 && argv[0] === "--local") return local();
+  if (argv.length === 1 && argv[0] === "--local") {
+    return local();
+  }
 
   if (argv.length === 2 && argv[0] === "--url-env") {
     const value = env[argv[1]]?.trim();
 
-    if (!value)
+    if (!value) {
       throw new Error(`refusing: environment variable ${argv[1]} is not set`);
+    }
 
     return value;
   }

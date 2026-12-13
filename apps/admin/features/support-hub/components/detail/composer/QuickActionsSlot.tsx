@@ -12,7 +12,9 @@ interface QuickActionsSlotProps {
  * the editor footer (`ComposerMacros`) and canned responses open from `/` in the editor.
  */
 export function QuickActionsSlot({ children }: QuickActionsSlotProps) {
-  if (!children) return null;
+  if (!children) {
+    return null;
+  }
 
   return <div className="flex items-center gap-1.5">{children}</div>;
 }

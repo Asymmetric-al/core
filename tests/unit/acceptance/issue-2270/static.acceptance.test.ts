@@ -56,7 +56,9 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
         const m =
           /^CREATE (?:OR REPLACE )?FUNCTION "?authz"?\."?(\w+)"?\s*\(/i.exec(s);
 
-        if (m && /\bSECURITY DEFINER\b/i.test(s)) definers.add(m[1]!);
+        if (m && /\bSECURITY DEFINER\b/i.test(s)) {
+          definers.add(m[1]!);
+        }
       }
     }
 
@@ -89,7 +91,7 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
   it("C7: no migration grants authz functions or current_user_memberships to PUBLIC/anon, or authz USAGE to anon", () => {
     const bad: string[] = [];
 
-    for (const f of forward())
+    for (const f of forward()) {
       for (const s of statements(read(`${MIG}/${f}`))) {
         const fn =
           /^GRANT\b.*\bON\s+FUNCTION\s+(authz\.|(public\.)?current_user_memberships\b)/i.test(
@@ -102,9 +104,11 @@ describe("#2270 C6/C7: authz grant-list guard across every forward migration", (
         if (
           (fn && /\b(PUBLIC|anon)\b/i.test(to)) ||
           (usage && /\banon\b/i.test(to))
-        )
+        ) {
           bad.push(`${f}: ${s}`);
+        }
       }
+    }
 
     expect(bad).toEqual([]);
   });

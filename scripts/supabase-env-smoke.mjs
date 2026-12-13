@@ -33,7 +33,9 @@ function fail(msg) {
   process.exit(1);
 }
 
-if (!url) fail("NEXT_PUBLIC_SUPABASE_URL is missing in .env.local");
+if (!url) {
+  fail("NEXT_PUBLIC_SUPABASE_URL is missing in .env.local");
+}
 
 if (!anon) {
   fail(

@@ -113,8 +113,9 @@ describe("pending lint policy", () => {
     expect(listed.status, listed.stderr).toBe(0);
     const catalogue: unknown = JSON.parse(listed.stdout);
 
-    if (!Array.isArray(catalogue))
+    if (!Array.isArray(catalogue)) {
       throw new Error("Expected native Oxlint rule catalogue");
+    }
 
     const typed = catalogue.flatMap((item: unknown) => {
       if (
@@ -122,16 +123,18 @@ describe("pending lint policy", () => {
         typeof item !== "object" ||
         !("type_aware" in item) ||
         item.type_aware !== true
-      )
+      ) {
         return [];
+      }
 
       if (
         !("scope" in item) ||
         typeof item.scope !== "string" ||
         !("value" in item) ||
         typeof item.value !== "string"
-      )
+      ) {
         throw new Error("Invalid native rule");
+      }
 
       return [`${item.scope}/${item.value}`];
     });
@@ -615,11 +618,12 @@ it(
       for (const app of ["admin", "donor"]) {
         mkdirSync(join(directory, "apps", app), { recursive: true });
 
-        for (const ext of ["ts", "js"])
+        for (const ext of ["ts", "js"]) {
           writeFileSync(
             join(directory, "apps", app, `sample.${ext}`),
             'var unused = 1;\ndebugger;\nexport const path = require("node:path");\n',
           );
+        }
       }
 
       writeFileSync(join(directory, "root.js"), "debugger;\n");
@@ -690,7 +694,7 @@ it(
         "apps/donor/sample.ts",
       ]);
 
-      for (const shared of ["no-var", "no-unused-vars"])
+      for (const shared of ["no-var", "no-unused-vars"]) {
         expect(
           normal(shared),
           `${shared} is on in the presets, so it keeps their scope beyond ESLint's TypeScript-only or JavaScript-only paths`,
@@ -700,6 +704,8 @@ it(
           "apps/donor/sample.js",
           "apps/donor/sample.ts",
         ]);
+      }
+
       expect(normal("no-debugger")).toEqual([
         "apps/donor/sample.js",
         "apps/donor/sample.ts",
@@ -715,11 +721,12 @@ it(
         }),
       );
 
-      for (const file of ["admin-shell-main.tsx", "workspace-main.tsx"])
+      for (const file of ["admin-shell-main.tsx", "workspace-main.tsx"]) {
         writeFileSync(
           join(fixtures, file),
           "Promise.resolve(42);\ndebugger;\n",
         );
+      }
 
       const typed = spawnSync(
         process.execPath,

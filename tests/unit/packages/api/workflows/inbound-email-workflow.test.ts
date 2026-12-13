@@ -125,9 +125,13 @@ function createInboundClientMock(
   });
 
   const from = vi.fn((table: string) => {
-    if (table === "tenants") return tenants.from(table);
+    if (table === "tenants") {
+      return tenants.from(table);
+    }
 
-    if (table === "workflow_dispatch_requests") return inbox.from(table);
+    if (table === "workflow_dispatch_requests") {
+      return inbox.from(table);
+    }
 
     if (table === "support_messages") {
       const limit = vi.fn().mockResolvedValue({
@@ -186,7 +190,9 @@ function createInboundClientMock(
 
           return Promise.resolve(query)
             .then(({ data }) => {
-              if (Array.isArray(data) && data.length) updates.push({ values });
+              if (Array.isArray(data) && data.length) {
+                updates.push({ values });
+              }
 
               return { data: null, error: options.updateError ?? null };
             })

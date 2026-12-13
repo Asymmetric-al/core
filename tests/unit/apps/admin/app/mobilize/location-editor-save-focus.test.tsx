@@ -95,7 +95,10 @@ async function startSave() {
   const save = screen.getByRole("button", { name: "Save changes" });
   const form = save.closest("form");
 
-  if (!form) throw new Error("location form not found");
+  if (!form) {
+    throw new Error("location form not found");
+  }
+
   save.focus();
   fireEvent.click(save);
   await waitFor(() => expect(upsert).toHaveBeenCalled());

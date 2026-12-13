@@ -17,10 +17,13 @@ export function evaluateEveNotificationGate(input: {
   sourcePolicyVersion: number;
   expiresAt: string;
 }): { allowed: boolean; reason: string } {
-  if (!input.config.enabled)
+  if (!input.config.enabled) {
     return { allowed: false, reason: "channel_disabled" };
+  }
 
-  if (input.config.paused) return { allowed: false, reason: "channel_paused" };
+  if (input.config.paused) {
+    return { allowed: false, reason: "channel_paused" };
+  }
 
   if (!input.governance.releaseEnabled || input.governance.emergencyOff) {
     return { allowed: false, reason: "release_blocked" };

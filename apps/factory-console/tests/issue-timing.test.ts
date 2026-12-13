@@ -13,8 +13,10 @@ describe("durable round traces", () => {
     const { factory } = harness();
     const snapshot = await factory.snapshot();
 
-    if (snapshot.engine.state !== "available")
+    if (snapshot.engine.state !== "available") {
       throw new Error("expected the engine to be available");
+    }
+
     const intervals = snapshot.engine.data.details[RUN.review].intervals;
     expect(intervals.attempts.map((attempt) => attempt.node)).toEqual([
       "claim",

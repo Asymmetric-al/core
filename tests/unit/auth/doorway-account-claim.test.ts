@@ -128,8 +128,10 @@ beforeEach(() => {
   h.calls.length = 0;
   h.order.length = 0;
 
-  for (const fn of [h.open, h.confirm, h.consume, h.advance, h.answer])
+  for (const fn of [h.open, h.confirm, h.consume, h.advance, h.answer]) {
     fn.mockReset();
+  }
+
   h.user.current = USER;
   h.open.mockResolvedValue(opening());
   h.confirm.mockImplementation(async () => {
@@ -220,8 +222,12 @@ describe("AL-2678 WP5 claim B: the claim link's landing step", () => {
   it.each(["expired", "unavailable"])(
     "keeps a committed redemption successful when landing confirmation is %s",
     async (failure) => {
-      if (failure === "expired") h.confirm.mockResolvedValue(false);
-      else h.confirm.mockRejectedValue(new Error("unavailable"));
+      if (failure === "expired") {
+        h.confirm.mockResolvedValue(false);
+      } else {
+        h.confirm.mockRejectedValue(new Error("unavailable"));
+      }
+
       h.consume.mockResolvedValue(false);
       const response = await producer().act(context(), form({ step: "claim" }));
       expect(response.status).toBe(303);

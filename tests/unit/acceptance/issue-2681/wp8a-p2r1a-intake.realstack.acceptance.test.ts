@@ -407,8 +407,10 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT public.claim_donation_saga_event_with_fee_quote($1, gen_random_uuid(), '{}'::jsonb)",
             [third.outbox_id],
           ],
-        ] as Array<[string, unknown[]]>)
+        ] as Array<[string, unknown[]]>) {
           dropped.push((await attempt(db, sql, params)).code ?? "ok");
+        }
+
         expect(dropped).toEqual(Array.from({ length: 7 }, () => "42883"));
         await role(db, null);
         await db.query(
@@ -553,10 +555,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const got: string[] = [];
 
-        for (const [label, columns] of cases)
+        for (const [label, columns] of cases) {
           got.push(
             `${label}: ${(await guardInsertDonation(fx.A, columns)).code}`,
           );
+        }
+
         expect(got).toEqual([
           "no entity: 23514",
           "no binding: 23514",
@@ -648,9 +652,11 @@ describe.skipIf(!ADMIN_URL)(
         ];
 
         const as = async (who: string) => {
-          if (who === "tenant_guard")
+          if (who === "tenant_guard") {
             await enterAs(db, "tenant_guard", fx.A.tenant);
-          else await role(db, who === "postgres" ? null : who);
+          } else {
+            await role(db, who === "postgres" ? null : who);
+          }
         };
 
         const got: string[] = [];

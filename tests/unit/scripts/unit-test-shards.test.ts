@@ -81,7 +81,9 @@ describe("test-unit shards", () => {
     it("gives every shard files", () => {
       expect(perShard).toHaveLength(count);
 
-      for (const files of perShard) expect(files.length).toBeGreaterThan(0);
+      for (const files of perShard) {
+        expect(files.length).toBeGreaterThan(0);
+      }
     });
 
     it("runs each file in exactly one shard", () => {

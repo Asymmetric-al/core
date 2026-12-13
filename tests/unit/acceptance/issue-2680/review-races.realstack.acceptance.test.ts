@@ -158,8 +158,10 @@ describe.skipIf(!ADMIN_URL)(
             "delete from public.parties where tenant_id = $1",
             "delete from authz.memberships where tenant_id = $1",
             "delete from public.legal_entities where tenant_id = $1",
-          ])
+          ]) {
             await admin.query(sql, [f.tenant]);
+          }
+
           await admin.query(
             "delete from auth.users where id = any($1::uuid[])",
             [users],

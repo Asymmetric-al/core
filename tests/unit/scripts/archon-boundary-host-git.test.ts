@@ -45,8 +45,9 @@ const gitExecutable =
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const plain = (cwd: string, ...args: string[]) =>
@@ -789,13 +790,17 @@ describe("the shared mirror fetch", () => {
     const branches = Array.from({ length: 40 }, (_, index) => `lane-${index}`);
     const first = plain(upstream, "rev-parse", "HEAD~1");
 
-    for (const branch of branches)
+    for (const branch of branches) {
       plain(upstream, "update-ref", `refs/heads/${branch}`, first);
+    }
+
     await fetchMirror({ git, paths: real });
     const moved = plain(upstream, "rev-parse", "HEAD");
 
-    for (const branch of branches)
+    for (const branch of branches) {
       plain(upstream, "update-ref", `refs/heads/${branch}`, moved);
+    }
+
     const pause = () => new Promise((resolve) => setTimeout(resolve, 25));
 
     await Promise.all([

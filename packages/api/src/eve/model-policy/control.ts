@@ -98,11 +98,17 @@ function readUuidMutationResult(
   data: unknown,
   error: { message?: string; code?: string } | null,
 ): string {
-  if (error) mapMutationError(error);
+  if (error) {
+    mapMutationError(error);
+  }
 
-  if (data === null) throwGovernanceBlocked();
+  if (data === null) {
+    throwGovernanceBlocked();
+  }
 
-  if (typeof data !== "string") mapMutationError(null);
+  if (typeof data !== "string") {
+    mapMutationError(null);
+  }
 
   return data;
 }
@@ -111,11 +117,17 @@ function assertBooleanMutationResult(
   data: unknown,
   error: { message?: string; code?: string } | null,
 ): void {
-  if (error) mapMutationError(error);
+  if (error) {
+    mapMutationError(error);
+  }
 
-  if (data === false) throwGovernanceBlocked();
+  if (data === false) {
+    throwGovernanceBlocked();
+  }
 
-  if (data !== true) mapMutationError(null);
+  if (data !== true) {
+    mapMutationError(null);
+  }
 }
 
 export async function createEveModelPolicyDraft(input: {
@@ -196,7 +208,9 @@ export async function evaluateEveModelPolicyDraft(input: {
     tenantId: input.auth.tenantId,
   });
 
-  if (!policy) throw new ApiHttpError(404, "Eve model policy was not found.");
+  if (!policy) {
+    throw new ApiHttpError(404, "Eve model policy was not found.");
+  }
 
   const currentHash = await hashEveModelPolicy(policy.policy);
 

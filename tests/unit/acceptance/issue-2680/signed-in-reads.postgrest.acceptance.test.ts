@@ -45,11 +45,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ["post_likes", seeded.like],
         ["post_prayers", seeded.prayer],
         ["post_fires", seeded.fire],
-      ] as const)
+      ] as const) {
         await db.query(
           `insert into public.${table} (id, post_id, user_id, tenant_id) values ($1, $2, $3, $4)`,
           [id, fx.ids.postW, fx.user.donor, fx.TA],
         );
+      }
     });
 
     afterAll(async () => {
@@ -85,8 +86,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ["post_likes", seeded.like],
           ["post_prayers", seeded.prayer],
           ["post_fires", seeded.fire],
-        ] as const)
+        ] as const) {
           expect(await visible(who, table, [id]), table).toEqual([id]);
+        }
       },
     );
 
@@ -125,8 +127,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ["post_likes", seeded.like],
         ["post_prayers", seeded.prayer],
         ["post_fires", seeded.fire],
-      ] as const)
+      ] as const) {
         expect(await visible("staffB", table, [id]), table).toEqual([]);
+      }
     });
 
     it("anon still reads currency_metadata's six columns through the data API", async () => {

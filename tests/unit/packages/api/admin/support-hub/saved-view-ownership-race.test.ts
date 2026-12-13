@@ -23,7 +23,9 @@ function table(name: string) {
     if (mode === "update") {
       const hit = rows.filter(matches);
 
-      for (const row of hit) Object.assign(row, patch);
+      for (const row of hit) {
+        Object.assign(row, patch);
+      }
 
       return hit.map((row) => ({ ...row }));
     }
@@ -72,8 +74,11 @@ function table(name: string) {
         (row) => row.id === values.id && row.tenant_id === values.tenant_id,
       );
 
-      if (existing) Object.assign(existing, values);
-      else rows.push({ ...values });
+      if (existing) {
+        Object.assign(existing, values);
+      } else {
+        rows.push({ ...values });
+      }
 
       return {
         select: () => ({

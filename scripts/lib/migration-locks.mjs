@@ -288,7 +288,11 @@ const STABLE_DEFAULT_RE =
 function countNewlines(text, from, to) {
   let count = 0;
 
-  for (let k = from; k < to; k += 1) if (text[k] === "\n") count += 1;
+  for (let k = from; k < to; k += 1) {
+    if (text[k] === "\n") {
+      count += 1;
+    }
+  }
 
   return count;
 }
@@ -340,20 +344,36 @@ function isConstantDefault(expression) {
     cast = CAST_SUFFIX_RE.exec(text);
   }
 
-  if (text === "") return false;
+  if (text === "") {
+    return false;
+  }
 
-  if (/^[+-]/.test(text)) return isConstantDefault(text.slice(1));
+  if (/^[+-]/.test(text)) {
+    return isConstantDefault(text.slice(1));
+  }
 
-  if (/^(?:NULL|TRUE|FALSE)$/i.test(text)) return true;
+  if (/^(?:NULL|TRUE|FALSE)$/i.test(text)) {
+    return true;
+  }
 
-  if (/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) return true;
+  if (/^(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) {
+    return true;
+  }
 
-  if (/^(?:[EBXN]|U&)?''$/i.test(text) || /^\$\d+\$$/.test(text)) return true;
+  if (/^(?:[EBXN]|U&)?''$/i.test(text) || /^\$\d+\$$/.test(text)) {
+    return true;
+  }
 
-  if (TYPED_LITERAL_RE.test(text) || STABLE_DEFAULT_RE.test(text)) return true;
+  if (TYPED_LITERAL_RE.test(text) || STABLE_DEFAULT_RE.test(text)) {
+    return true;
+  }
+
   const inner = text.startsWith("(") ? enclosedByOneParen(text) : null;
 
-  if (inner !== null) return isConstantDefault(inner);
+  if (inner !== null) {
+    return isConstantDefault(inner);
+  }
+
   const array = /^ARRAY\s*\[([\s\S]*)\]$/i.exec(text);
 
   if (array) {
@@ -420,7 +440,9 @@ function columnHazards(table, definition) {
     hazards.push({ kind: "CONSTRAINT_VALIDATES_IN_PLACE", table });
   }
 
-  if (key) hazards.push(...parentHazard(table, definition));
+  if (key) {
+    hazards.push(...parentHazard(table, definition));
+  }
 
   if (/\b(?:UNIQUE|PRIMARY\s+KEY)\b/i.test(masked)) {
     hazards.push({ kind: "CONSTRAINT_BUILDS_INDEX", table });
@@ -430,8 +452,9 @@ function columnHazards(table, definition) {
 }
 
 function constraintsOf(state, table) {
-  if (!state.notNullChecks.has(table))
+  if (!state.notNullChecks.has(table)) {
     state.notNullChecks.set(table, new Map());
+  }
 
   return state.notNullChecks.get(table);
 }
@@ -465,7 +488,9 @@ function constraintHazards(table, constraint, state, canProve) {
         ];
   }
 
-  if (kind === "EXCLUDE") return [{ kind: "CONSTRAINT_BUILDS_INDEX", table }];
+  if (kind === "EXCLUDE") {
+    return [{ kind: "CONSTRAINT_BUILDS_INDEX", table }];
+  }
 
   return USING_BUILT_INDEX_RE.test(rest)
     ? []
@@ -475,7 +500,10 @@ function constraintHazards(table, constraint, state, canProve) {
 function alterTableHazards(statement, state, scope, via) {
   const match = ALTER_TABLE_RE.exec(statement);
 
-  if (!match) return [];
+  if (!match) {
+    return [];
+  }
+
   const table = tableName(match[1]);
   const hazards = [];
   const actions = splitTopLevelCommas(match[2]).map((action) => action.trim());
@@ -502,8 +530,9 @@ function alterTableHazards(statement, state, scope, via) {
     } else if (notNull) {
       const name = normalizeQualifiedName(notNull[1]);
 
-      if (!known || !proven.has(name))
+      if (!known || !proven.has(name)) {
         hazards.push({ kind: "SET_NOT_NULL_SCANS", table });
+      }
     } else if (SET_PERSISTENCE_RE.test(action)) {
       hazards.push({ kind: "PERSISTENCE_REWRITES_TABLE", table });
     } else if (ALTER_COLUMN_TYPE_RE.test(action)) {
@@ -513,7 +542,9 @@ function alterTableHazards(statement, state, scope, via) {
         normalizeQualifiedName(validate[1]),
       );
 
-      if (check) check.valid = true;
+      if (check) {
+        check.valid = true;
+      }
     }
   }
 
@@ -529,7 +560,9 @@ function optionOn(options, word) {
 function lockedTables(text) {
   const match = LOCK_RE.exec(text);
 
-  if (!match) return [];
+  if (!match) {
+    return [];
+  }
 
   return splitTopLevelCommas(match[1])
     .map((part) => LOCKED_TABLE_RE.exec(part.trim()))
@@ -542,7 +575,9 @@ function reindexHazards(match, indexTables, listed, inTransaction) {
   const scope = rawScope.toUpperCase();
   const concurrent = concurrently || optionOn(options, "CONCURRENTLY");
 
-  if ((concurrent && !inTransaction) || scope === "SYSTEM") return [];
+  if ((concurrent && !inTransaction) || scope === "SYSTEM") {
+    return [];
+  }
 
   const kind = concurrent
     ? "CONCURRENT_INDEX_IN_TRANSACTION"
@@ -552,9 +587,13 @@ function reindexHazards(match, indexTables, listed, inTransaction) {
     return [{ kind, label: "every listed table in the database" }];
   }
 
-  if (!rawName) return [];
+  if (!rawName) {
+    return [];
+  }
 
-  if (scope === "TABLE") return [{ kind, table: tableName(rawName) }];
+  if (scope === "TABLE") {
+    return [{ kind, table: tableName(rawName) }];
+  }
 
   if (scope === "SCHEMA") {
     const schema = normalizeQualifiedName(rawName);
@@ -580,12 +619,17 @@ function vacuumFullTargets(text) {
   let rest = match[2].trim();
 
   for (let word = VACUUM_WORD_RE.exec(rest); word;) {
-    if (/^FULL$/i.test(word[1])) full = true;
+    if (/^FULL$/i.test(word[1])) {
+      full = true;
+    }
+
     rest = rest.slice(word[0].length);
     word = VACUUM_WORD_RE.exec(rest);
   }
 
-  if (!full) return null;
+  if (!full) {
+    return null;
+  }
 
   return splitTopLevelCommas(rest)
     .map((part) => VACUUMED_TABLE_RE.exec(part.trim()))
@@ -600,14 +644,19 @@ function outrightHazards(text, indexTables, listed, inTransaction) {
 
   const reindex = REINDEX_RE.exec(text);
 
-  if (reindex)
+  if (reindex) {
     return reindexHazards(reindex, indexTables, listed, inTransaction);
+  }
+
   const cluster = CLUSTER_RE.exec(text);
 
   if (cluster) {
     const kind = "CLUSTER_REWRITES_TABLE";
 
-    if (!cluster[1]) return [{ kind, label: "every table clustered before" }];
+    if (!cluster[1]) {
+      return [{ kind, label: "every table clustered before" }];
+    }
+
     const onTable = cluster[2]?.toUpperCase() === "ON";
 
     return [{ kind, table: tableName(onTable ? cluster[3] : cluster[1]) }];
@@ -617,7 +666,9 @@ function outrightHazards(text, indexTables, listed, inTransaction) {
     const targets = vacuumFullTargets(text);
     const kind = "VACUUM_FULL_REWRITES_TABLE";
 
-    if (!targets) return [];
+    if (!targets) {
+      return [];
+    }
 
     return targets.length > 0
       ? targets.map((table) => ({ kind, table }))
@@ -633,7 +684,10 @@ function insertTakesRowsFromQuery(text, match, next) {
   if (rest.startsWith("(")) {
     const parens = extractBalancedParens(rest, 0);
 
-    if (!parens) return true;
+    if (!parens) {
+      return true;
+    }
+
     const source = /^\s*(?:SELECT|WITH|TABLE|VALUES)\b/i.test(parens.inner);
     rest = `${source ? parens.inner.trim() : ""} ${rest.slice(parens.endIndex)}`;
     rest = rest.trimStart();
@@ -681,9 +735,13 @@ function maskArrayCommas(args) {
   let depth = 0;
 
   return args.replace(/"(?:[^"]|"")*"|[\[\],]/g, (token) => {
-    if (token === "[") depth += 1;
+    if (token === "[") {
+      depth += 1;
+    }
 
-    if (token === "]") depth -= 1;
+    if (token === "]") {
+      depth -= 1;
+    }
 
     return token === "," && depth > 0 ? " " : token;
   });
@@ -734,7 +792,9 @@ export function findLockHazards(
   };
 
   const report = (kind, line, table, via = null) => {
-    if (judged(table, via)) record(kind, line, table, via);
+    if (judged(table, via)) {
+      record(kind, line, table, via);
+    }
   };
 
   const builtIndex = (index, scope = "script", via = null) => {
@@ -759,7 +819,10 @@ export function findLockHazards(
   };
 
   const command = (text, line, via = null, scope = "script") => {
-    if (trackRelation(text, state, scope, createdIn(via))) return;
+    if (trackRelation(text, state, scope, createdIn(via))) {
+      return;
+    }
+
     const index = CREATE_INDEX_RE.exec(text);
 
     if (index && !index[1]) {
@@ -782,8 +845,11 @@ export function findLockHazards(
 
     if (outright) {
       for (const { kind, table, label } of outright) {
-        if (label) record(kind, line, label, via);
-        else report(kind, line, table, via);
+        if (label) {
+          record(kind, line, label, via);
+        } else {
+          report(kind, line, table, via);
+        }
       }
 
       return;
@@ -795,7 +861,9 @@ export function findLockHazards(
       scope,
       via,
     )) {
-      if (!child || !createdIn(via).has(child)) report(kind, line, table, via);
+      if (!child || !createdIn(via).has(child)) {
+        report(kind, line, table, via);
+      }
     }
   };
 
@@ -808,7 +876,9 @@ export function findLockHazards(
   const dynamicSql = (bodySql, line, via) => {
     const stripped = stripCommentsAndLiteralsFromSql(bodySql, []);
 
-    if (!DYNAMIC_EXECUTE_RE.test(stripped)) return;
+    if (!DYNAMIC_EXECUTE_RE.test(stripped)) {
+      return;
+    }
 
     for (const { table, named } of bareNames) {
       if (named.test(bodySql)) {
@@ -826,8 +896,10 @@ export function findLockHazards(
       rowChanges(local, via);
       const masked = maskNested(part.text);
 
-      if (/\b(?:THEN|ELSE|LOOP|RETURN|EXIT|CONTINUE)\b/i.test(masked))
+      if (/\b(?:THEN|ELSE|LOOP|RETURN|EXIT|CONTINUE)\b/i.test(masked)) {
         scope = "conditional";
+      }
+
       const prefix = BODY_COMMAND_PREFIX_RE.exec(masked);
 
       if (prefix) {
@@ -835,7 +907,9 @@ export function findLockHazards(
         command(part.text.slice(start), lineAt(local, start), via, scope);
       }
 
-      if (!NAMES_ROUTINE_RE.test(part.text)) calls(local, via, visited);
+      if (!NAMES_ROUTINE_RE.test(part.text)) {
+        calls(local, via, visited);
+      }
     }
 
     dynamicSql(bodySql, bodyLine, via);
@@ -846,7 +920,9 @@ export function findLockHazards(
       const fn = tableName(match[1]);
       const overloads = state.routines.get(fn);
 
-      if (!overloads) continue;
+      if (!overloads) {
+        continue;
+      }
 
       const args = extractBalancedParens(
         piece.text,
@@ -861,10 +937,13 @@ export function findLockHazards(
             : 0;
 
       for (const routine of overloads.values()) {
-        if (visited.has(routine)) continue;
-
-        if (arity !== null && (arity < routine.min || arity > routine.max))
+        if (visited.has(routine)) {
           continue;
+        }
+
+        if (arity !== null && (arity < routine.min || arity > routine.max)) {
+          continue;
+        }
 
         const at = {
           ...(via ?? { line: lineAt(piece, match.index), fn }),
@@ -886,7 +965,10 @@ export function findLockHazards(
     const text = piece.text.trimStart();
     const params = extractBalancedParens(text, routine[0].length - 1);
 
-    if (!params) return;
+    if (!params) {
+      return;
+    }
+
     const parameters = maskArrayCommas(params.inner);
     const signature = normalizeArgList(parameters);
     const overloads = state.routines.get(fn) ?? new Map();
@@ -965,7 +1047,9 @@ export function findLockHazards(
       return;
     }
 
-    if (RUNS_CALLS_RE.test(text)) calls(piece, null, new Set());
+    if (RUNS_CALLS_RE.test(text)) {
+      calls(piece, null, new Set());
+    }
 
     if (CHANGES_ROWS_RE.test(text)) {
       rowChanges(piece);
@@ -986,7 +1070,9 @@ export function findLockHazards(
   });
 
   for (const build of builds) {
-    if (!build.judged) continue;
+    if (!build.judged) {
+      continue;
+    }
 
     const ownDrop = (other) =>
       other.dropped !== null &&
@@ -1038,19 +1124,28 @@ function headerReasons(line, { inBlock, beforeFirstStatement, afterBlock }) {
       : [];
   }
 
-  if (!/^--\s*LOCK-REVIEWED\b/i.test(line)) return [];
+  if (!/^--\s*LOCK-REVIEWED\b/i.test(line)) {
+    return [];
+  }
+
   const body = LOCK_REVIEWED_RE.exec(line)?.[1] ?? "";
   const reasons = [];
 
-  if (!beforeFirstStatement) reasons.push("it comes after the first statement");
-  else if (afterBlock) reasons.push("it comes after a /* */ block comment");
+  if (!beforeFirstStatement) {
+    reasons.push("it comes after the first statement");
+  } else if (afterBlock) {
+    reasons.push("it comes after a /* */ block comment");
+  }
 
   if (!LOCK_REVIEWED_RE.test(line)) {
     reasons.push("it is not spelt LOCK-REVIEWED:");
   }
 
-  if (!hasIssueKey(body)) reasons.push("it has no issue=AL-#### key");
-  else if (!hasIssueAndReason(body)) reasons.push("it gives no reason");
+  if (!hasIssueKey(body)) {
+    reasons.push("it has no issue=AL-#### key");
+  } else if (!hasIssueAndReason(body)) {
+    reasons.push("it gives no reason");
+  }
 
   return reasons;
 }
@@ -1080,7 +1175,9 @@ export function lockReviewedHeaderProblems(sql) {
       afterBlock,
     });
 
-    if (inBlock) afterBlock = true;
+    if (inBlock) {
+      afterBlock = true;
+    }
 
     if (reasons.length > 0) {
       problems.push({

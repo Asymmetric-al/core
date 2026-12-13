@@ -17,7 +17,10 @@ export const POST = withNoStore(
     async ({ auth, request, sessionClient, requestId }) => {
       const body = await readBody(request, brandBodySchema, "displayName");
 
-      if (!body.ok) return body.response;
+      if (!body.ok) {
+        return body.response;
+      }
+
       const client = sessionClient as unknown as SitesRpcClient;
 
       const { data, error } = await client.rpc("set_account_brand", {
@@ -36,7 +39,9 @@ export const POST = withNoStore(
 
       const brand = brandFromCommand(data, auth.tenantId);
 
-      if (!brand) return sitesFailure("brand", null, requestId);
+      if (!brand) {
+        return sitesFailure("brand", null, requestId);
+      }
 
       return NextResponse.json({ brand }, { status: 200 });
     },

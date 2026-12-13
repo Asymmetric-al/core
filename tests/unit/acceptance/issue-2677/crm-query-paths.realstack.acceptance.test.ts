@@ -105,8 +105,9 @@ it.skipIf(!ADMIN_URL)(
           `(tenant_id, ${col} DESC NULLS LAST, id DESC)`,
         );
 
-        if (col !== "last_gift_date")
+        if (col !== "last_gift_date") {
           expect(indexes).toContain(`(tenant_id, ${col}, id)`);
+        }
       }
     } finally {
       await db.end();
@@ -125,11 +126,13 @@ it.skipIf(!ADMIN_URL)(
       const ids = fixtureIds();
       await db.query(fixtureSql(ids));
 
-      for (const tenant of [ids.TA, ids.TB])
+      for (const tenant of [ids.TA, ids.TB]) {
         await db.query(
           "insert into public.donors (tenant_id,party_id,name,email,organization,phone) values ($1,public.donor_party_for_insert($1,null,null,null),'Fixture aBc12',null,null,null),($1,public.donor_party_for_insert($1,null,null,null),null,'prefixAbC12@example.test',null,null),($1,public.donor_party_for_insert($1,null,null,null),null,null,'Group ABC12',null),($1,public.donor_party_for_insert($1,null,null,null),null,null,null,'+abc12')",
           [tenant],
         );
+      }
+
       const read = asRole(db, ids);
 
       const caller = {

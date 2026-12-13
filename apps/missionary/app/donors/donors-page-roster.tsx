@@ -97,10 +97,15 @@ export function DonorsPageRoster() {
     const previous = previousSelectedIdRef.current;
     previousSelectedIdRef.current = selectedId;
 
-    if (!isStacked || selectedId || !previous) return;
+    if (!isStacked || selectedId || !previous) {
+      return;
+    }
+
     const origin = openedFromRef.current;
 
-    if (origin?.isConnected) origin.focus();
+    if (origin?.isConnected) {
+      origin.focus();
+    }
   }, [isStacked, selectedId]);
 
   const selectFromRow = React.useCallback(
@@ -488,8 +493,11 @@ function DonorRosterActiveFilters({
   const removeButtonRefs = React.useRef(new Map<string, HTMLElement>());
 
   const registerRemoveButton = (key: string, element: HTMLElement | null) => {
-    if (element) removeButtonRefs.current.set(key, element);
-    else removeButtonRefs.current.delete(key);
+    if (element) {
+      removeButtonRefs.current.set(key, element);
+    } else {
+      removeButtonRefs.current.delete(key);
+    }
   };
 
   // Removing a chip (or Clear all) unmounts the focused button. As in the
@@ -498,7 +506,10 @@ function DonorRosterActiveFilters({
   React.useEffect(() => {
     const index = pendingFocusIndex.current;
 
-    if (index === null) return;
+    if (index === null) {
+      return;
+    }
+
     pendingFocusIndex.current = null;
     const key = chipKeys[Math.min(index, chipKeys.length - 1)];
     const next = key ? removeButtonRefs.current.get(key) : undefined;
@@ -803,7 +814,9 @@ function useLoadMoreFocus({
   React.useEffect(() => {
     const load = pending.current;
 
-    if (!load) return;
+    if (!load) {
+      return;
+    }
 
     if (isLoadingMoreDonors) {
       load.started = true;
@@ -811,11 +824,17 @@ function useLoadMoreFocus({
       return;
     }
 
-    if (!load.started) return;
+    if (!load.started) {
+      return;
+    }
+
     pending.current = null;
     const lost = focusIsLost();
 
-    if (!lost && document.activeElement !== loadMoreRef.current) return;
+    if (!lost && document.activeElement !== loadMoreRef.current) {
+      return;
+    }
+
     const retry = error ? loadRetryRef.current : null;
 
     if (retry?.isConnected) {
@@ -832,11 +851,16 @@ function useLoadMoreFocus({
       .forEach((element) => {
         const id = element.dataset.partnerId;
 
-        if (id && !rendered.has(id)) rendered.set(id, element);
+        if (id && !rendered.has(id)) {
+          rendered.set(id, element);
+        }
       });
 
     for (const donor of filteredDonors) {
-      if (load.loaded.has(donor.id)) continue;
+      if (load.loaded.has(donor.id)) {
+        continue;
+      }
+
       const target = rendered.get(donor.id);
 
       if (target) {
@@ -846,14 +870,21 @@ function useLoadMoreFocus({
       }
     }
 
-    if (!lost) return;
+    if (!lost) {
+      return;
+    }
 
     const heading =
       rosterRef.current?.querySelector<HTMLElement>('[role="heading"]');
 
-    if (!heading) return;
+    if (!heading) {
+      return;
+    }
 
-    if (!heading.hasAttribute("tabindex")) heading.tabIndex = -1;
+    if (!heading.hasAttribute("tabindex")) {
+      heading.tabIndex = -1;
+    }
+
     heading.focus();
   }, [
     error,

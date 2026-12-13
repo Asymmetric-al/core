@@ -59,7 +59,10 @@ export async function runSupportMacroOnServer(
     (entry) => entry.id === input.macroId,
   );
 
-  if (!macro) throw new Error("This macro is no longer available.");
+  if (!macro) {
+    throw new Error("This macro is no longer available.");
+  }
+
   let agents: SupportAssignee[] | undefined;
   let labels: SupportLabel[] | undefined;
 

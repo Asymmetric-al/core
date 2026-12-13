@@ -94,7 +94,9 @@ const PUBLIC_SOURCES = {
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true });
+  }
 });
 
 function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
@@ -272,9 +274,11 @@ describe("mirror-ci-images: copies each listed image by digest into the organiza
     const box = sandbox();
     expect(box.run().status).toBe(0);
 
-    for (const call of box.read().calls)
-      if (call.args[0] === "inspect" || call.args[0] === "copy")
+    for (const call of box.read().calls) {
+      if (call.args[0] === "inspect" || call.args[0] === "copy") {
         expect(call.args.join(" ")).toContain("--retry-times 3");
+      }
+    }
   });
 });
 
@@ -296,7 +300,10 @@ describe("mirror-ci-images: the token", () => {
     });
     expect(calls.at(-1)?.args).toEqual(["logout", "ghcr.io"]);
 
-    for (const call of calls) expect(call.args.join(" ")).not.toContain(TOKEN);
+    for (const call of calls) {
+      expect(call.args.join(" ")).not.toContain(TOKEN);
+    }
+
     expect(result.output).not.toContain(TOKEN);
   });
 

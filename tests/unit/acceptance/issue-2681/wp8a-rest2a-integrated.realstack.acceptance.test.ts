@@ -363,7 +363,10 @@ describe.skipIf(!ADMIN_URL)(
           await s2.connect();
           opened.push(s2);
 
-          for (const s of opened) await s.query("SET ROLE service_role");
+          for (const s of opened) {
+            await s.query("SET ROLE service_role");
+          }
+
           const world = await committedWorld(db);
           fx = world.fx;
           const hosts = world.hosts;
@@ -452,10 +455,15 @@ describe.skipIf(!ADMIN_URL)(
           fake?.release();
           await firstWorker?.catch(() => undefined);
 
-          for (const s of opened) await s.end().catch(() => undefined);
+          for (const s of opened) {
+            await s.end().catch(() => undefined);
+          }
+
           await db.query("ROLLBACK").catch(() => undefined);
 
-          if (fx) await removeRest2aTenants(db, fx);
+          if (fx) {
+            await removeRest2aTenants(db, fx);
+          }
         }
       });
     });

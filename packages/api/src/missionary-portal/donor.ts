@@ -102,12 +102,16 @@ const OPTIONAL_TEXT_FIELDS = [
 function toDonorUpdatePayload(input: DonorUpdateInput) {
   const payload: Record<string, unknown> = {};
 
-  if (input.name !== undefined) payload.name = input.name.trim();
+  if (input.name !== undefined) {
+    payload.name = input.name.trim();
+  }
 
   for (const field of OPTIONAL_TEXT_FIELDS) {
     const value = input[field];
 
-    if (value !== undefined) payload[field] = optionalText(value);
+    if (value !== undefined) {
+      payload[field] = optionalText(value);
+    }
   }
 
   if (input.preferred_contact != null) {

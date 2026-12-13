@@ -359,7 +359,9 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
   }, [enableAdvancedFilters, advancedFilter]);
 
   const filteredData = React.useMemo(() => {
-    if (!advancedFilterFn) return data;
+    if (!advancedFilterFn) {
+      return data;
+    }
 
     return data.filter((row) =>
       advancedFilterFn(row, (r, columnId) => {

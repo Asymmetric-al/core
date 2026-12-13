@@ -64,7 +64,10 @@ async function auditGuardEvent(input: {
     sessionId: input.rootSessionId,
   });
 
-  if (!access) throw new Error("Dynamic workflow audit is unavailable.");
+  if (!access) {
+    throw new Error("Dynamic workflow audit is unavailable.");
+  }
+
   await claimEveSpecialistSession({
     identity: access.identity,
     sessionId: input.rootSessionId,
@@ -101,9 +104,14 @@ function approvalForInput(toolInput: unknown) {
     return { type: "denied" as const, reason: "Invalid workflow guard input." };
   }
 
-  if (parsed.data.operation === "resume") return "user-approval" as const;
+  if (parsed.data.operation === "resume") {
+    return "user-approval" as const;
+  }
 
-  if (parsed.data.operation !== "prepare") return "not-applicable" as const;
+  if (parsed.data.operation !== "prepare") {
+    return "not-applicable" as const;
+  }
+
   const record = parsed.data.plan;
 
   if (typeof record !== "object" || record === null || !("scope" in record)) {
@@ -233,8 +241,9 @@ export default defineDynamic({
         async execute(request, toolContext) {
           const rootSessionId = toolContext.session.id;
 
-          if (request.operation === "status")
+          if (request.operation === "status") {
             return eveDynamicWorkflowState.get();
+          }
 
           if (request.operation === "cancel") {
             const current = eveDynamicWorkflowState.get();

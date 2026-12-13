@@ -38,10 +38,15 @@ export async function invitationRecorder() {
     try {
       const chunks: Buffer[] = [];
 
-      for await (const chunk of req) chunks.push(chunk);
+      for await (const chunk of req) {
+        chunks.push(chunk);
+      }
+
       const batch: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 
-      if (!Array.isArray(batch)) throw new Error();
+      if (!Array.isArray(batch)) {
+        throw new Error();
+      }
 
       if (!transport.available) {
         res.writeHead(400).end(
@@ -62,8 +67,10 @@ export async function invitationRecorder() {
         if (
           item.name !== data.workflowName ||
           item.id !== data.workflowName + ":" + data.dispatchRequestId
-        )
+        ) {
           throw new Error();
+        }
+
         accepted.push(data.subject.id);
         ids.push(item.id);
         events.set(data.subject.id, { id: item.id, data });

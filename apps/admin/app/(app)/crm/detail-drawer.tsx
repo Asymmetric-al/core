@@ -174,7 +174,9 @@ function DetailDrawerStat({
 function lifetimeGivingNote(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
-  if (!detail) return null;
+  if (!detail) {
+    return null;
+  }
 
   if (detail.giftHistoryTruncated) {
     return "Includes gifts beyond the 100 listed";
@@ -184,9 +186,14 @@ function lifetimeGivingNote(
 
   for (const gift of detail.giftHistory) {
     // Lifetime giving is shown in USD; another currency can't be compared.
-    if (gift.shared.currencyCode.toUpperCase() !== "USD") return null;
+    if (gift.shared.currencyCode.toUpperCase() !== "USD") {
+      return null;
+    }
 
-    if (gift.shared.paymentStatus !== "completed") continue;
+    if (gift.shared.paymentStatus !== "completed") {
+      continue;
+    }
+
     listedCents += gift.shared.amountNetOfRefunds
       ? gift.shared.amountCents
       : gift.shared.amountCents - gift.shared.refundedAmountCents;
@@ -329,7 +336,9 @@ function DetailDrawerHighlights({
   notes: string | null;
   topFund: string | null;
 }) {
-  if (!notes && !topFund) return null;
+  if (!notes && !topFund) {
+    return null;
+  }
 
   return (
     <section
@@ -400,10 +409,16 @@ function DetailDrawerNoteComposer({
       return;
     }
 
-    if (isSaving || !parkedRef.current) return;
+    if (isSaving || !parkedRef.current) {
+      return;
+    }
+
     parkedRef.current = false;
 
-    if (document.activeElement !== formRef.current) return;
+    if (document.activeElement !== formRef.current) {
+      return;
+    }
+
     (saveDisabled ? fieldRef.current : save)?.focus();
   }, [isSaving, saveDisabled]);
 

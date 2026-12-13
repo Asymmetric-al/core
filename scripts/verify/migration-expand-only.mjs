@@ -52,12 +52,17 @@ function extractCreateFunctionSignature(
 ) {
   const match = pattern.exec(trimmed);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
+
   const name = normalizeQualifiedName(match[1]);
   const openParenIndex = match.index + match[0].length - 1;
   const parens = extractBalancedParens(trimmed, openParenIndex);
 
-  if (!parens) return null;
+  if (!parens) {
+    return null;
+  }
 
   return `${name}(${normalizeArgList(parens.inner, preserveCatalogSchema)})`;
 }
@@ -71,10 +76,16 @@ function extractFunctionTargets(listText) {
   for (const part of splitTopLevelCommas(listText)) {
     const trimmed = part.trim();
 
-    if (!trimmed) continue;
+    if (!trimmed) {
+      continue;
+    }
+
     const match = fnRe.exec(trimmed);
 
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
+
     const name = normalizeQualifiedName(match[1]);
 
     if (match[2] === "(") {
@@ -190,7 +201,9 @@ function analyzeAlterTableActions(trimmed) {
   for (const rawAction of splitTopLevelCommas(actionsText)) {
     const action = rawAction.trim();
 
-    if (!action) continue;
+    if (!action) {
+      continue;
+    }
 
     if (
       /^DROP\s+COLUMN\b/i.test(action) ||
@@ -249,7 +262,9 @@ function objectTokens(text) {
 function readObjectName(tokens, state, schema = false) {
   const first = normalizeQualifiedName(tokens.shift() ?? "");
 
-  if (schema) return first;
+  if (schema) {
+    return first;
+  }
 
   if (tokens[0] === ".") {
     tokens.shift();
@@ -261,7 +276,10 @@ function readObjectName(tokens, state, schema = false) {
 }
 
 function take(tokens, ...words) {
-  if (!words.every((word, i) => tokens[i] === word)) return false;
+  if (!words.every((word, i) => tokens[i] === word)) {
+    return false;
+  }
+
   tokens.splice(0, words.length);
 
   return true;
@@ -273,7 +291,10 @@ const PATH_CHANGE =
 function doCommands(text, bodies) {
   const body = /^DO\b[^$]*\$(\d+)\$/i.exec(text);
 
-  if (!body) return null;
+  if (!body) {
+    return null;
+  }
+
   const block = bodies[Number(body[1])];
   const cleaned = stripCommentsAndLiteralsFromSql(block.text, []);
 
@@ -295,7 +316,10 @@ function doCommands(text, bodies) {
         outsideNames,
       );
 
-    if (!prefix) continue;
+    if (!prefix) {
+      continue;
+    }
+
     const start = prefix.index + prefix[0].length;
     const offset = part.text.slice(0, start).trimStart().split("\n").length - 1;
     commands.push({
@@ -319,7 +343,10 @@ function* priorCommands(sql) {
 }
 
 function indexBuild(text, state) {
-  if (!/^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(text)) return null;
+  if (!/^CREATE\s+(?:UNIQUE\s+)?INDEX\b/i.test(text)) {
+    return null;
+  }
+
   const tokens = objectTokens(text);
   take(tokens, "create");
   const unique = take(tokens, "unique");
@@ -328,7 +355,10 @@ function indexBuild(text, state) {
   const guarded = take(tokens, "if", "not", "exists");
   const name = normalizeQualifiedName(tokens.shift() ?? "");
 
-  if (!take(tokens, "on")) return null;
+  if (!take(tokens, "on")) {
+    return null;
+  }
+
   const only = take(tokens, "only");
 
   const schema =
@@ -350,16 +380,26 @@ function indexBuild(text, state) {
 
 function matchesPriorIndex(build, earlierSql) {
   for (const sql of earlierSql ?? []) {
-    if (!sql.toLowerCase().includes(build.name.toLowerCase())) continue;
+    if (!sql.toLowerCase().includes(build.name.toLowerCase())) {
+      continue;
+    }
+
     const state = { changedPath: false };
 
     for (const { text } of priorCommands(sql)) {
-      if (PATH_CHANGE.test(text)) state.changedPath = true;
+      if (PATH_CHANGE.test(text)) {
+        state.changedPath = true;
+      }
+
       const prior = indexBuild(text, state);
 
-      if (prior?.name !== build.name) continue;
+      if (prior?.name !== build.name) {
+        continue;
+      }
 
-      if (!prior.table) return false;
+      if (!prior.table) {
+        return false;
+      }
 
       if (
         prior.target === build.target &&
@@ -368,8 +408,9 @@ function matchesPriorIndex(build, earlierSql) {
           prior.only !== build.only ||
           prior.definition.some((token) => token === "'" || token === "$") ||
           JSON.stringify(prior.definition) !== JSON.stringify(build.definition))
-      )
+      ) {
         return false;
+      }
     }
   }
 
@@ -377,19 +418,30 @@ function matchesPriorIndex(build, earlierSql) {
 }
 
 function isNewConcurrentIndexPair(statements, earlierSql) {
-  if (!earlierSql || statements.length !== 2) return false;
+  if (!earlierSql || statements.length !== 2) {
+    return false;
+  }
+
   const dropFirst = /^\s*DROP\s+INDEX\b/i.test(statements[0].text);
   const drop = statements[dropFirst ? 0 : 1];
 
-  if (!/^\s*DROP\s+INDEX\b/i.test(drop.text)) return false;
+  if (!/^\s*DROP\s+INDEX\b/i.test(drop.text)) {
+    return false;
+  }
+
   const tokens = objectTokens(drop.text);
 
-  if (!take(tokens, "drop", "index", "concurrently", "if", "exists"))
+  if (!take(tokens, "drop", "index", "concurrently", "if", "exists")) {
     return false;
+  }
+
   const state = { changedPath: false };
   const target = readObjectName(tokens, state);
 
-  if (tokens.length) return false;
+  if (tokens.length) {
+    return false;
+  }
+
   const build = indexBuild(statements[dropFirst ? 1 : 0].text.trim(), state);
 
   return (
@@ -408,7 +460,9 @@ function readPrivileges(tokens) {
   do {
     const name = tokens.shift();
 
-    if (name === "all") take(tokens, "privileges");
+    if (name === "all") {
+      take(tokens, "privileges");
+    }
 
     if (take(tokens, "(")) {
       do {
@@ -418,7 +472,9 @@ function readPrivileges(tokens) {
         });
       } while (take(tokens, ","));
 
-      if (!take(tokens, ")")) return [];
+      if (!take(tokens, ")")) {
+        return [];
+      }
     } else {
       privileges.push({ name, column: null });
     }
@@ -431,7 +487,9 @@ function readAccess(tokens, state, revoke) {
   const optionOnly = revoke && take(tokens, "grant", "option", "for");
   const privileges = readPrivileges(tokens);
 
-  if (!take(tokens, "on")) return;
+  if (!take(tokens, "on")) {
+    return;
+  }
 
   const bulk = take(tokens, "all", "tables", "in", "schema")
     ? "table"
@@ -463,14 +521,19 @@ function readAccess(tokens, state, revoke) {
     objects.push({ target, certain: Boolean(name) });
   } while (take(tokens, ","));
 
-  if (!take(tokens, revoke ? "from" : "to")) return;
+  if (!take(tokens, revoke ? "from" : "to")) {
+    return;
+  }
+
   const roles = [];
 
   do {
     take(tokens, "group");
     const role = normalizeQualifiedName(tokens.shift() ?? "");
 
-    if (OBJECT_ROLES.has(role)) roles.push(role);
+    if (OBJECT_ROLES.has(role)) {
+      roles.push(role);
+    }
   } while (take(tokens, ","));
 
   const withOption = take(tokens, "with", "grant", "option");
@@ -509,18 +572,27 @@ function isFresh(state, kind, target) {
 }
 
 function trackPrivileges(tokens, state, line, revoke, possible) {
-  if (!revoke && possible) return;
+  if (!revoke && possible) {
+    return;
+  }
+
   const access = readAccess(tokens, state, revoke);
 
-  if (!access) return;
+  if (!access) {
+    return;
+  }
 
   const { bulk, kind, objects, roles, privileges, optionOnly, cascade } =
     access;
 
   for (const { target, certain } of objects) {
-    if (!certain && !revoke) continue;
+    if (!certain && !revoke) {
+      continue;
+    }
 
-    if (!bulk && !cascade && isFresh(state, kind, target)) continue;
+    if (!bulk && !cascade && isFresh(state, kind, target)) {
+      continue;
+    }
 
     if (!revoke && kind === "table" && !bulk) {
       const view = state.rebuiltViews.get(target);
@@ -546,8 +618,10 @@ function trackPrivileges(tokens, state, line, revoke, possible) {
                 p.column === column &&
                 p.optionOnly === optionOnly,
             )
-          )
+          ) {
             continue;
+          }
+
           const privilege = name.toUpperCase() + (column ? ` (${column})` : "");
           pending.push({
             name,
@@ -589,14 +663,22 @@ function priorViewAccess(target, earlierSql) {
   let uncertain = false;
 
   for (const sql of earlierSql ?? []) {
-    if (!/\b(?:VIEW|GRANT|OWNER)\b/i.test(sql)) continue;
+    if (!/\b(?:VIEW|GRANT|OWNER)\b/i.test(sql)) {
+      continue;
+    }
+
     const state = { changedPath: false };
     let roleChanged = false;
 
     for (const { text } of priorCommands(sql)) {
-      if (PATH_CHANGE.test(text)) state.changedPath = true;
+      if (PATH_CHANGE.test(text)) {
+        state.changedPath = true;
+      }
 
-      if (ROLE_CHANGE.test(text)) roleChanged = true;
+      if (ROLE_CHANGE.test(text)) {
+        roleChanged = true;
+      }
+
       const head = VIEW_CREATE.exec(text) ?? VIEW_OWNER.exec(text);
 
       if (head) {
@@ -607,7 +689,9 @@ function priorViewAccess(target, earlierSql) {
         if (view === target || (!view && local === name)) {
           known = true;
 
-          if (!view || roleChanged || VIEW_OWNER.test(text)) uncertain = true;
+          if (!view || roleChanged || VIEW_OWNER.test(text)) {
+            uncertain = true;
+          }
         }
 
         continue;
@@ -625,19 +709,28 @@ function priorViewAccess(target, earlierSql) {
           splitTopLevelCommas(scope[1])
             .map(normalizeQualifiedName)
             .includes(schema)
-        )
+        ) {
           uncertain = true;
+        }
+
         continue;
       }
 
-      if (!/^GRANT\b/i.test(text)) continue;
+      if (!/^GRANT\b/i.test(text)) {
+        continue;
+      }
+
       const access = readAccess(objectTokens(text).slice(1), state, false);
 
-      if (access?.kind !== "table") continue;
+      if (access?.kind !== "table") {
+        continue;
+      }
 
       for (const object of access.objects) {
         if (access.bulk) {
-          if (object.target !== "ALL TABLES IN SCHEMA " + schema) continue;
+          if (object.target !== "ALL TABLES IN SCHEMA " + schema) {
+            continue;
+          }
         } else if (
           !object.certain &&
           normalizeQualifiedName(object.target) === name
@@ -646,7 +739,9 @@ function priorViewAccess(target, earlierSql) {
           uncertain = true;
         } else if (object.target === target) {
           known = true;
-        } else continue;
+        } else {
+          continue;
+        }
 
         for (const role of access.roles) {
           for (const privilege of access.privileges) {
@@ -657,13 +752,18 @@ function priorViewAccess(target, earlierSql) {
     }
   }
 
-  if (!known && !needed.length) return null;
+  if (!known && !needed.length) {
+    return null;
+  }
 
   return { needed, uncertain: uncertain || !needed.length };
 }
 
 function findObjectChanges(statements, bodies, earlierSql) {
-  if (isNewConcurrentIndexPair(statements, earlierSql)) return [];
+  if (isNewConcurrentIndexPair(statements, earlierSql)) {
+    return [];
+  }
+
   const findings = [];
 
   const state = {
@@ -682,7 +782,9 @@ function findObjectChanges(statements, bodies, earlierSql) {
     findings.push(...state.drops.values(), ...state.unresolved);
 
     for (const { finding, needed, uncertain } of state.rebuiltViews.values()) {
-      if (!uncertain && !needed.length) continue;
+      if (!uncertain && !needed.length) {
+        continue;
+      }
 
       const access = uncertain
         ? "review prior owner and grants"
@@ -698,7 +800,9 @@ function findObjectChanges(statements, bodies, earlierSql) {
     }
 
     for (const group of state.revokes.values()) {
-      for (const { finding } of group) findings.push(finding);
+      for (const { finding } of group) {
+        findings.push(finding);
+      }
     }
 
     state.drops.clear();
@@ -709,7 +813,10 @@ function findObjectChanges(statements, bodies, earlierSql) {
   };
 
   const command = (text, line, possible = false) => {
-    if (ROLE_CHANGE.test(text)) state.changedRole = true;
+    if (ROLE_CHANGE.test(text)) {
+      state.changedRole = true;
+    }
+
     const owner = VIEW_OWNER.exec(text);
 
     if (owner && state.rebuiltViews.size) {
@@ -719,7 +826,9 @@ function findObjectChanges(statements, bodies, earlierSql) {
       );
 
       for (const [name, view] of state.rebuiltViews) {
-        if (!target || name === target) view.uncertain = true;
+        if (!target || name === target) {
+          view.uncertain = true;
+        }
       }
     }
 
@@ -735,10 +844,14 @@ function findObjectChanges(statements, bodies, earlierSql) {
       return;
     }
 
-    if (!/^(?:DROP|CREATE|REVOKE|GRANT)\b/i.test(text)) return;
-
-    if (/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i.test(text))
+    if (!/^(?:DROP|CREATE|REVOKE|GRANT)\b/i.test(text)) {
       return;
+    }
+
+    if (/^CREATE\s+(?:OR\s+REPLACE\s+)?(?:FUNCTION|PROCEDURE)\b/i.test(text)) {
+      return;
+    }
+
     const tokens = objectTokens(text);
     const verb = tokens.shift();
 
@@ -750,27 +863,40 @@ function findObjectChanges(statements, bodies, earlierSql) {
 
     const create = verb === "create";
 
-    if (create && possible) return;
+    if (create && possible) {
+      return;
+    }
+
     const replace = create && take(tokens, "or", "replace");
 
     if (
       create &&
       ["constraint", "unique", "unlogged", "recursive"].includes(tokens[0])
-    )
+    ) {
       tokens.shift();
+    }
 
     const kind = take(tokens, "materialized", "view")
       ? "materialized_view"
       : tokens.shift();
 
-    if (!OBJECT_KINDS.has(kind) || (!create && kind === "table")) return;
+    if (!OBJECT_KINDS.has(kind) || (!create && kind === "table")) {
+      return;
+    }
+
     const concurrent = kind === "index" && take(tokens, "concurrently");
 
-    if (create && take(tokens, "if", "not", "exists")) return;
+    if (create && take(tokens, "if", "not", "exists")) {
+      return;
+    }
 
-    if (create && kind === "schema" && take(tokens, "authorization")) return;
+    if (create && kind === "schema" && take(tokens, "authorization")) {
+      return;
+    }
 
-    if (!create) take(tokens, "if", "exists");
+    if (!create) {
+      take(tokens, "if", "exists");
+    }
 
     const cascade =
       !create &&
@@ -787,14 +913,20 @@ function findObjectChanges(statements, bodies, earlierSql) {
         const name = normalizeQualifiedName(tokens.shift() ?? "");
         const on = tokens.indexOf("on");
 
-        if (on === -1) return;
+        if (on === -1) {
+          return;
+        }
+
         tokens.splice(0, on + 1);
         const table = readObjectName(tokens, state);
         target = table && name + " ON " + table;
       } else if (create && kind === "index") {
         const build = indexBuild(text, state);
 
-        if (!build?.target) return;
+        if (!build?.target) {
+          return;
+        }
+
         const drop = state.drops.get("index " + build.target);
 
         if (drop && !matchesPriorIndex(build, earlierSql)) {
@@ -812,26 +944,38 @@ function findObjectChanges(statements, bodies, earlierSql) {
       const key = kind + " " + target;
 
       if (create) {
-        if (!target || concurrent) return;
+        if (!target || concurrent) {
+          return;
+        }
+
         const finding = state.drops.get(key);
 
         if (finding && view) {
           const prior = priorViewAccess(target, earlierSql);
 
           if (prior) {
-            if (state.changedRole) prior.uncertain = true;
+            if (state.changedRole) {
+              prior.uncertain = true;
+            }
+
             state.rebuiltViews.set(target, { finding, ...prior });
           }
         }
 
-        if (!state.drops.delete(key) && !replace) state.fresh.add(key);
+        if (!state.drops.delete(key) && !replace) {
+          state.fresh.add(key);
+        }
 
         return;
       }
 
-      if (view) state.rebuiltViews.delete(target);
+      if (view) {
+        state.rebuiltViews.delete(target);
+      }
 
-      if (target && state.fresh.delete(key) && !cascade) continue;
+      if (target && state.fresh.delete(key) && !cascade) {
+        continue;
+      }
 
       const finding = {
         kind: "DROP_" + kind.toUpperCase(),
@@ -845,16 +989,20 @@ function findObjectChanges(statements, bodies, earlierSql) {
           : text,
       };
 
-      if (!target || concurrent || cascade) state.unresolved.push(finding);
-      else if (!state.drops.has(key)) state.drops.set(key, finding);
+      if (!target || concurrent || cascade) {
+        state.unresolved.push(finding);
+      } else if (!state.drops.has(key)) {
+        state.drops.set(key, finding);
+      }
     } while (take(tokens, ","));
   };
 
   for (const piece of statements) {
     const text = piece.text.trim();
 
-    if (!transaction.active && /^(?:BEGIN|START\s+TRANSACTION)\b/i.test(text))
+    if (!transaction.active && /^(?:BEGIN|START\s+TRANSACTION)\b/i.test(text)) {
       finish();
+    }
 
     if (transaction.consume(text)) {
       if (/^(?:COMMIT|END)\b/i.test(text)) {
@@ -873,8 +1021,10 @@ function findObjectChanges(statements, bodies, earlierSql) {
       /^(?:(?:CREATE|DROP)\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY|REINDEX\b.*\bCONCURRENTLY)\b/i.test(
         text,
       )
-    )
+    ) {
       finish();
+    }
+
     const commands = doCommands(text, bodies);
 
     if (!commands) {
@@ -893,7 +1043,9 @@ function findObjectChanges(statements, bodies, earlierSql) {
           finish();
         }
 
-        if (rollback) start = structuredClone(state);
+        if (rollback) {
+          start = structuredClone(state);
+        }
       } else {
         command(part.text, part.line, part.possible);
       }
@@ -969,7 +1121,10 @@ export function findDestructiveStatements(
     const trimmed = text.trim();
 
     if (/^(?:BEGIN|START\s+TRANSACTION)\b/i.test(trimmed)) {
-      if (!inTransaction) closeTransaction();
+      if (!inTransaction) {
+        closeTransaction();
+      }
+
       inTransaction = true;
       continue;
     }
@@ -1120,7 +1275,9 @@ export function findDestructiveStatements(
         const targets = extractFunctionTargets(revokeMatch[2]);
         const roles = extractProtectedRoles(revokeMatch[3]);
 
-        if (roles.length > 0) transaction.protectedGrant = true;
+        if (roles.length > 0) {
+          transaction.protectedGrant = true;
+        }
 
         for (const target of targets) {
           if (target.hasArgs && freshlyCreatedFunctions.has(target.signature)) {
@@ -1156,7 +1313,9 @@ export function findDestructiveStatements(
         const targets = extractFunctionTargets(grantMatch[2]);
         const roles = extractProtectedRoles(grantMatch[3]);
 
-        if (roles.length > 0) transaction.protectedGrant = true;
+        if (roles.length > 0) {
+          transaction.protectedGrant = true;
+        }
 
         for (const target of targets) {
           for (const role of roles) {
@@ -1399,7 +1558,10 @@ export function verifyMigrationExpandOnly({
       .sort();
 
     for (const name of allMigrations) {
-      if (targetBasenames.has(name)) continue;
+      if (targetBasenames.has(name)) {
+        continue;
+      }
+
       const priorSql = readFileSync(path.join(migrationsDir, name), "utf8");
 
       for (const fnName of extractDefinedFunctionNames(priorSql)) {
@@ -1462,9 +1624,13 @@ export function verifyMigrationExpandOnly({
     if (header) {
       reviewedFiles.push({ file, header, count: hazards.length });
 
-      for (const hazard of hazards) reviewedLocks.push({ file, ...hazard });
+      for (const hazard of hazards) {
+        reviewedLocks.push({ file, ...hazard });
+      }
     } else if (hazards.length > 0) {
-      for (const hazard of hazards) lockViolations.push({ file, ...hazard });
+      for (const hazard of hazards) {
+        lockViolations.push({ file, ...hazard });
+      }
 
       for (const problem of lockReviewedHeaderProblems(sql)) {
         headerProblems.push({ file, ...problem });

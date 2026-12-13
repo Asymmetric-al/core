@@ -160,7 +160,10 @@ const STORED_SENDER = {
 };
 
 async function senderAnswer(name: string, args: Record<string, unknown>) {
-  if (name !== "mail_read_test_sender") return undefined;
+  if (name !== "mail_read_test_sender") {
+    return undefined;
+  }
+
   const row = await testSenderMock(args);
 
   return { data: row ? { ...STORED_SENDER, ...row } : null, error: null };

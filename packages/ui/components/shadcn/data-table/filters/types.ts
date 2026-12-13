@@ -301,9 +301,13 @@ export function filterGroupsOf(
   if (filter.groups.length === 0) {
     const [first] = filter.conditions;
 
-    if (!first) return [];
+    if (!first) {
+      return [];
+    }
 
-    if (filter.logic === "or") return filter.conditions.map(single);
+    if (filter.logic === "or") {
+      return filter.conditions.map(single);
+    }
 
     return [{ id: `group-${first.id}`, conditions: filter.conditions }];
   }
@@ -329,7 +333,9 @@ export function filterStateOfGroups(
   const filled = groups.filter((group) => group.conditions.length > 0);
   const [first] = filled;
 
-  if (!first) return createEmptyFilterState();
+  if (!first) {
+    return createEmptyFilterState();
+  }
 
   if (filled.length === 1) {
     return { logic: "and", conditions: first.conditions, groups: [] };

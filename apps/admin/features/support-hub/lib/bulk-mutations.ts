@@ -71,9 +71,13 @@ export function describeBulkReport(
   successMessage: string,
   failureMessage: string,
 ): BulkReportToast | null {
-  if (report.total === 0) return null;
+  if (report.total === 0) {
+    return null;
+  }
 
-  if (report.failed === 0) return { tone: "success", message: successMessage };
+  if (report.failed === 0) {
+    return { tone: "success", message: successMessage };
+  }
 
   if (report.unknown > 0 || report.held > 0) {
     return { tone: "warning", message: mayHaveBeenMade(report) };
@@ -93,7 +97,9 @@ export function describeBulkReport(
 }
 
 function toError(reason: unknown): Error | null {
-  if (reason === undefined) return null;
+  if (reason === undefined) {
+    return null;
+  }
 
   return reason instanceof Error ? reason : new Error(String(reason));
 }

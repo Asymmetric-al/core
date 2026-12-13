@@ -47,13 +47,21 @@ export const RUNS_PAGE_SIZE = 50;
 
 /** The role (or trusted script) that a workflow node runs as. */
 export function nodeRole(workflow: string, node: string): string {
-  if (workflow === "core-deliver") return NODE_ROLES[node] ?? "Trusted script";
+  if (workflow === "core-deliver") {
+    return NODE_ROLES[node] ?? "Trusted script";
+  }
 
-  if (workflow === "core-select" && node === "rank") return "Samson";
+  if (workflow === "core-select" && node === "rank") {
+    return "Samson";
+  }
 
-  if (workflow === "core-answer" && node === "answer") return "Samson";
+  if (workflow === "core-answer" && node === "answer") {
+    return "Samson";
+  }
 
-  if (workflow === "core-analyze" && node === "analyst") return "Analyst";
+  if (workflow === "core-analyze" && node === "analyst") {
+    return "Analyst";
+  }
 
   return "Trusted script";
 }
@@ -76,7 +84,9 @@ export function linkedIssues(
       (issue.lease?.live && issue.lease.runId === runId),
   );
 
-  if (current.length || !history) return current.map((issue) => issue.issue);
+  if (current.length || !history) {
+    return current.map((issue) => issue.issue);
+  }
 
   // The server links every recorded round (Snapshot.runIssues); summaries
   // carry only the latest rounds.
@@ -129,13 +139,15 @@ function IssueLinks({
   issues: number[] | null;
   empty: string;
 }) {
-  if (issues === null)
+  if (issues === null) {
     return (
       <span className="text-muted-foreground">Factory state unavailable</span>
     );
+  }
 
-  if (!issues.length)
+  if (!issues.length) {
     return <span className="text-muted-foreground">{empty}</span>;
+  }
 
   return (
     <span className="flex flex-wrap gap-1">
@@ -253,10 +265,15 @@ function agentRows(details: Record<string, RunDetailView>) {
   for (const detail of Object.values(details)) {
     const { run } = detail;
 
-    if (run.status !== "running" && run.status !== "paused") continue;
+    if (run.status !== "running" && run.status !== "paused") {
+      continue;
+    }
+
     const running = detail.nodes.filter((node) => node.state === "running");
 
-    if (!running.length) idle.push(run);
+    if (!running.length) {
+      idle.push(run);
+    }
 
     for (const node of running) {
       const timing = detail.timings[node.node_id] ?? null;
@@ -431,10 +448,15 @@ function isStatusFilter(value: unknown): value is StatusFilter {
 }
 
 function matches(run: Run, search: string, status: StatusFilter) {
-  if (status !== "all" && run.status !== status) return false;
+  if (status !== "all" && run.status !== status) {
+    return false;
+  }
+
   const needle = search.trim().toLowerCase();
 
-  if (!needle) return true;
+  if (!needle) {
+    return true;
+  }
 
   return [run.workflow_name, run.id, run.user_message].some((field) =>
     field.toLowerCase().includes(needle),
@@ -496,7 +518,9 @@ function RunList({
             items={STATUS_ITEMS}
             value={status}
             onValueChange={(value) => {
-              if (isStatusFilter(value)) setStatus(value);
+              if (isStatusFilter(value)) {
+                setStatus(value);
+              }
             }}
           >
             <SelectTrigger

@@ -228,7 +228,10 @@ describe("recordDocumentCutoverApproval", () => {
     // Mutating a read copy never affects the stored record.
     const copy = await store.getById(first.proofId);
 
-    if (copy) copy.outcome = "stop_the_line";
+    if (copy) {
+      copy.outcome = "stop_the_line";
+    }
+
     expect((await store.getById(first.proofId))?.outcome).toBe(
       "clean_preproduction_proof",
     );

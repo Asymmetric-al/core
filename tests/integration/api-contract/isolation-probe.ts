@@ -25,16 +25,23 @@ export async function readAllPages<T, E>(
   readRange: (from: number, to: number) => Promise<Page<T, E>>,
   pageSize: number,
 ): Promise<Page<T, E>> {
-  if (!Number.isInteger(pageSize) || pageSize <= 0)
+  if (!Number.isInteger(pageSize) || pageSize <= 0) {
     throw new Error(`page size must be a positive integer, got ${pageSize}`);
+  }
+
   const rows: T[] = [];
 
   for (let from = 0; ;) {
     const page = await readRange(from, from + pageSize - 1);
 
-    if ("error" in page) return page;
+    if ("error" in page) {
+      return page;
+    }
 
-    if (page.rows.length === 0) return { rows };
+    if (page.rows.length === 0) {
+      return { rows };
+    }
+
     rows.push(...page.rows);
     from += page.rows.length;
   }
@@ -50,7 +57,10 @@ export function isRefusalOf(
   error: { code?: string | null; message?: string | null },
   relation: Relation,
 ): boolean {
-  if (error.code !== "42501") return false;
+  if (error.code !== "42501") {
+    return false;
+  }
+
   const named = RELATION_REFUSAL.exec((error.message ?? "").trim());
 
   return named?.[1] === relation.table;

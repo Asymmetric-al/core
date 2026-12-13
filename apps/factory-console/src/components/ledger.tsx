@@ -118,7 +118,9 @@ function SearchForm({
           onChange={(event) => {
             setText(event.target.value);
 
-            if (!event.target.value) onSearch("");
+            if (!event.target.value) {
+              onSearch("");
+            }
           }}
         />
         <Button type="submit" variant="outline">
@@ -153,8 +155,9 @@ function FilterSelect<Value extends string>({
         items={items}
         value={value}
         onValueChange={(next) => {
-          if (typeof next === "string" && next in items)
+          if (typeof next === "string" && next in items) {
             onChange(next as Value);
+          }
         }}
       >
         <SelectTrigger id={id} aria-labelledby={labelId} className="w-full">

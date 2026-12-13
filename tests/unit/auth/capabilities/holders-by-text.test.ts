@@ -95,8 +95,9 @@ describe("capability holders, derived from the accepted text rather than the bun
       it.each(memberRoles())(
         "a %s row does not hold it, with the flag set or not",
         (role) => {
-          for (const flag of [false, true])
+          for (const flag of [false, true]) {
             expect(held(role, null, flag).has(capability)).toBe(false);
+          }
         },
       );
     },
@@ -106,14 +107,17 @@ describe("capability holders, derived from the accepted text rather than the bun
     "%s has no holder (%s)",
     (capability) => {
       it("no staff row holds it, with the administrator flag set or not", () => {
-        for (const { subrole, flag } of STAFF_ROWS)
+        for (const { subrole, flag } of STAFF_ROWS) {
           expect(held("staff", subrole, flag).has(capability)).toBe(false);
+        }
       });
 
       it("no member row holds it, with the flag set or not", () => {
-        for (const role of memberRoles())
-          for (const flag of [false, true])
+        for (const role of memberRoles()) {
+          for (const flag of [false, true]) {
             expect(held(role, null, flag).has(capability)).toBe(false);
+          }
+        }
       });
     },
   );
@@ -122,8 +126,9 @@ describe("capability holders, derived from the accepted text rather than the bun
     it.each(memberRows())(
       "a %s row holds exactly %j, with the administrator flag set or not, since the flag counts only on a staff row",
       (role, capabilities) => {
-        for (const flag of [false, true])
+        for (const flag of [false, true]) {
           expect([...held(role, null, flag)].sort()).toEqual(capabilities);
+        }
       },
     );
 

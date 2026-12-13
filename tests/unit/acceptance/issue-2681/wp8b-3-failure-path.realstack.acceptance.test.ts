@@ -213,12 +213,17 @@ describe.skipIf(!ADMIN_URL)(
       await pay(db, intake);
       await role(db, null);
 
-      for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+      for (const statement of GUARD_TEST_REVOKES) {
+        await db.query(statement);
+      }
+
       await onBeforeGiftLookup?.(intake.donationId);
       const id = (await giftOf(db, intake.donationId))?.id;
 
-      if (typeof id !== "string")
+      if (typeof id !== "string") {
         throw new Error("Fixture did not stage a gift");
+      }
+
       await db.query("COMMIT");
 
       return { fx, financeA, id, donation: intake.donationId as string };
@@ -246,10 +251,11 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0] as { waiting: boolean };
 
-      if (!waiting)
+      if (!waiting) {
         throw new Error(
           `${wait}: pid ${pid} was not waiting on pid ${holder} within ${ms} ms`,
         );
+      }
     }
 
     async function settlesWithin(work: Promise<unknown>, ms: number) {
@@ -290,10 +296,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT pg_try_advisory_lock($1) AS held", [PAUSE_KEY])
       ).rows[0] as { held: boolean };
 
-      if (!held)
+      if (!held) {
         throw new Error(
           `the pause key ${PAUSE_KEY} is held by another session`,
         );
+      }
     }
 
     async function releasePause() {
@@ -301,29 +308,34 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT pg_advisory_unlock($1) AS released", [PAUSE_KEY])
       ).rows[0] as { released: boolean };
 
-      if (!released)
+      if (!released) {
         throw new Error(
           "the pause was released by a session that does not hold it",
         );
+      }
     }
 
     async function closeWorkers(workers: pg.Client[], pids: number[]) {
       const closing = Promise.allSettled(workers.map((c) => c.end()));
 
-      if (await settlesWithin(closing, 2000)) return;
+      if (await settlesWithin(closing, 2000)) {
+        return;
+      }
 
-      if (pids.length > 0)
+      if (pids.length > 0) {
         await db
           .query(
             "SELECT pg_terminate_backend(pid) FROM unnest($1::int[]) AS pid",
             [pids],
           )
           .catch(() => undefined);
+      }
 
-      if (!(await settlesWithin(closing, 2000)))
+      if (!(await settlesWithin(closing, 2000))) {
         throw new Error(
           `the case's sessions ${pids.join(", ")} were still open 2000 ms after their termination`,
         );
+      }
     }
 
     async function scenario(
@@ -342,7 +354,10 @@ describe.skipIf(!ADMIN_URL)(
         await Promise.all([w.connect(), s.connect()]);
         pids.push(...(await Promise.all([pidOf(w), pidOf(s)])));
 
-        for (const statement of FAULT) await db.query(statement);
+        for (const statement of FAULT) {
+          await db.query(statement);
+        }
+
         await fn({ ...made, w, s });
       } finally {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -437,18 +452,21 @@ describe.skipIf(!ADMIN_URL)(
 
       const blockedAt = await waitStarted(0, WAIT_MS);
 
-      if (blockedAt === null)
+      if (blockedAt === null) {
         throw new Error(
           `the post: pid ${pid} was not waiting on a lock within ${WAIT_MS} ms`,
         );
+      }
+
       expect(
         (await db.query("SELECT pg_cancel_backend($1) AS cancelled", [pid]))
           .rows[0].cancelled,
       ).toBe(true);
       const recoveredAt = await waitStarted(blockedAt, recoveryTimeoutMs);
 
-      if (recoveredAt === null)
+      if (recoveredAt === null) {
         throw new Error("No recovery lock wait observed after cancellation");
+      }
 
       return { run, pid, recoveredAt };
     }
@@ -504,7 +522,9 @@ describe.skipIf(!ADMIN_URL)(
       await within("s beginning", s.query("BEGIN"));
       await s.query(`SET LOCAL lock_timeout = '${boundMs}ms'`);
 
-      if (beforeGate) await within("s's work before the hand-off", beforeGate);
+      if (beforeGate) {
+        await within("s's work before the hand-off", beforeGate);
+      }
 
       if (workerAhead) {
         await releasePause();
@@ -521,11 +541,16 @@ describe.skipIf(!ADMIN_URL)(
         table: relation,
       });
 
-      if (!workerAhead) await releasePause();
+      if (!workerAhead) {
+        await releasePause();
+      }
+
       const taken = await within(taking, gate);
 
-      if (!taken.ok && taken.code === "55P03")
+      if (!taken.ok && taken.code === "55P03") {
         throw new Error(`${taking}: not granted within ${boundMs} ms`);
+      }
+
       expect(said(taken)).toBe("committed");
       await waitUntilWaiting(
         `the worker's recovery waiting on s for ${relation}`,
@@ -588,11 +613,12 @@ describe.skipIf(!ADMIN_URL)(
       "rechecks the committed %s state before recording a posting failure",
       (state) =>
         scenario(4801, async ({ fx, id, donation, w, s }) => {
-          if (["voided", "pending", "succeeded"].includes(state))
+          if (["voided", "pending", "succeeded"].includes(state)) {
             for (let i = 0; i < 2; i++) {
               await prepare(w, id, "40001", false);
               await finish(w, launch(w, AUTO_POST, [id]));
             }
+          }
 
           const before = await failuresOf(id);
           await s.query("BEGIN");
@@ -605,24 +631,26 @@ describe.skipIf(!ADMIN_URL)(
             [id],
           );
 
-          if (["refunded", "voided", "failed"].includes(state))
+          if (["refunded", "voided", "failed"].includes(state)) {
             await replica(
               s,
               "UPDATE public.staged_gifts SET status=$2 WHERE id=$1",
               [id, state],
             );
-          else if (state === "partial")
+          } else if (state === "partial") {
             await replica(
               s,
               "UPDATE public.donations SET refund_amount=1 WHERE id=$1",
               [donation],
             );
-          else
+          } else {
             await replica(
               s,
               "INSERT INTO public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_outcome,finalized_at) VALUES($1,$2,$3,1,CASE WHEN $3='claimed' THEN 'claimed' ELSE 'finalized' END,CASE WHEN $3='claimed' THEN NULL ELSE jsonb_build_object('status',$3::text) END,CASE WHEN $3='claimed' THEN NULL ELSE now() END)",
               [fx.A.tenant, donation, state],
             );
+          }
+
           const { run } = await cancelBlockedPost(w, id);
           await s.query("COMMIT");
 

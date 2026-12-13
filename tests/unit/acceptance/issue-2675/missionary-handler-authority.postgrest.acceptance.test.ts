@@ -169,16 +169,20 @@ describe.skipIf(!configured)(
     }
 
     beforeAll(async () => {
-      if (!url || !anon || !key || !database)
+      if (!url || !anon || !key || !database) {
         throw Error(
           "Set all four MISSIONARY_IT settings for the disposable local stack",
         );
+      }
 
-      for (const addr of [url, database])
+      for (const addr of [url, database]) {
         if (
           !["localhost", "127.0.0.1", "[::1]"].includes(new URL(addr).hostname)
-        )
+        ) {
           throw Error("Only a local disposable stack is supported");
+        }
+      }
+
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
       const primary = await createAuthUser();
@@ -192,11 +196,12 @@ describe.skipIf(!configured)(
       await db.query("begin");
 
       try {
-        for (const org of orgs)
+        for (const org of orgs) {
           await db.query(
             "insert into public.tenants(id,name,slug) values ($1::uuid,'WP2H',$1::uuid::text)",
             [org.tenant],
           );
+        }
 
         for (const org of orgs) {
           await db.query(
@@ -240,7 +245,9 @@ describe.skipIf(!configured)(
       }
     });
     afterAll(async () => {
-      if (!db) return;
+      if (!db) {
+        return;
+      }
 
       try {
         if (installed) {
@@ -250,11 +257,13 @@ describe.skipIf(!configured)(
             "donor_activities",
             "follower_requests",
             "missionary_tasks",
-          ])
+          ]) {
             await db.query(
               "delete from public." + table + " where donor_id=any($1::uuid[])",
               [orgs.map((org) => org.donor)],
             );
+          }
+
           await db.query("delete from public.donors where id=any($1::uuid[])", [
             orgs.map((org) => org.donor),
           ]);
@@ -264,11 +273,13 @@ describe.skipIf(!configured)(
           );
           await db.query("delete from auth.users where id=$1", [person]);
 
-          for (const table of ["missionaries", "parties", "legal_entities"])
+          for (const table of ["missionaries", "parties", "legal_entities"]) {
             await db.query(
               `delete from public.${table} where tenant_id=any($1::uuid[])`,
               [orgs.map((org) => org.tenant)],
             );
+          }
+
           await db.query(
             "delete from public.tenants where id=any($1::uuid[])",
             [orgs.map((org) => org.tenant)],
@@ -276,13 +287,18 @@ describe.skipIf(!configured)(
           await db.query("commit");
         }
       } finally {
-        if (publicEnv.url === undefined)
+        if (publicEnv.url === undefined) {
           delete process.env.NEXT_PUBLIC_SUPABASE_URL;
-        else process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
+        } else {
+          process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
+        }
 
-        if (publicEnv.key === undefined)
+        if (publicEnv.key === undefined) {
           delete process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-        else process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
+        } else {
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
+        }
+
         await db.end();
       }
     });

@@ -7,21 +7,27 @@ function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const file = path.join(dir, entry.name);
 
-    if (entry.isDirectory())
+    if (entry.isDirectory()) {
       return ["node_modules", "dist", "tests", ".turbo"].includes(entry.name)
         ? []
         : sources(file);
+    }
 
     return /(?<!\.test)\.tsx?$/.test(entry.name) ? [file] : [];
   });
 }
 
 function readsBearer(file: string, text: string): boolean {
-  if (!/authorization/i.test(text)) return false;
+  if (!/authorization/i.test(text)) {
+    return false;
+  }
+
   const tree = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
 
   function visit(node: ts.Node, owner?: string): boolean {
-    if (ts.isFunctionDeclaration(node)) owner = node.name?.text;
+    if (ts.isFunctionDeclaration(node)) {
+      owner = node.name?.text;
+    }
 
     if (ts.isCallExpression(node)) {
       const access = node.expression;
@@ -46,16 +52,18 @@ function readsBearer(file: string, text: string): boolean {
       ts.isPropertyAccessExpression(node) &&
       /(?:^|\.)headers$/i.test(node.expression.getText(tree)) &&
       node.name.text.toLowerCase() === "authorization"
-    )
+    ) {
       return true;
+    }
 
     if (
       ts.isElementAccessExpression(node) &&
       /(?:^|\.)headers$/i.test(node.expression.getText(tree)) &&
       ts.isStringLiteralLike(node.argumentExpression) &&
       node.argumentExpression.text.toLowerCase() === "authorization"
-    )
+    ) {
       return true;
+    }
 
     return (
       ts.forEachChild(node, (child) => visit(child, owner) || undefined) ===

@@ -80,7 +80,9 @@ vi.mock("@supabase/ssr", () => ({
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -131,7 +133,10 @@ function request(path: string, headers: Record<string, string> = {}) {
 function location(response: Response) {
   const value = response.headers.get("location");
 
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const url = new URL(value, "http://localhost:3330");
 
   return url.pathname + url.search;

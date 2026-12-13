@@ -316,8 +316,10 @@ function SaveLocationButton({
       return;
     }
 
-    if (parkedRef.current && document.activeElement === formRef.current)
+    if (parkedRef.current && document.activeElement === formRef.current) {
       saveRef.current?.focus();
+    }
+
     parkedRef.current = false;
   }, [formRef, pending]);
   // The form renders outside this subscription, so its busy state is set here.
@@ -456,7 +458,10 @@ function LocationLinkedEntityField({
                         }
                       }}
                       onValueChange={(value) => {
-                        if (value === null) return;
+                        if (value === null) {
+                          return;
+                        }
+
                         field.handleChange(value);
                       }}
                       value={field.state.value ?? null}
@@ -492,7 +497,10 @@ function useLocationEditorForm(
     onSubmit: async ({ value }) => {
       const { lat, lng } = value;
 
-      if (lat === undefined || lng === undefined) return;
+      if (lat === undefined || lng === undefined) {
+        return;
+      }
+
       setSubmitError(null);
 
       try {

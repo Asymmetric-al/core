@@ -86,12 +86,18 @@ export default class RunProgressReporter implements Reporter {
     this.pendingResult = result;
 
     // Preserve an early setup/collection failure's unknown inventory.
-    if (this.state.totalTests !== null) this.state.phase = "reporting";
+    if (this.state.totalTests !== null) {
+      this.state.phase = "reporting";
+    }
+
     this.flush();
   }
 
   async onExit() {
-    if (!this.pendingResult) return;
+    if (!this.pendingResult) {
+      return;
+    }
+
     // Playwright completes every reporter's onEnd before invoking onExit.
     this.state.status = this.pendingResult.status;
     this.state.finishedAt = new Date().toISOString();

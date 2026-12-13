@@ -376,9 +376,10 @@ describe("the project's CA in release.yml", () => {
 
     expect(steps.length).toBeGreaterThan(0);
 
-    for (const step of steps)
+    for (const step of steps) {
       expect(step, step.split("\n")[0]).toContain(
         "RELEASE_DATABASE_SSL_CA: ${{ secrets.RELEASE_DATABASE_SSL_CA }}",
       );
+    }
   });
 });

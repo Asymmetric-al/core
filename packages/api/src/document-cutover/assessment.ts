@@ -112,7 +112,9 @@ async function resolveWithTimeout(
 
     return await Promise.race([resolveEnvironment(), timeout]);
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -151,7 +153,9 @@ async function inspectWithTimeout(
       },
     };
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }
 

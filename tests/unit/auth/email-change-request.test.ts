@@ -130,7 +130,9 @@ const change = (newEmail = "next@example.test") =>
   ask({ currentPassword: "the current phrase", newEmail });
 
 async function runAfter() {
-  for (const task of h.after.splice(0)) await task();
+  for (const task of h.after.splice(0)) {
+    await task();
+  }
 }
 
 beforeEach(() => {
@@ -153,8 +155,10 @@ beforeEach(() => {
     h.epoch,
     h.context,
     h.end,
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.end.mockResolvedValue(true);
   h.context.mockResolvedValue(holding("staff"));
   h.check.mockResolvedValue(null);

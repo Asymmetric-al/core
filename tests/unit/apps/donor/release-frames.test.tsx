@@ -108,7 +108,9 @@ afterEach(() => {
 async function show(node: Promise<ReactNode>) {
   const rendered = await node;
 
-  if (rendered === null) return null;
+  if (rendered === null) {
+    return null;
+  }
 
   return render(<>{rendered}</>, { wrapper: DonorPolicyBoundary });
 }
@@ -128,8 +130,10 @@ describe("AL-2680 WP7 4e: the worker frame", () => {
       "We train local teams.",
       "The well is finished.",
       "Thank you.",
-    ])
+    ]) {
       expect(within(frame).getByText(words)).toBeTruthy();
+    }
+
     expect(
       within(frame).getByRole("heading", { name: "A new well" }),
     ).toBeTruthy();

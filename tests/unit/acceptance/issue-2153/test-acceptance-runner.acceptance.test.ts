@@ -77,7 +77,9 @@ function fixture(files: Record<string, string>, modules: Modules) {
   write(to("vitest.config.mts"), config);
   fs.mkdirSync(to(ACC), opts);
 
-  for (const [rel, body] of Object.entries(files)) write(to(rel), body);
+  for (const [rel, body] of Object.entries(files)) {
+    write(to(rel), body);
+  }
 
   if (modules === "real") {
     fs.symlinkSync(path.join(ROOT, "node_modules"), to("node_modules"), "dir");

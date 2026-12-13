@@ -180,7 +180,9 @@ export function git(args: string[]): {
     maxBuffer: 64 * 1024 * 1024,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status ?? 1,
@@ -239,11 +241,17 @@ export function leafPaths(
 
 /** A different primitive of the same kind, so a mutation is one-field only. */
 export function mutatedLeaf(value: unknown): unknown {
-  if (typeof value === "boolean") return !value;
+  if (typeof value === "boolean") {
+    return !value;
+  }
 
-  if (typeof value === "number") return value + 1;
+  if (typeof value === "number") {
+    return value + 1;
+  }
 
-  if (typeof value === "string") return `${value}~mutated`;
+  if (typeof value === "string") {
+    return `${value}~mutated`;
+  }
 
   return "mutated";
 }

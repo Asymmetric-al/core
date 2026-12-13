@@ -185,7 +185,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.status).toBe("sent");
           expect(from.at(-1)).toBe(acceptedFrom);
 
-          if (build === "current") expect(from).toEqual([acceptedFrom]);
+          if (build === "current") {
+            expect(from).toEqual([acceptedFrom]);
+          }
+
           expect(new Set(keys)).toEqual(new Set([record!.idempotency_key]));
           expect(await giftReceipt(db, s.gift)).toMatchObject({
             receipt_status: "sent",

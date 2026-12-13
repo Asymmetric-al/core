@@ -120,15 +120,25 @@ function taskPayloadFromFormData(
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
 
-  if ("title" in data) payload.title = data.title;
+  if ("title" in data) {
+    payload.title = data.title;
+  }
 
-  if ("description" in data) payload.description = data.description || null;
+  if ("description" in data) {
+    payload.description = data.description || null;
+  }
 
-  if ("task_type" in data) payload.task_type = data.task_type;
+  if ("task_type" in data) {
+    payload.task_type = data.task_type;
+  }
 
-  if ("status" in data) payload.status = data.status;
+  if ("status" in data) {
+    payload.status = data.status;
+  }
 
-  if ("priority" in data) payload.priority = data.priority;
+  if ("priority" in data) {
+    payload.priority = data.priority;
+  }
 
   if ("due_date" in data && data.due_date instanceof Date) {
     payload.due_date = data.due_date.toISOString();
@@ -136,9 +146,13 @@ function taskPayloadFromFormData(
     payload.due_date = data.due_date ?? null;
   }
 
-  if ("donor_id" in data) payload.donor_id = data.donor_id || null;
+  if ("donor_id" in data) {
+    payload.donor_id = data.donor_id || null;
+  }
 
-  if ("sort_key" in data) payload.sort_key = data.sort_key;
+  if ("sort_key" in data) {
+    payload.sort_key = data.sort_key;
+  }
 
   return payload;
 }
@@ -193,7 +207,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
 
     const params = new URLSearchParams();
 
-    if (donorId) params.set("donorId", donorId);
+    if (donorId) {
+      params.set("donorId", donorId);
+    }
 
     const result = await fetchJsonResult<{ tasks: Task[] }>(
       `/api/missionary/tasks?${params}`,
@@ -329,16 +345,25 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       ).length,
       completed: tasks.filter((t) => t.status === "completed").length,
       overdue: tasks.filter((t) => {
-        if (t.status === "completed" || t.status === "deferred") return false;
+        if (t.status === "completed" || t.status === "deferred") {
+          return false;
+        }
 
-        if (!t.due_date) return false;
+        if (!t.due_date) {
+          return false;
+        }
 
         return new Date(t.due_date) < today;
       }).length,
       dueToday: tasks.filter((t) => {
-        if (t.status === "completed" || t.status === "deferred") return false;
+        if (t.status === "completed" || t.status === "deferred") {
+          return false;
+        }
 
-        if (!t.due_date) return false;
+        if (!t.due_date) {
+          return false;
+        }
+
         const dueDate = new Date(t.due_date);
 
         return dueDate >= today && dueDate < tomorrow;
@@ -383,8 +408,11 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task create error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
-        else toast.error(result.error.message);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        } else {
+          toast.error(result.error.message);
+        }
 
         return null;
       }
@@ -423,8 +451,11 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task update error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
-        else toast.error(result.error.message);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        } else {
+          toast.error(result.error.message);
+        }
 
         return false;
       }
@@ -445,7 +476,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       const oldTasks = [...tasks];
       const taskToMove = tasks.find((t) => t.id === taskId);
 
-      if (!taskToMove) return false;
+      if (!taskToMove) {
+        return false;
+      }
 
       // Optimistic UI update
       const columnTasks = tasks
@@ -501,7 +534,9 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
         setTasks(oldTasks);
         console.error("Move task error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        }
 
         return false;
       }
@@ -567,8 +602,11 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task complete error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
-        else toast.error(result.error.message);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        } else {
+          toast.error(result.error.message);
+        }
 
         return false;
       }
@@ -612,8 +650,11 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       if (!result.ok) {
         console.error("Task reopen error:", result.error);
 
-        if (isWorkerRecordNotSetUpError(result.error)) refuse();
-        else toast.error(result.error.message);
+        if (isWorkerRecordNotSetUpError(result.error)) {
+          refuse();
+        } else {
+          toast.error(result.error.message);
+        }
 
         return false;
       }

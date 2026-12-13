@@ -234,8 +234,12 @@ it("performs one explicit deletion, keeps pending feedback and recovers focus af
 it.each(["false", "throw"])(
   "keeps the exact task open with an error when deletion returns %s",
   async (result) => {
-    if (result === "false") tasks.deleteTask.mockResolvedValue(false);
-    else tasks.deleteTask.mockRejectedValue(new Error("Offline fixture"));
+    if (result === "false") {
+      tasks.deleteTask.mockResolvedValue(false);
+    } else {
+      tasks.deleteTask.mockRejectedValue(new Error("Offline fixture"));
+    }
+
     render(<DonorTasks donorId="donor-anna" donorName="Anna" />);
     fireEvent.click(screen.getByRole("button", { name: "Delete Call Anna" }));
     expect(tasks.deleteTask).not.toHaveBeenCalled();

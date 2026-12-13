@@ -363,8 +363,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ).toEqual({ [ids.postW!]: "Cedar", [ids.postX!]: "Missionary" });
 
-        for (const post of computed.data ?? [])
+        for (const post of computed.data ?? []) {
           expect(post.post_author_photo).toBeNull();
+        }
 
         const feed = await as("giver", "rest/v1/rpc/feed_post_authors", {
           body: { p_post_ids: [ids.postW, ids.postX] },
@@ -404,12 +405,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(byGift[ids.gW!]?.profile).toBeNull();
         expect(byGift[ids.gX!]?.profile).toBeNull();
 
-        for (const [gift, missionary] of Object.entries(byGift))
-          if (gift !== ids.gW && gift !== ids.gX)
+        for (const [gift, missionary] of Object.entries(byGift)) {
+          if (gift !== ids.gW && gift !== ids.gX) {
             expect(Object.keys(missionary.profile ?? {}).sort(), gift).toEqual([
               "avatar_url",
               "id",
             ]);
+          }
+        }
 
         expect(JSON.stringify([computed.data, restBody])).not.toMatch(
           FORBIDDEN,
@@ -441,11 +444,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         expect(worker.worker_public_name).toBe("Cedar");
 
-        for (const d of restBody.donations ?? [])
+        for (const d of restBody.donations ?? []) {
           expect(
             PRIVATE_WORKER_COLUMNS.filter((c) => c in d.missionary),
             d.id,
           ).toEqual([]);
+        }
+
         expect(JSON.stringify(restBody)).not.toMatch(
           /\+15555550101|1981-02-02|Another place/,
         );
@@ -654,11 +659,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           });
           expect(JSON.stringify([rows, routeBody])).not.toMatch(FORBIDDEN);
 
-          for (const who of commentBy.values())
+          for (const who of commentBy.values()) {
             expect(
               JSON.stringify([rows, routeBody]),
               "a member's read carries no commenter's login id",
             ).not.toContain(who);
+          }
         });
 
         it("r2a test 3: D-18, AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, and with it GraphQL addComment, whose returned author this test read", () =>

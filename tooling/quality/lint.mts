@@ -44,11 +44,13 @@ function repoPath(input: string) {
   const absolute = path.resolve(input);
   let ancestor = absolute;
 
-  while (!existsSync(ancestor) && path.dirname(ancestor) !== ancestor)
+  while (!existsSync(ancestor) && path.dirname(ancestor) !== ancestor) {
     ancestor = path.dirname(ancestor);
+  }
 
-  if (isOutside(absolute) || isOutside(realpathSync(ancestor)))
+  if (isOutside(absolute) || isOutside(realpathSync(ancestor))) {
     throw new Error(`Path outside repository: ${input}`);
+  }
 
   return path.relative(root, absolute).split(path.sep).join("/") || ".";
 }
@@ -58,12 +60,17 @@ export function checkPathCase(
   list: (directory: string) => string[] = (directory) =>
     readdirSync(path.join(root, directory)),
 ) {
-  if (name === ".") return;
+  if (name === ".") {
+    return;
+  }
+
   let directory = "";
 
   for (const part of name.split("/")) {
-    if (!list(directory).includes(part))
+    if (!list(directory).includes(part)) {
       throw new Error(`Path case does not match disk: ${name}`);
+    }
+
     directory = path.posix.join(directory, part);
   }
 }
@@ -90,21 +97,29 @@ function gitFixEntries(scope: string[]) {
 function directoryLinkTarget(name: string) {
   const absolute = path.join(root, name);
 
-  if (!lstatSync(absolute, { throwIfNoEntry: false })?.isSymbolicLink()) return;
+  if (!lstatSync(absolute, { throwIfNoEntry: false })?.isSymbolicLink()) {
+    return;
+  }
 
   const isDirectory = statSync(absolute, {
     throwIfNoEntry: false,
   })?.isDirectory();
 
-  if (isDirectory === undefined) return; // A dangling link has nothing for a fix to write through.
+  if (isDirectory === undefined) {
+    return;
+  } // A dangling link has nothing for a fix to write through.
+
   const target = realpathSync(absolute);
 
-  if (isOutside(target))
+  if (isOutside(target)) {
     throw new Error(
       `${isDirectory ? "Directory" : "File"} link outside repository: ${name}`,
     );
+  }
 
-  if (!isDirectory) return;
+  if (!isDirectory) {
+    return;
+  }
 
   return path.relative(root, target).split(path.sep).join("/") || ".";
 }
@@ -122,12 +137,15 @@ function checkFixScope(paths: string[]) {
         lstatSync(path.join(root, part), {
           throwIfNoEntry: false,
         })?.isSymbolicLink()
-      )
+      ) {
         throw new Error(
           `Refusing to fix through a link (it may lead outside the repository): ${part}`,
         );
+      }
 
-      if (path.posix.dirname(part) === part) break;
+      if (path.posix.dirname(part) === part) {
+        break;
+      }
     }
   }
 
@@ -145,7 +163,10 @@ function checkFixScope(paths: string[]) {
     pending = [];
 
     for (const entry of entries) {
-      if (!entry) continue;
+      if (!entry) {
+        continue;
+      }
+
       const untracked = entry.startsWith("? ");
 
       const name = untracked
@@ -160,7 +181,10 @@ function checkFixScope(paths: string[]) {
         inspected.add(candidate);
         const target = directoryLinkTarget(candidate);
 
-        if (target) pending.push(target);
+        if (target) {
+          pending.push(target);
+        }
+
         candidate = path.posix.dirname(candidate);
       }
 
@@ -178,8 +202,9 @@ function checkFixScope(paths: string[]) {
           if (
             child.name !== ".git" &&
             (child.isDirectory() || child.isSymbolicLink())
-          )
+          ) {
             pending.push(`${name}/${child.name}`);
+          }
         }
       }
     }
@@ -198,15 +223,19 @@ function natural(value: unknown): value is number {
 }
 
 function sourceLabel(value: unknown) {
-  if (!record(value) || !("span" in value) || !record(value.span)) return false;
+  if (!record(value) || !("span" in value) || !record(value.span)) {
+    return false;
+  }
 
   if (!(
     "offset" in value.span &&
     "length" in value.span &&
     "line" in value.span &&
     "column" in value.span
-  ))
+  )) {
     return false;
+  }
+
   const { offset, length, line, column } = value.span;
 
   return (
@@ -235,8 +264,10 @@ function sourceDiagnostic(value: unknown): value is SourceDiagnostic {
       "filename" in value &&
       "labels" in value
     )
-  )
+  ) {
     return false;
+  }
+
   const code = "code" in value ? value.code : undefined;
 
   if (
@@ -250,10 +281,13 @@ function sourceDiagnostic(value: unknown): value is SourceDiagnostic {
     !Array.isArray(value.labels) ||
     value.labels.length === 0 ||
     !value.labels.every(sourceLabel)
-  )
+  ) {
     return false;
+  }
 
-  if (code === undefined) return true;
+  if (code === undefined) {
+    return true;
+  }
 
   return typeof code === "string" && /^[\w@/-]+\([\w-]+\)$/.test(code);
 }
@@ -265,7 +299,10 @@ function elapsedTime(value: unknown): value is number {
 function classifyText(stdout: string) {
   const plain = stripVTControlCharacters(stdout).trimEnd();
 
-  if (toolFailure.test(plain)) return 2;
+  if (toolFailure.test(plain)) {
+    return 2;
+  }
+
   const lines = plain.split(/\r?\n/);
 
   const finished =
@@ -273,9 +310,13 @@ function classifyText(stdout: string) {
       lines.pop() ?? "",
     );
 
-  if (!finished) return 2;
+  if (!finished) {
+    return 2;
+  }
 
-  if (finished[1] === "0" && lines.every((line) => !line.trim())) return 0;
+  if (finished[1] === "0" && lines.every((line) => !line.trim())) {
+    return 0;
+  }
 
   if (finished[2] === undefined) {
     return 2;
@@ -285,7 +326,10 @@ function classifyText(stdout: string) {
     lines.pop() ?? "",
   );
 
-  if (!summary) return 2;
+  if (!summary) {
+    return 2;
+  }
+
   let errors = 0;
   let warnings = 0;
   let elided = 0;
@@ -301,27 +345,39 @@ function classifyText(stdout: string) {
 
   for (const line of lines) {
     if (!line.trim()) {
-      if (section === "elided") return 2;
+      if (section === "elided") {
+        return 2;
+      }
 
       if (
         section === "after-source" ||
         section === "help" ||
         section === "after-elided"
-      )
+      ) {
         section = "between";
+      }
+
       continue;
     }
 
     if (section === "elided") {
-      if (!/^\s*help: \S.* seems like a minified file$/.test(line)) return 2;
+      if (!/^\s*help: \S.* seems like a minified file$/.test(line)) {
+        return 2;
+      }
+
       section = "after-elided";
       continue;
     }
 
-    if (section === "after-elided") return 2;
+    if (section === "after-elided") {
+      return 2;
+    }
 
     if (/^\s*[!⚠] File is too long to fit on the screen$/.test(line)) {
-      if (section === "message" || section === "source") return 2;
+      if (section === "message" || section === "source") {
+        return 2;
+      }
+
       elided += 1;
       section = "elided";
       continue;
@@ -330,15 +386,24 @@ function classifyText(stdout: string) {
     const header = /^\s*([x×!⚠])\s+(.+)$/.exec(line);
 
     if (header) {
-      if (section === "message" || section === "source") return 2;
+      if (section === "message" || section === "source") {
+        return 2;
+      }
+
       section = "message";
 
-      if (header[1] === "!" || header[1] === "⚠") warnings += 1;
-      else errors += 1;
+      if (header[1] === "!" || header[1] === "⚠") {
+        warnings += 1;
+      } else {
+        errors += 1;
+      }
+
       continue;
     }
 
-    if (section === "message" && /^\s*[|│] /.test(line)) continue;
+    if (section === "message" && /^\s*[|│] /.test(line)) {
+      continue;
+    }
 
     if (
       (section === "message" || section === "after-source") &&
@@ -348,8 +413,9 @@ function classifyText(stdout: string) {
       continue;
     }
 
-    if (section === "source" && /^\s*(?:\d+\s*[|│]|[|│:·])/.test(line))
+    if (section === "source" && /^\s*(?:\d+\s*[|│]|[|│:·])/.test(line)) {
       continue;
+    }
 
     if (section === "source" && /^\s*[`╰][─-]+\s*$/.test(line)) {
       section = "after-source";
@@ -364,7 +430,9 @@ function classifyText(stdout: string) {
       continue;
     }
 
-    if (section === "help" && /^ {8,}\S/.test(line)) continue;
+    if (section === "help" && /^ {8,}\S/.test(line)) {
+      continue;
+    }
 
     return 2;
   }
@@ -382,8 +450,9 @@ function classifyText(stdout: string) {
     reportedErrors < errors ||
     (elided === 0 ? hidden !== 0 : hidden < elided) ||
     (finished[1] === "0" && reported > 0)
-  )
+  ) {
     return 2;
+  }
 
   return reported > 0 ? 1 : 0;
 }
@@ -401,8 +470,9 @@ function classifyOutput(stdout: string, json: boolean) {
         "start_time" in report &&
         "diagnostics" in report
       )
-    )
+    ) {
       return 2;
+    }
 
     if (
       !natural(report.number_of_files) ||
@@ -414,8 +484,9 @@ function classifyOutput(stdout: string, json: boolean) {
       !Array.isArray(report.diagnostics) ||
       !report.diagnostics.every(sourceDiagnostic) ||
       (report.number_of_files === 0 && report.diagnostics.length > 0)
-    )
+    ) {
       return 2;
+    }
 
     return report.diagnostics.length ? 1 : 0;
   }
@@ -432,23 +503,29 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
     const input = argv.values();
 
     for (const arg of input) {
-      if (arg === "--typed") typed = true;
-      else if (arg === "--fix") fix = true;
-      else if (arg === "--format") {
+      if (arg === "--typed") {
+        typed = true;
+      } else if (arg === "--fix") {
+        fix = true;
+      } else if (arg === "--format") {
         const format = input.next().value;
 
-        if (format !== "json")
+        if (format !== "json") {
           throw new Error(
             `Refused --format ${format ?? "without a value"}. ${usage}`,
           );
+        }
+
         json = true;
-      } else if (arg.startsWith("-"))
+      } else if (arg.startsWith("-")) {
         throw new Error(`Refused ${arg}. ${usage}`);
-      else {
+      } else {
         const name = repoPath(arg);
 
-        if (!existsSync(path.join(root, name)))
+        if (!existsSync(path.join(root, name))) {
           throw new Error(`No file or directory matches ${arg}`);
+        }
+
         checkPathCase(name);
         paths.push(name);
       }
@@ -456,8 +533,9 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
 
     const suppressions = path.join(root, "oxlint-suppressions.json");
 
-    if (existsSync(suppressions))
+    if (existsSync(suppressions)) {
       throw new Error(`Refusing implicit suppressions: ${suppressions}`);
+    }
 
     const threads = threadSettings(
       cpus().length,
@@ -471,11 +549,15 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
 
     if (typed) {
       for (const key of Object.keys(env)) {
-        if (/^(?:OXLINT_TSGOLINT_|TSRS_)/i.test(key)) delete env[key];
+        if (/^(?:OXLINT_TSGOLINT_|TSRS_)/i.test(key)) {
+          delete env[key];
+        }
       }
 
-      if (!existsSync(backendPath))
+      if (!existsSync(backendPath)) {
         throw new Error(`Missing TSRS lint backend: ${backendPath}`);
+      }
+
       env.OXLINT_TSGOLINT_PATH = backendPath;
       env.TSRS_FAST = "0";
     }
@@ -488,7 +570,9 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
       threads.argument,
     ];
 
-    if (typed) args.push("--type-aware");
+    if (typed) {
+      args.push("--type-aware");
+    }
 
     // --fix is a manual command for a trusted checkout. Its scope checks guard against mistakes, not a
     // hostile tree: a path swapped for a link after the check still reaches Oxlint. Hooks and CI never pass --fix.
@@ -501,7 +585,10 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
     // reporter, which drops the tool-failure text classified below.
     args.push("--format", json ? "json" : "default");
 
-    if (paths.length) args.push("--no-error-on-unmatched-pattern");
+    if (paths.length) {
+      args.push("--no-error-on-unmatched-pattern");
+    }
+
     args.push("--", ...(paths.length ? paths : ["."]));
 
     const result = spawnSync(bin("oxlint"), args, {
@@ -511,13 +598,22 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
       maxBuffer: constants.MAX_STRING_LENGTH,
     });
 
-    if (result.stdout) process.stdout.write(result.stdout);
+    if (result.stdout) {
+      process.stdout.write(result.stdout);
+    }
 
-    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.stderr) {
+      process.stderr.write(result.stderr);
+    }
 
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw result.error;
+    }
 
-    if (result.signal) throw new Error(`Oxlint terminated by ${result.signal}`);
+    if (result.signal) {
+      throw new Error(`Oxlint terminated by ${result.signal}`);
+    }
+
     const classification = classifyOutput(result.stdout.toString(), json);
 
     if (classification === 2 || result.stderr.length > 0) {
@@ -526,7 +622,10 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
       );
     }
 
-    if (result.status === classification) return classification;
+    if (result.status === classification) {
+      return classification;
+    }
+
     throw new Error(`Oxlint failed (exit ${result.status})`);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
@@ -535,4 +634,6 @@ export function run(argv: string[], { backendPath = bin("tsrs-lint") } = {}) {
   }
 }
 
-if (import.meta.main) process.exitCode = run(process.argv.slice(2));
+if (import.meta.main) {
+  process.exitCode = run(process.argv.slice(2));
+}

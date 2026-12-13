@@ -372,7 +372,9 @@ function main() {
     process.exit(1);
   }
 
-  if (censusResult.status !== 0) process.exit(censusResult.status ?? 1);
+  if (censusResult.status !== 0) {
+    process.exit(censusResult.status ?? 1);
+  }
 
   console.log("==> verify tenant RLS catalog gate");
   let catalogGate;
@@ -389,8 +391,10 @@ function main() {
   }
 
   if (!catalogGate.ok) {
-    for (const { code, table, function: fn, detail } of catalogGate.failures)
+    for (const { code, table, function: fn, detail } of catalogGate.failures) {
       console.error(`${code} ${table ?? fn ?? "-"}: ${detail}`);
+    }
+
     console.error(
       "error: tenant RLS catalog gate failed. See docs/security/tenant-guard.md#ci-gates.",
     );

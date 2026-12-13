@@ -43,8 +43,9 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       "FROM private.wp8b_contract_down",
       "DROP TABLE private.wp8b_contract_down;",
       "\nCOMMIT;\n",
-    ])
+    ]) {
       expect(down, part).toContain(part);
+    }
   });
 
   it("one transaction, in the brief's order: locks, count gates (55000, counts only), catch-up, the Down's record, drops, legacy refusals, keys, the narrowing, the seal", () => {
@@ -108,8 +109,10 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       "RAISE EXCEPTION 'wp8b_contract_busy'",
       "ERRCODE = '55P03'",
       "pg_catalog.pg_sleep(",
-    ])
+    ]) {
       expect(block, part).toContain(part);
+    }
+
     expect(b.indexOf("$locks$;")).toBeLessThan(b.indexOf("DO $gates$"));
     expect(header()).toContain(
       "this file never waits for a lock while it holds one",
@@ -191,8 +194,9 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       "'account_link_catch_up'",
       "'migration', '20261201030000'",
       "ON CONFLICT DO NOTHING",
-    ])
+    ]) {
       expect(c, part).toContain(part);
+    }
   });
 
   it("no product code calls a dropped function", () => {
@@ -217,7 +221,9 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
         { encoding: "utf8" },
       );
     } catch (e) {
-      if ((e as { status?: number }).status !== 1) throw e;
+      if ((e as { status?: number }).status !== 1) {
+        throw e;
+      }
     }
 
     expect(hits).toBe("");
@@ -229,20 +235,22 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       "scripts/verify/vercel-production-readiness.mjs",
       "scripts/sync-vercel-production-env.mjs",
       ".github/workflows/sync-vercel-production-env.yml",
-    ])
+    ]) {
       expect(readFileSync(file, "utf8"), file).not.toContain(
         "STRIPE_WEBHOOK_SECRET",
       );
+    }
   });
 
   it("donationsCollection is gone from the database package", () => {
     for (const file of [
       "packages/database/collections/index.ts",
       "packages/database/collections/registry.ts",
-    ])
+    ]) {
       expect(readFileSync(file, "utf8"), file).not.toContain(
         "donationsCollection",
       );
+    }
   });
 
   function callObjects(text: string, name: string) {
@@ -260,11 +268,17 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
         let end = open;
 
         for (; end < text.length; end += 1) {
-          if (text[end] === "{") depth += 1;
+          if (text[end] === "{") {
+            depth += 1;
+          }
 
-          if (text[end] === "}") depth -= 1;
+          if (text[end] === "}") {
+            depth -= 1;
+          }
 
-          if (depth === 0) break;
+          if (depth === 0) {
+            break;
+          }
         }
 
         calls.push(text.slice(open, end + 1));
@@ -340,7 +354,9 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
         { encoding: "utf8" },
       );
     } catch (e) {
-      if ((e as { status?: number }).status !== 1) throw e;
+      if ((e as { status?: number }).status !== 1) {
+        throw e;
+      }
     }
 
     const found = files.split("\n").filter(Boolean);

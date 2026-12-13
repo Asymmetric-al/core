@@ -94,7 +94,9 @@ export function resolveGuestDonorMatch(
   for (const candidate of tenantCandidates) {
     const score = scoreDuplicateCandidate(source, candidate);
 
-    if (score.reasons.includes("email_exact")) exactEmailCount += 1;
+    if (score.reasons.includes("email_exact")) {
+      exactEmailCount += 1;
+    }
 
     if (!best || score.score > best.score.score) {
       best = { candidate, score };

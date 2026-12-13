@@ -60,13 +60,15 @@ describe("OpenSpec binding contract views", () => {
       roots.push(root);
       const file = path.join(root, "openspec/contracts/tenants.md");
 
-      if (existing)
+      if (existing) {
         await renderContractView({
           repoRoot: root,
           capability: "tenants",
           content: delta,
           write: true,
         });
+      }
+
       const before = existing ? await readFile(file, "utf8") : null;
       await expect(
         renderContractView({
@@ -77,8 +79,11 @@ describe("OpenSpec binding contract views", () => {
         }),
       ).rejects.toThrow(/missing|misidentified/i);
 
-      if (existing) expect(await readFile(file, "utf8")).toBe(before);
-      else await expect(access(file)).rejects.toThrow();
+      if (existing) {
+        expect(await readFile(file, "utf8")).toBe(before);
+      } else {
+        await expect(access(file)).rejects.toThrow();
+      }
     },
   );
 

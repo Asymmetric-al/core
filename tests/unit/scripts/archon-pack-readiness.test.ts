@@ -226,7 +226,9 @@ function decide(change: (input: ReadinessInput) => void = () => {}) {
 }
 
 function pull(input: ReadinessInput) {
-  if (!input.pr) throw new Error("baseline has a pull request");
+  if (!input.pr) {
+    throw new Error("baseline has a pull request");
+  }
 
   return input.pr;
 }
@@ -949,10 +951,12 @@ describe("evaluateReadiness REPAIR", () => {
       decide((input) => {
         Object.assign(input.workItem.final!, { taskStatus: "DONE" });
 
-        for (const review of Object.values(input.workItem.reviews!))
+        for (const review of Object.values(input.workItem.reviews!)) {
           Object.assign(review, {
             acceptance: input.workItem.acceptance!.revision,
           });
+        }
+
         input.threads = [unresolvedThread("PRRT_1")];
         input.dispositions = {
           PRRT_1: {

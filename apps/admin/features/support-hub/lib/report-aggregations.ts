@@ -135,7 +135,9 @@ export function filterConversationsByScope(
   conversations: SupportConversation[],
   scope: SupportReportScope,
 ): SupportConversation[] {
-  if (scope.kind === "all" || !scope.id) return conversations;
+  if (scope.kind === "all" || !scope.id) {
+    return conversations;
+  }
 
   switch (scope.kind) {
     case "inbox":
@@ -157,10 +159,16 @@ export function isIsoWithinRange(
   iso: string | null | undefined,
   range: SupportReportRange,
 ): boolean {
-  if (!iso) return false;
+  if (!iso) {
+    return false;
+  }
+
   const value = new Date(iso).getTime();
 
-  if (Number.isNaN(value)) return false;
+  if (Number.isNaN(value)) {
+    return false;
+  }
+
   const from = new Date(range.from).getTime();
   const to = new Date(range.to).getTime();
 
@@ -180,7 +188,9 @@ export function localDateKey(date: Date): string {
 function startOfLocalDay(key: string, addDays = 0): Date | null {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
 
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
 
   const date = new Date(
     Number(match[1]),
@@ -198,7 +208,9 @@ function startOfLocalDay(key: string, addDays = 0): Date | null {
 function groupKey(iso: string, groupBy: SupportReportGroupBy): string {
   const date = new Date(iso);
 
-  if (Number.isNaN(date.getTime())) return "unknown";
+  if (Number.isNaN(date.getTime())) {
+    return "unknown";
+  }
 
   switch (groupBy) {
     case "week": {
@@ -272,7 +284,10 @@ function periodSpan(
   const keys: string[] = [];
 
   for (let key = first; key <= last; key = nextPeriodKey(key, groupBy)) {
-    if (keys.length === MAX_PERIODS) return null;
+    if (keys.length === MAX_PERIODS) {
+      return null;
+    }
+
     keys.push(key);
   }
 
@@ -455,9 +470,14 @@ function buildResolutionCountSeries(
   let total = 0;
 
   for (const conversation of conversations) {
-    if (!conversation.resolvedAt) continue;
+    if (!conversation.resolvedAt) {
+      continue;
+    }
 
-    if (!isIsoWithinRange(conversation.resolvedAt, range)) continue;
+    if (!isIsoWithinRange(conversation.resolvedAt, range)) {
+      continue;
+    }
+
     total += 1;
     const key = groupKey(conversation.resolvedAt, groupBy);
     counts.set(key, (counts.get(key) ?? 0) + 1);
@@ -560,7 +580,9 @@ function buildFirstResponseSeries(
 
   const minutes = responded
     .map((c) => {
-      if (!c.firstRespondedAt) return null;
+      if (!c.firstRespondedAt) {
+        return null;
+      }
 
       if (businessHours) {
         return minutesBetween(c.firstMessageAt, c.firstRespondedAt);
@@ -749,7 +771,10 @@ function emptySeries(
 }
 
 function median(values: number[]): number {
-  if (values.length === 0) return 0;
+  if (values.length === 0) {
+    return 0;
+  }
+
   const sorted = Array.from(values).sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
 

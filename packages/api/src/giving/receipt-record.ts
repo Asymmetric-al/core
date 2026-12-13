@@ -52,13 +52,21 @@ export function deriveGiftReceiptStatus(input: {
 }): GiftReceiptStatus {
   const status = input.donationStatus.trim().toLowerCase();
 
-  if (SETTLED_DONATION_STATUSES.has(status)) return "paid";
+  if (SETTLED_DONATION_STATUSES.has(status)) {
+    return "paid";
+  }
 
-  if (status === "refunded") return "refunded";
+  if (status === "refunded") {
+    return "refunded";
+  }
 
-  if (FAILED_DONATION_STATUSES.has(status)) return "failed";
+  if (FAILED_DONATION_STATUSES.has(status)) {
+    return "failed";
+  }
 
-  if (status === "processing") return "processing";
+  if (status === "processing") {
+    return "processing";
+  }
 
   // pending, or anything unrecognized → conservative "pending" (never silently paid).
   return "pending";

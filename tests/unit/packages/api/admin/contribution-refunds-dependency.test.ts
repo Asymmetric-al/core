@@ -144,7 +144,10 @@ class TableQuery {
       Object.entries(this.filters).every(([key, value]) => {
         const jsonPath = key.match(/^(.+)->>(.+)$/);
 
-        if (!jsonPath) return row[key] === value;
+        if (!jsonPath) {
+          return row[key] === value;
+        }
+
         const jsonValue = row[jsonPath[1]!];
 
         return (
@@ -160,8 +163,9 @@ class TableQuery {
   private result(): { data: unknown; error: { message: string } | null } {
     if (this.upsertPayload) {
       if (this.table === "staged_gift_audit_events") {
-        if (!this.rows.some((row) => row.id === this.upsertPayload?.id))
+        if (!this.rows.some((row) => row.id === this.upsertPayload?.id)) {
           this.rows.push(this.upsertPayload);
+        }
 
         return { data: null, error: null };
       }
@@ -287,8 +291,9 @@ function createSupabaseStub(options: SupabaseStubOptions): {
   const client = {
     async rpc(name: string, args: Record<string, unknown> = {}) {
       if (name === "claim_contribution_refund_attempt_locked") {
-        if (options.claimError)
+        if (options.claimError) {
           return { data: null, error: options.claimError };
+        }
 
         const existing = refundAttempts.find(
           (row) =>
@@ -360,7 +365,10 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             row.updated_at === args.p_expected_updated_at,
         );
 
-        if (!attempt) return { data: [], error: null };
+        if (!attempt) {
+          return { data: [], error: null };
+        }
+
         attempt.updated_at = nextIso();
         attempt.recovery_context = {
           approvalId: null,

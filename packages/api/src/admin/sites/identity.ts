@@ -17,7 +17,10 @@ export const POST = withNoStore(
     async ({ auth, request, sessionClient, requestId }) => {
       const body = await readBody(request, siteIdentityBodySchema, "name");
 
-      if (!body.ok) return body.response;
+      if (!body.ok) {
+        return body.response;
+      }
+
       const client = sessionClient as unknown as SitesRpcClient;
 
       const { data, error } = await client.rpc("set_site_identity", {
@@ -43,7 +46,9 @@ export const POST = withNoStore(
 
       const site = siteIdentityFromCommand(data, auth.tenantId);
 
-      if (!site) return sitesFailure("identity", null, requestId);
+      if (!site) {
+        return sitesFailure("identity", null, requestId);
+      }
 
       return NextResponse.json({ site }, { status: 200 });
     },

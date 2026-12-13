@@ -194,7 +194,7 @@ export function seedScale({
       updatedAt: entries.at(-1)?.at ?? minutes(1),
     };
 
-    if (index % 5 === 0)
+    if (index % 5 === 0) {
       seed[`core/issues/${issue}/feedback`] = {
         v: 1,
         dispositions: {
@@ -214,8 +214,9 @@ export function seedScale({
           },
         },
       };
+    }
 
-    if (index % 10 === 0)
+    if (index % 10 === 0) {
       decisions.push({
         at: minutes(assigned + 1),
         run: uuid(issue, 0),
@@ -227,6 +228,7 @@ export function seedScale({
           sources: ["roadmap:synthetic"],
         },
       });
+    }
   });
   seed["core/selection"] = { v: 1, decisions: decisions.slice(-200) };
 

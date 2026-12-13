@@ -17,11 +17,13 @@ const donorBilling = withOperation(
       throw new ApiHttpError(500, "Internal error");
     });
 
-    if (lookup.status === "none")
+    if (lookup.status === "none") {
       throw new ApiHttpError(404, "Donor record not found");
+    }
 
-    if (lookup.status === "multiple")
+    if (lookup.status === "multiple") {
       throw new ApiHttpError(409, "Multiple donor records for this account");
+    }
 
     return request.method === "GET"
       ? NextResponse.json(listDonorWallet())

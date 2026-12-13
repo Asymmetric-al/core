@@ -56,7 +56,9 @@ function databaseUrl(database: string, login?: [string, string]) {
   const url = new URL(ADMIN_URL);
   url.pathname = `/${database}`;
 
-  if (login) [url.username, url.password] = login;
+  if (login) {
+    [url.username, url.password] = login;
+  }
 
   return url.toString();
 }
@@ -78,10 +80,13 @@ async function dropAll(
   databases: string[],
   roles: string[] = [],
 ) {
-  for (const name of databases)
+  for (const name of databases) {
     await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+  }
 
-  for (const name of roles) await admin.query(`DROP ROLE IF EXISTS ${name}`);
+  for (const name of roles) {
+    await admin.query(`DROP ROLE IF EXISTS ${name}`);
+  }
 }
 
 async function errorCode(run: () => Promise<unknown>) {
@@ -293,7 +298,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       // The ledger exists once Payload's own migrations have run.
-      if (!rows[0].present) context.skip();
+      if (!rows[0].present) {
+        context.skip();
+      }
 
       const privileges = await admin.query(
         `SELECT p AS privilege,
@@ -408,8 +415,9 @@ describe.skipIf(!ADMIN_URL)(
             runtimePassword,
             new URL(ADMIN_URL).host,
             new URL(ADMIN_URL).hostname,
-          ])
+          ]) {
             expect(message).not.toContain(secret);
+          }
         },
       );
 

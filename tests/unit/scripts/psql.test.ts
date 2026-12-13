@@ -38,8 +38,9 @@ const itPosix = process.platform === "win32" ? it.skip : it;
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const dir of roots.splice(0))
+  for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 /** A fake psql that logs its arguments and PGPASSWORD, then prints `out` or fails. */
@@ -565,10 +566,11 @@ describe("the query a URL may carry (review K1)", () => {
       "dbname",
       "user",
       "service",
-    ])
+    ]) {
       expect(Object.hasOwn(DATABASE_URL_QUERY_KEYS, routing), routing).toBe(
         false,
       );
+    }
   });
 
   itPosix(
@@ -604,34 +606,58 @@ function parseConninfo(text: string): [string, string][] {
   let i = 0;
 
   while (i < text.length) {
-    while (/\s/.test(text[i] ?? "")) i++;
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
 
-    if (i >= text.length) break;
+    if (i >= text.length) {
+      break;
+    }
+
     let key = "";
 
-    while (i < text.length && !/[\s=]/.test(text[i]!)) key += text[i++];
+    while (i < text.length && !/[\s=]/.test(text[i]!)) {
+      key += text[i++];
+    }
 
-    while (/\s/.test(text[i] ?? "")) i++;
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
 
-    if (text[i] !== "=") throw new Error(`no = after ${key}`);
+    if (text[i] !== "=") {
+      throw new Error(`no = after ${key}`);
+    }
+
     i++;
 
-    while (/\s/.test(text[i] ?? "")) i++;
+    while (/\s/.test(text[i] ?? "")) {
+      i++;
+    }
+
     let value = "";
 
     if (text[i] === "'") {
       i++;
 
       while (i < text.length && text[i] !== "'") {
-        if (text[i] === "\\") i++;
+        if (text[i] === "\\") {
+          i++;
+        }
+
         value += text[i++];
       }
 
-      if (text[i] !== "'") throw new Error("unterminated quote");
+      if (text[i] !== "'") {
+        throw new Error("unterminated quote");
+      }
+
       i++;
     } else {
       while (i < text.length && !/\s/.test(text[i]!)) {
-        if (text[i] === "\\") i++;
+        if (text[i] === "\\") {
+          i++;
+        }
+
         value += text[i++];
       }
     }
@@ -682,8 +708,9 @@ describe("the host an address may name (review L1)", () => {
     for (const host of [
       "aws-0-us-west-2.pooler.supabase.com",
       "aws-1-us-east-1.pooler.supabase.com",
-    ])
+    ]) {
       expect(SUPABASE_POOLER_HOST.test(host), host).toBe(true);
+    }
 
     for (const [, host] of [
       ["a bare pooler subdomain", "x.pooler.supabase.com"],
@@ -692,8 +719,9 @@ describe("the host an address may name (review L1)", () => {
         "the pooler's name under another domain",
         "aws-0-x.pooler.supabase.com.evil.example",
       ],
-    ])
+    ]) {
       expect(SUPABASE_POOLER_HOST.test(host), host).toBe(false);
+    }
   });
 
   // Review L1: the pooler authenticated with SCRAM on the preview project
@@ -849,8 +877,9 @@ describe("the ambient libpq settings a builder may keep (review M3)", () => {
       "PGSSLROOTCERT",
     ]);
 
-    for (const reason of Object.values(shared.KEPT_AMBIENT_LIBPQ_ENV))
+    for (const reason of Object.values(shared.KEPT_AMBIENT_LIBPQ_ENV)) {
       expect(reason.length).toBeGreaterThan(30);
+    }
   });
 
   it("psqlConnection keeps nothing else of a hostile environment", () => {

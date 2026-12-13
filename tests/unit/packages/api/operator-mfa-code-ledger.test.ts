@@ -150,7 +150,7 @@ const refusedRows = () =>
   h.rows.filter((row) => row.action === "operator_mfa_code_refused");
 
 function refusedEarlier(count: number, ago: number) {
-  for (let index = 0; index < count; index += 1)
+  for (let index = 0; index < count; index += 1) {
     h.rows.push({
       table: "audit_logs",
       tenant_id: null,
@@ -159,6 +159,7 @@ function refusedEarlier(count: number, ago: number) {
       resource_type: "operator_mfa",
       created_at: new Date(Date.now() - ago).toISOString(),
     });
+  }
 }
 
 let logged: unknown[][] = [];
@@ -175,10 +176,11 @@ beforeEach(() => {
     .mockImplementation(async (key: object) => ({ ...key, window: "w-1" }));
   logged = [];
 
-  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args) => {
       logged.push(args);
     });
+  }
 });
 
 afterEach(() => {

@@ -56,7 +56,9 @@ export function SettingsEditorSheet<T>({
     <Sheet
       open={editor.open}
       onOpenChange={(open) => {
-        if (!open) editor.requestClose();
+        if (!open) {
+          editor.requestClose();
+        }
       }}
     >
       <SheetContent
@@ -119,11 +121,15 @@ export function SettingsEditorForm<TDraft>({
   const saveDisabled = !canSave || isSaving;
 
   React.useEffect(() => {
-    if (guardRef) guardRef.current = { hasChanges, isSaving };
+    if (guardRef) {
+      guardRef.current = { hasChanges, isSaving };
+    }
   }, [guardRef, hasChanges, isSaving]);
   React.useEffect(
     () => () => {
-      if (guardRef) guardRef.current = { hasChanges: false, isSaving: false };
+      if (guardRef) {
+        guardRef.current = { hasChanges: false, isSaving: false };
+      }
     },
     [guardRef],
   );
@@ -140,8 +146,10 @@ export function SettingsEditorForm<TDraft>({
       return;
     }
 
-    if (parkedRef.current && document.activeElement === formRef.current)
+    if (parkedRef.current && document.activeElement === formRef.current) {
       saveRef.current?.focus();
+    }
+
     parkedRef.current = false;
   }, [saveDisabled]);
 
@@ -152,12 +160,16 @@ export function SettingsEditorForm<TDraft>({
       // Each editor validates its own fields and says what to fix.
       noValidate
       onBlur={(event) => {
-        if (event.target === event.currentTarget) parkedRef.current = false;
+        if (event.target === event.currentTarget) {
+          parkedRef.current = false;
+        }
       }}
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (!saveDisabled) onSave();
+        if (!saveDisabled) {
+          onSave();
+        }
       }}
       className="flex min-h-0 flex-1 flex-col gap-4 outline-none"
     >
@@ -193,7 +205,9 @@ export function SettingsDiscardConfirmation<T>({
     <AlertDialog
       open={editor.isConfirmingDiscard}
       onOpenChange={(open) => {
-        if (!open) editor.keepEditing();
+        if (!open) {
+          editor.keepEditing();
+        }
       }}
     >
       <AlertDialogContent>

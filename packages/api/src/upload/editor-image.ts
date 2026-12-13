@@ -38,12 +38,16 @@ export async function adminPOST(request: Request) {
       );
     }
 
-    if (!hasContextCapability(ctx, "care.access") || !ctx.tenantId)
+    if (!hasContextCapability(ctx, "care.access") || !ctx.tenantId) {
       throw new ApiHttpError(403, "Forbidden");
+    }
+
     const file = await validateImageFile(form.get("file"));
 
-    if (!isAllowedMediaMimeType(file.type))
+    if (!isAllowedMediaMimeType(file.type)) {
       throw new ApiHttpError(415, "Unsupported image type.");
+    }
+
     const sessionClient = commandClient(client);
 
     const { data: assetId, error } = await sessionClient.rpc(
@@ -56,10 +60,14 @@ export async function adminPOST(request: Request) {
       },
     );
 
-    if (error?.code === "42501") throw new ApiHttpError(403, "Forbidden");
+    if (error?.code === "42501") {
+      throw new ApiHttpError(403, "Forbidden");
+    }
 
-    if (error || typeof assetId !== "string")
+    if (error || typeof assetId !== "string") {
       throw new ApiHttpError(500, "Could not start the image upload.");
+    }
+
     const signed = await issueSignedUpload(ctx, { assetId });
 
     const staged = await client.storage
@@ -70,8 +78,10 @@ export async function adminPOST(request: Request) {
       })
       .catch(() => null);
 
-    if (!staged || staged.error)
+    if (!staged || staged.error) {
       throw new ApiHttpError(502, "Could not store the image.");
+    }
+
     await finalizeMediaUpload(ctx, {
       assetId,
       lane: "care",

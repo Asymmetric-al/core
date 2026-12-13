@@ -63,7 +63,10 @@ export function ReportFilters({
   const handleDateChange = (field: "from" | "to", value: string) => {
     const iso = reportRangeBoundary(field, value);
 
-    if (!iso) return;
+    if (!iso) {
+      return;
+    }
+
     setState({ [field]: iso } as { from?: string; to?: string });
   };
 
@@ -117,7 +120,9 @@ export function ReportFilters({
               ]}
               value={state.groupBy}
               onValueChange={(value) => {
-                if (value !== null) setState({ groupBy: value });
+                if (value !== null) {
+                  setState({ groupBy: value });
+                }
               }}
             >
               <SelectControlLabel className="text-sm font-medium text-muted-foreground">

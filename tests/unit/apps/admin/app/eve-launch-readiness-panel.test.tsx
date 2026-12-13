@@ -143,7 +143,9 @@ describe("Eve launch readiness panel (D-18: AL-2675 WP2c rest, pull request A: t
     });
 
     const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
-      if (init?.method === "POST") await pendingMutation;
+      if (init?.method === "POST") {
+        await pendingMutation;
+      }
 
       return {
         ok: true,

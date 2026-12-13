@@ -300,7 +300,10 @@ let disposable: string | undefined;
 function prior(): string {
   const file = migrationFile();
 
-  if (disposable) return disposable;
+  if (disposable) {
+    return disposable;
+  }
+
   q(`CREATE DATABASE ${DB};`);
   const url = Object.assign(new URL(URL_), { pathname: `/${DB}` }).toString();
   disposable = url;
@@ -350,7 +353,9 @@ describe.skipIf(!local)(
   "#2254 criterion 7 (Q10) and catalog diffs, disposable database",
   () => {
     afterAll(() => {
-      if (disposable) psql(URL_, `DROP DATABASE IF EXISTS ${DB} WITH (FORCE);`);
+      if (disposable) {
+        psql(URL_, `DROP DATABASE IF EXISTS ${DB} WITH (FORCE);`);
+      }
     });
     it.each([
       [
@@ -381,12 +386,18 @@ describe.skipIf(!local)(
         const r = apply(url);
         expect(r.status, "the migration must fail").not.toBe(0);
 
-        for (const id of [...ids, TA]) expect(r.stderr).toContain(id);
+        for (const id of [...ids, TA]) {
+          expect(r.stderr).toContain(id);
+        }
+
         expect(r.stderr, "no email text in the report").not.toContain("@");
 
-        for (const e of emails)
-          for (const part of e.trim().toLowerCase().split("@"))
+        for (const e of emails) {
+          for (const part of e.trim().toLowerCase().split("@")) {
             expect(r.stderr.toLowerCase()).not.toContain(part);
+          }
+        }
+
         const after = snapshot(url);
         expect(after.fn).toBe(0);
         expect(after.cols).not.toContain("donors.email_normalized");

@@ -26,7 +26,10 @@ type DonorRow = {
 };
 
 function toNumber(value: number | string | null | undefined): number {
-  if (value == null) return 0;
+  if (value == null) {
+    return 0;
+  }
+
   const n = typeof value === "number" ? value : Number(value);
 
   return Number.isFinite(n) ? n : 0;
@@ -36,7 +39,10 @@ function previewNotes(
   notes: string | null | undefined,
   max = 120,
 ): string | null {
-  if (!notes?.trim()) return null;
+  if (!notes?.trim()) {
+    return null;
+  }
+
   const t = notes.trim();
 
   return t.length <= max ? t : `${t.slice(0, max)}…`;

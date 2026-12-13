@@ -1188,7 +1188,9 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       "Rules needing repair",
     ]);
 
-    for (const label of labels) expect(label.length).toBeLessThanOrEqual(20);
+    for (const label of labels) {
+      expect(label.length).toBeLessThanOrEqual(20);
+    }
   });
 
   it("invents no provider health and links to the real workflow runs", () => {

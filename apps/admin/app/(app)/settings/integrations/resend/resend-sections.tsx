@@ -201,7 +201,10 @@ const WARNING_TITLES: Record<string, string> = {
 function warningBody(title: string, message: string): string {
   const match = /^(.*?[.!?])\s+(.+)$/s.exec(message.trim());
 
-  if (!match) return message;
+  if (!match) {
+    return message;
+  }
+
   const [, first, rest] = match;
 
   return first!.toLowerCase().includes(title.toLowerCase()) ? rest! : message;
@@ -248,8 +251,10 @@ export function ResendConnectedView({
     setDisconnectError(null);
 
     try {
-      if (!(await onDisconnect()))
+      if (!(await onDisconnect())) {
         throw new Error("Unable to disconnect Resend. Try again.");
+      }
+
       setDisconnectOpen(false);
     } catch (error) {
       setDisconnectError(
@@ -321,10 +326,15 @@ export function ResendConnectedView({
             <AlertDialog
               open={disconnectOpen}
               onOpenChange={(open) => {
-                if (isDisconnecting) return;
+                if (isDisconnecting) {
+                  return;
+                }
+
                 setDisconnectOpen(open);
 
-                if (open) setDisconnectError(null);
+                if (open) {
+                  setDisconnectError(null);
+                }
               }}
             >
               <AlertDialogTrigger
@@ -528,7 +538,10 @@ export function ResendDisconnectedView({
   const resendCredentialFieldId = "resend-api-key";
 
   const handleConnectSubmit = () => {
-    if (connectHeld) return;
+    if (connectHeld) {
+      return;
+    }
+
     void form.handleSubmit();
   };
 
@@ -771,7 +784,10 @@ export function ResendTestDialog({
   const sendHeld = testStatus === "unknown";
 
   const handleTestSubmit = () => {
-    if (sendHeld) return;
+    if (sendHeld) {
+      return;
+    }
+
     void form.handleSubmit();
   };
 

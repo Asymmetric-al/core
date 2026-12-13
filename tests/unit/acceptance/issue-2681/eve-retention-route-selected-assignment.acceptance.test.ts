@@ -84,19 +84,23 @@ beforeEach(() => {
       const path = new URL(url).pathname;
 
       if (headers.get("authorization") === "Bearer verified-unit-session") {
-        if (path === "/auth/v1/user")
+        if (path === "/auth/v1/user") {
           return Response.json({
             id: USER,
             aud: "authenticated",
             email: "staff@example.test",
           });
+        }
 
-        if (path === "/rest/v1/profiles") return Response.json({ id: USER });
+        if (path === "/rest/v1/profiles") {
+          return Response.json({ id: USER });
+        }
 
-        if (path === "/rest/v1/rpc/platform_operator_session")
+        if (path === "/rest/v1/rpc/platform_operator_session") {
           return Response.json({ operator_id: USER });
+        }
 
-        if (path === "/rest/v1/rpc/current_user_assignments")
+        if (path === "/rest/v1/rpc/current_user_assignments") {
           return Response.json(
             [FLAGGED, UNFLAGGED].map((row) => ({
               id: row.id,
@@ -108,13 +112,15 @@ beforeEach(() => {
               updated_at: "2026-11-01T00:00:00Z",
             })),
           );
+        }
       }
 
       if (url.startsWith(`${SUPABASE_URL}/rest/v1/`)) {
         dataApi.push({ url, headers });
 
-        if (path === "/rest/v1/rpc/set_eve_retention_hold")
+        if (path === "/rest/v1/rpc/set_eve_retention_hold") {
           return Response.json({ holdId: HOLD });
+        }
 
         return Response.json([]);
       }
@@ -129,8 +135,11 @@ afterEach(() => {
   vi.resetModules();
 
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
 });
 

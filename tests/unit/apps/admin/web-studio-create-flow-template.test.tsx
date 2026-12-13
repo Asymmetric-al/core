@@ -80,7 +80,9 @@ function renderFlow(
   );
 
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
-    if (init?.method === "POST") return create(url, init);
+    if (init?.method === "POST") {
+      return create(url, init);
+    }
 
     if (url.includes("/site-presentations")) {
       return Response.json({ docs: [{ id: SITE }] });

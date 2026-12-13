@@ -111,12 +111,15 @@ function run(
     },
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
-  if (result.status !== expectedStatus)
+  if (result.status !== expectedStatus) {
     throw new Error(
       `${command} ${args.join(" ")} failed:\n${result.stdout}\n${result.stderr}`,
     );
+  }
 
   return result.stdout;
 }
@@ -154,7 +157,10 @@ function fixture() {
       const relative = `${parent}/${directory.name}`;
       const manifestPath = path.join(coreRoot, relative, "package.json");
 
-      if (!directory.isDirectory() || !existsSync(manifestPath)) continue;
+      if (!directory.isDirectory() || !existsSync(manifestPath)) {
+        continue;
+      }
+
       const source = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
 
       const dependencies = Object.fromEntries(
@@ -177,13 +183,18 @@ function fixture() {
       );
       const taskConfig = path.join(coreRoot, relative, "turbo.json");
 
-      if (existsSync(taskConfig))
+      if (existsSync(taskConfig)) {
         copyFileSync(taskConfig, path.join(root, relative, "turbo.json"));
+      }
+
       write(root, `${relative}/source.ts`, "export const value = 1;\n");
     }
   }
 
-  for (const file of sharedInputs) write(root, file, "initial fixture input\n");
+  for (const file of sharedInputs) {
+    write(root, file, "initial fixture input\n");
+  }
+
   run(root, "bun", ["install", "--ignore-scripts", "--offline"]);
   run(root, "git", ["init", "--quiet"]);
   run(root, "git", ["add", "."]);
@@ -230,8 +241,9 @@ function hash(result: DryRun, taskId: string) {
 }
 
 afterEach(() => {
-  for (const root of fixtures.splice(0))
+  for (const root of fixtures.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("design-system lint cache and selection", () => {
@@ -352,11 +364,13 @@ describe("design-system lint cache and selection", () => {
       write(root, file, `${original}changed\n`);
       const changed = dry(root);
 
-      for (const taskId of webTaskIds(root))
+      for (const taskId of webTaskIds(root)) {
         expect(
           hash(changed, taskId),
           `${file} must invalidate ${taskId}`,
         ).not.toBe(hash(baseline, taskId));
+      }
+
       expect(
         hash(changed, "@asym/api#lint"),
         `${file} must not invalidate backend lint`,
@@ -384,11 +398,13 @@ describe("design-system lint cache and selection", () => {
       );
       const changed = dry(root);
 
-      for (const taskId of webTaskIds(root))
+      for (const taskId of webTaskIds(root)) {
         expect(
           hash(changed, taskId),
           `${file} must invalidate ${taskId}`,
         ).not.toBe(hash(baseline, taskId));
+      }
+
       expect(hash(changed, "@asym/api#lint")).toBe(
         hash(baseline, "@asym/api#lint"),
       );

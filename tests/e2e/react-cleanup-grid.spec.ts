@@ -50,11 +50,12 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory)
+  if (temporaryDirectory) {
     await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
-for (const width of [320, 1280])
+for (const width of [320, 1280]) {
   for (const theme of ["light", "dark"] as const) {
     test(`editable grid keeps Delete and Ctrl+C with its editor at ${width}px in ${theme}`, async ({
       page,
@@ -129,3 +130,4 @@ for (const width of [320, 1280])
       });
     });
   }
+}

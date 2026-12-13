@@ -221,7 +221,10 @@ describe("AL-2675 sweep: each tenant's people come from that tenant's membership
         users: { id: string; tenant_id: string; role: string }[];
       };
 
-      for (const user of body.users) expect(user.tenant_id).toBe(t);
+      for (const user of body.users) {
+        expect(user.tenant_id).toBe(t);
+      }
+
       lastUsers = body.users;
 
       return sorted(body.users.map((u) => u.id));

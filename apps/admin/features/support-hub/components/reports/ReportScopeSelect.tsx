@@ -96,7 +96,10 @@ export function ReportScopeSelect({
             }))}
             value={activeKind}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               setState({
                 scopeKind: value,
                 scopeId: "",

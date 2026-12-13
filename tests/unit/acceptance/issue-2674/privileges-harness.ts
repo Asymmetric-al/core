@@ -61,8 +61,9 @@ export function migrationFile(name: string): string {
     new RegExp(`^\\d{14}_${name}\\.sql$`).test(f),
   );
 
-  if (found.length !== 1)
+  if (found.length !== 1) {
     throw new Error(`expected one ${name} migration, found ${found.length}`);
+  }
 
   return `${MIG}/${found[0]}`;
 }
@@ -238,7 +239,7 @@ function psql(url: string, args: string[]): Promise<number | null> {
     child.on("error", reject);
     child.on("close", (code) => {
       // Never echo the URL; psql errors name the file and line only.
-      if (code !== 0)
+      if (code !== 0) {
         reject(
           new Error(
             `psql ${args.at(-1)} failed: ${stderr
@@ -247,7 +248,9 @@ function psql(url: string, args: string[]): Promise<number | null> {
               .join(" ")}`,
           ),
         );
-      else resolve(code);
+      } else {
+        resolve(code);
+      }
     });
   });
 }
@@ -281,15 +284,19 @@ export class Replay {
     this.created = true;
     await psql(this.url, ["-f", path.join(ROOT, BOOTSTRAP)]);
 
-    if (this.hosted)
+    if (this.hosted) {
       await psql(this.url, ["-f", path.join(ROOT, HOSTED_DEFAULTS)]);
+    }
 
     const files = readdirSync(path.join(ROOT, MIG))
       .filter((f) => /^\d{14}_.+\.sql$/.test(f))
       .sort();
 
     for (const file of files) {
-      if (skip(file)) continue;
+      if (skip(file)) {
+        continue;
+      }
+
       await beforeMigration?.(file);
       await psql(this.url, [
         ...(file === "20260214090000_foundation_1_schema.sql"
@@ -336,7 +343,9 @@ export class Replay {
     const client = this.client;
     this.client = null;
 
-    if (client) await client.end();
+    if (client) {
+      await client.end();
+    }
   }
 
   async close() {
@@ -344,10 +353,11 @@ export class Replay {
       await this.disconnect();
     } finally {
       try {
-        if (this.created)
+        if (this.created) {
           await this.admin.query(
             `drop database if exists ${this.database} with (force)`,
           );
+        }
       } finally {
         await this.admin.end().catch(() => undefined);
       }

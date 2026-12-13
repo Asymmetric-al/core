@@ -34,7 +34,9 @@ function sha256(data: string | Buffer) {
 function still(file: string) {
   const entry = manifest.stills.find((candidate) => candidate.file === file);
 
-  if (!entry) throw new Error(`${file} is missing from the manifest.`);
+  if (!entry) {
+    throw new Error(`${file} is missing from the manifest.`);
+  }
 
   return entry;
 }

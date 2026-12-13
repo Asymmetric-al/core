@@ -41,7 +41,9 @@ function approvalByRole(
 ): CharterApproval {
   const match = input.approvals.find((entry) => entry.role === role);
 
-  if (!match) throw new Error(`Missing fixture approval for ${role}`);
+  if (!match) {
+    throw new Error(`Missing fixture approval for ${role}`);
+  }
 
   return match;
 }

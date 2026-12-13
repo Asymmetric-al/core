@@ -119,11 +119,15 @@ afterEach(() => {
 it.each(["error", "empty", "post"])(
   "keeps a coherent rendered heading outline in the %s state",
   (state) => {
-    if (state === "error") feed.error = new Error("Offline fixture");
+    if (state === "error") {
+      feed.error = new Error("Offline fixture");
+    }
 
-    if (state === "empty") feed.data = [];
+    if (state === "empty") {
+      feed.data = [];
+    }
 
-    if (state === "post")
+    if (state === "post") {
       feed.data = [
         {
           id: "post-anna",
@@ -137,6 +141,8 @@ it.each(["error", "empty", "post"])(
           comment_count: 0,
         },
       ];
+    }
+
     render(<DonorFeedPage />);
 
     const headings = screen.getAllByRole("heading");
@@ -152,7 +158,9 @@ it.each(["error", "empty", "post"])(
           : "Field update",
     );
 
-    if (state === "post") expect(screen.getByText("Anna")).toBeTruthy();
+    if (state === "post") {
+      expect(screen.getByText("Anna")).toBeTruthy();
+    }
   },
 );
 
@@ -947,7 +955,10 @@ it.each([
   "moves focus to the first update when the feed recovers on its own %s while Try again has focus",
   (_case, freshLoad) => {
     // The feed loaded with no updates, then a refresh failed.
-    if (!freshLoad) feed.data = [];
+    if (!freshLoad) {
+      feed.data = [];
+    }
+
     const { view, retry } = failToLoadFeed();
     fireEvent.click(retry);
     feed.error = new Error("Still offline");

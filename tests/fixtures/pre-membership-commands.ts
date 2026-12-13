@@ -19,10 +19,14 @@ export function latestBody(name: string) {
     .sort()) {
     const sql = readFileSync(new URL(file, migrations), "utf8");
 
-    for (const match of sql.matchAll(pattern)) body = match[2];
+    for (const match of sql.matchAll(pattern)) {
+      body = match[2];
+    }
   }
 
-  if (body === undefined) throw new Error(`${name} is in no migration`);
+  if (body === undefined) {
+    throw new Error(`${name} is in no migration`);
+  }
 
   return body;
 }

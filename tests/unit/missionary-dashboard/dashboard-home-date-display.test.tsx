@@ -133,11 +133,17 @@ function visitorDates() {
 
   // Exact expectations for the independent UTC/LA/Bangkok process checks.
   if (locale === "en-US") {
-    if (timeZone === "UTC") return ["Jan 6", "Jan 6"];
+    if (timeZone === "UTC") {
+      return ["Jan 6", "Jan 6"];
+    }
 
-    if (timeZone === "America/Los_Angeles") return ["Jan 5", "Jan 6"];
+    if (timeZone === "America/Los_Angeles") {
+      return ["Jan 5", "Jan 6"];
+    }
 
-    if (timeZone === "Asia/Bangkok") return ["Jan 6", "Jan 7"];
+    if (timeZone === "Asia/Bangkok") {
+      return ["Jan 6", "Jan 7"];
+    }
   }
 
   // Preserve the same visitor-default contract on other developer hosts.

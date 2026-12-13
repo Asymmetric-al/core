@@ -161,11 +161,15 @@ export async function findPostedGiftId(input: {
 
   assertNoError(error, "Failed to verify posted gift status.");
 
-  if (data === null || (Array.isArray(data) && data.length === 0)) return null;
+  if (data === null || (Array.isArray(data) && data.length === 0)) {
+    return null;
+  }
+
   const id = isRecord(data) ? asString(data.id) : null;
 
-  if (!id)
+  if (!id) {
     throw new ApiHttpError(500, "Could not confirm the posted gift identity.");
+  }
 
   return id;
 }
@@ -1024,7 +1028,9 @@ async function findMissingReferenceIds(input: {
 }): Promise<string[]> {
   const queryableIds = input.ids.filter(isUuid);
 
-  if (!queryableIds.length) return input.ids;
+  if (!queryableIds.length) {
+    return input.ids;
+  }
 
   const query = input.supabaseAdmin
     .from(input.table)
@@ -1054,7 +1060,9 @@ async function findUnavailableNewFundIds(input: {
 }): Promise<string[]> {
   const ids = input.ids.filter(isUuid);
 
-  if (ids.length === 0) return [];
+  if (ids.length === 0) {
+    return [];
+  }
 
   const { data, error } = await input.supabaseAdmin
     .from("funds")
@@ -1387,8 +1395,9 @@ export async function applyContributionCorrection(input: {
       idempotencyKey: input.idempotencyKey,
     });
 
-    if (keyed && keyed.donationId !== input.contributionId)
+    if (keyed && keyed.donationId !== input.contributionId) {
       refuseKeyOfAnotherGift();
+    }
   }
 
   if (!keyed && revisionChanged) {

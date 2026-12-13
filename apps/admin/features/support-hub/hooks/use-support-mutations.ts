@@ -179,7 +179,9 @@ function dropClosedViews(cache: QueryCache, read: SupportRead) {
   for (const queryKey of read.shownBy) {
     const query = cache.find({ queryKey, exact: true });
 
-    if (query && !query.isActive()) cache.remove(query);
+    if (query && !query.isActive()) {
+      cache.remove(query);
+    }
   }
 }
 
@@ -187,7 +189,10 @@ function watchShownReads(
   queryClient: QueryClient,
   reads: Pick<SupportHolds, "readStarted" | "releaseByChoice">,
 ) {
-  if (watchedClients.has(queryClient)) return;
+  if (watchedClients.has(queryClient)) {
+    return;
+  }
+
   watchedClients.add(queryClient);
   const cache = queryClient.getQueryCache();
   const started = new Map<string, number>();
@@ -207,10 +212,16 @@ function watchShownReads(
       ([, held]) => concerns(held) && readSince(held),
     );
 
-    if (answered.length === 0) return;
+    if (answered.length === 0) {
+      return;
+    }
+
     notifyManager.schedule(() => {
       for (const [thing, held] of answered) {
-        if (heldReads.get(thing) !== held || !readSince(held)) continue;
+        if (heldReads.get(thing) !== held || !readSince(held)) {
+          continue;
+        }
+
         dropClosedViews(cache, held.read);
         heldReads.delete(thing);
         reads.releaseByChoice(thing);
@@ -219,7 +230,10 @@ function watchShownReads(
   };
 
   cache.subscribe((event) => {
-    if (heldReads.size === 0) return;
+    if (heldReads.size === 0) {
+      return;
+    }
+
     const { query } = event;
 
     if (event.type === "observerRemoved") {
@@ -232,7 +246,10 @@ function watchShownReads(
       return;
     }
 
-    if (event.type !== "updated") return;
+    if (event.type !== "updated") {
+      return;
+    }
+
     const { action } = event;
 
     if (action.type === "fetch") {
@@ -247,11 +264,17 @@ function watchShownReads(
       return;
     }
 
-    if (action.type !== "success" || action.manual) return;
+    if (action.type !== "success" || action.manual) {
+      return;
+    }
+
     const ticket = started.get(query.queryHash);
     started.delete(query.queryHash);
 
-    if (ticket === undefined) return;
+    if (ticket === undefined) {
+      return;
+    }
+
     shown.set(query.queryHash, ticket);
     releaseRead((held) => shownViews(cache, held.read).includes(query));
   });
@@ -383,13 +406,17 @@ async function readHeld(
   const answered = new Set<string>();
 
   for (const [thing, , read] of reads) {
-    if (await read) answered.add(thing);
+    if (await read) {
+      answered.add(thing);
+    }
   }
 
   await new Promise<void>((resolve) => notifyManager.schedule(resolve));
 
   for (const [thing, read] of reads) {
-    if (!answered.has(thing)) continue;
+    if (!answered.has(thing)) {
+      continue;
+    }
 
     const views = await Promise.all(
       shownViews(cache, read).map(
@@ -397,8 +424,11 @@ async function readHeld(
       ),
     );
 
-    if (views.every(Boolean)) dropClosedViews(cache, read);
-    else answered.delete(thing);
+    if (views.every(Boolean)) {
+      dropClosedViews(cache, read);
+    } else {
+      answered.delete(thing);
+    }
   }
 
   void invalidateSupportHubCaches(queryClient);
@@ -407,7 +437,9 @@ async function readHeld(
 }
 
 function releaseHeld(things: string[]) {
-  for (const thing of things) heldReads.delete(thing);
+  for (const thing of things) {
+    heldReads.delete(thing);
+  }
 }
 
 function useSupportWrite<Input, Output>(
@@ -438,7 +470,10 @@ function useSupportWrite<Input, Output>(
         return;
       }
 
-      if (!isUnknownOutcome(error)) return;
+      if (!isUnknownOutcome(error)) {
+        return;
+      }
+
       const { thing, read } = target(input);
       heldReads.set(thing, { read, since: holds.readStarted() });
       holds.afterWriteError(error, thing, (answered) =>
@@ -703,7 +738,9 @@ export function useRunSupportMacro() {
 
       const macro = macros.data.find((row) => row.id === input.macroId);
 
-      if (!macro) throw new Error(`Unknown support macro: ${input.macroId}`);
+      if (!macro) {
+        throw new Error(`Unknown support macro: ${input.macroId}`);
+      }
 
       insertCannedResponses({
         macro,
@@ -750,7 +787,9 @@ export function useApplyRoundRobinAssignment() {
 
       const exclude = new Set(input.excludeAgentIds ?? []);
 
-      if (conversation.assignee?.id) exclude.add(conversation.assignee.id);
+      if (conversation.assignee?.id) {
+        exclude.add(conversation.assignee.id);
+      }
 
       const next = selectNextRoundRobinAgent({
         conversations: conversations.data,
@@ -759,7 +798,9 @@ export function useApplyRoundRobinAssignment() {
         excludeAgentIds: Array.from(exclude),
       });
 
-      if (!next) return null;
+      if (!next) {
+        return null;
+      }
 
       await writeConversation(conversation.id, "assign", "PATCH", {
         conversationId: conversation.id,
@@ -959,7 +1000,9 @@ function insertCannedResponses(input: {
     (action) => action.kind === "send_canned_response",
   );
 
-  if (cannedActions.length === 0) return;
+  if (cannedActions.length === 0) {
+    return;
+  }
 
   if (!input.onCannedResponseInsert) {
     throw new Error("Open the reply composer to insert canned responses.");
@@ -977,7 +1020,10 @@ function insertCannedResponses(input: {
   for (const action of cannedActions) {
     const cannedResponse = cannedResponsesById.get(action.cannedResponseId);
 
-    if (!cannedResponse) continue;
+    if (!cannedResponse) {
+      continue;
+    }
+
     input.onCannedResponseInsert({
       text: applyMergeVariables(cannedResponse.bodyText, mergeContext),
       html: applyMergeVariables(

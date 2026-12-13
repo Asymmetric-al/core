@@ -199,12 +199,16 @@ it("leaves no client link to Mission Control anywhere in Web Studio", () => {
 
   const visit = (file: string) => {
     if (statSync(file).isDirectory()) {
-      for (const entry of readdirSync(file)) visit(path.join(file, entry));
+      for (const entry of readdirSync(file)) {
+        visit(path.join(file, entry));
+      }
 
       return;
     }
 
-    if (!/\.(tsx|ts)$/.test(file)) return;
+    if (!/\.(tsx|ts)$/.test(file)) {
+      return;
+    }
 
     // A client `Link` (Payload's or Next's) whose address is Mission Control.
     if (/<Link\b[^>]*?\bhref="\/"/s.test(readFileSync(file, "utf8"))) {

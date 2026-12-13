@@ -19,7 +19,9 @@ vi.mock("@asym/database/own-api", () => ({
     if ((init?.method ?? "GET") === "GET") {
       answers.getCalls += 1;
 
-      if (answers.getHandler) return answers.getHandler(init);
+      if (answers.getHandler) {
+        return answers.getHandler(init);
+      }
 
       return new Response(JSON.stringify(answers.getBody), {
         status: answers.getStatus,

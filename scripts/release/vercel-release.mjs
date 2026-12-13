@@ -101,7 +101,9 @@ function productionPathPrefixes(apps, env) {
 
 /** A Vercel API caller that never repeats a provider body or the token. */
 export function createVercelClient({ token, request = fetch }) {
-  if (!token) stop("VERCEL_TOKEN is not set.");
+  if (!token) {
+    stop("VERCEL_TOKEN is not set.");
+  }
 
   return async function call(pathname, method = "GET", body) {
     let response;
@@ -186,9 +188,14 @@ function isGitAncestor(live, sha) {
     );
   }
 
-  if (result.status === 0) return true;
+  if (result.status === 0) {
+    return true;
+  }
 
-  if (result.status === 1) return false;
+  if (result.status === 1) {
+    return false;
+  }
+
   throw new AncestryCheckError(
     `could not determine ancestry: ${result.signal ? `signal ${result.signal}` : `exit ${result.status ?? "unknown"}`}`,
   );
@@ -310,7 +317,9 @@ export async function stageDeployment({
 }) {
   const project = projectFor(app);
 
-  if (!SHA.test(sha ?? "")) stop("The release SHA is not a full commit SHA.");
+  if (!SHA.test(sha ?? "")) {
+    stop("The release SHA is not a full commit SHA.");
+  }
 
   const created = await call(
     `/v13/deployments?teamId=${TEAM}&forceNew=1`,
@@ -368,7 +377,10 @@ export async function stageDeployment({
         stop(`${app}: the staged build ended ${state}; nothing was promoted.`);
       }
 
-      if (now() >= deadline) stop(`${app}: the staged build timed out.`);
+      if (now() >= deadline) {
+        stop(`${app}: the staged build timed out.`);
+      }
+
       await sleep(10_000);
     }
   } finally {
@@ -441,14 +453,19 @@ export async function checkDeploymentHealth({
     } catch {
       last = "the health route could not be reached";
 
-      if (attempt < attempts) await sleep(5_000);
+      if (attempt < attempts) {
+        await sleep(5_000);
+      }
+
       continue;
     }
 
     const status = body?.status;
     const seenId = body?.release?.deploymentId ?? null;
 
-    if (seenId) lastSeenId = seenId;
+    if (seenId) {
+      lastSeenId = seenId;
+    }
 
     // On a production domain after promotion, an answer that does not identify
     // itself (e.g. an older deployment rejecting a rotated bypass secret and
@@ -458,20 +475,29 @@ export async function checkDeploymentHealth({
       if (!body?.release || !seenId) {
         last = `expected deployment ${deploymentId}, saw none identified (HTTP ${response.status}, status ${status ?? "unknown"})`;
 
-        if (attempt < attempts) await sleep(5_000);
+        if (attempt < attempts) {
+          await sleep(5_000);
+        }
+
         continue;
       }
 
       if (seenId !== deploymentId) {
         last = `expected deployment ${deploymentId}, saw ${seenId}`;
 
-        if (attempt < attempts) await sleep(5_000);
+        if (attempt < attempts) {
+          await sleep(5_000);
+        }
+
         continue;
       }
     } else if (deploymentId && body?.release && seenId !== deploymentId) {
       last = `expected deployment ${deploymentId}, saw ${seenId ?? "unknown"}`;
 
-      if (attempt < attempts) await sleep(5_000);
+      if (attempt < attempts) {
+        await sleep(5_000);
+      }
+
       continue;
     }
 
@@ -550,7 +576,10 @@ export async function checkDeploymentHealth({
 
         last = `Payload's pool answered ${verdict} (${CMS_POOL_NOT_READY[verdict]})`;
 
-        if (attempt < attempts) await sleep(5_000);
+        if (attempt < attempts) {
+          await sleep(5_000);
+        }
+
         continue;
       }
 
@@ -559,7 +588,9 @@ export async function checkDeploymentHealth({
 
     last = `HTTP ${response.status}, status ${status ?? "unknown"}${body?.error?.code ? ` (${body.error.code})` : ""}`;
 
-    if (attempt < attempts) await sleep(5_000);
+    if (attempt < attempts) {
+      await sleep(5_000);
+    }
   }
 
   stop(
@@ -584,10 +615,11 @@ function routesOrStop(app, routes, ending) {
     );
   }
 
-  if (list.length === 0)
+  if (list.length === 0) {
     stop(
       `${app}: the route probe found no route handlers to ask, so it proved nothing${ending}`,
     );
+  }
 
   return list;
 }
@@ -650,19 +682,25 @@ export async function readLiveRelease({
       },
     );
 
-    if (response.status !== 200) return null;
+    if (response.status !== 200) {
+      return null;
+    }
+
     const body = await response.json();
 
     if (
       body?.status !== "ok" ||
       !body.release ||
       typeof body.release !== "object"
-    )
+    ) {
       return null;
+    }
+
     const { commit, deploymentId, serveUnderPaths } = body.release;
 
-    if (serveUnderPaths !== undefined && typeof serveUnderPaths !== "boolean")
+    if (serveUnderPaths !== undefined && typeof serveUnderPaths !== "boolean") {
       return null;
+    }
 
     return {
       commit: SHA.test(commit ?? "") ? commit : null,
@@ -948,7 +986,10 @@ function option(argv, name) {
 }
 
 function output(env, values) {
-  if (!env.GITHUB_OUTPUT) return;
+  if (!env.GITHUB_OUTPUT) {
+    return;
+  }
+
   appendFileSync(
     env.GITHUB_OUTPUT,
     Object.entries(values)
@@ -960,7 +1001,9 @@ function output(env, values) {
 function releaseSha(env) {
   const sha = env.RELEASE_SHA?.trim();
 
-  if (!SHA.test(sha ?? "")) stop("RELEASE_SHA is not a full commit SHA.");
+  if (!SHA.test(sha ?? "")) {
+    stop("RELEASE_SHA is not a full commit SHA.");
+  }
 
   return sha;
 }
@@ -976,7 +1019,10 @@ function releaseProjectRef(env) {
 }
 
 function readAppsMode(env) {
-  if (env.RELEASE_APPS_MODE === undefined) return "changed";
+  if (env.RELEASE_APPS_MODE === undefined) {
+    return "changed";
+  }
+
   const mode = env.RELEASE_APPS_MODE;
 
   if (!APPS_MODES.has(mode)) {
@@ -1012,8 +1058,10 @@ export async function runCli(
 ) {
   const [step, ...rest] = argv;
 
-  if (!STEPS.includes(step))
+  if (!STEPS.includes(step)) {
     stop(`Usage: vercel-release.mjs ${STEPS.join("|")}`);
+  }
+
   const app = option(rest, "--app");
 
   if (step === "plan") {
@@ -1104,7 +1152,10 @@ export async function runCli(
   if (step === "check") {
     const url = option(rest, "--url");
 
-    if (!url || !app) stop("check needs --app and --url.");
+    if (!url || !app) {
+      stop("check needs --app and --url.");
+    }
+
     projectFor(app);
     const pathPrefix = deploymentPathPrefix(app, env);
 
@@ -1129,7 +1180,10 @@ export async function runCli(
   if (step === "probe") {
     const url = option(rest, "--url");
 
-    if (!url || !app) stop("probe needs --app and --url.");
+    if (!url || !app) {
+      stop("probe needs --app and --url.");
+    }
+
     projectFor(app);
     const bypassSecret = env[BYPASS_SECRETS[app]];
     const pathPrefix = deploymentPathPrefix(app, env);
@@ -1222,7 +1276,9 @@ export async function runCli(
       .map((name) => name.trim())
       .filter(Boolean);
 
-    for (const name of apps) projectFor(name);
+    for (const name of apps) {
+      projectFor(name);
+    }
 
     if (apps.length === 0) {
       log("No app changed since the commit it serves; nothing to deploy.");

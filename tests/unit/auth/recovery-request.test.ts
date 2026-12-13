@@ -97,7 +97,9 @@ function ask(email: unknown, headers: Record<string, string> = {}) {
 }
 
 async function settle() {
-  while (h.after.length) await h.after.shift()!();
+  while (h.after.length) {
+    await h.after.shift()!();
+  }
 }
 
 const logs: string[] = [];
@@ -122,8 +124,10 @@ beforeEach(() => {
     h.entry,
     h.sole,
     h.end,
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.end.mockResolvedValue(true);
   h.entry.mockResolvedValue(null);
   h.sole.mockResolvedValue({ membershipId: MEMBERSHIP, tenantId: TENANT });
@@ -147,10 +151,11 @@ beforeEach(() => {
   }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
 
-  for (const level of ["log", "info", "warn", "error"] as const)
+  for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
     });
+  }
 });
 
 afterEach(() => {
@@ -331,7 +336,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
     await settle();
     expect(logs.length).toBeGreaterThan(0);
 
-    for (const line of logs) expect(line).not.toContain("known@example.test");
+    for (const line of logs) {
+      expect(line).not.toContain("known@example.test");
+    }
   });
 
   it("asks whether the address belongs to an unprivileged member of this organization before any provider call: anyone else gets no provider call, no record and no mail, and the same answer (fix round F1)", async () => {
@@ -595,7 +602,9 @@ describe("AL-2671 N4 2a, amended by N5 part 2: asking for a recovery link on Cor
       await settle();
       expect(logs.join("\n")).toContain("recovery_link_not_ended");
 
-      for (const line of logs) expect(line).not.toContain("known@example.test");
+      for (const line of logs) {
+        expect(line).not.toContain("known@example.test");
+      }
     });
   });
 });
@@ -606,9 +615,10 @@ describe("AL-2671 N4 2c item 40: the mailed-link body", () => {
       true,
     );
 
-    for (const body of [["a@example.test"], "a@example.test", null, 7, {}])
+    for (const body of [["a@example.test"], "a@example.test", null, 7, {}]) {
       expect(mailedLinkBody.safeParse(body).success, JSON.stringify(body)).toBe(
         false,
       );
+    }
   });
 });

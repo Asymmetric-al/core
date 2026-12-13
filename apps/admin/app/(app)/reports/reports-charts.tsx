@@ -280,7 +280,9 @@ export function ReportsCharts({
             onValueChange={(next) => {
               const [value] = next;
 
-              if (value === "giving" || value === "donors") setShown(value);
+              if (value === "giving" || value === "donors") {
+                setShown(value);
+              }
             }}
           >
             <ToggleGroupItem value="giving">Giving</ToggleGroupItem>

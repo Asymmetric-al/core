@@ -132,8 +132,10 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(claimSql({ host, tenant: id.TA, site }));
 
-      for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm))
+      for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm)) {
         await db.query(statement[1]!);
+      }
+
       const before = readFileSync(migration("_wp7_3_publish_commands"), "utf8");
 
       const normaliser =
@@ -155,7 +157,9 @@ describe.skipIf(!ADMIN_URL)(
           kind: "page",
         });
 
-        if (path !== "/about-us") reservedReleases.set(path, release);
+        if (path !== "/about-us") {
+          reservedReleases.set(path, release);
+        }
       }
 
       expected = (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS))

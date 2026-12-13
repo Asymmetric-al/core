@@ -26,7 +26,9 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((entry) => {
     const path = join(dir, entry);
 
-    if (statSync(path).isDirectory()) return sourceFiles(path);
+    if (statSync(path).isDirectory()) {
+      return sourceFiles(path);
+    }
 
     return /\.(ts|tsx)$/.test(entry) ? [path] : [];
   });
@@ -43,7 +45,9 @@ function calledNames() {
     const where = relative(ROOT, file);
 
     // A call whose name is not written at the call cannot be checked here.
-    if ((text.match(CALL)?.length ?? 0) > names.length) unnamed.push(where);
+    if ((text.match(CALL)?.length ?? 0) > names.length) {
+      unnamed.push(where);
+    }
 
     for (const name of names) {
       called.set(name, [...(called.get(name) ?? []), where]);

@@ -201,10 +201,11 @@ describe.skipIf(!ADMIN_URL)(
         [limit],
       );
 
-      if (!listed.ok)
+      if (!listed.ok) {
         throw new Error(
           `money_due_work refused: ${listed.code} ${listed.message}`,
         );
+      }
 
       return listed.rows.map((r) => r.id as string);
     }

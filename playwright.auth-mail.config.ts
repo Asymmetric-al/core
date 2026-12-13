@@ -63,10 +63,11 @@ const surfaces = [
 
 const adminSurface = surfaces.find(({ app }) => app === "admin");
 
-if (adminSurface === undefined)
+if (adminSurface === undefined) {
   throw new Error(
     "the auth-mail surfaces list no admin app to take its port from",
   );
+}
 
 const ADMIN_PORT = adminSurface.port;
 const TEE = "node scripts/e2e/tee-dev-server.mjs";
@@ -106,7 +107,9 @@ function binding(app: string): {
       .join(" "),
   };
 
-  if (app !== "admin") return { hostname: "localhost", env };
+  if (app !== "admin") {
+    return { hostname: "localhost", env };
+  }
 
   return {
     hostname: "localhost",
@@ -121,7 +124,10 @@ function binding(app: string): {
 function serverCommand(app: string, port: number): string {
   const command = devServerCommand(app, port, binding(app).hostname);
 
-  if (app !== "admin") return command;
+  if (app !== "admin") {
+    return command;
+  }
+
   const start = `bun run --cwd apps/${app} `;
 
   return command.replace(start, `${TEE} ${start}`);

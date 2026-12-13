@@ -409,6 +409,7 @@ it("runs the pinned TSRS version", { timeout }, () => {
 });
 
 it("has no alternate type-aware backend installed", { timeout }, () => {
-  for (const name of ["oxlint-tsgolint", "@oxlint-tsgolint"])
+  for (const name of ["oxlint-tsgolint", "@oxlint-tsgolint"]) {
     expect(existsSync(join(root, "node_modules", name))).toBe(false);
+  }
 });

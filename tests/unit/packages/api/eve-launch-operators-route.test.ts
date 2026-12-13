@@ -105,9 +105,14 @@ function answer(
   operators: { data: unknown; error: unknown },
 ) {
   h.rpc.mockImplementation(async (fn: string) => {
-    if (fn === "platform_operator_session") return session;
+    if (fn === "platform_operator_session") {
+      return session;
+    }
 
-    if (fn === "tenant_operators") return operators;
+    if (fn === "tenant_operators") {
+      return operators;
+    }
+
     throw new Error(`unexpected rpc ${fn}`);
   });
 }
@@ -158,8 +163,10 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
     });
     expect(h.scopes.length).toBeGreaterThan(0);
 
-    for (const scope of h.scopes)
+    for (const scope of h.scopes) {
       expect(scope).toEqual({ tenantId: TENANT, assignmentId: ROW });
+    }
+
     expect(h.serviceKeyUsed).not.toHaveBeenCalled();
   });
 

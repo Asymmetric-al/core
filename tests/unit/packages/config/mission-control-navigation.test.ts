@@ -89,11 +89,13 @@ describe("Mission Control navigation", () => {
       "events",
       "staff",
       "admin",
-    ] as const)
+    ] as const) {
       expect(
         getNavItemsByRole(role).map((item) => item.id),
         role,
       ).toContain("workers");
+    }
+
     const workers = navigation.find((item) => item.id === "workers");
     expect(workers).toMatchObject({
       title: "Workers",

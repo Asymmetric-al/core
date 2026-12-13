@@ -130,13 +130,15 @@ afterEach(() => {
 afterAll(() => {
   vi.unstubAllGlobals();
 
-  if (scrollIntoViewDescriptor)
+  if (scrollIntoViewDescriptor) {
     Object.defineProperty(
       Element.prototype,
       "scrollIntoView",
       scrollIntoViewDescriptor,
     );
-  else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
 });
 
 function checked(menu: HTMLElement) {
@@ -209,8 +211,10 @@ describe("conversation assignee menu", () => {
     );
     const menu = await screen.findByRole("menu");
 
-    for (const name of ["Assign to me", "Unassign", "Round-robin assign"])
+    for (const name of ["Assign to me", "Unassign", "Round-robin assign"]) {
       expect(within(menu).getByRole("menuitem", { name })).toBeTruthy();
+    }
+
     expect(
       within(menu).queryByRole("menuitem", { name: "Read again" }),
     ).toBeNull();

@@ -33,8 +33,9 @@ type Run = {
 const dirs: string[] = [];
 
 afterAll(() => {
-  for (const dir of dirs.splice(0))
+  for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 async function run(
@@ -62,8 +63,9 @@ async function run(
   const cwd = mkdtempSync(path.join(tmpdir(), "verify-money-units-"));
   dirs.push(cwd);
 
-  for (const [name, content] of Object.entries(files))
+  for (const [name, content] of Object.entries(files)) {
     writeFileSync(path.join(cwd, name), content);
+  }
 
   const childEnv: Record<string, string> = {
     PATH: process.env.PATH ?? "",
@@ -71,7 +73,9 @@ async function run(
     ...env,
   };
 
-  if (withUrl) childEnv.NEXT_PUBLIC_SUPABASE_URL = `http://127.0.0.1:${port}`;
+  if (withUrl) {
+    childEnv.NEXT_PUBLIC_SUPABASE_URL = `http://127.0.0.1:${port}`;
+  }
 
   try {
     return await new Promise<Run>((resolve, reject) => {

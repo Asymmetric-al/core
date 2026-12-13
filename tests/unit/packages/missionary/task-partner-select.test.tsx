@@ -106,13 +106,15 @@ afterEach(() => {
   emitChanges.clear();
   vi.unstubAllGlobals();
 
-  if (scrollDescriptor)
+  if (scrollDescriptor) {
     Object.defineProperty(
       HTMLElement.prototype,
       "scrollIntoView",
       scrollDescriptor,
     );
-  else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
+  }
 });
 
 describe("Task partner selection", () => {

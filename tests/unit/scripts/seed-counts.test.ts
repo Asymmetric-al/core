@@ -93,7 +93,9 @@ describe("the tracked expectation file", () => {
 
     expect(ids).toHaveLength(expectations["public.profiles"]!);
 
-    for (const id of ids) expect(seed).toContain(`('${id}', '`);
+    for (const id of ids) {
+      expect(seed).toContain(`('${id}', '`);
+    }
   });
 
   it("stops the local seed verifier, naming the key, when an expected count is missing or not a count (D-18: AL-2671 pin-tax review finding 1)", () => {
@@ -144,7 +146,9 @@ describe("the tracked expectation file", () => {
       expect(r.status, `${label}: ${r.stdout}${r.stderr}`).not.toBe(0);
       expect(r.stdout, label).toBe("");
 
-      if (key) expect(r.stderr, label).toContain(key);
+      if (key) {
+        expect(r.stderr, label).toContain(key);
+      }
     }
   });
 
@@ -377,10 +381,12 @@ describe.runIf(process.platform !== "win32")(
       const result = run(psql.bin, { PGHOSTADDR: "10.9.9.9" });
       expect(result.status, result.stderr).toBe(0);
 
-      for (const [table, count] of Object.entries(expectations))
+      for (const [table, count] of Object.entries(expectations)) {
         expect(result.stdout).toContain(
           `Verified ${table} seeded row count: ${count}`,
         );
+      }
+
       // Council round 2, A8b: through the shared runner (scripts/lib/psql.mjs).
       // psql gets the URL's parsed parts as libpq keywords (H11), never its
       // password; the password travels in PGPASSWORD, and an ambient

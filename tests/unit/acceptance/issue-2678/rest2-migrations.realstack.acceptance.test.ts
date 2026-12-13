@@ -98,8 +98,11 @@ describe.skipIf(!ADMIN_URL)(
             f.slice(0, 14) >= FIRST &&
             f.slice(0, 14) < version,
         )
-        .sort())
-        if (!applied.has(`${MIG}/${f}`)) apply(`${MIG}/${f}`);
+        .sort()) {
+        if (!applied.has(`${MIG}/${f}`)) {
+          apply(`${MIG}/${f}`);
+        }
+      }
     };
 
     const committed = async (file: string) =>
@@ -195,7 +198,9 @@ describe.skipIf(!ADMIN_URL)(
         await db?.end();
       } finally {
         try {
-          if (created) await admin.query(`drop database ${name} with (force)`);
+          if (created) {
+            await admin.query(`drop database ${name} with (force)`);
+          }
         } finally {
           await admin.end();
         }
@@ -247,11 +252,12 @@ describe.skipIf(!ADMIN_URL)(
           [id, tenant, party, email, phone, preferred],
         );
 
-        if (id !== ids.notAdded)
+        if (id !== ids.notAdded) {
           await db.query(
             "insert into public.crm_command_logs (tenant_id, actor_user_id, action, resource_type, resource_id, status, command_payload) values ($1, $2, 'missionary.partner.create', 'donor', $3, 'succeeded', '{\"name\":\"Hand added\"}')",
             [tenant, randomUUID(), id],
           );
+        }
       }
 
       const preferences = async () =>

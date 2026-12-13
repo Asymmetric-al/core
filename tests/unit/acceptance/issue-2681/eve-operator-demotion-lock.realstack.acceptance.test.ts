@@ -52,7 +52,9 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(() => db.connect());
 
     afterAll(async () => {
-      for (const client of sessions) await client.end().catch(() => undefined);
+      for (const client of sessions) {
+        await client.end().catch(() => undefined);
+      }
 
       for (const { tenant, who } of fixtures) {
         await db.query("BEGIN");

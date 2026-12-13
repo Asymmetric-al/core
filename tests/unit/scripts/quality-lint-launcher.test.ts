@@ -60,16 +60,19 @@ beforeEach(() => {
   );
 
   if (process.platform === "win32") {
-    for (const file of ["oxlint.exe", "oxlint.bunx"])
+    for (const file of ["oxlint.exe", "oxlint.bunx"]) {
       copyFileSync(
         join(root, "node_modules/.bin", file),
         join(modules, ".bin", file),
       );
-  } else
+    }
+  } else {
     symlinkSync(
       join(modules, "oxlint/bin/oxlint"),
       join(modules, ".bin/oxlint"),
     );
+  }
+
   config(
     'export default { ignorePatterns: ["node_modules/**"], rules: { "no-debugger": "error" } };',
   );
@@ -372,13 +375,16 @@ it.for(["default", "json"])(
           error instanceof Error &&
           "code" in error &&
           ["EACCES", "EPERM"].includes(String(error.code))
-        ))
+        )) {
           throw error;
+        }
+
         writable = false;
       }
 
-      if (writable)
+      if (writable) {
         skip("This user can still open a read-only file for writing");
+      }
 
       const result = run(
         "--fix",
@@ -414,7 +420,10 @@ it.each([
   { timeout },
   ({ args, ci }) => {
     // Under GitHub Actions Oxlint defaults to its `github` reporter; the launcher must still classify the crash.
-    if (ci) vi.stubEnv("GITHUB_ACTIONS", "true");
+    if (ci) {
+      vi.stubEnv("GITHUB_ACTIONS", "true");
+    }
+
     copyFileSync(
       join(root, "tests/fixtures/quality/throwing-plugin.mjs"),
       join(repo, "throw.mjs"),
@@ -584,8 +593,10 @@ it(
           error instanceof Error &&
           "code" in error &&
           String(error.code) === "EPERM"
-        )
+        ) {
           context.skip("This user cannot create file symlinks");
+        }
+
         throw error;
       }
 
@@ -618,13 +629,16 @@ it.for(["default", "json"])(
           error instanceof Error &&
           "code" in error &&
           ["EACCES", "EPERM"].includes(String(error.code))
-        ))
+        )) {
           throw error;
+        }
+
         readable = false;
       }
 
-      if (readable)
+      if (readable) {
         context.skip("This user can still read a file without permissions");
+      }
 
       const result = run(
         ...(format === "json" ? ["--format", "json"] : []),
@@ -669,8 +683,10 @@ it(
           error instanceof Error &&
           "code" in error &&
           String(error.code) === "EPERM"
-        )
+        ) {
           context.skip("This user cannot create file symlinks");
+        }
+
         throw error;
       }
 
@@ -773,8 +789,9 @@ test("requires exact spelling at every segment even when directory lookups ignor
     "apps/Admin/Screen.tsx",
     "Apps/ADMIN/Screen.tsx",
     "Apps/Admin/screen.tsx",
-  ])
+  ]) {
     expect(() => checkPathCase(name, lookup)).toThrow(/case/u);
+  }
 });
 
 test(

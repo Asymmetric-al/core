@@ -36,10 +36,15 @@ function validate(values: Record<Field, string>): Errors {
   const errors: Errors = {};
   const email = values.email.trim();
 
-  if (!email) errors.email = "Enter the new address.";
-  else if (!ADDRESS.test(email)) errors.email = "Enter a full e-mail address.";
+  if (!email) {
+    errors.email = "Enter the new address.";
+  } else if (!ADDRESS.test(email)) {
+    errors.email = "Enter a full e-mail address.";
+  }
 
-  if (!values.current) errors.current = "Enter your current password.";
+  if (!values.current) {
+    errors.current = "Enter your current password.";
+  }
 
   return errors;
 }
@@ -62,15 +67,18 @@ async function askForLinks(
       message?: unknown;
     }>(response);
 
-    if (ok && body?.ok === true && typeof body.message === "string")
+    if (ok && body?.ok === true && typeof body.message === "string") {
       return { kind: "sent", message: body.message };
+    }
 
     if (
       typeof body?.code !== "string" ||
       typeof body.error !== "string" ||
       !body.error.trim()
-    )
+    ) {
       return { kind: "form", message: NOT_SENT };
+    }
+
     const field = FIELD_REFUSALS[body.code];
 
     return field
@@ -95,28 +103,39 @@ export function ChangeEmailForm({ className }: { className?: string }) {
   const submitRef = React.useRef<HTMLButtonElement>(null);
 
   React.useEffect(() => {
-    if (isSending) return;
+    if (isSending) {
+      return;
+    }
 
-    if (document.activeElement === formRef.current) submitRef.current?.focus();
+    if (document.activeElement === formRef.current) {
+      submitRef.current?.focus();
+    }
   }, [isSending]);
 
   const focusField = (field: Field) => {
     const control = formRef.current?.elements.namedItem(FIELD_NAMES[field]);
 
-    if (control instanceof HTMLElement) control.focus();
+    if (control instanceof HTMLElement) {
+      control.focus();
+    }
   };
 
   const update = (field: Field, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
     setSent("");
 
-    if (errors[field]) setErrors((current) => ({ ...current, [field]: "" }));
+    if (errors[field]) {
+      setErrors((current) => ({ ...current, [field]: "" }));
+    }
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (isSending) return;
+    if (isSending) {
+      return;
+    }
+
     setFormError(null);
     setSent("");
     const nextErrors = validate(values);
@@ -132,8 +151,10 @@ export function ChangeEmailForm({ className }: { className?: string }) {
       return;
     }
 
-    if (document.activeElement === submitRef.current)
+    if (document.activeElement === submitRef.current) {
       formRef.current?.focus({ preventScroll: true });
+    }
+
     setIsSending(true);
 
     try {

@@ -126,25 +126,38 @@ describe("issue #2067 — DC3 owner authorization comes only from the repo allow
 
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
-        if (skipDirs.has(name)) continue;
+        if (skipDirs.has(name)) {
+          continue;
+        }
+
         const full = path.join(dir, name);
         const rel = path.relative(REPO_ROOT, full);
 
         if (statSync(full).isDirectory()) {
-          if (name === "tests" || name === "__tests__") continue;
+          if (name === "tests" || name === "__tests__") {
+            continue;
+          }
+
           walk(full);
           continue;
         }
 
-        if (!/\.(ts|tsx|js|mjs|cjs)$/.test(name)) continue;
+        if (!/\.(ts|tsx|js|mjs|cjs)$/.test(name)) {
+          continue;
+        }
 
-        if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(name)) continue;
+        if (/\.(test|spec)\.[cm]?[jt]sx?$/.test(name)) {
+          continue;
+        }
+
         readFileSync(full, "utf8")
           .split("\n")
           .forEach((line, index) => {
             const code = line.trim();
 
-            if (code.startsWith("//") || code.startsWith("*")) return;
+            if (code.startsWith("//") || code.startsWith("*")) {
+              return;
+            }
 
             if (
               /DOCUMENT_CUTOVER_(OWNER|APPROVER)_ALLOWLIST/.test(code) ||

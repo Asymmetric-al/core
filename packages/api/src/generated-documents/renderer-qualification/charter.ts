@@ -246,7 +246,10 @@ function hasExactOwnFields(
   value: object | undefined,
   expectedFields: readonly string[],
 ): boolean {
-  if (!value || Array.isArray(value)) return false;
+  if (!value || Array.isArray(value)) {
+    return false;
+  }
+
   const fields = Object.keys(value);
 
   return (
@@ -265,11 +268,15 @@ interface ParsedExplicitOffsetTimestamp {
 function parseExplicitOffsetTimestamp(
   value: unknown,
 ): ParsedExplicitOffsetTimestamp | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
 
   const match = EXPLICIT_OFFSET_TIMESTAMP.exec(value);
 
-  if (!match) return undefined;
+  if (!match) {
+    return undefined;
+  }
 
   const year = Number(match[1]);
   const month = Number(match[2]);
@@ -329,7 +336,9 @@ function parseExplicitOffsetTimestamp(
 
   const epochSeconds = (localDate.getTime() - offsetMilliseconds) / 1_000;
 
-  if (!Number.isFinite(epochSeconds)) return undefined;
+  if (!Number.isFinite(epochSeconds)) {
+    return undefined;
+  }
 
   return {
     epochSeconds,
@@ -341,9 +350,13 @@ function compareParsedTimestamps(
   left: ParsedExplicitOffsetTimestamp,
   right: ParsedExplicitOffsetTimestamp,
 ): number {
-  if (left.epochSeconds < right.epochSeconds) return -1;
+  if (left.epochSeconds < right.epochSeconds) {
+    return -1;
+  }
 
-  if (left.epochSeconds > right.epochSeconds) return 1;
+  if (left.epochSeconds > right.epochSeconds) {
+    return 1;
+  }
 
   const precision = Math.max(
     left.fractionalSecond.length,
@@ -382,10 +395,15 @@ function isExactVersionedComponent(value: string | undefined): boolean {
 }
 
 function isExactNamedRuntime(value: string | undefined): boolean {
-  if (!value || value !== value.trim()) return false;
+  if (!value || value !== value.trim()) {
+    return false;
+  }
+
   const separator = value.lastIndexOf("@");
 
-  if (separator <= 0) return false;
+  if (separator <= 0) {
+    return false;
+  }
 
   const name = value.slice(0, separator);
   const version = value.slice(separator + 1);
@@ -449,11 +467,15 @@ function sameValidationComponentIdentity(
 function hasValidAssistiveTechnologyStacks(tool: ValidationTool): boolean {
   const stacks = tool.assistive_technology_stacks;
 
-  if (!stacks || stacks.length !== 2) return false;
+  if (!stacks || stacks.length !== 2) {
+    return false;
+  }
 
   const [primary, secondary] = stacks;
 
-  if (!primary || !secondary) return false;
+  if (!primary || !secondary) {
+    return false;
+  }
 
   if (
     !hasExactOwnFields(primary, ASSISTIVE_TECHNOLOGY_STACK_FIELDS) ||
@@ -472,13 +494,17 @@ function hasValidAssistiveTechnologyStacks(tool: ValidationTool): boolean {
     ),
   );
 
-  if (!everyComponentIsPinned) return false;
+  if (!everyComponentIsPinned) {
+    return false;
+  }
 
   const primaryIsProtocolRequiredStack =
     ["Adobe Acrobat", "Adobe Acrobat Reader"].includes(primary.viewer.name) &&
     primary.assistive_technology.name === "NVDA";
 
-  if (!primaryIsProtocolRequiredStack) return false;
+  if (!primaryIsProtocolRequiredStack) {
+    return false;
+  }
 
   const sameStackIdentity =
     sameValidationComponentIdentity(primary.viewer, secondary.viewer) &&
@@ -501,7 +527,9 @@ function hasValidPrinceSubstitutionReset(
 ): boolean {
   const reset = candidate?.substitution_reset;
 
-  if (!reset) return false;
+  if (!reset) {
+    return false;
+  }
 
   const supersededCharterId = reset.superseded_charter_id;
   const currentCharterId = input.charter_id;
@@ -1221,10 +1249,13 @@ function validateCorpus(
     );
   }
 
-  for (const item of input.open_corpus) validateCase("open", item, issues);
+  for (const item of input.open_corpus) {
+    validateCase("open", item, issues);
+  }
 
-  for (const item of input.held_back_corpus)
+  for (const item of input.held_back_corpus) {
     validateCase("held_back", item, issues);
+  }
 
   validateSyntheticCorpusProof(input, issues);
 
@@ -1234,7 +1265,9 @@ function validateCorpus(
     const { facts_digest: factsDigest, document_digest: documentDigest } =
       item.fixture;
 
-    if (!isSha256Hex(factsDigest) || !isSha256Hex(documentDigest)) continue;
+    if (!isSha256Hex(factsDigest) || !isSha256Hex(documentDigest)) {
+      continue;
+    }
 
     const fixtureIdentity = `${factsDigest}:${documentDigest}`;
     const existingCaseId = caseIdByFixtureIdentity.get(fixtureIdentity);
@@ -1564,7 +1597,9 @@ function validateGatesAndScoring(
   for (const gate of input.gates) {
     const fixed = fixedGates.get(gate.gate_id);
 
-    if (!fixed) continue;
+    if (!fixed) {
+      continue;
+    }
 
     if (gate.pass_rule !== fixed.pass_rule || gate.title !== fixed.title) {
       issues.push(
@@ -1641,7 +1676,9 @@ function validateGatesAndScoring(
   for (const dimension of input.score_dimensions) {
     const fixed = fixedDimensions.get(dimension.dimension_id);
 
-    if (!fixed) continue;
+    if (!fixed) {
+      continue;
+    }
 
     if (
       !hasExactOwnFields(dimension, SCORE_DIMENSION_FIELDS) ||
@@ -1713,7 +1750,9 @@ function validateGatesAndScoring(
 }
 
 function isCanonicalVisibleIdentity(value: unknown): value is string {
-  if (typeof value !== "string") return false;
+  if (typeof value !== "string") {
+    return false;
+  }
 
   return (
     value.length > 0 &&
@@ -2604,7 +2643,9 @@ function compareApprovals(
   for (const field of ["role", "actor", "approved_at", "statement"] as const) {
     const comparison = compareQualificationKeys(left[field], right[field]);
 
-    if (comparison !== 0) return comparison;
+    if (comparison !== 0) {
+      return comparison;
+    }
   }
 
   return 0;
@@ -2651,7 +2692,9 @@ export function normalizeRendererQualificationCharterInput(
 }
 
 function deepFreeze<T>(value: T): T {
-  if (typeof value !== "object" || value === null) return value;
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
 
   for (const child of Object.values(value as Record<string, unknown>)) {
     deepFreeze(child);

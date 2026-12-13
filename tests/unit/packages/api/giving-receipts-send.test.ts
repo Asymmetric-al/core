@@ -352,12 +352,15 @@ describe("sendStagedGiftReceipt consent gate", () => {
         stagedGiftId: gift.id,
       });
 
-      if (status === 404)
+      if (status === 404) {
         await expect(send).rejects.toMatchObject({
           status: 409,
           code: "receipt_file_not_ready",
         });
-      else await expect(send).rejects.toThrow(/storage metadata/i);
+      } else {
+        await expect(send).rejects.toThrow(/storage metadata/i);
+      }
+
       expect(sendEmailMock).not.toHaveBeenCalled();
     },
   );

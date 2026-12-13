@@ -143,7 +143,9 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("every name the database parser refuses is refused on create, update and historical version restore at the slug field", async () => {
-      for (const slug of databaseRefuses) await refusedAtTheSlug(slug);
+      for (const slug of databaseRefuses) {
+        await refusedAtTheSlug(slug);
+      }
     }, 600_000);
   },
 );

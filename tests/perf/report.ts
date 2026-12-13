@@ -24,19 +24,31 @@ export function countResponse(
 ) {
   counts.requests++;
 
-  if (result === 404 && expected === 404) counts.expected404++;
+  if (result === 404 && expected === 404) {
+    counts.expected404++;
+  }
 
-  if (result === 404 && expected !== 404) counts.unexpected404++;
+  if (result === 404 && expected !== 404) {
+    counts.unexpected404++;
+  }
 
-  if (result === "timeout") counts.timeouts++;
+  if (result === "timeout") {
+    counts.timeouts++;
+  }
 
-  if (result === "network") counts.networkErrors++;
+  if (result === "network") {
+    counts.networkErrors++;
+  }
 
-  if (result !== expected) counts.errors++;
+  if (result !== expected) {
+    counts.errors++;
+  }
 }
 
 export function p95(values: number[]) {
-  if (!values.length) return null;
+  if (!values.length) {
+    return null;
+  }
 
   return [...values].sort((a, b) => a - b)[
     Math.ceil(values.length * 0.95) - 1
@@ -95,17 +107,25 @@ export function makeReport(
   const image = metric("image request", s.images, s.imageReads);
   const prefetch = metric("prefetch request", s.prefetches, s.prefetchReads);
 
-  if (errors) breaches.push("unexpected response");
+  if (errors) {
+    breaches.push("unexpected response");
+  }
 
-  if (pageMs === null || pageMs >= budgets.pageMs) breaches.push("page TTFB");
+  if (pageMs === null || pageMs >= budgets.pageMs) {
+    breaches.push("page TTFB");
+  }
 
-  if (imageMs === null || imageMs >= budgets.imageMs)
+  if (imageMs === null || imageMs >= budgets.imageMs) {
     breaches.push("image TTFB");
+  }
 
-  if (s.thumbnails > budgets.thumbnails) breaches.push("thumbnail limit");
+  if (s.thumbnails > budgets.thumbnails) {
+    breaches.push("thumbnail limit");
+  }
 
-  if (!requests || !s.pages || !s.prefetches)
+  if (!requests || !s.pages || !s.prefetches) {
     breaches.push("missing load samples");
+  }
 
   return {
     visitors: s.visitors,

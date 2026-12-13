@@ -20,8 +20,10 @@ export function resolveProjection<
       !qualified(input) ||
       input.auth.kind !== "human" ||
       reservedReceipts.has(input.recordType)
-    )
+    ) {
       return { kind: "refused" };
+    }
+
     const { policies } = input;
 
     if (
@@ -35,16 +37,22 @@ export function resolveProjection<
       policies.recordType !== input.recordType ||
       !Object.hasOwn(policies, "get") ||
       typeof policies.get !== "function"
-    )
+    ) {
       return { kind: "refused" };
+    }
+
     const removed = new Set<string>();
 
-    if (!subtract(input, removed)) return { kind: "refused" };
+    if (!subtract(input, removed)) {
+      return { kind: "refused" };
+    }
+
     const projection: Record<string, unknown> = {};
 
     for (const key of Object.keys(input.row)) {
-      if (!removed.has(key) && admits(policies, key, input.auth))
+      if (!removed.has(key) && admits(policies, key, input.auth)) {
         projection[key] = input.row[key];
+      }
     }
 
     return { kind: "allowed", projection: projection as Partial<Row> };

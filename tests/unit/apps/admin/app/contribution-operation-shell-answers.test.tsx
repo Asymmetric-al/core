@@ -91,10 +91,15 @@ function stubRoutes(answerAction: () => Promise<Response>) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
-      if (String(input).includes("/actions")) return answerAction();
+      if (String(input).includes("/actions")) {
+        return answerAction();
+      }
+
       detailReads += 1;
 
-      if (detailReads > 1) await reread.opened;
+      if (detailReads > 1) {
+        await reread.opened;
+      }
 
       return Response.json(refundableDetailAnswer());
     }),
@@ -273,7 +278,9 @@ describe("A refund reads its route's answer (rule A, money)", () => {
 
         reads.own += 1;
 
-        if (reads.own > 1) await heldRead.opened;
+        if (reads.own > 1) {
+          await heldRead.opened;
+        }
 
         return Response.json(refundableDetailAnswer());
       }),

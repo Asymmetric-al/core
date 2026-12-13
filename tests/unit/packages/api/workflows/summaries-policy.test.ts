@@ -60,9 +60,13 @@ function createSummariesClientMock(options: {
   const tenantFilters: Array<{ table: string; tenantId: unknown }> = [];
 
   const resolveTableData = (table: string): unknown[] => {
-    if (table === "donation_saga_outbox") return options.sagaRows ?? [];
+    if (table === "donation_saga_outbox") {
+      return options.sagaRows ?? [];
+    }
 
-    if (table === "email_inbound_messages") return options.inboundRows ?? [];
+    if (table === "email_inbound_messages") {
+      return options.inboundRows ?? [];
+    }
 
     if (table === "support_inbound_routing_reviews") {
       return options.reviewRows ?? [];

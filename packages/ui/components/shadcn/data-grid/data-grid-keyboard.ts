@@ -70,8 +70,9 @@ export function handleDataGridKeyboardCommand(
       target.closest(
         'input, textarea, select, [contenteditable=""], [contenteditable="true"], [contenteditable="plaintext-only"], [role="textbox"], [role="combobox"]',
       ))
-  )
+  ) {
     return;
+  }
 
   if (e.ctrlKey || e.metaKey) {
     if (e.key === "c" && enableCopy) {

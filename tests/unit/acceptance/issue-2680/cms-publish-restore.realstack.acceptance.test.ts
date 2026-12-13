@@ -71,7 +71,10 @@ vi.mock("@supabase/ssr", () => ({
 
       const hook = token ? SESSION_HOOKS.get(token) : undefined;
 
-      if (!hook) return client;
+      if (!hook) {
+        return client;
+      }
+
       hook.calls += 1;
       const callIndex = hook.calls;
 
@@ -820,7 +823,10 @@ describe("AL-2680 WP7 PR 3: restore-as-draft (#2839 #2) and real-session RLS liv
                 and query ilike '%from cms.pages%'`,
           );
 
-          if ((res.rows[0].n as number) > 0) return;
+          if ((res.rows[0].n as number) > 0) {
+            return;
+          }
+
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
 

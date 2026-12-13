@@ -154,7 +154,9 @@ function setup({
     async ({ name, args }: { name: string; args: { type: string } }) => {
       expect(name).toBe("get-activity-widget-docs");
 
-      if (failLoad) throw new Error("offline");
+      if (failLoad) {
+        throw new Error("offline");
+      }
 
       const items =
         args.type === "pinned"
@@ -538,7 +540,9 @@ it("keeps Previous on a page another session emptied", async () => {
   let total = 6;
   fixture.serverFunction.mockImplementation(
     async ({ args }: { args: { type: string; page: number } }) => {
-      if (args.type !== "pinned") return { items: [], page: 1, totalDocs: 0 };
+      if (args.type !== "pinned") {
+        return { items: [], page: 1, totalDocs: 0 };
+      }
 
       const docs = Array.from({ length: total }, (_, index) => ({
         ...PINNED[0]!,
@@ -615,7 +619,10 @@ function renderPages({
         return { items: VIEWED, page: 1, totalDocs: VIEWED.length };
       }
 
-      if (args.page > 1) await loadPage();
+      if (args.page > 1) {
+        await loadPage();
+      }
+
       const start = (args.page - 1) * 5;
 
       return {

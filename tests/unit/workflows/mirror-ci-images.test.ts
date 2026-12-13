@@ -52,9 +52,13 @@ describe("the list of mirrored CI images (.github/ci-images.json)", () => {
 });
 
 const grantsPackageWrite = (permissions: unknown) => {
-  if (typeof permissions === "string") return /write/.test(permissions);
+  if (typeof permissions === "string") {
+    return /write/.test(permissions);
+  }
 
-  if (!permissions || typeof permissions !== "object") return false;
+  if (!permissions || typeof permissions !== "object") {
+    return false;
+  }
 
   return /write/.test(
     String((permissions as Record<string, unknown>).packages ?? ""),
@@ -74,8 +78,9 @@ function mayWritePackages(text: string): boolean {
   if (
     parsed.permissions === undefined &&
     jobPermissions.some((permissions) => permissions === undefined)
-  )
+  ) {
     return true;
+  }
 
   return [parsed.permissions, ...jobPermissions].some(grantsPackageWrite);
 }
@@ -119,8 +124,9 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
         "    runs-on: ubuntu-latest",
         "    permissions:\n      packages: write\n    runs-on: ubuntu-latest",
       ),
-    ])
+    ]) {
       expect(mayWritePackages(writer), writer).toBe(true);
+    }
   });
 
   it("holds packages: write at the workflow level, with nothing else to write and no job override", () => {
@@ -129,7 +135,9 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
       packages: "write",
     });
 
-    for (const [, job] of jobs) expect(job.permissions).toBeUndefined();
+    for (const [, job] of jobs) {
+      expect(job.permissions).toBeUndefined();
+    }
   });
 
   it("is the only workflow that may write packages", () => {

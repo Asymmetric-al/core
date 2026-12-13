@@ -275,8 +275,9 @@ describe.skipIf(!ADMIN_URL)(
           [{ missionary: randomUUID() }],
           [{ fund: fx.B.fund }],
           [{ fund: randomUUID() }],
-        ])
+        ]) {
           expect(await configRead(db, hosts.site, targets)).toEqual([]);
+        }
       }));
   },
 );
@@ -308,8 +309,10 @@ describe.skipIf(!ADMIN_URL)(
             .admitted,
         ).toBe(true);
 
-        for (let i = 0; i < 29; i += 1)
+        for (let i = 0; i < 29; i += 1) {
           await attemptGift(db, { host: hosts.site, address: from });
+        }
+
         expect(
           (await attemptGift(db, { host: hosts.site, address: from })).admitted,
         ).toBe(false);

@@ -21,15 +21,18 @@ async function inserts(s: H.Stack, allow: Case[], deny: Case[]) {
   for (const [label, role, actor, name] of allow) {
     const r = await s.insert(role, actor, name, label.includes("RETURNING"));
 
-    if (r.code || r.count !== 1) issues.push(`allow ${label}: ${r.code}`);
+    if (r.code || r.count !== 1) {
+      issues.push(`allow ${label}: ${r.code}`);
+    }
   }
 
   for (const [label, role, actor, name] of deny) {
     const before = await s.objects();
     const r = await s.insert(role, actor, name);
 
-    if (r.code !== "42501" || (await s.objects()) !== before)
+    if (r.code !== "42501" || (await s.objects()) !== before) {
       issues.push(`deny ${label}: ${r.code ?? "allowed"}`);
+    }
   }
 
   return issues;
@@ -42,27 +45,36 @@ async function updates(s: H.Stack) {
   const legacy = `editor/${s.ids.A}-123.png`;
   const mine = await s.update("A", seed, {});
 
-  if (mine.code || mine.count !== 1 || mine.rows[0]?.name !== seed)
+  if (mine.code || mine.count !== 1 || mine.rows[0]?.name !== seed) {
     issues.push(`owner in-folder update: ${mine.code ?? mine.count}`);
+  }
 
   for (const [label, to] of [
     ["rename outside folder", `${s.path("editor", "T", "X")}/moved.webp`],
     ["rename to legacy", `editor/${s.ids.A}-999.png`],
-  ] as const)
-    if ((await s.update("A", seed, { name: to })).code !== "42501")
+  ] as const) {
+    if ((await s.update("A", seed, { name: to })).code !== "42501") {
       issues.push(label);
+    }
+  }
+
   const other = await s.update("X", seed, {});
 
-  if (other.code || other.count !== 0) issues.push("non-owner update");
+  if (other.code || other.count !== 0) {
+    issues.push("non-owner update");
+  }
 
-  if ((await s.update("A", legacy, {})).code !== "42501")
+  if ((await s.update("A", legacy, {})).code !== "42501") {
     issues.push("legacy in-place update");
+  }
 
   const moved = await s.update("A", legacy, {
     name: `${s.path("editor", "T", "A")}/moved.png`,
   });
 
-  if (moved.code || moved.count !== 1) issues.push("legacy move into folder");
+  if (moved.code || moved.count !== 1) {
+    issues.push("legacy move into folder");
+  }
 
   return issues;
 }
@@ -72,8 +84,10 @@ async function reads(s: H.Stack) {
   const issues: string[] = [];
   const anon = await s.list("anon", null);
 
-  if (anon.code || anon.count !== 0)
+  if (anon.code || anon.count !== 0) {
     issues.push(`anon sees ${anon.count} rows`);
+  }
+
   const seed = `${s.path("editor", "T", "A")}/seed.webp`;
 
   for (const actor of ["A", "X"]) {
@@ -83,18 +97,23 @@ async function reads(s: H.Stack) {
       mine.code ||
       mine.count !== 2 ||
       mine.rows.some((r) => r.owner !== s.ids[actor])
-    )
+    ) {
       issues.push(`${actor} does not see exactly own rows`);
+    }
   }
 
   const foreign = await s.remove("X", seed);
 
-  if (foreign.code || foreign.count !== 0) issues.push("non-owner delete");
+  if (foreign.code || foreign.count !== 0) {
+    issues.push("non-owner delete");
+  }
 
   for (const name of [`editor/${s.ids.A}-123.png`, seed]) {
     const r = await s.remove("A", name);
 
-    if (r.code || r.count !== 1) issues.push(`owner delete ${name}`);
+    if (r.code || r.count !== 1) {
+      issues.push(`owner delete ${name}`);
+    }
   }
 
   return issues;
@@ -124,7 +143,9 @@ function criteria(hosted: boolean) {
       await s.open();
     }, 300_000);
     afterAll(async () => {
-      if (s) await s.close();
+      if (s) {
+        await s.close();
+      }
     });
 
     const check = (name: string, fn: () => Promise<void>) =>
@@ -202,8 +223,9 @@ function criteria(hosted: boolean) {
         const now = await s.policies();
         expect(names(now)).toEqual(EXPECTED);
 
-        for (const old of H.OLD_POLICIES)
+        for (const old of H.OLD_POLICIES) {
           expect(now.map((p) => p.policyname)).not.toContain(old);
+        }
 
         const shape = Object.fromEntries(
           now.map((p) => [p.policyname, [p.cmd, p.roles]]),
@@ -221,7 +243,9 @@ function criteria(hosted: boolean) {
       },
     );
 
-    if (hosted) return;
+    if (hosted) {
+      return;
+    }
 
     // Probes: swap in a known mutant and show the criterion check flags it.
     const tenantOf = `(select coalesce(p.tenant_id::text, case when p.role = 'super_admin' then '${H.DEMO}' end)
@@ -283,8 +307,11 @@ function criteria(hosted: boolean) {
         );
         const found = await inserts(s, table(s, ALLOW3), table(s, DENY3));
 
-        if (issue) expect(found).toContain(issue);
-        else expect(found).toEqual([]);
+        if (issue) {
+          expect(found).toContain(issue);
+        } else {
+          expect(found).toEqual([]);
+        }
       });
     });
     it("#2407a mutant probes: M5 N2 WITH CHECK without folder; M7 N3 without owner / P1 kept", () => {

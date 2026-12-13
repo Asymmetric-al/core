@@ -47,7 +47,9 @@ function pastDueCard(container: HTMLElement) {
     ...container.querySelectorAll('[data-slot="metric-card"]'),
   ].find((candidate) => candidate.textContent?.includes("Past due"));
 
-  if (!card) throw new Error("No Past due card");
+  if (!card) {
+    throw new Error("No Past due card");
+  }
 
   return {
     value: card.querySelector('[data-slot="card-title"] > span')?.firstChild

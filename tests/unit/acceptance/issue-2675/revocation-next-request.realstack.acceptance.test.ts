@@ -113,7 +113,9 @@ describe.skipIf(!ADMIN_URL)(
     const readerFor = (who: string) =>
       createRpcAssignmentReader({
         rpc: async (fn: string) => {
-          if (fn !== "current_user_assignments") throw new Error(fn);
+          if (fn !== "current_user_assignments") {
+            throw new Error(fn);
+          }
 
           const out = await call(
             who,
@@ -178,7 +180,9 @@ describe.skipIf(!ADMIN_URL)(
             }),
           },
           rpc: async (fn: string) => {
-            if (fn !== "current_user_assignments") throw new Error(fn);
+            if (fn !== "current_user_assignments") {
+              throw new Error(fn);
+            }
 
             try {
               return {
@@ -256,7 +260,9 @@ describe.skipIf(!ADMIN_URL)(
         req,
       } as never);
 
-      if (user) return { admitted: true };
+      if (user) {
+        return { admitted: true };
+      }
 
       const forbidden = Object.assign(new Error("Forbidden"), {
         name: "Forbidden",

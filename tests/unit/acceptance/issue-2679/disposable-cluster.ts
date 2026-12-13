@@ -42,7 +42,10 @@ export async function setDisposableRolePassword({
   password: string | null;
   requireDisposable?: RequireDisposable;
 }): Promise<void> {
-  if (!ROLE.test(role)) throw new Error("The role must be a plain role name.");
+  if (!ROLE.test(role)) {
+    throw new Error("The role must be a plain role name.");
+  }
+
   requireDisposableAdmin(adminUrl, requireDisposable);
   await client.query(
     `ALTER ROLE ${role} PASSWORD ${password === null ? "NULL" : client.escapeLiteral(password)}`,

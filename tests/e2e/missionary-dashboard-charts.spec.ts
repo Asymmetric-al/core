@@ -175,8 +175,9 @@ for (const width of [320, 768, 1280]) {
           "$900719925.5k",
         ]);
 
-        for (const amount of amountBoundaries)
+        for (const amount of amountBoundaries) {
           expect(amount.right).toBeLessThanOrEqual(amount.chartLeft + 1);
+        }
 
         const tickBounds = await page
           .getByTestId("breakdown")

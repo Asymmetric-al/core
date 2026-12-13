@@ -148,7 +148,10 @@ beforeEach(() => {
   fixture.refetch.mockReset().mockImplementation(async () => {});
   fixture.invalidate.mockReset().mockImplementation(async () => {});
 
-  for (const fn of Object.values(fixture.toast)) fn.mockReset();
+  for (const fn of Object.values(fixture.toast)) {
+    fn.mockReset();
+  }
+
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width"),
     media: query,

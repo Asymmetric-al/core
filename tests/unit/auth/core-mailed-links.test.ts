@@ -116,7 +116,9 @@ function ask(
 }
 
 async function settle() {
-  while (h.after.length) await h.after.shift()!();
+  while (h.after.length) {
+    await h.after.shift()!();
+  }
 }
 
 async function answerOf(response: Response) {
@@ -138,12 +140,20 @@ describe.each([
   ["set", "1"],
 ])("with CORE_SERVE_UNDER_PATHS %s", (_mode, paths) => {
   beforeEach(() => {
-    if (paths) vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
-    else vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    if (paths) {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
+    } else {
+      vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
+    }
+
     h.after.length = 0;
 
-    for (const fn of Object.values(h))
-      if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
+    for (const fn of Object.values(h)) {
+      if (typeof fn === "function" && "mockReset" in fn) {
+        fn.mockReset();
+      }
+    }
+
     h.entry.mockResolvedValue(null);
     h.sole.mockResolvedValue(null);
     h.sender.mockImplementation(async (tenant: string) => SENDER(tenant));

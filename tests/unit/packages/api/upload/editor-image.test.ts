@@ -124,7 +124,9 @@ function req(
     new File([new Uint8Array(PNG)], "x.svg", { type: "image/png" }),
   );
 
-  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  for (const [k, v] of Object.entries(fields)) {
+    form.set(k, v);
+  }
 
   return new Request("http://localhost/api/upload/editor-image", {
     method: "POST",

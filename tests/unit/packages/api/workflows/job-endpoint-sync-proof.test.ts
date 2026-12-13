@@ -49,7 +49,10 @@ async function endpoint(env: Record<string, string | undefined> = {}) {
     ...env,
   };
 
-  for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value);
+  for (const [name, value] of Object.entries(values)) {
+    vi.stubEnv(name, value);
+  }
+
   const service = jobService();
   vi.stubGlobal("fetch", service.fetch);
 
@@ -199,7 +202,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
       expect(sync.url).toBe(registered);
       expect(sync.deployId).toBeUndefined();
 
-      for (const fn of sync.functions)
+      for (const fn of sync.functions) {
         for (const step of Object.values(fn.steps)) {
           const stepUrl = new URL(step.runtime.url);
           expect(`${stepUrl.origin}${stepUrl.pathname}`).toBe(registered);
@@ -208,6 +211,7 @@ describe("the job endpoint starts a sync only on proof (AL-2671)", () => {
             "stepId",
           ]);
         }
+      }
     },
   );
 
@@ -551,8 +555,9 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
       sent[0]!.body,
     ]);
 
-    for (const value of Object.values(caller))
+    for (const value of Object.values(caller)) {
       expect(outbound).not.toContain(value);
+    }
   });
 
   it("F5: carriesReleaseProof is never a proof without a configured secret and the exact header (guard)", async () => {
@@ -562,8 +567,9 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
     const withHeader = (...values: string[]) => {
       const headers = new Headers();
 
-      for (const value of values)
+      for (const value of values) {
         headers.append("x-vercel-protection-bypass", value);
+      }
 
       return new Request("https://admin.example.test/api/inngest", {
         method: "PUT",
@@ -571,9 +577,12 @@ describe("the fix round on pull request 2867 (AL-2671)", () => {
       });
     };
 
-    for (const secret of [undefined, ""])
-      for (const offered of [withHeader(), withHeader(""), withHeader("x")])
+    for (const secret of [undefined, ""]) {
+      for (const offered of [withHeader(), withHeader(""), withHeader("x")]) {
         expect(carriesReleaseProof(offered, secret)).toBe(false);
+      }
+    }
+
     expect(carriesReleaseProof(withHeader(), "s3cr3t")).toBe(false);
     expect(carriesReleaseProof(withHeader(""), "s3cr3t")).toBe(false);
     expect(carriesReleaseProof(withHeader("s3cr3t", "s3cr3t"), "s3cr3t")).toBe(

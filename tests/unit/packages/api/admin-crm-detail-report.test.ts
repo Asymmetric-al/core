@@ -47,8 +47,10 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 
   not(column: string, operation: string, value: unknown) {
-    if (operation !== "is" || value !== null)
+    if (operation !== "is" || value !== null) {
       throw new Error("Unexpected not filter");
+    }
+
     this.filters.push((row) => row[column] != null);
 
     return this;
@@ -171,15 +173,16 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
           });
         }
 
-        if (name === "tenant_member_directory")
+        if (name === "tenant_member_directory") {
           return Promise.resolve({
             data: (tables.profiles ?? [])
               .filter((row) => args.p_profile_ids?.includes(String(row.id)))
               .map((row) => ({ ...row, profile_id: row.id })),
             error: null,
           });
+        }
 
-        if (name === "crm_missionary_labels")
+        if (name === "crm_missionary_labels") {
           return Promise.resolve({
             data: (tables.missionaries ?? [])
               .filter(
@@ -195,6 +198,8 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
               })),
             error: null,
           });
+        }
+
         throw new Error("Unexpected RPC " + name);
       },
     ),

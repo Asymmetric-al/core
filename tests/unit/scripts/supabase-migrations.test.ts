@@ -80,8 +80,9 @@ const VERIFIER_RUN_LIMIT = { timeout: 180_000 };
 const VERIFIER_CHILD_LIMIT_MS = 150_000;
 
 afterEach(() => {
-  for (const directory of roots.splice(0))
+  for (const directory of roots.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 function runVerifier(
@@ -546,8 +547,10 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
       // lives in the routing rule it shares with the admin app, so the copy
       // carries that file too. The case still fails only on the edited source.
       "packages/env/src/database-url.mjs",
-    ])
+    ]) {
       cpSync(path.join(root, rel), path.join(repo, rel), { recursive: true });
+    }
+
     appendFileSync(path.join(repo, MIGRATION), "-");
   }
 
@@ -716,14 +719,17 @@ describe(suite, () => {
       expect(result.status).not.toBe(0);
       expect(result.stdout).not.toContain("forward Supabase migrations");
 
-      if (mode === "query-failure")
+      if (mode === "query-failure") {
         expect(result.stderr).toContain("Injected census query failure");
+      }
 
-      if (mode === "rls-gate-drift")
+      if (mode === "rls-gate-drift") {
         expect(result.stderr).toContain("FORCE_MISSING donors");
+      }
 
-      if (mode === "rls-gate-malformed")
+      if (mode === "rls-gate-malformed") {
         expect(result.stderr).toContain("printed no snapshot");
+      }
     },
     VERIFIER_RUN_LIMIT.timeout,
   );

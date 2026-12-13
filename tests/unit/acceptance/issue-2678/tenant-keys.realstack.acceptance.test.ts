@@ -137,11 +137,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(`select relname, relrowsecurity, relforcerowsecurity from pg_class
         where oid in ('public.donor_activities'::regclass, 'public.follower_requests'::regclass, 'public.missionary_tasks'::regclass, 'private.missionary_tasks_unresolved_tenant'::regclass) order by 1`);
 
-      for (const row of rls.rows)
+      for (const row of rls.rows) {
         expect(
           [row.relrowsecurity, row.relforcerowsecurity],
           row.relname,
         ).toEqual([true, true]);
+      }
 
       const grants =
         await db.query(`select has_table_privilege('authenticated', 'private.missionary_tasks_unresolved_tenant', 'SELECT') a,

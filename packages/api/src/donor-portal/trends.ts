@@ -61,10 +61,16 @@ export function buildGivingTrends(
   const byMonth = new Map<string, { totalCents: number; giftCount: number }>();
 
   for (const donation of donations) {
-    if (donation.status !== "Paid") continue;
+    if (donation.status !== "Paid") {
+      continue;
+    }
+
     const key = monthKey(donation.date);
 
-    if (!key) continue;
+    if (!key) {
+      continue;
+    }
+
     const current = byMonth.get(key) ?? { totalCents: 0, giftCount: 0 };
     current.totalCents += Number.isFinite(donation.amountCents)
       ? donation.amountCents

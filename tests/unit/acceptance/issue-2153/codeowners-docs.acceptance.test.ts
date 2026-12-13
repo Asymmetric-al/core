@@ -57,7 +57,10 @@ const section = (md: string, heading: RegExp) => {
   const lines = md.split("\n");
   const at = lines.findIndex((l) => heading.test(l));
 
-  if (at < 0) return "";
+  if (at < 0) {
+    return "";
+  }
+
   const level = /^#+/.exec(lines[at]!)![0].length;
 
   const end = lines.findIndex(
@@ -169,8 +172,9 @@ describe("#2153 criterion 9: docs/ci.md documents the check, the fold and owners
     const future =
       /\b(not yet|yet to|will|eventually|later|once|until|soon|planned|follow-?up|S-1)\b[^.]{0,120}\brequired\b|\brequired\b[^.]{0,60}\b(later|soon|eventually|follow-?up)\b/i;
 
-    for (const s of sentences.filter((x) => x.includes("acceptance-tests")))
+    for (const s of sentences.filter((x) => x.includes("acceptance-tests"))) {
       expect(s).not.toMatch(future);
+    }
   });
   it("a Code ownership subsection states the single source and the owners", () => {
     const s = section(md(), /^###\s+Code ownership/i);

@@ -185,7 +185,10 @@ export default function ResendSettingsPage() {
   > | null>(null);
 
   const applyRead = (seq: number, read: ConnectionRead) => {
-    if (seq < appliedRead.current) return false;
+    if (seq < appliedRead.current) {
+      return false;
+    }
+
     appliedRead.current = seq;
 
     if (!read.ok) {
@@ -217,9 +220,14 @@ export default function ResendSettingsPage() {
       },
     },
     (things, stored) => {
-      if (!things.includes("connect") || !stored?.connected) return;
+      if (!things.includes("connect") || !stored?.connected) {
+        return;
+      }
 
-      if (!(stored.persisted ?? true)) return;
+      if (!(stored.persisted ?? true)) {
+        return;
+      }
+
       setStoredSender({
         fromEmail: stored.defaultFromEmail ?? "",
         fromName: stored.defaultFromName ?? "",
@@ -374,7 +382,9 @@ export default function ResendSettingsPage() {
     const seq = ++readSeq.current;
     const applied = beginMountRead();
     void readConnection().then((read) => {
-      if (!active) return;
+      if (!active) {
+        return;
+      }
 
       if (read.ok) {
         connectForm.reset({
@@ -395,7 +405,9 @@ export default function ResendSettingsPage() {
   }, [connectForm]);
 
   useEffect(() => {
-    if (storedSender) connectForm.reset({ apiKey: "", ...storedSender });
+    if (storedSender) {
+      connectForm.reset({ apiKey: "", ...storedSender });
+    }
   }, [connectForm, storedSender]);
 
   const handleDisconnect = async (): Promise<boolean> => {

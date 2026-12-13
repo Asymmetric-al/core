@@ -30,17 +30,26 @@ export function useFocusReturn(
   const previouslyFocused = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      return;
+    }
 
-    if (typeof document === "undefined") return;
+    if (typeof document === "undefined") {
+      return;
+    }
+
     previouslyFocused.current = document.activeElement as HTMLElement | null;
 
     return () => {
       const target = previouslyFocused.current;
 
-      if (!target) return;
+      if (!target) {
+        return;
+      }
 
-      if (!document.body.contains(target)) return;
+      if (!document.body.contains(target)) {
+        return;
+      }
 
       try {
         target.focus({ preventScroll: true });
@@ -58,12 +67,20 @@ export function useFocusReturn(
   // j/k on a list moves focus to the next row before the open pane shows it,
   // so closing returns to the record being closed, not the first one opened.
   React.useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      return;
+    }
+
     const focused = document.activeElement;
 
-    if (!(focused instanceof HTMLElement) || focused === document.body) return;
+    if (!(focused instanceof HTMLElement) || focused === document.body) {
+      return;
+    }
 
-    if (container?.current?.contains(focused)) return;
+    if (container?.current?.contains(focused)) {
+      return;
+    }
+
     previouslyFocused.current = focused;
   }, [active, key, container]);
 }

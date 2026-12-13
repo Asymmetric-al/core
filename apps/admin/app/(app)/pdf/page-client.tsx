@@ -312,9 +312,13 @@ function parseNativeTemplateJson(value: string): DocumentTemplateV1 {
 function corePageSizeToNative(
   pageSize: PDFMetadata["pageSize"],
 ): DocumentTemplateV1["pageSettings"]["pageSize"] {
-  if (pageSize === "A4") return "a4";
+  if (pageSize === "A4") {
+    return "a4";
+  }
 
-  if (pageSize === "Legal") return "legal";
+  if (pageSize === "Legal") {
+    return "legal";
+  }
 
   return "letter";
 }
@@ -322,9 +326,13 @@ function corePageSizeToNative(
 function nativePageSizeToCore(
   pageSize: DocumentTemplateV1["pageSettings"]["pageSize"],
 ): PDFMetadata["pageSize"] {
-  if (pageSize === "a4") return "A4";
+  if (pageSize === "a4") {
+    return "A4";
+  }
 
-  if (pageSize === "legal") return "Legal";
+  if (pageSize === "legal") {
+    return "Legal";
+  }
 
   return "Letter";
 }
@@ -768,7 +776,9 @@ export function PDFSaveDialogSection({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (!isSaving && metadata.name.trim()) onConfirmSave();
+            if (!isSaving && metadata.name.trim()) {
+              onConfirmSave();
+            }
           }}
         >
           <DialogHeader>
@@ -1471,7 +1481,10 @@ export function usePDFStudioController() {
       for (const thing of things) {
         const sent = sentDrafts.current.get(thing);
 
-        if (!sent) continue;
+        if (!sent) {
+          continue;
+        }
+
         sentDrafts.current.delete(thing);
         setDraftFound({
           draft: thing,
@@ -1509,7 +1522,9 @@ export function usePDFStudioController() {
   }, []);
 
   const handleSaveClick = useCallback(() => {
-    if (isWriteHeld) return;
+    if (isWriteHeld) {
+      return;
+    }
 
     if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
       return;
@@ -1525,7 +1540,9 @@ export function usePDFStudioController() {
       return;
     }
 
-    if (!editorRef.current) return;
+    if (!editorRef.current) {
+      return;
+    }
 
     try {
       const data = await editorRef.current.exportHtml({
@@ -1610,7 +1627,10 @@ export function usePDFStudioController() {
 
     const editor = editorRef.current;
 
-    if (!editor) return;
+    if (!editor) {
+      return;
+    }
+
     dispatchUi({ type: "set_exporting", value: true });
     const result = await runUnlayerPdfExport(() => editor.exportPdf());
 
@@ -1699,7 +1719,9 @@ export function usePDFStudioController() {
   }, []);
 
   const handleConfirmSave = useCallback(async () => {
-    if (isWriteHeld) return;
+    if (isWriteHeld) {
+      return;
+    }
 
     if (metadata.engine !== "asym_pdf_document_builder" && !editorRef.current) {
       return;
@@ -1773,14 +1795,21 @@ export function usePDFStudioController() {
 
     dispatchUi({ type: "set_saving", value: false });
 
-    if (result.ok) return;
+    if (result.ok) {
+      return;
+    }
 
-    if (!metadata.id) sentDrafts.current.set(saveTarget, metadata);
+    if (!metadata.id) {
+      sentDrafts.current.set(saveTarget, metadata);
+    }
+
     afterWriteError(result.error, saveTarget);
   }, [afterWriteError, isWriteHeld, metadata, nativeTemplateText, saveTarget]);
 
   const handleDelete = useCallback(async () => {
-    if (!metadata.id || isWriteHeld) return;
+    if (!metadata.id || isWriteHeld) {
+      return;
+    }
 
     dispatchUi({ type: "set_show_delete_dialog", value: false });
 
@@ -1796,8 +1825,9 @@ export function usePDFStudioController() {
         },
       );
 
-      if (error instanceof Error)
+      if (error instanceof Error) {
         afterWriteError(error, archiveThing(metadata.id));
+      }
 
       return;
     }
@@ -1821,7 +1851,10 @@ export function usePDFStudioController() {
   }, [afterWriteError, isWriteHeld, metadata.id]);
 
   const handleCopyHtml = useCallback(async () => {
-    if (copyHtmlInFlightRef.current) return;
+    if (copyHtmlInFlightRef.current) {
+      return;
+    }
+
     copyHtmlInFlightRef.current = true;
 
     if (copiedHtmlTimeoutRef.current !== null) {
@@ -1916,7 +1949,10 @@ export function usePDFStudioController() {
         return;
       }
 
-      if (!editorRef.current) return;
+      if (!editorRef.current) {
+        return;
+      }
+
       dispatchUi({ type: "set_preview_device", value: device });
       editorRef.current.showPreview(device);
     },
@@ -1955,8 +1991,11 @@ export function usePDFStudioController() {
   const handleOpenTemplatePicker = useCallback(async () => {
     setShowTemplatePicker(true);
 
-    if (heldWrite) readAgain();
-    else await loadTemplates();
+    if (heldWrite) {
+      readAgain();
+    } else {
+      await loadTemplates();
+    }
   }, [heldWrite, loadTemplates, readAgain]);
 
   const replaceWithTemplate = useCallback((template: PDFTemplateListEntry) => {
@@ -2062,19 +2101,27 @@ export function usePDFStudioController() {
     handleDownloadHtml,
     handlePreview,
     handleNewTemplate: () => {
-      if (!isSaving && !isExporting)
+      if (!isSaving && !isExporting) {
         discardGuard.requestAction(replaceWithNewTemplate);
+      }
     },
     handleNewNativeTemplate: () => {
-      if (!isSaving && !isExporting)
+      if (!isSaving && !isExporting) {
         discardGuard.requestAction(replaceWithNewNativeTemplate);
+      }
     },
     handleOpenTemplatePicker,
     handleSelectTemplate: (template: PDFTemplateListEntry) => {
-      if (isSaving || isExporting) return;
+      if (isSaving || isExporting) {
+        return;
+      }
+
       setShowTemplatePicker(false);
 
-      if (template.id === metadata.id) return;
+      if (template.id === metadata.id) {
+        return;
+      }
+
       discardGuard.requestAction(() => replaceWithTemplate(template));
     },
   };

@@ -120,7 +120,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("SAVEPOINT wp8b_as");
 
       try {
-        if (name) await db.query(`SET LOCAL ROLE ${name}`);
+        if (name) {
+          await db.query(`SET LOCAL ROLE ${name}`);
+        }
+
         await db.query(sql, params);
         await db.query("RELEASE SAVEPOINT wp8b_as");
 
@@ -237,7 +240,10 @@ describe.skipIf(!ADMIN_URL)(
           | { wait_event: string | null; blockers: number }
           | undefined;
 
-        if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
+        if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) {
+          return true;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
 
@@ -450,7 +456,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
 
-        for (const signature of DROPPED)
+        for (const signature of DROPPED) {
           expect(
             (
               await db.query("SELECT to_regprocedure($1) IS NULL AS gone", [
@@ -459,8 +465,9 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].gone,
             signature,
           ).toBe(true);
+        }
 
-        for (const signature of KEPT)
+        for (const signature of KEPT) {
           expect(
             (
               await db.query("SELECT to_regprocedure($1) IS NOT NULL AS kept", [
@@ -469,6 +476,8 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].kept,
             signature,
           ).toBe(true);
+        }
+
         expect(
           await as(
             "service_role",
@@ -497,10 +506,11 @@ describe.skipIf(!ADMIN_URL)(
           service,
         );
 
-        for (const runtime of ["anon", "authenticated"])
+        for (const runtime of ["anon", "authenticated"]) {
           expect(await as(runtime, insertGift(null)), runtime).toMatch(
             /^42501 /,
           );
+        }
 
         const gift = await legacyGift(w.A, "completed", 90);
         expect(
@@ -658,7 +668,7 @@ describe.skipIf(!ADMIN_URL)(
         expect([...readable].sort()).toEqual([...columns].sort());
         expect(columns).toHaveLength(40);
 
-        for (const column of columns)
+        for (const column of columns) {
           expect(
             (
               await db.query(
@@ -668,6 +678,8 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].may,
             column,
           ).toBe(true);
+        }
+
         expect(
           (
             await db.query(
@@ -738,10 +750,12 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n as number;
 
-        if (!hasDeletedAt)
+        if (!hasDeletedAt) {
           await db.query(
             "ALTER TABLE auth.users ADD COLUMN deleted_at TIMESTAMPTZ",
           );
+        }
+
         await db.query(
           "UPDATE auth.users SET deleted_at = now() WHERE id = $1",
           [deleted.user],
@@ -782,8 +796,10 @@ describe.skipIf(!ADMIN_URL)(
           beside,
           sharedWorker,
           sharedDonor,
-        ])
+        ]) {
           expect(await links(skipped.user)).toEqual([]);
+        }
+
         expect(await audits()).toEqual([
           {
             user_id: unlinked.user,
@@ -829,8 +845,10 @@ describe.skipIf(!ADMIN_URL)(
         const insert = `INSERT INTO public.stripe_raw_events (tenant_id, stripe_event_id, event_type, livemode, payload_sha256)
                         VALUES ('${w.A.tenant}', 'evt_${randomUUID().replace(/-/g, "")}', 'payment_intent.succeeded', false, repeat('a', 64))`;
 
-        for (const runtime of ["service_role", "authenticated", "anon"])
+        for (const runtime of ["service_role", "authenticated", "anon"]) {
           expect(await as(runtime, insert), runtime).toMatch(/^42501 /);
+        }
+
         await role(db, null);
 
         const held = (
@@ -1014,8 +1032,9 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             "SELECT DISTINCT conrelid::regclass::text AS t FROM pg_catalog.pg_constraint WHERE contype = 'f' AND confrelid = 'public.donation_saga_outbox'::regclass",
           )
-        ).rows as Array<{ t: string }>)
+        ).rows as Array<{ t: string }>) {
           await db.query(`GRANT TRUNCATE ON ${r.t} TO service_role`);
+        }
 
         for (const [sql, params] of [
           [
@@ -1036,10 +1055,12 @@ describe.skipIf(!ADMIN_URL)(
           ],
           ["DELETE FROM public.donation_saga_outbox WHERE id = $1", [row]],
           ["TRUNCATE public.donation_saga_outbox CASCADE", []],
-        ] as Array<[string, unknown[]]>)
+        ] as Array<[string, unknown[]]>) {
           expect(await as("service_role", sql, params), sql).toMatch(
             /^23514 donation_saga_outbox_legacy_frozen/,
           );
+        }
+
         expect(
           await as(
             null,
@@ -1227,13 +1248,14 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([...DROPPED].sort());
         expect(of("replaced")).toHaveLength(3);
 
-        for (const row of of("function"))
+        for (const row of of("function")) {
           expect(
             (await savedAcl(row.acl, row.owner!, "f")).filter((g) =>
               /^(PUBLIC|anon|authenticated):/.test(g),
             ),
             row.name,
           ).toEqual([]);
+        }
 
         if (schema === "live") {
           await db.query("CREATE SCHEMA IF NOT EXISTS supabase_migrations");
@@ -1273,10 +1295,12 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        for (const row of of("table_acl"))
+        for (const row of of("table_acl")) {
           expect(await tableAcl(row.name), row.name).toEqual(
             await savedAcl(row.acl, row.owner!, "r"),
           );
+        }
+
         expect(await columnAcls()).toEqual(
           await Promise.all(
             of("column_acl").map(async (r) => ({

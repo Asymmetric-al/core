@@ -119,8 +119,9 @@ describe("#2153 criterion 4: hosted runner, no secrets/vars/permissions", () => 
     const checkouts = W.checkoutSteps(job());
     expect(checkouts.length).toBeGreaterThan(0);
 
-    for (const s of checkouts)
+    for (const s of checkouts) {
       expect(s.with?.["persist-credentials"]).toBe(false);
+    }
   });
   it("hosted-only amendment keeps build and test-unit present on full Ubuntu VMs", () => {
     const all = Object.entries(jobs());

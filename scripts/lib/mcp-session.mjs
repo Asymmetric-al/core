@@ -32,8 +32,10 @@ export async function createMcpSession({
   transport = "http",
   clientInfo = { name: "core-readiness", version: "1.0.0" },
 }) {
-  if (!["http", "stdio"].includes(transport))
+  if (!["http", "stdio"].includes(transport)) {
     throw new Error("Unsupported MCP transport");
+  }
+
   let protocol = MCP_MODERN_VERSIONS[0];
   const attempted = new Set();
 
@@ -86,8 +88,10 @@ export async function createMcpSession({
               )
             : undefined;
 
-        if (!next)
+        if (!next) {
           throw new Error("No mutually supported modern MCP protocol version");
+        }
+
         protocol = next;
         continue;
       }
@@ -95,8 +99,12 @@ export async function createMcpSession({
       // STDIO legacy implementations may reject pre-initialize methods using
       // arbitrary errors or ignore them until the transport's bounded timeout.
       // HTTP authentication, network and server failures are not downgrade signals.
-      if (error instanceof McpRpcError && [-32020, -32021].includes(error.code))
+      if (
+        error instanceof McpRpcError &&
+        [-32020, -32021].includes(error.code)
+      ) {
         throw error;
+      }
 
       const legacyHttp =
         (error instanceof McpHttpError && [400, 404].includes(error.status)) ||
@@ -105,7 +113,9 @@ export async function createMcpSession({
             ([-32601, -32602].includes(error.code) &&
               (error.status === undefined || error.status === 200))));
 
-      if (transport !== "stdio" && !legacyHttp) throw error;
+      if (transport !== "stdio" && !legacyHttp) {
+        throw error;
+      }
 
       const initialized = await request(
         "initialize",
@@ -147,10 +157,11 @@ export async function createMcpSession({
     !discovery.capabilities ||
     typeof discovery.capabilities !== "object" ||
     Array.isArray(discovery.capabilities)
-  )
+  ) {
     throw new Error(
       "MCP returned malformed discovery capabilities or versions",
     );
+  }
 
   return {
     mode: "modern",

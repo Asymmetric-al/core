@@ -456,7 +456,9 @@ describe("ContributionOperationShell", () => {
     expect(submit.type).toBe("submit");
 
     for (const button of form!.querySelectorAll("button")) {
-      if (button !== submit) expect(button.type).toBe("button");
+      if (button !== submit) {
+        expect(button.type).toBe("button");
+      }
     }
 
     const actionCalls = () =>

@@ -39,10 +39,13 @@ const created: string[] = [];
 const linked: string[] = [];
 
 afterEach(() => {
-  for (const link of linked.splice(0)) rmSync(link, { force: true });
+  for (const link of linked.splice(0)) {
+    rmSync(link, { force: true });
+  }
 
-  for (const dir of created.splice(0))
+  for (const dir of created.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("edit hook payloads", () => {
@@ -235,11 +238,13 @@ describe("edit hook path decisions", () => {
     for (const outside of [
       path.resolve("..", "other-core", "apps", "donor", "app", "page.tsx"),
       path.resolve(os.tmpdir(), "planted", "apps", "x", "page.tsx"),
-    ])
+    ]) {
       expect(classifyEdit(HOOK_ROOT, outside, always)).toEqual({
         action: "skip",
         reason: "outside the checkout",
       });
+    }
+
     expect(
       classifyEdit(HOOK_ROOT, path.resolve("apps/donor/app/page.tsx"), always),
     ).toEqual({ action: "lint-and-format" });
@@ -289,9 +294,11 @@ describe("edit hook path decisions", () => {
     };
 
     const real = (file: string) => {
-      for (const [link, target] of Object.entries(links))
-        if (file === link || file.startsWith(link + path.sep))
+      for (const [link, target] of Object.entries(links)) {
+        if (file === link || file.startsWith(link + path.sep)) {
           return target + file.slice(link.length);
+        }
+      }
 
       return file;
     };
@@ -377,10 +384,11 @@ describe("edit hook commands", () => {
       cwd: ROOT,
     });
 
-    for (const command of commands)
+    for (const command of commands) {
       expect(command.args.filter((arg: string) => /^--fix/.test(arg))).toEqual(
         [],
       );
+    }
   });
 
   it("formats files outside the lint scope without linting them", () => {
@@ -448,8 +456,9 @@ describe("edit hook commands", () => {
       /vitest|playwright/,
       /^https?:/,
       /get_compilation_issues|compile_route|bunx|npx/,
-    ])
+    ]) {
       expect(words.filter((word: string) => forbidden.test(word))).toEqual([]);
+    }
   });
 });
 
@@ -549,12 +558,13 @@ describe("edit hook reports", () => {
       stderr: `${lines.join("\n")}\n`,
     });
 
-    for (const harness of ["claude", "codex", "cursor"])
+    for (const harness of ["claude", "codex", "cursor"]) {
       expect(hookResponse(harness, [])).toEqual({
         exit: 0,
         stdout: "",
         stderr: "",
       });
+    }
   });
 });
 

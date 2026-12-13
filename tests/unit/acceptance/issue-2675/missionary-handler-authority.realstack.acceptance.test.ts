@@ -75,7 +75,9 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
     ).toHaveLength(0);
     expect(result.rows).toHaveLength(guards.length);
 
-    for (const row of result.rows) expect(row.restricted, row.name).toBe(true);
+    for (const row of result.rows) {
+      expect(row.restricted, row.name).toBe(true);
+    }
   });
 
   it.each(["none", "live", "revoked"] as const)(
@@ -437,12 +439,13 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
       const edit = (scope: typeof first) =>
         call("missionary_own_record_write", scope, { bio: "edited" });
 
-      for (const row of [first, second])
+      for (const row of [first, second]) {
         expect(await reads(row)).toEqual([
           [row.task],
           [row.request],
           [row.missionary],
         ]);
+      }
 
       for (const id of [orphan, second.task]) {
         expect(await task(first, "update", id, { title: "wrong" })).toEqual([]);
@@ -470,8 +473,9 @@ describe.skipIf(!ADMIN_URL)("missionary handler statement authority", () => {
         );
       }
 
-      for (const op of ["update", "delete"])
+      for (const op of ["update", "delete"]) {
         expect(await follow(first, op, second.request)).toEqual([]);
+      }
 
       const [created] = await task(first, "create", null, {
         title: "new",

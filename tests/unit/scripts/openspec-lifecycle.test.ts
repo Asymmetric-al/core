@@ -58,7 +58,10 @@ function setup() {
       },
     });
 
-    if (result.error) throw result.error;
+    if (result.error) {
+      throw result.error;
+    }
+
     expect(result.stdout.trim(), result.stderr).not.toBe("");
 
     return { status: result.status, data: JSON.parse(result.stdout) };

@@ -60,8 +60,10 @@ test("actual analytics stat values and titles remain inside their cards across s
               const heading = card.querySelector("h2");
               const value = card.querySelector('[data-slot="card-content"] p');
 
-              if (!heading || !value)
+              if (!heading || !value) {
                 throw new Error("Expected real stat card title and value");
+              }
+
               const outer = card.getBoundingClientRect();
               const style = getComputedStyle(card);
 

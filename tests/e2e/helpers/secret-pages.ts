@@ -4,7 +4,10 @@ export async function closePagesAfterFailure(
   testInfo: TestInfo,
   context: BrowserContext,
 ): Promise<void> {
-  if (testInfo.status === testInfo.expectedStatus) return;
+  if (testInfo.status === testInfo.expectedStatus) {
+    return;
+  }
+
   const refusals: unknown[] = [];
 
   for (const page of context.pages()) {
@@ -15,5 +18,7 @@ export async function closePagesAfterFailure(
     }
   }
 
-  if (refusals.length > 0) throw refusals[0];
+  if (refusals.length > 0) {
+    throw refusals[0];
+  }
 }

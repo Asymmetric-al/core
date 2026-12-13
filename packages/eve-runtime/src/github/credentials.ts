@@ -39,7 +39,9 @@ export async function resolveEveGithubInstallationToken(
 ): Promise<string> {
   const cached = tokenCache.get(installationId);
 
-  if (cached && cached.expiresAt > Date.now() + 60_000) return cached.token;
+  if (cached && cached.expiresAt > Date.now() + 60_000) {
+    return cached.token;
+  }
 
   const supplied = eveGithubCredentials?.installationToken;
 

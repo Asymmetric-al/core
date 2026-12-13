@@ -202,7 +202,10 @@ export function Map({
   }, [onClick]);
 
   useEffect(() => {
-    if (hasInitializedRef.current || !containerRef.current) return;
+    if (hasInitializedRef.current || !containerRef.current) {
+      return;
+    }
+
     const currentTheme = resolvedTheme === "dark" ? "dark" : "light";
     const initialStyle = currentTheme === "dark" ? darkStyle : lightStyle;
 
@@ -227,7 +230,10 @@ export function Map({
       hasInitializedRef.current = true;
 
       const onMapLoad = () => {
-        if (!mapInstanceRef.current) return;
+        if (!mapInstanceRef.current) {
+          return;
+        }
+
         dispatchMap({ type: "ready", map: mapInstanceRef.current });
         onLoadRef.current?.(map);
       };
@@ -278,7 +284,9 @@ export function Map({
   useEffect(() => {
     const map = mapInstanceRef.current;
 
-    if (!map || !mapLoaded) return;
+    if (!map || !mapLoaded) {
+      return;
+    }
 
     const currentTheme = resolvedTheme === "dark" ? "dark" : "light";
     const targetStyle = currentTheme === "dark" ? darkStyle : lightStyle;
@@ -295,7 +303,9 @@ export function Map({
   useEffect(() => {
     const map = mapInstanceRef.current;
 
-    if (!map || !mapLoaded) return;
+    if (!map || !mapLoaded) {
+      return;
+    }
 
     if (center && zoom !== undefined) {
       map.flyTo({ center, zoom, duration: 1500 });
@@ -329,7 +339,9 @@ const MarkerContext = createContext<MarkerContextValue | null>(null);
 function useMarkerContext() {
   const ctx = use(MarkerContext);
 
-  if (!ctx) throw new Error("Must be used within MapMarker");
+  if (!ctx) {
+    throw new Error("Must be used within MapMarker");
+  }
 
   return ctx;
 }
@@ -384,7 +396,9 @@ export function MapMarker({
   // Keyboard reach: a labelled, clickable marker is a button in the tab order.
   const keyboardLabel = onClick ? label : undefined;
   useEffect(() => {
-    if (!markerElement) return;
+    if (!markerElement) {
+      return;
+    }
 
     if (!keyboardLabel) {
       markerElement.removeAttribute("role");
@@ -399,7 +413,10 @@ export function MapMarker({
     markerElement.setAttribute("aria-label", keyboardLabel);
 
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" && event.key !== " ") return;
+      if (event.key !== "Enter" && event.key !== " ") {
+        return;
+      }
+
       event.preventDefault();
       event.stopPropagation();
       onClickRef.current?.();
@@ -411,7 +428,9 @@ export function MapMarker({
   }, [keyboardLabel, markerElement]);
 
   useLayoutEffect(() => {
-    if (!isLoaded || !map || !markerElement) return;
+    if (!isLoaded || !map || !markerElement) {
+      return;
+    }
 
     const handleMarkerClick = (event: MouseEvent) => {
       event.stopPropagation();
@@ -442,7 +461,10 @@ export function MapMarker({
   useEffect(() => {
     const marker = markerRef.current;
 
-    if (!marker) return;
+    if (!marker) {
+      return;
+    }
+
     marker.setLngLat([longitude, latitude]);
   }, [longitude, latitude]);
 
@@ -470,7 +492,9 @@ export function MarkerContent({
 }) {
   const { element } = useMarkerContext();
 
-  if (!element) return null;
+  if (!element) {
+    return null;
+  }
 
   return createPortal(
     <div
@@ -509,7 +533,9 @@ export function MarkerPopup({
   useEffect(() => {
     const marker = markerRef.current;
 
-    if (!marker || !container) return;
+    if (!marker || !container) {
+      return;
+    }
 
     const popup = new maplibregl.Popup({
       offset,
@@ -526,7 +552,9 @@ export function MarkerPopup({
     };
   }, [container, markerRef, offset]);
 
-  if (!container) return null;
+  if (!container) {
+    return null;
+  }
 
   return createPortal(
     <div
@@ -714,7 +742,10 @@ export function MapControls({
   const handleZoomOut = useCallback(() => map?.zoomOut(), [map]);
 
   const handleGeolocate = useCallback(() => {
-    if (!navigator.geolocation || !map) return;
+    if (!navigator.geolocation || !map) {
+      return;
+    }
+
     navigator.geolocation.getCurrentPosition((pos) => {
       map.flyTo({
         center: [pos.coords.longitude, pos.coords.latitude],
@@ -726,7 +757,9 @@ export function MapControls({
   const handleFullscreen = useCallback(() => {
     const el = map?.getContainer();
 
-    if (!el) return;
+    if (!el) {
+      return;
+    }
 
     if (document.fullscreenElement) {
       document.exitFullscreen();
@@ -737,7 +770,9 @@ export function MapControls({
     el.requestFullscreen();
   }, [map]);
 
-  if (!isLoaded || !map) return null;
+  if (!isLoaded || !map) {
+    return null;
+  }
 
   return (
     <MapOverlay
@@ -804,7 +839,9 @@ export function MapStyleToggle({
   const { resolvedTheme, setTheme } = useTheme();
   const { map, isLoaded } = useMap();
 
-  if (!isLoaded || !map) return null;
+  if (!isLoaded || !map) {
+    return null;
+  }
 
   return (
     <MapOverlay position={position} className={cn(className)}>
@@ -833,7 +870,9 @@ export function MapLegend({
 }) {
   const { map, isLoaded } = useMap();
 
-  if (!isLoaded || !map) return null;
+  if (!isLoaded || !map) {
+    return null;
+  }
 
   return (
     <MapOverlay

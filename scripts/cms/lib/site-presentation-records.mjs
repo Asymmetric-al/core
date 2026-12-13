@@ -17,10 +17,15 @@ const UUID_TEXT =
   /^(\{)?([0-9a-f]{8})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{12})(\})?$/i;
 
 export function uuidKey(value) {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
+
   const match = UUID_TEXT.exec(value);
 
-  if (!match || Boolean(match[1]) !== Boolean(match[7])) return null;
+  if (!match || Boolean(match[1]) !== Boolean(match[7])) {
+    return null;
+  }
 
   return match.slice(2, 7).join("-").toLowerCase();
 }
@@ -55,7 +60,9 @@ export function judgeSitePresentations({ presentations, sites }) {
   for (const site of sites) {
     const id = uuidKey(site.id);
 
-    if (id !== null) siteTenants.set(id, site.tenantId);
+    if (id !== null) {
+      siteTenants.set(id, site.tenantId);
+    }
   }
 
   const presented = new Set();

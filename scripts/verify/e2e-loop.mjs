@@ -26,9 +26,13 @@ const runOnce = () =>
 const formatFailure = (failure) => {
   const parts = [`${failure.test}: ${failure.message}`];
 
-  if (failure.tracePath) parts.push(`trace: ${failure.tracePath}`);
+  if (failure.tracePath) {
+    parts.push(`trace: ${failure.tracePath}`);
+  }
 
-  if (failure.videoPath) parts.push(`video: ${failure.videoPath}`);
+  if (failure.videoPath) {
+    parts.push(`video: ${failure.videoPath}`);
+  }
 
   return parts.join(" | ");
 };

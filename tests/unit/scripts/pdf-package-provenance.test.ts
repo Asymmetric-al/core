@@ -78,8 +78,10 @@ function fixture() {
       "dist/index.mjs": Buffer.from(`export const name = "${name}";\n`),
     };
 
-    for (const [file, bytes] of Object.entries(files))
+    for (const [file, bytes] of Object.entries(files)) {
       write(root, `${directory}/${file}`, bytes);
+    }
+
     const archiveBytes = Buffer.from(`reviewed archive for ${name}`);
     write(root, archive, archiveBytes);
 
@@ -188,13 +190,18 @@ function reviseManifest(
       (item: { name: string }) => item.name === "@asym/pdf-editor",
     );
 
-    if (!pkg) throw new Error("PDF editor fixture missing");
+    if (!pkg) {
+      throw new Error("PDF editor fixture missing");
+    }
 
     const entry = pkg.files.find(
       (item: { path: string }) => item.path === "package/package.json",
     );
 
-    if (!entry) throw new Error("Package manifest fixture missing");
+    if (!entry) {
+      throw new Error("Package manifest fixture missing");
+    }
+
     entry.bytes = Buffer.byteLength(bytes);
     entry.sha256 = digest(bytes);
   });
@@ -213,8 +220,9 @@ function check(root: string) {
 }
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("PDF package provenance gate", () => {

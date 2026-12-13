@@ -178,9 +178,14 @@ describe("Shadscan Windows glob discovery", () => {
           let currentDir = path.dirname(file);
 
           while (currentDir.startsWith(appDir)) {
-            if (existsSync(path.join(currentDir, "loading.tsx"))) return true;
+            if (existsSync(path.join(currentDir, "loading.tsx"))) {
+              return true;
+            }
 
-            if (currentDir === appDir) break;
+            if (currentDir === appDir) {
+              break;
+            }
+
             currentDir = path.dirname(currentDir);
           }
 
@@ -204,8 +209,10 @@ describe("Shadscan Windows glob discovery", () => {
           !path
             .resolve(fixture)
             .startsWith(path.join(os.tmpdir(), "core-shadscan-glob-"))
-        )
+        ) {
           throw new Error("Unexpected fixture directory");
+        }
+
         rmSync(fixture, { recursive: true, force: true });
       }
     },

@@ -64,7 +64,10 @@ const envelopeSchema = z
   .strict();
 
 function sanitizeReference(value: unknown): string | undefined {
-  if (typeof value !== "string") return undefined;
+  if (typeof value !== "string") {
+    return undefined;
+  }
+
   let parsed: URL;
 
   try {
@@ -77,20 +80,28 @@ function sanitizeReference(value: unknown): string | undefined {
     return undefined;
   }
 
-  if (parsed.username || parsed.password) return undefined;
+  if (parsed.username || parsed.password) {
+    return undefined;
+  }
 
   return `${parsed.origin}${parsed.pathname}`;
 }
 
 function safeScalar(value: unknown): string | number | string[] | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
 
   if (typeof value === "string") {
     const trimmed = value.trim();
 
-    if (!trimmed || trimmed.length > 500) return undefined;
+    if (!trimmed || trimmed.length > 500) {
+      return undefined;
+    }
 
-    if (classifyEveAdminMemoryExclusions(trimmed).length > 0) return undefined;
+    if (classifyEveAdminMemoryExclusions(trimmed).length > 0) {
+      return undefined;
+    }
 
     if (
       /\b(?:raw[_ -]?log|replay|debug[_ -]?artifact|reasoning|prompt)\b/iu.test(
@@ -105,7 +116,10 @@ function safeScalar(value: unknown): string | number | string[] | undefined {
 
   if (Array.isArray(value)) {
     const normalized = value.flatMap((item) => {
-      if (typeof item !== "string") return [];
+      if (typeof item !== "string") {
+        return [];
+      }
+
       const trimmed = item.trim();
 
       return trimmed &&
@@ -126,7 +140,10 @@ function selectAllowedDetails(
 ): Record<string, string | number | string[]> {
   return Object.fromEntries(
     Object.entries(evidence).flatMap(([key, value]) => {
-      if (!SAFE_DETAIL_KEYS.has(key)) return [];
+      if (!SAFE_DETAIL_KEYS.has(key)) {
+        return [];
+      }
+
       const selected = safeScalar(value);
 
       return selected === undefined ? [] : [[key, selected]];
@@ -254,7 +271,9 @@ export function renderEveDiscordNotification(input: {
     `Observed: ${input.envelope.occurredAt}`,
   ];
 
-  if (input.envelope.safeReference) lines.push(input.envelope.safeReference);
+  if (input.envelope.safeReference) {
+    lines.push(input.envelope.safeReference);
+  }
 
   if (input.richDetailEnabled) {
     for (const [key, value] of Object.entries(input.envelope.allowedDetails)) {

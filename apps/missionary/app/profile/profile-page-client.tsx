@@ -63,7 +63,10 @@ export function ProfilePageClient() {
     const ended = !wasRevoked.current && vm.readRevoked;
     wasRevoked.current = vm.readRevoked;
 
-    if (!ended) return;
+    if (!ended) {
+      return;
+    }
+
     const active = document.activeElement;
 
     if (!active || active === document.body) {

@@ -14,7 +14,9 @@ function checkMatches(
   required: EveGithubRequiredCheck,
   observed: EveGithubObservedCheck,
 ): boolean {
-  if (required.context !== observed.context) return false;
+  if (required.context !== observed.context) {
+    return false;
+  }
 
   return (
     required.appId === undefined ||
@@ -24,7 +26,9 @@ function checkMatches(
 }
 
 function checkSucceeded(check: EveGithubObservedCheck): boolean {
-  if (check.state === "success") return true;
+  if (check.state === "success") {
+    return true;
+  }
 
   return (
     check.status === "completed" &&
@@ -55,7 +59,10 @@ function requiredChecksReasons(
 ): EveStrictAutoMergeBlockReason[] {
   const protection = evidence.protection;
 
-  if (!protection) return [];
+  if (!protection) {
+    return [];
+  }
+
   const reasons: EveStrictAutoMergeBlockReason[] = [];
 
   if (protection.requiredChecks.length === 0) {
@@ -82,7 +89,10 @@ function requiredReviewReasons(
 ): EveStrictAutoMergeBlockReason[] {
   const protection = evidence.protection;
 
-  if (!protection) return [];
+  if (!protection) {
+    return [];
+  }
+
   const reasons: EveStrictAutoMergeBlockReason[] = [];
 
   if (protection.requireCodeOwnerReviews) {
@@ -113,7 +123,9 @@ function requiredReviewReasons(
 export function evaluateEveStrictAutoMerge(
   evidence: EveStrictAutoMergeEvidence,
 ): EveStrictAutoMergeDecision {
-  if (evidence.merged) return { outcome: "already_merged", reasons: [] };
+  if (evidence.merged) {
+    return { outcome: "already_merged", reasons: [] };
+  }
 
   const reasons: EveStrictAutoMergeBlockReason[] = [];
 
@@ -121,11 +133,17 @@ export function evaluateEveStrictAutoMerge(
     reasons.push("expected_head_changed");
   }
 
-  if (evidence.baseBranch !== "develop") reasons.push("non_develop_base");
+  if (evidence.baseBranch !== "develop") {
+    reasons.push("non_develop_base");
+  }
 
-  if (!evidence.open) reasons.push("not_open");
+  if (!evidence.open) {
+    reasons.push("not_open");
+  }
 
-  if (evidence.draft) reasons.push("draft_pull_request");
+  if (evidence.draft) {
+    reasons.push("draft_pull_request");
+  }
 
   if (
     !evidence.issueBranchVerified ||

@@ -229,7 +229,10 @@ function runThisFileUnder(
   const env: NodeJS.ProcessEnv = {};
 
   for (const [key, value] of Object.entries(process.env)) {
-    if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) continue;
+    if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) {
+      continue;
+    }
+
     env[key] = value;
   }
 

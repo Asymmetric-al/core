@@ -48,7 +48,9 @@ export function git(args: string[]): { status: number; stdout: string } {
     maxBuffer: 64 * 1024 * 1024,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return { status: result.status ?? 1, stdout: result.stdout };
 }
@@ -66,9 +68,13 @@ export interface GrepHit {
 export function grepTracked(pattern: string): GrepHit[] {
   const result = git(["grep", "-n", "-I", "-E", "-e", pattern]);
 
-  if (result.status === 1) return [];
+  if (result.status === 1) {
+    return [];
+  }
 
-  if (result.status !== 0) throw new Error(`git grep failed for ${pattern}`);
+  if (result.status !== 0) {
+    throw new Error(`git grep failed for ${pattern}`);
+  }
 
   return result.stdout
     .split("\n")
@@ -76,7 +82,9 @@ export function grepTracked(pattern: string): GrepHit[] {
     .map((raw) => {
       const match = /^(.*?):(\d+):(.*)$/.exec(raw);
 
-      if (!match) throw new Error(`unparseable git grep line: ${raw}`);
+      if (!match) {
+        throw new Error(`unparseable git grep line: ${raw}`);
+      }
 
       return {
         file: match[1] as string,
@@ -136,11 +144,16 @@ export function markdownBlocks(file: string, source: string): Block[] {
     const heading = /^#{1,6}\s/.test(line);
 
     if (line.trim() === "" || startsItem || heading) {
-      if (current) blocks.push(current);
+      if (current) {
+        blocks.push(current);
+      }
+
       current = undefined;
     }
 
-    if (line.trim() === "") return;
+    if (line.trim() === "") {
+      return;
+    }
 
     if (heading) {
       blocks.push({ file, startLine: index + 1, text: line });
@@ -148,11 +161,16 @@ export function markdownBlocks(file: string, source: string): Block[] {
       return;
     }
 
-    if (!current) current = { file, startLine: index + 1, text: line };
-    else current.text += `\n${line}`;
+    if (!current) {
+      current = { file, startLine: index + 1, text: line };
+    } else {
+      current.text += `\n${line}`;
+    }
   });
 
-  if (current) blocks.push(current);
+  if (current) {
+    blocks.push(current);
+  }
 
   return blocks;
 }

@@ -265,7 +265,10 @@ describe.skipIf(!ADMIN_URL)(
             const email = mail("transfer");
             await giverDonor("transferDonor", "TA", email);
 
-            if (source === "staff") await staffProves("transferDonor", "TA");
+            if (source === "staff") {
+              await staffProves("transferDonor", "TA");
+            }
+
             expect(await proof("transferDonor")).toEqual({
               source,
               revision: 1,
@@ -447,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toEqual([]);
 
-          for (const column of ["email_source", "email_revision"])
+          for (const column of ["email_source", "email_revision"]) {
             expect(
               (
                 await asDonor(
@@ -456,6 +459,8 @@ describe.skipIf(!ADMIN_URL)(
               ).code,
               column,
             ).toBe("42703");
+          }
+
           expect((await asDonor(`select * from ${PROVENANCE}`)).code).toBe(
             "42501",
           );
@@ -741,8 +746,9 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toEqual({ rows: REFUSED, why: ["platform_operator"] });
 
-          for (const user of ["G", "O"])
+          for (const user of ["G", "O"]) {
             expect(await links(user), user).toEqual([]);
+          }
         }));
     });
   },
@@ -876,8 +882,9 @@ describe.skipIf(!ADMIN_URL)(
       let claimant = g.user;
       let gift: Record<string, unknown> | undefined;
 
-      if (claimantGives) gift = await begin(w, g);
-      else {
+      if (claimantGives) {
+        gift = await begin(w, g);
+      } else {
         claimant = randomUUID();
         await db.query(
           "insert into auth.users (id, email, email_confirmed_at) values ($1, $2, now())",

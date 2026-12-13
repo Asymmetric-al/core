@@ -20,7 +20,10 @@ export function useReportStatus(states: ReportStatus[]) {
   const [failedRetries, setFailedRetries] = React.useState(0);
 
   const retry = () => {
-    if (isRetrying) return;
+    if (isRetrying) {
+      return;
+    }
+
     retryFocusRef.current = true;
     setIsRetrying(true);
     void Promise.allSettled(
@@ -28,7 +31,10 @@ export function useReportStatus(states: ReportStatus[]) {
     ).then((results) => {
       setIsRetrying(false);
 
-      if (!results.some(refetchFailed)) return;
+      if (!results.some(refetchFailed)) {
+        return;
+      }
+
       // Still failing: Try again stays, so a later recovery must not move focus.
       retryFocusRef.current = false;
       setFailedRetries((count) => count + 1);
@@ -36,7 +42,10 @@ export function useReportStatus(states: ReportStatus[]) {
   };
 
   React.useLayoutEffect(() => {
-    if (isError || isLoading || !retryFocusRef.current) return;
+    if (isError || isLoading || !retryFocusRef.current) {
+      return;
+    }
+
     retryFocusRef.current = false;
 
     // Try again went with the alert; focus the person moved stays where it is.
@@ -49,7 +58,9 @@ export function useReportStatus(states: ReportStatus[]) {
 }
 
 function focusReportStart(root: HTMLElement | null) {
-  if (!root) return;
+  if (!root) {
+    return;
+  }
 
   const target =
     root.querySelector<HTMLElement>(
@@ -70,7 +81,9 @@ function focusReportStart(root: HTMLElement | null) {
 // useSupportReport's refetch resolves an array of query results;
 // useSupportTeams' resolves a single one.
 function isFailedResult(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(isFailedResult);
+  if (Array.isArray(value)) {
+    return value.some(isFailedResult);
+  }
 
   return (
     typeof value === "object" &&

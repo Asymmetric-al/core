@@ -42,7 +42,10 @@ describe.skipIf(!ADMIN_URL)(
     const sessions: pg.Client[] = [];
     beforeAll(() => db.connect());
     afterAll(async () => {
-      for (const s of sessions) await s.end().catch(() => {});
+      for (const s of sessions) {
+        await s.end().catch(() => {});
+      }
+
       await db.end();
     });
 
@@ -69,7 +72,10 @@ describe.skipIf(!ADMIN_URL)(
         const out = await fn();
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         return out;
@@ -116,7 +122,10 @@ describe.skipIf(!ADMIN_URL)(
         const settledEarly = early.settled;
 
         if (settledEarly !== undefined) {
-          if ("error" in settledEarly) throw settledEarly.error;
+          if ("error" in settledEarly) {
+            throw settledEarly.error;
+          }
+
           throw new Error(
             "the second session finished before it waited on the row lock",
           );
@@ -127,17 +136,24 @@ describe.skipIf(!ADMIN_URL)(
           [pid2],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") break;
+        if (r.rows[0]?.wait_event_type === "Lock") {
+          break;
+        }
 
-        if (i === 199)
+        if (i === 199) {
           throw new Error("the second session never waited on the row lock");
+        }
+
         await new Promise((done) => setTimeout(done, 50));
       }
 
       await s1.query("COMMIT");
       const settled = await pending;
 
-      if ("error" in settled) throw settled.error;
+      if ("error" in settled) {
+        throw settled.error;
+      }
+
       const out2 = settled.value;
       await s2.query("COMMIT");
 
@@ -404,10 +420,14 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           );
 
-          if (r.rows[0]?.wait_event_type === "Lock") break;
+          if (r.rows[0]?.wait_event_type === "Lock") {
+            break;
+          }
 
-          if (i === 199)
+          if (i === 199) {
             throw new Error("the report never waited on the intake");
+          }
+
           await new Promise((done) => setTimeout(done, 50));
         }
 

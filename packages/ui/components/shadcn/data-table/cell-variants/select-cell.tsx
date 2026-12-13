@@ -59,7 +59,10 @@ export function SelectCell<TData extends RowData>({
         items={options}
         value={value ?? ""}
         onValueChange={(newValue) => {
-          if (newValue === null) return;
+          if (newValue === null) {
+            return;
+          }
+
           handleSelect(newValue);
         }}
         open={open}

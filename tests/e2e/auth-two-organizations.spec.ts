@@ -71,7 +71,10 @@ test("a person in both organizations chooses one, works there, and is refused a 
   test.skip(!surface, "Mission Control and the missionary workspace only.");
   test.skip(!env, "Needs a local Supabase stack.");
 
-  if (!surface || !env || !baseURL) return;
+  if (!surface || !env || !baseURL) {
+    return;
+  }
+
   const { rowIn } = surface;
 
   const email = uniqueTestEmail("al2675-two-organizations");

@@ -100,8 +100,11 @@ export function caller(db: pg.Client, id: Record<string, string>) {
       const result = await db.query(sql);
       await db.query("reset role");
 
-      if (keep) await db.query("release savepoint site_call");
-      else await db.query("rollback to savepoint site_call");
+      if (keep) {
+        await db.query("release savepoint site_call");
+      } else {
+        await db.query("rollback to savepoint site_call");
+      }
 
       return {
         rows: result.rows as Record<string, unknown>[],

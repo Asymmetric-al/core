@@ -73,7 +73,10 @@ const sortableList = definePrimitive({
     const putBack = (event: Event) => {
       const draft = context.store.get().moving;
 
-      if (!draft || draft.pointer) return;
+      if (!draft || draft.pointer) {
+        return;
+      }
+
       const handle = context.element("handle", draft.key);
 
       if (!(event.target instanceof Node && handle?.contains(event.target))) {
@@ -93,10 +96,16 @@ const sortableList = definePrimitive({
         return;
       }
 
-      if (stopWatching) return;
+      if (stopWatching) {
+        return;
+      }
+
       const doc = context.element("handle", draft.key)?.ownerDocument;
 
-      if (!doc) return;
+      if (!doc) {
+        return;
+      }
+
       doc.addEventListener("pointerdown", putBack, true);
       doc.addEventListener("focusin", putBack, true);
       stopWatching = () => {

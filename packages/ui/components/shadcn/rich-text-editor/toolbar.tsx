@@ -134,7 +134,9 @@ function editorToolbarEnabledTools(
   return new Set(
     tools ??
       ALL_TOOLS.filter((tool) => {
-        if (tool !== "image") return true;
+        if (tool !== "image") {
+          return true;
+        }
 
         return Boolean(onImageUpload || onImageClick);
       }),
@@ -446,7 +448,9 @@ export function EditorToolbar({
     useEditorState({
       editor,
       selector: ({ editor: currentEditor }) => {
-        if (!currentEditor) return DEFAULT_TOOLBAR_STATE;
+        if (!currentEditor) {
+          return DEFAULT_TOOLBAR_STATE;
+        }
 
         return {
           isEditable: currentEditor.isEditable,
@@ -473,7 +477,9 @@ export function EditorToolbar({
   // but the caller's actions row (word count, save state) stays.
   const readOnly = ctx?.readOnly ?? false;
 
-  if (!editor || (readOnly && !actions)) return null;
+  if (!editor || (readOnly && !actions)) {
+    return null;
+  }
 
   const enabledTools = editorToolbarEnabledTools(
     tools,
@@ -585,7 +591,9 @@ function ToolbarButtonView({
                   size="icon-sm"
                   disabled={disabled}
                   onClick={() => {
-                    if (!disabled) onClick();
+                    if (!disabled) {
+                      onClick();
+                    }
                   }}
                 />
               ) : (
@@ -777,7 +785,9 @@ function ImageButton({
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
 
-    if (!file) return;
+    if (!file) {
+      return;
+    }
 
     setIsUploading(true);
 
@@ -791,7 +801,9 @@ function ImageButton({
     } finally {
       setIsUploading(false);
 
-      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
     }
   };
 

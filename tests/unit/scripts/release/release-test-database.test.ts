@@ -11,8 +11,9 @@ const roots: string[] = [];
 afterEach(() => {
   vi.unstubAllEnvs();
 
-  for (const dir of roots.splice(0))
+  for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe.skipIf(process.platform === "win32")(

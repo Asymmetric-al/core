@@ -296,7 +296,10 @@ describe("persisted Support Hub email constraints", () => {
       ).toBe(false);
 
       for (const field of ["inboundAddress", "fromAddress", "replyToAddress"]) {
-        if (field === "replyToAddress" && email === null) continue;
+        if (field === "replyToAddress" && email === null) {
+          continue;
+        }
+
         expect(
           supportInboxSchema.safeParse({
             id: "inbox_1",

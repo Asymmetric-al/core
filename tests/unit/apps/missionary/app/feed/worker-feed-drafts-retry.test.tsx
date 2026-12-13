@@ -79,21 +79,26 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
 
-    if (url.startsWith("/api/posts?status=published"))
+    if (url.startsWith("/api/posts?status=published")) {
       return json(200, { posts: [] });
+    }
 
     if (url.startsWith("/api/posts?status=draft")) {
       draftLoads += 1;
 
-      if (draftLoads === 1) return json(500, { error: "unavailable" });
+      if (draftLoads === 1) {
+        return json(500, { error: "unavailable" });
+      }
 
       return new Promise<Response>((resolve) => {
         answerDrafts = resolve;
       });
     }
 
-    if (url.startsWith("/api/follower-requests?"))
+    if (url.startsWith("/api/follower-requests?")) {
       return json(200, { requests: [] });
+    }
+
     throw new Error(`unexpected ${url}`);
   });
 });

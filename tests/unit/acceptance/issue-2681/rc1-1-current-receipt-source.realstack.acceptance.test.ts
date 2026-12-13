@@ -47,7 +47,9 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
     const r = await attempt(db, sql, args);
     await role(db, null);
 
-    if (!r.ok) throw Error(r.code + " " + r.message);
+    if (!r.ok) {
+      throw Error(r.code + " " + r.message);
+    }
 
     return r.rows[0].r as Record<string, unknown>;
   }
@@ -291,8 +293,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       const id = await change(s, "refund", 10000, "succeeded");
 
       for (const status of ["refunded", "needs_review"]) {
-        if (status === "needs_review")
+        if (status === "needs_review") {
           await change(s, "refund", 10000, "failed", id);
+        }
+
         expect((await giftOf(db, s.donation))?.status).toBe(status);
         expect(
           (
@@ -441,7 +445,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
 
         expect(increase.rows).toMatchObject([{ r: { status: "applied" } }]);
 
-        if (amount === 100) await change(f, "refund", 100, "succeeded");
+        if (amount === 100) {
+          await change(f, "refund", 100, "succeeded");
+        }
+
         const version = amount === 100 ? 4 : 3;
         const before = amount === 100 ? [100, 100] : [150, 150];
 
@@ -508,8 +515,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         [2, "refund", 1500],
         [3, "void", 0],
       ] as const) {
-        if (version > 1)
+        if (version > 1) {
           await change(f, "refund", version === 2 ? 1000 : 1500, "succeeded");
+        }
+
         const id = await snapshot(f, version, reason, [cents]);
 
         const fact = (
@@ -589,7 +598,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
       for (const middle of versions) {
         await db.query("savepoint history");
 
-        if (middle) await copyInitial(f, middle);
+        if (middle) {
+          await copyInitial(f, middle);
+        }
+
         await copyInitial(f, { facts_version: 3 });
         expect
           .soft(await source(f.A.tenant, f.gift), JSON.stringify(middle))
@@ -653,7 +665,10 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         );
         expect(await source(f.A.tenant, id)).toEqual(withheld("out_of_scope"));
 
-        if (!outside) continue;
+        if (!outside) {
+          continue;
+        }
+
         const key = randomUUID();
 
         const voidGift = () =>
@@ -690,16 +705,19 @@ describe.skipIf(!ADMIN_URL)("RC1-1 current receipt source facts", () => {
         );
       }
 
-      if (reason === "issuer_tax_id_missing")
+      if (reason === "issuer_tax_id_missing") {
         await db.query(
           "update public.legal_entities set tax_id=null where id=$1",
           [A.entity],
         );
+      }
 
-      if (reason === "donor_legal_name_missing")
+      if (reason === "donor_legal_name_missing") {
         await db.query("update public.donors set name=null where id=$1", [
           s.donor,
         ]);
+      }
+
       const f = await post(s);
       await db.query(
         "update public.legal_entities set country_code='US',tax_id='99-0011223' where id=$1",

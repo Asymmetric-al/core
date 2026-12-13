@@ -216,7 +216,9 @@ function operationsHostsFromEnv(
   for (const entry of parsed.names) {
     const bare = entry.replace(/:\d+$/, "");
 
-    if (bare) hosts.push(bare);
+    if (bare) {
+      hosts.push(bare);
+    }
   }
 
   return hosts;
@@ -231,7 +233,9 @@ export function isReservedDomainHost(
   }
 
   for (const suffix of LEGACY_PLATFORM_SUFFIXES) {
-    if (matchesSuffix(canonicalHost, suffix)) return true;
+    if (matchesSuffix(canonicalHost, suffix)) {
+      return true;
+    }
   }
 
   if (PUBLIC_SUFFIX_ONLY_SET.has(canonicalHost)) {
@@ -261,7 +265,9 @@ export function validateDomainHostForOnboarding(
 ): DomainHostResult {
   const normalized = normalizeDomainHost(raw);
 
-  if (!normalized.ok) return normalized;
+  if (!normalized.ok) {
+    return normalized;
+  }
 
   if (normalized.host.length > MAX_ONBOARDING_HOST_LENGTH) {
     return {

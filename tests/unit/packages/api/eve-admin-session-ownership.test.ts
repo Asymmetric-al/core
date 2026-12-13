@@ -42,7 +42,9 @@ const verifiedAdmin = {
 function adminIdentity() {
   const result = createAdminEveSessionIdentity(verifiedAdmin);
 
-  if (!result.ok) throw new Error("expected verified admin identity");
+  if (!result.ok) {
+    throw new Error("expected verified admin identity");
+  }
 
   return result.identity;
 }
@@ -265,7 +267,9 @@ describe("Eve admin auth and session ownership", () => {
       role: "admin",
     });
 
-    if (!result.ok) throw new Error("expected flagged staff identity");
+    if (!result.ok) {
+      throw new Error("expected flagged staff identity");
+    }
 
     const snapshot = toEveSessionAuthSnapshot(result.identity);
 

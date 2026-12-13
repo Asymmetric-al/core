@@ -56,7 +56,9 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     const result = await attempt(db, sql, args);
     await role(db, null);
 
-    if (!result.ok) throw Error(result.code + " " + result.message);
+    if (!result.ok) {
+      throw Error(result.code + " " + result.message);
+    }
 
     return result.rows[0]!.r as Record<string, unknown>;
   }
@@ -92,10 +94,11 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     const { pi } = await pay(db, intake);
     const gift = (await giftOf(db, intake.donationId))!;
 
-    if (post)
+    if (post) {
       expect(
         await rpc("select public.auto_post_staged_gift($1) r", [gift.id]),
       ).toMatchObject({ outcome: "posted" });
+    }
 
     return {
       A,
@@ -420,8 +423,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
           return e;
         });
 
-        if (variant === "sent")
+        if (variant === "sent") {
           expect(await correctionLinks()).toEqual(successor);
+        }
+
         release.resolve();
         await sending.catch(() => undefined);
         await commit(async () => {
@@ -581,8 +586,10 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     async (variant) => {
       const f = await commit(() => fixture([10000], true));
 
-      if (variant === "pending")
+      if (variant === "pending") {
         await files.readyFile(f.A.tenant, String(f.stage));
+      }
+
       const client = mailClient();
       const fake = provider([accepted()]);
 
@@ -718,12 +725,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         const amount = mode === "whole gift" ? 5000 : 1000;
         const e = await event(f.A, f.pi, amount);
 
-        if (mode === "named line")
+        if (mode === "named line") {
           await db.query(
             `insert into private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state,named_lines)
       select $1,$2,$3,false,$4,$5,'usd','pending',jsonb_build_object(l.id::text,$5::bigint) from public.posted_gift_lines l where l.posted_gift_id=$6 and l.line_number=2`,
             [f.A.tenant, f.donation, f.A.account, e.refund, amount, gift],
           );
+        }
+
         expect(await drain(e.event)).toMatchObject({ outcome: "needs_review" });
         expect(
           (
@@ -754,12 +763,14 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
         );
         const e = await event(f.A, f.pi, 4000);
 
-        if (finalized)
+        if (finalized) {
           await db.query(
             `insert into public.contribution_refund_attempts(tenant_id,donation_id,idempotency_key,requested_amount,state,provider_outcome,provider_reference_id,finalized_at)
       values($1,$2,$3,4000,'finalized','{"status":"succeeded"}',$3,now())`,
             [f.A.tenant, f.donation, e.refund],
           );
+        }
+
         expect
           .soft(await drain(e.event))
           .toMatchObject({ outcome: "awaiting_staff_posting" });

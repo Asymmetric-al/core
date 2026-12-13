@@ -54,7 +54,10 @@ const RETIRED_AUTOMATION_ACTION_TASKS: Record<string, string> = {
 };
 
 function retiredAutomationActionTask(action: unknown): string | null {
-  if (!isRecord(action) || action.kind !== "contribution_action") return null;
+  if (!isRecord(action) || action.kind !== "contribution_action") {
+    return null;
+  }
+
   const actionType = asString(action.actionType);
 
   return actionType
@@ -232,7 +235,9 @@ async function listMissionControlAutomationRulesById(input: {
   tenantId: string;
   ruleIds: string[];
 }): Promise<AutomationRule[]> {
-  if (input.ruleIds.length === 0) return [];
+  if (input.ruleIds.length === 0) {
+    return [];
+  }
 
   const { data, error } = await input.client
     .from("mission_control_automation_rules")
@@ -268,7 +273,10 @@ function summarizeActivityByRule(
   for (const row of rows) {
     const ruleId = asString(row.rule_id);
 
-    if (!ruleId) continue;
+    if (!ruleId) {
+      continue;
+    }
+
     const current = byRule.get(ruleId) ?? { ...NO_RECENT_ACTIVITY };
     current.runs24h += 1;
 
@@ -324,7 +332,10 @@ async function loadMissionControlAutomationActivitySummary(input: {
 
     const page = (data ?? []) as JsonRecord[];
 
-    if (page.length === 0) break;
+    if (page.length === 0) {
+      break;
+    }
+
     rows.push(...page);
     from += page.length;
   }
@@ -427,12 +438,15 @@ export async function saveMissionControlAutomationRule(input: {
     },
   );
 
-  if (error)
+  if (error) {
     throw commandHttpError(error, {
       fallback: "Failed to save automation rule.",
     });
+  }
 
-  if (!isRecord(data)) throw new Error("Failed to save automation rule.");
+  if (!isRecord(data)) {
+    throw new Error("Failed to save automation rule.");
+  }
 
   return toAutomationRule(data);
 }

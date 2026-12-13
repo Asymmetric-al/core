@@ -216,11 +216,13 @@ describe.skipIf(!ADMIN_URL)(
         "an organization whose own names are not active",
       ).toMatchObject({ issued: true, host: core.staff });
 
-      for (const surface of ["missionary", "donor_account"] as const)
+      for (const surface of ["missionary", "donor_account"] as const) {
         expect(
           (await issue(inC, { tenant: tenantC, surface })).answer,
           `a recovery link for ${surface} opens on that surface's Core host`,
         ).toMatchObject({ issued: true, host: core[surface] });
+      }
+
       expect(Object.keys(sites)).toContain(tenantC);
     });
 
@@ -277,11 +279,13 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual(refused);
       expect(await redeem(first, g.B, landing())).toEqual(refused);
 
-      for (const surface of ["missionary", "donor_account"])
+      for (const surface of ["missionary", "donor_account"]) {
         expect(
           await redeem(first, CORE, landing(), { surface }),
           surface,
         ).toEqual(refused);
+      }
+
       expect((await stored(first)).status).toBe("issued");
 
       const newer = await issue(who);
@@ -697,10 +701,11 @@ describe.skipIf(!ADMIN_URL)(
       ).toEqual({ status: "opened" });
       const refused = { status: "refused" };
 
-      for (const link of [fresh, pressed])
+      for (const link of [fresh, pressed]) {
         expect((await stored(link)).status, "live before the move").toBe(
           "issued",
         );
+      }
 
       const origin = (selector: string) =>
         asService(
@@ -723,8 +728,10 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       try {
-        for (const link of [fresh, pressed, landed, opened])
+        for (const link of [fresh, pressed, landed, opened]) {
           expect(await origin(link.selector), "no name answers it").toEqual([]);
+        }
+
         expect(await redeem(fresh, CORE, landing())).toEqual(refused);
         expect(await press(pressed, landing())).toEqual(refused);
         expect(await read(landed, mine, CORE)).toEqual(refused);
@@ -749,8 +756,10 @@ describe.skipIf(!ADMIN_URL)(
         );
       }
 
-      for (const link of [fresh, pressed, landed, opened])
+      for (const link of [fresh, pressed, landed, opened]) {
         expect(await origin(link.selector)).toHaveLength(1);
+      }
+
       expect(
         await consume(opened, openedMine, CORE, ["recovery", opener.user]),
         "the landing opened before the move is used once the name is back",
@@ -821,17 +830,21 @@ describe.skipIf(!ADMIN_URL)(
 
       const answers = [];
 
-      for (let i = 0; i < 4; i += 1)
+      for (let i = 0; i < 4; i += 1) {
         answers.push(await take(account, `198.51.100.${i + 1}`));
+      }
+
       expect(answers).toEqual([true, true, true, false]);
 
       const address = `203.0.113.${Math.floor(Math.random() * 200) + 1}`;
       const byAddress = [];
 
-      for (let i = 0; i < 11; i += 1)
+      for (let i = 0; i < 11; i += 1) {
         byAddress.push(
           await take(`n4-2a-addr-${randomUUID()}@example.test`, address),
         );
+      }
+
       expect(byAddress.filter(Boolean)).toHaveLength(10);
       expect(byAddress[10]).toBe(false);
       expect(

@@ -51,7 +51,10 @@ function repository(files: Record<string, string>) {
   repositories.push(root);
   git(root, "init", "--quiet", "--initial-branch=develop");
 
-  for (const [file, text] of Object.entries(files)) write(root, file, text);
+  for (const [file, text] of Object.entries(files)) {
+    write(root, file, text);
+  }
+
   git(root, "add", "--all");
   git(root, "commit", "--quiet", "--message=base");
 

@@ -47,9 +47,13 @@ export function installDomInfrastructure() {
     Object.defineProperty(HTMLElement.prototype, property, {
       configurable: true,
       get(this: HTMLElement) {
-        if (!this.isConnected) return original?.get?.call(this) ?? 0;
+        if (!this.isConnected) {
+          return original?.get?.call(this) ?? 0;
+        }
 
-        if (viewport(this)) return value;
+        if (viewport(this)) {
+          return value;
+        }
 
         if (this.dataset.slot === "scroll-area-content") {
           return property.endsWith("Height") ? 600 : 320;
@@ -62,14 +66,21 @@ export function installDomInfrastructure() {
 
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
-      if (!this.isConnected) return nativeRect.call(this);
+      if (!this.isConnected) {
+        return nativeRect.call(this);
+      }
 
-      if (this.dataset.testHeight)
+      if (this.dataset.testHeight) {
         return rectangle(Number(this.dataset.testHeight));
+      }
 
-      if (viewport(this)) return rectangle(200);
+      if (viewport(this)) {
+        return rectangle(200);
+      }
 
-      if (this.dataset.slot === "scroll-area-content") return rectangle(600);
+      if (this.dataset.slot === "scroll-area-content") {
+        return rectangle(600);
+      }
 
       return nativeRect.call(this);
     },
@@ -102,7 +113,10 @@ export function installDomInfrastructure() {
     }
 
     deliver(target: Element) {
-      if (!this.targets.has(target)) return false;
+      if (!this.targets.has(target)) {
+        return false;
+      }
+
       const bounds = target.getBoundingClientRect();
       this.deliveryCount += 1;
       this.callback(
@@ -183,11 +197,17 @@ export function installDomInfrastructure() {
         await Promise.resolve();
       });
 
-      if (frames.size === 0) return;
+      if (frames.size === 0) {
+        return;
+      }
+
       const batch = [...frames];
       await act(async () => {
         for (const [frame, callback] of batch) {
-          if (!frames.delete(frame)) continue;
+          if (!frames.delete(frame)) {
+            continue;
+          }
+
           executedFrames.push(frame);
           callback(frame * 16);
         }
@@ -220,25 +240,34 @@ export function installDomInfrastructure() {
   }
 
   function restore() {
-    for (const observer of resizeObservers) observer.disconnect();
+    for (const observer of resizeObservers) {
+      observer.disconnect();
+    }
 
-    for (const observer of mutationObservers) observer.disconnect();
+    for (const observer of mutationObservers) {
+      observer.disconnect();
+    }
+
     frames.clear();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
 
-    if (animationDescriptor)
+    if (animationDescriptor) {
       Object.defineProperty(
         Element.prototype,
         "getAnimations",
         animationDescriptor,
       );
-    else Reflect.deleteProperty(Element.prototype, "getAnimations");
+    } else {
+      Reflect.deleteProperty(Element.prototype, "getAnimations");
+    }
 
     for (const [property, descriptor] of descriptors) {
-      if (descriptor)
+      if (descriptor) {
         Object.defineProperty(HTMLElement.prototype, property, descriptor);
-      else Reflect.deleteProperty(HTMLElement.prototype, property);
+      } else {
+        Reflect.deleteProperty(HTMLElement.prototype, property);
+      }
     }
   }
 

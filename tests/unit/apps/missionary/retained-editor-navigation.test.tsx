@@ -253,8 +253,10 @@ it("restores missionary profile edits after five routes and a failed save", asyn
   fetchMock.mockResolvedValueOnce(response({ error: "Conflict" }, 409));
   await act(async () => profile.handleSave());
 
-  for (let route = 1; route <= 5; route += 1)
+  for (let route = 1; route <= 5; route += 1) {
     view.rerender(<p>Route {route}</p>);
+  }
+
   view.rerender(
     <QueryProvider>
       <ProfileEditor />
@@ -295,8 +297,10 @@ it("retains composer context and newer writing across eviction during a save", a
     pending = feed.handlePost("draft");
   });
 
-  for (let route = 1; route <= 5; route += 1)
+  for (let route = 1; route <= 5; route += 1) {
     view.rerender(<p>Route {route}</p>);
+  }
+
   view.rerender(<Composer />);
   expect(screen.getByLabelText("Post content")).toHaveProperty(
     "value",
@@ -348,10 +352,11 @@ it("saves the retained revision when an old profile drain continues after remoun
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(String(init.body)));
 
-      if (patches.length === 1)
+      if (patches.length === 1) {
         return new Promise<Response>((resolve) => {
           resolveFirst = resolve;
         });
+      }
 
       return response({
         profile: {

@@ -169,8 +169,12 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   async function refusalsSent() {
     for (let turn = 0; turn < 10_000; turn += 1) {
-      if (vi.mocked(ports.probeTransport.probeRefusal).mock.calls.length === 4)
+      if (
+        vi.mocked(ports.probeTransport.probeRefusal).mock.calls.length === 4
+      ) {
         return;
+      }
+
       await new Promise((resolve) => setImmediate(resolve));
     }
 
@@ -179,7 +183,10 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   async function calledOnce(work: { mock: { calls: unknown[] } }) {
     for (let turn = 0; turn < 10_000; turn += 1) {
-      if (work.mock.calls.length === 1) return;
+      if (work.mock.calls.length === 1) {
+        return;
+      }
+
       await new Promise((resolve) => setImmediate(resolve));
     }
 

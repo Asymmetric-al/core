@@ -51,17 +51,24 @@ function configuredMessages() {
   const found: string[] = [];
 
   const visit = (value: unknown) => {
-    if (Array.isArray(value)) value.forEach(visit);
-    else if (value && typeof value === "object")
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+    } else if (value && typeof value === "object") {
       for (const [key, entry] of Object.entries(value)) {
-        if (key === "message" && typeof entry === "string") found.push(entry);
-        else if (key === "message" && entry && typeof entry === "object")
+        if (key === "message" && typeof entry === "string") {
+          found.push(entry);
+        } else if (key === "message" && entry && typeof entry === "object") {
           found.push(...Object.values(entry as Record<string, string>));
-        else visit(entry);
+        } else {
+          visit(entry);
+        }
       }
+    }
   };
 
-  for (const config of designSystemConfig()) visit(config.rules);
+  for (const config of designSystemConfig()) {
+    visit(config.rules);
+  }
 
   return found;
 }
@@ -76,8 +83,9 @@ describe("design-system lint messages for agents", () => {
 
     expect(messages.length).toBeGreaterThanOrEqual(3);
 
-    for (const message of messages)
+    for (const message of messages) {
       expect(message.message.endsWith(`Fix guide: ${fixGuide}.`)).toBe(true);
+    }
   });
 
   it("keeps upstream's size and variant guidance for restyled controls", async () => {
@@ -221,7 +229,8 @@ describe("design-system lint messages for agents", () => {
     const messages = configuredMessages();
     expect(messages.length).toBeGreaterThan(0);
 
-    for (const message of messages)
+    for (const message of messages) {
       expect(message.length).toBeLessThanOrEqual(500);
+    }
   });
 });

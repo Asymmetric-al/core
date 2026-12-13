@@ -148,7 +148,9 @@ describe("Sentry collection and compatibility policy", () => {
     vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", "");
 
     for (const { name, load } of appInitializers) {
-      if (name !== "shared monitoring") await load();
+      if (name !== "shared monitoring") {
+        await load();
+      }
     }
 
     expect(init).not.toHaveBeenCalled();

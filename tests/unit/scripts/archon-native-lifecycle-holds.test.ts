@@ -580,10 +580,11 @@ describe("recover-native", () => {
   });
 
   it("stays the only control a native hold accepts", () => {
-    for (const action of ["retry", "reopen", "release", "reconcile"])
+    for (const action of ["retry", "reopen", "release", "reconcile"]) {
       expect(refusal(() => control(held(), action, POLICY))).toBe(
         "native-fault-held",
       );
+    }
   });
 });
 

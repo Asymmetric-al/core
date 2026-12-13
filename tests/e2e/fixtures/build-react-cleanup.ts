@@ -6,7 +6,9 @@ const root = process.cwd();
 const databaseRequire = createRequire(root + "/packages/database/package.json");
 const outdir = process.argv[2];
 
-if (!outdir) throw new Error("An isolated output directory is required.");
+if (!outdir) {
+  throw new Error("An isolated output directory is required.");
+}
 
 const result = await Bun.build({
   entrypoints: [
@@ -75,7 +77,9 @@ const result = await Bun.build({
   ],
 });
 
-if (!result.success) throw new Error(result.logs.join("\n"));
+if (!result.success) {
+  throw new Error(result.logs.join("\n"));
+}
 
 console.log(
   "Isolated real-component browser fixture built; " +

@@ -16,8 +16,9 @@ describe("local Supabase SDK qualification checks", () => {
         run: async () => {
           attempted.push(label);
 
-          if (label === "channels" || label === "user")
+          if (label === "channels" || label === "user") {
             throw new Error("Synthetic provider detail must stay private");
+          }
         },
       })),
     );

@@ -71,7 +71,9 @@ export function runSessionChangeCleanups() {
   markSharedBrowserSessionChange();
   clearScopedBrowserStorage({ reloadClaims: "crossing" });
 
-  for (const cleanup of [...sessionChangeCleanup]) cleanup();
+  for (const cleanup of [...sessionChangeCleanup]) {
+    cleanup();
+  }
 }
 
 const sessionEndCleanup = new Set<() => void>();
@@ -85,7 +87,9 @@ export function registerSessionEndCleanup(cleanup: () => void) {
 }
 
 export function runSessionEndCleanups() {
-  for (const cleanup of [...sessionEndCleanup]) cleanup();
+  for (const cleanup of [...sessionEndCleanup]) {
+    cleanup();
+  }
 }
 
 function createSignedOutState(): ClientAuthState {
@@ -111,7 +115,10 @@ function isolateQueryCacheForOutcome(
   previousSignal: string | null | undefined,
   readSignal: string | null | undefined,
 ) {
-  if (outcome.kind === "unavailable") return;
+  if (outcome.kind === "unavailable") {
+    return;
+  }
+
   const nextUserId = outcome.state.user?.id ?? null;
   const previousUserId = queryCacheUserId;
 
@@ -144,7 +151,9 @@ function isolateQueryCacheForOutcome(
 export async function readSessionUser(): Promise<SessionUser | null> {
   const response = await ownApiFetch("/api/auth/session", { method: "GET" });
 
-  if (!response.ok) return null;
+  if (!response.ok) {
+    return null;
+  }
 
   const body = (await response.json()) as {
     user?: SessionUser | null;
@@ -223,7 +232,10 @@ export function subscribeToClientAuthState(
     const readSignal = seenSignal;
     void fetchClientAuthOutcome({ includeProfile })
       .then((outcome) => {
-        if (!active || current !== version) return;
+        if (!active || current !== version) {
+          return;
+        }
+
         const liveSignal = readBrowserSessionSignal();
 
         if (readSignal !== liveSignal) {
@@ -250,11 +262,16 @@ export function subscribeToClientAuthState(
     if (
       typeof document !== "undefined" &&
       document.visibilityState === "hidden"
-    )
+    ) {
       return;
+    }
+
     const signal = readBrowserSessionSignal();
 
-    if (signal === seenSignal) return;
+    if (signal === seenSignal) {
+      return;
+    }
+
     const previousSignal = seenSignal;
     seenSignal = signal;
     load(previousSignal);

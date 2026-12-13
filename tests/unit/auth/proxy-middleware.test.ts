@@ -111,8 +111,9 @@ describe("apps/donor/proxy (auth middleware)", () => {
       [null, false, "/no-access"],
     ] as const) {
       const rpc = vi.fn(async (name: string) => {
-        if (name === "current_user_assignments")
+        if (name === "current_user_assignments") {
           return { data: [], error: null };
+        }
 
         const data =
           name === "caller_is_platform_operator" ? operator : history;

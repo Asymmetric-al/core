@@ -15,10 +15,15 @@ export function useAskAgainWhile<Answer>(
     askRef.current = ask;
   }, [ask]);
   useEffect(() => {
-    if (!active) return;
+    if (!active) {
+      return;
+    }
 
     const again = () => {
-      if (askingRef.current || document.visibilityState === "hidden") return;
+      if (askingRef.current || document.visibilityState === "hidden") {
+        return;
+      }
+
       askingRef.current = true;
 
       const done = () => {

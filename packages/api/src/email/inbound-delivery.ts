@@ -65,7 +65,9 @@ export async function findInboundMessagesWithoutDispatch(
     .order("id", { ascending: true })
     .limit(limit);
 
-  if (error) throw new Error("inbound_dispatch_scan_failed: " + error.message);
+  if (error) {
+    throw new Error("inbound_dispatch_scan_failed: " + error.message);
+  }
 
   return (
     (data ?? []) as {
@@ -98,7 +100,9 @@ async function readDispatchRequest(
     .eq("id", id)
     .maybeSingle();
 
-  if (error) throw new Error("inbound_dispatch_link_failed: " + error.message);
+  if (error) {
+    throw new Error("inbound_dispatch_link_failed: " + error.message);
+  }
 
   return data
     ? mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow)
@@ -117,7 +121,9 @@ async function readInboundLink(
     .eq("tenant_id", tenantId)
     .maybeSingle();
 
-  if (error) throw new Error("inbound_dispatch_link_failed: " + error.message);
+  if (error) {
+    throw new Error("inbound_dispatch_link_failed: " + error.message);
+  }
 
   return (
     (data as { initial_dispatch_request_id?: string | null } | null)
@@ -131,16 +137,18 @@ async function dispatchLinkedRequest(
   request: WorkflowDispatchRequest,
   reused: boolean,
 ): Promise<RequestWorkflowDispatchResult> {
-  if (request.status === "dispatched")
+  if (request.status === "dispatched") {
     return { outcome: "already_dispatched", request, reused, error: null };
+  }
 
-  if (request.status === "dead_letter")
+  if (request.status === "dead_letter") {
     return {
       outcome: "failed",
       request,
       reused,
       error: request.lastErrorMessage,
     };
+  }
 
   const result = await dispatchWithWorkClaim(
     { client, dispatcher },
@@ -158,8 +166,10 @@ export async function dispatchInboundMessage(
   emailId: string,
   dispatcher?: Dispatcher,
 ): Promise<InboundDispatchResult> {
-  if (!(await isInboundTenantActive(client, tenantId)))
+  if (!(await isInboundTenantActive(client, tenantId))) {
     return { outcome: "held" };
+  }
+
   const subject = { type: "email_inbound_message", id: rowId };
   const link = await readInboundLink(client, tenantId, rowId);
 
@@ -167,7 +177,9 @@ export async function dispatchInboundMessage(
     ? await readDispatchRequest(client, tenantId, link)
     : null;
 
-  if (linked) return dispatchLinkedRequest(client, dispatcher, linked, true);
+  if (linked) {
+    return dispatchLinkedRequest(client, dispatcher, linked, true);
+  }
 
   const earlier = await client
     .from("workflow_dispatch_requests")
@@ -179,10 +191,11 @@ export async function dispatchInboundMessage(
     .order("created_at", { ascending: false })
     .order("id", { ascending: false });
 
-  if (earlier.error)
+  if (earlier.error) {
     throw new Error(
       "inbound_dispatch_history_failed: " + earlier.error.message,
     );
+  }
 
   const history = (earlier.data ?? []) as {
     id: string;
@@ -220,8 +233,9 @@ export async function dispatchInboundMessage(
 
   const previous = await readDispatchRequest(client, tenantId, latest.id);
 
-  if (!previous)
+  if (!previous) {
     throw new Error("inbound_dispatch_history_failed: missing request");
+  }
 
   return dispatchWithWorkClaim(
     { client, dispatcher },

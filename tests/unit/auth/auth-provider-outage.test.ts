@@ -297,7 +297,10 @@ describe("the operator second-factor routes' session gate", () => {
     const answer = await ask();
     expect(answer).toBeInstanceOf(Response);
 
-    if (!(answer instanceof Response)) throw new Error("Operator was admitted");
+    if (!(answer instanceof Response)) {
+      throw new Error("Operator was admitted");
+    }
+
     expect(answer.status).toBe(503);
     expect(answer.headers.get("cache-control")?.split(/\s*,\s*/)).toContain(
       "no-store",

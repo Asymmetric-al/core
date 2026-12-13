@@ -157,15 +157,17 @@ export async function giver(
   );
   const assignments: Record<string, string> = {};
 
-  for (const side of donorOf)
+  for (const side of donorOf) {
     assignments[side.tenant] = await donorAssignment(db, side.tenant, user);
+  }
 
-  for (const side of staffOf)
+  for (const side of staffOf) {
     await db.query(
       `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
        VALUES ($1, $2, 'staff', 'finance', true)`,
       [user, side.tenant],
     );
+  }
 
   return { user, email, confirmed, assignments };
 }
@@ -307,7 +309,9 @@ export const said = (a: Attempt) =>
   a.ok ? "ok" : `${a.code} ${a.message ?? ""}`.trim();
 
 export function answer(a: Attempt) {
-  if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+  if (!a.ok) {
+    throw new Error(`refused: ${a.code} ${a.message}`);
+  }
 
   return a.rows[0]!.r as Record<string, unknown>;
 }

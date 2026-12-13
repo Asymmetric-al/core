@@ -48,8 +48,9 @@ const read = (file: string) => readFileSync(file, "utf8");
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const dir of roots.splice(0))
+  for (const dir of roots.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe("assessEnvironmentMarker", () => {
@@ -200,7 +201,9 @@ describe("requireDisposableDatabase reads the marker from the target (fake psql)
 
   it("requireDisposableTarget refuses an unreadable target and any kind but disposable", () => {
     const read = (kind: unknown) => () => {
-      if (kind instanceof Error) throw kind;
+      if (kind instanceof Error) {
+        throw kind;
+      }
 
       return kind as string | null;
     };
@@ -350,7 +353,8 @@ describe("this file runs every case on every OS (AL-2671)", () => {
       ["test.", "skip"],
     ].map((parts) => parts.join(""));
 
-    for (const condition of conditions)
+    for (const condition of conditions) {
       expect(text, condition).not.toContain(condition);
+    }
   });
 });

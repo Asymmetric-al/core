@@ -77,13 +77,15 @@ afterEach(cleanup);
 afterAll(() => {
   vi.unstubAllGlobals();
 
-  if (scrollIntoViewDescriptor)
+  if (scrollIntoViewDescriptor) {
     Object.defineProperty(
       Element.prototype,
       "scrollIntoView",
       scrollIntoViewDescriptor,
     );
-  else Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  } else {
+    Reflect.deleteProperty(Element.prototype, "scrollIntoView");
+  }
 });
 
 describe("support label filter", () => {

@@ -135,8 +135,9 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
       !/executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest/.test(
         source,
       )
-    )
+    ) {
       continue;
+    }
 
     const tree = ts.createSourceFile(
       file,
@@ -151,8 +152,9 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
         !statement.modifiers?.some(
           (m) => m.kind === ts.SyntaxKind.ExportKeyword,
         )
-      )
+      ) {
         continue;
+      }
 
       for (const decl of statement.declarationList.declarations) {
         const body = decl.initializer?.getText(tree) ?? "";
@@ -161,8 +163,10 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
           !/\b(?:executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest)\s*\(/.test(
             body,
           )
-        )
+        ) {
           continue;
+        }
+
         expect(body, file + " " + decl.name.getText(tree)).toContain(
           "requireRefundProof(",
         );

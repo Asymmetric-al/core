@@ -23,8 +23,9 @@ describe("AL-2671 lane A3, item 12: one signature normalizer for both migration 
         "function extractBalancedParens",
         "const SQL_TYPE_ALIASES",
         "const MULTI_WORD_SQL_TYPES",
-      ])
+      ]) {
         expect(text, copy).not.toContain(copy);
+      }
     },
   );
 });

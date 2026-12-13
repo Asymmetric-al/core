@@ -59,8 +59,9 @@ afterEach(() => {
   vi.unstubAllEnvs();
   vi.useRealTimers();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function runContext(runId = RUN) {
@@ -128,7 +129,10 @@ function runHook({
   withLog = true,
 }: HookOptions = {}) {
   const readFile = vi.fn((file: string) => {
-    if (Object.hasOwn(files, file)) return files[file];
+    if (Object.hasOwn(files, file)) {
+      return files[file];
+    }
+
     throw missing(file);
   });
 
@@ -366,7 +370,9 @@ describe("evaluateHook: hook input", () => {
     const stdin = hookInput("Write", { file_path: target, content: "x" });
 
     const realpath = (file: string) => {
-      if (file === target) throw missing(file);
+      if (file === target) {
+        throw missing(file);
+      }
 
       return file;
     };

@@ -79,11 +79,18 @@ export async function auditMonitor(input: {
   const blocked = input.result === "blocked" || input.result === "skipped";
   let status: "completed" | "failed" | "skipped" | "started" = "skipped";
 
-  if (input.result === "started") status = "started";
+  if (input.result === "started") {
+    status = "started";
+  }
 
-  if (input.result === "succeeded") status = "completed";
+  if (input.result === "succeeded") {
+    status = "completed";
+  }
 
-  if (input.result === "failed") status = "failed";
+  if (input.result === "failed") {
+    status = "failed";
+  }
+
   await createWorkerEveGovernanceStore(input.supabaseAdmin).recordDecision({
     id: input.runId,
     action: "engineering_monitor.run",
@@ -165,7 +172,9 @@ async function runClaimedMonitor(input: {
       workerMode: true,
     });
 
-    if (!governance) throw new Error("Eve governance state is unavailable.");
+    if (!governance) {
+      throw new Error("Eve governance state is unavailable.");
+    }
 
     const gate = evaluateEveEngineeringMonitorGate({
       config: input.config,
@@ -324,15 +333,19 @@ export async function runEveEngineeringMonitorSweep(now = new Date()) {
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
 
-  if (!admin.client)
+  if (!admin.client) {
     throw new Error("Eve engineering monitor store is unavailable.");
+  }
 
   const governance = await loadEveGovernanceSnapshot({
     supabaseAdmin: admin.client,
     workerMode: true,
   });
 
-  if (!governance) throw new Error("Eve governance state is unavailable.");
+  if (!governance) {
+    throw new Error("Eve governance state is unavailable.");
+  }
+
   await ensureEveEngineeringMonitorConfigs({
     configs: createEveEngineeringMonitorDefaults({
       now: now.toISOString(),
@@ -359,7 +372,9 @@ export async function runEveEngineeringMonitorSweep(now = new Date()) {
       supabaseAdmin: admin.client,
     });
 
-    if (claimed) configs.push(claimed);
+    if (claimed) {
+      configs.push(claimed);
+    }
   }
 
   for (const config of configs) {

@@ -179,7 +179,9 @@ function formatNumber(value: number) {
 const TARGET_KEY_PATTERN = /^[a-zA-Z0-9:_-]+$/;
 
 function targetKeyError(targetKey: string) {
-  if (!targetKey) return "Enter a target key.";
+  if (!targetKey) {
+    return "Enter a target key.";
+  }
 
   if (!TARGET_KEY_PATTERN.test(targetKey)) {
     return "Use only letters, numbers, colons, underscores and hyphens.";
@@ -214,13 +216,16 @@ export function EveApprovalBudgetPanel() {
     onSuccess(data, body) {
       client.setQueryData(QUERY_KEY, data);
 
-      if (body.action === "override_budget") settleGrant("budget", body);
+      if (body.action === "override_budget") {
+        settleGrant("budget", body);
+      }
     },
     onError(error, body) {
       reread.afterWriteError(error);
 
-      if (body.action === "override_budget" && error instanceof RefusedWrite)
+      if (body.action === "override_budget" && error instanceof RefusedWrite) {
         refuseGrant("budget", body);
+      }
     },
   });
 
@@ -350,7 +355,9 @@ function ApprovalPolicySection({
   const targetError = showErrors ? targetKeyError(targetKey) : undefined;
 
   const submit = (action: "execute" | "request_approval") => {
-    if (busy) return;
+    if (busy) {
+      return;
+    }
 
     if (targetKeyError(targetKey)) {
       setShowErrors(true);
@@ -411,7 +418,9 @@ function ApprovalPolicySection({
                 items={ACTION_LABELS}
                 value={actionId}
                 onValueChange={(value) => {
-                  if (value !== null) setActionId(value);
+                  if (value !== null) {
+                    setActionId(value);
+                  }
                 }}
               >
                 <SelectControlLabel>Fixed app-owned action</SelectControlLabel>

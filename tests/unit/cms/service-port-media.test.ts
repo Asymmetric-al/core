@@ -50,7 +50,10 @@ function fakePayload(initial: Row[] = []) {
       const key = id.toLowerCase();
       const row = rows.get(key);
 
-      if (!row) throw Object.assign(new Error("Not Found"), { status: 404 });
+      if (!row) {
+        throw Object.assign(new Error("Not Found"), { status: 404 });
+      }
+
       rows.delete(key);
 
       return row;

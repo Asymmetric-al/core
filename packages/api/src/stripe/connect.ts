@@ -182,7 +182,10 @@ export function assertAccountBelongsToIntent(
 }
 
 export function isUnknownProviderOutcome(error: unknown): boolean {
-  if (!error || typeof error !== "object") return true;
+  if (!error || typeof error !== "object") {
+    return true;
+  }
+
   const candidate = error as { type?: unknown; statusCode?: unknown };
 
   if (
@@ -226,7 +229,10 @@ export async function ensureConnectedAccountForIntent(
 
       return assertAccountBelongsToIntent(account, intent);
     } catch (error) {
-      if (!isUnknownProviderOutcome(error)) throw error;
+      if (!isUnknownProviderOutcome(error)) {
+        throw error;
+      }
+
       lastError = error;
     }
   }
@@ -270,8 +276,9 @@ export function resolveAdminConfiguredOrigin(
 ): string {
   const origin = coreSurfaceOrigin("admin", env);
 
-  if (!origin)
+  if (!origin) {
     throw new Error("Core admin origin is not configured or is invalid.");
+  }
 
   return origin;
 }
@@ -279,8 +286,9 @@ export function resolveAdminConfiguredOrigin(
 export function requireConnectOrigin(candidate: string): string {
   const configured = resolveAdminConfiguredOrigin();
 
-  if (candidate !== configured && candidate !== configured + "/")
+  if (candidate !== configured && candidate !== configured + "/") {
     throw new Error("Connect requires the configured Core admin origin.");
+  }
 
   return configured;
 }

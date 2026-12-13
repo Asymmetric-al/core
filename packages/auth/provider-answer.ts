@@ -30,11 +30,15 @@ export function cannotBeAToken(bearerToken: string | null): boolean {
 }
 
 export function providerDidNotAnswer(error: unknown): boolean {
-  if (!error) return false;
+  if (!error) {
+    return false;
+  }
+
   const { name, status, code } = error as Record<string, unknown>;
 
-  if (name === "AuthSessionMissingError" || name === "AuthInvalidJwtError")
+  if (name === "AuthSessionMissingError" || name === "AuthInvalidJwtError") {
     return false;
+  }
 
   return !(
     name === "AuthApiError" &&

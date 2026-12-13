@@ -164,12 +164,13 @@ describe.skipIf(!ADMIN_URL)(
         "service_role reads only an invitation's selector and organization, to anchor its link (N5 part 2)",
       ).toEqual(["selector", "tenant_id"]);
 
-      for (const row of calls.rows)
+      for (const row of calls.rows) {
         expect(row, row.signature).toMatchObject({
           anon: false,
           authenticated: false,
           service_role: true,
         });
+      }
 
       const helpers = await admin.query(
         `select p.oid::regprocedure::text as signature,
@@ -190,11 +191,12 @@ describe.skipIf(!ADMIN_URL)(
         "private.recovery_recipient_eligible(uuid,uuid)",
       ]);
 
-      for (const row of helpers.rows)
+      for (const row of helpers.rows) {
         expect(row, row.signature).toMatchObject({
           service: false,
           guard: true,
         });
+      }
     });
 
     it("compares verifier digests in constant time (item 19)", async () => {
@@ -227,7 +229,7 @@ describe.skipIf(!ADMIN_URL)(
       const generations = await asService(async (c) => {
         const answers: boolean[] = [];
 
-        for (const generation of [g.A, g.A2, g.claimed])
+        for (const generation of [g.A, g.A2, g.claimed]) {
           answers.push(
             (
               await c.query(
@@ -236,6 +238,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].r as boolean,
           );
+        }
 
         return answers;
       });
@@ -646,11 +649,13 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(recipient.rows).toEqual([{ recipient_user_id: existing.user }]);
 
-      for (const [who, selector] of unusable)
+      for (const [who, selector] of unusable) {
         expect(
           (await f.issueInvitation(who, selector)).answer,
           who.email,
         ).toEqual({ issued: false });
+      }
+
       expect(
         (
           await f.issueInvitation(newcomer, newcomerInvitation, {

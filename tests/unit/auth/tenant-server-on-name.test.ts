@@ -66,7 +66,9 @@ function onName(prefix: string | null) {
   requestHeaders.set("x-asym-name-tenant", TA);
   requestHeaders.set("x-asym-name-generation", "7");
 
-  if (prefix !== null) requestHeaders.set("x-asym-address-prefix", prefix);
+  if (prefix !== null) {
+    requestHeaders.set("x-asym-address-prefix", prefix);
+  }
 }
 
 beforeEach(() => {
@@ -130,7 +132,9 @@ describe("on, on an organization's name: the document scope", () => {
 function onCore(prefix: string | null) {
   requestHeaders.set("x-asym-name-tenant", "core");
 
-  if (prefix !== null) requestHeaders.set("x-asym-address-prefix", prefix);
+  if (prefix !== null) {
+    requestHeaders.set("x-asym-address-prefix", prefix);
+  }
 }
 
 describe("on, on Core's name: the document scope comes from the organization's ID in the address", () => {

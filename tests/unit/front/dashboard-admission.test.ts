@@ -47,7 +47,9 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn !== "resolve_verified_host") {
+        throw new Error(fn);
+      }
 
       return {
         abortSignal: async () => ({

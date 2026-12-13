@@ -62,4 +62,6 @@ const result = await Bun.build({
   ],
 });
 
-if (!result.success) throw new Error(result.logs.map(String).join("\n"));
+if (!result.success) {
+  throw new Error(result.logs.map(String).join("\n"));
+}

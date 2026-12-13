@@ -121,7 +121,9 @@ describe("inventorySelectsInSource", () => {
       [4, null, "id"],
     ]);
 
-    for (const site of sites) expect(site.unresolved).toMatch(/\S/);
+    for (const site of sites) {
+      expect(site.unresolved).toMatch(/\S/);
+    }
   });
 
   it("ignores rpc() selects and .select calls that are not Supabase chains", () => {

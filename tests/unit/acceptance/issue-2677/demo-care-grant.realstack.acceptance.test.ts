@@ -19,7 +19,9 @@ function grantSource() {
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
 
-  if (start < 0 || end <= start) throw new Error("no DO block in the grant");
+  if (start < 0 || end <= start) {
+    throw new Error("no DO block in the grant");
+  }
 
   return { sql, block: sql.slice(start, end) };
 }
@@ -255,7 +257,10 @@ describe.skipIf(!ADMIN_URL)(
         await rolledBack(async () => {
           await db.query("select pg_catalog.txid_current()");
 
-          if (setup) await db.query(setup, [OWNER, DEMO]);
+          if (setup) {
+            await db.query(setup, [OWNER, DEMO]);
+          }
+
           const before = await writtenMemberships();
           const said = await grant(rewrite(grantSource().block));
           expect(await writtenMemberships()).toEqual(before);

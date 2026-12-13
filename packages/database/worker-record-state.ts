@@ -42,14 +42,19 @@ export function isWorkerRecordNotSetUp(
 }
 
 export function answeredCode(payload: unknown): string | undefined {
-  if (typeof payload !== "object" || payload === null) return undefined;
+  if (typeof payload !== "object" || payload === null) {
+    return undefined;
+  }
+
   const code = (payload as { code?: unknown }).code;
 
   return typeof code === "string" ? code : undefined;
 }
 
 export function isWorkerRecordNotSetUpError(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
 
   const failure = error as {
     status?: unknown;
@@ -57,7 +62,9 @@ export function isWorkerRecordNotSetUpError(error: unknown): boolean {
     payload?: unknown;
   };
 
-  if (typeof failure.status !== "number") return false;
+  if (typeof failure.status !== "number") {
+    return false;
+  }
 
   return failure.code === WORKER_RECORD_NOT_SET_UP
     ? failure.status === 409

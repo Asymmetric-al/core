@@ -34,7 +34,10 @@ const cleanups: Array<() => Promise<void>> = [];
 let tableSequence = 0;
 
 afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+  for (const cleanup of cleanups.splice(0).reverse()) {
+    await cleanup();
+  }
+
   vi.restoreAllMocks();
 });
 

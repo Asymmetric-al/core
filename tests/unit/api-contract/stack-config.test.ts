@@ -112,14 +112,16 @@ describe("assertLoopbackDatabaseUrl", () => {
     for (const url of [
       "postgresql://postgres:postgres@localhost:5432/db",
       "postgresql://postgres@127.0.0.1:54400/db",
-    ])
+    ]) {
       expect(() => assertLoopbackDatabaseUrl(url)).not.toThrow();
+    }
 
     for (const url of [
       "postgresql://postgres@db.example.supabase.co:5432/postgres",
       "not a url",
-    ])
+    ]) {
       expect(() => assertLoopbackDatabaseUrl(url)).toThrow(/loopback|valid/);
+    }
   });
 
   it("refuses query parameters that move the connection off the checked host", () => {
@@ -130,10 +132,12 @@ describe("assertLoopbackDatabaseUrl", () => {
       "postgresql://postgres@localhost:5432/db?sslmode=disable&hostaddr=10.0.0.5",
       "postgresql://postgres@localhost/db?service=production",
       "postgresql://postgres@localhost/db?HOST=db.example.supabase.co",
-    ])
+    ]) {
       expect(() => assertLoopbackDatabaseUrl(url), url).toThrow(
         /host|hostaddr|service/,
       );
+    }
+
     expect(() =>
       assertLoopbackDatabaseUrl(
         "postgresql://postgres@127.0.0.1:5432/db?sslmode=disable",
@@ -179,8 +183,9 @@ describe.skipIf(process.platform === "win32")(
   () => {
     const roots: string[] = [];
     afterEach(() => {
-      for (const dir of roots.splice(0))
+      for (const dir of roots.splice(0)) {
         rmSync(dir, { recursive: true, force: true });
+      }
     });
 
     function runWithMarker(command: string, marker: string) {
@@ -280,8 +285,12 @@ else if (args.includes("-c")) console.log(marker);
       (command) => {
         const { result, calls } = runWithMarker(command, "disposable");
 
-        if (command === "seed") expect(result.status).toBe(0);
-        else expect(result.stderr).toContain("fake docker invoked");
+        if (command === "seed") {
+          expect(result.status).toBe(0);
+        } else {
+          expect(result.stderr).toContain("fake docker invoked");
+        }
+
         expect(calls).toHaveLength(3);
 
         for (const { args, pg } of calls) {
@@ -294,9 +303,9 @@ else if (args.includes("-c")) console.log(marker);
 
         const write = calls[2]!;
 
-        if (command === "seed")
+        if (command === "seed") {
           expect(write.args).toContain("supabase/seed.sql");
-        else {
+        } else {
           expect(write.input).toContain(
             "CREATE OR REPLACE FUNCTION auth.uid()",
           );

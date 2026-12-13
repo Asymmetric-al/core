@@ -26,7 +26,9 @@ function readAsset(file, label) {
     const bytes = readFileSync(file);
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 
-    if (!text.trim()) blocked(`Empty ${label}: ${file}`);
+    if (!text.trim()) {
+      blocked(`Empty ${label}: ${file}`);
+    }
 
     return { bytes, text };
   } catch (error) {
@@ -46,8 +48,10 @@ function policyBlock(text, label) {
       .slice(positions[0] + 1, positions[1])
       .join("\n")
       .trim()
-  )
+  ) {
     blocked(`Malformed coordination policy in ${label}`);
+  }
+
   // Compare the owned bytes, without requiring identical surrounding guidance.
   const start = text.indexOf(markers[0]);
   const end = text.indexOf(markers[1]) + markers[1].length;
@@ -74,23 +78,29 @@ export function validateHostedStartup({
     consumedRoleRoot,
     home,
     workspaceRoot,
-  }))
-    if (typeof value !== "string" || !value.trim())
+  })) {
+    if (typeof value !== "string" || !value.trim()) {
       blocked(`Explicit ${name} path is required`);
+    }
+  }
 
   for (const [tool, version] of [
     ["node", expectedNodeVersion],
     ["bun", expectedBunVersion],
-  ])
+  ]) {
     if (
       typeof version !== "string" ||
       !/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(version)
-    )
+    ) {
       blocked(`Explicit reviewed ${tool} version pin is required`);
+    }
+  }
 
-  for (const tool of requiredTools)
-    if (!Array.isArray(nativeTools) || !nativeTools.includes(tool))
+  for (const tool of requiredTools) {
+    if (!Array.isArray(nativeTools) || !nativeTools.includes(tool)) {
       blocked(`Required registered native tool unavailable: ${tool}`);
+    }
+  }
 
   const assets = [];
 
@@ -99,8 +109,10 @@ export function validateHostedStartup({
     const source = readAsset(file, label);
     const personal = readAsset(path.join(home, installed), label);
 
-    if (!source.bytes.equals(personal.bytes))
+    if (!source.bytes.equals(personal.bytes)) {
       blocked(`Mismatched retained and personal ${label}: ${file}`);
+    }
+
     assets.push({
       path: file,
       personalPath: path.join(home, installed),
@@ -118,10 +130,11 @@ export function validateHostedStartup({
 
   const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/);
 
-  if (!frontmatter || !/^#\s+\S/m.test(skill.slice(frontmatter[0].length)))
+  if (!frontmatter || !/^#\s+\S/m.test(skill.slice(frontmatter[0].length))) {
     blocked(
       "Malformed coordinator skill: expected samson-factory frontmatter and heading",
     );
+  }
 
   const protocol = matched(
     "docs/ai/skills/samson-factory/references/protocol.md",
@@ -129,8 +142,9 @@ export function validateHostedStartup({
     "coordinator protocol",
   );
 
-  if (!/^#\s+\S/m.test(protocol))
+  if (!/^#\s+\S/m.test(protocol)) {
     blocked("Malformed coordinator protocol: expected a Markdown heading");
+  }
 
   const roleAssets = roles.map((role) => {
     const file = path.join(sourceRoot, `.codex/agents/${role}.toml`);
@@ -138,8 +152,10 @@ export function validateHostedStartup({
     const source = readAsset(file, `${role} role source`);
     const consumed = readAsset(consumedPath, `${role} consumed role`);
 
-    if (!source.bytes.equals(consumed.bytes))
+    if (!source.bytes.equals(consumed.bytes)) {
       blocked(`Mismatched retained and consumed ${role} role: ${consumedPath}`);
+    }
+
     assets.push({
       path: file,
       consumedPath,
@@ -157,8 +173,10 @@ export function validateHostedStartup({
   if (
     policyBlock(policy.text, policyFile) !==
     policyBlock(workspace.text, workspaceFile)
-  )
+  ) {
     blocked(`Mismatched workspace coordination policy: ${workspaceFile}`);
+  }
+
   assets.push({
     path: policyFile,
     workspacePath: workspaceFile,
@@ -208,19 +226,24 @@ export function validateHostedStartup({
   ]) {
     const version = run(tool, ["--version"]);
 
-    if (!pattern.test(version)) blocked(`Invalid ${tool} version output`);
+    if (!pattern.test(version)) {
+      blocked(`Invalid ${tool} version output`);
+    }
+
     versions[tool] = version;
   }
 
-  if (versions.node !== `v${expectedNodeVersion}`)
+  if (versions.node !== `v${expectedNodeVersion}`) {
     blocked(
       `node version mismatch: expected ${expectedNodeVersion}, observed ${versions.node}`,
     );
+  }
 
-  if (versions.bun !== expectedBunVersion)
+  if (versions.bun !== expectedBunVersion) {
     blocked(
       `bun version mismatch: expected ${expectedBunVersion}, observed ${versions.bun}`,
     );
+  }
 
   // The pinned runtime supplies YAML parsing without dependencies or installation.
   // Pass retained metadata through stdin, never interpolate it into executable code.
@@ -250,10 +273,11 @@ export function validateHostedStartup({
     !Object.hasOwn(metadata, "description") ||
     typeof metadata.description !== "string" ||
     !metadata.description.trim()
-  )
+  ) {
     blocked(
       "Malformed coordinator skill frontmatter: expected name samson-factory and nonempty string description",
     );
+  }
 
   const parsed = run(
     "python3",
@@ -304,8 +328,9 @@ print(json.dumps({"requestedRoleSettings": settings, "roleInstructions": instruc
               !requestedRoleSettings[role][key].trim(),
           ),
       )
-    )
+    ) {
       blocked("Incomplete python3 role validation response");
+    }
   } catch (error) {
     blocked(`Invalid python3 role validation response: ${error.message}`);
   }

@@ -203,8 +203,9 @@ export const LegacyUnlayerEmailEditor = forwardRef<
       !isMounted ||
       loadingState === "ready" ||
       loadingState === "unavailable"
-    )
+    ) {
       return;
+    }
 
     const unavailable = () =>
       setLoadingState((current) =>
@@ -217,8 +218,9 @@ export const LegacyUnlayerEmailEditor = forwardRef<
       if (
         target instanceof HTMLScriptElement &&
         target.src === EMBED_SCRIPT_URL
-      )
+      ) {
         unavailable();
+      }
     };
 
     const timer = window.setTimeout(unavailable, EDITOR_READY_TIMEOUT_MS);
@@ -249,7 +251,9 @@ export const LegacyUnlayerEmailEditor = forwardRef<
 
   const handleEditorReady: EmailEditorProps["onReady"] = useCallback(
     (unlayer: UnlayerEditorInstance) => {
-      if (emailEditorRef.current?.editor !== unlayer) return;
+      if (emailEditorRef.current?.editor !== unlayer) {
+        return;
+      }
 
       if (!designLoadedRef.current) {
         const designToLoad =
@@ -283,7 +287,9 @@ export const LegacyUnlayerEmailEditor = forwardRef<
   // the linter looks for a handler-based removeEventListener pair.
   // react-doctor-disable-next-line react-doctor/effect-needs-cleanup
   useEffect(() => {
-    if (!readyEditor) return;
+    if (!readyEditor) {
+      return;
+    }
 
     readyEditor.addEventListener(
       "design:updated",
@@ -547,7 +553,9 @@ function useLegacyUnlayerController({
     : DEFAULT_MERGE_TAGS;
 
   const resolvedProjectId = useMemo(() => {
-    if (projectIdProp && projectIdProp > 0) return projectIdProp;
+    if (projectIdProp && projectIdProp > 0) {
+      return projectIdProp;
+    }
 
     return accountConfig.projectId || undefined;
   }, [projectIdProp, accountConfig.projectId]);

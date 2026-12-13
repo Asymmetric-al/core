@@ -89,7 +89,10 @@ async function redirectOf(run: () => Promise<unknown>): Promise<string> {
   } catch (error) {
     const to = (error as { to?: string }).to;
 
-    if (typeof to === "string") return to;
+    if (typeof to === "string") {
+      return to;
+    }
+
     throw error;
   }
 
@@ -140,13 +143,17 @@ function findElement(
   node: unknown,
   type: unknown,
 ): ReactElement<Record<string, unknown>> | null {
-  if (!node || typeof node !== "object") return null;
+  if (!node || typeof node !== "object") {
+    return null;
+  }
 
   if (Array.isArray(node)) {
     for (const child of node) {
       const found = findElement(child, type);
 
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
 
     return null;
@@ -154,12 +161,16 @@ function findElement(
 
   const element = node as ReactElement<Record<string, unknown>>;
 
-  if (element.type === type) return element;
+  if (element.type === type) {
+    return element;
+  }
 
   for (const value of Object.values(element.props ?? {})) {
     const found = findElement(value, type);
 
-    if (found) return found;
+    if (found) {
+      return found;
+    }
   }
 
   return null;
@@ -177,7 +188,9 @@ async function missionaryWorkspace(): Promise<{
   const tree = RootLayout({ children: (<p>page</p>) as ReactNode });
   const shell = findElement(tree, MissionaryLayoutShell);
 
-  if (!shell) throw new Error("MissionaryLayoutShell not found in the layout");
+  if (!shell) {
+    throw new Error("MissionaryLayoutShell not found in the layout");
+  }
 
   return {
     run: async () =>

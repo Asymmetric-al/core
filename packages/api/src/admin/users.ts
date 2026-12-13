@@ -72,8 +72,9 @@ export const GET = withOperation(
 
     const filters = roleLabelFilters(role);
 
-    if (!filters)
+    if (!filters) {
       return NextResponse.json({ users: [] } satisfies DirectoryUsersAnswer);
+    }
 
     // Every request of the session client carries the resolved tenant and
     // assignment (WP2b, AL-2675), so the directory reads the row the
@@ -84,7 +85,9 @@ export const GET = withOperation(
       p_tenant_id: ctx.tenantId,
     });
 
-    for (const [column, value] of filters) query = query.eq(column, value);
+    for (const [column, value] of filters) {
+      query = query.eq(column, value);
+    }
 
     const { data, error } = await query
       .order("display_name", { ascending: true, nullsFirst: false })
@@ -146,21 +149,28 @@ const STAFF_SUBROLE_LABELS: Record<string, string> = {
 function roleLabelFilters(
   label: string | undefined,
 ): [string, string | boolean][] | null {
-  if (!label) return [];
+  if (!label) {
+    return [];
+  }
 
-  if (label === "admin")
+  if (label === "admin") {
     return [
       ["role", "staff"],
       ["is_tenant_admin", true],
     ];
+  }
 
-  if (label === "staff")
+  if (label === "staff") {
     return [
       ["role", "staff"],
       ["is_tenant_admin", false],
     ];
+  }
 
-  if (label === "donor" || label === "missionary") return [["role", label]];
+  if (label === "donor" || label === "missionary") {
+    return [["role", label]];
+  }
+
   const staffRole = STAFF_SUBROLE_LABELS[label];
 
   return staffRole

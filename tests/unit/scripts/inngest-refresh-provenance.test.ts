@@ -83,9 +83,11 @@ async function fixture() {
     "skills/inngest-durable-functions/references/checkpointing.md",
     "skills/inngest-middleware/references/dependency-injection.md",
     "skills/inngest-middleware/references/built-in-middleware.md",
-  ])
+  ]) {
     sources[url("inngest/inngest-skills", coreRef, source)] =
       "# Synthetic reference\n";
+  }
+
   sources[
     url(
       "inngest/inngest-codex-plugin",
@@ -151,8 +153,9 @@ function refresh(root: string) {
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("Inngest generated provenance", () => {
@@ -229,8 +232,9 @@ describe("Inngest generated provenance", () => {
         expect(skill).not.toContain(cloudRoute);
       }
 
-      if (name === "inngest-agents")
+      if (name === "inngest-agents") {
         expect(skill).toContain("plugins/inngest/examples/durable-agent");
+      }
     }
 
     const rest = await readFile(

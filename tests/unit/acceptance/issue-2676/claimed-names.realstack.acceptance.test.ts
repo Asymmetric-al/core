@@ -181,7 +181,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         ["https_proved_at", "routing"],
         ["sign_in_ready_at", "https"],
         ["activation_proved_at", "sign-in ready"],
-      ])
+      ]) {
         expect(
           await expectCode(
             db,
@@ -190,10 +190,12 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           ),
           `${column} without ${needs}`,
         ).toBe(column === "attached_at" ? "23502" : "23514");
+      }
+
       const actor = randomUUID();
       await db.query("insert into auth.users(id) values ($1)", [actor]);
 
-      for (const column of ["attached_by", "activation_proved_by"])
+      for (const column of ["attached_by", "activation_proved_by"]) {
         expect(
           await expectCode(
             db,
@@ -202,6 +204,8 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           ),
           `${column} without its time`,
         ).toBe("23514");
+      }
+
       expect(
         await expectCode(
           db,
@@ -392,8 +396,9 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           "an unknown project",
           claimSql({ host: `w.${f.hostA}`, tenant: f.ta, project: "web" }),
         ],
-      ] as [string, string][])
+      ] as [string, string][]) {
         expect(await expectCode(db, sql), label).toBe("23514");
+      }
 
       for (const host of [
         "www.Example.org",
@@ -403,11 +408,13 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         "first..example",
         "-invalid.example",
         "192.0.2.1",
-      ])
+      ]) {
         expect(
           await expectCode(db, claimSql({ host, tenant: f.ta })),
           host,
         ).toBe("23514");
+      }
+
       await db.query(
         claimSql({
           host: `xn--bcher-kva.${f.ta}.example`,
@@ -476,7 +483,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           : [],
       );
 
-      if (readable[table])
+      if (readable[table]) {
         expect(
           (
             await db.query(
@@ -487,6 +494,8 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             )
           ).rows[0].columns,
         ).toEqual(readable[table]);
+      }
+
       expect(
         (
           await db.query(
@@ -537,18 +546,20 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         `${ascii}:443`,
         `${ascii}.`,
         `${ascii.toUpperCase()}.:8443`,
-      ])
+      ]) {
         expect(await resolveAsAnon(db, spelling), spelling).toMatchObject([
           { tenant_id: f.ta, site_id: f.siteA },
         ]);
+      }
 
       for (const spelling of [
         ascii.replace("xn--bcher-kva", "bücher"),
         `${ascii}..`,
         `${ascii}:no`,
         `${ascii}:12:23`,
-      ])
+      ]) {
         expect(await resolveAsAnon(db, spelling), spelling).toEqual([]);
+      }
     }));
 
   it("leaves tenant and Site status to the request path: a suspended tenant's ready name still resolves", () =>
@@ -769,7 +780,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           "attached_at,routing_proved_at,https_proved_at,sign_in_ready_at,activation_proved_at",
           "now(),now(),now(),now(),now() - interval '1 hour'",
         ],
-      ] as [string, string, string][])
+      ] as [string, string, string][]) {
         expect(
           await expectCode(
             db,
@@ -778,6 +789,8 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           ),
           label,
         ).toBe("23514");
+      }
+
       await db.query(
         claimSql({ host: f.hostA, tenant: f.ta, site: f.siteA, proofs: 6 }),
       );
@@ -851,7 +864,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
 
   it("refuses a Site name or display name with leading or trailing whitespace of any kind", () =>
     fixture(async (f) => {
-      for (const name of ["\t", "\n", "\tSite", "Site\r", " Site"])
+      for (const name of ["\t", "\n", "\tSite", "Site\r", " Site"]) {
         expect(
           await expectCode(
             db,
@@ -860,8 +873,9 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           ),
           JSON.stringify(name),
         ).toBe("23514");
+      }
 
-      for (const name of ["\t", "Brand\n"])
+      for (const name of ["\t", "Brand\n"]) {
         expect(
           await expectCode(
             db,
@@ -870,5 +884,6 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           ),
           JSON.stringify(name),
         ).toBe("23514");
+      }
     }));
 });

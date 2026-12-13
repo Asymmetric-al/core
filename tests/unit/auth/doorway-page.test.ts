@@ -20,8 +20,9 @@ const TOKENS = [
 function tokensOf(block: string): Record<string, string> {
   const found: Record<string, string> = {};
 
-  for (const [, name, value] of block.matchAll(/--([a-z-]+):\s*([^;}]+)/g))
+  for (const [, name, value] of block.matchAll(/--([a-z-]+):\s*([^;}]+)/g)) {
     found[name!] = value!.trim();
+  }
 
   return Object.fromEntries(TOKENS.map((name) => [name, found[name] ?? ""]));
 }
@@ -114,7 +115,10 @@ describe("AL-2671 N4 2b (issue 2877 item 25): the link page", () => {
     const described = /aria-describedby="([^"]+)"/.exec(input)![1]!.split(" ");
     expect(described).toHaveLength(2);
 
-    for (const id of described) expect(html).toContain(`id="${id}"`);
+    for (const id of described) {
+      expect(html).toContain(`id="${id}"`);
+    }
+
     expect(html).toMatch(
       new RegExp(`<p id="${described[1]}" class="error" role="alert">`),
     );
@@ -150,7 +154,10 @@ describe("AL-2671 N4 2c item zero: the link page's contrast and focus", () => {
   const rule = (css: string, selector: string) => {
     const start = css.indexOf(`${selector}{`);
 
-    if (start < 0) return "";
+    if (start < 0) {
+      return "";
+    }
+
     const open = start + selector.length + 1;
 
     return css.slice(open, css.indexOf("}", open));

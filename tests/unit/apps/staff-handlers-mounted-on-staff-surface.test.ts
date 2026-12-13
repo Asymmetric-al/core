@@ -49,7 +49,9 @@ function proxyClass(app: App): RoleClass {
   const text = readFileSync(join(root, `apps/${app}/proxy.ts`), "utf8");
   const match = text.match(/roleClass:\s*["'](staff|donor|missionary)["']/);
 
-  if (!match) throw new Error(`apps/${app}/proxy.ts names no role class`);
+  if (!match) {
+    throw new Error(`apps/${app}/proxy.ts names no role class`);
+  }
 
   return match[1] as RoleClass;
 }
@@ -64,18 +66,23 @@ function holdable(roleClass: RoleClass): Set<string> {
 
   const capabilities = new Set<string>();
 
-  for (const subject of subjects)
+  for (const subject of subjects) {
     for (const bundle of ROLE_DEFAULT_BUNDLES[
       subject as keyof typeof ROLE_DEFAULT_BUNDLES
-    ])
-      for (const capability of CAPABILITY_BUNDLES[bundle])
+    ]) {
+      for (const capability of CAPABILITY_BUNDLES[bundle]) {
         capabilities.add(capability);
+      }
+    }
+  }
 
   return capabilities;
 }
 
 function exportTarget(value: unknown): string | null {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    return value;
+  }
 
   if (value && typeof value === "object") {
     const conditions = value as Record<string, unknown>;
@@ -83,7 +90,9 @@ function exportTarget(value: unknown): string | null {
     for (const key of ["import", "default", "require", "types"]) {
       const target = exportTarget(conditions[key]);
 
-      if (target) return target;
+      if (target) {
+        return target;
+      }
     }
   }
 
@@ -101,16 +110,23 @@ for (const manifest of globSync("packages/*/package.json", { cwd: root })) {
     exports?: Record<string, unknown> | string;
   };
 
-  if (!json.name) continue;
+  if (!json.name) {
+    continue;
+  }
+
   const exports = new Map<string, string>();
 
-  if (typeof json.exports === "string") exports.set(".", json.exports);
-  else
+  if (typeof json.exports === "string") {
+    exports.set(".", json.exports);
+  } else {
     for (const [key, value] of Object.entries(json.exports ?? {})) {
       const target = exportTarget(value);
 
-      if (target) exports.set(key, target);
+      if (target) {
+        exports.set(key, target);
+      }
     }
+  }
 
   packages.set(json.name, { dir: dirname(manifest), exports });
 }
@@ -120,19 +136,22 @@ function resolveFile(base: string): string | null {
     base,
     ...EXT.map((e) => base + e),
     ...EXT.map((e) => join(base, "index" + e)),
-  ])
+  ]) {
     if (
       EXT.some((e) => candidate.endsWith(e)) &&
       existsSync(join(root, candidate))
-    )
+    ) {
       return candidate.replaceAll("\\", "/");
+    }
+  }
 
   return null;
 }
 
 function resolveImport(from: string, specifier: string): string | null {
-  if (specifier.startsWith("."))
+  if (specifier.startsWith(".")) {
     return resolveFile(join(dirname(from), specifier));
+  }
 
   if (specifier.startsWith("@/")) {
     const app = from.match(/^apps\/([^/]+)\//)?.[1];
@@ -148,7 +167,10 @@ function resolveImport(from: string, specifier: string): string | null {
 
   const pkg = packages.get(name);
 
-  if (!pkg) return null;
+  if (!pkg) {
+    return null;
+  }
+
   const target = pkg.exports.get("." + specifier.slice(name.length));
 
   return target ? resolveFile(join(pkg.dir, target)) : null;
@@ -171,7 +193,9 @@ function handlerSources(route: string): string[] {
   for (let depth = 0; depth < 2; depth++) {
     level = level.flatMap(importsOf).filter((f) => !seen.has(f));
 
-    for (const f of level) seen.add(f);
+    for (const f of level) {
+      seen.add(f);
+    }
   }
 
   return [...seen];
@@ -192,7 +216,9 @@ function requirements(files: string[]) {
   let administrator = false;
 
   for (const file of files) {
-    if (DEFINES_CHECKS(file)) continue;
+    if (DEFINES_CHECKS(file)) {
+      continue;
+    }
 
     const text = readFileSync(join(root, file), "utf8").replace(
       /function\s+(?:requireTenantAdministrator|isTenantAdministrator|requireCapability|hasContextCapability)\s*\(/g,
@@ -201,18 +227,21 @@ function requirements(files: string[]) {
 
     for (const m of text.matchAll(
       /(?:requireCapability|hasContextCapability)\(\s*[\w.]+\s*,\s*["']([^"']+)["']/g,
-    ))
+    )) {
       capabilities.add(m[1]!);
+    }
 
-    for (const m of text.matchAll(/\bcapability:\s*["']([^"']+)["']/g))
+    for (const m of text.matchAll(/\bcapability:\s*["']([^"']+)["']/g)) {
       capabilities.add(m[1]!);
+    }
 
     if (
       /requireTenantAdministrator\(|isTenantAdministrator\(|tenantAdministrator:\s*true/.test(
         text,
       )
-    )
+    ) {
       administrator = true;
+    }
   }
 
   return { capabilities, administrator };
@@ -237,19 +266,23 @@ function unreachableChecks() {
         !administrator &&
         capabilities.size === 1 &&
         capabilities.has("web_studio.edit")
-      )
+      ) {
         continue;
+      }
+
       const beyond = [...capabilities].filter((c) => !canHold.has(c));
 
-      if (beyond.length > 0)
+      if (beyond.length > 0) {
         findings.push(
           `${route} (${roleClass}) requires ${beyond.sort().join(", ")}`,
         );
+      }
 
-      if (administrator && roleClass !== "staff")
+      if (administrator && roleClass !== "staff") {
         findings.push(
           `${route} (${roleClass}) requires the tenant-administrator flag`,
         );
+      }
     }
   }
 

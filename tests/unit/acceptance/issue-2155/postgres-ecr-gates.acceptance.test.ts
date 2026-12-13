@@ -50,7 +50,9 @@ const containers = (): Containers =>
         s,
       ]);
 
-      if (job.container) entries.push([`${id}/(container)`, job.container]);
+      if (job.container) {
+        entries.push([`${id}/(container)`, job.container]);
+      }
 
       return entries as [string, Record<string, unknown>][];
     }),
@@ -260,7 +262,10 @@ describe("#2155 criterion 7: integration-gate names the first non-success", () =
         const lines = rootCauses(ex.stdout).map((l) => l.trim());
         expect(lines.length, tag).toBe(want === null ? 0 : 1);
 
-        if (want === null) continue;
+        if (want === null) {
+          continue;
+        }
+
         const esc = want.replace(/[()]/g, "\\$&");
         expect(lines[0], tag).toMatch(
           new RegExp(`^Root cause: ${esc}(?:$|[^\\w(])`),

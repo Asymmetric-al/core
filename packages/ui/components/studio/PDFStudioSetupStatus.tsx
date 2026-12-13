@@ -188,15 +188,22 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
 
   useEffect(
     () => () => {
-      if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
+      if (copiedTimeout.current) {
+        clearTimeout(copiedTimeout.current);
+      }
     },
     [],
   );
 
   const handleCopy = async (text: string, step: number) => {
-    if (copyingStep !== null) return;
+    if (copyingStep !== null) {
+      return;
+    }
 
-    if (copiedTimeout.current) clearTimeout(copiedTimeout.current);
+    if (copiedTimeout.current) {
+      clearTimeout(copiedTimeout.current);
+    }
+
     setCopyingStep(step);
     setCopiedStep(null);
     setCopyError(null);

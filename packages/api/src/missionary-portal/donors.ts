@@ -389,10 +389,16 @@ function earliestDate(dates: Array<string | null | undefined>) {
   let earliestTime = Number.POSITIVE_INFINITY;
 
   for (const date of dates) {
-    if (!date) continue;
+    if (!date) {
+      continue;
+    }
+
     const time = Date.parse(date);
 
-    if (Number.isNaN(time) || time >= earliestTime) continue;
+    if (Number.isNaN(time) || time >= earliestTime) {
+      continue;
+    }
+
     earliest = date;
     earliestTime = time;
   }
@@ -410,7 +416,10 @@ export function buildMissionaryDonorRows(input: {
   const activitiesByDonor = new Map<string, MissionaryDonorActivity[]>();
 
   for (const activity of input.activities) {
-    if (!activity.donor_id) continue;
+    if (!activity.donor_id) {
+      continue;
+    }
+
     const list = activitiesByDonor.get(activity.donor_id) ?? [];
     list.push(mapActivity(activity));
     activitiesByDonor.set(activity.donor_id, list);
@@ -563,7 +572,9 @@ async function readRelatedRows<T>(
   return readAllPages<T>(async (from, to) => {
     const { data, error } = await page(from, to);
 
-    if (error) throw toApiHttpError(error, fallbackMessage);
+    if (error) {
+      throw toApiHttpError(error, fallbackMessage);
+    }
 
     return { data: Array.isArray(data) ? (data as T[]) : [], error: null };
   });
@@ -707,7 +718,9 @@ export async function getMissionaryDonorRows(input: {
     if (existing) {
       existing.amountCents += Math.max(0, line.effective_amount_cents);
 
-      if (line.is_anonymous) existing.donorId = null;
+      if (line.is_anonymous) {
+        existing.donorId = null;
+      }
     } else {
       postedGifts.set(line.posted_gift_id, {
         donorId: lineDonorId,
@@ -721,7 +734,10 @@ export async function getMissionaryDonorRows(input: {
   const latestPostedDateByDonor = new Map<string, string>();
 
   for (const gift of postedGifts.values()) {
-    if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) continue;
+    if (!gift.donorId || gift.amountCents <= 0 || !gift.giftDate) {
+      continue;
+    }
+
     const dates = postedGiftDatesByDonor.get(gift.donorId) ?? [];
     dates.push(gift.giftDate);
     postedGiftDatesByDonor.set(gift.donorId, dates);

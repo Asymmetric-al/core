@@ -29,7 +29,7 @@ describe.skipIf(!required && !(url && anon))(
       expect(publishable).toMatch(/^sb_publishable_/);
     });
 
-    for (const [name, key] of keys)
+    for (const [name, key] of keys) {
       describe(`with ${name}`, () => {
         const client = () =>
           createClient(url!, key!, {
@@ -62,5 +62,6 @@ describe.skipIf(!required && !(url && anon))(
           },
         );
       });
+    }
   },
 );

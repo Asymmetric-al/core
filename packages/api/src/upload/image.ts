@@ -51,7 +51,10 @@ export type ProfileImagePurpose = "avatars" | "covers";
 export function parseUploadPurpose(
   value: FormDataEntryValue | null,
 ): ProfileImagePurpose {
-  if (value === "avatars" || value === "covers") return value;
+  if (value === "avatars" || value === "covers") {
+    return value;
+  }
+
   throw new ApiHttpError(400, "Upload path must be avatars or covers.");
 }
 
@@ -116,7 +119,9 @@ export async function uploadOnce(
     failed = true;
   }
 
-  if (failed) throw new ApiResponseContractError(502, UPLOAD_FAILED);
+  if (failed) {
+    throw new ApiResponseContractError(502, UPLOAD_FAILED);
+  }
 }
 
 export function assertUploadSession(request: Request): void {

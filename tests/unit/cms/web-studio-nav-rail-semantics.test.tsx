@@ -41,7 +41,9 @@ const fixture = vi.hoisted(() => ({
   collections: undefined as Array<{ slug: string }> | undefined,
   serverFunctionMissing: false,
   getPreference: vi.fn(async (key: string): Promise<unknown> => {
-    if (key === "web-studio.navCollapsed") return { collapsed: false };
+    if (key === "web-studio.navCollapsed") {
+      return { collapsed: false };
+    }
 
     if (key === "web-studio.pages.recent") {
       return [

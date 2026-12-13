@@ -49,10 +49,12 @@ test("shared palette preserves light and dark token contrast and keyboard dismis
 }, testInfo) => {
   await page.goto("/workspace.html?workspace=shared");
 
-  if (testInfo.project.use.colorScheme === "dark")
+  if (testInfo.project.use.colorScheme === "dark") {
     await page
       .locator("html")
       .evaluate((element) => element.classList.add("dark"));
+  }
+
   const trigger = page.getByRole("button", { name: "Search shared pages" });
   await trigger.click();
   const dialog = page.getByRole("dialog", { name: "Shared navigation" });
@@ -96,11 +98,12 @@ for (const workspace of ["donor", "missionary"] as const) {
       ).toHaveCount(0);
       const phone = (page.viewportSize()?.width ?? 1280) < 768;
 
-      if (phone)
+      if (phone) {
         await page
           .locator("header")
           .getByRole("button", { name: "Toggle Sidebar", exact: true })
           .click();
+      }
 
       const account = page.getByRole("button", {
         name: "Account menu for Avery Lopez",

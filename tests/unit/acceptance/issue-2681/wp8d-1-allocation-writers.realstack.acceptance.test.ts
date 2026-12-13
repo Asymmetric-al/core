@@ -32,7 +32,10 @@ const productFiles = (...pattern: string[]) => {
       .filter(Boolean)
       .sort();
   } catch (error) {
-    if ((error as { status?: number }).status === 1) return [];
+    if ((error as { status?: number }).status === 1) {
+      return [];
+    }
+
     throw error;
   }
 };

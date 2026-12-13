@@ -39,7 +39,9 @@ describe("library mutation pending ownership", () => {
       ["admin", "crm", "notes", "fixture-record"],
     ];
 
-    for (const key of keys) client.setQueryData(key, { fixture: true });
+    for (const key of keys) {
+      client.setQueryData(key, { fixture: true });
+    }
 
     const { result } = renderHook(
       () => useCreateLinkedCrmNote("fixture-record"),
@@ -66,7 +68,8 @@ describe("library mutation pending ownership", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(result.current.isPending).toBe(false);
 
-    for (const key of keys)
+    for (const key of keys) {
       expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    }
   });
 });

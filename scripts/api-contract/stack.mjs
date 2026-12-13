@@ -73,8 +73,9 @@ export function assertLoopbackDatabaseUrl(value) {
     throw new Error("DATABASE_URL is not a valid Postgres URL");
   }
 
-  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:")
+  if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
     throw new Error("DATABASE_URL is not a Postgres URL");
+  }
 
   // Preserve the harness's case-insensitive refusal. Query passwords would
   // remain in the connection argument after the shared runner strips the URL password.
@@ -87,15 +88,17 @@ export function assertLoopbackDatabaseUrl(value) {
         key === "sslpassword",
     );
 
-  if (rejectedKeys.length > 0)
+  if (rejectedKeys.length > 0) {
     throw new Error(
       `Refusing DATABASE_URL: remove the ${rejectedKeys.join(", ")} query parameters and specify the target and credentials in the URL itself`,
     );
+  }
 
-  if (!isLoopbackDatabaseUrl(url) || !url.username || url.pathname.length < 2)
+  if (!isLoopbackDatabaseUrl(url) || !url.username || url.pathname.length < 2) {
     throw new Error(
       "Refusing DATABASE_URL: the API contract stack requires a loopback host, login, and database name",
     );
+  }
 
   return url;
 }
@@ -113,12 +116,15 @@ function runDisposablePsql(url, { action, args, input }) {
     input,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
-  if (result.status !== 0)
+  if (result.status !== 0) {
     throw new Error(
       `could not ${action} the API contract database: psql exited ${result.status ?? result.signal}`,
     );
+  }
 }
 
 function seedDatabase(databaseUrl) {
@@ -149,13 +155,18 @@ const recordedEntry = (entry) =>
  * removed.
  */
 export function containerAction({ name, existingId, recorded }) {
-  if (!existingId) return "create";
+  if (!existingId) {
+    return "create";
+  }
 
   const ours = recorded
     .map(recordedEntry)
     .some((entry) => entry.name === name && entry.id === existingId);
 
-  if (ours) return "replace";
+  if (ours) {
+    return "replace";
+  }
+
   throw new Error(
     `A container or network named ${name} exists, but this stack did not start it (its state file does not record that name with its id). Remove it yourself or set API_CONTRACT_NAME to another prefix.`,
   );
@@ -194,14 +205,18 @@ export function planRemoval({ prefix, recorded, currentId }) {
 
     const now = currentId(name);
 
-    if (!now) continue;
+    if (!now) {
+      continue;
+    }
 
-    if (now === id) plan.remove.push({ name, id });
-    else
+    if (now === id) {
+      plan.remove.push({ name, id });
+    } else {
       plan.skipped.push({
         name,
         reason: "now another resource, not the one this stack started",
       });
+    }
   }
 
   return plan;
@@ -241,15 +256,22 @@ export function postgrestBinding({ hostNetwork, restPort }) {
 function parseStringArray(raw, key) {
   const match = /^\[(.*)\]$/.exec(raw.trim());
 
-  if (!match) throw new Error(`[api] ${key} is not an inline string array`);
+  if (!match) {
+    throw new Error(`[api] ${key} is not an inline string array`);
+  }
+
   const body = match[1].trim();
 
-  if (body === "") return [];
+  if (body === "") {
+    return [];
+  }
 
   return body.split(",").map((item) => {
     const value = /^\s*"([^"]*)"\s*$/.exec(item);
 
-    if (!value) throw new Error(`[api] ${key} holds a non-string item`);
+    if (!value) {
+      throw new Error(`[api] ${key} holds a non-string item`);
+    }
 
     return value[1];
   });
@@ -266,7 +288,10 @@ export function readApiSettings(configToml) {
   for (const rawLine of configToml.split(/\r?\n/)) {
     const line = rawLine.trim();
 
-    if (line === "" || line.startsWith("#")) continue;
+    if (line === "" || line.startsWith("#")) {
+      continue;
+    }
+
     const table = /^\[([^\]]+)\]$/.exec(line);
 
     if (table) {
@@ -274,23 +299,32 @@ export function readApiSettings(configToml) {
       continue;
     }
 
-    if (!inApi) continue;
+    if (!inApi) {
+      continue;
+    }
+
     const pair = /^([A-Za-z_]+)\s*=\s*(.+?)\s*(#.*)?$/.exec(line);
 
-    if (pair) values.set(pair[1], pair[2]);
+    if (pair) {
+      values.set(pair[1], pair[2]);
+    }
   }
 
-  if (!values.has("schemas"))
+  if (!values.has("schemas")) {
     throw new Error("supabase/config.toml [api] declares no schemas");
+  }
 
-  if (!values.has("max_rows"))
+  if (!values.has("max_rows")) {
     throw new Error("supabase/config.toml [api] declares no max_rows");
+  }
+
   const maxRows = Number(values.get("max_rows"));
 
-  if (!Number.isInteger(maxRows) || maxRows <= 0)
+  if (!Number.isInteger(maxRows) || maxRows <= 0) {
     throw new Error(
       "supabase/config.toml [api] max_rows is not a positive integer",
     );
+  }
 
   return {
     schemas: parseStringArray(values.get("schemas"), "schemas"),
@@ -309,8 +343,9 @@ export function postgrestEnvironment({
   serverHost,
   serverPort,
 }) {
-  if (jwtSecret.length < 32)
+  if (jwtSecret.length < 32) {
     throw new Error("PostgREST needs a JWT secret of at least 32 characters");
+  }
 
   return {
     PGRST_DB_URI: dbUri,
@@ -369,8 +404,9 @@ function settingsFromRepository() {
 function options() {
   const name = process.env.API_CONTRACT_NAME?.trim() || "core-api-contract";
 
-  if (!/^[a-z0-9][a-z0-9_.-]*$/.test(name))
+  if (!/^[a-z0-9][a-z0-9_.-]*$/.test(name)) {
     throw new Error("API_CONTRACT_NAME must be a lowercase container name");
+  }
 
   return {
     name,
@@ -389,7 +425,9 @@ function options() {
 const secret = () => randomBytes(32).toString("hex");
 
 function readState(file) {
-  if (!existsSync(file)) return { containers: [], networks: [] };
+  if (!existsSync(file)) {
+    return { containers: [], networks: [] };
+  }
 
   return JSON.parse(readFileSync(file, "utf8"));
 }
@@ -412,8 +450,9 @@ function run(command, args, { env, input, quiet } = {}) {
     ],
   });
 
-  if (result.error)
+  if (result.error) {
     throw new Error(`${command} failed to start: ${result.error.message}`);
+  }
 
   return result;
 }
@@ -421,10 +460,11 @@ function run(command, args, { env, input, quiet } = {}) {
 function docker(args, { env, allowFailure } = {}) {
   const result = run("docker", args, { env, quiet: true });
 
-  if (result.status !== 0 && !allowFailure)
+  if (result.status !== 0 && !allowFailure) {
     throw new Error(
       `docker ${args[0]} failed: ${result.stderr.trim().slice(0, 500)}`,
     );
+  }
 
   return result;
 }
@@ -432,10 +472,11 @@ function docker(args, { env, allowFailure } = {}) {
 function requireLocalImage(image) {
   const result = docker(["image", "inspect", image], { allowFailure: true });
 
-  if (result.status !== 0)
+  if (result.status !== 0) {
     throw new Error(
       `${image} is not on this machine, and this script never pulls. Run docker pull ${image} first (after docker login ghcr.io while the package is private). docker image inspect said: ${result.stderr.trim().slice(0, 500)}`,
     );
+  }
 }
 
 /** The id of the container or network called `name`, or null when none exists. */
@@ -480,8 +521,10 @@ function claimContainer(name, state, stateFile) {
 function startContainer(name, args, env, state, stateFile) {
   const id = docker(args, { env }).stdout.trim();
 
-  if (!/^[0-9a-f]{12,64}$/.test(id))
+  if (!/^[0-9a-f]{12,64}$/.test(id)) {
     throw new Error(`docker run did not return a container id for ${name}`);
+  }
+
   record(state, stateFile, "containers", name, id);
 }
 
@@ -491,12 +534,16 @@ function claimNetwork(name, state, stateFile) {
 
   if (
     containerAction({ name, existingId, recorded: state.networks }) !== "create"
-  )
+  ) {
     return;
+  }
+
   const id = docker(["network", "create", name]).stdout.trim();
 
-  if (!/^[0-9a-f]{12,64}$/.test(id))
+  if (!/^[0-9a-f]{12,64}$/.test(id)) {
     throw new Error(`docker network create did not return an id for ${name}`);
+  }
+
   record(state, stateFile, "networks", name, id);
 }
 
@@ -538,7 +585,10 @@ async function waitForPostgrest(url, containerName, redact) {
         signal: AbortSignal.timeout(5000),
       });
 
-      if (response.ok) return;
+      if (response.ok) {
+        return;
+      }
+
       last = `HTTP ${response.status}`;
     } catch (error) {
       last = error instanceof Error ? error.message : String(error);
@@ -598,12 +648,18 @@ async function prepare({ databaseUrl, restDbHost, restDbPort, network }) {
   claimContainer(restName, state, opts.stateFile);
   const args = ["run", "-d", "--pull", "never", "--name", restName];
 
-  if (hostNetwork) args.push("--network", "host");
-  else args.push("--network", network, "-p", binding.publish);
+  if (hostNetwork) {
+    args.push("--network", "host");
+  } else {
+    args.push("--network", network, "-p", binding.publish);
+  }
 
   // `-e NAME` takes the value from this process's environment, so no secret
   // appears in the docker command line.
-  for (const key of Object.keys(environment)) args.push("-e", key);
+  for (const key of Object.keys(environment)) {
+    args.push("-e", key);
+  }
+
   args.push(POSTGREST_IMAGE);
   startContainer(
     restName,
@@ -678,10 +734,12 @@ async function up() {
     { env, quiet: true },
   );
 
-  if (migrate.status !== 0)
+  if (migrate.status !== 0) {
     throw new Error(
       `migrations failed:\n${migrate.stdout.slice(-3000)}\n${migrate.stderr.slice(-3000)}`,
     );
+  }
+
   console.log("==> applied the compat bootstrap and every forward migration");
   seedDatabase(databaseUrl);
 
@@ -712,32 +770,41 @@ function down() {
     skipped.push(...plan.skipped);
 
     for (const { name, id } of plan.remove) {
-      if (docker([...remove, id], { allowFailure: true }).status === 0)
+      if (docker([...remove, id], { allowFailure: true }).status === 0) {
         removed.push(name);
-      else failed.push(name);
+      } else {
+        failed.push(name);
+      }
     }
   }
 
-  if (failed.length === 0) rmSync(opts.stateFile, { force: true });
+  if (failed.length === 0) {
+    rmSync(opts.stateFile, { force: true });
+  }
+
   console.log(`==> removed ${removed.join(", ") || "nothing"}`);
 
-  for (const { name, reason } of skipped)
+  for (const { name, reason } of skipped) {
     console.log(`==> left ${name}: ${reason}`);
+  }
 
-  if (failed.length > 0)
+  if (failed.length > 0) {
     throw new Error(
       `could not remove ${failed.join(", ")}; the state file ${opts.stateFile} is kept`,
     );
+  }
 }
 
 function test(extraArgs) {
   const opts = options();
   const state = readState(opts.stateFile);
 
-  if (!state.postgrestUrl)
+  if (!state.postgrestUrl) {
     throw new Error(
       `No running stack recorded in ${opts.stateFile}; run \`up\` or \`prepare\` first`,
     );
+  }
+
   const require = createRequire(import.meta.url);
 
   const vitest = path.join(
@@ -783,10 +850,15 @@ async function main(argv) {
     case "prepare": {
       const databaseUrl = process.env.DATABASE_URL?.trim();
 
-      if (!databaseUrl) throw new Error("Missing DATABASE_URL");
+      if (!databaseUrl) {
+        throw new Error("Missing DATABASE_URL");
+      }
 
-      if (command === "seed") seedDatabase(databaseUrl);
-      else await prepare({ databaseUrl, network: "host" });
+      if (command === "seed") {
+        seedDatabase(databaseUrl);
+      } else {
+        await prepare({ databaseUrl, network: "host" });
+      }
 
       return 0;
     }

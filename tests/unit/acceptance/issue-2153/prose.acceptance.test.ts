@@ -20,7 +20,10 @@ const section = (doc: string, heading: RegExp) => {
   const lines = doc.split("\n");
   const at = lines.findIndex((l) => heading.test(l));
 
-  if (at < 0) return "";
+  if (at < 0) {
+    return "";
+  }
+
   const level = /^#+/.exec(lines[at]!)![0].length;
 
   const end = lines.findIndex(

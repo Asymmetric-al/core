@@ -108,7 +108,10 @@ async function main() {
   assertSweepTarget();
   const sites = readSweepInput(readFileSync(0, "utf8"));
 
-  if (sites.length === 0) return;
+  if (sites.length === 0) {
+    return;
+  }
+
   process.chdir(adminAppDir);
 
   const requireFromAdmin = createRequire(

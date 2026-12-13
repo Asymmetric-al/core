@@ -48,38 +48,46 @@ function result(
   if (error) {
     const staffRefusal = databaseStaffRefusal(error);
 
-    if (staffRefusal) return staffRefusal;
+    if (staffRefusal) {
+      return staffRefusal;
+    }
 
-    if (error.code === "42501" || error.code === "22004")
+    if (error.code === "42501" || error.code === "22004") {
       throw new ApiHttpError(
         403,
         "You do not have permission for this request.",
       );
+    }
 
-    if (error.code === "P0002")
+    if (error.code === "P0002") {
       throw new ApiHttpError(404, "Gift or request not found.");
+    }
 
-    if (error.code === "22023" || error.code === "22P02")
+    if (error.code === "22023" || error.code === "22P02") {
       throw new ApiHttpError(
         400,
         error.code === "22023" ? error.message : "Invalid identifier.",
       );
+    }
 
     if (
       error.code === "40001" ||
       error.code === "55000" ||
       error.code === "55P03"
-    )
+    ) {
       throw new ApiHttpError(
         409,
         "The gift or request changed. Refresh it before continuing.",
       );
+    }
 
-    if (error.code === "23505")
+    if (error.code === "23505") {
       throw new ApiHttpError(
         409,
         "This request key belongs to another proposal.",
       );
+    }
+
     throw new ApiHttpError(500, "Could not load or record the approval.");
   }
 

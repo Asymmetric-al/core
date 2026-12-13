@@ -19,7 +19,9 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
     await s.open();
   }, 600_000);
   afterAll(async () => {
-    if (s) await s.close();
+    if (s) {
+      await s.close();
+    }
   });
 
   const check = (name: string, fn: () => Promise<void>) =>
@@ -53,8 +55,9 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
 
       for (const p of state.policies.filter(
         (r) => r.tablename === "missionaries",
-      ))
+      )) {
         expect(p.roles).toEqual(["authenticated"]);
+      }
     },
   );
   check(
@@ -99,10 +102,12 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       await s.apply();
       const after = await s.catalog();
 
-      for (const key of ["table", "columns"] as const)
+      for (const key of ["table", "columns"] as const) {
         expect(after[key].filter((r) => r.role === "service_role")).toEqual(
           before[key].filter((r) => r.role === "service_role"),
         );
+      }
+
       expect(await all()).toEqual(original);
     },
   );
@@ -116,12 +121,15 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       `#2364 criterion 4: ${actor} gifts and pledges retain exactly their own/tenant-A rows without 42501`,
       async () => {
         for (const stage of ["before", "after"]) {
-          if (stage === "after") await s.apply();
+          if (stage === "after") {
+            await s.apply();
+          }
 
-          for (const table of ["donations", "donor_pledges"])
+          for (const table of ["donations", "donor_pledges"]) {
             expect(
               (await s.gifts(actor, table)).map((r) => r.id).sort(),
             ).toEqual(expected.map((k) => s.id[k]).sort());
+          }
         }
       },
     );
@@ -156,8 +164,9 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
     async () => {
       await s.apply();
 
-      for (const filter of ["", `where id=${s.q("mOther")}`])
+      for (const filter of ["", `where id=${s.q("mOther")}`]) {
         expect((await auth("health_status", filter)).code).toBe("42501");
+      }
 
       const columns =
         await s.rows(`select column_name, has_column_privilege('authenticated',
@@ -183,11 +192,13 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
         expect(result).toEqual({ code: null, rows: [] });
       }
 
-      for (const actor of ["missionary", "pM"])
+      for (const actor of ["missionary", "pM"]) {
         expect(await auth("id, profile_id", "", actor)).toEqual({
           code: null,
           rows: [{ id: s.id.mA, profile_id: s.id.pM }],
         });
+      }
+
       expect(await auth("id, profile_id", "", "donor")).toEqual({
         code: null,
         rows: [],

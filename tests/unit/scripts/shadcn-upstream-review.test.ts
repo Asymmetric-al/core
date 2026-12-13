@@ -183,18 +183,25 @@ function fixture() {
   };
 
   const runCli = vi.fn(async (args: string[]) => {
-    if (args[0] === "--version") return SHADCN_CLI_VERSION;
+    if (args[0] === "--version") {
+      return SHADCN_CLI_VERSION;
+    }
 
-    if (args[0] === "info")
+    if (args[0] === "info") {
       return JSON.stringify({
         config: { base: "base", style: "base-maia" },
         components: ["dialog", "button"],
       });
+    }
 
-    if (args[2] === "--dry-run")
+    if (args[2] === "--dry-run") {
       return previews[args[1] as keyof typeof previews];
+    }
 
-    if (args[2] === "--diff") return diffs[args[1] as keyof typeof diffs];
+    if (args[2] === "--diff") {
+      return diffs[args[1] as keyof typeof diffs];
+    }
+
     throw new Error("Unreviewed CLI mutation");
   });
 
@@ -642,8 +649,9 @@ describe("shadcn upstream review gate", () => {
         expect(error.message).toContain(" for button: ");
         expect(error.message).toContain(shown);
 
-        for (const secret of hidden)
+        for (const secret of hidden) {
           expect(error.message).not.toContain(secret);
+        }
       }
     });
 
@@ -979,9 +987,14 @@ describe("shadcn upstream review gate", () => {
     async (omission) => {
       const input = fixture();
 
-      if (omission === "empty") input.baseline.proofSources = [];
-      else if (omission === "partial") input.baseline.proofSources.pop();
-      else Reflect.deleteProperty(input.baseline, "proofSources");
+      if (omission === "empty") {
+        input.baseline.proofSources = [];
+      } else if (omission === "partial") {
+        input.baseline.proofSources.pop();
+      } else {
+        Reflect.deleteProperty(input.baseline, "proofSources");
+      }
+
       await expect(runUpstreamReview(input)).rejects.toThrow(
         /proof.*coverage/i,
       );
@@ -1011,10 +1024,14 @@ describe("shadcn upstream review gate", () => {
     async (change) => {
       const input = fixture();
 
-      if (change === "duplicate")
+      if (change === "duplicate") {
         input.baseline.proofSources.push(input.baseline.proofSources[0]);
-      else if (change === "reordered") input.baseline.proofSources.reverse();
-      else input.baseline.proofSources[0].sha256 = "unreviewed";
+      } else if (change === "reordered") {
+        input.baseline.proofSources.reverse();
+      } else {
+        input.baseline.proofSources[0].sha256 = "unreviewed";
+      }
+
       await expect(runUpstreamReview(input)).rejects.toThrow(/review proof/i);
     },
   );
@@ -1216,7 +1233,9 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
     ];
 
     function clearTransport() {
-      for (const key of transportKeys) vi.stubEnv(key, undefined);
+      for (const key of transportKeys) {
+        vi.stubEnv(key, undefined);
+      }
     }
 
     function publicCaFixture() {
@@ -1263,8 +1282,10 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         "NODE_TLS_REJECT_UNAUTHORIZED",
       ];
 
-      for (const key of excluded)
+      for (const key of excluded) {
         vi.stubEnv(key, "opaque-test-only-excluded-value");
+      }
+
       vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
 
       const runCli = observeEnvironment([
@@ -1415,8 +1436,10 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         "SUPABASE_SERVICE_ROLE_KEY",
       ];
 
-      for (const key of excluded)
+      for (const key of excluded) {
         vi.stubEnv(key, "opaque-test-only-excluded-value");
+      }
+
       vi.stubEnv("SSL_CERT_FILE", input.certificate);
       vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0");
 
@@ -1565,33 +1588,37 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         const privateMaterial =
           "-----BEGIN PRIVATE KEY-----\nopaque-test-only-material\n-----END PRIVATE KEY-----\n";
 
-        if (defect === "absent") rmSync(input.certificate);
-        else if (defect === "directory") {
+        if (defect === "absent") {
+          rmSync(input.certificate);
+        } else if (defect === "directory") {
           rmSync(input.certificate);
           mkdirSync(input.certificate);
-        } else if (defect === "empty") writeFileSync(input.certificate, "");
-        else if (defect === "private key")
+        } else if (defect === "empty") {
+          writeFileSync(input.certificate, "");
+        } else if (defect === "private key") {
           writeFileSync(input.certificate, privateMaterial);
-        else if (defect === "invalid X509")
+        } else if (defect === "invalid X509") {
           writeFileSync(
             input.certificate,
             "-----BEGIN CERTIFICATE-----\nZm9v\n-----END CERTIFICATE-----\n",
           );
-        else if (defect === "mixed material")
+        } else if (defect === "mixed material") {
           writeFileSync(
             input.certificate,
             publicTestCertificate + privateMaterial,
           );
-        else if (defect === "unsupported PEM")
+        } else if (defect === "unsupported PEM") {
           writeFileSync(
             input.certificate,
             "-----BEGIN PUBLIC KEY-----\nopaque-test-only-material\n-----END PUBLIC KEY-----\n",
           );
-        else
+        } else {
           writeFileSync(
             input.certificate,
             publicTestCertificate + " ".repeat(1024 * 1024),
           );
+        }
+
         vi.stubEnv("HTTPS_PROXY", proxy);
         vi.stubEnv("NODE_EXTRA_CA_CERTS", input.certificate);
         const marker = path.join(input.directory, "child-started");
@@ -1772,17 +1799,25 @@ function splitFixture() {
   };
 
   const runCli = vi.fn(async (args: string[]) => {
-    if (args[0] === "--version") return SHADCN_CLI_VERSION;
+    if (args[0] === "--version") {
+      return SHADCN_CLI_VERSION;
+    }
 
-    if (args[0] === "info")
+    if (args[0] === "info") {
       return JSON.stringify({
         config: { base: "base", style: "base-maia" },
         components: names,
       });
+    }
 
-    if (args[2] === "--dry-run") return previews[args[1]];
+    if (args[2] === "--dry-run") {
+      return previews[args[1]];
+    }
 
-    if (args[2] === "--diff") return diff(args[1], args[3]);
+    if (args[2] === "--diff") {
+      return diff(args[1], args[3]);
+    }
+
     throw new Error("Unexpected CLI mutation");
   });
 
@@ -1833,15 +1868,22 @@ describe("split TypeScript public component review", () => {
     async (kind) => {
       const input = splitFixture();
 
-      if (kind === "missing") input.baseline.sourceMappings.pop();
+      if (kind === "missing") {
+        input.baseline.sourceMappings.pop();
+      }
 
-      if (kind === "duplicate")
+      if (kind === "duplicate") {
         input.baseline.sourceMappings[0] = input.baseline.sourceMappings[1];
+      }
 
-      if (kind === "unknown") input.baseline.sourceMappings[0].name = "unknown";
+      if (kind === "unknown") {
+        input.baseline.sourceMappings[0].name = "unknown";
+      }
 
-      if (kind === "redirected")
+      if (kind === "redirected") {
         input.baseline.sourceMappings[0].implementation = "../other.tsx";
+      }
+
       await expect(runUpstreamReview(input)).rejects.toThrow(
         /mapping coverage/,
       );
@@ -1912,10 +1954,12 @@ describe("split TypeScript public component review", () => {
     );
 
     try {
-      for (const [i, m] of input.sourceMappings.entries())
+      for (const [i, m] of input.sourceMappings.entries()) {
         expect(readFileSync(path.join(view.cwd, m.registryPath), "utf8")).toBe(
           before[i],
         );
+      }
+
       expect(existsSync(path.join(view.root, ".git"))).toBe(false);
       expect(readFileSync(path.join(input.root, ".git/index"), "utf8")).toBe(
         "owned index\n",
@@ -1945,14 +1989,19 @@ describe("split TypeScript public component review", () => {
 
     let active = 0;
     input.runCli.mockImplementation(async (args) => {
-      if (args[2] !== "--dry-run") return original(args);
+      if (args[2] !== "--dry-run") {
+        return original(args);
+      }
+
       active++;
       await new Promise((resolve) =>
         setTimeout(resolve, args[1] === "badge" ? 2 : 8),
       );
       active--;
 
-      if (args[1] === "badge") throw new Error("preview failed");
+      if (args[1] === "badge") {
+        throw new Error("preview failed");
+      }
 
       return original(args);
     });
@@ -2013,7 +2062,10 @@ it("rejects downgrading a split source tree to a reduced legacy registry invento
   const baseline = { ...input.baseline, schemaVersion: 2 };
   Reflect.deleteProperty(baseline, "sourceMappings");
 
-  for (const file of baseline.files) Reflect.deleteProperty(file, "localPath");
+  for (const file of baseline.files) {
+    Reflect.deleteProperty(file, "localPath");
+  }
+
   baseline.components = baseline.components.filter(
     (x) => !SHADCN_SOURCE_MAPPINGS.some((m) => m.name === x.name),
   );

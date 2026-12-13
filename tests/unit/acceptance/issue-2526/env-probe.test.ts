@@ -25,8 +25,9 @@ function gitLocalNames() {
 
   const names = new Set(r.stdout.split("\n").filter(Boolean));
 
-  if (r.status !== 0 || !names.has("GIT_DIR"))
+  if (r.status !== 0 || !names.has("GIT_DIR")) {
     throw new Error(`git rev-parse --local-env-vars failed: ${r.stderr}`);
+  }
 
   return names;
 }

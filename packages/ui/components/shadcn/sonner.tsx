@@ -25,7 +25,9 @@ const Toaster = ({ ...props }: ToasterProps) => {
     getServerSnapshot,
   );
 
-  if (!isMounted) return null;
+  if (!isMounted) {
+    return null;
+  }
 
   return createPortal(
     <Sonner

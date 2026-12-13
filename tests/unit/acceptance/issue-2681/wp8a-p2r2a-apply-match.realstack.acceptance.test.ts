@@ -71,7 +71,9 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await lineIntake(db, side, { lines: [{ amount }] });
       const r = await enqueue(db, side, intake.donationId);
 
-      if (!r.ok) throw new Error(`enqueue refused: ${r.code} ${r.message}`);
+      if (!r.ok) {
+        throw new Error(`enqueue refused: ${r.code} ${r.message}`);
+      }
 
       return { intake, operationId: r.rows[0]!.id as string };
     }

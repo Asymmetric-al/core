@@ -28,8 +28,9 @@ function passedOnRetry(test) {
 export function classifyTest(test) {
   const outcome = test.outcome();
 
-  if (outcome !== "flaky" && finalStatus(test) === "interrupted")
+  if (outcome !== "flaky" && finalStatus(test) === "interrupted") {
     return "notFinished";
+  }
 
   switch (outcome) {
     case "flaky":
@@ -80,19 +81,23 @@ export function testName(test, cwd = process.cwd()) {
 }
 
 function section(heading, tests, describe) {
-  if (!tests.length) return [];
+  if (!tests.length) {
+    return [];
+  }
+
   const lines = [heading];
 
   for (const test of tests.slice(0, LISTED_PER_SECTION)) {
     lines.push("  " + testName(test), ...describe(test).map((l) => "    " + l));
   }
 
-  if (tests.length > LISTED_PER_SECTION)
+  if (tests.length > LISTED_PER_SECTION) {
     lines.push(
       "  … and " +
         (tests.length - LISTED_PER_SECTION) +
         " more; the job log lists every test.",
     );
+  }
 
   return lines;
 }
@@ -114,7 +119,9 @@ export function summarizeRun(tests, status) {
     notFinished: [],
   };
 
-  for (const test of tests) by[classifyTest(test)].push(test);
+  for (const test of tests) {
+    by[classifyTest(test)].push(test);
+  }
 
   const incomplete =
     status === "interrupted" ||
@@ -162,9 +169,10 @@ export function summarizeRun(tests, status) {
       (by.skipped.length ? ", " + by.skipped.length + " skipped" : "") +
       ".";
 
-    if (status === "failed" && !by.failed.length)
+    if (status === "failed" && !by.failed.length) {
       headline +=
         " The run failed outside its tests (configuration, global setup or teardown, or a worker); see the job log.";
+    }
   }
 
   const attempts = (test) => {

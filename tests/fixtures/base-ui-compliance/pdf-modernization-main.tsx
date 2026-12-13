@@ -113,7 +113,10 @@ function App() {
   function inspect() {
     const editor = reference.current?.editor;
 
-    if (!editor) throw new Error("Public PDF editor is not ready");
+    if (!editor) {
+      throw new Error("Public PDF editor is not ready");
+    }
+
     setSnapshot(JSON.stringify(editor.getJSON()));
     setHtml(editor.getHTML());
   }
@@ -148,7 +151,10 @@ function App() {
           onClick={() => {
             const editor = reference.current?.editor;
 
-            if (!editor) throw new Error("Public PDF editor is not ready");
+            if (!editor) {
+              throw new Error("Public PDF editor is not ready");
+            }
+
             editor.commands.setContent(editor.getHTML());
             inspect();
           }}
@@ -178,6 +184,8 @@ function App() {
 
 const root = document.getElementById("root");
 
-if (!root) throw new Error("PDF fixture root is missing");
+if (!root) {
+  throw new Error("PDF fixture root is missing");
+}
 
 createRoot(root).render(<App />);

@@ -25,12 +25,20 @@ export const RULING = "Samson Q5 + clash 2, Oct 24, 2026";
  * pinned to one reviewer or day, so later reviewed entries comply.
  */
 export function reviewedByProblem(value: unknown): string | null {
-  if (typeof value !== "string") return "not a string";
+  if (typeof value !== "string") {
+    return "not a string";
+  }
+
   const m = /^(\S(?:.*\S)?), (\d{4})-(\d{2})-(\d{2})$/.exec(value);
 
-  if (!m) return `"${value}" is not "<reviewer>, YYYY-MM-DD"`;
+  if (!m) {
+    return `"${value}" is not "<reviewer>, YYYY-MM-DD"`;
+  }
 
-  if (!/\p{L}/u.test(m[1]!)) return `"${value}" has no reviewer name`;
+  if (!/\p{L}/u.test(m[1]!)) {
+    return `"${value}" has no reviewer name`;
+  }
+
   const [y, mo, d] = [Number(m[2]), Number(m[3]), Number(m[4])];
   const t = new Date(Date.UTC(y, mo - 1, d));
 
@@ -38,8 +46,9 @@ export function reviewedByProblem(value: unknown): string | null {
     t.getUTCFullYear() !== y ||
     t.getUTCMonth() !== mo - 1 ||
     t.getUTCDate() !== d
-  )
+  ) {
     return `"${value}" has no real date`;
+  }
 
   return null;
 }

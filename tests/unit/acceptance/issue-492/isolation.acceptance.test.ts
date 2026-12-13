@@ -73,7 +73,9 @@ describe("#492 criterion 14: names never authorize", () => {
       const file = `${CAP_DIR}/${m}.ts`;
       expect(existsSync(file), file).toBe(true);
 
-      for (const re of BANNED) expect(read(file), file).not.toMatch(re);
+      for (const re of BANNED) {
+        expect(read(file), file).not.toMatch(re);
+      }
     },
   );
 });

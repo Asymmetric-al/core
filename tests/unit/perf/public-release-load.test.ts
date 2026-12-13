@@ -63,8 +63,10 @@ describe("public release load report", () => {
       { prefetches: 0 },
       { pages: 0 },
       { counts: { ...emptyCounts(), requests: 1, errors: 1 } },
-    ])
+    ]) {
       expect(makeReport({ ...sample(), ...delta }, budgets).passed).toBe(false);
+    }
+
     expect(makeReport({ ...sample(), thumbnails: 23 }, budgets).passed).toBe(
       true,
     );

@@ -167,10 +167,11 @@ describe.skipIf(!ADMIN_URL)(
             { first: "Ann", last: "Other", address: ADDRESS },
             { first: "", last: "Lee", address: ADDRESS },
             { first: "Pat", last: "Smith", address: ADDRESS },
-          ])
+          ]) {
             expect(
               (await paidGift(await giftIntake(db, fx.A, { contact }))).holds,
             ).toEqual([]);
+          }
         }));
 
       it("a line for a restricted or high-risk worker waits; standard and sensitive do not", () =>
@@ -420,8 +421,9 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
           ).toBe("42501");
 
-          for (const bad of ["", "  ", " 　ab﻿", "x".repeat(501)])
+          for (const bad of ["", "  ", " 　ab﻿", "x".repeat(501)]) {
             expect((await resolve(finance, bad)).code).toBe("22023");
+          }
 
           const done = outcomeOf(
             await resolve(finance, " Checked the worker's file "),

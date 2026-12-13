@@ -125,7 +125,9 @@ function createSupabaseStub(
       }
 
       // The reader goes on until a page comes back empty (round 2, R2).
-      if (args.p_after_membership_id) return { data: [], error: null };
+      if (args.p_after_membership_id) {
+        return { data: [], error: null };
+      }
 
       return {
         data: members

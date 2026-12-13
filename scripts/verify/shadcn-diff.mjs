@@ -165,13 +165,19 @@ export function shadcnTsconfigChain(root = VERIFIER_ROOT) {
     (file.endsWith(".json") ? null : existing(`${file}.json`));
 
   const resolveExtends = (from, specifier) => {
-    if (typeof specifier !== "string" || specifier === "") return null;
+    if (typeof specifier !== "string" || specifier === "") {
+      return null;
+    }
 
-    if (specifier.startsWith(".") || path.isAbsolute(specifier))
+    if (specifier.startsWith(".") || path.isAbsolute(specifier)) {
       return asJson(path.resolve(path.dirname(from), specifier));
+    }
+
     const parsed = packageName(specifier);
 
-    if (!parsed) return null;
+    if (!parsed) {
+      return null;
+    }
 
     for (
       let directory = path.dirname(from);
@@ -191,10 +197,16 @@ export function shadcnTsconfigChain(root = VERIFIER_ROOT) {
       const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
 
       // Package exports can redirect the specifier; this resolver does not.
-      if (manifest.exports !== undefined) return null;
+      if (manifest.exports !== undefined) {
+        return null;
+      }
+
       const relativeManifest = insideRoot(root, manifestFile);
 
-      if (relativeManifest === null) return null;
+      if (relativeManifest === null) {
+        return null;
+      }
+
       chain.add(relativeManifest);
 
       return asJson(
@@ -209,12 +221,16 @@ export function shadcnTsconfigChain(root = VERIFIER_ROOT) {
     while (pending.length > 0) {
       const file = pending.pop();
 
-      if (seen.has(file)) continue;
+      if (seen.has(file)) {
+        continue;
+      }
+
       seen.add(file);
       const config = JSON.parse(readFileSync(file, "utf8"));
 
-      if (!config || typeof config !== "object" || Array.isArray(config))
+      if (!config || typeof config !== "object" || Array.isArray(config)) {
         return null;
+      }
 
       const parents =
         config.extends === undefined ? [] : [config.extends].flat();
@@ -223,7 +239,10 @@ export function shadcnTsconfigChain(root = VERIFIER_ROOT) {
         const parent = resolveExtends(file, specifier);
         const relative = parent && insideRoot(root, realpathSync(parent));
 
-        if (!relative) return null;
+        if (!relative) {
+          return null;
+        }
+
         chain.add(relative);
         pending.push(realpathSync(parent));
       }
@@ -249,10 +268,14 @@ export function shadcnDiffInputs(
   baseline,
   { tsconfigChain = shadcnTsconfigChain() } = {},
 ) {
-  if (!baseline || typeof baseline !== "object" || Array.isArray(baseline))
+  if (!baseline || typeof baseline !== "object" || Array.isArray(baseline)) {
     return null;
+  }
 
-  if (!Array.isArray(tsconfigChain)) return null;
+  if (!Array.isArray(tsconfigChain)) {
+    return null;
+  }
+
   const ui = (file) => `${UI_DIRECTORY}/${file}`;
 
   const paths = (entries, pick, prefix = "") =>
@@ -290,7 +313,9 @@ export function shadcnDiffInputs(
 }
 
 function requireCondition(condition, message) {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 
 function parseJson(output, label) {
@@ -448,7 +473,10 @@ export function parseFileDiff(output, component, requestedPath, root) {
   for (let index = 0; index < lines.length; index += 1) {
     const hunk = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/.exec(lines[index]);
 
-    if (!hunk) continue;
+    if (!hunk) {
+      continue;
+    }
+
     hunks += 1;
     let removed = 0;
     let added = 0;
@@ -464,9 +492,13 @@ export function parseFileDiff(output, component, requestedPath, root) {
         `Invalid ${requestedPath} hunk coverage`,
       );
 
-      if (prefix === " " || prefix === "-") removed += 1;
+      if (prefix === " " || prefix === "-") {
+        removed += 1;
+      }
 
-      if (prefix === " " || prefix === "+") added += 1;
+      if (prefix === " " || prefix === "+") {
+        added += 1;
+      }
     }
 
     index -= 1;
@@ -548,7 +580,10 @@ function validatePublicCa(file) {
     const limit = 1024 * 1024;
     const metadata = fstatSync(descriptor);
 
-    if (!metadata.isFile() || metadata.size > limit) throw new Error();
+    if (!metadata.isFile() || metadata.size > limit) {
+      throw new Error();
+    }
+
     // Limit the read even if the public trust file grows after fstat.
     const bytes = Buffer.alloc(limit + 1);
     let length = 0;
@@ -557,9 +592,13 @@ function validatePublicCa(file) {
       const count = readSync(descriptor, bytes, length, bytes.length - length);
       length += count;
 
-      if (length > limit) throw new Error();
+      if (length > limit) {
+        throw new Error();
+      }
 
-      if (count === 0) break;
+      if (count === 0) {
+        break;
+      }
     }
 
     const pem = new TextDecoder("utf-8", { fatal: true }).decode(
@@ -580,13 +619,17 @@ function validatePublicCa(file) {
           "",
         )
         .trim()
-    )
+    ) {
       throw new Error();
+    }
 
     for (const certificate of certificates) {
       const payload = certificate[1].replace(/\s/g, "");
 
-      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) throw new Error();
+      if (!/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) {
+        throw new Error();
+      }
+
       const der = Buffer.from(payload, "base64");
       const x509 = new X509Certificate(der);
 
@@ -594,8 +637,9 @@ function validatePublicCa(file) {
         der.toString("base64") !== payload ||
         !x509.raw.equals(der) ||
         !x509.ca
-      )
+      ) {
         throw new Error();
+      }
     }
 
     return absoluteFile;
@@ -624,7 +668,10 @@ function approvedProxyEnvironment() {
     const value = process.env[key];
 
     // An empty lowercase setting disables its uppercase counterpart in undici.
-    if (value === undefined || value === "") continue;
+    if (value === undefined || value === "") {
+      continue;
+    }
+
     let url;
 
     try {
@@ -653,7 +700,9 @@ function approvedProxyEnvironment() {
   for (const key of ["HTTP_PROXY", "HTTPS_PROXY"]) {
     const value = process.env[key.toLowerCase()] ?? process.env[key];
 
-    if (value) proxies[key] = value;
+    if (value) {
+      proxies[key] = value;
+    }
   }
 
   if (
@@ -683,8 +732,9 @@ const CLI_BOILERPLATE =
 
 /** The kind of a connect-level failure worth one more attempt, or null. */
 function connectFailureKind(reason) {
-  if (/\bConnect Timeout Error\b|\bUND_ERR_CONNECT_TIMEOUT\b/.test(reason))
+  if (/\bConnect Timeout Error\b|\bUND_ERR_CONNECT_TIMEOUT\b/.test(reason)) {
     return "connect timeout";
+  }
 
   return /\b(ECONNRESET|ETIMEDOUT|EAI_AGAIN)\b/.exec(reason)?.[1] ?? null;
 }
@@ -728,10 +778,11 @@ function cliFailureReason(output) {
 }
 
 function cliLabel(args) {
-  if (args[0] === "add" && typeof args[1] === "string")
+  if (args[0] === "add" && typeof args[1] === "string") {
     return args[2] === "--diff" && args[3]
       ? `${args[1]} (diff ${args[3]})`
       : args[1];
+  }
 
   return args.join(" ");
 }
@@ -743,7 +794,9 @@ function cliLabel(args) {
  * contradictory diagnostic. Returns how to name it, or null.
  */
 function transientFailure(output) {
-  if (TLS_DIAGNOSTIC.test(output)) return null;
+  if (TLS_DIAGNOSTIC.test(output)) {
+    return null;
+  }
 
   const registryErrors =
     output.match(/^Failed to fetch from registry.*$/gm) ?? [];
@@ -841,18 +894,27 @@ export function createCliRunner({
       let settled = false;
 
       const settle = (error, output) => {
-        if (settled) return;
+        if (settled) {
+          return;
+        }
+
         settled = true;
         clearTimeout(timeout);
         clearTimeout(forceKill);
         clearTimeout(backoff);
 
-        if (error) reject(error);
-        else resolve(output);
+        if (error) {
+          reject(error);
+        } else {
+          resolve(output);
+        }
       };
 
       const terminate = (error) => {
-        if (terminationError || settled) return;
+        if (terminationError || settled) {
+          return;
+        }
+
         terminationError = error;
         clearTimeout(timeout);
         clearTimeout(backoff);
@@ -860,7 +922,9 @@ export function createCliRunner({
         if (child) {
           child.kill();
           forceKill = setTimeout(() => child?.kill("SIGKILL"), 1000);
-        } else settle(error);
+        } else {
+          settle(error);
+        }
       };
 
       const timeout = setTimeout(() => {
@@ -868,7 +932,10 @@ export function createCliRunner({
       }, timeoutMs);
 
       const launch = () => {
-        if (settled) return;
+        if (settled) {
+          return;
+        }
+
         attempts += 1;
         let stdout = "";
         child = spawn(command, argv, {
@@ -887,21 +954,28 @@ export function createCliRunner({
             terminate(
               new Error("shadcn CLI coverage exceeded the output limit"),
             );
-          } else if (!terminationError) stdout += chunk;
+          } else if (!terminationError) {
+            stdout += chunk;
+          }
         });
         child.on("error", () => {
           const error = new Error("Unable to start the pinned shadcn CLI");
 
-          if (child.pid === undefined) settle(error);
-          else terminate(error);
+          if (child.pid === undefined) {
+            settle(error);
+          } else {
+            terminate(error);
+          }
         });
         child.on("close", (code) => {
           clearTimeout(forceKill);
           child = undefined;
 
-          if (terminationError) settle(terminationError);
-          else if (code === 0) settle(undefined, stdout);
-          else {
+          if (terminationError) {
+            settle(terminationError);
+          } else if (code === 0) {
+            settle(undefined, stdout);
+          } else {
             const output = stripVTControlCharacters(stdout).replace(
               /\r\n/g,
               "\n",
@@ -956,7 +1030,9 @@ async function mapTwo(values, operation) {
     }),
   );
 
-  if (failure) throw failure;
+  if (failure) {
+    throw failure;
+  }
 
   return results;
 }
@@ -1154,8 +1230,9 @@ async function runUpstreamReviewInView(context) {
     "Owned toolkit directory coverage",
   );
 
-  for (const entry of [...baseline.files, ...baseline.localOnly])
+  for (const entry of [...baseline.files, ...baseline.localOnly]) {
     reviewedEntry(entry);
+  }
 
   for (const entry of baseline.excludedDirectories) {
     requireCondition(
@@ -1186,12 +1263,13 @@ async function runUpstreamReviewInView(context) {
     );
   }
 
-  for (const entry of baseline.localOnly)
+  for (const entry of baseline.localOnly) {
     compare(
       sourceHash(readSource(root, `${UI_DIRECTORY}/${entry.path}`)),
       entry.localSha256,
       `Local adapter ${entry.path}`,
     );
+  }
 
   const previews = await mapTwo(components, (component) =>
     fetchPreview(context, component),
@@ -1366,8 +1444,10 @@ export function createUpstreamSourceView(root, mappings) {
               "secrets",
               "credentials",
             ].includes(entry)
-          )
+          ) {
             continue;
+          }
+
           copy(path.join(source, entry), path.join(target, entry));
         }
       } else if (metadata.isFile()) {
@@ -1376,16 +1456,20 @@ export function createUpstreamSourceView(root, mappings) {
       }
     };
 
-    for (const file of SHADCN_VIEW_ROOT_FILES)
-      if (existsSync(path.join(root, file)))
+    for (const file of SHADCN_VIEW_ROOT_FILES) {
+      if (existsSync(path.join(root, file))) {
         copy(path.join(root, file), path.join(view, file));
+      }
+    }
 
     const ui = path.join(root, UI_DIRECTORY),
       copiedUi = path.join(view, UI_DIRECTORY);
 
-    for (const file of SHADCN_VIEW_UI_ENTRIES)
-      if (existsSync(path.join(ui, file)))
+    for (const file of SHADCN_VIEW_UI_ENTRIES) {
+      if (existsSync(path.join(ui, file))) {
         copy(path.join(ui, file), path.join(copiedUi, file));
+      }
+    }
 
     for (const directory of ["", UI_DIRECTORY]) {
       const modules = path.join(root, directory, "node_modules");
@@ -1422,7 +1506,9 @@ async function withUpstreamSourceView({ root, baseline, runCli }, operation) {
   let view;
 
   try {
-    if (mappings.length) view = createUpstreamSourceView(root, mappings);
+    if (mappings.length) {
+      view = createUpstreamSourceView(root, mappings);
+    }
 
     const runner =
       runCli ??
@@ -1494,7 +1580,9 @@ function refreshTargets(root, baseline, paths, local) {
     );
     const file = relativeInside(root, path.resolve(root, normalized), input);
 
-    if (targets.has(file)) continue;
+    if (targets.has(file)) {
+      continue;
+    }
 
     const matches = records.filter(
       (record) => record.file === file && (local || record.upstream),
@@ -1542,7 +1630,9 @@ async function refreshDiffs(context, entries) {
       `Invalid diff owner for ${entry.path}`,
     );
 
-    for (const component of owners) affected.add(component);
+    for (const component of owners) {
+      affected.add(component);
+    }
   }
 
   await mapTwo([...affected], async (component) => {
@@ -1583,7 +1673,9 @@ function writeRefreshedBaseline(root, source, baseline) {
     "Baseline changed during refresh; retry after review",
   );
 
-  if (updated === source) return;
+  if (updated === source) {
+    return;
+  }
 
   const directory = mkdtempSync(
     path.join(path.dirname(target), ".shadcn-refresh-"),
@@ -1627,7 +1719,9 @@ async function refreshBaseline(root, mode, paths) {
     for (const [file, matches] of targets) {
       const digest = sourceHash(readSource(root, file));
 
-      for (const { entry, hash } of matches) entry[hash] = digest;
+      for (const { entry, hash } of matches) {
+        entry[hash] = digest;
+      }
     }
   } else {
     const entries = [...targets.values()].flat().map(({ entry }) => entry);
@@ -1646,7 +1740,9 @@ async function main() {
   const [mode, ...paths] = process.argv.slice(2);
 
   try {
-    if (mode === "--help" && !paths.length) return console.log(USAGE);
+    if (mode === "--help" && !paths.length) {
+      return console.log(USAGE);
+    }
 
     if (mode !== undefined) {
       const count = await refreshBaseline(root, mode, paths);
@@ -1674,5 +1770,6 @@ async function main() {
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
-)
+) {
   await main();
+}

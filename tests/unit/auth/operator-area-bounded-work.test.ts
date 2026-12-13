@@ -11,7 +11,10 @@ const work = vi.hoisted(() => ({
 }));
 
 function spend(text: unknown, form: boolean) {
-  if (form) work.forms += 1;
+  if (form) {
+    work.forms += 1;
+  }
+
   work.characters += typeof text === "string" ? text.length : 0;
 
   if (work.forms > work.formBudget || work.characters > work.characterBudget) {

@@ -280,7 +280,9 @@ describe("resolvePurposeAvailability", () => {
       const contract = getDocumentPurposeContract(purposeId);
 
       for (const gate of contract.launch.gates) {
-        if (gate === "ca_pack_active") continue;
+        if (gate === "ca_pack_active") {
+          continue;
+        }
 
         const ready = domainReadyContext();
 
@@ -492,7 +494,10 @@ describe("the public admission adapter", () => {
 
     expect(unknown.admitted).toBe(false);
 
-    if (!unknown.admitted) expect(unknown.state).toBe("absent");
+    if (!unknown.admitted) {
+      expect(unknown.state).toBe("absent");
+    }
+
     // Unknown purposes never even reach the qualification port.
     expect(qualificationSpy).not.toHaveBeenCalled();
 

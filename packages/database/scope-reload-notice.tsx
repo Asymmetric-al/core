@@ -131,7 +131,9 @@ function PlainScopeReloadView({
 }: ScopeReloadViewProps) {
   const reloadButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (stuck) reloadButton.current?.focus();
+    if (stuck) {
+      reloadButton.current?.focus();
+    }
   }, [stuck]);
 
   return (

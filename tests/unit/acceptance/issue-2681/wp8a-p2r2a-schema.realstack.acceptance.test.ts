@@ -240,9 +240,12 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           return (async () => {
-            if (as === "tenant_guard")
+            if (as === "tenant_guard") {
               await enterAs(db, "tenant_guard", fx.A.tenant);
-            else await role(db, null);
+            } else {
+              await role(db, null);
+            }
+
             const names = Object.keys(v);
 
             const r = await code(
@@ -340,7 +343,10 @@ describe.skipIf(!ADMIN_URL)(
               "GRANT UPDATE, DELETE ON TABLE public.donation_intake_lines TO tenant_guard",
             ]);
             await enterAs(db, "tenant_guard", fx.A.tenant);
-          } else await role(db, null);
+          } else {
+            await role(db, null);
+          }
+
           after.push(
             verdict(
               await code(
@@ -386,8 +392,9 @@ describe.skipIf(!ADMIN_URL)(
         const move = async (to: string, as = "postgres") => {
           await role(db, as === "postgres" ? null : as);
 
-          if (as === "tenant_guard")
+          if (as === "tenant_guard") {
             await enterAs(db, "tenant_guard", fx.A.tenant);
+          }
 
           const r = await code(
             "UPDATE public.donations SET status = $2 WHERE id = $1",

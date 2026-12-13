@@ -102,7 +102,9 @@ function adapter(): RouterAdapterContextValue {
     </NextRouterAdapter>,
   );
 
-  if (!value) throw new Error("no router adapter");
+  if (!value) {
+    throw new Error("no router adapter");
+  }
 
   return value;
 }

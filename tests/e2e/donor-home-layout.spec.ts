@@ -228,7 +228,10 @@ for (const viewport of [
 
           const observer = new PerformanceObserver((list) => {
             for (const entry of list.getEntries() as ObservedShift[]) {
-              if (entry.hadRecentInput) continue;
+              if (entry.hadRecentInput) {
+                continue;
+              }
+
               shifts.push({
                 time: entry.startTime,
                 value: entry.value,

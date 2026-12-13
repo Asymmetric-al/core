@@ -154,7 +154,9 @@ function specifiers(source: string): string[] {
   ];
 
   for (const pattern of patterns) {
-    for (const match of source.matchAll(pattern)) out.push(match[1] as string);
+    for (const match of source.matchAll(pattern)) {
+      out.push(match[1] as string);
+    }
   }
 
   return out;
@@ -229,7 +231,9 @@ function resolveFile(target: string): string | undefined {
   for (const ext of RESOLVE_EXTS) {
     const candidate = `${target}${ext}`;
 
-    if (existsSync(candidate) && SOURCE_EXT.test(candidate)) return candidate;
+    if (existsSync(candidate) && SOURCE_EXT.test(candidate)) {
+      return candidate;
+    }
   }
 
   // `./x.js` written for a `./x.ts` source.
@@ -247,13 +251,18 @@ function transitiveTestImports(entry: string): string[] {
   while (queue.length > 0) {
     const file = queue.shift() as string;
 
-    if (seen.has(file)) continue;
+    if (seen.has(file)) {
+      continue;
+    }
+
     seen.add(file);
 
     for (const specifier of specifiers(readFileSync(file, "utf8"))) {
       const target = resolveLocal(file, specifier);
 
-      if (target === undefined) continue;
+      if (target === undefined) {
+        continue;
+      }
 
       if (intoTests(target)) {
         hits.push(`${path.relative(REPO_ROOT, file)} -> ${specifier}`);

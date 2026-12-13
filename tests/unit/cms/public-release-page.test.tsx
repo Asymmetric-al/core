@@ -541,7 +541,10 @@ describe("the public page reads its release by host, path and release ID", () =>
     const chrome = await import("../../../apps/donor/app/(public)/site-chrome");
 
     for (const stamp of [otherHostStamp, otherPathStamp]) {
-      if (!stamp) throw new Error("expected non-null proof");
+      if (!stamp) {
+        throw new Error("expected non-null proof");
+      }
+
       verifySiteChromeProofSpy.mockClear();
       readPublicSite.mockClear();
       state.headers = new Headers({
@@ -564,7 +567,10 @@ describe("the public page reads its release by host, path and release ID", () =>
       expect(headerHtml).not.toContain(SITE.name);
     }
 
-    if (!matchingStamp) throw new Error("expected non-null proof");
+    if (!matchingStamp) {
+      throw new Error("expected non-null proof");
+    }
+
     verifySiteChromeProofSpy.mockClear();
     readPublicSite.mockClear();
     state.headers = new Headers({
@@ -635,8 +641,10 @@ describe("the public page draws the release through the block registry", () => {
       "How are gifts used?",
       "Families sent",
       "A ministry partner",
-    ])
+    ]) {
       expect(html).toContain(words);
+    }
+
     expect(html).not.toContain("<iframe");
   });
 
@@ -679,10 +687,14 @@ describe("AL-2680 WP7 4e: the page holds its frame, and the home page its fund l
   type Element = { type: unknown; props: Record<string, unknown> };
 
   function elements(node: unknown): Element[] {
-    if (Array.isArray(node)) return node.flatMap(elements);
+    if (Array.isArray(node)) {
+      return node.flatMap(elements);
+    }
 
-    if (node === null || typeof node !== "object" || !("props" in node))
+    if (node === null || typeof node !== "object" || !("props" in node)) {
       return [];
+    }
+
     const element = node as Element;
 
     return [element, ...elements(element.props.children)];

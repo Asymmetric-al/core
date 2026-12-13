@@ -45,8 +45,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(Object.keys(row.command_payload)).toEqual(["sha256"]);
         expect(row.digest_of_canonical).toBe(true);
 
-        for (const typed of ["Partner Pat", "555 0100", "Kampala"])
+        for (const typed of ["Partner Pat", "555 0100", "Kampala"]) {
           expect(row.whole).not.toContain(typed);
+        }
 
         const retry = await attempt(
           id,
@@ -187,7 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(start >= 0 && end > start).toBe(true);
         const added = [];
 
-        for (const phone of ["+1 555 0100", null, "+1 555 0102"])
+        for (const phone of ["+1 555 0100", null, "+1 555 0102"]) {
           added.push(
             (
               await attempt(
@@ -200,6 +201,8 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).r!.donorId as string,
           );
+        }
+
         await db.query(
           "update public.donors set preferred_contact = 'email' where id = any($1::uuid[])",
           [added],

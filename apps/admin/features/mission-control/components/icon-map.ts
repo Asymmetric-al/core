@@ -40,7 +40,9 @@ import type React from "react";
 export function isLucideIconComponent(
   name: string | LucideIcon,
 ): name is LucideIcon {
-  if (name == null) return false;
+  if (name == null) {
+    return false;
+  }
 
   return typeof name !== "string";
 }

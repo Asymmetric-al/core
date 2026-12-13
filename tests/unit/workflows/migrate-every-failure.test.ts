@@ -103,8 +103,11 @@ it.each(["removed", "reordered"])(
       )
       .map((step) => (step.run ? { ...step, shell: "bash" } : step));
 
-    if (change === "removed") setup.splice(0, 1);
-    else [setup[0], setup[1]] = [setup[1]!, setup[0]!];
+    if (change === "removed") {
+      setup.splice(0, 1);
+    } else {
+      [setup[0], setup[1]] = [setup[1]!, setup[0]!];
+    }
 
     const mutated = {
       runs: { using: "composite", steps: setup as WorkflowStep[] },

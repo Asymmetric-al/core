@@ -43,7 +43,9 @@ describe("release job: Vercel steps", () => {
           maxBuffer: 16 * 1024 * 1024,
         });
 
-        if (result.error) throw result.error;
+        if (result.error) {
+          throw result.error;
+        }
 
         if (result.status !== 0) {
           throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
@@ -182,7 +184,9 @@ describe("release job: Vercel steps", () => {
           input,
         });
 
-        if (result.error) throw result.error;
+        if (result.error) {
+          throw result.error;
+        }
 
         if (result.status !== 0) {
           throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
@@ -266,7 +270,10 @@ describe("release job: Vercel steps", () => {
         missionary: missingCommit,
       },
       isAncestor: (commit: string) => {
-        if (commit === divergedPlaceholder) return false;
+        if (commit === divergedPlaceholder) {
+          return false;
+        }
+
         throw new Error("spawnSync git ENOENT");
       },
       listChangedFiles: () => [],
@@ -309,7 +316,9 @@ describe("release job: Vercel steps", () => {
           input,
         });
 
-        if (result.error) throw result.error;
+        if (result.error) {
+          throw result.error;
+        }
 
         if (result.status !== 0) {
           throw new Error(`git ${args.join(" ")}: ${result.stderr}`);

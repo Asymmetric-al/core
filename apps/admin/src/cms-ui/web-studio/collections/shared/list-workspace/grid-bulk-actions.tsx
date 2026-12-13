@@ -41,14 +41,22 @@ type DeleteManyOutcome = Record<
 >;
 
 function didBulkDeleteSucceed(result: unknown): boolean {
-  if (!result || typeof result !== "object") return false;
+  if (!result || typeof result !== "object") {
+    return false;
+  }
+
   const entries = Object.values(result as DeleteManyOutcome);
 
-  if (entries.length === 0) return false;
+  if (entries.length === 0) {
+    return false;
+  }
+
   let deletedTotal = 0;
 
   for (const entry of entries) {
-    if (!entry || typeof entry !== "object") continue;
+    if (!entry || typeof entry !== "object") {
+      continue;
+    }
 
     if (typeof entry.deletedCount === "number" && entry.deletedCount > 0) {
       deletedTotal += entry.deletedCount;
@@ -107,7 +115,10 @@ export function GridBulkActions({
         >
           <DeleteMany
             afterDelete={(result) => {
-              if (!didBulkDeleteSucceed(result)) return;
+              if (!didBulkDeleteSucceed(result)) {
+                return;
+              }
+
               clearSelection();
               onDeleted();
             }}

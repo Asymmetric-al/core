@@ -183,7 +183,9 @@ describe("shared form accessible relationships", () => {
     expect(screen.getAllByLabelText(name)).toContain(control);
     expect(control.id).not.toBe("");
 
-    if (name === "Amount") expect(control.id).toBe("custom-amount");
+    if (name === "Amount") {
+      expect(control.id).toBe("custom-amount");
+    }
   });
 
   it("links visible validation errors and descriptions, then removes resolved errors", async () => {

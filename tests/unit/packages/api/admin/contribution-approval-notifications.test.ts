@@ -518,8 +518,10 @@ function createStub(state: StubState): AdminSupabaseClient {
       // contributions.approve_corrections; profiles are read by id.
       if (name === "tenant_member_profiles") {
         // The reader goes on until a page comes back empty (round 2, R2).
-        if (params.p_after_membership_id)
+        if (params.p_after_membership_id) {
           return Promise.resolve({ data: [], error: null });
+        }
+
         const ids = params.p_profile_ids as string[] | null;
 
         return Promise.resolve({

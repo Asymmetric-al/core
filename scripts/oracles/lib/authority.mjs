@@ -68,7 +68,10 @@ export function parseCitations(authority) {
 
       const citation = CITATION.exec(line);
 
-      if (citation === null) return { raw: line, problem: CITATION_FORM };
+      if (citation === null) {
+        return { raw: line, problem: CITATION_FORM };
+      }
+
       const [, source, quote] = citation;
 
       return {
@@ -90,7 +93,10 @@ async function requirementProblems(root, citation, match) {
     (candidate) => candidate.name === heading,
   );
 
-  if (block === undefined) return [`no requirement "${heading}" in ${file}`];
+  if (block === undefined) {
+    return [`no requirement "${heading}" in ${file}`];
+  }
+
   const bound = BOUND_SECTION.exec(block.raw)?.[1];
   const contracts = bound ? await readContracts(root, capability) : new Map();
   const text = `${block.raw}\n${contracts.get(bound)?.body ?? ""}`;
@@ -104,7 +110,10 @@ async function contractProblems(root, citation, match) {
   const [, file, capability, digest] = match;
   const section = (await readContracts(root, capability)).get(digest);
 
-  if (section === undefined) return [`no section ${digest} in ${file}`];
+  if (section === undefined) {
+    return [`no section ${digest} in ${file}`];
+  }
+
   const spec = `openspec/specs/${capability}/spec.md`;
 
   const binds =
@@ -113,7 +122,9 @@ async function contractProblems(root, citation, match) {
       block.raw.includes(`${file}#contract-${digest}`),
     );
 
-  if (!binds) return [`no accepted requirement binds ${citation.source}`];
+  if (!binds) {
+    return [`no accepted requirement binds ${citation.source}`];
+  }
 
   return holdsQuote(section.body, citation.quote)
     ? []
@@ -123,8 +134,9 @@ async function contractProblems(root, citation, match) {
 function decisionRecordProblems(root, citation) {
   const content = read(root, citation.path);
 
-  if (!ACCEPTED_STATUS.test(content) || AS_BUILT_RECORD.test(content))
+  if (!ACCEPTED_STATUS.test(content) || AS_BUILT_RECORD.test(content)) {
     return [`not an accepted decision record: ${citation.path}`];
+  }
 
   return holdsQuote(content, citation.quote)
     ? []
@@ -132,7 +144,9 @@ function decisionRecordProblems(root, citation) {
 }
 
 export async function citationProblems(root, citation) {
-  if (citation.problem !== undefined) return [citation.problem];
+  if (citation.problem !== undefined) {
+    return [citation.problem];
+  }
 
   if (citation.kind === "decision") {
     const { record } = citation;
@@ -145,24 +159,33 @@ export async function citationProblems(root, citation) {
     return recorded ? [] : [DECISION_FORM];
   }
 
-  if (!isPlainRepositoryPath(citation.path))
+  if (!isPlainRepositoryPath(citation.path)) {
     return [`cite a file by its plain repository path: ${citation.path}`];
+  }
 
-  if (citation.path.startsWith("openspec/changes/"))
+  if (citation.path.startsWith("openspec/changes/")) {
     return [`proposed text is not authority: ${citation.path}`];
+  }
 
-  if (!existsSync(path.join(root, citation.path)))
+  if (!existsSync(path.join(root, citation.path))) {
     return [`cited file does not exist: ${citation.path}`];
+  }
+
   const requirement = SPEC_SOURCE.exec(citation.source);
 
-  if (requirement !== null)
+  if (requirement !== null) {
     return requirementProblems(root, citation, requirement);
+  }
+
   const contract = CONTRACT_SOURCE.exec(citation.source);
 
-  if (contract !== null) return contractProblems(root, citation, contract);
+  if (contract !== null) {
+    return contractProblems(root, citation, contract);
+  }
 
-  if (ADR_PATH.test(citation.source))
+  if (ADR_PATH.test(citation.source)) {
     return decisionRecordProblems(root, citation);
+  }
 
   return [
     `not a requirement, a bound contract section or a decision record: ${citation.path}`,
@@ -177,7 +200,10 @@ export function citedRequirement(citation) {
 }
 
 export function citedFiles(citation) {
-  if (citation.kind !== "document") return [];
+  if (citation.kind !== "document") {
+    return [];
+  }
+
   const requirement = citedRequirement(citation);
 
   return requirement === null

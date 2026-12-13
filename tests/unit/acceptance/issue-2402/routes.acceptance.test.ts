@@ -74,8 +74,9 @@ import * as R from "../../../../packages/api/src/admin/crm/table-preferences/rou
 const viewId = "33333333-3333-4333-8333-333333333333";
 
 function response(data: unknown, error: unknown = null) {
-  for (const rpc of [m.admin.rpc, m.session.rpc])
+  for (const rpc of [m.admin.rpc, m.session.rpc]) {
     rpc.mockResolvedValue({ data, error });
+  }
 }
 
 beforeEach(() => {
@@ -156,15 +157,20 @@ it("13: cookie-only request uses session RPC", async () => {
 });
 
 it.each([400, 403, 404, 409, 500])("13: retains HTTP %i", async (status) => {
-  if (status === 403) m.auth.profileId = null;
+  if (status === 403) {
+    m.auth.profileId = null;
+  }
 
-  if (status === 404) response(null);
+  if (status === 404) {
+    response(null);
+  }
 
-  if (status >= 409)
+  if (status >= 409) {
     response(null, {
       code: status === 409 ? "23505" : "XX000",
       message: "acceptance error",
     });
+  }
 
   const r = await run(
     status === 404 ? 3 : 2,

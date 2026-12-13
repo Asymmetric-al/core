@@ -44,7 +44,9 @@ function sandbox(scenario: GhScenario | false) {
 }
 
 afterEach(() => {
-  for (const box of sandboxes.splice(0)) box.cleanup();
+  for (const box of sandboxes.splice(0)) {
+    box.cleanup();
+  }
 });
 
 describe("issue #2277 criterion 8: wiring and placement (source)", () => {

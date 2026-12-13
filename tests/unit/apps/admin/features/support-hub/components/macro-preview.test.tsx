@@ -48,6 +48,7 @@ it("describes action targets without exposing identifiers", () => {
     "Add label: Finance",
     "Remove label: Label unavailable",
     "Snooze 4 hours",
-  ])
+  ]) {
     expect(screen.getByText(text)).toBeTruthy();
+  }
 });

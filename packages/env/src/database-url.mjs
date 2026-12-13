@@ -86,7 +86,9 @@ export function libpqQueryEntries(databaseUrl) {
   const raw = String(databaseUrl);
   const start = raw.indexOf("?");
 
-  if (start === -1 || start === raw.length - 1) return [];
+  if (start === -1 || start === raw.length - 1) {
+    return [];
+  }
 
   return raw
     .slice(start + 1)
@@ -94,11 +96,13 @@ export function libpqQueryEntries(databaseUrl) {
     .map((pair) => {
       const equals = pair.indexOf("=");
 
-      if (equals === -1)
+      if (equals === -1) {
         throw new Error("a query parameter has no key/value separator");
+      }
 
-      if (pair.indexOf("=", equals + 1) !== -1)
+      if (pair.indexOf("=", equals + 1) !== -1) {
         throw new Error("a query parameter has a second key/value separator");
+      }
 
       return [
         decodeQueryPart(pair.slice(0, equals)),
@@ -127,23 +131,34 @@ export function databaseUrlQueryProblem(databaseUrl, { forPsql = false } = {}) {
   for (const [key, value] of entries) {
     const shown = JSON.stringify(key.slice(0, 40));
 
-    if (DATABASE_URL_ROUTING_KEYS.includes(key))
+    if (DATABASE_URL_ROUTING_KEYS.includes(key)) {
       return `the query key ${shown} is a routing override`;
+    }
 
-    if (!/^[a-z_]+$/.test(key))
+    if (!/^[a-z_]+$/.test(key)) {
       return `the query key ${shown} is not a plain libpq keyword`;
+    }
 
-    if (!Object.hasOwn(DATABASE_URL_QUERY_KEYS, key))
+    if (!Object.hasOwn(DATABASE_URL_QUERY_KEYS, key)) {
       return `the query key ${shown} is not one the repository allows`;
+    }
 
     // Review L3: zero waits for ever, and libpq reads only a whole number.
-    if (key === "connect_timeout" && !/^(?:[1-9]\d?|[12]\d\d|300)$/.test(value))
+    if (
+      key === "connect_timeout" &&
+      !/^(?:[1-9]\d?|[12]\d\d|300)$/.test(value)
+    ) {
       return `the query key "connect_timeout" must be a whole number of seconds from 1 to 300`;
+    }
 
-    if (forPsql && !DATABASE_URL_QUERY_KEYS[key].psql)
+    if (forPsql && !DATABASE_URL_QUERY_KEYS[key].psql) {
       return `the query key ${shown} is never handed to psql`;
+    }
 
-    if (seen.has(key)) return `the query key ${shown} appears twice`;
+    if (seen.has(key)) {
+      return `the query key ${shown} appears twice`;
+    }
+
     seen.add(key);
   }
 
@@ -174,8 +189,10 @@ export const DATABASE_URL_QUERY_ENV = Object.freeze({
  * sets its role.
  */
 export function databaseUrlProblem(databaseUrl, { forPsql = false } = {}) {
-  if (/\0|%00/.test(String(databaseUrl)))
+  if (/\0|%00/.test(String(databaseUrl))) {
     return "a database address cannot contain a decoded NUL";
+  }
+
   let url;
 
   try {
@@ -184,22 +201,26 @@ export function databaseUrlProblem(databaseUrl, { forPsql = false } = {}) {
     return "it is not a URL";
   }
 
-  if (!["postgres:", "postgresql:"].includes(url.protocol))
+  if (!["postgres:", "postgresql:"].includes(url.protocol)) {
     return "it is not a postgres:// or postgresql:// URL";
+  }
 
   const problem =
     libpqUrlMismatch(databaseUrl) ??
     databaseUrlHostProblem(url) ??
     databaseUrlQueryProblem(databaseUrl, { forPsql });
 
-  if (problem !== null) return problem;
+  if (problem !== null) {
+    return problem;
+  }
 
   const hasOptions = libpqQueryEntries(databaseUrl).some(
     ([key]) => key === "options",
   );
 
-  if (hasOptions && !LOOPBACK_DATABASE_HOSTS.includes(url.hostname))
+  if (hasOptions && !LOOPBACK_DATABASE_HOSTS.includes(url.hostname)) {
     return 'the query key "options" is accepted only for a loopback address';
+  }
 
   return null;
 }
@@ -230,18 +251,27 @@ export function libpqUrlMismatch(databaseUrl) {
   const raw = String(databaseUrl);
   const match = /^postgres(?:ql)?:\/\/([^/?#]*)([\s\S]*)$/i.exec(raw);
 
-  if (!match) return "it is not a postgres:// or postgresql:// URL";
+  if (!match) {
+    return "it is not a postgres:// or postgresql:// URL";
+  }
+
   const [, authority, rest] = match;
 
-  if (raw.includes("#")) return "it has a fragment";
+  if (raw.includes("#")) {
+    return "it has a fragment";
+  }
 
-  if (rest !== "" && !rest.startsWith("/"))
+  if (rest !== "" && !rest.startsWith("/")) {
     return "something other than / follows the host and port";
+  }
 
-  if ((authority.match(/@/g) ?? []).length > 1)
+  if ((authority.match(/@/g) ?? []).length > 1) {
     return "its login part holds more than one @";
+  }
 
-  if (rest.includes("@")) return "an @ follows the host";
+  if (rest.includes("@")) {
+    return "an @ follows the host";
+  }
 
   return null;
 }
@@ -305,9 +335,11 @@ export function keptAmbientLibpqEnv(
   env,
   keep = Object.keys(KEPT_AMBIENT_LIBPQ_ENV),
 ) {
-  for (const key of keep)
-    if (!Object.hasOwn(KEPT_AMBIENT_LIBPQ_ENV, key))
+  for (const key of keep) {
+    if (!Object.hasOwn(KEPT_AMBIENT_LIBPQ_ENV, key)) {
       throw new Error(`${key} is not on KEPT_AMBIENT_LIBPQ_ENV.`);
+    }
+  }
 
   return Object.fromEntries(
     Object.entries(env).filter(
@@ -338,21 +370,31 @@ export function databaseUrlHostProblem(databaseUrl) {
 
   const host = url.hostname;
 
-  if (LOOPBACK_DATABASE_HOSTS.includes(host)) return null;
+  if (LOOPBACK_DATABASE_HOSTS.includes(host)) {
+    return null;
+  }
 
-  if (host === "") return "it names no host";
+  if (host === "") {
+    return "it names no host";
+  }
 
-  if (/[,%/\\]/.test(host))
+  if (/[,%/\\]/.test(host)) {
     return "its host holds a comma, a percent sign or a slash";
+  }
 
-  if (host !== host.toLowerCase()) return "its host is not lower case";
+  if (host !== host.toLowerCase()) {
+    return "its host is not lower case";
+  }
+
   const labels = host.split(".");
 
-  if (labels.some((label) => label === ""))
+  if (labels.some((label) => label === "")) {
     return "its host has an empty label";
+  }
 
-  if (!labels.every((label) => HOST_LABEL.test(label)))
+  if (!labels.every((label) => HOST_LABEL.test(label))) {
     return "its host is not letters, digits and hyphens joined by dots";
+  }
 
   return null;
 }

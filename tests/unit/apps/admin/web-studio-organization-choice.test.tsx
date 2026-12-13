@@ -91,7 +91,9 @@ function row(id: string, tenantId: string, membershipRole = "staff") {
 function form(fields: Record<string, string>) {
   const data = new FormData();
 
-  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  for (const [key, value] of Object.entries(fields)) {
+    data.set(key, value);
+  }
 
   return data;
 }
@@ -100,7 +102,10 @@ async function choose(fields: Record<string, string>) {
   try {
     await chooseWebStudioOrganization(form(fields));
   } catch (error) {
-    if (error instanceof RedirectError) return error.target;
+    if (error instanceof RedirectError) {
+      return error.target;
+    }
+
     throw error;
   }
 
@@ -154,7 +159,10 @@ async function openChooserPage(params: Record<string, string>) {
   try {
     return await choices.type(choices.props);
   } catch (error) {
-    if (error instanceof RedirectError) return error.target;
+    if (error instanceof RedirectError) {
+      return error.target;
+    }
+
     throw error;
   }
 }

@@ -136,7 +136,9 @@ export async function cleanupWave3Fixtures({
     try {
       const deleted = await removeUser(user);
 
-      if (!deleted.ok) failures.push(`${label}: ${deleted.status}`);
+      if (!deleted.ok) {
+        failures.push(`${label}: ${deleted.status}`);
+      }
     } catch {
       failures.push(`${label}: deletion failed`);
     }
@@ -187,17 +189,21 @@ export function suspendedHandlersFixture() {
         headers: { "content-type": "application/json" },
       });
 
-    if (method === "GET" && pathname === "/domains")
+    if (method === "GET" && pathname === "/domains") {
       return json({ object: "list", has_more: false, data: [DOMAIN] });
+    }
 
-    if (method === "GET" && pathname === `/domains/${DOMAIN.id}`)
+    if (method === "GET" && pathname === `/domains/${DOMAIN.id}`) {
       return json({ object: "domain", ...DOMAIN, records: DOMAIN_RECORDS });
+    }
 
-    if (method === "GET" && pathname === "/api-keys")
+    if (method === "GET" && pathname === "/api-keys") {
       return json({ object: "list", data: [] });
+    }
 
-    if (method === "POST" && pathname === "/emails")
+    if (method === "POST" && pathname === "/emails") {
       return json({ id: `re_${randomUUID()}` });
+    }
 
     return json(
       {
@@ -217,8 +223,10 @@ export function suspendedHandlersFixture() {
       ![url, database].every((value) =>
         ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
       )
-    )
+    ) {
       throw Error("A disposable local Supabase stack is required");
+    }
+
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
     vi.stubEnv("RESEND_ENCRYPTION_KEY", randomBytes(32).toString("hex"));
@@ -285,7 +293,9 @@ export function suspendedHandlersFixture() {
 
     const failures = await cleanupWave3Fixtures({
       removeRows: async (errors) => {
-        if (dbConnected) await removeTenantFixtures(errors);
+        if (dbConnected) {
+          await removeTenantFixtures(errors);
+        }
       },
       close: () => db.end(),
       authUsers,
@@ -314,7 +324,9 @@ export function suspendedHandlersFixture() {
         .storage.from("email-assets")
         .remove(objects);
 
-      if (removed.error) failures.push(`storage: ${removed.error.message}`);
+      if (removed.error) {
+        failures.push(`storage: ${removed.error.message}`);
+      }
     }
 
     for (let pass = 0; pass < 8; pass += 1) {
@@ -331,16 +343,21 @@ export function suspendedHandlersFixture() {
         }
       }
 
-      if (left.length === 0) break;
+      if (left.length === 0) {
+        break;
+      }
 
-      if (pass === 7) failures.push(`rows left in ${left.join(", ")}`);
+      if (pass === 7) {
+        failures.push(`rows left in ${left.join(", ")}`);
+      }
     }
 
     for (const sql of [
       "DELETE FROM authz.memberships WHERE tenant_id = ANY($1::uuid[])",
       "DELETE FROM public.tenants WHERE id = ANY($1::uuid[])",
-    ])
+    ]) {
       await db.query(sql, [tenants]);
+    }
   }
 
   async function org(label: string): Promise<Org> {
@@ -454,7 +471,9 @@ export function suspendedHandlersFixture() {
       `${label} refusal envelope: ${answer.text}`,
     ).toEqual([]);
 
-    for (const marker of hidden) expect(answer.text).not.toContain(marker);
+    for (const marker of hidden) {
+      expect(answer.text).not.toContain(marker);
+    }
   }
 
   async function tenantState(tenant: string) {

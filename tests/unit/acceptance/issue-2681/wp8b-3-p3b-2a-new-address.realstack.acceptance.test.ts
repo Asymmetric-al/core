@@ -133,7 +133,10 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      for (const row of seen) expect(row.mailed, row.spelling).toBe(row.stored);
+      for (const row of seen) {
+        expect(row.mailed, row.spelling).toBe(row.stored);
+      }
+
       expect(seen.map((row) => row.mailed)).toEqual([
         null,
         null,

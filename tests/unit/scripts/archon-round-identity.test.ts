@@ -47,10 +47,11 @@ describe("round native identity inheritance", () => {
     } as any);
 
     const read = vi.fn(({ runId }: any) => {
-      if (runId === round.runId)
+      if (runId === round.runId) {
         throw Object.assign(new Error("missing"), {
           code: "identity-run-binding-missing",
         });
+      }
 
       return { ...binding, v: 1, runId };
     });

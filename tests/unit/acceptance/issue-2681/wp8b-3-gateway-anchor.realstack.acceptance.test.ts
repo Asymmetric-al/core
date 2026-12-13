@@ -79,8 +79,10 @@ describe.skipIf(!ADMIN_URL)(
       if (
         Array.isArray(args) &&
         (fn.endsWith("_anchored") || fn === "mail_prepare_test_request")
-      )
+      ) {
         args = [expectedOrganization, ...args];
+      }
+
       await db.query("SAVEPOINT rpc");
 
       try {
@@ -782,7 +784,10 @@ describe.skipIf(!ADMIN_URL)(
           created: prior === null,
         });
 
-        if (prior) expect(sent.recordId).toBe(prior.id);
+        if (prior) {
+          expect(sent.recordId).toBe(prior.id);
+        }
+
         expect(await deliver(a.tenant, source)).toMatchObject({
           status: "sent",
           called: false,
@@ -1063,8 +1068,10 @@ describe.skipIf(!ADMIN_URL)(
       const issuer = randomUUID(),
         other = randomUUID();
 
-      for (const user of [issuer, other])
+      for (const user of [issuer, other]) {
         await db.query("INSERT INTO auth.users(id) VALUES($1)", [user]);
+      }
+
       await db.query("SAVEPOINT unequal_profile");
       await expect(
         db.query("INSERT INTO public.profiles(id,user_id) VALUES($1,$2)", [
@@ -1083,11 +1090,12 @@ describe.skipIf(!ADMIN_URL)(
           [user],
         );
 
-        for (const org of [a, b])
+        for (const org of [a, b]) {
           await db.query(
             "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES($1,$2,'staff','finance',true)",
             [user, org.tenant],
           );
+        }
       }
 
       const {
@@ -1368,7 +1376,10 @@ describe.skipIf(!ADMIN_URL)(
         await blocker.query("ROLLBACK");
         await pending;
 
-        if (side) await removeMailSides(blocker, [side]);
+        if (side) {
+          await removeMailSides(blocker, [side]);
+        }
+
         await Promise.all([blocker, ...workers].map((c) => c.end()));
       }
     });
@@ -1719,14 +1730,16 @@ describe.skipIf(!ADMIN_URL)(
         expect(sent.success).toBe(true);
         const report = ["sent", sent.messageId, null, null, lease.claimed_at];
 
-        if (legacy)
+        if (legacy) {
           await call("mail_delivery_settle", [a.tenant, opened.id, ...report]);
-        else
+        } else {
           await call("mail_delivery_settle_anchored", [
             opened.id,
             source,
             ...report,
           ]);
+        }
+
         expected.push({
           id: opened.id,
           source_id: source,
@@ -1885,8 +1898,10 @@ describe.skipIf(!ADMIN_URL)(
         ).rowCount,
       ).toBe(1);
 
-      for (const other of [b.gift, randomUUID()])
+      for (const other of [b.gift, randomUUID()]) {
         await expect(repair(a.gift, other)).rejects.toMatchObject(denied);
+      }
+
       expect(await repair(a.gift, a.gift)).toMatchObject({
         repaired: true,
         id: r.id,

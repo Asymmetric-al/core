@@ -438,8 +438,10 @@ describe("objects and privileges used by the running release", () => {
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, "20270301010000_new.sql");
 
-    if (earlier)
+    if (earlier) {
       writeFileSync(path.join(dir, "20270201010000_old.sql"), earlier);
+    }
+
     writeFileSync(file, sql);
     const errors: string[] = [];
 

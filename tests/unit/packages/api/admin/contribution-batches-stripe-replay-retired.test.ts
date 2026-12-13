@@ -101,7 +101,9 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
             if (table === "contribution_operation_batch_items") {
               itemUpdates.push(payload);
 
-              if (payload.status === "failed") openItemsFailed = true;
+              if (payload.status === "failed") {
+                openItemsFailed = true;
+              }
             } else {
               batchUpdates.push(payload);
             }

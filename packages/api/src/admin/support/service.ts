@@ -279,10 +279,15 @@ export async function getSupportTicket(
     );
   }
 
-  if (!data) return null;
+  if (!data) {
+    return null;
+  }
+
   const ticket = mapTicketRow(data as SupportTicketRow);
 
-  if (!ticket.assignedTo) return ticket;
+  if (!ticket.assignedTo) {
+    return ticket;
+  }
 
   // The assignee is named when their login holds a membership in this
   // tenant, a revoked one included (AL-2675, NR-68).

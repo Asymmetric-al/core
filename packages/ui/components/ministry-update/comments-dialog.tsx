@@ -124,18 +124,28 @@ export function CommentsDialog({
   // A retry removes the focused Try again (at once when nothing is cached):
   // focus waits on the heading and returns to a new Try again if it fails.
   React.useLayoutEffect(() => {
-    if (!retrying.current) return;
+    if (!retrying.current) {
+      return;
+    }
+
     const active = document.activeElement;
 
     const parked =
       !active || active === document.body || active === titleRef.current;
 
-    if (!isFetching) retrying.current = false;
+    if (!isFetching) {
+      retrying.current = false;
+    }
 
-    if (!parked) return;
+    if (!parked) {
+      return;
+    }
 
-    if (!isFetching && isError) retryRef.current?.focus();
-    else titleRef.current?.focus();
+    if (!isFetching && isError) {
+      retryRef.current?.focus();
+    } else {
+      titleRef.current?.focus();
+    }
   }, [isError, isFetching]);
 
   const addComment = useMutation({
@@ -192,20 +202,32 @@ export function CommentsDialog({
   React.useLayoutEffect(() => {
     const target = returnFocusTo.current;
 
-    if (addComment.isPending || !target) return;
+    if (addComment.isPending || !target) {
+      return;
+    }
+
     returnFocusTo.current = null;
 
-    if (document.activeElement !== formRef.current) return;
+    if (document.activeElement !== formRef.current) {
+      return;
+    }
+
     (addComment.isError ? target : inputRef.current)?.focus();
   }, [addComment.isPending, addComment.isError]);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (addComment.isPending) return;
+    if (addComment.isPending) {
+      return;
+    }
+
     const trimmed = content.trim();
 
-    if (!trimmed) return;
+    if (!trimmed) {
+      return;
+    }
+
     const form = event.currentTarget;
     const active = document.activeElement;
 

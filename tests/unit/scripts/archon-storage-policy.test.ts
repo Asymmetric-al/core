@@ -234,10 +234,11 @@ describe("storage target integration with the stable guard", () => {
         "/native/archon/workflow-source",
         "/factory/outbox.git",
         "/factory/cache/bun",
-      ])
+      ]) {
         expect(probed).not.toContain(never);
+      }
 
-      if (operation !== "admission")
+      if (operation !== "admission") {
         expect(targets).toEqual(
           expect.arrayContaining([
             { path: "/external/artifacts/run-12/round", ...reserve(22) },
@@ -246,6 +247,8 @@ describe("storage target integration with the stable guard", () => {
             { path: "/checkouts/12/outbox.git", ...reserve(33) },
           ]),
         );
+      }
+
       expect(
         check.mock.calls.every(
           ([request]: any[]) =>

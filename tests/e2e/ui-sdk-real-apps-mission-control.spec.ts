@@ -66,14 +66,20 @@ function collectConsole(page: Page) {
   page.on("console", (message) => {
     const text = `${message.type()}: ${message.text()}`;
 
-    if (HYDRATION.test(message.text())) collected.hydration.push(text);
-    else if (message.type() === "error") collected.errors.push(text);
+    if (HYDRATION.test(message.text())) {
+      collected.hydration.push(text);
+    } else if (message.type() === "error") {
+      collected.errors.push(text);
+    }
   });
   page.on("pageerror", (error) => {
     const text = `pageerror: ${error.message}`;
 
-    if (HYDRATION.test(error.message)) collected.hydration.push(text);
-    else collected.errors.push(text);
+    if (HYDRATION.test(error.message)) {
+      collected.hydration.push(text);
+    } else {
+      collected.errors.push(text);
+    }
   });
 }
 
@@ -116,7 +122,10 @@ async function requireMissionControl(
 
     if (response instanceof Error) {
       // No server listening skips the block; a server that hangs or errors fails it.
-      if (!/ECONNREFUSED/.test(response.message)) throw response;
+      if (!/ECONNREFUSED/.test(response.message)) {
+        throw response;
+      }
+
       skipUnlessRequired(
         true,
         `The Mission Control server at ${adminBaseURL} did not answer: ${response.message}`,
@@ -267,7 +276,9 @@ function callTool(page: Page, name: string, input: unknown) {
     async ([toolName, toolInput]) => {
       const tool = (window as SpecWindow).__tools?.get(toolName);
 
-      if (!tool) return { missing: toolName };
+      if (!tool) {
+        return { missing: toolName };
+      }
 
       try {
         return { result: await tool.execute(toolInput) };
@@ -459,7 +470,10 @@ class SupportApiStub {
     this.held = held;
 
     return () => {
-      if (this.held === held) this.held = null;
+      if (this.held === held) {
+        this.held = null;
+      }
+
       release();
     };
   }
@@ -478,7 +492,9 @@ class SupportApiStub {
       const body = (request.postDataJSON() as Json | null) ?? null;
       this.sent.push({ method, path, body });
 
-      if (this.held) await this.held;
+      if (this.held) {
+        await this.held;
+      }
 
       return route.fulfill({ json: this.write(method, path, body) });
     }
@@ -604,7 +620,10 @@ test.describe("UI SDK flows in the real Mission Control", () => {
   test.afterEach(async ({ page }, testInfo) => {
     const collected = consoleOf.get(page);
 
-    if (!collected) return;
+    if (!collected) {
+      return;
+    }
+
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
   });

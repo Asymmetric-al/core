@@ -104,7 +104,9 @@ export async function stubControl(
     signal: AbortSignal.timeout(STUB_CONTROL_LIMIT_MS),
   });
 
-  if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
+  if (!response.ok) {
+    throw new Error(`stub ${route}: ${response.status}`);
+  }
 }
 
 export { fixturePerson, signInAs, signsInThroughStub } from "./tenant-address";
@@ -192,21 +194,33 @@ function watchLanding(page: Page) {
   };
 
   const onResponse = (response: Response) => {
-    if (!sessionReads.has(response.request())) return;
+    if (!sessionReads.has(response.request())) {
+      return;
+    }
 
-    if (response.ok()) seen.sessionRead = true;
-    else refusal = response.status();
+    if (response.ok()) {
+      seen.sessionRead = true;
+    } else {
+      refusal = response.status();
+    }
+
     check();
   };
 
   const onLoad = () => {
-    if (!seen.document) return;
+    if (!seen.document) {
+      return;
+    }
+
     seen.load = true;
     check();
   };
 
   const onFailure = (text: string) => {
-    if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) return;
+    if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) {
+      return;
+    }
+
     seen.failure = true;
     check();
   };
@@ -241,7 +255,10 @@ function watchLanding(page: Page) {
         within === undefined ? undefined : setTimeout(resolve, within);
 
       check = () => {
-        if (!done()) return;
+        if (!done()) {
+          return;
+        }
+
         clearTimeout(pause);
         resolve();
       };
@@ -269,7 +286,10 @@ function watchLanding(page: Page) {
         const started = () => seen.sessionRead || seen.failure;
 
         while (seen.load && !late && !started()) {
-          if (await failureCard.isVisible()) return;
+          if (await failureCard.isVisible()) {
+            return;
+          }
+
           await reach(() => started() || late, LOOK_AGAIN_MS);
         }
 
@@ -386,8 +406,9 @@ export async function siteOf(
 
   const site = body.docs[0]?.id;
 
-  if (!site)
+  if (!site) {
     throw new Error("The selected organization has no Site presentation.");
+  }
 
   return String(site);
 }
@@ -432,8 +453,10 @@ export async function labelSeededMedia(
 
   const record = body.docs[0];
 
-  if (!record)
+  if (!record) {
     throw new Error("The selected organization has no media record.");
+  }
+
   await json(
     await page.request.patch(`${baseURL}/web-studio/api/media/${record.id}`, {
       headers: {

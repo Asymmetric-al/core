@@ -294,7 +294,10 @@ describe("Workflow runs page", () => {
     const observer = new MutationObserver(() => {
       const retry = screen.queryByRole("button", { name: "Retry" });
 
-      if (!retry) return;
+      if (!retry) {
+        return;
+      }
+
       observer.disconnect();
       retry.focus();
       fireEvent.click(retry);

@@ -50,8 +50,9 @@ function catchUp() {
   const start = text.indexOf("-- catch-up: begin\n");
   const end = text.indexOf("-- catch-up: end\n");
 
-  if (start < 0 || end < start)
+  if (start < 0 || end < start) {
     throw new Error("the migration has no catch-up between its markers");
+  }
 
   return text.slice(start, end);
 }
@@ -158,8 +159,10 @@ describe.skipIf(!ADMIN_URL)(
       const before = await written(tenant);
       const codes: string[] = [];
 
-      for (const writer of legacyWriters)
+      for (const writer of legacyWriters) {
         codes.push(`${writer} ${await legacyCall(writer, tenant, profile)}`);
+      }
+
       expect(codes).toEqual(legacyWriters.map((w) => `${w} 42883`));
       expect(await written(tenant)).toEqual(before);
     };
@@ -378,11 +381,20 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA, source, external, id.pDA],
           );
 
-        for (const blank of [NBSP, `${NBSP} ${NBSP}`, "\u200b", "\u3000\t", ""])
+        for (const blank of [
+          NBSP,
+          `${NBSP} ${NBSP}`,
+          "\u200b",
+          "\u3000\t",
+          "",
+        ]) {
           expect([blank, await insert(blank, "x-1")]).toEqual([blank, "23514"]);
+        }
 
-        for (const blank of [NBSP, "\u2028", "\ufeff"])
+        for (const blank of [NBSP, "\u2028", "\ufeff"]) {
           expect([blank, await insert("crm", blank)]).toEqual([blank, "23514"]);
+        }
+
         await db.query("set local role service_role");
         expect(await insert(" legacy crm ", " A-1 ")).toBeNull();
         await db.query("reset role");

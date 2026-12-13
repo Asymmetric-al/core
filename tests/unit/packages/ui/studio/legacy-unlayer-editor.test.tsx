@@ -66,7 +66,9 @@ vi.mock("next/dynamic", async () => {
     const onMount = React.useEffectEvent(() => {
       props.onLoad();
 
-      if (!state.deferReady) props.onReady(api);
+      if (!state.deferReady) {
+        props.onReady(api);
+      }
     });
 
     React.useImperativeHandle(ref, () => ({

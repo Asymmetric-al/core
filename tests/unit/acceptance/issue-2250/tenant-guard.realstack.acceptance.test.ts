@@ -203,7 +203,9 @@ function bareTargets(src: string, args: string[]): string[] {
   const decl = /\bdeclare\b([\s\S]*?)\bbegin\b/i.exec(body)?.[1] ?? "";
   const ok = new Set([..."set skip nowait strict of only".split(" "), ...args]);
 
-  for (const m of decl.matchAll(/(\w+)\s+[^;]+;/g)) ok.add(m[1]!.toLowerCase());
+  for (const m of decl.matchAll(/(\w+)\s+[^;]+;/g)) {
+    ok.add(m[1]!.toLowerCase());
+  }
 
   return [
     ...body.matchAll(
@@ -250,8 +252,10 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     try {
       await db.query(`begin; set local role ${role}`);
 
-      for (const sql of script.trim().split("\n"))
+      for (const sql of script.trim().split("\n")) {
         res.push(await db.query(sql));
+      }
+
       await db.query(end);
 
       return out();
@@ -351,14 +355,16 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       let expected: string[];
 
       if (fn.f.startsWith("tenant_guard.") && fn.owner === "tenant_guard")
-        // An entry point: one lane, never both, never PUBLIC or anon.
+      // An entry point: one lane, never both, never PUBLIC or anon.
+      {
         expected = ["authenticated", "service_role"].map(
           (g) => `tenant_guard definer sp=true acl=true ${g}`,
         );
-      else if (fn.f.startsWith("tenant_guard."))
-        // A helper: only the guard runs it.
+      } else if (fn.f.startsWith("tenant_guard."))
+      // A helper: only the guard runs it.
+      {
         expected = ["postgres invoker sp=true acl=true tenant_guard"];
-      else {
+      } else {
         // A wrapper: the lane of what it calls in tenant_guard, read from
         // its code with comments removed.
         const targets = callsIntoCommandSchemas(fn.body).filter((t: string) =>
@@ -374,7 +380,9 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         ];
       }
 
-      if (!expected.includes(shape(fn))) problems.push(`${fn.f}: ${shape(fn)}`);
+      if (!expected.includes(shape(fn))) {
+        problems.push(`${fn.f}: ${shape(fn)}`);
+      }
     }
 
     return { problems, names: fns.map((fn) => fn.f) };
@@ -427,15 +435,17 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     const problems: string[] = [];
 
     for (const f of fns) {
-      for (const target of bareTargets(f.prosrc, f.a))
+      for (const target of bareTargets(f.prosrc, f.a)) {
         problems.push(`${f.f}: bare ${target}`);
+      }
 
       if (
         /(?<![\w.])(enter|current_tenant_id|set_config|current_setting)\s*\(/i.test(
           f.prosrc,
         )
-      )
+      ) {
         problems.push(`${f.f}: unqualified guard helper or setting`);
+      }
     }
 
     return { problems, names: fns.map((f) => f.f as string) };

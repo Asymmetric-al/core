@@ -40,7 +40,9 @@ vi.mock("@supabase/ssr", () => ({
       }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({

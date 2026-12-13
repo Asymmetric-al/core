@@ -56,9 +56,14 @@ function fakeProvider(options: { down?: boolean } = {}) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
 
-    if (options.down) throw new TypeError("fetch failed");
+    if (options.down) {
+      throw new TypeError("fetch failed");
+    }
 
-    if (url.endsWith("/auth/v1/user")) return Response.json(USER);
+    if (url.endsWith("/auth/v1/user")) {
+      return Response.json(USER);
+    }
+
     throw new Error(`Unexpected request from Core's session route: ${url}`);
   });
 }

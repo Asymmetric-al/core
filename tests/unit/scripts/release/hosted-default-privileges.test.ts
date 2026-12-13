@@ -118,8 +118,10 @@ describe("hosted Supabase default privileges (one source)", () => {
       Object.keys(EXCEPTIONS).sort(),
     );
 
-    for (const [file, says] of Object.entries(EXCEPTIONS))
+    for (const [file, says] of Object.entries(EXCEPTIONS)) {
       expect(readFileSync(file, "utf8"), file).toContain(says);
+    }
+
     // The bootstrap's grant points at the platform's defaults.
     expect(
       readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf8"),

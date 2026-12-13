@@ -56,7 +56,9 @@ function fail(message) {
 }
 
 function readHead(value, ledger) {
-  if (value === null || value === undefined) return null;
+  if (value === null || value === undefined) {
+    return null;
+  }
 
   if (typeof value !== "string" || !HEAD_PATTERN.test(value)) {
     fail(`the ${ledger} head is not a migration name`);
@@ -107,7 +109,9 @@ export function parseReleaseHealth(value) {
 
 /** Reads the build heads that next.config inlined; null when absent or malformed. */
 export function parseBuildMigrationHeads(raw) {
-  if (typeof raw !== "string" || raw.length === 0) return null;
+  if (typeof raw !== "string" || raw.length === 0) {
+    return null;
+  }
 
   try {
     const parsed = JSON.parse(raw);
@@ -122,11 +126,17 @@ export function parseBuildMigrationHeads(raw) {
 }
 
 function compareLedger(build, database) {
-  if (build === null) return database === null ? "equal" : "ahead";
+  if (build === null) {
+    return database === null ? "equal" : "ahead";
+  }
 
-  if (database === null) return "behind";
+  if (database === null) {
+    return "behind";
+  }
 
-  if (database === build) return "equal";
+  if (database === build) {
+    return "equal";
+  }
 
   return database > build ? "ahead" : "behind";
 }
@@ -149,7 +159,9 @@ export function compareMigrationHeads(build, database) {
     };
   }
 
-  if (!build) return { status: "unknown", ledgers };
+  if (!build) {
+    return { status: "unknown", ledgers };
+  }
 
   const behind = MIGRATION_LEDGERS.some(
     (ledger) => ledgers[ledger].state === "behind",

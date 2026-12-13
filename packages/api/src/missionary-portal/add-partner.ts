@@ -83,8 +83,9 @@ export const POST = withOperation(
     });
 
     if (error) {
-      if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT)
+      if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT) {
         throw toApiHttpError(error);
+      }
 
       if (error.code === "23505" && error.hint === KEY_CONFLICT_HINT) {
         throw new ApiHttpError(
@@ -95,7 +96,10 @@ export const POST = withOperation(
 
       const refusal = error.code ? REFUSALS[error.code] : undefined;
 
-      if (refusal) throw new ApiHttpError(refusal[0], refusal[1]);
+      if (refusal) {
+        throw new ApiHttpError(refusal[0], refusal[1]);
+      }
+
       throw new Error(error.message || "add_partner failed.");
     }
 

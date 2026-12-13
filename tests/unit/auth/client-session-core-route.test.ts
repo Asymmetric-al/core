@@ -25,7 +25,10 @@ const PROFILE_B = { user_id: PERSON_B.id, first_name: "Bea" };
 async function signal(userId: string | null) {
   document.cookie = "asym-session=; max-age=0; path=/";
 
-  if (userId === null) return;
+  if (userId === null) {
+    return;
+  }
+
   document.cookie = `asym-session=${signalOf(userId)}; path=/`;
 }
 

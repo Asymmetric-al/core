@@ -155,18 +155,21 @@ describe.skipIf(!ADMIN_URL)(
           next = answer;
         },
         completeOutstanding() {
-          for (const finish of outstanding.splice(0)) finish();
+          for (const finish of outstanding.splice(0)) {
+            finish();
+          }
         },
         from: (bucket: string) => ({
           remove: async (paths: string[]) => {
             const key = `${bucket}/${paths.join(",")}`;
             dispatched.push(key);
 
-            if (next === "refused")
+            if (next === "refused") {
               return {
                 data: null,
                 error: { message: "Forbidden", status: 403, statusCode: "403" },
               };
+            }
 
             if (next === "transport_failure") {
               outstanding.push(() => present.delete(key));

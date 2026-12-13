@@ -111,11 +111,17 @@ function hintsOf(embed: string): string[] {
 }
 
 function directionOf(root: string | null, resource: string): Direction | null {
-  if (root === null || root === DYNAMIC_ROOT) return null;
+  if (root === null || root === DYNAMIC_ROOT) {
+    return null;
+  }
 
-  if (MONEY_SET.has(root) && TARGET_SET.has(resource)) return "money->target";
+  if (MONEY_SET.has(root) && TARGET_SET.has(resource)) {
+    return "money->target";
+  }
 
-  if (TARGET_SET.has(root) && MONEY_SET.has(resource)) return "target->money";
+  if (TARGET_SET.has(root) && MONEY_SET.has(resource)) {
+    return "target->money";
+  }
 
   return null;
 }
@@ -123,9 +129,13 @@ function directionOf(root: string | null, resource: string): Direction | null {
 function isRelationshipChoosingViolation(embed: string): boolean {
   const resource = resourceNameOf(embed);
 
-  if (FK_COL_SET.has(resource) || FK_CONSTRAINT_RE.test(resource)) return true;
+  if (FK_COL_SET.has(resource) || FK_CONSTRAINT_RE.test(resource)) {
+    return true;
+  }
 
-  if (SEVEN_TABLES.has(resource) && hintsOf(embed).length > 0) return true;
+  if (SEVEN_TABLES.has(resource) && hintsOf(embed).length > 0) {
+    return true;
+  }
 
   return false;
 }
@@ -194,20 +204,30 @@ function unwrapExpr(expr: ts.Expression): ts.Expression {
   let cur = expr;
 
   for (;;) {
-    if (ts.isParenthesizedExpression(cur)) cur = cur.expression;
-    else if (ts.isAsExpression(cur)) cur = cur.expression;
-    else if (ts.isSatisfiesExpression(cur)) cur = cur.expression;
-    else if (ts.isNonNullExpression(cur)) cur = cur.expression;
-    else if (ts.isAwaitExpression(cur)) cur = cur.expression;
-    else return cur;
+    if (ts.isParenthesizedExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isAsExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isSatisfiesExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isNonNullExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isAwaitExpression(cur)) {
+      cur = cur.expression;
+    } else {
+      return cur;
+    }
   }
 }
 
 function setOrDynamic(map: Map<string, string>, name: string, value: string) {
   const prev = map.get(name);
 
-  if (prev === undefined) map.set(name, value);
-  else if (prev !== value) map.set(name, DYNAMIC_ROOT);
+  if (prev === undefined) {
+    map.set(name, value);
+  } else if (prev !== value) {
+    map.set(name, DYNAMIC_ROOT);
+  }
 }
 
 function resolveTableArg(
@@ -237,7 +257,9 @@ function findFromRootInChain(
   while (ts.isCallExpression(cur)) {
     const callee = unwrapExpr(cur.expression);
 
-    if (!ts.isPropertyAccessExpression(callee)) return null;
+    if (!ts.isPropertyAccessExpression(callee)) {
+      return null;
+    }
 
     if (callee.name.text === "from" && cur.arguments.length >= 1) {
       return resolveTableArg(cur.arguments[0]!, stringConsts);
@@ -299,7 +321,9 @@ function resolveModuleFile(
     for (const ext of RESOLVE_EXTS) {
       const full = base + ext;
 
-      if (sources.has(full)) return full;
+      if (sources.has(full)) {
+        return full;
+      }
     }
   }
 
@@ -465,7 +489,10 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
       varRoots.set(key, set);
     }
 
-    if (set.has(root)) return false;
+    if (set.has(root)) {
+      return false;
+    }
+
     set.add(root);
 
     return true;
@@ -478,7 +505,9 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
   ): boolean => {
     const idx = indices.get(callerFile);
 
-    if (!idx) return false;
+    if (!idx) {
+      return false;
+    }
 
     if (idx.varDecls.has(name)) {
       return addVarRoot(callerFile, name, root);
@@ -517,13 +546,19 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
       const name = key.slice(sep + 1);
       const decl = indices.get(file)?.varDecls.get(name);
 
-      if (!decl) continue;
+      if (!decl) {
+        continue;
+      }
 
       for (const refId of decl.referencedIds) {
-        if (refId === name) continue;
+        if (refId === name) {
+          continue;
+        }
 
         for (const root of roots) {
-          if (resolveAndBind(file, refId, root)) changed = true;
+          if (resolveAndBind(file, refId, root)) {
+            changed = true;
+          }
         }
       }
     }
@@ -539,9 +574,13 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
       const pos = match.index;
       const inString = idx.stringSpans.some(([s, e]) => pos >= s && pos < e);
 
-      if (!inString) continue;
+      if (!inString) {
+        continue;
+      }
 
-      if (/!\s*$/.test(text.slice(Math.max(0, pos - 16), pos))) continue;
+      if (/!\s*$/.test(text.slice(Math.max(0, pos - 16), pos))) {
+        continue;
+      }
 
       const embed = match[0].replace(/\s+/g, "");
 
@@ -566,7 +605,9 @@ function scanSources(sources: Map<string, string>): FoundEmbed[] {
               ambiguousSameName = true;
             }
 
-            for (const root of roots) boundRoots.add(root);
+            for (const root of roots) {
+              boundRoots.add(root);
+            }
           }
         }
       }
@@ -615,7 +656,10 @@ function sourceFiles(): string[] {
 let cachedRepoEvaluation: Evaluation | null = null;
 
 function repoEvaluation(): Evaluation {
-  if (cachedRepoEvaluation) return cachedRepoEvaluation;
+  if (cachedRepoEvaluation) {
+    return cachedRepoEvaluation;
+  }
+
   const sources = new Map<string, string>();
 
   for (const file of [...new Set(sourceFiles())].sort()) {
@@ -709,7 +753,9 @@ describe("negative scanner cases (round N F1, round O A)", () => {
 
     expect(res.violations).toHaveLength(4);
 
-    for (const v of res.violations) expect(v).toContain(VIOLATION_REMEDY);
+    for (const v of res.violations) {
+      expect(v).toContain(VIOLATION_REMEDY);
+    }
   });
 
   it("refuses column-named embeds in a helper-passed string and on a money root", () => {
@@ -722,7 +768,9 @@ describe("negative scanner cases (round N F1, round O A)", () => {
 
     expect(helperRes.violations).toHaveLength(2);
 
-    for (const v of helperRes.violations) expect(v).toContain(VIOLATION_REMEDY);
+    for (const v of helperRes.violations) {
+      expect(v).toContain(VIOLATION_REMEDY);
+    }
 
     const directRes = evaluateEmbeds(
       scanText(
@@ -763,7 +811,9 @@ describe("negative scanner cases (round N F1, round O A)", () => {
 
     expect(res.violations).toHaveLength(4);
 
-    for (const v of res.violations) expect(v).toContain(VIOLATION_REMEDY);
+    for (const v of res.violations) {
+      expect(v).toContain(VIOLATION_REMEDY);
+    }
   });
 
   it("fails closed as dynamic when a root is non-literal or one builder name binds to two different roots", () => {

@@ -146,7 +146,9 @@ export async function ensureEveEngineeringMonitorConfigs(input: {
       ignoreDuplicates: true,
     });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function claimDueEveEngineeringMonitors(input: {
@@ -166,7 +168,9 @@ export async function claimDueEveEngineeringMonitors(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return z
     .array(configRowSchema)
@@ -197,7 +201,9 @@ export async function releaseEveEngineeringMonitorLease(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function createEveEngineeringMonitorRun(input: {
@@ -220,7 +226,9 @@ export async function createEveEngineeringMonitorRun(input: {
       started_at: input.startedAt,
     });
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function finishEveEngineeringMonitorRun(input: {
@@ -243,7 +251,9 @@ export async function finishEveEngineeringMonitorRun(input: {
     .eq("tenant_id", input.tenantId)
     .eq("id", input.runId);
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function loadEveEngineeringFindingByDedupe(input: {
@@ -258,7 +268,9 @@ export async function loadEveEngineeringFindingByDedupe(input: {
     .eq("dedupe_key", input.dedupeKey)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return data ? toFinding(data) : undefined;
 }
@@ -289,8 +301,9 @@ export async function upsertEveEngineeringFinding(input: {
     },
   );
 
-  if (error || !data)
+  if (error || !data) {
     throw new Error(error?.message ?? "Finding was not saved.");
+  }
 
   return toFinding(data);
 }
@@ -310,7 +323,9 @@ export async function recordEveEngineeringFindingDownstreamOutcome(input: {
     .eq("tenant_id", input.tenantId)
     .eq("id", input.findingId);
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function listDueEveEngineeringMonitorsForWorker(input: {
@@ -326,7 +341,9 @@ export async function listDueEveEngineeringMonitorsForWorker(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return z
     .array(z.object({ id: z.string(), tenant_id: z.string().uuid() }))
@@ -351,9 +368,13 @@ export async function claimEveEngineeringMonitorForWorker(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
-  if (!data) return null;
+  if (!data) {
+    return null;
+  }
 
   return toConfig(data);
 }
@@ -381,7 +402,9 @@ export async function releaseEveEngineeringMonitorLeaseForWorker(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function startEveEngineeringMonitorRunForWorker(input: {
@@ -403,7 +426,9 @@ export async function startEveEngineeringMonitorRunForWorker(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function finishEveEngineeringMonitorRunForWorker(input: {
@@ -425,7 +450,9 @@ export async function finishEveEngineeringMonitorRunForWorker(input: {
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function recordEveEngineeringFindingDownstreamOutcomeForWorker(input: {
@@ -441,7 +468,9 @@ export async function recordEveEngineeringFindingDownstreamOutcomeForWorker(inpu
     },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 }
 
 export async function loadEveEngineeringMonitorAdminView(input: {
@@ -479,7 +508,9 @@ export async function loadEveEngineeringMonitorAdminView(input: {
 
   const error = configs.error ?? findings.error ?? runs.error;
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return {
     configs: (configs.data ?? []).map(toConfig),

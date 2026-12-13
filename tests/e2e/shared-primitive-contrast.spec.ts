@@ -30,7 +30,10 @@ async function waitForFixtureAnimations(fixture: Locator) {
           (animation) => animation.playState === "running" || animation.pending,
         );
 
-      if (animations.length === 0) return finishedAnimations;
+      if (animations.length === 0) {
+        return finishedAnimations;
+      }
+
       await Promise.allSettled(
         animations.map((animation) => animation.finished),
       );
@@ -210,11 +213,12 @@ for (const theme of ["light", "dark"] as const) {
       for (const state of states) {
         expect(state.samples).toHaveLength(2);
 
-        for (const sample of state.samples)
+        for (const sample of state.samples) {
           expect(
             sample.ratio,
             `${theme}: ${state.focused}`,
           ).toBeGreaterThanOrEqual(4.5);
+        }
       }
 
       const colors = await remove.evaluate((element) => ({

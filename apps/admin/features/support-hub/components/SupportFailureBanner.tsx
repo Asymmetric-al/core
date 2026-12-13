@@ -27,7 +27,9 @@ export function SupportFailureBanner({
   const [retrying, setRetrying] = React.useState(false);
   const bannerRef = React.useRef<HTMLDivElement | null>(null);
 
-  if (!failure) return null;
+  if (!failure) {
+    return null;
+  }
 
   // Hand focus on before the banner unmounts, or it drops to the page body.
   // Focus the agent moved elsewhere during a retry stays where it is.

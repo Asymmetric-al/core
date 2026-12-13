@@ -337,16 +337,19 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.donation_saga_outbox SET attempt_count = 3 WHERE id = $1",
           "UPDATE public.donation_saga_outbox SET attempt_count = 0 WHERE id = $1",
           "UPDATE public.donation_saga_outbox SET status = 'completed' WHERE id = $1",
-        ])
+        ]) {
           results.push(refusal(await attempt(db, sql, [legacy.outbox_id])));
+        }
 
         for (const dropped of [
           "SELECT public.claim_donation_saga_event($1, gen_random_uuid())",
           "SELECT public.complete_donation_saga_event($1, gen_random_uuid(), 'pi_legacy', NULL, '{}'::jsonb)",
-        ])
+        ]) {
           expect((await attempt(db, dropped, [legacy.outbox_id])).code).toBe(
             "42883",
           );
+        }
+
         results.push(
           refusal(
             await attempt(
@@ -415,10 +418,12 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query("SAVEPOINT r1a_without");
 
-          for (const name of drop)
+          for (const name of drop) {
             await db.query(
               `ALTER TABLE public.donation_saga_outbox DROP CONSTRAINT ${name}`,
             );
+          }
+
           const r = await fn();
           await db.query("ROLLBACK TO SAVEPOINT r1a_without");
 
@@ -548,10 +553,12 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query("SAVEPOINT r1a_without_all");
 
-          for (const statement of statements)
+          for (const statement of statements) {
             await db.query(
               `ALTER TABLE public.donation_saga_outbox ${statement}`,
             );
+          }
+
           const r = await fn();
           await db.query("ROLLBACK TO SAVEPOINT r1a_without_all");
 
@@ -746,10 +753,11 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(sampled).toHaveLength(12);
 
-      for (const { conname, def } of sampled)
+      for (const { conname, def } of sampled) {
         expect(def, conname).toMatch(
           /^CHECK \(\(\(kind <> '(?:provider_request|legacy_saga)'::text\) OR \([\s\S]* IS TRUE\)\)\)$/,
         );
+      }
     });
   },
 );

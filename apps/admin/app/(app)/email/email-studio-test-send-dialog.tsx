@@ -54,7 +54,9 @@ export function EmailStudioTestSendDialog({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (!outcomeUnknown) onSend();
+            if (!outcomeUnknown) {
+              onSend();
+            }
           }}
         >
           <DialogHeader>

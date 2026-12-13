@@ -126,7 +126,9 @@ export async function loadEveRetentionAdminView(input: {
 }): Promise<EveRetentionAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve retention store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve retention store client is unavailable.");
+  }
 
   const [categories, artifacts, holds, lifecycle, expired] = await Promise.all([
     input.sessionClient
@@ -172,7 +174,9 @@ export async function loadEveRetentionAdminView(input: {
   ]);
 
   for (const result of [categories, artifacts, holds, lifecycle, expired]) {
-    if (result.error) throw new Error(result.error.message);
+    if (result.error) {
+      throw new Error(result.error.message);
+    }
   }
 
   const categoryRows = Array.isArray(categories.data) ? categories.data : [];

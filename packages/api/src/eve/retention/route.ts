@@ -118,7 +118,7 @@ export const POST = withOperation(
             ...mutation,
           });
 
-          if (run.failedSteps.length > 0)
+          if (run.failedSteps.length > 0) {
             return NextResponse.json(
               {
                 error: incompleteRunMessage(run.failedSteps),
@@ -127,6 +127,7 @@ export const POST = withOperation(
               } satisfies EveRetentionIncompleteRunAnswer,
               { status: 500 },
             );
+          }
 
           return NextResponse.json({
             result: run,

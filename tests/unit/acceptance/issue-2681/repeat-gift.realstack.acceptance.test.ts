@@ -135,7 +135,9 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const answer = (a: Awaited<ReturnType<typeof asService>>) => {
-      if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+      if (!a.ok) {
+        throw new Error(`refused: ${a.code} ${a.message}`);
+      }
 
       return a.rows[0]!.r as Outcome;
     };
@@ -457,18 +459,20 @@ describe.skipIf(!ADMIN_URL)(
           reading("succeeded", { amount: AMOUNT + 1 }),
           reading("succeeded", { livemode: true }),
           { [open.pi]: { fault: true } },
-        ])
+        ]) {
           expect(
             await check(db, { ...r, key: randomUUID() }, unclear),
           ).toMatchObject({ outcome: "check_unavailable" });
+        }
 
         for (const none of [
           reading("requires_payment_method"),
           reading("canceled"),
-        ])
+        ]) {
           expect(await check(db, { ...r, key: randomUUID() }, none)).toEqual({
             state: "clear",
           });
+        }
       }));
 
     it("bot round B1: a reading that matches the gift but gives no status, absent or null, is uncertain and pauses; clear on that key is then refused as stale and starts no gift", () =>
@@ -630,10 +634,12 @@ describe.skipIf(!ADMIN_URL)(
           ["confirmed_unchecked", r, "22023 repeat_check_mismatch"],
           ["clear", r, "22023 repeat_check_stale"],
           ["anything", r, "22023 repeat_check_invalid"],
-        ] as const)
+        ] as const) {
           expect(
             refusal(await checked(db, request as GiftRequest, decision)),
           ).toBe(expected);
+        }
+
         expect(await counts()).toEqual(before);
 
         await role(db, null);
@@ -1010,7 +1016,10 @@ describe.skipIf(!ADMIN_URL)(
         const many = await donorLogin(db, w.A);
         const rm = signed(w.hostsA.home, w.A.fund, many);
 
-        for (let n = 0; n < 4; n += 1) await prior(db, w.A, rm, null);
+        for (let n = 0; n < 4; n += 1) {
+          await prior(db, w.A, rm, null);
+        }
+
         expect(await check(db, rm)).toMatchObject({
           outcome: "check_unavailable",
           reason: "scan_past_cap",
@@ -1018,8 +1027,10 @@ describe.skipIf(!ADMIN_URL)(
         const crowd = await donorLogin(db, w.A);
         const rc = signed(w.hostsA.home, w.A.fund, crowd);
 
-        for (let n = 0; n < 21; n += 1)
+        for (let n = 0; n < 21; n += 1) {
           begun(await begin(db, { ...rc, key: randomUUID() }));
+        }
+
         expect(await check(db, rc)).toMatchObject({
           outcome: "check_unavailable",
           reason: "scan_past_cap",
@@ -1044,8 +1055,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(await take(kept)).toMatchObject({ admitted: true });
         let refused = false;
 
-        for (let n = 0; n < 40 && !refused; n += 1)
+        for (let n = 0; n < 40 && !refused; n += 1) {
           refused = (await take(randomUUID())).admitted === false;
+        }
+
         expect(refused).toBe(true);
         expect(await take(kept)).toMatchObject({ admitted: true });
       }));
@@ -1287,7 +1300,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].past as boolean;
 
-          if (past) break;
+          if (past) {
+            break;
+          }
+
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
 
@@ -1314,7 +1330,7 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    for (const writer of ["settlement", "provider result", "sweep"] as const)
+    for (const writer of ["settlement", "provider result", "sweep"] as const) {
       it(`addendum B1, two sessions, ${writer}: each side holds its first lock before the other takes its first; nothing is aborted as a deadlock and each side answers its rule`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
@@ -1399,6 +1415,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(code(second)).toBe("ok");
           }
         }));
+    }
 
     it("addendum B5: a paid_while_parked case counts the gift as paid from its payment, in the check and in clear's stale guard", () =>
       inTx(db, async () => {
@@ -1439,7 +1456,7 @@ describe.skipIf(!ADMIN_URL)(
     for (const other of [
       "a claim of another key's request",
       "a settlement",
-    ] as const)
+    ] as const) {
       it(`addendum B5, two sessions, clear first: clear holds the login's gifts and their requests, ${other} waits, and both then commit`, () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await db.query("BEGIN");
@@ -1494,6 +1511,7 @@ describe.skipIf(!ADMIN_URL)(
             second: said(answer),
           }).toEqual({ waited: true, first: "committed", second: "committed" });
         }));
+    }
 
     it("after a second donor is refused, an inactive fund, excessive fee cover and an inactive organization still fail before any pause", () =>
       inTx(db, async () => {

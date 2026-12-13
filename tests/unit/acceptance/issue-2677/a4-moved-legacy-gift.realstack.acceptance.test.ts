@@ -419,13 +419,17 @@ describe.skipIf(!ADMIN_URL)(
                   String(right[column]),
                 );
 
-                if (compared !== 0) return compared;
+                if (compared !== 0) {
+                  return compared;
+                }
               }
 
               return 0;
             });
 
-            if (window) rows = rows.slice(window[0], window[1] + 1);
+            if (window) {
+              rows = rows.slice(window[0], window[1] + 1);
+            }
 
             if (source === tables.donations) {
               rows = rows.map(({ is_anonymous, donor_worker_id, ...gift }) => ({
@@ -781,9 +785,13 @@ describe.skipIf(!ADMIN_URL)(
         const weights = Array.from({ length: lines }, () => {
           const pick = next(6);
 
-          if (pick === 0) return 0;
+          if (pick === 0) {
+            return 0;
+          }
 
-          if (pick === 1) return 2500;
+          if (pick === 1) {
+            return 2500;
+          }
 
           return next(20_000);
         });
@@ -1053,7 +1061,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(refused.ok).toBe(false);
 
-      if (!refused.ok) expect(refused.code).toBe("42501");
+      if (!refused.ok) {
+        expect(refused.code).toBe("42501");
+      }
     });
 
     it("is a definer reader owned by postgres that only authenticated may execute", async () => {

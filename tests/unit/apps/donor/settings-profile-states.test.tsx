@@ -142,8 +142,10 @@ it("shows a read-only profile as read-only instead of discarding edits", async (
     expect(screen.getByText(/Your profile is read-only/)).toBeTruthy(),
   );
 
-  for (const name of ["First name", "Last name", "Phone"])
+  for (const name of ["First name", "Last name", "Phone"]) {
     expect(textbox(name).readOnly).toBe(true);
+  }
+
   expect(
     screen.getByRole<HTMLButtonElement>("button", { name: "Change photo" })
       .disabled,

@@ -53,8 +53,9 @@ type ProtectedRow = {
 const encoded = (text: string, times: number) => {
   let value = text;
 
-  for (let round = 1; round < times; round += 1)
+  for (let round = 1; round < times; round += 1) {
     value = value.replace(/%/g, "%25");
+  }
 
   return value;
 };
@@ -370,7 +371,9 @@ const SUB_ROLE_CONTAINED = SUB_ROLE_FORMS.flatMap(([shape, path, plain]) =>
 );
 
 async function answerOf(response: Response | null) {
-  if (response === null) return null;
+  if (response === null) {
+    return null;
+  }
 
   return {
     status: response.status,

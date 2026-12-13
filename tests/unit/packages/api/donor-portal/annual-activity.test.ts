@@ -138,15 +138,22 @@ describe("annual giving activity download", () => {
   ])("refuses a %s before emitting any download", async (fault) => {
     const rows = pages();
 
-    if (fault === "missing page") rows.pop();
+    if (fault === "missing page") {
+      rows.pop();
+    }
 
-    if (fault === "short page") rows[0]!.gifts.pop();
+    if (fault === "short page") {
+      rows[0]!.gifts.pop();
+    }
 
-    if (fault === "duplicate gift")
+    if (fault === "duplicate gift") {
       rows[2]!.gifts[0]!.id = rows[0]!.gifts[0]!.id;
+    }
 
-    if (fault === "invalid amount")
+    if (fault === "invalid amount") {
       rows[0]!.gifts[0]!.gross = Number.MAX_SAFE_INTEGER + 1;
+    }
+
     h.order.mockResolvedValue({
       data: rows,
       count: fault === "missing count" ? null : 3,
@@ -165,22 +172,28 @@ describe("annual giving activity download", () => {
     "signed out",
     "no linked donor",
   ])("conceals the export from %s", async (kind) => {
-    if (kind === "no linked donor")
+    if (kind === "no linked donor") {
       h.order.mockResolvedValue({ data: [], count: 0, error: null });
-    else if (kind === "signed out")
+    } else if (kind === "signed out") {
       h.auth.mockResolvedValue({ userId: null, isAuthenticated: false });
-    else if (kind === "no profile")
+    } else if (kind === "no profile") {
       h.auth.mockResolvedValue({
         ...context("donor"),
         profileId: null,
         isAuthenticated: false,
       });
-    else h.auth.mockResolvedValue(context(kind as "staff" | "missionary"));
+    } else {
+      h.auth.mockResolvedValue(context(kind as "staff" | "missionary"));
+    }
+
     const res = await download();
     expect(res.status).toBe(kind === "signed out" ? 401 : 404);
     expect(res.headers.has("content-disposition")).toBe(false);
 
-    if (kind !== "no linked donor") expect(h.rpc).not.toHaveBeenCalled();
+    if (kind !== "no linked donor") {
+      expect(h.rpc).not.toHaveBeenCalled();
+    }
+
     expect(h.send).not.toHaveBeenCalled();
   });
 

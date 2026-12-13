@@ -441,7 +441,9 @@ describe("GET /api/admin/contributions posted rows session routing", () => {
         from(table: string) {
           const query = base.from(table);
 
-          if (table !== "donations") return query;
+          if (table !== "donations") {
+            return query;
+          }
 
           const wrapped = Object.assign(query, {
             or() {

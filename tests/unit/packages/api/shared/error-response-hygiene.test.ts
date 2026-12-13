@@ -50,7 +50,9 @@ function gitGrepFiles(pattern: string): string[] {
     },
   );
 
-  if (result.status === 1) return [];
+  if (result.status === 1) {
+    return [];
+  }
 
   if (result.status !== 0) {
     throw new Error(`git grep failed: ${result.stderr}`);
@@ -77,9 +79,13 @@ function unwrapExpression(node: ts.Expression): ts.Expression {
 function getBaseIdentifierName(expr: ts.Expression): string | null {
   const unwrapped = unwrapExpression(expr);
 
-  if (ts.isIdentifier(unwrapped)) return unwrapped.text;
+  if (ts.isIdentifier(unwrapped)) {
+    return unwrapped.text;
+  }
 
-  if (ts.isPropertyAccessExpression(unwrapped)) return unwrapped.name.text;
+  if (ts.isPropertyAccessExpression(unwrapped)) {
+    return unwrapped.name.text;
+  }
 
   return null;
 }
@@ -201,7 +207,9 @@ function isInsideSafeInstanceofGuard(
 
     if (ts.isBlock(current)) {
       for (const stmt of current.statements) {
-        if (stmt.end > node.pos) break;
+        if (stmt.end > node.pos) {
+          break;
+        }
 
         if (
           ts.isIfStatement(stmt) &&

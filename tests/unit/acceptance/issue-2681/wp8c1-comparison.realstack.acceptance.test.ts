@@ -459,11 +459,13 @@ describe.skipIf(!ADMIN_URL)(
           window_from: null,
         });
 
-        for (const odd of [bound + 0.5, String(bound), -1, true])
+        for (const odd of [bound + 0.5, String(bound), -1, true]) {
           expect(
             await compare(accountRow, bounded(page([], false, a!.id), odd)),
             JSON.stringify(odd),
           ).toEqual({ refusal: "22023 comparison_page_malformed" });
+        }
+
         expect(await windowOf(accountRow)).toEqual({
           payments_cursor: null,
           window_from: null,
@@ -494,7 +496,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).toMatchObject({ outcome: "compared", payments_cursor: a!.id });
 
-        for (const stale of ["pi_elsewhere1", null])
+        for (const stale of ["pi_elsewhere1", null]) {
           expect(
             await compare(
               accountRow,
@@ -502,6 +504,8 @@ describe.skipIf(!ADMIN_URL)(
             ),
             JSON.stringify(stale),
           ).toEqual({ refusal: "22023 comparison_cursor_changed" });
+        }
+
         expect(await windowOf(accountRow)).toEqual({
           payments_cursor: a!.id,
           window_from: bound,
@@ -515,7 +519,7 @@ describe.skipIf(!ADMIN_URL)(
           await compare(accountRow, continuing(page([c!]), bound, b!.id)),
         ).toMatchObject({ complete: true, payments_cursor: null });
 
-        for (const odd of ["ch_notapayment", 7, true])
+        for (const odd of ["ch_notapayment", 7, true]) {
           expect(
             await compare(
               accountRow,
@@ -523,6 +527,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
             JSON.stringify(odd),
           ).toEqual({ refusal: "22023 comparison_page_malformed" });
+        }
       }));
 
     it("two sessions (PR 2901 review, note 4): two ticks that continue a pass from the same stored cursor take the first page only; the second, from a cursor the database no longer holds, waits, is refused, and the stored cursor stays the first's", () =>
@@ -844,10 +849,11 @@ describe.skipIf(!ADMIN_URL)(
           { ...payment(), object: "charge" },
           { ...payment(), livemode: "true" },
           (({ livemode: _ignored, ...rest }) => rest)(payment()),
-        ])
+        ]) {
           expect(await compare(accountRow, page([odd as never]))).toEqual({
             refusal: "22023 comparison_page_malformed",
           });
+        }
       }));
     it("addendum A5: a reconciliation case is refused unless its account, its mode and the provider's object are all present", () =>
       inTx(db, async () => {

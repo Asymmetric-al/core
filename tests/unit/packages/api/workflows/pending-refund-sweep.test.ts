@@ -72,7 +72,9 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
       .mockResolvedValueOnce([unknown])
       .mockResolvedValue([]);
     state.adopt.mockImplementation(async ({ attempt }) => {
-      if (attempt.id !== unknown.id) throw new Error("row unavailable");
+      if (attempt.id !== unknown.id) {
+        throw new Error("row unavailable");
+      }
 
       return true;
     });
@@ -256,7 +258,9 @@ describe("a bounded legacy refund sweep per tick", () => {
         .map((id) => ({ id })),
     );
     state.adopt.mockImplementation(async ({ attempt }) => {
-      if (attempt.id !== "0040") throw new Error("row unavailable");
+      if (attempt.id !== "0040") {
+        throw new Error("row unavailable");
+      }
 
       return true;
     });

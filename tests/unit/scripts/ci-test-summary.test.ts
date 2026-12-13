@@ -19,8 +19,9 @@ import GuardedFailureSummary from "../../../scripts/ci/guarded-failure-summary.c
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 it("reports each failed test and collection failure, with its file rerun, and preserves Vitest's exit status", () => {
@@ -255,8 +256,9 @@ function reporterFixture() {
   };
 
   for (const key of Object.keys(env)) {
-    if (key.startsWith("VITEST") || key === "GITHUB_STEP_SUMMARY")
+    if (key.startsWith("VITEST") || key === "GITHUB_STEP_SUMMARY") {
       delete (env as NodeJS.ProcessEnv)[key];
+    }
   }
 
   return { root, env };
@@ -333,7 +335,9 @@ it.each(["missing", "load", "event"])(
         /summary (?:load|event|finish) broke|Failed to load custom Reporter/,
       );
 
-      if (expected) expect(result.output).toContain("::error");
+      if (expected) {
+        expect(result.output).toContain("::error");
+      }
     }
   },
   60_000,

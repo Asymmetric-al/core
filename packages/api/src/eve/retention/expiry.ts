@@ -183,7 +183,10 @@ function isMatchingBusyRelease(
   answer: RpcAnswer,
   anchor: { readonly id: string; readonly tenant_id: string },
 ): boolean {
-  if (answer.error) return false;
+  if (answer.error) {
+    return false;
+  }
+
   const parsed = artifactReportSchema.safeParse(answer.data);
 
   return (
@@ -209,7 +212,9 @@ async function releaseWithinBudget(
     const remainingMs =
       EVE_RETENTION_STEP_BUDGET_MS - (performance.now() - startedAt);
 
-    if (remainingMs <= 0) break;
+    if (remainingMs <= 0) {
+      break;
+    }
 
     const delayMs = Math.min(
       remainingMs,
@@ -219,7 +224,10 @@ async function releaseWithinBudget(
 
     await new Promise((resolve) => setTimeout(resolve, delayMs));
 
-    if (!mayRepeat()) break;
+    if (!mayRepeat()) {
+      break;
+    }
+
     retry += 1;
     answer = await askOnceMore(ask, mayRepeat);
   }
@@ -292,7 +300,10 @@ async function removeObject(
 
     const { error } = result;
 
-    if (!error) return "removed";
+    if (!error) {
+      return "removed";
+    }
+
     const status = (error as { status?: unknown }).status;
 
     return typeof status === "number" && DEFINITE_STORAGE_REFUSALS.has(status)
@@ -321,7 +332,10 @@ export async function expireEveReplayArtifacts(
     { p_limit: page + 1 },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const listed = artifactAnchorListSchema.parse(data ?? []);
   const startedAt = performance.now();
   const step = { claimed: 0, expired: 0, released: 0, skipped: 0, failed: 0 };
@@ -340,9 +354,14 @@ export async function expireEveReplayArtifacts(
   let refusal: string | undefined;
 
   for (const anchor of listed) {
-    if (attempted - busyClaims >= page) break;
+    if (attempted - busyClaims >= page) {
+      break;
+    }
 
-    if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) break;
+    if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) {
+      break;
+    }
+
     attempted += 1;
 
     const claim = await askOnceMore(
@@ -360,7 +379,9 @@ export async function expireEveReplayArtifacts(
 
     refusal = runRefusal(claim);
 
-    if (refusal !== undefined) break;
+    if (refusal !== undefined) {
+      break;
+    }
 
     const claimed = claim.error
       ? null
@@ -411,7 +432,9 @@ export async function expireEveReplayArtifacts(
 
     const removed = removal === "removed";
 
-    if (!removed) fail(anchor.id, STORAGE_FAILURE);
+    if (!removed) {
+      fail(anchor.id, STORAGE_FAILURE);
+    }
 
     if (
       removal === "uncertain" ||
@@ -451,7 +474,9 @@ export async function expireEveReplayArtifacts(
 
     refusal = runRefusal(report);
 
-    if (refusal !== undefined) break;
+    if (refusal !== undefined) {
+      break;
+    }
 
     const reported = report.error
       ? null
@@ -484,16 +509,23 @@ export async function expireEveReplayArtifacts(
     }
 
     if (!removed) {
-      if (reported.data.released) step.released += 1;
-      else pending += 1;
+      if (reported.data.released) {
+        step.released += 1;
+      } else {
+        pending += 1;
+      }
+
       continue;
     }
 
-    if (reported.data.expired) step.expired += 1;
-    else {
+    if (reported.data.expired) {
+      step.expired += 1;
+    } else {
       step.skipped += 1;
 
-      if (reported.data.busy || reported.data.held) pending += 1;
+      if (reported.data.busy || reported.data.held) {
+        pending += 1;
+      }
     }
   }
 
@@ -527,7 +559,10 @@ export async function expireEveRetentionRecords(
     { p_limit: page + 1 },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const listed = recordAnchorListSchema.parse(data ?? []);
   const auditEvents = listed.filter((anchor) => anchor.kind === "audit_event");
   const runSummaries = listed.filter((anchor) => anchor.kind === "run_summary");
@@ -545,7 +580,10 @@ export async function expireEveRetentionRecords(
   let refusal: string | undefined;
 
   for (const anchor of anchors) {
-    if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) break;
+    if (performance.now() - startedAt >= EVE_RETENTION_STEP_BUDGET_MS) {
+      break;
+    }
+
     attempted += 1;
     const auditEvent = anchor.kind === "audit_event";
 
@@ -566,7 +604,9 @@ export async function expireEveRetentionRecords(
 
     refusal = runRefusal(answer);
 
-    if (refusal !== undefined) break;
+    if (refusal !== undefined) {
+      break;
+    }
 
     const parsed = answer.error
       ? null
@@ -603,12 +643,16 @@ export async function expireEveRetentionRecords(
       break;
     }
 
-    if (parsed.data.expired) step.expired += 1;
-    else if (parsed.data.referenced) step.referenced += 1;
-    else {
+    if (parsed.data.expired) {
+      step.expired += 1;
+    } else if (parsed.data.referenced) {
+      step.referenced += 1;
+    } else {
       step.skipped += 1;
 
-      if (parsed.data.busy) busy += 1;
+      if (parsed.data.busy) {
+        busy += 1;
+      }
     }
   }
 
@@ -641,7 +685,9 @@ export async function expireEveUnownedRetentionRecords(
     { p_limit: pageOf(input.limit, RECORD_PAGE_MAX) },
   );
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return unownedAnswerSchema.parse(data);
 }
@@ -672,7 +718,10 @@ async function launchManifests(
     { p_limit: input.limit },
   );
 
-  if (listed.error) throw new Error(listed.error.message);
+  if (listed.error) {
+    throw new Error(listed.error.message);
+  }
+
   let removed = 0;
 
   for (const manifest of listedManifestsSchema.parse(listed.data ?? [])) {
@@ -683,20 +732,28 @@ async function launchManifests(
       { p_manifest_id: manifest.id },
     );
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
+
     const answer = manifestAnswerSchema.parse(data);
 
-    if ("outcome" in answer) continue;
+    if ("outcome" in answer) {
+      continue;
+    }
 
     if (
       answer.tenant_id !== manifest.tenant_id ||
       answer.manifest_id !== manifest.id
-    )
+    ) {
       throw new Error(
         "Retention launch manifest expiry answered for another organization.",
       );
+    }
 
-    if (!answer.busy && answer.removed) removed += 1;
+    if (!answer.busy && answer.removed) {
+      removed += 1;
+    }
   }
 
   return removed;
@@ -727,10 +784,13 @@ export async function runEveRetentionSteps(
         ? value.refusal
         : undefined;
 
-    if (typeof refusal === "string") stepErrors[step] = refusal;
+    if (typeof refusal === "string") {
+      stepErrors[step] = refusal;
+    }
 
-    if (value === null || failed(value) || typeof refusal === "string")
+    if (value === null || failed(value) || typeof refusal === "string") {
       failedSteps.push(step);
+    }
 
     return value;
   };

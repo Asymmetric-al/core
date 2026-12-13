@@ -86,13 +86,18 @@ export default async function setup(){
 
 afterEach(() => {
   if (child && child.exitCode === null && child.signalCode === null) {
-    if (process.platform === "win32") child.kill("SIGKILL");
-    else process.kill(-child.pid!, "SIGKILL");
+    if (process.platform === "win32") {
+      child.kill("SIGKILL");
+    } else {
+      process.kill(-child.pid!, "SIGKILL");
+    }
   }
 
   child = undefined;
 
-  if (directory) rmSync(directory, { recursive: true, force: true });
+  if (directory) {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 it("invalidates the previous PASS before a global setup hang can be hard-killed", async () => {
@@ -112,8 +117,12 @@ it("invalidates the previous PASS before a global setup hang can be hard-killed"
     interval: 25,
   });
 
-  if (process.platform === "win32") child.kill("SIGKILL");
-  else process.kill(-child.pid!, "SIGKILL");
+  if (process.platform === "win32") {
+    child.kill("SIGKILL");
+  } else {
+    process.kill(-child.pid!, "SIGKILL");
+  }
+
   await closed;
   expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
   const status = JSON.parse(readFileSync(statusFile, "utf8"));

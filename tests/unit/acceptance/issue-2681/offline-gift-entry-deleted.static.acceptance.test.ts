@@ -28,19 +28,30 @@ function routePattern(file: string): RegExp | null {
         .replace(/\.[^.]+$/, "")
         .split("/");
 
-  if (!isApp && segments.at(-1) === "index") segments.pop();
+  if (!isApp && segments.at(-1) === "index") {
+    segments.pop();
+  }
+
   let pattern = "";
 
   for (const segment of segments) {
-    if (isApp && segment.startsWith("_")) return null;
+    if (isApp && segment.startsWith("_")) {
+      return null;
+    }
 
-    if (isApp && (/^\(.*\)$/.test(segment) || segment.startsWith("@")))
+    if (isApp && (/^\(.*\)$/.test(segment) || segment.startsWith("@"))) {
       continue;
+    }
 
-    if (/^\[\[\.\.\..+\]\]$/.test(segment)) pattern += "(?:/[^/]+)*";
-    else if (/^\[\.\.\..+\]$/.test(segment)) pattern += "(?:/[^/]+)+";
-    else if (/^\[.+\]$/.test(segment)) pattern += "/[^/]+";
-    else pattern += `/${segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+    if (/^\[\[\.\.\..+\]\]$/.test(segment)) {
+      pattern += "(?:/[^/]+)*";
+    } else if (/^\[\.\.\..+\]$/.test(segment)) {
+      pattern += "(?:/[^/]+)+";
+    } else if (/^\[.+\]$/.test(segment)) {
+      pattern += "/[^/]+";
+    } else {
+      pattern += `/${segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`;
+    }
   }
 
   return new RegExp(`^${pattern || "/"}$`);

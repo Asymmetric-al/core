@@ -35,8 +35,10 @@ export async function seedDirectory(db: pg.Client) {
 
   const marker = await db.query("SELECT platform.environment_kind() AS kind");
 
-  if (marker.rows[0]?.kind !== "disposable")
+  if (marker.rows[0]?.kind !== "disposable") {
     throw new Error("The fixture requires a disposable database.");
+  }
+
   const giving = await createGivingWorld(db, journeyAccounts());
   const world = await seedReleaseWorld(db, giving);
   const assets = [];
@@ -72,8 +74,9 @@ export async function seedDirectory(db: pg.Client) {
 
     await response.arrayBuffer();
 
-    if (response.status !== 200)
+    if (response.status !== 200) {
       throw new Error(`Fixture upload returned ${response.status}.`);
+    }
 
     const variants = {
       w960: {

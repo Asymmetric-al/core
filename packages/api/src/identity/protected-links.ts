@@ -39,12 +39,16 @@ async function callLinks(
 ): Promise<unknown> {
   const { client } = getAdminClient();
 
-  if (!client) throw new ProtectedLinksUnavailableError();
+  if (!client) {
+    throw new ProtectedLinksUnavailableError();
+  }
 
   try {
     const { data, error } = await client.rpc(name, args);
 
-    if (error) throw new ProtectedLinksUnavailableError();
+    if (error) {
+      throw new ProtectedLinksUnavailableError();
+    }
 
     return data;
   } catch {
@@ -58,8 +62,9 @@ async function answerOf(
 ): Promise<Record<string, unknown>> {
   const data = await callLinks(name, args);
 
-  if (!data || typeof data !== "object" || Array.isArray(data))
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
     throw new ProtectedLinksUnavailableError();
+  }
 
   return data as Record<string, unknown>;
 }
@@ -94,11 +99,16 @@ export async function issueProtectedLink(link: {
     },
   );
 
-  if (answer.issued !== true) return null;
+  if (answer.issued !== true) {
+    return null;
+  }
+
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
 
-  if (!host || !expiresAt) throw new ProtectedLinksUnavailableError();
+  if (!host || !expiresAt) {
+    throw new ProtectedLinksUnavailableError();
+  }
 
   return { host, expiresAt };
 }
@@ -124,11 +134,16 @@ export async function issueInvitationLink(link: {
     p_lifetime_seconds: link.lifetimeSeconds,
   });
 
-  if (answer.issued !== true) return null;
+  if (answer.issued !== true) {
+    return null;
+  }
+
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
 
-  if (!host || !expiresAt) throw new ProtectedLinksUnavailableError();
+  if (!host || !expiresAt) {
+    throw new ProtectedLinksUnavailableError();
+  }
 
   return { host, expiresAt };
 }
@@ -150,12 +165,17 @@ export async function issueAccountClaimLink(link: {
     p_token_sha256: bytea(link.tokenSha256),
   });
 
-  if (answer.issued !== true) return null;
+  if (answer.issued !== true) {
+    return null;
+  }
+
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
   const email = text(answer.email);
 
-  if (!host || !expiresAt || !email) throw new ProtectedLinksUnavailableError();
+  if (!host || !expiresAt || !email) {
+    throw new ProtectedLinksUnavailableError();
+  }
 
   return { host, expiresAt, email };
 }
@@ -214,20 +234,24 @@ export async function redeemProtectedLink(link: {
   if (answer.status === "redeemed") {
     const sealed = base64Bytes(answer.sealed_credential);
 
-    if (!kind || !surface || !sealed || landingSeconds === null)
+    if (!kind || !surface || !sealed || landingSeconds === null) {
       throw new ProtectedLinksUnavailableError();
+    }
 
     return { status: "redeemed", kind, surface, sealed, landingSeconds };
   }
 
   if (answer.status === "resumed") {
-    if (!kind || !surface || landingSeconds === null)
+    if (!kind || !surface || landingSeconds === null) {
       throw new ProtectedLinksUnavailableError();
+    }
 
     return { status: "resumed", kind, surface, landingSeconds };
   }
 
-  if (answer.status === "replayed") return { status: "replayed" };
+  if (answer.status === "replayed") {
+    return { status: "replayed" };
+  }
 
   return { status: "refused" };
 }
@@ -288,8 +312,9 @@ export async function pressProtectedLink(link: {
   if (answer.status === "sealable") {
     const sealed = base64Bytes(answer.sealed_credential);
 
-    if (!kind || !surface || !sealed)
+    if (!kind || !surface || !sealed) {
       throw new ProtectedLinksUnavailableError();
+    }
 
     return {
       status: "sealable",
@@ -301,8 +326,9 @@ export async function pressProtectedLink(link: {
   }
 
   if (answer.status === "redeemed" || answer.status === "resumed") {
-    if (!kind || !surface || landingSeconds === null)
+    if (!kind || !surface || landingSeconds === null) {
       throw new ProtectedLinksUnavailableError();
+    }
 
     return answer.status === "redeemed"
       ? { status: "redeemed", kind, surface, landingSeconds }
@@ -315,7 +341,9 @@ export async function pressProtectedLink(link: {
         };
   }
 
-  if (answer.status === "replayed") return { status: "replayed" };
+  if (answer.status === "replayed") {
+    return { status: "replayed" };
+  }
 
   return { status: "refused" };
 }
@@ -369,8 +397,9 @@ export async function readProtectedLanding(
       answer.state === "landed") &&
     kind &&
     surface
-  )
+  ) {
     return { status: "live", state: answer.state, kind, surface };
+  }
 
   return { status: "refused" };
 }
@@ -400,7 +429,9 @@ export async function openProtectedLanding(
   if (answer.status === "sealed" || answer.status === "session") {
     const sealed = base64Bytes(answer.sealed_credential);
 
-    if (!recipientUserId || !sealed) throw new ProtectedLinksUnavailableError();
+    if (!recipientUserId || !sealed) {
+      throw new ProtectedLinksUnavailableError();
+    }
 
     return answer.status === "sealed"
       ? {
@@ -413,7 +444,9 @@ export async function openProtectedLanding(
   }
 
   if (answer.status === "open") {
-    if (!recipientUserId) throw new ProtectedLinksUnavailableError();
+    if (!recipientUserId) {
+      throw new ProtectedLinksUnavailableError();
+    }
 
     return { status: "open", recipientUserId };
   }
@@ -500,12 +533,16 @@ export async function issueAddressChange(request: {
     p_expected_epoch: request.expectedEpoch,
   });
 
-  if (answer.issued !== true) return null;
+  if (answer.issued !== true) {
+    return null;
+  }
+
   const host = text(answer.host);
   const expiresAt = text(answer.expires_at);
 
-  if (!host || !expiresAt || typeof answer.deliver_new !== "boolean")
+  if (!host || !expiresAt || typeof answer.deliver_new !== "boolean") {
     throw new ProtectedLinksUnavailableError();
+  }
 
   return { host, expiresAt, deliverNew: answer.deliver_new };
 }
@@ -534,14 +571,16 @@ export async function recordAddressChange(
     const newEmail = text(answer.new_email);
     const oldEmail = text(answer.old_email);
 
-    if (!requestId || !newEmail || !oldEmail)
+    if (!requestId || !newEmail || !oldEmail) {
       throw new ProtectedLinksUnavailableError();
+    }
 
     return { status: "ready", requestId, newEmail, oldEmail };
   }
 
-  if (answer.status === "waiting" || answer.status === "declined")
+  if (answer.status === "waiting" || answer.status === "declined") {
     return { status: answer.status };
+  }
 
   return { status: "refused" };
 }
@@ -597,13 +636,19 @@ export async function admitLinkRecipient(
 }
 
 function oneRow(data: unknown): Record<string, unknown> | null {
-  if (!Array.isArray(data)) throw new ProtectedLinksUnavailableError();
+  if (!Array.isArray(data)) {
+    throw new ProtectedLinksUnavailableError();
+  }
 
-  if (data.length === 0) return null;
+  if (data.length === 0) {
+    return null;
+  }
+
   const row: unknown = data[0];
 
-  if (data.length !== 1 || !row || typeof row !== "object")
+  if (data.length !== 1 || !row || typeof row !== "object") {
     throw new ProtectedLinksUnavailableError();
+  }
 
   return row as Record<string, unknown>;
 }
@@ -618,13 +663,20 @@ export async function readSoleRecoveryAssignment(
     await callLinks("sole_recovery_membership", { p_email: email }),
   );
 
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
 
-  if (row.membership_id === null && row.tenant_id === null) return null;
+  if (row.membership_id === null && row.tenant_id === null) {
+    return null;
+  }
+
   const membershipId = canonicalId(row.membership_id);
   const tenantId = canonicalId(row.tenant_id);
 
-  if (!membershipId || !tenantId) throw new ProtectedLinksUnavailableError();
+  if (!membershipId || !tenantId) {
+    throw new ProtectedLinksUnavailableError();
+  }
 
   return { membershipId, tenantId };
 }
@@ -638,13 +690,17 @@ export async function readProtectedLinkOrigin(selector: string): Promise<{
     await callLinks("protected_link_origin", { p_selector: selector }),
   );
 
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
+
   const tenantId = canonicalId(row.tenant_id);
   const host = text(row.host);
   const surface = SURFACES.find((candidate) => candidate === row.surface);
 
-  if (!tenantId || !host || !surface)
+  if (!tenantId || !host || !surface) {
     throw new ProtectedLinksUnavailableError();
+  }
 
   return { tenantId, host, surface };
 }
@@ -659,10 +715,13 @@ export async function takeLinkIssuanceLease(
     p_account: account,
   });
 
-  if (token === null) return null;
+  if (token === null) {
+    return null;
+  }
 
-  if (typeof token !== "string" || !LEASE_TOKEN.test(token))
+  if (typeof token !== "string" || !LEASE_TOKEN.test(token)) {
     throw new ProtectedLinksUnavailableError();
+  }
 
   return token;
 }
@@ -694,8 +753,9 @@ export async function releaseLinkIssuanceLease(
 export async function readLoginLinkEpoch(userId: string): Promise<number> {
   const epoch = await callLinks("login_link_epoch", { p_user_id: userId });
 
-  if (typeof epoch !== "number" || !Number.isSafeInteger(epoch) || epoch < 0)
+  if (typeof epoch !== "number" || !Number.isSafeInteger(epoch) || epoch < 0) {
     throw new ProtectedLinksUnavailableError();
+  }
 
   return epoch;
 }

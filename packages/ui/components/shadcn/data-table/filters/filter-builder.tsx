@@ -175,10 +175,16 @@ function FilterBuilderContent({
   onChange,
 }: FilterBuilderContentProps) {
   const addCondition = useCallback(() => {
-    if (fields.length === 0) return;
+    if (fields.length === 0) {
+      return;
+    }
+
     const firstField = fields[0];
 
-    if (!firstField) return;
+    if (!firstField) {
+      return;
+    }
+
     const newCondition = createFilterCondition(firstField);
     onChange({
       ...value,
@@ -191,7 +197,10 @@ function FilterBuilderContent({
       const newConditions = [...value.conditions];
       const existing = newConditions[index];
 
-      if (!existing) return;
+      if (!existing) {
+        return;
+      }
+
       newConditions[index] = { ...existing, ...updates };
       onChange({ ...value, conditions: newConditions });
     },
@@ -212,7 +221,9 @@ function FilterBuilderContent({
     (index: number, fieldId: string) => {
       const newField = fields.find((f) => f.id === fieldId);
 
-      if (!newField) return;
+      if (!newField) {
+        return;
+      }
 
       const operator =
         newField.defaultOperator ?? getDefaultOperator(newField.type);
@@ -337,7 +348,10 @@ function FilterGroupsContent({
   const addToGroup = (groupId: string) => {
     const condition = newCondition();
 
-    if (!condition) return;
+    if (!condition) {
+      return;
+    }
+
     commit(
       groups.map((group) =>
         group.id === groupId
@@ -350,7 +364,10 @@ function FilterGroupsContent({
   const addGroup = () => {
     const condition = newCondition();
 
-    if (!condition) return;
+    if (!condition) {
+      return;
+    }
+
     commit([
       ...groups,
       { id: `group-${condition.id}`, conditions: [condition] },
@@ -385,7 +402,10 @@ function FilterGroupsContent({
   const changeField = (conditionId: string, fieldId: string) => {
     const field = fields.find((candidate) => candidate.id === fieldId);
 
-    if (!field) return;
+    if (!field) {
+      return;
+    }
+
     const operator = field.defaultOperator ?? getDefaultOperator(field.type);
     updateCondition(conditionId, {
       field: fieldId,
@@ -534,7 +554,9 @@ export function ActiveFilters({
       {value.conditions.map((condition, index) => {
         const field = fields.find((f) => f.id === condition.field);
 
-        if (!field) return null;
+        if (!field) {
+          return null;
+        }
 
         return (
           <Badge key={condition.id} variant="secondary">
@@ -603,10 +625,14 @@ function formatFilterValue(
   field: FilterFieldDefinition,
   formatDate: LocaleFormatters["formatDate"],
 ): string {
-  if (value === null || value === undefined) return "";
+  if (value === null || value === undefined) {
+    return "";
+  }
 
   if (Array.isArray(value)) {
-    if (value.length === 0) return "none";
+    if (value.length === 0) {
+      return "none";
+    }
 
     if (field.options) {
       const labels = value

@@ -56,11 +56,13 @@ export function discoverSuites(root = ROOT) {
           file,
         ) ||
         !existsSync(path.join(root, folder, file))
-      )
+      ) {
         throw new Error(`Invalid local stack file in ${configFile}: ${file}`);
+      }
 
-      if (file.endsWith(".realstack.acceptance.test.ts"))
+      if (file.endsWith(".realstack.acceptance.test.ts")) {
         relativeFiles.push(`${folder}/${file}`);
+      }
     }
   }
 
@@ -74,12 +76,16 @@ export function discoverSuites(root = ROOT) {
     const profile =
       config?.files?.[path.posix.basename(file)] ?? config?.[kind];
 
-    if (!profile || !Object.hasOwn(localStackProfiles, profile))
+    if (!profile || !Object.hasOwn(localStackProfiles, profile)) {
       throw new Error(`${file}: declare its fixture in local-stack.json`);
+    }
+
     selected.set(path.join(root, file).split(path.sep).join("/"), profile);
   }
 
-  if (!selected.size) throw new Error("No local stack suites found");
+  if (!selected.size) {
+    throw new Error("No local stack suites found");
+  }
 
   return selected;
 }
@@ -88,8 +94,10 @@ const batchArgument = "--vitest-batch";
 const runnerPath = fileURLToPath(import.meta.url);
 
 async function runVitestBatch(files) {
-  if (!files.length)
+  if (!files.length) {
     throw new Error("A local stack batch needs at least one file");
+  }
+
   const { startVitest } = await import("vitest/node");
 
   const context = await startVitest(files, {
@@ -114,7 +122,10 @@ export function runSuites(suites, run) {
   for (const [file, profile] of suites) {
     const group = profile === "signIn" ? profile : file;
 
-    if (!batches.has(group)) batches.set(group, { profile, files: [] });
+    if (!batches.has(group)) {
+      batches.set(group, { profile, files: [] });
+    }
+
     batches.get(group).files.push(file);
   }
 

@@ -177,7 +177,9 @@ describe.skipIf(!ADMIN_URL)(
                       )
                     : null;
 
-              if (!query) throw Error("Unexpected role command");
+              if (!query) {
+                throw Error("Unexpected role command");
+              }
 
               return { data: query.rows[0].data, error: null };
             },
@@ -225,16 +227,17 @@ describe.skipIf(!ADMIN_URL)(
             await actor.query("rollback");
           }
 
-          if (change === "revoke membership")
+          if (change === "revoke membership") {
             await other.query(
               "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2",
               [tenant, user],
             );
-          else if (change === "expire session")
+          } else if (change === "expire session") {
             await other.query(
               "update private.staff_sessions set ended_at=clock_timestamp() where session_id=$1",
               [session],
             );
+          }
 
           const refusal =
             change === "concurrent provider sign-out"

@@ -25,8 +25,11 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
     set: (name: string, value: string) => {
-      if (value) h.jar.set(name, value);
-      else h.jar.delete(name);
+      if (value) {
+        h.jar.set(name, value);
+      } else {
+        h.jar.delete(name);
+      }
     },
   }),
 }));
@@ -124,8 +127,9 @@ function provider(
 
       calls.push(call);
 
-      if (url.endsWith("/auth/v1/user") && call.method === "GET")
+      if (url.endsWith("/auth/v1/user") && call.method === "GET") {
         return Response.json(USER);
+      }
 
       if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
         const typed = (JSON.parse(call.body) as { password: string }).password;
@@ -133,14 +137,16 @@ function provider(
           typed === WEAK || typed === STRONG ? `save:${typed}` : "save:unkept",
         );
 
-        if (refuse.includes(typed))
+        if (refuse.includes(typed)) {
           return Response.json(
             { code: 422, error_code: "weak_password", msg: "weak" },
             { status: 422 },
           );
+        }
 
-        if (options.down?.includes(typed))
+        if (options.down?.includes(typed)) {
           return Response.json({}, { status: 503 });
+        }
 
         return Response.json(USER);
       }
@@ -154,7 +160,9 @@ function provider(
       if (url.includes("grant_type=password")) {
         h.timeline.push("sign-in");
 
-        if (options.signInDown) return Response.json({}, { status: 503 });
+        if (options.signInDown) {
+          return Response.json({}, { status: 503 });
+        }
 
         return Response.json({
           access_token: jwt("password"),
@@ -227,8 +235,10 @@ beforeEach(() => {
     h.advance,
     h.redeem,
     h.clear,
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.confirm.mockImplementation(async () => {
     h.timeline.push("confirm");
 
@@ -343,7 +353,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
   for (const [outcome, refuse, down] of [
     [422, [WEAK], []],
     [503, [], [WEAK]],
-  ] as const)
+  ] as const) {
     it(`keeps the retry in the same landing when the session stash fails on a database error and the password then answers ${outcome} (item 31)`, async () => {
       let failures = 2;
       let written: Buffer | null = null;
@@ -385,6 +395,7 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
       expect(retry.status).toBe(303);
       expect(h.redeem).toHaveBeenCalledOnce();
     });
+  }
 
   it("answers 503 and keeps the landing while, after the save, the landing can be neither confirmed nor used and the login's earlier links cannot be ended; it finishes once the advance is acknowledged (item 38)", async () => {
     provider();

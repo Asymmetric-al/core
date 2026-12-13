@@ -240,7 +240,7 @@ function PerformanceBody({
 }
 
 function StatisticText({ value, min }: { value: Statistic; min: number }) {
-  if (!value.enough || value.median === null)
+  if (!value.enough || value.median === null) {
     return (
       <span>
         Not enough history: {value.n} of {min} comparable verified deliveries.
@@ -252,6 +252,7 @@ function StatisticText({ value, min }: { value: Statistic; min: number }) {
         ) : null}
       </span>
     );
+  }
 
   return (
     <span>

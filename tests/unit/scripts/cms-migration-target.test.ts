@@ -422,8 +422,9 @@ describe("the CA file the CMS runner's psql reads (phase 15, P3)", () => {
   afterEach(() => {
     vi.useRealTimers();
 
-    for (const root of roots.splice(0))
+    for (const root of roots.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   const withCaFile = (PGSSLROOTCERT: string) => () =>

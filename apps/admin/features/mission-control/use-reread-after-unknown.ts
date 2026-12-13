@@ -59,7 +59,9 @@ function accountsKey(key: string, thing: string) {
 }
 
 function notify() {
-  for (const listener of listeners) listener();
+  for (const listener of listeners) {
+    listener();
+  }
 }
 
 function change(key: string, next: ReadState) {
@@ -94,8 +96,12 @@ function holdUntilRead(
 ) {
   const state = stateOf(key);
 
-  if (accountsFor) accounts.set(accountsKey(key, thing), accountsFor);
-  else accounts.delete(accountsKey(key, thing));
+  if (accountsFor) {
+    accounts.set(accountsKey(key, thing), accountsFor);
+  } else {
+    accounts.delete(accountsKey(key, thing));
+  }
+
   change(key, {
     holds: {
       ...state.holds,
@@ -112,7 +118,10 @@ function holdUntilRead(
 function releaseByChoice(key: string, thing: string) {
   const state = stateOf(key);
 
-  if (!Object.hasOwn(state.holds, thing)) return;
+  if (!Object.hasOwn(state.holds, thing)) {
+    return;
+  }
+
   accounts.delete(accountsKey(key, thing));
   change(key, {
     holds: Object.fromEntries(
@@ -136,7 +145,10 @@ function finishRead(key: string, ticket: number, read: ReadResult) {
   let answered = false;
 
   for (const [thing, hold] of Object.entries(state.holds)) {
-    if (ticket <= hold.ticket) continue;
+    if (ticket <= hold.ticket) {
+      continue;
+    }
+
     const id = accountsKey(key, thing);
     const result = read.isSuccess && (accounts.get(id)?.(read.data) ?? true);
 
@@ -144,8 +156,10 @@ function finishRead(key: string, ticket: number, read: ReadResult) {
       result !== true &&
       hold.lastRead !== undefined &&
       ticket <= hold.lastRead
-    )
+    ) {
       continue;
+    }
+
     answered = true;
 
     if (result === true) {
@@ -162,7 +176,9 @@ function finishRead(key: string, ticket: number, read: ReadResult) {
     }
   }
 
-  if (answered) change(key, { holds });
+  if (answered) {
+    change(key, { holds });
+  }
 
   return released;
 }
@@ -185,7 +201,9 @@ export function useRereadAfterUnknown<T = unknown>(
   const readApplied = (ticket: number, read: ReadResult<T>) => {
     const released = finishRead(key, ticket, read);
 
-    if (released.length > 0) onReleased?.(released, read.data);
+    if (released.length > 0) {
+      onReleased?.(released, read.data);
+    }
   };
 
   const readAgain = () => {
@@ -207,13 +225,17 @@ export function useRereadAfterUnknown<T = unknown>(
   const newestTicket = newest?.[1].ticket ?? 0;
 
   const readHeldOnMount = useEffectEvent(() => {
-    if (Object.keys(stateOf(key).holds).length > 0) readAgain();
+    if (Object.keys(stateOf(key).holds).length > 0) {
+      readAgain();
+    }
   });
 
   useEffect(() => readHeldOnMount(), [key]);
 
   const readLateHold = useEffectEvent(() => {
-    if (newestTicket > (readsBegun.get(key) ?? 0)) readAgain();
+    if (newestTicket > (readsBegun.get(key) ?? 0)) {
+      readAgain();
+    }
   });
 
   useEffect(() => readLateHold(), [key, newestTicket]);
@@ -224,7 +246,10 @@ export function useRereadAfterUnknown<T = unknown>(
     thing: string = WHOLE,
     accountsFor?: AccountsFor<T | undefined>,
   ) => {
-    if (!isUnconfirmedWrite(error)) return;
+    if (!isUnconfirmedWrite(error)) {
+      return;
+    }
+
     const written = JSON.stringify(writtenKey);
     holdUntilRead(
       written,
@@ -233,7 +258,9 @@ export function useRereadAfterUnknown<T = unknown>(
       accountsFor as AccountsFor | undefined,
     );
 
-    if (written === key) readAgain();
+    if (written === key) {
+      readAgain();
+    }
   };
 
   const afterWriteError = (

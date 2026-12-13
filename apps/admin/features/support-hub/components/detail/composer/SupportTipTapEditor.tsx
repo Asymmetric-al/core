@@ -106,13 +106,17 @@ function EditorFocus({
     handleRef,
     () => ({
       focus: () => {
-        if (editor?.isEditable) editor.commands.focus("end");
+        if (editor?.isEditable) {
+          editor.commands.focus("end");
+        }
       },
     }),
     [editor],
   );
   React.useEffect(() => {
-    if (active && editor?.isEditable) editor.commands.focus("end");
+    if (active && editor?.isEditable) {
+      editor.commands.focus("end");
+    }
   }, [active, editor]);
 
   return null;

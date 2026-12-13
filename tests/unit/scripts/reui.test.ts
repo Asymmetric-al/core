@@ -46,7 +46,9 @@ function remoteFixture({
     requests.push({ url, headers: new Headers(options.headers), body });
     const replacement = override?.(body, url);
 
-    if (replacement) return replacement;
+    if (replacement) {
+      return replacement;
+    }
 
     if (url === "https://reui.io/r/base-maia/solution-crm-1.json") {
       return Response.json({
@@ -90,8 +92,10 @@ function remoteFixture({
           );
     }
 
-    if (body?.method === "notifications/initialized")
+    if (body?.method === "notifications/initialized") {
       return new Response(null, { status: 202 });
+    }
+
     let result: unknown;
 
     if (body?.method === "initialize") {
@@ -148,14 +152,18 @@ function remoteFixture({
       };
     }
 
-    if (modern && typeof result === "object" && result !== null)
+    if (modern && typeof result === "object" && result !== null) {
       result = { ...result, resultType: "complete" };
+    }
+
     const message = JSON.stringify({ jsonrpc: "2.0", id: body?.id, result });
 
-    if (json)
+    if (json) {
       return new Response(message, {
         headers: { "content-type": "application/json" },
       });
+    }
+
     const events = `: heartbeat\r\nevent: message\r\ndata: {"jsonrpc":"2.0","method":"notifications/progress"}\r\n\r\nevent: message\r\ndata: ${message}\r\n\r\n`;
 
     const stream = new ReadableStream({
@@ -294,8 +302,11 @@ describe("ReUI readiness verification", () => {
       ]) {
         const relative = `${directory}/reui/references/upstream-manifest.json`;
 
-        if (manifest) write(relative, manifest);
-        else rmSync(path.join(root, relative));
+        if (manifest) {
+          write(relative, manifest);
+        } else {
+          rmSync(path.join(root, relative));
+        }
       }
 
       const { fetchImpl } = remoteFixture();
@@ -476,8 +487,10 @@ describe("ReUI readiness verification", () => {
       expect(request.headers.get("Mcp-Method")).toBe(request.body?.method);
       expect(request.headers.get("Mcp-Session-Id")).toBeNull();
 
-      if (request.body?.method === "tools/call")
+      if (request.body?.method === "tools/call") {
         expect(request.headers.get("Mcp-Name")).toBe(request.body.params?.name);
+      }
+
       expect(
         request.body?.params?._meta?.[
           "io.modelcontextprotocol/protocolVersion"

@@ -98,7 +98,9 @@ describe("#2180 criterion 6: problem string format", () => {
         seen.add(rule!);
       }
 
-      for (const rule of rules) expect([...seen]).toContain(rule);
+      for (const rule of rules) {
+        expect([...seen]).toContain(rule);
+      }
     });
   }
 });

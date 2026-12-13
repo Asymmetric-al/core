@@ -66,7 +66,9 @@ function unqualifiedCalls(definition: string) {
   for (const m of body.matchAll(/(^|[^.\w"])([a-z_][a-z0-9_]*)\s*\(/gi)) {
     const name = m[2]!.toLowerCase();
 
-    if (!SQL_WORDS.has(name)) names.add(name);
+    if (!SQL_WORDS.has(name)) {
+      names.add(name);
+    }
   }
 
   return [...names].sort();
@@ -322,7 +324,7 @@ describe.skipIf(!ADMIN_URL)(
         await claimEvent(db, e.id);
         const denied: string[] = [];
 
-        for (const who of ["anon", "authenticated"])
+        for (const who of ["anon", "authenticated"]) {
           for (const [sql, params] of [
             ["SELECT public.apply_payment_outcome($1, 1)", [e.id]],
             [
@@ -334,6 +336,7 @@ describe.skipIf(!ADMIN_URL)(
             denied.push(`${who} ${(await attempt(db, sql, [...params])).code}`);
             await role(db, null);
           }
+        }
 
         expect(denied).toEqual([
           "anon 42501",

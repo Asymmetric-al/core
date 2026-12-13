@@ -17,7 +17,9 @@ type CheckPatternWindow = Window & {
 (window as CheckPatternWindow).__checkPattern = async (selector, pattern) => {
   const root = document.querySelector(selector);
 
-  if (!root) return [`No element matches ${selector}`];
+  if (!root) {
+    return [`No element matches ${selector}`];
+  }
 
   try {
     await checkPattern(root, pattern as Parameters<typeof checkPattern>[1]);

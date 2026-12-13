@@ -41,7 +41,10 @@ function recordViolations(binding: string) {
     (event) => {
       const send = (window as unknown as Record<string, unknown>)[binding];
 
-      if (typeof send !== "function") return;
+      if (typeof send !== "function") {
+        return;
+      }
+
       send({
         directive: event.effectiveDirective || event.violatedDirective,
         blocked: event.blockedURI,
@@ -53,7 +56,9 @@ function recordViolations(binding: string) {
 }
 
 function isPolicyReport(request: Request): boolean {
-  if (request.method() !== "POST") return false;
+  if (request.method() !== "POST") {
+    return false;
+  }
 
   try {
     return new URL(request.url()).pathname.endsWith(POLICY_REPORT_ROUTE);
@@ -130,7 +135,10 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
       });
       await context.addInitScript(recordViolations, BINDING);
       context.on("request", (request) => {
-        if (!isPolicyReport(request)) return;
+        if (!isPolicyReport(request)) {
+          return;
+        }
+
         violations.add(...violationsInReport(request));
         evidence.push(
           request

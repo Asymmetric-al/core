@@ -30,13 +30,17 @@ async function organizationLinksAfter(
     .select("party_id, user_id")
     .eq("tenant_id", tenantId);
 
-  if (after !== null) query = query.gt("user_id", after);
+  if (after !== null) {
+    query = query.gt("user_id", after);
+  }
 
   const { data, error } = await query
     .order("user_id", { ascending: true })
     .limit(ACCOUNT_LINK_PAGE);
 
-  if (error) throw new ApiHttpError(500, error.message);
+  if (error) {
+    throw new ApiHttpError(500, error.message);
+  }
 
   return (data ?? []) as LinkRow[];
 }
@@ -57,7 +61,9 @@ async function linksOfMatchingLogins(
         )
         .or(filter);
 
-      if (error) throw new ApiHttpError(500, error.message);
+      if (error) {
+        throw new ApiHttpError(500, error.message);
+      }
 
       const ids = new Set(
         ((data ?? []) as { id: string }[]).map((row) => row.id),
@@ -79,7 +85,9 @@ async function donorIdsOnParties(
   const donorIds: string[] = [];
 
   for (const chunk of chunked(partyIds, ACCOUNT_LINK_CHUNK)) {
-    if (donorIds.length >= room) break;
+    if (donorIds.length >= room) {
+      break;
+    }
 
     const { data, error } = await supabaseAdmin
       .from("donors")
@@ -88,7 +96,10 @@ async function donorIdsOnParties(
       .in("party_id", chunk)
       .limit(room - donorIds.length);
 
-    if (error) throw new ApiHttpError(500, error.message);
+    if (error) {
+      throw new ApiHttpError(500, error.message);
+    }
+
     donorIds.push(...((data ?? []) as { id: string }[]).map((row) => row.id));
   }
 
@@ -108,7 +119,10 @@ export async function donorIdsLinkedToMatchingLogins(
   while (donorIds.length < LINKED_LOGIN_MATCH_CAP) {
     const links = await organizationLinksAfter(supabaseAdmin, tenantId, after);
 
-    if (links.length === 0) break;
+    if (links.length === 0) {
+      break;
+    }
+
     const newPartyIds: string[] = [];
 
     for (const link of await linksOfMatchingLogins(
@@ -116,7 +130,10 @@ export async function donorIdsLinkedToMatchingLogins(
       links,
       filter,
     )) {
-      if (seenPartyIds.has(link.party_id)) continue;
+      if (seenPartyIds.has(link.party_id)) {
+        continue;
+      }
+
       seenPartyIds.add(link.party_id);
       newPartyIds.push(link.party_id);
     }

@@ -27,8 +27,10 @@ export async function insertSameDocumentRelease(
     [release, intent],
   );
 
-  if (copied.rowCount !== 1)
+  if (copied.rowCount !== 1) {
     throw new Error(`no page release ${release} to republish`);
+  }
+
   await db.query(
     `insert into public.site_releases
        (id, tenant_id, site_id, intent_id, doc_kind, doc_id, doc_version_id, doc_updated_at,
@@ -60,8 +62,9 @@ export async function insertSameDocumentRelease(
 
   await db.query("set local session_replication_role = origin");
 
-  if (moved.rowCount !== 1)
+  if (moved.rowCount !== 1) {
     throw new Error(`the head of release ${release} is not live on it`);
+  }
 
   return next;
 }

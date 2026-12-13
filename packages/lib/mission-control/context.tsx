@@ -248,7 +248,9 @@ export function MCProvider({
 export function useMC() {
   const ctx = use(MCContext);
 
-  if (!ctx) throw new Error("useMC must be used within MCProvider");
+  if (!ctx) {
+    throw new Error("useMC must be used within MCProvider");
+  }
 
   return ctx;
 }

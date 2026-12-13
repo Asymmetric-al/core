@@ -290,10 +290,11 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
       `((${T} AND ${STAFF}) AND (system_purpose IS NULL))`,
       `(${T} AND (${STAFF} OR ${DONOR_OWN}))`,
       `(${T} AND ( SELECT authz.assignment_is('staff'::authz.membership_role, NULL::authz.staff_role[]) AS assignment_is))`,
-    ])
+    ]) {
       expect(codes(run([policy("funds", using)])), using).toEqual([
         "STAFF_READ_ON_BARE_STAFF_CHECK funds",
       ]);
+    }
   });
 
   it("fails a write policy that calls the helper, for every command that writes", () => {
@@ -304,11 +305,13 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
       ["UPDATE", bound, bound],
       ["DELETE", bound, null],
       ["ALL", bound, bound],
-    ] as const)
+    ] as const) {
       expect(
         codes(run([policy("donors", using, { policy: "w", cmd, check })])),
         cmd,
       ).toEqual(["STAFF_READ_HELPER_IN_WRITE donors"]);
+    }
+
     expect(
       run([
         policy("crm_notes", null, {
@@ -447,17 +450,19 @@ describe("evaluateTenantRlsCatalog: blind spots (b), (c) and (e) (record D-82, D
       root: false,
     });
 
-    for (const path of ["public", "private, public", '"$user", public'])
+    for (const path of ["public", "private, public", '"$user", public']) {
       expect(
         codes(run([], { helpers: [...HELPERS, UID, reached(path)] })),
         path,
       ).toEqual(["TENANT_HELPER_SEARCH_PATH private.tenant_lookup()"]);
+    }
 
-    for (const path of [null, '""'])
+    for (const path of [null, '""']) {
       expect(
         run([], { helpers: [...HELPERS, UID, reached(path)] }).failures,
         String(path),
       ).toEqual([]);
+    }
   });
 
   it("(c) ties a claim key to the claims value: a read of another key through another JSON form fails beside a read of 'sub' elsewhere", () => {

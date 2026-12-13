@@ -27,7 +27,9 @@ export function useParkedSubmit({
         parked.current = true;
       }
 
-      if (pending || !parked.current) return;
+      if (pending || !parked.current) {
+        return;
+      }
 
       if (document.activeElement !== form) {
         parked.current = false;

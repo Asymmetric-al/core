@@ -28,7 +28,9 @@ export async function PATCH(request: Request) {
   return withSupportHubAccess(request, async (context) => {
     const body = await readJsonBody(request, saveNotificationPreferencesSchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     try {
       const preferences = await supportHubOwnership.saveNotificationPreferences(

@@ -86,7 +86,9 @@ function client() {
       getUser: async () => ({ data: { user: mocks.user }, error: null }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({
@@ -97,7 +99,10 @@ function client() {
       };
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       mocks.rpcCalls += 1;
 
       return { data: mocks.rows, error: null };
@@ -116,7 +121,9 @@ vi.mock("next/headers", () => ({
   headers: async () => {
     mocks.headersCalls += 1;
 
-    if (mocks.headersThrow) throw new Error("outside a request");
+    if (mocks.headersThrow) {
+      throw new Error("outside a request");
+    }
 
     return {
       get: (name: string) => mocks.headers.get(name) ?? null,
@@ -443,7 +450,10 @@ describe("on: a name without a trusted generation fails closed", () => {
       mocks.headers.set("x-asym-role-class", "staff");
       mocks.headers.set(NAME, TA);
 
-      if (generation !== null) mocks.headers.set(NAME_GEN, generation);
+      if (generation !== null) {
+        mocks.headers.set(NAME_GEN, generation);
+      }
+
       expect(plainOutcome(await getAuthContext())).toEqual(PLAIN_REFUSAL);
     },
   );

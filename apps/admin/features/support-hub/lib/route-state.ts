@@ -187,7 +187,9 @@ export function parseSupportInboxRouteState(
   const single = (key: string): string | null => {
     const raw = searchParams[key];
 
-    if (Array.isArray(raw)) return raw[0] ?? null;
+    if (Array.isArray(raw)) {
+      return raw[0] ?? null;
+    }
 
     return typeof raw === "string" ? raw : null;
   };

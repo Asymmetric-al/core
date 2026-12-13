@@ -16,7 +16,10 @@ async function optionalJson(file) {
 
     return JSON.parse(await readFile(file, "utf8"));
   } catch (error) {
-    if (error?.code === "ENOENT") return null;
+    if (error?.code === "ENOENT") {
+      return null;
+    }
+
     throw error;
   }
 }
@@ -71,7 +74,9 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
     optionalJson(path.join(configRoot, "ecosystem-core-overlays.json")),
   ]);
 
-  if (!guidance && !overlays) return;
+  if (!guidance && !overlays) {
+    return;
+  }
 
   if (
     guidance?.version !== 1 ||
@@ -120,7 +125,10 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
   const planned = new Map();
 
   async function target(relativePath) {
-    if (planned.has(relativePath)) return planned.get(relativePath);
+    if (planned.has(relativePath)) {
+      return planned.get(relativePath);
+    }
+
     const parts = [".agents", "skills", ...checkedPath(relativePath)];
     let current = repoRoot;
 
@@ -131,7 +139,10 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
       try {
         entry = await lstat(current);
       } catch (error) {
-        if (error?.code === "ENOENT") return null;
+        if (error?.code === "ENOENT") {
+          return null;
+        }
+
         throw error;
       }
 
@@ -161,7 +172,10 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
   for (const replacement of guidance.replacements) {
     const item = await target(replacement.path);
 
-    if (!item) continue;
+    if (!item) {
+      continue;
+    }
+
     const { upstream, core } = replacement;
 
     if (core && item.content.includes(core)) {
@@ -176,7 +190,9 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
 
     const count = item.content.split(upstream).length - 1;
 
-    if (!core && count === 0) continue;
+    if (!core && count === 0) {
+      continue;
+    }
 
     if (count !== 1) {
       throw new Error(
@@ -191,7 +207,10 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
     const relativePath = skill.name + "/SKILL.md";
     const item = await target(relativePath);
 
-    if (!item) continue;
+    if (!item) {
+      continue;
+    }
+
     const frontmatter = /^---\n[\s\S]*?\n---(?:\n|$)/u.exec(item.content);
 
     if (
@@ -224,7 +243,9 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
   for (const prefix of overlays.prefixes) {
     const item = await target(prefix.path);
 
-    if (!item || item.content.startsWith(prefix.prefix)) continue;
+    if (!item || item.content.startsWith(prefix.prefix)) {
+      continue;
+    }
 
     if (item.content.includes(prefix.prefix)) {
       throw new Error("Misplaced ecosystem Core prefix: " + prefix.path);
@@ -234,7 +255,8 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
   }
 
   for (const item of planned.values()) {
-    if (item.content !== item.original)
+    if (item.content !== item.original) {
       await writeFile(item.file, item.content, "utf8");
+    }
   }
 }

@@ -17,8 +17,9 @@ const RETRIES = ["--retry-times", "3"];
 export function readImageList(file) {
   const images = JSON.parse(readFileSync(file, "utf8"))?.images;
 
-  if (!Array.isArray(images) || images.length === 0)
+  if (!Array.isArray(images) || images.length === 0) {
     throw new Error(`${file} lists no images`);
+  }
 
   return images.map((entry, index) => {
     const where = `${file} images[${index}]`;
@@ -27,28 +28,35 @@ export function readImageList(file) {
       .sort()
       .join(",");
 
-    if (keys !== KEYS)
+    if (keys !== KEYS) {
       throw new Error(`${where} has keys ${keys}; expected ${KEYS}`);
+    }
+
     const { source, digest, mirror } = entry;
 
-    for (const [key, value] of Object.entries({ source, digest, mirror }))
-      if (typeof value !== "string")
+    for (const [key, value] of Object.entries({ source, digest, mirror })) {
+      if (typeof value !== "string") {
         throw new Error(`${where}: ${key} must be a string`);
+      }
+    }
 
-    if (!TAGGED_REFERENCE.test(source))
+    if (!TAGGED_REFERENCE.test(source)) {
       throw new Error(
         `${where}: source must be a registry/repository:tag, not ${source}`,
       );
+    }
 
-    if (!DIGEST.test(digest))
+    if (!DIGEST.test(digest)) {
       throw new Error(
         `${where}: digest must be sha256:<64 hex>, not ${digest}`,
       );
+    }
 
-    if (!TAGGED_REFERENCE.test(mirror) || !mirror.startsWith(MIRROR_REGISTRY))
+    if (!TAGGED_REFERENCE.test(mirror) || !mirror.startsWith(MIRROR_REGISTRY)) {
       throw new Error(
         `${where}: mirror must be ${MIRROR_REGISTRY}<name>:<tag>, not ${mirror}`,
       );
+    }
 
     return { source, digest, mirror };
   });
@@ -65,8 +73,9 @@ function skopeo(args, input) {
     maxBuffer: 64 * 1024 * 1024,
   });
 
-  if (result.error)
+  if (result.error) {
     throw new Error(`skopeo could not start: ${result.error.message}`);
+  }
 
   return {
     status: result.status,
@@ -83,7 +92,10 @@ function readDigest(reference) {
     `docker://${reference}`,
   ]);
 
-  if (result.status !== 0) return { found: false, detail: result.stderr };
+  if (result.status !== 0) {
+    return { found: false, detail: result.stderr };
+  }
+
   const hex = createHash("sha256").update(result.stdout).digest("hex");
 
   return { found: true, digest: `sha256:${hex}` };
@@ -94,8 +106,9 @@ export function mirrorImage(image) {
   const present = readDigest(target);
   const tagged = readDigest(image.mirror).found;
 
-  if (present.found && present.digest === image.digest && tagged)
+  if (present.found && present.digest === image.digest && tagged) {
     return `${target} is already in the organization's registry`;
+  }
 
   const from = `${repositoryOf(image.source)}@${image.digest}`;
 
@@ -108,22 +121,25 @@ export function mirrorImage(image) {
     `docker://${image.mirror}`,
   ]);
 
-  if (copy.status !== 0)
+  if (copy.status !== 0) {
     throw new Error(
       `copying ${from} to ${image.mirror} failed: ${copy.stderr}`,
     );
+  }
 
   const copied = readDigest(target);
 
-  if (!copied.found)
+  if (!copied.found) {
     throw new Error(
       `${target} cannot be read after the copy: ${copied.detail}`,
     );
+  }
 
-  if (copied.digest !== image.digest)
+  if (copied.digest !== image.digest) {
     throw new Error(
       `${target} reads back as ${copied.digest}, not ${image.digest}`,
     );
+  }
 
   return `${target} copied from ${from} and read back with the same digest`;
 }
@@ -131,8 +147,9 @@ export function mirrorImage(image) {
 export function mirrorImages(file, env) {
   const images = readImageList(file);
 
-  if (!env.REGISTRY_USER || !env.REGISTRY_TOKEN)
+  if (!env.REGISTRY_USER || !env.REGISTRY_TOKEN) {
     throw new Error("REGISTRY_USER and REGISTRY_TOKEN are required");
+  }
 
   const login = skopeo(
     [
@@ -145,8 +162,9 @@ export function mirrorImages(file, env) {
     env.REGISTRY_TOKEN,
   );
 
-  if (login.status !== 0)
+  if (login.status !== 0) {
     throw new Error(`skopeo login ${REGISTRY_HOST} failed: ${login.stderr}`);
+  }
 
   try {
     return images.map((image) => {
@@ -168,10 +186,12 @@ if (invokedDirectly) {
   const [file] = process.argv.slice(2);
 
   try {
-    if (!file)
+    if (!file) {
       throw new Error(
         "Usage: node scripts/github/mirror-ci-images.mjs <image list>",
       );
+    }
+
     mirrorImages(file, process.env);
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));

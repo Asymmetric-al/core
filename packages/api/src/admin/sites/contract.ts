@@ -159,13 +159,21 @@ export async function commandRefusal(
 ): Promise<NextResponse> {
   const staffRefusal = databaseStaffRefusal(error);
 
-  if (staffRefusal) return staffRefusal;
+  if (staffRefusal) {
+    return staffRefusal;
+  }
+
   const code = typeof error.code === "string" ? error.code : null;
 
-  if (code === "42501") return siteError("NOT_PERMITTED");
+  if (code === "42501") {
+    return siteError("NOT_PERMITTED");
+  }
+
   const refusal = code === null ? undefined : refusals[code];
 
-  if (refusal) return siteError(refusal);
+  if (refusal) {
+    return siteError(refusal);
+  }
 
   return sitesFailure(operation, code, requestId);
 }

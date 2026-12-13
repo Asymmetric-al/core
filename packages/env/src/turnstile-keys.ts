@@ -21,7 +21,9 @@ export function isTurnstileTestingKey(
 export function turnstileTestingKeyProblem(
   env: Record<string, string | null | undefined>,
 ): string | null {
-  if (!isProtectedDeployment(env)) return null;
+  if (!isProtectedDeployment(env)) {
+    return null;
+  }
 
   const named = TURNSTILE_KEY_NAMES.filter((name) =>
     isTurnstileTestingKey(env[name]),

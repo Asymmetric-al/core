@@ -20,7 +20,9 @@ export const ResizableImageExtension = Image.extend({
         renderHTML: (attributes) => {
           const width = normalizeImageWidth(attributes.width);
 
-          if (width === "100%") return {};
+          if (width === "100%") {
+            return {};
+          }
 
           return { style: `width: ${width}` };
         },

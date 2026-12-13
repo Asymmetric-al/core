@@ -3,7 +3,10 @@ import { z } from "zod";
 import { parseMoneyToMinorUnits } from "../money";
 
 const optionalIdentifier = z.preprocess((value) => {
-  if (typeof value !== "string") return value;
+  if (typeof value !== "string") {
+    return value;
+  }
+
   const trimmed = value.trim();
 
   return trimmed.length > 0 ? trimmed : undefined;
@@ -19,7 +22,10 @@ export const donatePostSchema = z.object({
     }
   }, "Amount must be positive, safe, and exact in currency minor units"),
   currency: z.preprocess((value) => {
-    if (typeof value !== "string") return value;
+    if (typeof value !== "string") {
+      return value;
+    }
+
     const normalized = value.trim().toLowerCase();
 
     return normalized.length > 0 ? normalized : undefined;

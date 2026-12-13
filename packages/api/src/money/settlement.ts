@@ -20,7 +20,9 @@ export async function resolveTenantSettlementCurrency(
     .eq("id", tenantId)
     .maybeSingle();
 
-  if (error || !data || data.id !== tenantId) return null;
+  if (error || !data || data.id !== tenantId) {
+    return null;
+  }
 
   return "USD";
 }

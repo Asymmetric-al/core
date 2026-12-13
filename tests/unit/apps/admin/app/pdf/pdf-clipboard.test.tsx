@@ -66,7 +66,10 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
 
-  if (vi.isFakeTimers()) vi.clearAllTimers();
+  if (vi.isFakeTimers()) {
+    vi.clearAllTimers();
+  }
+
   vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -335,11 +338,13 @@ describe("PDF Studio clipboard feedback", () => {
         () =>
           new Promise<void>((resolve, reject) => {
             finishWrite = () => {
-              if (outcome === "success") resolve();
-              else
+              if (outcome === "success") {
+                resolve();
+              } else {
                 reject(
                   new DOMException("Permission denied", "NotAllowedError"),
                 );
+              }
             };
           }),
       );

@@ -108,15 +108,20 @@ test.beforeAll(async () => {
   await db.connect();
   const accounts = LEVEL_2 ? proofAccounts() : journeyAccounts();
 
-  if (LEVEL_2) await removeLeftWorlds(db, accounts);
+  if (LEVEL_2) {
+    await removeLeftWorlds(db, accounts);
+  }
+
   world = await createGivingWorld(db, accounts);
 });
 
 test.afterAll(async () => {
-  if (!db) return;
+  if (!db) {
+    return;
+  }
 
   try {
-    if (world && LEVEL_2 && EVIDENCE)
+    if (world && LEVEL_2 && EVIDENCE) {
       writeFileSync(
         path.join(EVIDENCE, "db-readback.json"),
         JSON.stringify(
@@ -125,9 +130,12 @@ test.afterAll(async () => {
           2,
         ),
       );
+    }
   } finally {
     try {
-      if (world) await removeGivingWorld(db, world);
+      if (world) {
+        await removeGivingWorld(db, world);
+      }
     } finally {
       await db.end();
     }
@@ -189,8 +197,9 @@ function configReads(page: Page) {
     if (
       request.method() === "POST" &&
       new URL(request.url()).pathname === "/api/checkout/config"
-    )
+    ) {
       reads.push(JSON.parse(request.postData() ?? "{}"));
+    }
   });
 
   return reads;
@@ -202,8 +211,9 @@ function donatePosts(page: Page) {
     if (
       request.method() === "POST" &&
       new URL(request.url()).pathname === "/api/donate"
-    )
+    ) {
       posts.push(JSON.parse(request.postData() ?? "{}"));
+    }
   });
 
   return posts;
@@ -338,7 +348,9 @@ async function answerIntake(
 ) {
   const secrets = new Map<string, string>();
   await page.context().route("**/api/donate", (route) => {
-    if (route.request().method() !== "POST") return route.continue();
+    if (route.request().method() !== "POST") {
+      return route.continue();
+    }
 
     const body = JSON.parse(route.request().postData() ?? "{}") as {
       key?: string;
@@ -347,18 +359,20 @@ async function answerIntake(
 
     const key = String(body.key);
 
-    if (repeat && secrets.has(key))
+    if (repeat && secrets.has(key)) {
       return route.fulfill({
         status: repeat.status,
         contentType: "application/json",
         body: JSON.stringify({ error: repeat.error }),
       });
+    }
 
-    if (!secrets.has(key))
+    if (!secrets.has(key)) {
       secrets.set(
         key,
         [`pi_j${secrets.size + 1}`, "secret", "journey"].join("_"),
       );
+    }
 
     return route.fulfill({
       status: 200,
@@ -383,8 +397,11 @@ async function planStripe(
       value;
   };
 
-  if (thisPageOnly) await page.addInitScript(install, plan);
-  else await page.context().addInitScript(install, plan);
+  if (thisPageOnly) {
+    await page.addInitScript(install, plan);
+  } else {
+    await page.context().addInitScript(install, plan);
+  }
 }
 
 type StubLog = {
@@ -436,8 +453,10 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     ).not.toBeChecked();
     await expect(page.getByTestId("stripe-stub-payment")).toBeVisible();
 
-    for (const absent of [/country/i, /postal/i, /zip/i, /bank/i, /wallet/i])
+    for (const absent of [/country/i, /postal/i, /zip/i, /bank/i, /wallet/i]) {
       await expect(page.getByLabel(absent)).toHaveCount(0);
+    }
+
     await expect(
       page.locator('meta[name="referrer"][content="no-referrer"]'),
     ).toHaveCount(1);
@@ -574,11 +593,12 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
         key: string,
         value: string,
       ) {
-        if (this === window.localStorage && key.startsWith("asym.checkout."))
+        if (this === window.localStorage && key.startsWith("asym.checkout.")) {
           throw new DOMException(
             "The quota has been exceeded.",
             "QuotaExceededError",
           );
+        }
 
         return setItem.call(this, key, value);
       };
@@ -764,8 +784,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     );
     const sent: string[] = [];
     page.on("request", (request) => {
-      if (new URL(request.url()).hostname.endsWith(".localhost"))
+      if (new URL(request.url()).hostname.endsWith(".localhost")) {
         sent.push(`${request.url()} ${request.postData() ?? ""}`);
+      }
     });
     await page.goto(
       checkoutUrl(world.hosts.siteA, `fund_id=${world.funds.A1}&amount=20`),
@@ -1404,7 +1425,9 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
     await withDonorLogin("repeat", world.tenants.A, async (email, password) => {
       await numberChallenges(page);
       await page.context().route("**/api/donate", (route) => {
-        if (route.request().method() !== "POST") return route.continue();
+        if (route.request().method() !== "POST") {
+          return route.continue();
+        }
 
         const body = JSON.parse(route.request().postData() ?? "{}") as {
           repeatDecision?: string;
@@ -1528,11 +1551,16 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
 
           let answered = 0;
           await page.context().route("**/api/donate", async (route) => {
-            if (route.request().method() !== "POST") return route.continue();
+            if (route.request().method() !== "POST") {
+              return route.continue();
+            }
+
             const repeatCheck = states[Math.min(answered, states.length - 1)];
             answered += 1;
 
-            if (answered === 1) await firstAnswer;
+            if (answered === 1) {
+              await firstAnswer;
+            }
 
             return route.fulfill({
               status: 200,
@@ -1685,7 +1713,10 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
     await stub?.close();
     stub = null;
 
-    if (!RUN_KEY || !db) return;
+    if (!RUN_KEY || !db) {
+      return;
+    }
+
     await db.query(
       "DELETE FROM public.tenant_email_settings WHERE tenant_id = $1",
       [world.tenants.A],
@@ -1834,8 +1865,9 @@ test.describe("AL-2678 WP5 claim B: a signed-in giver adds an organization's giv
           request.isNavigationRequest() &&
           request.frame() === linkedPage.mainFrame() &&
           new URL(request.url()).pathname === "/donor-dashboard"
-        )
+        ) {
           portalDocuments.push(request.url());
+        }
       });
       await linkedPage.getByRole("link", { name: "Go to your giving" }).click();
       await expect(
@@ -1902,7 +1934,9 @@ async function enterCard(page: Page, number: string) {
   await frame.locator('input[name="cvc"]').fill("123");
   const postal = frame.locator('input[name="postalCode"]');
 
-  if (await postal.count()) await postal.fill("10001");
+  if (await postal.count()) {
+    await postal.fill("10001");
+  }
 }
 
 async function completeCardCheck(page: Page) {
@@ -1910,7 +1944,9 @@ async function completeCardCheck(page: Page) {
     for (const frame of page.frames()) {
       const button = frame.getByRole("button", { name: /complete/i });
 
-      if (await button.count().catch(() => 0)) return button.first();
+      if (await button.count().catch(() => 0)) {
+        return button.first();
+      }
     }
 
     return null;
@@ -1925,7 +1961,10 @@ async function completeCardCheck(page: Page) {
       async () => {
         const button = await find();
 
-        if (!button) return true;
+        if (!button) {
+          return true;
+        }
+
         clicks += 1;
         await button.click({ timeout: 5_000 }).catch(() => undefined);
 
@@ -1935,15 +1974,19 @@ async function completeCardCheck(page: Page) {
     )
     .toBe(true);
 
-  if (EVIDENCE)
+  if (EVIDENCE) {
     writeFileSync(
       path.join(EVIDENCE, "card-check-clicks.json"),
       JSON.stringify({ clicks }),
     );
+  }
 }
 
 async function shot(page: Page, name: string) {
-  if (!EVIDENCE) return;
+  if (!EVIDENCE) {
+    return;
+  }
+
   mkdirSync(path.join(EVIDENCE, "screenshots"), { recursive: true });
   await page.screenshot({
     path: path.join(EVIDENCE, "screenshots", `${name}.png`),
@@ -1977,8 +2020,9 @@ function intakeAnswers(page: Page) {
       response.request().method() === "POST" &&
       new URL(response.url()).pathname === "/api/donate" &&
       response.status() === 200
-    )
+    ) {
       answers.push(response.json().catch(() => ({})) as Promise<IntakeAnswer>);
+    }
   });
 
   return answers;
@@ -2026,15 +2070,19 @@ async function expectRecordedPaid(
 ) {
   const received = await Promise.all(answers);
 
-  for (const answer of received)
+  for (const answer of received) {
     expect(answer.connectedAccountId).toBe(account);
+  }
+
   const intents = new Map<string, unknown>();
 
-  for (const answer of received)
+  for (const answer of received) {
     intents.set(
       String(answer.clientSecret ?? "").split("_secret_")[0]!,
       answer.amountCents,
     );
+  }
+
   expect(intents.size).toBe(gifts);
 
   for (const [intent, amount] of intents) {
@@ -2162,7 +2210,9 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     });
 
     await page.route("**/api/donate", async (route) => {
-      if (route.request().method() === "POST") await firstHeld;
+      if (route.request().method() === "POST") {
+        await firstHeld;
+      }
 
       return route.continue();
     });
@@ -2218,7 +2268,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     expect(secondPosts[0]?.key).toBe(firstPosts[0]?.key);
     await shot(second, "c17-second-tab-after-received");
 
-    if (EVIDENCE)
+    if (EVIDENCE) {
       writeFileSync(
         path.join(EVIDENCE, "c17-observed.json"),
         JSON.stringify(
@@ -2232,6 +2282,8 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
           2,
         ),
       );
+    }
+
     const third = await page.context().newPage();
     const thirdPosts = donatePosts(third);
     const thirdAnswers = intakeAnswers(third);
@@ -2291,7 +2343,9 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
     const pages: string[] = [];
     const answers = intakeAnswers(page);
     page.on("framenavigated", (frame) => {
-      if (frame === page.mainFrame()) pages.push(frame.url());
+      if (frame === page.mainFrame()) {
+        pages.push(frame.url());
+      }
     });
     await giveWithCard(
       page,
@@ -2309,7 +2363,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
       (url) => new URL(url).hostname !== world.hosts.siteA,
     );
 
-    if (EVIDENCE)
+    if (EVIDENCE) {
       writeFileSync(
         path.join(EVIDENCE, "card-check-navigation.json"),
         JSON.stringify(
@@ -2325,6 +2379,8 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
           2,
         ),
       );
+    }
+
     expect(page.url()).not.toContain("client_secret");
     await expectRecordedPaid(answers, world.accounts.A1, 1);
   });

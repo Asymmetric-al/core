@@ -186,7 +186,10 @@ describe("issue #2067 — spec §2 proof output: --out default and .gitignore", 
       ]);
     } catch (error) {
       // `git check-ignore` exits 1 when the path is not ignored.
-      if ((error as { status?: number }).status !== 1) throw error;
+      if ((error as { status?: number }).status !== 1) {
+        throw error;
+      }
+
       ignored = false;
     }
 

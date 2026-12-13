@@ -289,8 +289,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const got: string[] = [];
 
-        for (const [label, make] of variants)
+        for (const [label, make] of variants) {
           got.push(`${label}: ${checkOf(await setParams(op, make()))}`);
+        }
+
         expect(got).toEqual(
           variants.map(
             ([label]) =>
@@ -435,10 +437,12 @@ describe.skipIf(!ADMIN_URL)(
 
         const got: string[] = [];
 
-        for (const [label, columns] of cases)
+        for (const [label, columns] of cases) {
           got.push(
             `${label}: ${refusal(await guardInsertOutbox(intake, columns))}`,
           );
+        }
+
         expect(got).toEqual(
           cases.map(
             ([label]) => `${label}: 23514 provider_request_created_unsent`,

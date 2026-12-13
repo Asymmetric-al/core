@@ -19,11 +19,12 @@ function fakeAdmin(
     rpc: (fn: string, args: Row) => {
       rpcs.push({ fn, args });
 
-      if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page")
+      if (fn === "donor_own_gift_page" || fn === "donor_portal_gift_page") {
         return Promise.resolve({
           data: fixtureGiftPage(donations, postedLines, args),
           error: null,
         });
+      }
 
       if (fn === "donor_own_refund_entry_count") {
         return Promise.resolve({ data: 0, error: null });
@@ -93,8 +94,9 @@ function fakeAdmin(
           return { data: [{ id: "d-1", tenant_id: "t-1" }], error: null };
         }
 
-        if (table === "gift_receipt_facts" || table === "gift_receipt_files")
+        if (table === "gift_receipt_facts" || table === "gift_receipt_files") {
           return { data: [], error: null };
+        }
 
         if (table === "donations") {
           return {
@@ -131,7 +133,9 @@ function fakeAdmin(
         limit: (count: number) => {
           limit = count;
 
-          if (table === "donations") limits.push(count);
+          if (table === "donations") {
+            limits.push(count);
+          }
 
           return query;
         },

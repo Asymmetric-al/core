@@ -62,7 +62,9 @@ function fakes(rows: ReturnType<typeof row>[], signedIn = true) {
       })),
     },
     rpc: vi.fn(async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: rows, error: null };
     }),

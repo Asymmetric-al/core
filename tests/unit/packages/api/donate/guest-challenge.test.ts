@@ -234,8 +234,9 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
       "give example.test",
       "give.example.test:port",
       " give.example.test",
-    ])
+    ]) {
       expect(normalizeRequestHost(bad)).toBeNull();
+    }
   });
 
   it("a passing verdict for the request's host passes, however the Host header is written", async () => {
@@ -245,10 +246,12 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
       "give.example.test:443",
       "give.example.test.",
       "give.example.test.:443",
-    ])
+    ]) {
       expect(await ask(host, verdict("give.example.test"))).toEqual({
         ok: true,
       });
+    }
+
     expect(
       await ask("give.example.test", verdict("GIVE.example.test")),
     ).toEqual({ ok: true });
@@ -328,7 +331,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
       "internal-error",
       "invalid-input-secret",
       "missing-input-secret",
-    ])
+    ]) {
       expect(
         await ask(
           "give.example.test",
@@ -339,6 +342,8 @@ describe("AL-2681 WP8c pull request 1, issue 2857 item 22 part 2: the challenge'
           }),
         ),
       ).toEqual({ ok: false, reason: "unavailable" });
+    }
+
     expect(
       await ask("give.example.test", answering(503, { success: true })),
     ).toEqual({ ok: false, reason: "unavailable" });

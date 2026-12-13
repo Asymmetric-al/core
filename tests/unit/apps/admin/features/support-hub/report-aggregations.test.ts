@@ -56,8 +56,11 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-  if (ORIGINAL_TZ === undefined) delete process.env.TZ;
-  else process.env.TZ = ORIGINAL_TZ;
+  if (ORIGINAL_TZ === undefined) {
+    delete process.env.TZ;
+  } else {
+    process.env.TZ = ORIGINAL_TZ;
+  }
 });
 
 function buildConversation(
@@ -277,8 +280,10 @@ describe("buildReportSeries", () => {
         slice === "open-count" ||
         slice === "snoozed-count" ||
         slice === "customer-waiting"
-      )
+      ) {
         continue;
+      }
+
       // Nothing falls inside an empty range; fixed wait-time bands may
       // still be listed, each empty.
       expect(series.total, slice).toBe(0);

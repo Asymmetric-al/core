@@ -230,7 +230,9 @@ describe("Analytics year-over-year chart", () => {
 
     expect(ticks.length).toBeGreaterThan(0);
 
-    for (const tick of ticks) expect(tick).toMatch(/^\$[\d,.]+k?$/);
+    for (const tick of ticks) {
+      expect(tick).toMatch(/^\$[\d,.]+k?$/);
+    }
   });
 });
 

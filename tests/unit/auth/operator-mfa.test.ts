@@ -86,8 +86,9 @@ function fakeClient(
         listFactors: vi.fn(async () => {
           calls.push("listFactors");
 
-          if (options.listError)
+          if (options.listError) {
             return { data: null, error: options.listError };
+          }
 
           const all =
             factorReads.length > 1 ? factorReads.shift()! : factorReads[0]!;
@@ -701,6 +702,8 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
     await verifyCode("new-factor", "123456", client);
     await readFactorState(client);
 
-    for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+    for (const spy of spies) {
+      expect(spy).not.toHaveBeenCalled();
+    }
   });
 });

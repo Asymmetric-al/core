@@ -29,9 +29,13 @@ export function DateCell<TData extends RowData>({
   const [open, setOpen] = useState(false);
 
   const dateValue = useMemo(() => {
-    if (!value) return undefined;
+    if (!value) {
+      return undefined;
+    }
 
-    if (value instanceof Date) return value;
+    if (value instanceof Date) {
+      return value;
+    }
 
     if (typeof value === "string") {
       const parsed = new Date(value);
@@ -45,7 +49,9 @@ export function DateCell<TData extends RowData>({
   const displayFormat = showTime ? "MMM d, yyyy h:mm a" : format;
 
   const formattedValue = useMemo(() => {
-    if (!dateValue) return null;
+    if (!dateValue) {
+      return null;
+    }
 
     try {
       return formatDate(dateValue, displayFormat);
@@ -92,9 +98,13 @@ export function DateCell<TData extends RowData>({
             selected={dateValue}
             onSelect={handleSelect}
             disabled={(date) => {
-              if (minDate && date < minDate) return true;
+              if (minDate && date < minDate) {
+                return true;
+              }
 
-              if (maxDate && date > maxDate) return true;
+              if (maxDate && date > maxDate) {
+                return true;
+              }
 
               return false;
             }}

@@ -176,8 +176,10 @@ export function deriveEffectiveContribution(input: {
   if (input.postedLines) {
     const lines = input.postedLines;
 
-    if (!lines.length)
+    if (!lines.length) {
       throw new Error("The posted gift has no projection lines.");
+    }
+
     effective.amountCents = lines.reduce(
       (total, line) => total + line.amount,
       0,

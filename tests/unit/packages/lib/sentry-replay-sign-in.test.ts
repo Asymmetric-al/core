@@ -257,9 +257,13 @@ function mutateRetainedSignInForm() {
 }
 
 function payloadText(payload: unknown): string {
-  if (typeof payload === "string") return payload;
+  if (typeof payload === "string") {
+    return payload;
+  }
 
-  if (payload instanceof Uint8Array) return new TextDecoder().decode(payload);
+  if (payload instanceof Uint8Array) {
+    return new TextDecoder().decode(payload);
+  }
 
   return JSON.stringify(payload);
 }
@@ -279,10 +283,14 @@ function recorded(since = 0): string {
 }
 
 function collectNodeTagNames(value: unknown, tags: string[]) {
-  if (!value || typeof value !== "object") return;
+  if (!value || typeof value !== "object") {
+    return;
+  }
 
   if (Array.isArray(value)) {
-    for (const entry of value) collectNodeTagNames(entry, tags);
+    for (const entry of value) {
+      collectNodeTagNames(entry, tags);
+    }
 
     return;
   }
@@ -326,8 +334,12 @@ async function expectRecords(
   mode: "session" | "buffer",
   screen: string,
 ): Promise<void> {
-  if (mode === "buffer") await errorOn(screen);
-  else document.getElementById(screen)?.append(document.createElement("p"));
+  if (mode === "buffer") {
+    await errorOn(screen);
+  } else {
+    document.getElementById(screen)?.append(document.createElement("p"));
+  }
+
   await vi.waitFor(() => expect(recorded()).toContain(screen), {
     timeout: 3_000,
   });
@@ -587,7 +599,9 @@ function expectNoReplayAtAll() {
   expect(items("replay_event")).toEqual([]);
   expect(errorTags().length).toBeGreaterThan(0);
 
-  for (const tags of errorTags()) expect(tags?.replayId).toBeUndefined();
+  for (const tags of errorTags()) {
+    expect(tags?.replayId).toBeUndefined();
+  }
 }
 
 describe.each(["session", "buffer"] as const)(

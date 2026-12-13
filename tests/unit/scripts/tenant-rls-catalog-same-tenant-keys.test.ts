@@ -496,7 +496,10 @@ describe("the reviewed same-tenant key exceptions", () => {
     const { description, reasons, entries } = readExceptions();
     expect(description.trim()).not.toBe("");
 
-    for (const text of Object.values(reasons)) expect(text.trim()).not.toBe("");
+    for (const text of Object.values(reasons)) {
+      expect(text.trim()).not.toBe("");
+    }
+
     expect(new Set(entries.map((e) => e.reason))).toEqual(
       new Set(Object.keys(reasons)),
     );
@@ -518,7 +521,8 @@ describe("the reviewed same-tenant key exceptions", () => {
       "contribution_operation_audit_events_donor_id_fkey",
       "contribution_notification_events_email_send_log_id_fkey",
       "follower_requests_donor_id_fkey",
-    ])
+    ]) {
       expect(names.has(name)).toBe(false);
+    }
   });
 });

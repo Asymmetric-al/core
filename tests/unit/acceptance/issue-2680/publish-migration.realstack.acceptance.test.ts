@@ -108,7 +108,9 @@ describe.skipIf(!ADMIN_URL)(
         for (const row of res.rows) {
           const rank = lockRank[row.mode] ?? 0;
 
-          if (rank > (map.get(row.rel) ?? 0)) map.set(row.rel, rank);
+          if (rank > (map.get(row.rel) ?? 0)) {
+            map.set(row.rel, rank);
+          }
         }
 
         return map;
@@ -145,7 +147,10 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0];
 
-          if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
+          if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) {
+            return true;
+          }
+
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
 
@@ -187,7 +192,10 @@ describe.skipIf(!ADMIN_URL)(
           const escalations: string[] = [];
 
           for (const [rel, rank] of afterRest.entries()) {
-            if (!existingBefore.has(rel)) continue;
+            if (!existingBefore.has(rel)) {
+              continue;
+            }
+
             const beforeRank = afterLocks.get(rel) ?? 0;
 
             if (rank > beforeRank) {

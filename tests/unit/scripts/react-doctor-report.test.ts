@@ -96,10 +96,11 @@ describe("React Doctor supported CLI report boundary", () => {
           score: null,
         },
       },
-    ])
+    ]) {
       expect(() =>
         parseReactDoctorReport(invalid, "apps/admin", root),
       ).toThrow();
+    }
   });
 });
 

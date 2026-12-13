@@ -53,7 +53,9 @@ export function DurationField({
           items={units}
           value={value.unit}
           onValueChange={(unit) => {
-            if (unit) onChange({ ...value, unit });
+            if (unit) {
+              onChange({ ...value, unit });
+            }
           }}
         >
           <SelectTrigger aria-label={label + " unit"}>

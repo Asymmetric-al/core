@@ -92,7 +92,10 @@ function resolve(name: string) {
     return read("posted_gift_effective_lines");
   }
 
-  if (name === "missionary_own_legacy_gifts") return read("donations");
+  if (name === "missionary_own_legacy_gifts") {
+    return read("donations");
+  }
+
   const row = TABLES.missionaries!.find((r) => r.tenant_id === TENANT) ?? null;
 
   return {

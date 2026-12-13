@@ -10,7 +10,9 @@ import dedicated from "../../../playwright.public-release.config";
 const file = path.resolve("tests/e2e/public-release.spec.ts");
 
 function matches(rule: PlaywrightTestConfig["testMatch"], fallback: boolean) {
-  if (rule === undefined) return fallback;
+  if (rule === undefined) {
+    return fallback;
+  }
 
   return [rule]
     .flat()

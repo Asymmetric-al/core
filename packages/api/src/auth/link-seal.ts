@@ -98,7 +98,9 @@ function open(
   key: Buffer,
   context: LinkContext,
 ): string | null {
-  if (sealed.length <= IV_BYTES + TAG_BYTES) return null;
+  if (sealed.length <= IV_BYTES + TAG_BYTES) {
+    return null;
+  }
 
   try {
     const decipher = createDecipheriv(
@@ -136,7 +138,9 @@ export function openWithVerifier(
   verifier: string,
   context: LinkContext,
 ): string | null {
-  if (!isLinkSecret(verifier)) return null;
+  if (!isLinkSecret(verifier)) {
+    return null;
+  }
 
   return open(
     sealed,
@@ -158,7 +162,9 @@ export function openWithLanding(
   landingId: string,
   context: LinkContext,
 ): string | null {
-  if (!isLinkSecret(landingId)) return null;
+  if (!isLinkSecret(landingId)) {
+    return null;
+  }
 
   return open(sealed, sealKey(landingId, "landing", LANDING_SEAL), context);
 }

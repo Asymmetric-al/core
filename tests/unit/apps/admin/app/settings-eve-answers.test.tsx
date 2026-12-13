@@ -35,7 +35,9 @@ function answering(path: string, load: Answer, change?: Answer) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
 
-      if (!url.endsWith(path)) return new Promise<Response>(() => {});
+      if (!url.endsWith(path)) {
+        return new Promise<Response>(() => {});
+      }
 
       const method =
         input instanceof Request ? input.method : (init?.method ?? "GET");

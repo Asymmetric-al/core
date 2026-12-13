@@ -105,7 +105,9 @@ function stubRoutes({
   const fetchMock = vi.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       if (String(input).includes(RESOLVE_URL)) {
-        if (!resolve) throw new Error("Unexpected resolve-hold request");
+        if (!resolve) {
+          throw new Error("Unexpected resolve-hold request");
+        }
 
         return resolve(JSON.parse(String(init?.body)));
       }

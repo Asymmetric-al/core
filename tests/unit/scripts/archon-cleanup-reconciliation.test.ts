@@ -34,8 +34,9 @@ const labels = {
 };
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture() {
@@ -137,7 +138,10 @@ function dockerTransport(steps: DockerStep[]) {
           return;
         }
 
-        if (step.interrupted) child.kill();
+        if (step.interrupted) {
+          child.kill();
+        }
+
         child.stdout.end(step.stdout ?? "");
         child.stderr.end();
         child.emit(
@@ -510,7 +514,9 @@ it.each(["missing", "directory", "symlink", "round-symlink", "root-symlink"])(
     } else {
       rmSync(file);
 
-      if (kind === "directory") mkdirSync(file);
+      if (kind === "directory") {
+        mkdirSync(file);
+      }
 
       if (kind === "symlink") {
         const target = path.join(root, "original-receipt.json");

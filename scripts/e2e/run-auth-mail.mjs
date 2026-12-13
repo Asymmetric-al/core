@@ -72,7 +72,9 @@ export function authMailEnvFromStatus(
   for (const line of String(output).split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
 
-    if (match) reported[match[1]] = match[2];
+    if (match) {
+      reported[match[1]] = match[2];
+    }
   }
 
   const missing = Object.keys(names).filter((name) => !reported[name]);
@@ -174,7 +176,9 @@ function main(args) {
         stdio: "inherit",
       });
 
-      if (setup.status !== 0) return setup.status ?? 1;
+      if (setup.status !== 0) {
+        return setup.status ?? 1;
+      }
     }
   }
 
@@ -202,4 +206,6 @@ const invokedDirectly =
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-if (invokedDirectly) process.exit(main(process.argv.slice(2)));
+if (invokedDirectly) {
+  process.exit(main(process.argv.slice(2)));
+}

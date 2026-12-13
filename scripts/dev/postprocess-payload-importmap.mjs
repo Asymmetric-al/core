@@ -27,7 +27,9 @@ async function listExistingImportMaps() {
       await access(candidate);
       found.push(candidate);
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
     }
   }
 

@@ -72,7 +72,9 @@ function LocationsMapLegend({ locations }: { locations: Location[] }) {
     (type) => presentTypes.has(type),
   );
 
-  if (types.length === 0) return null;
+  if (types.length === 0) {
+    return null;
+  }
 
   return (
     <ul
@@ -170,14 +172,20 @@ export default function LocationsPage() {
   };
 
   const confirmDelete = async () => {
-    if (!pendingDeleteId || isDeleting) return;
+    if (!pendingDeleteId || isDeleting) {
+      return;
+    }
+
     setDeleteError(null);
 
     try {
       await deleteLocation(pendingDeleteId);
       toast.success("Location deleted");
 
-      if (selectedLocation?.id === pendingDeleteId) setIsEditorOpen(false);
+      if (selectedLocation?.id === pendingDeleteId) {
+        setIsEditorOpen(false);
+      }
+
       setPendingDeleteId(null);
     } catch (error) {
       const message =
@@ -201,7 +209,10 @@ export default function LocationsPage() {
       <Button
         variant={isAdding ? "secondary" : "outline"}
         onClick={() => {
-          if (!isAdding) setView("map");
+          if (!isAdding) {
+            setView("map");
+          }
+
           setIsAdding(!isAdding);
         }}
         disabled={isLoading || isError}
@@ -229,7 +240,9 @@ export default function LocationsPage() {
         onValueChange={(next) => {
           setView(next);
 
-          if (next === "table") setIsAdding(false);
+          if (next === "table") {
+            setIsAdding(false);
+          }
         }}
         className="space-y-5"
       >
@@ -357,7 +370,9 @@ export default function LocationsPage() {
       <AlertDialog
         open={pendingDeleteId !== null}
         onOpenChange={(open) => {
-          if (!open && !isDeleting) setPendingDeleteId(null);
+          if (!open && !isDeleting) {
+            setPendingDeleteId(null);
+          }
         }}
       >
         <AlertDialogContent>

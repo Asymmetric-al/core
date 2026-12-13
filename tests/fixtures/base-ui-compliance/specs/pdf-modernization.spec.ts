@@ -131,8 +131,10 @@ test("custom nodes retain attributes through HTML and ordinary rules remain rule
     "data-asym-variable-chip",
     "data-asym-repeater",
     "data-asym-data-table",
-  ])
+  ]) {
     await expect(html).toContainText(marker);
+  }
+
   await page
     .getByRole("button", { name: "Round trip HTML", exact: true })
     .click();

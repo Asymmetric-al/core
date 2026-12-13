@@ -15,7 +15,9 @@ function downloadFailureDescription(error: unknown): string {
       return "This file isn't available to your account.";
     }
 
-    if (error.status === 404) return "This file couldn't be found.";
+    if (error.status === 404) {
+      return "This file couldn't be found.";
+    }
 
     return "Something went wrong on our side. Try again in a moment.";
   }

@@ -101,7 +101,10 @@ function runOfflineFixture(scenario: string) {
     },
   );
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
+
   expect(result.status, result.stderr).toBe(0);
 
   return JSON.parse(result.stdout);

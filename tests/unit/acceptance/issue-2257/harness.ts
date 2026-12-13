@@ -37,7 +37,9 @@ export function enumFromChain() {
     const create =
       /CREATE TYPE public\.crm_link_entity_type AS ENUM \(([^)]*)\)/.exec(sql);
 
-    if (create) labels.push(...quoted(create[1]!));
+    if (create) {
+      labels.push(...quoted(create[1]!));
+    }
 
     for (const m of sql.matchAll(
       /ALTER TYPE (?:public\.)?crm_link_entity_type\s+([^;]*);/gi,
@@ -46,8 +48,11 @@ export function enumFromChain() {
         m[1]!.trim(),
       );
 
-      if (add) labels.push(...quoted(add[1]!));
-      else other.push(`${f}: ${m[0]}`);
+      if (add) {
+        labels.push(...quoted(add[1]!));
+      } else {
+        other.push(`${f}: ${m[0]}`);
+      }
     }
   }
 

@@ -113,7 +113,10 @@ async function serveScopedMemberCare(
 
     seen.push(call);
 
-    if (hold && hold.path.test(url.pathname)) await hold.until;
+    if (hold && hold.path.test(url.pathname)) {
+      await hold.until;
+    }
+
     // Read when the request is answered: a row revoked meanwhile is refused.
     const scope = assignment ? scopes[assignment] : undefined;
 
@@ -565,7 +568,9 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   await page.exposeBinding(
     "reportRequestScopeView",
     (_source, view: { people: boolean; notice: boolean }) => {
-      if (heldDocuments > 0) viewsWhileHeld.push(view);
+      if (heldDocuments > 0) {
+        viewsWhileHeld.push(view);
+      }
     },
   );
   await page.evaluate(() => {
@@ -590,7 +595,10 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
   const replacement = (url: URL) => url.pathname === directory;
 
   const holdDocument = async (route: Route) => {
-    if (!route.request().isNavigationRequest()) return route.fallback();
+    if (!route.request().isNavigationRequest()) {
+      return route.fallback();
+    }
+
     heldDocuments += 1;
     await documentHeld;
     await route.fallback();

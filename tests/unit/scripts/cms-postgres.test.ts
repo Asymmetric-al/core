@@ -134,8 +134,10 @@ describe("CMS PostgreSQL command connection", () => {
       PGTARGETSESSIONATTRS: "read-write",
       PGSSLROOTCERT: CA_FILE,
       PGPASSWORD: "ambient-password",
-    }))
+    })) {
       vi.stubEnv(key, value);
+    }
+
     answer({ status: 0, stdout: "1", stderr: "" });
     runPsql("SELECT 1;", {
       databaseUrl: "postgresql://db.example/postgres?sslmode=verify-full",
@@ -151,8 +153,10 @@ describe("CMS PostgreSQL command connection", () => {
       "PGUSER",
       "PGOPTIONS",
       "PGTARGETSESSIONATTRS",
-    ])
+    ]) {
       expect(env[key], key).toBeUndefined();
+    }
+
     expect(env.PGSSLROOTCERT).toBe(CA_FILE);
     expect(env.PGPASSWORD).toBe("ambient-password");
   });
@@ -303,8 +307,10 @@ const pgOnly = (env: Record<string, string | undefined>) =>
 
 describe("the CMS builder's ambient settings (review M3)", () => {
   it("keeps nothing of a hostile environment but the shared list", () => {
-    for (const [key, value] of Object.entries(HOSTILE_PG_ENV))
+    for (const [key, value] of Object.entries(HOSTILE_PG_ENV)) {
       vi.stubEnv(key, value);
+    }
+
     answer({ status: 0, stdout: "1\n", stderr: "" });
     runPsql("SELECT 1;", {
       databaseUrl:
@@ -382,8 +388,10 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
   ])(
     "refuses %s for a hosted address, before psql starts",
     (_case, ambient, databaseUrl, words) => {
-      for (const [key, value] of Object.entries(ambient))
+      for (const [key, value] of Object.entries(ambient)) {
         vi.stubEnv(key, value);
+      }
+
       spawnSync.mockReset();
       answer({ status: 0, stdout: "1\n", stderr: "" });
 
@@ -420,12 +428,14 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
       for (const call of [
         () => runPsql("SELECT 1;", { databaseUrl }),
         () => runPsqlFile("x.sql", { databaseUrl }),
-      ])
+      ]) {
         expect(call).toThrow(
           databaseUrl !== hosted
             ? /must set sslmode=verify-full/
             : /CMS database connection is refused: .*Set PGSSLROOTCERT to a file holding the project's CA certificate/,
         );
+      }
+
       expect(spawnSync).not.toHaveBeenCalled();
     },
   );

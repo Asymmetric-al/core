@@ -62,7 +62,10 @@ function Inbox({
   const cards = React.useRef(new Map<string, HTMLButtonElement>());
 
   React.useLayoutEffect(() => {
-    if (!selected || stepFocus.current !== selected) return;
+    if (!selected || stepFocus.current !== selected) {
+      return;
+    }
+
     stepFocus.current = null;
     cards.current.get(selected)?.focus();
   }, [selected]);
@@ -71,7 +74,10 @@ function Inbox({
     <>
       <ul
         onKeyDown={(event) => {
-          if (event.key !== "j" || !selected) return;
+          if (event.key !== "j" || !selected) {
+            return;
+          }
+
           const next = IDS[Math.min(IDS.indexOf(selected) + 1, IDS.length - 1)];
           stepFocus.current = next ?? null;
           setSelected(next ?? null);
@@ -82,7 +88,9 @@ function Inbox({
             <button
               type="button"
               ref={(node) => {
-                if (node) cards.current.set(id, node);
+                if (node) {
+                  cards.current.set(id, node);
+                }
               }}
               onClick={() => setSelected(id)}
             >

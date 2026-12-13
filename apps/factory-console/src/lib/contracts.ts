@@ -162,7 +162,10 @@ export function elapsed(
   end: string | null | undefined,
   now: number,
 ) {
-  if (!start) return null;
+  if (!start) {
+    return null;
+  }
+
   const startMs = Date.parse(start);
   const endMs = end ? Date.parse(end) : now;
 
@@ -172,14 +175,21 @@ export function elapsed(
 }
 
 export function duration(milliseconds: number | null) {
-  if (milliseconds === null) return "Unavailable";
+  if (milliseconds === null) {
+    return "Unavailable";
+  }
+
   const seconds = Math.floor(milliseconds / 1000);
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.floor((seconds % 3600) / 60);
 
-  if (hours) return `${hours}h ${minutes}m`;
+  if (hours) {
+    return `${hours}h ${minutes}m`;
+  }
 
-  if (minutes) return `${minutes}m ${seconds % 60}s`;
+  if (minutes) {
+    return `${minutes}m ${seconds % 60}s`;
+  }
 
   return `${seconds}s`;
 }
@@ -203,15 +213,19 @@ export function scrub(text: string): string {
 
 /** Recursively scrub every string in a JSON-compatible value. */
 export function scrubDeep<Value>(value: Value): Value {
-  if (typeof value === "string") return scrub(value) as Value;
+  if (typeof value === "string") {
+    return scrub(value) as Value;
+  }
 
-  if (Array.isArray(value))
+  if (Array.isArray(value)) {
     return value.map((item) => scrubDeep(item)) as Value;
+  }
 
-  if (value && typeof value === "object")
+  if (value && typeof value === "object") {
     return Object.fromEntries(
       Object.entries(value).map(([key, item]) => [key, scrubDeep(item)]),
     ) as Value;
+  }
 
   return value;
 }
@@ -221,14 +235,20 @@ export function safeHref(
   value: string | null | undefined,
   hosts: readonly string[] = ["github.com"],
 ) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
 
   try {
     const url = new URL(value);
 
-    if (url.protocol !== "https:" || url.username || url.password) return null;
+    if (url.protocol !== "https:" || url.username || url.password) {
+      return null;
+    }
 
-    if (!hosts.includes(url.hostname)) return null;
+    if (!hosts.includes(url.hostname)) {
+      return null;
+    }
 
     return url.href;
   } catch {

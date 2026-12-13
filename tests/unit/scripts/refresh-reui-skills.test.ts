@@ -72,8 +72,10 @@ async function fixture() {
   await mkdir(path.join(root, "scripts"));
   const source = path.join(process.cwd(), "scripts", scriptName);
 
-  if (existsSync(source))
+  if (existsSync(source)) {
     await cp(source, path.join(root, "scripts", scriptName));
+  }
+
   const canonical = path.join(root, "docs/ai/skills/reui");
   await mkdir(path.join(canonical, "rules"), { recursive: true });
   await mkdir(path.join(canonical, "references"));
@@ -145,8 +147,9 @@ function run(root: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}) {
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("ReUI skill refresh staging", () => {
@@ -605,11 +608,13 @@ describe("ReUI skill refresh staging", () => {
     const payload = bundle();
     payload.files.push({ path: filePath, content: "collision" });
 
-    if (filePath.startsWith("rules.md/"))
+    if (filePath.startsWith("rules.md/")) {
       payload.files.push({
         path: "rules.md",
         content: "a file cannot also be a directory",
       });
+    }
+
     await writeFile(f.bundlePath, JSON.stringify(payload));
 
     const result = run(f.root, [

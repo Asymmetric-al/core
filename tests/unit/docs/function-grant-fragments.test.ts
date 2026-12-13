@@ -28,7 +28,9 @@ function prose(text: string) {
     const fence = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
 
     if (marker) {
-      if (fence?.startsWith(marker) && line.trim() === fence) marker = "";
+      if (fence?.startsWith(marker) && line.trim() === fence) {
+        marker = "";
+      }
 
       return "";
     }
@@ -71,16 +73,21 @@ function standingRecords(text: string) {
     (line) => cells(line).join("|") === header.join("|"),
   );
 
-  if (heading < 0 || table < 0)
+  if (heading < 0 || table < 0) {
     throw new Error("Missing Contract grants table");
+  }
 
   for (const line of contract.slice(table + 2)) {
-    if (!/^\s*\|.*\|\s*$/.test(line)) break;
+    if (!/^\s*\|.*\|\s*$/.test(line)) {
+      break;
+    }
+
     const [fn, security, roles] = cells(line);
     const id = signature(fn ?? "");
 
-    if (id && roles && /^(DEFINER|INVOKER)$/.test(security))
+    if (id && roles && /^(DEFINER|INVOKER)$/.test(security)) {
       records.set(id, security + ":" + grants(roles));
+    }
   }
 
   return records;
@@ -94,8 +101,10 @@ function problems(
   const result: string[] = [];
   const slug = /^(al-\d+)-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/.exec(name);
 
-  if (!slug || /(?:^|-)(?:\d{8,}|\d{4}-\d{2}-\d{2})(?:-|$)/.test(slug[2]))
+  if (!slug || /(?:^|-)(?:\d{8,}|\d{4}-\d{2}-\d{2})(?:-|$)/.test(slug[2])) {
     result.push("use an issue and work-package slug");
+  }
+
   const lines = prose(text);
 
   const table = lines.findIndex(
@@ -112,10 +121,13 @@ function problems(
     (slug &&
       (!new RegExp("\\b" + slug[1] + "\\b", "i").test(heading) ||
         !heading.toLowerCase().includes(slug[2].split("-")[0])))
-  )
+  ) {
     result.push("missing section heading");
+  }
 
-  if (table < 0) return [...result, "missing three-column grants table"];
+  if (table < 0) {
+    return [...result, "missing three-column grants table"];
+  }
 
   const delimiters = lines.filter((line) =>
     /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line),
@@ -128,8 +140,10 @@ function problems(
     !/^\s*\|.*\|\s*$/.test(divider) ||
     cells(divider).length !== 3 ||
     !cells(divider).every((c) => /^:?-{3,}:?$/.test(c))
-  )
+  ) {
     result.push("expected one table with outer pipes and three columns");
+  }
+
   let end = table + 2;
 
   for (; end < lines.length && lines[end].trim().includes("|"); end++) {
@@ -144,9 +158,9 @@ function problems(
       !/^(DEFINER|INVOKER)$/.test(mode ?? "") ||
       !roles ||
       /^[\s`–—-]*$/.test(roles)
-    )
+    ) {
       result.push("invalid function, security mode or grantees");
-    else {
+    } else {
       const values = observed.get(id) ?? new Set<string>();
       values.add(mode + ":" + grants(roles));
       observed.set(id, values);
@@ -157,10 +171,13 @@ function problems(
     [...lines.slice(0, table), ...lines.slice(end)].some((line) =>
       line.trimStart().startsWith("|"),
     )
-  )
+  ) {
     result.push("grant rows must belong to the single grants table");
+  }
 
-  if (end === table + 2) result.push("missing function row");
+  if (end === table + 2) {
+    result.push("missing function row");
+  }
 
   const paragraphs = lines
     .slice(end)
@@ -175,8 +192,9 @@ function problems(
           p.replace(/[`\w./-]+\.sql`?/g, "").replace(/\bmigrations?\b/gi, ""),
         ),
     )
-  )
+  ) {
     result.push("explain the named migration below the table");
+  }
 
   return result;
 }
@@ -226,22 +244,26 @@ function ledgerProblems(securityDir: string) {
       const file = path.join(root, entry.name);
 
       if (root === directory) {
-        if (entry.name === "README.md" && entry.isFile()) continue;
+        if (entry.name === "README.md" && entry.isFile()) {
+          continue;
+        }
 
         const issues = entry.isFile()
           ? problems(entry.name, readFileSync(file, "utf8"), observed)
           : ["expected a fragment file"];
 
         failures.push(...issues.map((issue) => entry.name + ": " + issue));
-      } else if (entry.isDirectory()) inspect(file);
-      else if (
+      } else if (entry.isDirectory()) {
+        inspect(file);
+      } else if (
         file !== directory + ".md" &&
         entry.isFile() &&
         entry.name.endsWith(".md") &&
         (/^al-\d+-/.test(entry.name) ||
           readFileSync(file, "utf8").includes("EXECUTE grantees (exact)"))
-      )
+      ) {
         failures.push(file + ": place grant fragments in " + directory);
+      }
     }
   }
 
@@ -263,16 +285,18 @@ function ledgerProblems(securityDir: string) {
     { cwd: repository, encoding: "utf8" },
   );
 
-  if (stray.status !== 0 && stray.status !== 1)
+  if (stray.status !== 0 && stray.status !== 1) {
     throw new Error("Could not inventory grant records");
+  }
 
   for (const file of stray.stdout.split("\0").filter(Boolean)) {
     if (
       prose(readFileSync(path.join(repository, file), "utf8")).some(
         (line) => line.includes(header[2]) && line.includes("|"),
       )
-    )
+    ) {
       failures.push(file + ": place grant fragments in " + directory);
+    }
   }
 
   inspect(securityDir);
@@ -280,8 +304,9 @@ function ledgerProblems(securityDir: string) {
   for (const [id, values] of observed) {
     const standing = records.get(id);
 
-    if (standing !== undefined && !values.has(standing))
+    if (standing !== undefined && !values.has(standing)) {
       failures.push(id + ": no fragment agrees with the Contract row");
+    }
   }
 
   return failures;
@@ -315,13 +340,17 @@ function planted(
     mkdirSync(directory, { recursive: true });
     writeFileSync(directory + ".md", ledger);
 
-    for (const [file, content] of Object.entries(other))
+    for (const [file, content] of Object.entries(other)) {
       writeFileSync(path.join(directory, file), content);
+    }
+
     writeFileSync(path.join(directory, "README.md"), "Fragment guide");
     const target = path.join(directory, name);
 
-    if (path.relative(root, target).startsWith(".."))
+    if (path.relative(root, target).startsWith("..")) {
       throw new Error("outside fixture");
+    }
+
     writeFileSync(target, contents);
 
     return ledgerProblems(path.dirname(directory));

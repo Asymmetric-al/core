@@ -133,11 +133,12 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           [id, tenant],
         );
 
-        if (staffRow)
+        if (staffRow) {
           await db.query(
             "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, 'staff', 'development', $3, true)",
             [id, tenant, staffRow === "flagged"],
           );
+        }
       }
 
       // The platform role a target can hold is the operator list (WP2c).
@@ -166,7 +167,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
   }
 
   async function tokenOf(row: string | undefined) {
-    if (!row) return "null";
+    if (!row) {
+      return "null";
+    }
 
     const r = await db.query(
       "select updated_at::text as at from authz.memberships where id = $1",
@@ -250,11 +253,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
    * `missionary` are classes, which the command refuses to change into.
    */
   function asMembership(role: string) {
-    if (role === "admin")
+    if (role === "admin") {
       return { role: "staff", staff: "development", admin: true };
+    }
 
-    if (role === "staff")
+    if (role === "staff") {
       return { role: "staff", staff: "finance", admin: false };
+    }
 
     return { role, staff: null as string | null, admin: false };
   }

@@ -155,9 +155,13 @@ const STAGED_GIFT_STATUS_LABELS: Record<
 };
 
 function stagedGiftDotColor(status: Contribution["stagedGiftStatus"]) {
-  if (status === "posted") return "bg-success";
+  if (status === "posted") {
+    return "bg-success";
+  }
 
-  if (status === "failed") return "bg-destructive";
+  if (status === "failed") {
+    return "bg-destructive";
+  }
 
   return "bg-warning";
 }

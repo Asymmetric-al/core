@@ -755,7 +755,9 @@ export async function processPersistedContributionBatch(input: {
   for (const row of rows) {
     const id = asString(row.id);
 
-    if (!id) continue;
+    if (!id) {
+      continue;
+    }
 
     const contributionId = asString(row.donation_id);
 
@@ -767,7 +769,9 @@ export async function processPersistedContributionBatch(input: {
           candidate.contributionId === contributionId,
       );
 
-    if (!itemResult) continue;
+    if (!itemResult) {
+      continue;
+    }
 
     const { error: updateError } = await input.supabaseAdmin
       .from("contribution_operation_batch_items")

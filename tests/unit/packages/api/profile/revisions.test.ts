@@ -79,7 +79,9 @@ vi.mock(
     >()),
     createRequestSessionClient: async () => ({
       from: (table: string) => {
-        if (table === "field_policies") return fieldPoliciesQuery();
+        if (table === "field_policies") {
+          return fieldPoliciesQuery();
+        }
 
         if (table === "profiles") {
           return {

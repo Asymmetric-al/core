@@ -49,8 +49,9 @@ function organizationGivingHref(
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
-  )
+  ) {
     return null;
+  }
 
   return `https://${normalized}/#support-our-ministry`;
 }
@@ -70,8 +71,10 @@ function giftAmount(gift: DonorPortalRecurringGift) {
     gift.amountCents < 0 ||
     !gift.currency ||
     !isSupportedCurrency(gift.currency)
-  )
+  ) {
     return "Amount unavailable";
+  }
+
   const every = FREQUENCY_WORDS[gift.frequency.toLowerCase()];
   const amount = formatMoney(gift.amountCents, gift.currency, "en-US");
 
@@ -83,11 +86,16 @@ function expiryState(
   method: DonorWalletPaymentMethod,
   now: Date,
 ): "expired" | "soon" | "ok" {
-  if (!method.expMonth || !method.expYear) return "ok";
+  if (!method.expMonth || !method.expYear) {
+    return "ok";
+  }
+
   // Cards work through the last day of their expiry month.
   const lastDay = new Date(method.expYear, method.expMonth, 0, 23, 59, 59);
 
-  if (lastDay < now) return "expired";
+  if (lastDay < now) {
+    return "expired";
+  }
 
   const twoMonths = new Date(
     now.getFullYear(),
@@ -223,8 +231,11 @@ export default function WalletPage() {
     try {
       const session = await portal.mutateAsync();
 
-      if ("url" in session) window.location.assign(session.url);
-      else void wallet.refetch();
+      if ("url" in session) {
+        window.location.assign(session.url);
+      } else {
+        void wallet.refetch();
+      }
     } catch {
       setPortalError(true);
     }

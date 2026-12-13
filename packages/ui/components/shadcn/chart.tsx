@@ -142,7 +142,9 @@ function ChartTooltipContent({
   }) {
   const { config } = useChart();
 
-  if (!active || !payload?.length) return null;
+  if (!active || !payload?.length) {
+    return null;
+  }
 
   const tooltipLabel = (() => {
     if (hideLabel || !payload?.length) {
@@ -296,7 +298,10 @@ function ChartLegendContent({
       )}
     >
       {payload.flatMap((item) => {
-        if (!(item.type !== "none")) return [];
+        if (!(item.type !== "none")) {
+          return [];
+        }
+
         const key = `${nameKey || item.dataKey || "value"}`;
         const itemConfig = getPayloadConfigFromPayload(config, item, key);
 

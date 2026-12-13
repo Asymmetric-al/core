@@ -78,8 +78,9 @@ export function deferredFixtures(db: pg.Client) {
 
     expect(result.outcome).toBe("deferred");
 
-    if (typeof result.task_id !== "string" || !result.task_id)
+    if (typeof result.task_id !== "string" || !result.task_id) {
       throw new Error("Missing task ID after payment deferral");
+    }
 
     return { id, kind, objectId, task: result.task_id };
   }
@@ -97,7 +98,9 @@ export function deferredFixtures(db: pg.Client) {
   ): Promise<Delivery> {
     const [primary] = members;
 
-    if (!primary) throw new Error("A charge fixture requires a refund");
+    if (!primary) {
+      throw new Error("A charge fixture requires a refund");
+    }
 
     const { id } = await storeEvent(db, side, {
       type: "charge.refunded",
@@ -136,8 +139,9 @@ export function deferredFixtures(db: pg.Client) {
 
     expect(result.outcome).toBe("deferred");
 
-    if (typeof result.task_id !== "string" || !result.task_id)
+    if (typeof result.task_id !== "string" || !result.task_id) {
       throw new Error("Missing task ID after charge deferral");
+    }
 
     return {
       id,

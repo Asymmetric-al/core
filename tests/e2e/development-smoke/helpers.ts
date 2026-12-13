@@ -20,13 +20,18 @@ const authResponses = new WeakMap<Page, AuthResponse[]>();
 
 /** Observe only bounded request metadata, never headers, cookies or bodies. */
 export function observeAuthenticationRequests(page: Page): void {
-  if (authResponses.has(page)) return;
+  if (authResponses.has(page)) {
+    return;
+  }
+
   const responses: AuthResponse[] = [];
   authResponses.set(page, responses);
   page.on("response", (response) => {
     const request = response.request();
 
-    if (!["document", "fetch", "xhr"].includes(request.resourceType())) return;
+    if (!["document", "fetch", "xhr"].includes(request.resourceType())) {
+      return;
+    }
 
     try {
       const url = new URL(response.url());
@@ -36,7 +41,9 @@ export function observeAuthenticationRequests(page: Page): void {
         url: `${url.origin}${url.pathname}`,
       });
 
-      if (responses.length > 50) responses.shift();
+      if (responses.length > 50) {
+        responses.shift();
+      }
     } catch {
       // Non-URL responses cannot contribute safe navigation evidence.
     }
@@ -248,7 +255,9 @@ export async function loginThroughForm(
       // First attempt: fall through to retry. Second attempt: handled below.
     }
 
-    if (attempt === 2) break;
+    if (attempt === 2) {
+      break;
+    }
 
     // Decide whether retry is sensible. If the app surfaced a rejection
     // toast, give it one more clean attempt. If we're back on /login without
@@ -258,7 +267,9 @@ export async function loginThroughForm(
     const rejected = await rejectionVisible(page);
     const stillOnLogin = isOnLoginRoute(page);
 
-    if (!rejected && !stillOnLogin) break;
+    if (!rejected && !stillOnLogin) {
+      break;
+    }
   }
 
   if (isOnLoginRoute(page)) {
@@ -346,7 +357,10 @@ export async function ensureAuthenticated(
       } catch (err) {
         // If the wait failed because the page redirected to /login, loop and
         // run the login form on the next cycle. Otherwise the failure is real.
-        if (isOnLoginRoute(page) && cycle === 1) continue;
+        if (isOnLoginRoute(page) && cycle === 1) {
+          continue;
+        }
+
         throw err;
       }
     }
@@ -392,7 +406,9 @@ export async function collectFailureEvidence(
   page: Page,
   testInfo: TestInfo,
 ): Promise<void> {
-  if (testInfo.status === testInfo.expectedStatus) return;
+  if (testInfo.status === testInfo.expectedStatus) {
+    return;
+  }
 
   const evidence = await page
     .evaluate(() => ({

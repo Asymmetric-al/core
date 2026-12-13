@@ -38,7 +38,10 @@ export function DeleteSavedViewConfirm({
   const [error, setError] = React.useState("");
 
   const handleDelete = async () => {
-    if (!view || busyRef.current) return;
+    if (!view || busyRef.current) {
+      return;
+    }
+
     busyRef.current = true;
     setBusy(true);
     setError("");
@@ -61,7 +64,9 @@ export function DeleteSavedViewConfirm({
     <AlertDialog
       open={view !== null}
       onOpenChange={(open) => {
-        if (!open && !busyRef.current) onClose();
+        if (!open && !busyRef.current) {
+          onClose();
+        }
       }}
     >
       <AlertDialogContent>

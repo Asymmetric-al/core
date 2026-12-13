@@ -95,16 +95,20 @@ function dropBracketProblems(downSql: string) {
 
   for (const stmt of code.split(";")) {
     if (/\bSET\s+LOCAL\s+ROLE\s+tenant_guard\b/i.test(stmt)) {
-      if (inRole)
+      if (inRole) {
         problems.push("SET LOCAL ROLE tenant_guard again before RESET ROLE");
+      }
+
       inRole = true;
       sawSet = true;
       continue;
     }
 
     if (/\bRESET\s+ROLE\b/i.test(stmt)) {
-      if (!inRole)
+      if (!inRole) {
         problems.push("RESET ROLE with no SET LOCAL ROLE tenant_guard open");
+      }
+
       inRole = false;
       continue;
     }
@@ -112,12 +116,18 @@ function dropBracketProblems(downSql: string) {
     const match =
       /\bDROP\s+FUNCTION\s+(?:IF\s+EXISTS\s+)?(tenant_guard\.\w+)/i.exec(stmt);
 
-    if (match && !inRole) problems.push(`unbracketed DROP ${match[1]!}`);
+    if (match && !inRole) {
+      problems.push(`unbracketed DROP ${match[1]!}`);
+    }
   }
 
-  if (!sawSet) problems.push("no SET LOCAL ROLE tenant_guard");
+  if (!sawSet) {
+    problems.push("no SET LOCAL ROLE tenant_guard");
+  }
 
-  if (inRole) problems.push("SET LOCAL ROLE tenant_guard is never reset");
+  if (inRole) {
+    problems.push("SET LOCAL ROLE tenant_guard is never reset");
+  }
 
   return problems;
 }
@@ -154,7 +164,9 @@ function createBracketProblems(downSql: string) {
     positions.push(found[0] ?? -1);
   }
 
-  if (problems.length > 0) return problems;
+  if (problems.length > 0) {
+    return problems;
+  }
 
   for (let i = 1; i < positions.length; i += 1) {
     if (positions[i]! < positions[i - 1]!) {

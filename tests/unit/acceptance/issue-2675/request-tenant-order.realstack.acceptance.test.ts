@@ -63,8 +63,10 @@ it.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
 
-    for (const k of ["TA", "TB", "U", "aFin", "aAdm", "bAdm"])
+    for (const k of ["TA", "TB", "U", "aFin", "aAdm", "bAdm"]) {
       id[k] = randomUUID();
+    }
+
     const q = (k: string) => `'${id[k]}'`;
     const as = asRole(db, id);
     await db.connect();

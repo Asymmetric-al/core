@@ -33,7 +33,10 @@ function base32(secret: string): Buffer {
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
-    if (index < 0) throw new Error("the TOTP secret is not base32");
+    if (index < 0) {
+      throw new Error("the TOTP secret is not base32");
+    }
+
     value = (value << 5) | index;
     bits += 5;
 
@@ -225,12 +228,15 @@ describe.skipIf(!READY)(
       for (const url of [API]) {
         const host = new URL(url).hostname;
 
-        if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host))
+        if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) {
           throw new Error(`Expected loopback URL, got ${host}`);
+        }
       }
 
-      if (!isLoopbackDatabaseUrl(DB_URL))
+      if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");
+      }
+
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", ANON);
@@ -285,7 +291,7 @@ describe.skipIf(!READY)(
         }
       }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
           await db.query(
             "delete from public.audit_logs where tenant_id = $1 or (resource_type = 'platform_operator' and resource_id = any($2::text[]))",
@@ -306,6 +312,7 @@ describe.skipIf(!READY)(
             );
           }
         });
+      }
 
       for (const id of ids) {
         await attempt(async () => {
@@ -314,17 +321,21 @@ describe.skipIf(!READY)(
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} returned ${removed.status}`,
             );
+          }
         });
       }
 
-      if (connected) await attempt(() => db.end());
+      if (connected) {
+        await attempt(() => db.end());
+      }
 
-      if (errors.length > 0)
+      if (errors.length > 0) {
         throw new AggregateError(errors, "status route proof cleanup failed");
+      }
     });
 
     it("refuses no session, the operator at aal1, and a non-operator at aal1 and aal2, changing nothing", async () => {

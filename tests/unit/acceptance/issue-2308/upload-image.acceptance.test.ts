@@ -84,8 +84,9 @@ function image(type = "image/webp", size = 1024) {
       : signatures[type as keyof typeof signatures],
   );
 
-  if (type === "image/webp")
+  if (type === "image/webp") {
     new DataView(bytes.buffer).setUint32(4, size - 8, true);
+  }
 
   return new File([bytes], "untrusted-name.png", { type });
 }
@@ -105,16 +106,24 @@ function request({
 } = {}) {
   const form = new FormData();
 
-  if (file) form.set("file", file);
+  if (file) {
+    form.set("file", file);
+  }
+
   form.set("path", path);
 
-  if (bucket !== null) form.set("bucket", bucket);
+  if (bucket !== null) {
+    form.set("bucket", bucket);
+  }
+
   // Spoofed identity fields must never determine storage ownership.
   form.set("tenantId", "other-tenant");
   form.set("userId", "other-user");
   const headers = new Headers({ cookie });
 
-  if (token !== null) headers.set("authorization", `Bearer ${token}`);
+  if (token !== null) {
+    headers.set("authorization", `Bearer ${token}`);
+  }
 
   return new Request("http://localhost:4000/api/upload/image", {
     method: "POST",
@@ -382,7 +391,10 @@ async function observedBody(declaredLength?: string) {
       pull(controller) {
         observed.reads++;
 
-        if (observed.bytes === bytes.length) return controller.close();
+        if (observed.bytes === bytes.length) {
+          return controller.close();
+        }
+
         const end = Math.min(observed.bytes + CHUNK_BYTES, bytes.length);
         controller.enqueue(bytes.subarray(observed.bytes, end));
         observed.bytes = end;
@@ -400,8 +412,9 @@ async function observedBody(declaredLength?: string) {
     "content-type": encoded.headers.get("content-type")!,
   });
 
-  if (declaredLength !== undefined)
+  if (declaredLength !== undefined) {
     headers.set("content-length", declaredLength);
+  }
 
   const req = new Request("http://localhost:4000/api/upload/image", {
     method: "POST",

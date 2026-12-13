@@ -40,9 +40,10 @@ describe("native authoring preview", () => {
       expect(onPreview).not.toHaveBeenCalled();
     }
 
-    if (status === "error")
+    if (status === "error") {
       expect(screen.getByRole("alert").textContent).toContain(
         "Invalid document",
       );
+    }
   });
 });

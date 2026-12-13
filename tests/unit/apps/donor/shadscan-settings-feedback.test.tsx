@@ -37,8 +37,10 @@ it("retains profile fields after route eviction without retaining credentials", 
     target: { value: "Retained name" },
   });
 
-  for (let route = 1; route <= 5; route += 1)
+  for (let route = 1; route <= 5; route += 1) {
     view.rerender(<p>Route {route}</p>);
+  }
+
   view.rerender(<DonorSettingsPage />);
   expect(screen.getByRole("textbox", { name: "First name" })).toHaveProperty(
     "value",
@@ -190,7 +192,9 @@ function pressEnterIn(field: HTMLInputElement) {
       element instanceof HTMLButtonElement && element.type === "submit",
   );
 
-  if (defaultButton && !defaultButton.disabled) defaultButton.click();
+  if (defaultButton && !defaultButton.disabled) {
+    defaultButton.click();
+  }
 }
 
 it("saves profile details once when Enter is pressed in a field", async () => {

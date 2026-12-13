@@ -32,13 +32,17 @@ const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";
 
 function block(name: "Check" | "Down", file = MIGRATION) {
-  if (!existsSync(file))
+  if (!existsSync(file)) {
     throw new Error(`${file} is missing: develop has no such migration`);
+  }
+
   const lines = readFileSync(file, "utf8").split(/\r?\n/);
   const start = lines.indexOf(`-- ${name} begins`);
   const end = lines.indexOf(`-- ${name} ends`);
 
-  if (start < 0 || end < start) throw new Error(`${file} has no ${name} block`);
+  if (start < 0 || end < start) {
+    throw new Error(`${file} has no ${name} block`);
+  }
 
   return lines
     .slice(start + 1, end)
@@ -51,8 +55,9 @@ function transactionBody(source: string) {
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
 
-  if (start < 0 || end < start)
+  if (start < 0 || end < start) {
     throw new Error("the Down block has no BEGIN; ... COMMIT; transaction");
+  }
 
   return text.slice(start + "BEGIN;".length, end);
 }
@@ -79,7 +84,10 @@ const LoggedStatement = z.object({
 function executedPlan(plan: unknown): ExecutedPlanNode {
   const parsed = PlanNode.safeParse(plan);
 
-  if (parsed.success) return parsed.data;
+  if (parsed.success) {
+    return parsed.data;
+  }
+
   const [first, ...rest] = parsed.error.issues;
 
   const at = first!.path
@@ -296,13 +304,15 @@ describe.skipIf(!ADMIN_URL)(
         const direct = await worker(db, A, "standard");
         await otherWorkers(B, 20);
 
-        for (let n = 0; n < 60; n++)
+        for (let n = 0; n < 60; n++) {
           await legacyGift(
             A,
             owner.donor,
             "2024-03-01",
             n % 3 === 0 ? { fund } : n % 3 === 1 ? { worker: direct } : {},
           );
+        }
+
         await db.query("SET LOCAL track_functions = 'all'");
 
         const budget = async (plan: string) => {
@@ -442,18 +452,21 @@ describe.skipIf(!ADMIN_URL)(
           "First alias 1",
           "Second alias 99",
           "Project",
-        ])
+        ]) {
           expect(designations, name).toContain(name);
+        }
 
         for (const pattern of [
           /^First fund \d+, First alias \d+$/,
           /^Second fund \d+, Second alias \d+$/,
           /^Second fund \d+, Project$/,
-        ])
+        ]) {
           expect(
             [...designations].some((d) => pattern.test(d)),
             String(pattern),
           ).toBe(true);
+        }
+
         expect(
           large.work,
           `the plan visited ${small.work} rows for ${small.inputs} gifts, lines, refunds, funds and workers and ${large.work} rows for ${large.inputs}`,
@@ -790,7 +803,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           const ids: string[] = [];
 
-          for (const [n, line] of lines.entries())
+          for (const [n, line] of lines.entries()) {
             ids.push(
               (
                 await db.query(
@@ -808,6 +821,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows[0].id as string,
             );
+          }
 
           return { id, lines: ids };
         };
@@ -841,11 +855,12 @@ describe.skipIf(!ADMIN_URL)(
           ["refund_reversal", -2000],
           ["refund_reinstatement", 500],
           ["dispute_reversal", -400],
-        ] as const)
+        ] as const) {
           await db.query(
             "INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key) VALUES($1,$2,$3,'usd',$4,$5,$4::text)",
             [A.tenant, imported.id, A.entity, kind, delta],
           );
+        }
 
         const voided = await gift(
           { date: "2024-04-04", amount: 3000, kind: "import", outside: true },
@@ -982,7 +997,7 @@ describe.skipIf(!ADMIN_URL)(
         const read = async () => {
           const pages: Record<string, unknown> = {};
 
-          for (const [label, who] of Object.entries(viewers))
+          for (const [label, who] of Object.entries(viewers)) {
             for (const year of years) {
               const result = await asCaller(db, who, sql, [year]);
               expect(result.ok, `${label} ${year}: ${result.message}`).toBe(
@@ -990,6 +1005,7 @@ describe.skipIf(!ADMIN_URL)(
               );
               pages[`${label} ${year}`] = result.rows;
             }
+          }
 
           return pages;
         };
@@ -1070,9 +1086,13 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const page of expectedCurrent["posted 2024"] ?? []) {
           for (const item of page.gifts) {
-            if (item.id === imported.id) item.refunded = 1900;
+            if (item.id === imported.id) {
+              item.refunded = 1900;
+            }
 
-            if (item.id === corrected.id) item.gross = 800;
+            if (item.id === corrected.id) {
+              item.gross = 800;
+            }
           }
         }
 

@@ -280,8 +280,11 @@ const MISCONFIGURED_TENANTS: Array<[string, string | undefined]> = [
 ];
 
 function setTenantSetting(value: string | undefined) {
-  if (value === undefined) delete process.env.E2E_AUTH_TENANT_ID;
-  else process.env.E2E_AUTH_TENANT_ID = value;
+  if (value === undefined) {
+    delete process.env.E2E_AUTH_TENANT_ID;
+  } else {
+    process.env.E2E_AUTH_TENANT_ID = value;
+  }
 }
 
 function bypassPost(role: string) {

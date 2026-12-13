@@ -31,7 +31,9 @@ export function WorkflowsPanel() {
     permittedTiles.has(workflow.primaryTile),
   );
 
-  if (workflows.length === 0) return null;
+  if (workflows.length === 0) {
+    return null;
+  }
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-4">

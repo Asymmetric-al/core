@@ -67,8 +67,11 @@ export function call(i: number, values: unknown[], profile?: string) {
   const a = [...values];
 
   if (profile) {
-    if (i === 4) a.push(profile, true);
-    else a.splice(1, 0, profile);
+    if (i === 4) {
+      a.push(profile, true);
+    } else {
+      a.splice(1, 0, profile);
+    }
   }
 
   return `select to_jsonb(public.${FNS[i]}(${a.map(literal).join(",")})) as value`;
@@ -181,12 +184,16 @@ export class Stack {
     }
   }
   async close() {
-    if (this.closed) return;
+    if (this.closed) {
+      return;
+    }
+
     this.closed = true;
     await this.db.end().finally(async () => {
       try {
-        if (this.created)
+        if (this.created) {
           await this.admin.query(`DROP DATABASE ${this.database} WITH (FORCE)`);
+        }
       } finally {
         await this.admin.end();
       }
@@ -263,9 +270,14 @@ export class Stack {
       const sub = actor ? this.ids[actor] : "";
       const headerMap: Record<string, string> = {};
 
-      if (tenant !== undefined) headerMap["x-asym-tenant"] = tenant;
+      if (tenant !== undefined) {
+        headerMap["x-asym-tenant"] = tenant;
+      }
 
-      if (assignment !== undefined) headerMap["x-asym-assignment"] = assignment;
+      if (assignment !== undefined) {
+        headerMap["x-asym-assignment"] = assignment;
+      }
+
       const headers = Object.keys(headerMap).length > 0 ? headerMap : "";
       const sessionId = await fixtureSessionId(this.db, role, sub);
       await this.db.query(`set local role ${role};

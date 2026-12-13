@@ -477,7 +477,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     async function everyCommandRefuses() {
       const fns = await commands();
 
-      for (const fn of fns)
+      for (const fn of fns) {
         for (const aal of ["aal1", "aal2"]) {
           const out = await as(
             "authenticated",
@@ -492,6 +492,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             "platform: the caller is not a platform operator",
           ]);
         }
+      }
 
       return fns;
     }
@@ -522,7 +523,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         );
 
         for (const { fn } of all.rows as { fn: string }[]) {
-          if (platformCommands.includes(fn)) continue;
+          if (platformCommands.includes(fn)) {
+            continue;
+          }
 
           const out = await as(
             "authenticated",
@@ -877,7 +880,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
 
     it("no role but the owner can read or change the marker or the heads (D-18: AL-2676 WP3a part 2a adds platform.tenant_provisioning, the step record, forced and closed like the other two)", () =>
       tx(async () => {
-        for (const role of ["anon", "authenticated", "service_role"])
+        for (const role of ["anon", "authenticated", "service_role"]) {
           for (const sql of [
             "select * from platform.environment",
             "select * from platform.migration_heads",
@@ -887,6 +890,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
             const out = await as(role, { sub: "U1" }, sql);
             expect([role, sql, out.code]).toEqual([role, sql, "42501"]);
           }
+        }
 
         const rls = await db.query(
           `select c.relname, c.relrowsecurity, c.relforcerowsecurity from pg_class c
@@ -1301,7 +1305,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
     });
     afterAll(async () => {
       try {
-        if (created) await admin.query(`drop database ${scratch} with (force)`);
+        if (created) {
+          await admin.query(`drop database ${scratch} with (force)`);
+        }
       } finally {
         await admin.end();
       }
@@ -1346,8 +1352,9 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         `/${scratch}: it has no environment marker, so it counts as not disposable`,
       );
 
-      if (scratchUrl.password)
+      if (scratchUrl.password) {
         expect(r.out).not.toContain(`:${scratchUrl.password}@`);
+      }
     });
 
     it.each<[string | null, number, string]>([

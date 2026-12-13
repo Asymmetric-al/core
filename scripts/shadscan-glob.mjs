@@ -33,8 +33,10 @@ export function createScannerGlobHooks({
         platform !== "win32" ||
         specifier !== "tinyglobby" ||
         context.parentURL !== scannerURL
-      )
+      ) {
         return resolved;
+      }
+
       const dependency = JSON.stringify(resolved.url);
 
       const source = `

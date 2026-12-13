@@ -35,8 +35,11 @@ vi.mock("next/headers", () => ({
   cookies: async () => ({
     getAll: () => Array.from(h.jar, ([name, value]) => ({ name, value })),
     set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) h.jar.delete(name);
-      else h.jar.set(name, value);
+      if (!value || options?.maxAge === 0) {
+        h.jar.delete(name);
+      } else {
+        h.jar.set(name, value);
+      }
     },
   }),
 }));
@@ -162,7 +165,9 @@ describe.skipIf(!READY)(
         | { id: string; confirmed: boolean; hash: string }
         | undefined;
 
-      if (row && !f.users.includes(row.id)) f.users.push(row.id);
+      if (row && !f.users.includes(row.id)) {
+        f.users.push(row.id);
+      }
 
       return row ?? null;
     }
@@ -186,7 +191,10 @@ describe.skipIf(!READY)(
       const answer = await register(request);
       expect(answer.status).toBe(200);
 
-      while (h.tasks.length) await h.tasks.shift()!();
+      while (h.tasks.length) {
+        await h.tasks.shift()!();
+      }
+
       await login(email);
     }
 
@@ -214,9 +222,11 @@ describe.skipIf(!READY)(
           !value ||
           /max-age=0/i.test(line) ||
           /expires=thu, 01 jan 1970/i.test(line)
-        )
+        ) {
           who.cookies.delete(name);
-        else who.cookies.set(name, value);
+        } else {
+          who.cookies.set(name, value);
+        }
       }
     }
 
@@ -229,7 +239,7 @@ describe.skipIf(!READY)(
       link: Link,
       fields: Record<string, string>,
     ) {
-      if (!who.cookies.has(csrfCookie))
+      if (!who.cookies.has(csrfCookie)) {
         keep(
           who,
           await doorwayGet(
@@ -239,6 +249,8 @@ describe.skipIf(!READY)(
             route(link),
           ),
         );
+      }
+
       h.jar = who.jar;
 
       const response = await doorwayPost(

@@ -494,8 +494,10 @@ describe("Support Hub settings drafts", () => {
     (_label, state) => {
       Object.assign(hooks, state);
 
-      if (!("agentsLoading" in state))
+      if (!("agentsLoading" in state)) {
         hooks.agents = [agent("agent-1", "Alex")];
+      }
+
       render(<NotificationPreferencesForm />);
       expect(screen.queryByRole("switch")).toBeNull();
       expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
@@ -605,7 +607,10 @@ describe("Support Hub settings drafts", () => {
       "SLA warnings",
     ]);
 
-    for (const node of switches) expect(form.contains(node)).toBe(true);
+    for (const node of switches) {
+      expect(form.contains(node)).toBe(true);
+    }
+
     expect(screen.queryByRole("switch", { name: "Daily digest" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Mentions" })).toBeNull();
   });

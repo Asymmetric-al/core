@@ -275,7 +275,10 @@ describe.skipIf(!ADMIN_URL)(
             "contributions.run_refunds",
           );
 
-          if (mode) expect((await setPolicy(f.admin, mode)).ok).toBe(true);
+          if (mode) {
+            expect((await setPolicy(f.admin, mode)).ok).toBe(true);
+          }
+
           await role(db, null);
           expect(
             (

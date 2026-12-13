@@ -15,12 +15,17 @@ function sourceFiles(dir: string): string[] {
   const out: string[] = [];
 
   for (const name of readdirSync(path.join(ROOT, dir))) {
-    if (name === "node_modules" || name === ".next") continue;
+    if (name === "node_modules" || name === ".next") {
+      continue;
+    }
+
     const rel = path.posix.join(dir, name);
 
-    if (statSync(path.join(ROOT, rel)).isDirectory())
+    if (statSync(path.join(ROOT, rel)).isDirectory()) {
       out.push(...sourceFiles(rel));
-    else if (/\.(ts|tsx)$/.test(name)) out.push(rel);
+    } else if (/\.(ts|tsx)$/.test(name)) {
+      out.push(rel);
+    }
   }
 
   return out;

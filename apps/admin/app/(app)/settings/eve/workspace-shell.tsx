@@ -162,14 +162,23 @@ function writeTabToUrl(
 ) {
   const url = new URL(window.location.href);
 
-  if (tab === "overview") url.searchParams.delete("tab");
-  else url.searchParams.set("tab", tab);
+  if (tab === "overview") {
+    url.searchParams.delete("tab");
+  } else {
+    url.searchParams.set("tab", tab);
+  }
+
   url.hash = sectionId ?? "";
 
-  if (url.href === window.location.href) return;
+  if (url.href === window.location.href) {
+    return;
+  }
 
-  if (mode === "push") window.history.pushState(window.history.state, "", url);
-  else window.history.replaceState(window.history.state, "", url);
+  if (mode === "push") {
+    window.history.pushState(window.history.state, "", url);
+  } else {
+    window.history.replaceState(window.history.state, "", url);
+  }
 }
 
 function tabFromUrl(): EveTab {
@@ -264,7 +273,9 @@ export function EveOperationsWorkspace({
 
   useEffect(() => {
     const fromQuery = () => {
-      if (!window.location.hash) setTabState(tabFromUrl());
+      if (!window.location.hash) {
+        setTabState(tabFromUrl());
+      }
     };
 
     fromQuery();
@@ -285,7 +296,10 @@ export function EveOperationsWorkspace({
     (sectionId: string, mode: "push" | "replace" = "replace") => {
       const next = tabForSection(sectionId);
 
-      if (!next) return;
+      if (!next) {
+        return;
+      }
+
       // ?tab= follows the section's tab, so it never names a tab other
       // than the one on screen; the #section stays for the scroll.
       writeTabToUrl(next, sectionId, mode);
@@ -308,7 +322,10 @@ export function EveOperationsWorkspace({
   useEffect(() => {
     const sectionId = pendingSection.current;
 
-    if (!sectionId) return;
+    if (!sectionId) {
+      return;
+    }
+
     pendingSection.current = null;
     scrollToSection(sectionId);
   }, [tab, sectionRequest, scrollToSection]);

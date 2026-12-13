@@ -42,7 +42,9 @@ const hostListeners = new Set<() => void>();
 function setHosts(next: readonly string[]) {
   hosts = next;
 
-  for (const listener of hostListeners) listener();
+  for (const listener of hostListeners) {
+    listener();
+  }
 }
 
 function subscribeToHosts(listener: () => void) {
@@ -90,11 +92,16 @@ export function ShortcutHelp() {
   }, []);
 
   useEffect(() => {
-    if (!owner) return;
+    if (!owner) {
+      return;
+    }
+
     showMounted = show;
 
     return () => {
-      if (showMounted === show) showMounted = null;
+      if (showMounted === show) {
+        showMounted = null;
+      }
     };
   }, [owner, show]);
 
@@ -109,7 +116,9 @@ export function ShortcutHelp() {
     },
   );
 
-  if (!owner) return null;
+  if (!owner) {
+    return null;
+  }
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
@@ -151,7 +160,9 @@ export function ShortcutHelpMenuItem() {
   // microtask; a task later, focus is back where the list should start.
   useEffect(
     () => () => {
-      if (chosen.current) setTimeout(() => showMounted?.(), 0);
+      if (chosen.current) {
+        setTimeout(() => showMounted?.(), 0);
+      }
     },
     [],
   );

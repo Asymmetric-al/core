@@ -253,7 +253,10 @@ export async function untilLockWait(
       [`%${fn}%`],
     );
 
-    if ((rows[0] as { n: number }).n > 0) return true;
+    if ((rows[0] as { n: number }).n > 0) {
+      return true;
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 

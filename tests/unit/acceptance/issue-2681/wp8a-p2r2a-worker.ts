@@ -37,8 +37,9 @@ export async function runWorker(
 
     await hooks.beforeReport?.();
 
-    if (hooks.dropReport)
+    if (hooks.dropReport) {
       return { data: null, error: { message: "the worker crashed" } };
+    }
 
     return rpcAnswer(
       await tryReport(db, a.p_operation_id, a.p_attempt, a.p_result),

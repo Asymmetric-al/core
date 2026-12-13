@@ -124,7 +124,9 @@ export function allInputRequirements(options = {}) {
 }
 
 export function parseInputKeySelection(value) {
-  if (!isNonEmpty(value)) return null;
+  if (!isNonEmpty(value)) {
+    return null;
+  }
 
   return value
     .split(",")
@@ -133,7 +135,9 @@ export function parseInputKeySelection(value) {
 }
 
 function selectedInputRequirements(inputKeys) {
-  if (!inputKeys) return allInputRequirements();
+  if (!inputKeys) {
+    return allInputRequirements();
+  }
 
   const byInputKey = new Map(
     allInputRequirements({ includeTargetedOnly: true }).map((requirement) => [
@@ -156,7 +160,9 @@ function selectedInputRequirements(inputKeys) {
 }
 
 function requirementMatchesSelection(requirement, inputKeys) {
-  if (inputKeys) return inputKeys.includes(requirement.inputKey);
+  if (inputKeys) {
+    return inputKeys.includes(requirement.inputKey);
+  }
 
   return requirement.defaultSync !== false;
 }

@@ -20,8 +20,9 @@ const classifier = "scripts/ci/review-class.mjs";
 type Files = Record<string, string | Buffer | null>;
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture(before: Files, after: Files) {
@@ -48,8 +49,11 @@ function fixture(before: Files, after: Files) {
       const file = path.join(cwd, name);
       mkdirSync(path.dirname(file), { recursive: true });
 
-      if (content === null) rmSync(file, { force: true });
-      else writeFileSync(file, content);
+      if (content === null) {
+        rmSync(file, { force: true });
+      } else {
+        writeFileSync(file, content);
+      }
     }
   }
 
@@ -284,7 +288,9 @@ function expectReport(
   const [level, reason] = message.split(" — ");
   expect(summary).toContain("### Review class: " + level);
 
-  if (reason) expect(summary).toContain(reason);
+  if (reason) {
+    expect(summary).toContain(reason);
+  }
 }
 
 it.each(["stack", "production", ""])(
@@ -358,8 +364,10 @@ it("finds a workflow revert after develop merges the intervening change", () => 
 it("finds a workflow revert across a 35-commit side and a short path back to the older develop tree", () => {
   const remote = revertedWorkflow();
 
-  for (let i = 1; i < 35; i++)
+  for (let i = 1; i < 35; i++) {
     remote.git("commit", "--allow-empty", "-qm", "Continue the long side");
+  }
+
   const side = remote.git("rev-parse", "HEAD");
   remote.git("checkout", "-q", "--detach", remote.base);
   remote.git(
@@ -408,11 +416,17 @@ it.each(["absent", "one parent", "wrong second parent", "three parents"])(
 
     const event = checkoutForEvent(remote);
 
-    if (kind === "absent") event.merge = "f".repeat(40);
+    if (kind === "absent") {
+      event.merge = "f".repeat(40);
+    }
 
-    if (kind === "one parent") event.merge = event.head;
+    if (kind === "one parent") {
+      event.merge = event.head;
+    }
 
-    if (kind === "wrong second parent") event.head = event.develop;
+    if (kind === "wrong second parent") {
+      event.head = event.develop;
+    }
 
     if (kind === "three parents") {
       const extra = remote.git(
@@ -474,9 +488,10 @@ it.each([
 
     expectReport(event, String(expected));
 
-    for (const destination of ["", event.cwd])
+    for (const destination of ["", event.cwd]) {
       expect(runReportStep(event, { destination })).toContain(
         "::notice title=PR review class::" + expected,
       );
+    }
   },
 );

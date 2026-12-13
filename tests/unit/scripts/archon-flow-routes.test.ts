@@ -57,7 +57,9 @@ const workflow = parseWorkflowSource(
 const node = (id: string) => {
   const found = workflow.nodes.find((entry) => entry.id === id);
 
-  if (!found) throw new Error(`deliver.yaml has no node ${id}`);
+  if (!found) {
+    throw new Error(`deliver.yaml has no node ${id}`);
+  }
 
   return found;
 };
@@ -65,34 +67,45 @@ const node = (id: string) => {
 function schemaErrors(value: unknown, schema: Schema, at = "$"): string[] {
   const errors: string[] = [];
 
-  if (schema.enum && !schema.enum.includes(value))
+  if (schema.enum && !schema.enum.includes(value)) {
     errors.push(`${at} must be one of ${schema.enum.join("|")}`);
+  }
 
   if (schema.type === "object") {
-    if (!value || typeof value !== "object" || Array.isArray(value))
+    if (!value || typeof value !== "object" || Array.isArray(value)) {
       return [...errors, `${at} must be an object`];
+    }
+
     const record = value as Record<string, unknown>;
 
-    for (const key of schema.required ?? [])
-      if (!(key in record)) errors.push(`${at}.${key} is required`);
+    for (const key of schema.required ?? []) {
+      if (!(key in record)) {
+        errors.push(`${at}.${key} is required`);
+      }
+    }
 
     for (const [key, child] of Object.entries(record)) {
       const property = schema.properties?.[key];
 
-      if (property)
+      if (property) {
         errors.push(...schemaErrors(child, property, `${at}.${key}`));
-      else if (schema.additionalProperties === false)
+      } else if (schema.additionalProperties === false) {
         errors.push(`${at}.${key} is not declared`);
+      }
     }
   } else if (schema.type === "array") {
-    if (!Array.isArray(value)) return [...errors, `${at} must be an array`];
+    if (!Array.isArray(value)) {
+      return [...errors, `${at} must be an array`];
+    }
+
     value.forEach((item, index) =>
       errors.push(...schemaErrors(item, schema.items ?? {}, `${at}[${index}]`)),
     );
-  } else if (schema.type === "string" && typeof value !== "string")
+  } else if (schema.type === "string" && typeof value !== "string") {
     errors.push(`${at} must be a string`);
-  else if (schema.type === "boolean" && typeof value !== "boolean")
+  } else if (schema.type === "boolean" && typeof value !== "boolean") {
     errors.push(`${at} must be a boolean`);
+  }
 
   return errors;
 }
@@ -104,17 +117,21 @@ function field(
 ) {
   const match = /^\$([\w-]+)\.output(?:\.(\w+))?$/.exec(reference.trim());
 
-  if (!match)
+  if (!match) {
     throw new Error(`${consumer}: unsupported reference ${reference}`);
+  }
+
   const producer = outputs.get(match[1]);
 
-  if (!producer)
+  if (!producer) {
     throw new Error(`${consumer}: ${match[1]} has not settled before it`);
+  }
 
-  if (producer.state !== "completed")
+  if (producer.state !== "completed") {
     throw new Error(
       `${consumer}: ${match[1]} did not run, so ${reference} fails the node`,
     );
+  }
 
   return match[2] === undefined ? producer.value : producer.value?.[match[2]];
 }
@@ -130,7 +147,10 @@ function condition(
       const match =
         /^\s*(\$[\w-]+\.output\.\w+)\s*(==|!=)\s*'([^']*)'\s*$/.exec(atom);
 
-      if (!match) throw new Error(`${consumer}: unsupported condition ${atom}`);
+      if (!match) {
+        throw new Error(`${consumer}: unsupported condition ${atom}`);
+      }
+
       const actual = String(field(match[1], outputs, consumer) ?? "");
 
       return match[2] === "==" ? actual === match[3] : actual !== match[3];
@@ -145,10 +165,11 @@ function simulate(stubs: Record<string, unknown>) {
     const states = (entry.depends_on ?? []).map((dependency) => {
       const settled = outputs.get(dependency);
 
-      if (!settled)
+      if (!settled) {
         throw new Error(
           `${entry.id} depends on ${dependency}, declared after it`,
         );
+      }
 
       return settled.state;
     });
@@ -156,14 +177,19 @@ function simulate(stubs: Record<string, unknown>) {
     const rule = entry.trigger_rule ?? "all_success";
     let runs: boolean;
 
-    if (rule === "all_success")
+    if (rule === "all_success") {
       runs = states.every((state) => state === "completed");
-    else if (rule === "none_failed_min_one_success")
+    } else if (rule === "none_failed_min_one_success") {
       runs = states.some((state) => state === "completed");
-    else if (rule === "all_done") runs = true;
-    else throw new Error(`${entry.id}: unsupported trigger_rule ${rule}`);
+    } else if (rule === "all_done") {
+      runs = true;
+    } else {
+      throw new Error(`${entry.id}: unsupported trigger_rule ${rule}`);
+    }
 
-    if (runs && entry.when) runs = condition(entry.when, outputs, entry.id);
+    if (runs && entry.when) {
+      runs = condition(entry.when, outputs, entry.id);
+    }
 
     if (!runs) {
       outputs.set(entry.id, { state: "skipped" });
@@ -171,8 +197,9 @@ function simulate(stubs: Record<string, unknown>) {
     }
 
     for (const binding of Object.values(entry.with ?? {})) {
-      if (typeof binding === "string") field(binding, outputs, entry.id);
-      else if (binding && typeof binding === "object" && "from" in binding) {
+      if (typeof binding === "string") {
+        field(binding, outputs, entry.id);
+      } else if (binding && typeof binding === "object" && "from" in binding) {
         const producer =
           /^\$([\w-]+)\.output/.exec(
             String((binding as { from: string }).from),
@@ -181,27 +208,32 @@ function simulate(stubs: Record<string, unknown>) {
         if (
           outputs.get(producer)?.state !== "completed" &&
           !("if_skipped" in binding)
-        )
+        ) {
           throw new Error(
             `${entry.id}: binding to skipped ${producer} without if_skipped`,
           );
+        }
       }
     }
 
-    if (entry.wait && !(entry.id in stubs))
+    if (entry.wait && !(entry.id in stubs)) {
       return { outcome: "paused", outputs };
+    }
+
     const stub = stubs[entry.id];
 
-    if (stub === undefined)
+    if (stub === undefined) {
       throw new Error(`No stub for reachable node ${entry.id}`);
+    }
 
     if (entry.output_format) {
       const errors = schemaErrors(stub, entry.output_format);
 
-      if (errors.length)
+      if (errors.length) {
         throw new Error(
           `Stub for ${entry.id} does not satisfy its output_format: ${errors.join("; ")}`,
         );
+      }
     }
 
     outputs.set(entry.id, {
@@ -244,8 +276,9 @@ describe("core-deliver route fixtures", () => {
     };
     const parked = simulate(stubs);
 
-    for (const id of ["feedback-facts", "dispose", "readiness"])
+    for (const id of ["feedback-facts", "dispose", "readiness"]) {
       expect(parked.outputs.get(id)?.state).toBe("skipped");
+    }
   });
 
   it.each(fixtures)("%s reaches exactly its declared nodes", (file) => {
@@ -259,8 +292,10 @@ describe("core-deliver route fixtures", () => {
     const { fixture, ...stubs } = load("review-round.stubs.yaml");
     const run = simulate(stubs);
 
-    for (const skipped of ["scope", "define", "build"])
+    for (const skipped of ["scope", "define", "build"]) {
       expect(run.outputs.get(skipped)?.state).toBe("skipped");
+    }
+
     expect(completed(run.outputs)).toEqual(fixture.reached);
   });
 
@@ -278,8 +313,10 @@ describe("core-deliver route fixtures", () => {
       "agabus",
       "final",
       "publish",
-    ])
+    ]) {
       expect(run.outputs.get(skipped)?.state, skipped).toBe("skipped");
+    }
+
     expect(completed(run.outputs)).toEqual(fixture.reached);
   });
 
@@ -302,8 +339,10 @@ describe("core-deliver route fixtures", () => {
       "luke",
       "final",
       "publish",
-    ])
+    ]) {
       expect(run.outputs.get(skipped)?.state, skipped).toBe("skipped");
+    }
+
     expect(run.outputs.get("define")?.state).toBe("completed");
     expect(completed(run.outputs)).toEqual(fixture.reached);
   });
@@ -312,8 +351,9 @@ describe("core-deliver route fixtures", () => {
     const { fixture, ...stubs } = load("review-context-change.stubs.yaml");
     const run = simulate(stubs);
 
-    for (const skipped of ["scope", "define", "build", "final", "publish"])
+    for (const skipped of ["scope", "define", "build", "final", "publish"]) {
       expect(run.outputs.get(skipped)?.state, skipped).toBe("skipped");
+    }
 
     for (const reviewed of [
       "freeze",
@@ -321,8 +361,10 @@ describe("core-deliver route fixtures", () => {
       "luke",
       "seal",
       "after-assess",
-    ])
+    ]) {
       expect(run.outputs.get(reviewed)?.state, reviewed).toBe("completed");
+    }
+
     expect(completed(run.outputs)).toEqual(fixture.reached);
   });
 
@@ -400,11 +442,12 @@ describe("core-deliver route fixtures", () => {
       makeRepair({ reviewOnly: true, source: "readiness" }),
       { kind: "review-again", items: ["Reviews must be redone"] },
       s516.repair,
-    ])
+    ]) {
       expect(
         repairRoute(normalizeRepair(repair, "readiness")),
         JSON.stringify(repair),
       ).toBe("review");
+    }
 
     const brief = {
       summary: "s",
@@ -448,8 +491,10 @@ describe("core-deliver route fixtures", () => {
       "after-adjudicate",
       "final",
       "publish",
-    ])
+    ]) {
       expect(run.outputs.get(reached)?.state, reached).toBe("completed");
+    }
+
     expect(completed(run.outputs)).toEqual(fixture.reached);
   });
 

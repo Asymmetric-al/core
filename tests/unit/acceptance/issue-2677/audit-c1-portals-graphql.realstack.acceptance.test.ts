@@ -1541,7 +1541,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(own.ok, !own.ok ? own.message : "").toBe(true);
 
-        if (!own.ok) return;
+        if (!own.ok) {
+          return;
+        }
+
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [
             splitAdj,
@@ -1619,7 +1622,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(ownGifts.ok, !ownGifts.ok ? ownGifts.message : "").toBe(true);
 
-        if (!ownGifts.ok) return;
+        if (!ownGifts.ok) {
+          return;
+        }
+
         expect(
           gifts.map((giftId) => {
             const row = ownGifts.rows.find((gift) => gift.id === giftId);
@@ -1691,7 +1697,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(own.ok, !own.ok ? own.message : "").toBe(true);
 
-        if (!own.ok) return;
+        if (!own.ok) {
+          return;
+        }
+
         expect(own.rows.map((row) => [row.id, row.effective_values])).toEqual([
           [objectAdj, { missionaryId: null, amountCents: 9000 }],
           [stringAdj, { amountCents: 8000 }],

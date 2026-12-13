@@ -60,7 +60,9 @@ vi.mock("@supabase/supabase-js", () => ({
           return { data: null, error: { message: "lookup failed" } };
         }
 
-        if (state === "gone") return { data: [], error: null };
+        if (state === "gone") {
+          return { data: [], error: null };
+        }
 
         if (fn === "admit_public_request_v2") {
           return state === "admitted"

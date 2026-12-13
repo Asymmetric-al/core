@@ -136,7 +136,7 @@ describe.skipIf(!ADMIN_URL)(
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
 
-      if (saved)
+      if (saved) {
         await db.query(
           "UPDATE public.eve_governance_state SET release_enabled = $1, emergency_off = $2, policy_status = $3, kill_switch_state = $4::jsonb WHERE id = 'global'",
           [
@@ -146,6 +146,8 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(saved.kill_switch_state),
           ],
         );
+      }
+
       await pauseLaneOrgs(db, orgs).catch(() => undefined);
       await removeLaneOrgs(db, orgs).catch(() => undefined);
       await db.end();

@@ -253,8 +253,10 @@ describe("provider-owned retained drafts", () => {
       target: { value: "Keep this" },
     });
 
-    for (let route = 1; route <= 5; route += 1)
+    for (let route = 1; route <= 5; route += 1) {
       view.rerender(<View route={route} />);
+    }
+
     expect(beforeUnload()).toBe(true);
     view.rerender(<View />);
     expect(screen.getByLabelText("Draft")).toHaveProperty("value", "Keep this");

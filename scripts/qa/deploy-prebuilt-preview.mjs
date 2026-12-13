@@ -50,23 +50,29 @@ function describeFailure(result) {
 
   const categories = [];
 
-  if (status === 137 || signal === "SIGKILL") categories.push("process-killed");
+  if (status === 137 || signal === "SIGKILL") {
+    categories.push("process-killed");
+  }
 
-  if (spawn === "ENOBUFS") categories.push("output-limit");
+  if (spawn === "ENOBUFS") {
+    categories.push("output-limit");
+  }
 
   if (
     /Invalid environment variables|Missing required environment variable/i.test(
       output,
     )
-  )
+  ) {
     categories.push("environment-validation");
+  }
 
   if (
     /PAYLOAD_DATABASE_SSL_CA (?:requires exactly one sslmode=verify-full|must contain a non-empty CA certificate|cannot be combined with URI SSL overrides)/.test(
       output,
     )
-  )
+  ) {
     categories.push("tls-configuration");
+  }
 
   const markers = [
     ["invalid-url", /(?:TypeError: )?Invalid URL|ERR_INVALID_URL/],
@@ -103,7 +109,9 @@ function describeFailure(result) {
   ];
 
   for (const [category, pattern] of markers) {
-    if (pattern.test(output)) categories.push(category);
+    if (pattern.test(output)) {
+      categories.push(category);
+    }
   }
 
   // Only bounded numbers and fixed labels leave this boundary. Never include
@@ -192,17 +200,20 @@ export function deployPrebuiltPreview({
         options,
       );
 
-      if (result.error || result.status !== 0)
+      if (result.error || result.status !== 0) {
         throw new Error(
           `Preview ${args[0]} failed for ${app} (${describeFailure(result)}); raw CLI output is withheld because it may contain environment values`,
         );
+      }
+
       output = result.stdout?.trim();
     }
 
-    if (!/^https:\/\/[a-zA-Z0-9.-]+\.vercel\.app$/.test(output ?? ""))
+    if (!/^https:\/\/[a-zA-Z0-9.-]+\.vercel\.app$/.test(output ?? "")) {
       throw new Error(
         "Preview deployment did not return a plain Vercel deployment URL",
       );
+    }
 
     return output;
   } finally {
@@ -213,8 +224,10 @@ export function deployPrebuiltPreview({
 function main() {
   const url = deployPrebuiltPreview({ app: process.argv[2] });
 
-  if (process.env.GITHUB_OUTPUT)
+  if (process.env.GITHUB_OUTPUT) {
     appendFileSync(process.env.GITHUB_OUTPUT, `url=${url}\n`);
+  }
+
   console.log("Prebuilt preview URL captured; local Vercel state removed.");
 }
 

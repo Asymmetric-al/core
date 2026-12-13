@@ -476,7 +476,9 @@ describe("an anonymous refusal on a Web Studio REST call", () => {
       responseHeaders?: Headers;
     } = { context: {} };
 
-    if (refusal) markWebStudioRefusal(req, refusal);
+    if (refusal) {
+      markWebStudioRefusal(req, refusal);
+    }
 
     const result = webStudioRefusalAfterError({
       error,

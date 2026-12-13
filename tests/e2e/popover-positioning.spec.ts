@@ -116,7 +116,7 @@ test("popover preserves anchored placement when collision preference is omitted"
   await expect(trigger).toBeFocused();
 });
 
-for (const theme of ["light", "dark"])
+for (const theme of ["light", "dark"]) {
   for (const viewport of [
     { width: 320, height: 568 },
     { width: 844, height: 390 },
@@ -146,3 +146,4 @@ for (const theme of ["light", "dark"])
       await expect(trigger).toBeFocused();
     });
   }
+}

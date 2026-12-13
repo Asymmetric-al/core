@@ -220,13 +220,15 @@ describe.skipIf(!ADMIN_URL)(
           const first = await accountsDue(limit);
           expect(first).toHaveLength(limit);
 
-          for (const row of first)
+          for (const row of first) {
             await reconcile(row.id, {
               id: row.detail,
               livemode: false,
               closed: false,
               card_payments_status: "active",
             });
+          }
+
           const second = await accountsDue(limit);
           expect(
             [...new Set([...first, ...second].map((r) => r.id))].sort(),

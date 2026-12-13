@@ -116,7 +116,10 @@ async function versionParent(
 
     return idOf((version as { parent?: unknown } | null)?.parent);
   } catch (error) {
-    if ((error as { status?: unknown } | null)?.status === 404) return null;
+    if ((error as { status?: unknown } | null)?.status === 404) {
+      return null;
+    }
+
     throw error;
   }
 }
@@ -126,7 +129,10 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async ({
   operation,
   req,
 }) => {
-  if (operation !== "restoreVersion" || isServicePortRequest(req)) return args;
+  if (operation !== "restoreVersion" || isServicePortRequest(req)) {
+    return args;
+  }
+
   const versionId = (args as { id?: unknown }).id;
 
   if (typeof versionId !== "string" && typeof versionId !== "number") {
@@ -135,7 +141,9 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async ({
 
   const parent = await versionParent(req, versionId);
 
-  if (!parent) return args;
+  if (!parent) {
+    return args;
+  }
 
   const { docs } = await req.payload.find({
     collection: "payload-locked-documents",
@@ -158,7 +166,10 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async ({
     | { updatedAt?: unknown; user?: { value?: unknown } }
     | undefined;
 
-  if (!lock) return args;
+  if (!lock) {
+    return args;
+  }
+
   const updatedAt = new Date(String(lock.updatedAt)).getTime();
   const fresh = Date.now() - updatedAt <= lockSeconds(req) * 1000;
   const holder = idOf(lock.user?.value);
@@ -245,7 +256,9 @@ export const pageFamilyRule: DocumentRule = async ({
     }
   }
 
-  if (refusals.length > 0) return refusals;
+  if (refusals.length > 0) {
+    return refusals;
+  }
 
   const changed = (path: "missionaryId" | "fundId") =>
     operation === "create" || merged[path] !== originalDoc?.[path];
@@ -256,9 +269,14 @@ export const pageFamilyRule: DocumentRule = async ({
     checks.push("missionaryId");
   }
 
-  if (family === "project" && changed("fundId")) checks.push("fundId");
+  if (family === "project" && changed("fundId")) {
+    checks.push("fundId");
+  }
 
-  if (checks.length === 0) return refusals;
+  if (checks.length === 0) {
+    return refusals;
+  }
+
   const session = await openCoreSession(req);
 
   if (!session) {

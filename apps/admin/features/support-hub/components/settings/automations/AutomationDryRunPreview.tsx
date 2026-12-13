@@ -104,7 +104,9 @@ export function AutomationDryRunPreview({
   const target = rows.find((row) => row.id === conversationId);
 
   const result = React.useMemo(() => {
-    if (!target) return null;
+    if (!target) {
+      return null;
+    }
 
     return evaluateSupportAutomationRule(rule, { conversation: target });
   }, [rule, target]);
@@ -124,7 +126,9 @@ export function AutomationDryRunPreview({
         items={rows.map((row) => ({ value: row.id, label: row.subject }))}
         value={conversationId}
         onValueChange={(value) => {
-          if (value !== null) setSelectedConversationId(value);
+          if (value !== null) {
+            setSelectedConversationId(value);
+          }
         }}
         disabled={rows.length === 0}
         aria-label="Conversation to test"

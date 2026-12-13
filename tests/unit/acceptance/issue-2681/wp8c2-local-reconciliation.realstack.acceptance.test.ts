@@ -122,11 +122,14 @@ describe.skipIf(!ADMIN_URL)(
 
     afterAll(async () => {
       try {
-        if (fx) await removeTwoTenants(db, fx);
+        if (fx) {
+          await removeTwoTenants(db, fx);
+        }
 
         for (const person of [finance, other, viewer]) {
-          if (person)
+          if (person) {
             await db.query("DELETE FROM auth.users WHERE id=$1", [person.user]);
+          }
         }
       } finally {
         await db.end();

@@ -201,8 +201,10 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       "Restrict Worker Kestrel",
       "Lift restriction for Worker Kestrel",
       "Show legal name for Worker Kestrel",
-    ])
+    ]) {
       expect(screen.getByRole("button", { name })).toBeTruthy();
+    }
+
     expect(screen.getByText("What a restriction changes.")).toBeTruthy();
     expect(document.body.textContent).toContain(
       "Their ministry updates leave every feed but their own and a reviewer’s, and the public site, at once, and return when the restriction is lifted.",
@@ -440,8 +442,12 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
       let dialog = await openDialog(opener);
       fillReason(dialog, "Half-written reason");
 
-      if (how === "Escape") fireEvent.keyDown(dialog, { key: "Escape" });
-      else fireEvent.click(within(dialog).getByRole("button", { name: how }));
+      if (how === "Escape") {
+        fireEvent.keyDown(dialog, { key: "Escape" });
+      } else {
+        fireEvent.click(within(dialog).getByRole("button", { name: how }));
+      }
+
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       dialog = await openDialog(opener);
       expect(
@@ -755,10 +761,11 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
     ] as const) {
       const dialog = await openDialog(trigger);
 
-      if (submitName === "Lift restriction")
+      if (submitName === "Lift restriction") {
         fireEvent.click(
           within(dialog).getByRole("radio", { name: "Standard" }),
         );
+      }
 
       const submit = within(dialog).getByRole("button", {
         name: submitName,
@@ -1341,7 +1348,9 @@ describe("AL-2678 r2b1: a worker's record in Mission Control", () => {
         }
 
         if (path.startsWith(INVITATIONS)) {
-          if (readFails()) return respond({ status: 503, body: null });
+          if (readFails()) {
+            return respond({ status: 503, body: null });
+          }
 
           return respond({
             status: 200,
@@ -1546,10 +1555,11 @@ describe("AL-2674: a worker's command reads its route's answer through the route
       if (init?.method === "POST") {
         posts.push({ path, body: JSON.parse(String(init.body)) });
 
-        if (gateReads)
+        if (gateReads) {
           gate = new Promise<void>((resolve) => {
             release = resolve;
           });
+        }
 
         return respond(reply);
       }

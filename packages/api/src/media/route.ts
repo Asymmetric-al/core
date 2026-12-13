@@ -122,7 +122,10 @@ function reportMediaFailure(error: unknown, stage: string): void {
 }
 
 function isAuthServiceFailure(error: unknown): boolean {
-  if (!providerDidNotAnswer(error)) return false;
+  if (!providerDidNotAnswer(error)) {
+    return false;
+  }
+
   const { status } = error as { status?: number };
 
   return (
@@ -263,7 +266,9 @@ async function serveSignedIn(
       : {}),
   }).catch(respondToSessionOutage);
 
-  if (authContext instanceof Response) return authContext;
+  if (authContext instanceof Response) {
+    return authContext;
+  }
 
   const scope = authContext.isAuthenticated
     ? requestScopeOf(authContext)
@@ -302,7 +307,9 @@ async function serveSignedIn(
 async function admitPublicMedia(host: string, assetId: string) {
   const client = createAnonymousClient();
 
-  if (!client) return null;
+  if (!client) {
+    return null;
+  }
 
   return withinPublicReadDeadline((signal) =>
     client
@@ -476,7 +483,9 @@ export async function GET(
       : {}),
   }).catch(respondToSessionOutage);
 
-  if (authContext instanceof Response) return authContext;
+  if (authContext instanceof Response) {
+    return authContext;
+  }
 
   try {
     requireCapability(authContext, "web_studio.edit");

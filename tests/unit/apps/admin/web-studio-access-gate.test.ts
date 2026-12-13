@@ -86,7 +86,10 @@ async function redirectOf(pathname = "/web-studio/collections/pages") {
   try {
     await requireWebStudioAccess(pathname);
   } catch (error) {
-    if (error instanceof RedirectError) return error.target;
+    if (error instanceof RedirectError) {
+      return error.target;
+    }
+
     throw error;
   }
 

@@ -35,7 +35,9 @@ export function resolveSentryReleaseName(env = process.env) {
   ]) {
     const value = firstNonEmpty(env[key]);
 
-    if (value && value !== key) return value;
+    if (value && value !== key) {
+      return value;
+    }
   }
 
   return readGitSha();

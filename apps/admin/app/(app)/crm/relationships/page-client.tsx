@@ -348,7 +348,9 @@ export function CrmRelationshipsFilters({
                 next.includes(option.value) !== domains.includes(option.value),
             )?.value ?? null;
 
-          if (changed) onDomainToggle(changed);
+          if (changed) {
+            onDomainToggle(changed);
+          }
         }}
         className="w-auto flex-wrap"
       >
@@ -510,9 +512,13 @@ export function crmRelationshipCardDate(
   const updated = formatCrmDate(relationship.updatedAt);
   const lastActivity = formatCrmDate(relationship.lastActivityAt);
 
-  if (sortId === "updatedAt" && updated) return `Updated ${updated}`;
+  if (sortId === "updatedAt" && updated) {
+    return `Updated ${updated}`;
+  }
 
-  if (lastActivity) return `Last activity ${lastActivity}`;
+  if (lastActivity) {
+    return `Last activity ${lastActivity}`;
+  }
 
   return updated ? `Updated ${updated}` : null;
 }

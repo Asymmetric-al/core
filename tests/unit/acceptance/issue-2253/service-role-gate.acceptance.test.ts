@@ -226,17 +226,19 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
     expect(r.status).not.toBe(0);
 
     for (const [file, kind, , lines, not] of SITES) {
-      for (const n of lines)
+      for (const n of lines) {
         expect(
           names(r.out, file, kind, [n]),
           `${file}:${n} ${kind}\n${r.out}`,
         ).toBe(true);
+      }
 
-      for (const n of not)
+      for (const n of not) {
         expect(
           names(r.out, file, kind, [n]),
           `${file}:${n} is not a site`,
         ).toBe(false);
+      }
     }
 
     expect(r.out).not.toMatch(
@@ -270,11 +272,12 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
 
     expect(r.status).not.toBe(0);
 
-    for (const [file] of fx)
+    for (const [file] of fx) {
       expect(
         r.out.split("\n").some((l) => l.includes(file) && /:1(?!\d)/.test(l)),
         `${file}:1 re-export\n${r.out}`,
       ).toBe(true);
+    }
   });
 
   it.each<[string, number, Entry[], number[]]>([
@@ -323,10 +326,11 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
 
     expect(r.status, r.out).not.toBe(0);
 
-    for (const f of fx)
+    for (const f of fx) {
       expect(names(r.out, f, "service_role_key", [1]), `${f}:1\n${r.out}`).toBe(
         true,
       );
+    }
   });
 
   it("8 (F2): a nested tests/ directory or a .test. directory name is not exempt: unlisted admin clients there fail", () => {
@@ -342,10 +346,11 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
 
     expect(r.status, r.out).not.toBe(0);
 
-    for (const f of fx)
+    for (const f of fx) {
       expect(names(r.out, f, "admin_client", [2]), `${f}:2\n${r.out}`).toBe(
         true,
       );
+    }
   });
 
   it("9: an allowlist entry that is not in the frozen ceiling fails (growth)", () => {
@@ -449,8 +454,9 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
       expect(Number.isInteger(x.count) && x.count > 0, x.file).toBe(true);
       expect(String(x.reason ?? "").trim(), `${x.file} reason`).not.toBe("");
 
-      for (const k of ["lines", "path_ref", "follow_up"] as const)
+      for (const k of ["lines", "path_ref", "follow_up"] as const) {
         expect(x, x.file).toHaveProperty(k);
+      }
     }
 
     for (const k of KINDS) {

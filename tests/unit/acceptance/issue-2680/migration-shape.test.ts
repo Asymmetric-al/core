@@ -27,13 +27,16 @@ function grantsAfterHandOver(text: string) {
     const touch =
       /(GRANT|REVOKE)\s[^;]*?\sON\s+FUNCTION\s+([\w."]+\s*\([^)]*\))/gi;
 
-    for (const later of after.matchAll(touch))
-      if (normalized(later[2]!) === signature)
+    for (const later of after.matchAll(touch)) {
+      if (normalized(later[2]!) === signature) {
         findings.push(`${later[1]!.toUpperCase()} after ${signature}`);
+      }
+    }
   }
 
-  if (/EXECUTE[^;]*OWNER\s+TO\s+tenant_guard/i.test(body))
+  if (/EXECUTE[^;]*OWNER\s+TO\s+tenant_guard/i.test(body)) {
     findings.push("a hand-over built at run time");
+  }
 
   return findings;
 }
@@ -67,7 +70,10 @@ function stripSqlForBracketCheck(sql: string) {
           depth -= 1;
           i += 2;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
@@ -85,7 +91,10 @@ function stripSqlForBracketCheck(sql: string) {
 
       while (i < n) {
         if (escapes && sql[i] === "\\") {
-          if (sql[i + 1] === "\n") out += "\n";
+          if (sql[i + 1] === "\n") {
+            out += "\n";
+          }
+
           i += 2;
         } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;
@@ -93,7 +102,10 @@ function stripSqlForBracketCheck(sql: string) {
           i += 1;
           break;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
@@ -114,7 +126,9 @@ function stripSqlForBracketCheck(sql: string) {
           const body = sql.slice(i, end + tag.length);
 
           for (const char of body) {
-            if (char === "\n") out += "\n";
+            if (char === "\n") {
+              out += "\n";
+            }
           }
 
           out += " ";
@@ -165,7 +179,9 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
         text,
       );
 
-    if (!match) return null;
+    if (!match) {
+      return null;
+    }
 
     const privileges = match[3]!
       .split(",")
@@ -187,10 +203,15 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
       ),
     );
 
-    if (!touchesCreate || !schemas.includes("tenant_guard")) return null;
+    if (!touchesCreate || !schemas.includes("tenant_guard")) {
+      return null;
+    }
+
     const isGrant = match[1]!.toUpperCase() === "GRANT";
 
-    if (!isGrant && match[2]) return null;
+    if (!isGrant && match[2]) {
+      return null;
+    }
 
     return {
       isGrant,
@@ -236,11 +257,16 @@ function missingTenantGuardCreateBrackets(text: string): string[] {
     const createChange = schemaCreateChange(stmt.text);
 
     if (createChange) {
-      if (grantees.size === 0) grantLine = stmt.line;
+      if (grantees.size === 0) {
+        grantLine = stmt.line;
+      }
 
       for (const role of createChange.roles) {
-        if (createChange.isGrant) grantees.add(role);
-        else grantees.delete(role);
+        if (createChange.isGrant) {
+          grantees.add(role);
+        } else {
+          grantees.delete(role);
+        }
       }
 
       continue;

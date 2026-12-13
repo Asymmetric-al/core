@@ -27,8 +27,9 @@ function previousDefinition(file: string, name: string, delimiter: string) {
   const start = sql.indexOf("CREATE OR REPLACE FUNCTION " + name + "(");
   const end = sql.indexOf(delimiter + ";", start);
 
-  if (start < 0 || end < start)
+  if (start < 0 || end < start) {
     throw Error("Missing prior definition of " + name);
+  }
 
   return sql.slice(start, end + delimiter.length + 1);
 }
@@ -119,10 +120,11 @@ describe.skipIf(!ADMIN_URL)(
       const logged: Plan[][] = [];
 
       const collect = ({ message }: { message?: string }) => {
-        if (message?.includes('"Query Text"'))
+        if (message?.includes('"Query Text"')) {
           logged.push(
             nodes(JSON.parse(message.slice(message.indexOf("{"))).Plan),
           );
+        }
       };
 
       await db.query(`LOAD 'auto_explain';

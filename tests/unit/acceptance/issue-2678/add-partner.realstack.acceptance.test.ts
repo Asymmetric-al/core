@@ -271,7 +271,7 @@ describe.skipIf(!ADMIN_URL)(
             '{"defaultAnonymousToRecipient": true}',
           ],
           ["pat.fund@example.test", null, "{}"],
-        ] as const)
+        ] as const) {
           existing.push(
             (
               await db.query(
@@ -286,6 +286,8 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].id,
           );
+        }
+
         const untouched = await donorRows(existing);
 
         const fresh = await attempt(
@@ -450,8 +452,16 @@ describe.skipIf(!ADMIN_URL)(
 
         await refused("staff development", caller(id, "US", "mS", "TA"));
 
-        for (const key of ["sFinance", "sMobilizer", "sHr", "sCare", "sAdmin"])
+        for (const key of [
+          "sFinance",
+          "sMobilizer",
+          "sHr",
+          "sCare",
+          "sAdmin",
+        ]) {
           await refused(key, caller(id, `u${key}`, key, "TA"));
+        }
+
         await refused("donor of A", caller(id, "UDA", "mDA", "TA"));
         await refused("missionary of B naming A", {
           sub: "UM",
@@ -696,8 +706,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.legal_entities where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
           "delete from public.tenants where id = any($1::uuid[])",
-        ])
+        ]) {
           await db.query(sql, [[id.TA, id.TB]]);
+        }
+
         await db.query("delete from auth.users where id = any($1::uuid[])", [
           ["UDA", "UDC", "UD2", "UM", "UM2", "US", "UBS"].map((k) => id[k]),
         ]);
@@ -800,8 +812,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.legal_entities where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
           "delete from public.tenants where id = any($1::uuid[])",
-        ])
+        ]) {
           await db.query(sql, [[id.TA, id.TB]]);
+        }
+
         await db.query("delete from auth.users where id = any($1::uuid[])", [
           ["UDA", "UDC", "UD2", "UM", "UM2", "US", "UBS"].map((k) => id[k]),
         ]);

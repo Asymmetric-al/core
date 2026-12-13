@@ -57,7 +57,9 @@ function fakes(signedIn = true) {
       })),
     },
     rpc: vi.fn(async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: [ROW], error: null };
     }),
@@ -234,8 +236,11 @@ describe("on: every REST call carries the name's generation byte for byte", () =
       const request = req("GET");
       const headers = await headersWith({ ...DOCUMENT, [CLAIM]: "7" });
 
-      if (trusted === null) headers.delete(NAME_GEN);
-      else headers.set(NAME_GEN, trusted);
+      if (trusted === null) {
+        headers.delete(NAME_GEN);
+      } else {
+        headers.set(NAME_GEN, trusted);
+      }
 
       const outcome = await strategy.authenticate({
         headers,

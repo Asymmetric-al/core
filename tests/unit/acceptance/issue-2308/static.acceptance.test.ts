@@ -69,10 +69,11 @@ describe("#2308 static contracts (A)", () => {
 
     expect(rows).toHaveLength(1);
 
-    if (app === "donor")
+    if (app === "donor") {
       expect(rows[0]).toContain(
         "Shared profile-photo upload, request-scoped client",
       );
+    }
   });
   it("C11: handler imports nothing from the service-role admin module", () => {
     expect(read("packages/api/src/upload/image.ts")).not.toContain(
@@ -134,8 +135,9 @@ describe("#2308 static contracts (A)", () => {
       originals.reduce((sites, entry) => sites + entry.count, 0),
     ).toBeLessThanOrEqual(65);
 
-    for (const entry of originals)
+    for (const entry of originals) {
       expect(entry.reason).toContain("withPlatformOperation");
+    }
 
     const nonW8R10 = rows.filter(
       (entry) => entry.file !== "packages/api/src/stripe/connect-webhook.ts",

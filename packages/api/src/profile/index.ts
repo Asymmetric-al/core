@@ -125,7 +125,9 @@ const profilePatchSchema = z
   .strict();
 
 function fullNameFromProfilePatch(input: z.infer<typeof profilePatchSchema>) {
-  if (input.displayName?.trim()) return input.displayName.trim();
+  if (input.displayName?.trim()) {
+    return input.displayName.trim();
+  }
 
   const parts = [input.firstName, input.lastName]
     .filter((part): part is string => Boolean(part?.trim()))
@@ -309,8 +311,9 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     ctx.profileId,
   );
 
-  if (profileError)
+  if (profileError) {
     throw toApiHttpError(profileError, "Unable to load profile.");
+  }
 
   let missionaryRow: OwnMissionaryRow | null = null;
 
@@ -318,7 +321,9 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     const { data: missionary, error } =
       await findWorkspaceRecord(sessionClient);
 
-    if (error) throw toApiHttpError(error, "Unable to load missionary record.");
+    if (error) {
+      throw toApiHttpError(error, "Unable to load missionary record.");
+    }
 
     if (missionary) {
       missionaryRow = missionary;
@@ -374,7 +379,10 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   if (scope) {
     const { data, error } = await findWorkspaceRecord(sessionClient);
 
-    if (error) throw toApiHttpError(error, "Unable to load missionary record.");
+    if (error) {
+      throw toApiHttpError(error, "Unable to load missionary record.");
+    }
+
     missionaryRow = data;
   }
 
@@ -479,7 +487,9 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   if (patch.phone !== undefined) {
     profileUpdate.phone = patch.phone || null;
 
-    if (scope) missionaryUpdate.phone = patch.phone || null;
+    if (scope) {
+      missionaryUpdate.phone = patch.phone || null;
+    }
   }
 
   if (writeAvatar) {
@@ -599,7 +609,9 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
       p_missionary_patch: missionaryUpdate,
     });
 
-    if (error) throw toApiHttpError(error, "Unable to update profile.");
+    if (error) {
+      throw toApiHttpError(error, "Unable to update profile.");
+    }
 
     const parsed = updateResult as {
       profile?: OwnProfileRow | null;
@@ -623,8 +635,10 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
     const { data: fetchedProfile, error: profileError } =
       await findFullProfileById(sessionClient, ctx.profileId);
 
-    if (profileError)
+    if (profileError) {
       throw toApiHttpError(profileError, "Unable to load profile.");
+    }
+
     profile = fetchedProfile;
   }
 

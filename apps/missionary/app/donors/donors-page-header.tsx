@@ -31,7 +31,10 @@ function OpenAddPartnerFromLink({
   const pathname = usePathname();
   const wantsAdd = searchParams.has("add");
   React.useEffect(() => {
-    if (!wantsAdd || paused) return;
+    if (!wantsAdd || paused) {
+      return;
+    }
+
     onOpen();
     const rest = new URLSearchParams(searchParams.toString());
     rest.delete("add");

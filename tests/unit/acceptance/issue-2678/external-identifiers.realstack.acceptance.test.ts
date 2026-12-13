@@ -136,10 +136,11 @@ describe.skipIf(!ADMIN_URL)(
           (await resolve(caller(id, "US", "mS", "TA"), "F-1")).rows,
         ).toEqual([{ target_type: "fund", target_id: fundA }]);
 
-        for (const ext of ["P-1", "F-1"])
+        for (const ext of ["P-1", "F-1"]) {
           expect(
             (await resolve(caller(id, "UBS", "mBS", "TB"), ext)).rows,
           ).toEqual([]);
+        }
       } finally {
         await db.query("rollback to savepoint same_org");
       }
@@ -161,7 +162,7 @@ describe.skipIf(!ADMIN_URL)(
           ["missionary", "missionary_id", id.mB],
           ["fund", "fund_id", fundB],
           ["donor", "donor_id", id.gA],
-        ] as const)
+        ] as const) {
           expect(
             await code(
               role,
@@ -170,6 +171,8 @@ describe.skipIf(!ADMIN_URL)(
             ),
             `${role} ${type}`,
           ).toBe("23503");
+        }
+
         expect(
           await code(
             role,

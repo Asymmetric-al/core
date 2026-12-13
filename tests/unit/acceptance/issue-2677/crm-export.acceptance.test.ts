@@ -79,8 +79,9 @@ describe("governed CRM report export", () => {
     vi.clearAllMocks();
     expect((await run("slice=sync-failures")).status).toBe(422);
 
-    for (const call of [session, policy, read, auditRpc])
+    for (const call of [session, policy, read, auditRpc]) {
       expect(call).not.toHaveBeenCalled();
+    }
   });
   it.each([
     {},
@@ -93,8 +94,9 @@ describe("governed CRM report export", () => {
       const response = await run("", headers);
       expect(response.status).toBe(403);
 
-      for (const call of [read, session, policy, auditRpc])
+      for (const call of [read, session, policy, auditRpc]) {
         expect(call).not.toHaveBeenCalled();
+      }
     },
   );
   it("audits only session identity and safe metadata; withholds the CSV if audit fails (D-18: AL-2677 WP4b Wave 3: export audit goes through record_export_audit)", async () => {

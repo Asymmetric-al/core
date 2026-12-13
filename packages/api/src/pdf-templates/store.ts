@@ -140,8 +140,10 @@ function throwCommandError(error: CommandRpcError): never {
       code: error.code ?? undefined,
       message: error.message ?? undefined,
     })
-  )
+  ) {
     throw new PdfTemplateStorageUnavailableError();
+  }
+
   throw commandHttpError(error, {
     notFound: "PDF template not found",
     fallback: "PDF template storage error",
@@ -179,31 +181,57 @@ function toTemplatePayload(input: PdfTemplateMutationInput) {
 function toPatchPayload(input: PdfTemplatePatchInput) {
   const payload: Record<string, unknown> = {};
 
-  if (input.name !== undefined) payload.name = input.name;
+  if (input.name !== undefined) {
+    payload.name = input.name;
+  }
 
-  if (input.description !== undefined) payload.description = input.description;
+  if (input.description !== undefined) {
+    payload.description = input.description;
+  }
 
-  if (input.thumbnail !== undefined) payload.thumbnail = input.thumbnail;
+  if (input.thumbnail !== undefined) {
+    payload.thumbnail = input.thumbnail;
+  }
 
-  if (input.design !== undefined) payload.design = input.design;
+  if (input.design !== undefined) {
+    payload.design = input.design;
+  }
 
-  if (input.html !== undefined) payload.html = input.html;
+  if (input.html !== undefined) {
+    payload.html = input.html;
+  }
 
-  if (input.category !== undefined) payload.category = input.category;
+  if (input.category !== undefined) {
+    payload.category = input.category;
+  }
 
-  if (input.page_size !== undefined) payload.page_size = input.page_size;
+  if (input.page_size !== undefined) {
+    payload.page_size = input.page_size;
+  }
 
-  if (input.orientation !== undefined) payload.orientation = input.orientation;
+  if (input.orientation !== undefined) {
+    payload.orientation = input.orientation;
+  }
 
-  if (input.margins !== undefined) payload.margins = input.margins;
+  if (input.margins !== undefined) {
+    payload.margins = input.margins;
+  }
 
-  if (input.tags !== undefined) payload.tags = input.tags;
+  if (input.tags !== undefined) {
+    payload.tags = input.tags;
+  }
 
-  if (input.status !== undefined) payload.status = input.status;
+  if (input.status !== undefined) {
+    payload.status = input.status;
+  }
 
-  if (input.is_default !== undefined) payload.is_default = input.is_default;
+  if (input.is_default !== undefined) {
+    payload.is_default = input.is_default;
+  }
 
-  if (input.engine !== undefined) payload.engine = input.engine;
+  if (input.engine !== undefined) {
+    payload.engine = input.engine;
+  }
 
   if (input.native_schema_version !== undefined) {
     payload.native_schema_version = input.native_schema_version;
@@ -258,7 +286,9 @@ export async function listPdfTemplates(
     ascending: false,
   });
 
-  if (error) throwSupabaseError(error);
+  if (error) {
+    throwSupabaseError(error);
+  }
 
   return ((data as unknown as PdfTemplateRow[]) ?? []).map(
     normalizeTemplateCategory,
@@ -277,7 +307,9 @@ export async function readPdfTemplate(
     .eq("id", templateId)
     .maybeSingle();
 
-  if (error) throwSupabaseError(error);
+  if (error) {
+    throwSupabaseError(error);
+  }
 
   return data
     ? normalizeTemplateCategory(data as unknown as PdfTemplateRow)
@@ -308,7 +340,9 @@ export async function createPdfTemplate(input: {
     p_payload: toTemplatePayload(input.template),
   });
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 
   return normalizeTemplateCategory(data as PdfTemplateRow);
 }
@@ -325,7 +359,9 @@ export async function updatePdfTemplate(input: {
     p_patch: toPatchPayload(input.patch),
   });
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 
   return normalizeTemplateCategory(data as PdfTemplateRow);
 }
@@ -340,5 +376,7 @@ export async function archivePdfTemplate(
     p_template_id: templateId,
   });
 
-  if (error) throwCommandError(error);
+  if (error) {
+    throwCommandError(error);
+  }
 }

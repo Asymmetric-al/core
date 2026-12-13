@@ -361,8 +361,10 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
       expect((await write("authenticated", caller, sql)).code).toBe("42501");
     }
 
-    for (const role of ["anon", "service_role"])
+    for (const role of ["anon", "service_role"]) {
       expect((await read(role, {}, sql)).code).toBe("42501");
+    }
+
     const foreign = await ready(other);
     expect(
       (await write("authenticated", author, submitSql("Candidate", foreign)))

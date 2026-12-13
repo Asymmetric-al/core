@@ -660,7 +660,9 @@ function applyProxyForwardedHeaders(
     for (const name of overrideList.split(",")) {
       const trimmed = name.trim();
 
-      if (!trimmed) continue;
+      if (!trimmed) {
+        continue;
+      }
 
       const value = proxyResponse.headers.get(
         `x-middleware-request-${trimmed}`,
@@ -906,8 +908,10 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
         error: null,
       });
 
-      if (caller === "signed-in")
+      if (caller === "signed-in") {
         mocks.sessionRpc.mockResolvedValueOnce({ data: [], error: null });
+      }
+
       mocks.sessionRpc.mockResolvedValueOnce({
         data: [{ tenant_id: tenantA, assignment_id: assignmentA }],
         error: null,
@@ -1395,7 +1399,9 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
       const response = await start();
       expect(response.status).toBe(status);
 
-      if (code) expect((await response.json()).code).toBe(code);
+      if (code) {
+        expect((await response.json()).code).toBe(code);
+      }
     }
 
     expect(mocks.issueSignedUpload).not.toHaveBeenCalled();
@@ -1661,15 +1667,17 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     async (stage) => {
       const failure = new Error(stage);
 
-      if (stage === "rejected admission")
+      if (stage === "rejected admission") {
         mocks.anonymousAbort.mockRejectedValueOnce(failure);
-      else
+      } else {
         (stage === "client initialization"
           ? mocks.createAnonymousClient
           : mocks.anonymousRpc
         ).mockImplementationOnce(() => {
           throw failure;
         });
+      }
+
       const result = await get(orgRequest());
       expect(result.status).toBe(503);
       await expectRefusal(result, "no-store");

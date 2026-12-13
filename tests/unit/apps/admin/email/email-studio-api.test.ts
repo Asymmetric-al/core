@@ -332,7 +332,9 @@ describe("an email studio write whose outcome is unknown is never a failure and 
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => {
-        if (reply === "throws") throw new TypeError("Failed to fetch");
+        if (reply === "throws") {
+          throw new TypeError("Failed to fetch");
+        }
 
         if (reply === "cut off") {
           return new Response('{"success":', {

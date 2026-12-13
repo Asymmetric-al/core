@@ -475,8 +475,9 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { A, adminA } = await world();
 
-          for (const sql of READS)
+          for (const sql of READS) {
             refusedByTheOperatorCheck(await as(adminA, aal, sql, [A]));
+          }
         }),
       );
 
@@ -565,8 +566,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(policies.length).toBeGreaterThanOrEqual(29);
 
-        for (const policy of policies)
+        for (const policy of policies) {
           expect(policy.qual, policy.tablename).not.toContain("eve.manage");
+        }
       });
     });
   },

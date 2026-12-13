@@ -29,7 +29,9 @@ import type { LocaleProbeReport } from "../oracle";
 it("reports the catalog digest seams under the process locale", async () => {
   const outFile = process.env.ACC_2206_PROBE_OUT;
 
-  if (!outFile) throw new Error("ACC_2206_PROBE_OUT is not set");
+  if (!outFile) {
+    throw new Error("ACC_2206_PROBE_OUT is not set");
+  }
 
   const manifest = buildDocumentPurposeCatalogManifest();
 

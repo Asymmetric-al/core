@@ -117,7 +117,10 @@ type LinkForm = "relative" | "absolute" | "skip" | "unreadable";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const trimToNull = (value: string | null | undefined): string | null => {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
+
   const trimmed = value.trim();
 
   return trimmed.length > 0 ? trimmed : null;
@@ -145,7 +148,10 @@ export function normalizeCoreHost(
 ): string | null {
   const trimmed = trimToNull(rawHost);
 
-  if (!trimmed || trimmed.length > 300) return null;
+  if (!trimmed || trimmed.length > 300) {
+    return null;
+  }
+
   const normalized = trimmed.toLowerCase().replace(/\.?(?::[0-9]+)?$/, "");
 
   return normalized.length > 0 ? normalized : null;
@@ -160,7 +166,10 @@ export function readCheckoutTarget(
     if (raw !== null) {
       const id = normalizeUuid(raw);
 
-      if (id) return { kind: "missionary", id };
+      if (id) {
+        return { kind: "missionary", id };
+      }
+
       break;
     }
   }
@@ -171,7 +180,10 @@ export function readCheckoutTarget(
     if (raw !== null) {
       const id = normalizeUuid(raw);
 
-      if (id) return { kind: "fund", id };
+      if (id) {
+        return { kind: "fund", id };
+      }
+
       break;
     }
   }
@@ -184,14 +196,19 @@ function collectPathSegmentRefs(
   workerIds: Set<string>,
   fundIds: Set<string>,
 ) {
-  if (segments.length < 2) return;
+  if (segments.length < 2) {
+    return;
+  }
+
   const head = segments[0]?.toLowerCase() ?? "";
   const second = segments[1] ?? "";
 
   if (head === "workers" || head === "missionaries") {
     const id = normalizeUuid(second);
 
-    if (id) workerIds.add(id);
+    if (id) {
+      workerIds.add(id);
+    }
 
     return;
   }
@@ -199,7 +216,9 @@ function collectPathSegmentRefs(
   if (head === "funds" || head === "projects") {
     const id = normalizeUuid(second);
 
-    if (id) fundIds.add(id);
+    if (id) {
+      fundIds.add(id);
+    }
 
     return;
   }
@@ -207,7 +226,9 @@ function collectPathSegmentRefs(
   if (head === "care" && second.toLowerCase() === "directory") {
     const id = normalizeUuid(segments[2]);
 
-    if (id) workerIds.add(id);
+    if (id) {
+      workerIds.add(id);
+    }
 
     return;
   }
@@ -215,7 +236,9 @@ function collectPathSegmentRefs(
   if (head === "api" && second.toLowerCase() === "missionaries") {
     const id = normalizeUuid(segments[2]);
 
-    if (id) workerIds.add(id);
+    if (id) {
+      workerIds.add(id);
+    }
 
     return;
   }
@@ -227,7 +250,9 @@ function collectPathSegmentRefs(
   ) {
     const id = normalizeUuid(segments[3]);
 
-    if (id) workerIds.add(id);
+    if (id) {
+      workerIds.add(id);
+    }
 
     return;
   }
@@ -240,7 +265,9 @@ function collectPathSegmentRefs(
   ) {
     const id = normalizeUuid(segments[4]);
 
-    if (id) workerIds.add(id);
+    if (id) {
+      workerIds.add(id);
+    }
   }
 }
 
@@ -277,28 +304,43 @@ function extractInternalPagePaths(segments: readonly string[]): string[] {
   const paths = new Set<string>();
   const asWritten = readInternalPagePath(active);
 
-  if (asWritten) paths.add(asWritten);
+  if (asWritten) {
+    paths.add(asWritten);
+  }
 
   if (active.length >= 1 && LOCALE_SEGMENT_RE.test(active[0] ?? "")) {
     const withoutLanguage = readInternalPagePath(active.slice(1));
 
-    if (withoutLanguage) paths.add(withoutLanguage);
+    if (withoutLanguage) {
+      paths.add(withoutLanguage);
+    }
   }
 
   return [...paths].sort();
 }
 
 function readInternalPagePath(active: readonly string[]): string | null {
-  if (active.length === 0) return "/";
+  if (active.length === 0) {
+    return "/";
+  }
 
-  if (active.length === 1 && active[0] === "home") return "/";
+  if (active.length === 1 && active[0] === "home") {
+    return "/";
+  }
 
-  if (active.length > 10) return null;
+  if (active.length > 10) {
+    return null;
+  }
+
   const first = active[0] ?? "";
 
-  if (first === "home" || NON_PAGE_FIRST_SEGMENTS.has(first)) return null;
+  if (first === "home" || NON_PAGE_FIRST_SEGMENTS.has(first)) {
+    return null;
+  }
 
-  if (first === "give" && active.length > 1) return null;
+  if (first === "give" && active.length > 1) {
+    return null;
+  }
 
   for (const seg of active) {
     if (seg.length < 1 || seg.length > 80 || !SAFE_PAGE_SEGMENT_RE.test(seg)) {
@@ -320,19 +362,28 @@ function readLinkForm(link: string): LinkForm {
   if (scheme !== undefined) {
     rest = head.slice(scheme.length + 1);
 
-    if (scheme === "https" && !rest.startsWith("//")) return "relative";
+    if (scheme === "https" && !rest.startsWith("//")) {
+      return "relative";
+    }
 
-    if (scheme !== "http" && scheme !== "https") return "skip";
+    if (scheme !== "http" && scheme !== "https") {
+      return "skip";
+    }
   } else if (!head.startsWith("//")) {
     return "relative";
   }
 
   const authority = rest.replace(/^\/+/, "").split("/", 1)[0] ?? "";
 
-  if (authority === "") return "skip";
+  if (authority === "") {
+    return "skip";
+  }
+
   const plain = PLAIN_AUTHORITY_RE.exec(authority);
 
-  if (!plain || Number(plain[1] ?? "0") > 65535) return "unreadable";
+  if (!plain || Number(plain[1] ?? "0") > 65535) {
+    return "unreadable";
+  }
 
   return "absolute";
 }
@@ -356,9 +407,14 @@ export function inspectCoreAddressCandidate(
 
   const form = readLinkForm(link);
 
-  if (form === "skip") return empty;
+  if (form === "skip") {
+    return empty;
+  }
 
-  if (form === "unreadable") return { ...empty, unreadable: true };
+  if (form === "unreadable") {
+    return { ...empty, unreadable: true };
+  }
+
   let parsed: URL;
 
   try {
@@ -394,7 +450,9 @@ export function inspectCoreAddressCandidate(
       for (const token of value.split(",")) {
         const id = normalizeUuid(token);
 
-        if (id) workerIds.add(id);
+        if (id) {
+          workerIds.add(id);
+        }
       }
     }
 
@@ -402,7 +460,9 @@ export function inspectCoreAddressCandidate(
       for (const token of value.split(",")) {
         const id = normalizeUuid(token);
 
-        if (id) fundIds.add(id);
+        if (id) {
+          fundIds.add(id);
+        }
       }
     }
   }
@@ -443,11 +503,17 @@ function stripLinkControls(href: string): string {
 export function readPublicLinkAddress(value: unknown): string | null {
   const href = sanitizePublicCmsHref(value);
 
-  if (href === null || href.startsWith("#")) return href;
+  if (href === null || href.startsWith("#")) {
+    return href;
+  }
+
   const link = stripLinkControls(href);
   const form = readLinkForm(link);
 
-  if (form === "unreadable") return null;
+  if (form === "unreadable") {
+    return null;
+  }
+
   let parsed: URL;
 
   try {
@@ -460,9 +526,13 @@ export function readPublicLinkAddress(value: unknown): string | null {
     return form === "skip" ? href : null;
   }
 
-  if (form === "skip") return null;
+  if (form === "skip") {
+    return null;
+  }
 
-  if (form === "absolute") return parsed.href;
+  if (form === "absolute") {
+    return parsed.href;
+  }
 
   return parsed.origin === RELATIVE_BASE && !parsed.pathname.startsWith("//")
     ? `${parsed.pathname}${parsed.search}${parsed.hash}`
@@ -548,7 +618,10 @@ const CHECKOUT_AMOUNT = /^\d{1,8}(\.\d{1,2})?$/;
 export function parseCheckoutAmountCents(
   raw: string | null | undefined,
 ): number | null {
-  if (!raw || !CHECKOUT_AMOUNT.test(raw)) return null;
+  if (!raw || !CHECKOUT_AMOUNT.test(raw)) {
+    return null;
+  }
+
   const cents = Math.round(Number(raw) * 100);
 
   return cents > 0 ? cents : null;

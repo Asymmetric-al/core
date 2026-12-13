@@ -7,8 +7,9 @@ export async function formatSource(
   source: string,
   profile: "trusted" | "managed",
 ): Promise<string> {
-  if (profile !== "trusted" && profile !== "managed")
+  if (profile !== "trusted" && profile !== "managed") {
     throw new SourceFormatError("Unknown formatter profile");
+  }
 
   const filename = path.resolve(
     import.meta.dirname,
@@ -31,11 +32,13 @@ export async function formatSource(
       profile === "managed" &&
       errors.length === 1 &&
       errors[0]?.message.startsWith("Unsupported file type: ")
-    )
+    ) {
       return source;
+    }
 
-    if (errors.length)
+    if (errors.length) {
       throw new Error(errors.map((error) => error.message).join("; "));
+    }
 
     return code;
   } catch (cause) {

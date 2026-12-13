@@ -18,7 +18,9 @@ function snapshotDonorEnv() {
   for (const key of DONOR_ENV_KEYS) {
     const v = process.env[key];
 
-    if (v !== undefined) snap[key] = v;
+    if (v !== undefined) {
+      snap[key] = v;
+    }
   }
 
   return snap;

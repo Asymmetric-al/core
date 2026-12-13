@@ -484,12 +484,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       await suspend(o.tenant);
 
-      for (const who of [o.staff, o.admin])
+      for (const who of [o.staff, o.admin]) {
         await refused(
           "GET",
           readSummaries(call(who, "GET", "/api/admin/workflows/summaries")),
           "wave3-suspended",
         );
+      }
+
       expect(await tenantState(o.tenant)).toEqual(before);
     });
 

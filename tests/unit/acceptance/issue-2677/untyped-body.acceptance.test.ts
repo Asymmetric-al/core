@@ -85,8 +85,11 @@ describe("the shared JSON reader", () => {
       pull(controller) {
         pulls += 1;
 
-        if (pulls > 10_000) controller.close();
-        else controller.enqueue(new Uint8Array(1024).fill(123));
+        if (pulls > 10_000) {
+          controller.close();
+        } else {
+          controller.enqueue(new Uint8Array(1024).fill(123));
+        }
       },
     });
 

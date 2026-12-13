@@ -1500,8 +1500,10 @@ describe.skipIf(!ADMIN_URL)(
       const batch = await claimGenerations(first.fencing_token, 50);
       expect(batch.claims).toHaveLength(50);
 
-      for (const claim of batch.claims)
+      for (const claim of batch.claims) {
         await complete(first.fencing_token, claim, true);
+      }
+
       await rpc(
         "SELECT public.finish_media_purge_run($1,'completed',$2::jsonb,null) AS res",
         [first.fencing_token, JSON.stringify({ failedStorageCalls: 50 })],

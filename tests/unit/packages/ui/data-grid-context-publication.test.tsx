@@ -83,7 +83,9 @@ function createPendingWork() {
 
   return {
     read() {
-      if (!ready) throw promise;
+      if (!ready) {
+        throw promise;
+      }
     },
     resolve() {
       ready = true;
@@ -128,7 +130,9 @@ function ContextConsumer({
           onRead(readContext(context));
           const person = context.table.options.data[0];
 
-          if (person) context.props.onRowClick?.(person);
+          if (person) {
+            context.props.onRowClick?.(person);
+          }
         }}
       >
         Read committed context

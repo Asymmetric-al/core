@@ -86,10 +86,15 @@ async function linksToDeletedAddresses(page: Page): Promise<string[]> {
   );
 
   return anchors.flatMap(({ raw, resolved }) => {
-    if (raw.startsWith("#")) return [];
+    if (raw.startsWith("#")) {
+      return [];
+    }
+
     const url = new URL(resolved);
 
-    if (url.origin !== origin) return [];
+    if (url.origin !== origin) {
+      return [];
+    }
 
     return isDeletedPath(url.pathname) ? [raw] : [];
   });

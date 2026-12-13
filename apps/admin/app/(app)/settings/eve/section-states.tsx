@@ -62,8 +62,9 @@ export function useEveSectionReady(
   useEffect(() => {
     const sectionId = window.location.hash.slice(1);
 
-    if (!isReady || !sections.some((section) => section.id === sectionId))
+    if (!isReady || !sections.some((section) => section.id === sectionId)) {
       return;
+    }
 
     const frame = window.requestAnimationFrame(() => {
       document.getElementById(sectionId)?.scrollIntoView?.({ block: "start" });

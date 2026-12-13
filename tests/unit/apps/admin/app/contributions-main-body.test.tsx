@@ -995,9 +995,12 @@ describe("ContributionsMainBody bulk receipt confirmation", () => {
     async (_, firstAnswer) => {
       const fetchMock = vi.fn();
 
-      if (firstAnswer instanceof Error)
+      if (firstAnswer instanceof Error) {
         fetchMock.mockRejectedValueOnce(firstAnswer);
-      else fetchMock.mockResolvedValueOnce(firstAnswer);
+      } else {
+        fetchMock.mockResolvedValueOnce(firstAnswer);
+      }
+
       fetchMock.mockResolvedValueOnce(
         okBatchResponse({ processed: 1, succeeded: 1 }),
       );

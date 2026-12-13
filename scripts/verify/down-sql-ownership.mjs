@@ -76,7 +76,10 @@ function stripNonCodeFromSql(
           depth -= 1;
           i += 2;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
@@ -123,7 +126,9 @@ function stripNonCodeFromSql(
 
       if (closed) {
         for (let k = i; k < j; k += 1) {
-          if (sql[k] === "\n") out += "\n";
+          if (sql[k] === "\n") {
+            out += "\n";
+          }
         }
 
         out += "''";
@@ -148,7 +153,9 @@ function stripNonCodeFromSql(
           const body = sql.slice(i, end + tag.length);
 
           for (const char of body) {
-            if (char === "\n") out += "\n";
+            if (char === "\n") {
+              out += "\n";
+            }
           }
 
           out += " ";
@@ -302,13 +309,21 @@ function extractTenantGuardFunctionsFromList(listText) {
   for (const rawPart of splitTopLevelCommas(listText)) {
     const part = rawPart.trim();
 
-    if (!part) continue;
+    if (!part) {
+      continue;
+    }
+
     const match = fnRe.exec(part);
 
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
+
     const name = normalizeQualifiedName(match[1]);
 
-    if (!isTenantGuardName(name)) continue;
+    if (!isTenantGuardName(name)) {
+      continue;
+    }
 
     if (match[2] === "(") {
       const openParenIndex = match.index + match[0].length - 1;
@@ -392,7 +407,10 @@ function applyForwardStatement(ownerByFn, trimmed, inTenantGuardRole) {
   if (alterOwnerMatch) {
     const name = normalizeQualifiedName(alterOwnerMatch[1]);
 
-    if (!isTenantGuardName(name)) return;
+    if (!isTenantGuardName(name)) {
+      return;
+    }
+
     let restStart = alterOwnerMatch.index + alterOwnerMatch[0].length;
     let signature = name;
     let hasArgs = false;
@@ -508,8 +526,10 @@ export function collectTenantGuardOwnershipTimeline(
           trimmed,
         )
       ) {
-        if (transactionStart && /^(?:ROLLBACK|ABORT)/i.test(trimmed))
+        if (transactionStart && /^(?:ROLLBACK|ABORT)/i.test(trimmed)) {
           restore(transactionStart);
+        }
+
         inTenantGuardRole = sessionGuardRole;
         transactionStart = /\bAND\s+CHAIN$/i.test(trimmed) ? snapshot() : null;
         savepoints.length = 0;
@@ -524,8 +544,10 @@ export function collectTenantGuardOwnershipTimeline(
         inTenantGuardRole =
           !!setRole && normalizeQualifiedName(setRole[2]) === "tenant_guard";
 
-        if (setRole?.[1]?.toUpperCase() !== "LOCAL")
+        if (setRole?.[1]?.toUpperCase() !== "LOCAL") {
           sessionGuardRole = inTenantGuardRole;
+        }
+
         continue;
       }
 
@@ -622,7 +644,10 @@ export function findDownOwnershipViolations(
         const listPart = match[1];
 
         for (const fn of extractTenantGuardFunctionsFromList(listPart)) {
-          if (postgresOwnedFunctions.has(fn)) continue;
+          if (postgresOwnedFunctions.has(fn)) {
+            continue;
+          }
+
           violations.push({
             file,
             line: stmt.line,
@@ -638,7 +663,10 @@ export function findDownOwnershipViolations(
 
       for (const match of trimmed.matchAll(revokeRe)) {
         for (const fn of extractTenantGuardFunctionsFromList(match[1])) {
-          if (postgresOwnedFunctions.has(fn)) continue;
+          if (postgresOwnedFunctions.has(fn)) {
+            continue;
+          }
+
           violations.push({
             file,
             line: stmt.line,
@@ -653,7 +681,10 @@ export function findDownOwnershipViolations(
 
       for (const match of trimmed.matchAll(grantRe)) {
         for (const fn of extractTenantGuardFunctionsFromList(match[1])) {
-          if (postgresOwnedFunctions.has(fn)) continue;
+          if (postgresOwnedFunctions.has(fn)) {
+            continue;
+          }
+
           violations.push({
             file,
             line: stmt.line,
@@ -669,7 +700,10 @@ export function findDownOwnershipViolations(
       )) {
         const name = normalizeQualifiedName(match[1]);
 
-        if (!isTenantGuardName(name)) continue;
+        if (!isTenantGuardName(name)) {
+          continue;
+        }
+
         let fn = name;
 
         if (match[2] === "(") {
@@ -681,7 +715,10 @@ export function findDownOwnershipViolations(
           }
         }
 
-        if (postgresOwnedFunctions.has(fn)) continue;
+        if (postgresOwnedFunctions.has(fn)) {
+          continue;
+        }
+
         violations.push({
           file,
           line: stmt.line,

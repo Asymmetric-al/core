@@ -159,7 +159,9 @@ describe("Eve governance admin route", () => {
           };
         }
 
-        if (fn === "platform_operator_session") return operatorSession;
+        if (fn === "platform_operator_session") {
+          return operatorSession;
+        }
 
         return NOT_AN_OPERATOR;
       },

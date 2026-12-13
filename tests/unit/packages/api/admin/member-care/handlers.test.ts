@@ -94,7 +94,9 @@ function makeReq(
 ) {
   const headers: Record<string, string> = {};
 
-  if (contentType) headers["content-type"] = contentType;
+  if (contentType) {
+    headers["content-type"] = contentType;
+  }
 
   return new NextRequest(`http://localhost${path}`, {
     method,

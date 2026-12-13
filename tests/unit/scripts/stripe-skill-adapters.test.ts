@@ -21,15 +21,18 @@ async function putRaw(from: string, to: string) {
   await mkdir(to, { recursive: true });
 
   for (const entry of await readdir(from, { withFileTypes: true })) {
-    if (entry.name === "source-manifest.json") continue;
+    if (entry.name === "source-manifest.json") {
+      continue;
+    }
 
-    if (entry.isDirectory())
+    if (entry.isDirectory()) {
       await putRaw(path.join(from, entry.name), path.join(to, entry.name));
-    else
+    } else {
       await cp(
         path.join(from, entry.name),
         path.join(to, entry.name.replace(/\.raw$/u, "")),
       );
+    }
   }
 }
 
@@ -75,8 +78,9 @@ async function withSync(root: string) {
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("current official Stripe bundle adapters", () => {
@@ -89,12 +93,13 @@ describe("current official Stripe bundle adapters", () => {
       "4c8c92ec74c77fd0654fe80493c4ad0936dfe0df001d7d804aefc05c08d7d640",
     );
 
-    for (const [file, hash] of Object.entries(manifest.files))
+    for (const [file, hash] of Object.entries(manifest.files)) {
       expect(
         createHash("sha256")
           .update(await readFile(path.join(source, file + ".raw")))
           .digest("hex"),
       ).toBe(hash);
+    }
   });
   it("restores approved version pins, quoted gift methods, tax classification and authorization through sync in all mirrors", async () => {
     const root = await fixture();
@@ -115,8 +120,10 @@ describe("current official Stripe bundle adapters", () => {
           "never side effects of installing or refreshing",
         );
 
-        for (const sentence of credentialBoundary)
+        for (const sentence of credentialBoundary) {
           expect(content).toContain(sentence);
+        }
+
         expect(content).not.toContain(
           "Always use the latest API version and SDK",
         );
@@ -165,8 +172,10 @@ describe("current official Stripe bundle adapters", () => {
 
       expect(text).toContain("<!-- CORE-OVERLAY-START -->");
 
-      for (const sentence of credentialBoundary)
+      for (const sentence of credentialBoundary) {
         expect(text).toContain(sentence);
+      }
+
       await expect(
         readFile(
           path.join(root, runtime, "skills/stripe-best-practices/SKILL.md"),

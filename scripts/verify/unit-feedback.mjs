@@ -59,7 +59,9 @@ function findFirstMatchingLine(block, patterns) {
   for (const line of block.split(/\r?\n/)) {
     const trimmed = line.trim();
 
-    if (!trimmed) continue;
+    if (!trimmed) {
+      continue;
+    }
 
     if (patterns.some((pattern) => pattern.test(trimmed))) {
       return trimmed;
@@ -81,9 +83,13 @@ function findAffectedSourcePath(block, testFile) {
       (candidate) => !candidate.startsWith("tests/"),
     );
 
-    if (sourcePath) return sourcePath;
+    if (sourcePath) {
+      return sourcePath;
+    }
 
-    if (normalizedMatches[0]) return normalizedMatches[0];
+    if (normalizedMatches[0]) {
+      return normalizedMatches[0];
+    }
   }
 
   const normalizedTestFile = normalizeRepoPath(testFile);
@@ -207,14 +213,21 @@ export function parseFailedTests(output) {
     const line = lines[index].trim();
     const match = line.match(/^FAIL\s+(.+?)\s+>\s+(.+)$/);
 
-    if (!match) continue;
+    if (!match) {
+      continue;
+    }
 
     const blockLines = [];
 
     for (let next = index + 1; next < lines.length; next += 1) {
-      if (lines[next].trim().startsWith("FAIL ")) break;
+      if (lines[next].trim().startsWith("FAIL ")) {
+        break;
+      }
 
-      if (lines[next].includes("Failed Tests")) continue;
+      if (lines[next].includes("Failed Tests")) {
+        continue;
+      }
+
       blockLines.push(lines[next]);
     }
 
@@ -342,9 +355,13 @@ function runCommand(command, args, options = {}) {
   const stderr = result.stderr ?? "";
 
   if (options.passThrough) {
-    if (stdout) process.stdout.write(stdout);
+    if (stdout) {
+      process.stdout.write(stdout);
+    }
 
-    if (stderr) process.stderr.write(stderr);
+    if (stderr) {
+      process.stderr.write(stderr);
+    }
   }
 
   return {

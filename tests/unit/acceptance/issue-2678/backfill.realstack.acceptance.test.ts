@@ -22,8 +22,9 @@ function body(file: string) {
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
 
-  if (start < 0 || end < start)
+  if (start < 0 || end < start) {
     throw new Error(`${file} has no BEGIN; ... COMMIT; block`);
+  }
 
   return text.slice(start + "BEGIN;".length, end);
 }
@@ -126,11 +127,12 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function member(user: string, ...tenants: string[]) {
-      for (const tenant of tenants)
+      for (const tenant of tenants) {
         await q(
           "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'missionary', true)",
           [user, tenant],
         );
+      }
     }
 
     async function missionaryRow(user: string, tenant: string) {

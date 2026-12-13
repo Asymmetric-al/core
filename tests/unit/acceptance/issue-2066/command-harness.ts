@@ -178,7 +178,9 @@ function captureConsole() {
     stderr,
     consoleCalls,
     restore: () => {
-      for (const spy of spies) spy.mockRestore();
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
     },
   };
 }
@@ -188,7 +190,9 @@ function captureConsole() {
  * (the expected red state before implementation) when no seam is exported.
  */
 export async function loadCommand(): Promise<LoadedCommand> {
-  if (cachedCommand) return cachedCommand;
+  if (cachedCommand) {
+    return cachedCommand;
+  }
 
   const savedExitCode = process.exitCode;
   const savedArgv = process.argv;
@@ -269,8 +273,11 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
   }
 
   for (const [key, value] of Object.entries(deps.env)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
 
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH, ...deps.argv];
@@ -287,7 +294,9 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
     capture.restore();
 
     for (const key of Object.keys(process.env)) {
-      if (!(key in savedEnv)) delete process.env[key];
+      if (!(key in savedEnv)) {
+        delete process.env[key];
+      }
     }
 
     Object.assign(process.env, savedEnv);
@@ -405,7 +414,10 @@ export function tamperOneByte(serialized: string): string {
   const marker = `"ownerRole": "`;
   const index = serialized.indexOf(marker);
 
-  if (index < 0) throw new Error("ownerRole not found in serialized proof");
+  if (index < 0) {
+    throw new Error("ownerRole not found in serialized proof");
+  }
+
   const at = index + marker.length;
   const original = serialized[at];
   const replacement = original === "a" ? "b" : "a";
@@ -454,7 +466,10 @@ export function writeTempProofFile(contents: string): string {
 }
 
 export function cleanupWrittenProofFiles(): void {
-  for (const file of writtenProofFiles) rmSync(file, { force: true });
+  for (const file of writtenProofFiles) {
+    rmSync(file, { force: true });
+  }
+
   writtenProofFiles.clear();
 }
 
@@ -463,7 +478,9 @@ export function destructiveCommandTokens(output: string): string[] {
   const found: string[] = [];
   const pattern = /(^|[\s`$;&|(])(delete|drop|truncate|rm)(?=[\s`;&|)]|$)/gim;
 
-  for (const match of output.matchAll(pattern)) found.push(match[2] ?? "");
+  for (const match of output.matchAll(pattern)) {
+    found.push(match[2] ?? "");
+  }
 
   return found;
 }
@@ -487,7 +504,10 @@ export function parseGroupedBlockers(output: string): {
       current = heading[1];
       headings.push(current);
 
-      if (!groups.has(current)) groups.set(current, []);
+      if (!groups.has(current)) {
+        groups.set(current, []);
+      }
+
       continue;
     }
 
@@ -496,7 +516,9 @@ export function parseGroupedBlockers(output: string): {
       continue;
     }
 
-    if (line.trim() !== "") current = undefined;
+    if (line.trim() !== "") {
+      current = undefined;
+    }
   }
 
   return { headings, groups };

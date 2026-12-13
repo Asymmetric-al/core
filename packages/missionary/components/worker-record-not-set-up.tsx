@@ -11,7 +11,9 @@ export function WorkerRecordNotSetUp({
 }) {
   const notice = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (focusOnMount) notice.current?.focus();
+    if (focusOnMount) {
+      notice.current?.focus();
+    }
   }, [focusOnMount]);
 
   return (

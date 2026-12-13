@@ -77,8 +77,9 @@ describe.skipIf(!ADMIN_URL)(
           rpc: async (name: string, params: Record<string, unknown> = {}) => {
             const result = await client.rpc(name, params);
 
-            if (name === "mail_delivery_settle_anchored")
+            if (name === "mail_delivery_settle_anchored") {
               settles.push(result.data);
+            }
 
             return result;
           },
@@ -363,7 +364,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n as number;
 
-        if (n > 0) return n;
+        if (n > 0) {
+          return n;
+        }
+
         await new Promise((r) => setTimeout(r, 50));
       }
 
@@ -428,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(
           receipt_send_log_id: null,
         });
 
-        if (status === "bounced")
+        if (status === "bounced") {
           expect(
             (
               await db.query(
@@ -437,6 +441,8 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rowCount,
           ).toBe(1);
+        }
+
         const client = serviceClient(replay.url);
         const rpc = vi.spyOn(client, "rpc");
 
@@ -639,7 +645,7 @@ describe.skipIf(!ADMIN_URL)(
         const run = priorBuildSend(s, mailDeps(replay.url, recorder.send), {
           ...client,
           rpc: async (name, args) => {
-            if (name === boundary)
+            if (name === boundary) {
               expect(
                 (
                   await db.query(
@@ -648,6 +654,7 @@ describe.skipIf(!ADMIN_URL)(
                   )
                 ).rowCount,
               ).toBe(1);
+            }
 
             return client.rpc(name, args);
           },
@@ -735,7 +742,9 @@ describe.skipIf(!ADMIN_URL)(
       const reader = {
         ...client,
         rpc: async (name: string, args: Record<string, unknown>) => {
-          if (name === "mail_delivery_claim_anchored") await correct(s, 1780);
+          if (name === "mail_delivery_claim_anchored") {
+            await correct(s, 1780);
+          }
 
           return client.rpc(name, args);
         },
@@ -814,8 +823,9 @@ describe.skipIf(!ADMIN_URL)(
             priorBuildSend(s, deps, {
               ...client,
               rpc: (name, args) => {
-                if (name === "mail_delivery_claim_anchored")
+                if (name === "mail_delivery_claim_anchored") {
                   throw new Error("Paused before first claim");
+                }
 
                 return client.rpc(name, args);
               },
@@ -1056,11 +1066,13 @@ describe.skipIf(!ADMIN_URL)(
         await c.end();
       }
 
-      for (const state of ["processing", "completed"])
+      for (const state of ["processing", "completed"]) {
         await db.query(
           "SELECT public.apply_contribution_adjustment_locked($1,$2,'payment_state_correction',$3,'State changed',NULL,'api','rev')",
           [s.tenant, s.donation, { paymentStatus: state }],
         );
+      }
+
       const p = provider();
       expect(
         (await priorBuildSend(s, mailDeps(replay.url, p.send))).status,
@@ -1341,8 +1353,9 @@ describe.skipIf(!ADMIN_URL)(
           rpc: async (name: string, args: Record<string, unknown>) => {
             const answer = await sql.rpc(name, args);
 
-            if (name === "mail_receipt_clock")
+            if (name === "mail_receipt_clock") {
               adjustment ??= await correct(gift, 1500);
+            }
 
             return answer;
           },
@@ -1668,8 +1681,10 @@ describe.skipIf(!ADMIN_URL)(
           const client = {
             from: base.from,
             rpc: async (name: string, params: Record<string, unknown> = {}) => {
-              if (name !== "mail_delivery_claim_anchored")
+              if (name !== "mail_delivery_claim_anchored") {
                 return base.rpc(name, params);
+              }
+
               const res = await rpcIn(claim, name, params);
               held();
               await released;
@@ -1752,7 +1767,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(olderMail).toMatchObject({ status: "submitting" });
 
-        if (left === "pending") await age(olderMail!.id, "pending", null);
+        if (left === "pending") {
+          await age(olderMail!.id, "pending", null);
+        }
+
         const newer = await correctWithReceipt(s, 1500);
         const sent = provider([accepted()]);
 
@@ -1999,8 +2017,10 @@ describe.skipIf(!ADMIN_URL)(
           const client = {
             from: base.from,
             rpc: async (name: string, args: Record<string, unknown>) => {
-              if (name !== "mail_delivery_claim_anchored")
+              if (name !== "mail_delivery_claim_anchored") {
                 return base.rpc(name, args);
+              }
+
               await refundGift(refund, s);
               const claiming = base.rpc(name, args);
               waited = (await waitersOn(refund)) > 0;
@@ -2049,7 +2069,9 @@ describe.skipIf(!ADMIN_URL)(
                 const [intent] = await firstReceipts(s);
                 expect(intent?.status).toBe("submitting");
 
-                if (timing === "during") await refundGift(db, s);
+                if (timing === "during") {
+                  await refundGift(db, s);
+                }
 
                 return response;
               },
@@ -2057,7 +2079,10 @@ describe.skipIf(!ADMIN_URL)(
 
             await priorBuildSend(s, mailDeps(replay.url, p.send));
 
-            if (timing === "after") await refundGift(db, s);
+            if (timing === "after") {
+              await refundGift(db, s);
+            }
+
             const sent = answer === "accepted";
             const logs = await recordsOf(db, s.tenant);
             expect(logs).toEqual([
@@ -2073,7 +2098,10 @@ describe.skipIf(!ADMIN_URL)(
               receipt_send_log_id: sent ? logs[0]!.id : null,
             });
 
-            if (!sent) await age(logs[0]!.id, "submitting", 30);
+            if (!sent) {
+              await age(logs[0]!.id, "submitting", 30);
+            }
+
             await mailPart(mailDeps(replay.url, p.send));
             expect(await recordsOf(db, s.tenant)).toEqual([
               expect.objectContaining({

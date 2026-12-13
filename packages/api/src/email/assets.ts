@@ -56,14 +56,19 @@ function detectImageType(bytes: Uint8Array): ProfileImageType | null {
 function explicitExtensionOf(filename: string): string | null {
   const dot = filename.lastIndexOf(".");
 
-  if (dot <= 0 || dot === filename.length - 1) return null;
+  if (dot <= 0 || dot === filename.length - 1) {
+    return null;
+  }
+
   const raw = filename.slice(dot + 1).toLowerCase();
 
   return raw === "jpeg" ? "jpg" : raw;
 }
 
 function parseTemplateId(value: FormDataEntryValue | null): string | null {
-  if (value === null) return null;
+  if (value === null) {
+    return null;
+  }
 
   if (typeof value !== "string") {
     throw new ApiHttpError(400, "Invalid template identifier.");
@@ -71,7 +76,9 @@ function parseTemplateId(value: FormDataEntryValue | null): string | null {
 
   const trimmed = value.trim();
 
-  if (!trimmed) return null;
+  if (!trimmed) {
+    return null;
+  }
 
   if (!TEMPLATE_ID_PATTERN.test(trimmed)) {
     throw new ApiHttpError(400, "Invalid template identifier.");

@@ -30,19 +30,22 @@ export function validateSuppressions(entries) {
     ].map((name) => `shadcn/${name}`),
   );
 
-  if (!entries || typeof entries !== "object" || Array.isArray(entries))
+  if (!entries || typeof entries !== "object" || Array.isArray(entries)) {
     throw new Error("Invalid native ESLint suppression file.");
+  }
 
   for (const [file, rules] of Object.entries(entries)) {
     if (
       file.includes("\\") ||
       file.split("/").includes("..") ||
       !uiWorkspaces.some((scope) => file.startsWith(`${scope}/`))
-    )
+    ) {
       throw new Error(`Suppression path is outside first-party UI: ${file}`);
+    }
 
-    if (!rules || typeof rules !== "object" || Array.isArray(rules))
+    if (!rules || typeof rules !== "object" || Array.isArray(rules)) {
       throw new Error(`Invalid suppressions for ${file}`);
+    }
 
     for (const [rule, entry] of Object.entries(rules)) {
       if (
@@ -51,8 +54,9 @@ export function validateSuppressions(entries) {
         Object.keys(entry).length !== 1 ||
         !Number.isSafeInteger(entry.count) ||
         entry.count <= 0
-      )
+      ) {
         throw new Error(`Invalid or unrelated suppression ${file}: ${rule}`);
+      }
     }
   }
 }
@@ -143,11 +147,15 @@ export function lintInvocation({ args, cwd, rootDir = repositoryRoot }) {
   ];
 
   for (const [option, value] of Object.entries(values)) {
-    if (option === "raw" || value === false) continue;
+    if (option === "raw" || value === false) {
+      continue;
+    }
+
     cliArgs.push(`--${option}`);
 
-    if (typeof value === "string")
+    if (typeof value === "string") {
       cliArgs.push(option === "output-file" ? path.resolve(cwd, value) : value);
+    }
   }
 
   return {
@@ -191,7 +199,9 @@ export async function runLint({
       invocation.cwd,
     );
 
-    if (healthStatus !== 0) return healthStatus;
+    if (healthStatus !== 0) {
+      return healthStatus;
+    }
   }
 
   let temporary;
@@ -207,7 +217,9 @@ export async function runLint({
 
     return await runCheckedProcess(eslintCli, invocation.args, invocation.cwd);
   } finally {
-    if (temporary) await rm(temporary, { recursive: true, force: true });
+    if (temporary) {
+      await rm(temporary, { recursive: true, force: true });
+    }
   }
 }
 

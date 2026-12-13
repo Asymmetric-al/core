@@ -165,7 +165,9 @@ describe("Eve approval budget overrides", () => {
   it("keeps the initiating allowance button focusable while its disabled peer cannot activate", async () => {
     const firstBudget = view.budgets[0];
 
-    if (!firstBudget) throw new Error("The test requires one budget");
+    if (!firstBudget) {
+      throw new Error("The test requires one budget");
+    }
 
     const twoBudgets = {
       ...view,
@@ -197,8 +199,10 @@ describe("Eve approval budget overrides", () => {
       name: /^Add one request for 1 hour to /,
     });
 
-    if (!initiator || !peer)
+    if (!initiator || !peer) {
       throw new Error("The test requires two allowance buttons");
+    }
+
     initiator.focus();
     fireEvent.click(initiator);
     await waitFor(() =>

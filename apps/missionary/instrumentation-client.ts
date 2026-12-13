@@ -15,7 +15,10 @@ captureAndStripInviteFragment();
 const REPLAY_SESSION_RATE = process.env.NODE_ENV === "production" ? 0.1 : 1.0;
 
 function startMonitoring(): (href: string) => void {
-  if (!process.env.NEXT_PUBLIC_SENTRY_DSN) return () => undefined;
+  if (!process.env.NEXT_PUBLIC_SENTRY_DSN) {
+    return () => undefined;
+  }
+
   Sentry.init({
     ...getSentryCompatibilityOptions(),
     dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,

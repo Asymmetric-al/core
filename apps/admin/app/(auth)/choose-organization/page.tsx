@@ -47,7 +47,9 @@ async function Choices({ searchParams }: ChooseOrganizationPageProps) {
     next: first(params.next),
   });
 
-  if (choices.kind === "signed_out") return redirectInTenant("/login");
+  if (choices.kind === "signed_out") {
+    return redirectInTenant("/login");
+  }
 
   // A failed read is an alert with a way to try again, not the error page
   // (council round 1, A9).
@@ -59,10 +61,14 @@ async function Choices({ searchParams }: ChooseOrganizationPageProps) {
 
   const options = choices.organizations.flatMap((o) => o.options);
 
-  if (options.length === 0) return redirectInTenant("/no-access");
+  if (options.length === 0) {
+    return redirectInTenant("/no-access");
+  }
 
   // Nothing to choose: go straight there, where the proxy decides again.
-  if (options.length === 1) return redirectInTenant(options[0]!.href);
+  if (options.length === 1) {
+    return redirectInTenant(options[0]!.href);
+  }
 
   return bindSignedInDocument(
     <OrganizationChooser organizations={choices.organizations} />,

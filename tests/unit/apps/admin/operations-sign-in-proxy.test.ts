@@ -79,12 +79,16 @@ function onRequest(path: string, init: Init = {}) {
 function forwardedAsym(response: Response): string[] {
   const names: string[] = [];
   response.headers.forEach((_value, name) => {
-    if (name.startsWith("x-middleware-request-x-asym-")) names.push(name);
+    if (name.startsWith("x-middleware-request-x-asym-")) {
+      names.push(name);
+    }
   });
   const overridden = response.headers.get("x-middleware-override-headers");
 
   for (const name of overridden?.split(",") ?? []) {
-    if (name.trim().startsWith("x-asym-")) names.push(name.trim());
+    if (name.trim().startsWith("x-asym-")) {
+      names.push(name.trim());
+    }
   }
 
   return names;

@@ -101,7 +101,9 @@ export async function createMissionControlTaskInSupabase(input: {
         return asString(data.id) ?? "";
       },
       insertLinks: async (taskId, records) => {
-        if (records.length === 0) return;
+        if (records.length === 0) {
+          return;
+        }
 
         const { error } = await input.supabaseAdmin
           .from("mission_control_task_links")
@@ -116,7 +118,9 @@ export async function createMissionControlTaskInSupabase(input: {
             })),
           );
 
-        if (error) throw new Error(error.message);
+        if (error) {
+          throw new Error(error.message);
+        }
       },
       appendEvent: async (taskId, event) => {
         const { error } = await input.supabaseAdmin
@@ -129,7 +133,9 @@ export async function createMissionControlTaskInSupabase(input: {
             details: event,
           });
 
-        if (error) throw new Error(error.message);
+        if (error) {
+          throw new Error(error.message);
+        }
       },
     },
   });

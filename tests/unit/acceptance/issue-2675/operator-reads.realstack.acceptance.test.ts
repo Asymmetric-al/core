@@ -91,8 +91,10 @@ describe.skipIf(!ADMIN_URL)(
         "hW",
         "hS",
         "hT",
-      ])
+      ]) {
         id[k] = randomUUID();
+      }
+
       const q = (k: string) => `'${id[k]}'`;
       const ops = Object.keys(OPERATORS).map(q).join(", ");
       await db.query("begin");
@@ -193,7 +195,12 @@ describe.skipIf(!ADMIN_URL)(
         const people = [...USERS, ...Object.keys(OPERATORS)];
         const accepts: string[] = [];
 
-        for (const p of people) if (await accepted("TA", p)) accepts.push(p);
+        for (const p of people) {
+          if (await accepted("TA", p)) {
+            accepts.push(p);
+          }
+        }
+
         expect(listed.map((o) => keyOf(o.id)).sort()).toEqual(accepts.sort());
         expect(accepts.sort()).toEqual(["OW", "OX"]);
 

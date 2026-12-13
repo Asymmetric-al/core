@@ -102,7 +102,10 @@ describe("React Email editor canvas", () => {
     // element, and the sent email's <Body> uses the same styles. A canvas
     // rule that beat them would show an email that is not the one sent.
     for (const { selector, body } of rules) {
-      if (!selector.includes(".tiptap")) continue;
+      if (!selector.includes(".tiptap")) {
+        continue;
+      }
+
       expect(body, selector).not.toMatch(
         /(^|[\s;])(background|color|padding)[a-z-]*:/,
       );

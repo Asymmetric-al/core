@@ -54,9 +54,13 @@ export function LegacyRichTextEditor({
   proseInvert = true,
 }: LegacyRichTextEditorProps) {
   const onImageUpload = React.useMemo(() => {
-    if (onImageClick || !imagePurpose) return undefined;
+    if (onImageClick || !imagePurpose) {
+      return undefined;
+    }
 
-    if (imagePurpose === "feed") return uploadUpdateImage;
+    if (imagePurpose === "feed") {
+      return uploadUpdateImage;
+    }
 
     return async (file: File) => {
       const body = new FormData();

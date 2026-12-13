@@ -17,19 +17,25 @@ export const POST = withOperation(
       if (error) {
         const staffRefusal = databaseStaffRefusal(error);
 
-        if (staffRefusal) return staffRefusal;
+        if (staffRefusal) {
+          return staffRefusal;
+        }
 
-        if (error.code === "22P02")
+        if (error.code === "22P02") {
           throw new ApiHttpError(400, "Invalid reconciliation cursor.");
+        }
 
-        if (error.code === "P0002")
+        if (error.code === "P0002") {
           throw new ApiHttpError(404, "Reconciliation cursor not found.");
+        }
 
-        if (error.code === "42501" || error.code === "22004")
+        if (error.code === "42501" || error.code === "22004") {
           throw new ApiHttpError(
             403,
             "Giving reconciliation requires an authorized staff assignment.",
           );
+        }
+
         throw new ApiHttpError(500, "Failed to run giving reconciliation.");
       }
 

@@ -779,7 +779,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(res.ok).toBe(true);
 
-        if (!res.ok) continue;
+        if (!res.ok) {
+          continue;
+        }
+
         expect(res.value.fields.map((f) => f.name)).toEqual([
           "id",
           "tenant_id",
@@ -892,7 +895,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(res.ok).toBe(true);
 
-        if (res.ok) expect(res.value.rows).toEqual([]);
+        if (res.ok) {
+          expect(res.value.rows).toEqual([]);
+        }
       }
 
       for (const dbRole of ["anon", "service_role"] as const) {
@@ -944,7 +949,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(res.ok).toBe(true);
 
-        if (!res.ok) continue;
+        if (!res.ok) {
+          continue;
+        }
+
         const byId = new Map(res.value.rows.map((r) => [r.post_id, r]));
         expect(byId.size).toBe(2);
         expect(byId.get(publishablePostA)).toEqual({
@@ -974,7 +982,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(donorRes.ok).toBe(true);
 
-      if (donorRes.ok) expect(donorRes.value.rows).toEqual([]);
+      if (donorRes.ok) {
+        expect(donorRes.value.rows).toEqual([]);
+      }
 
       for (const dbRole of ["anon", "service_role"] as const) {
         expect(
@@ -1055,7 +1065,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(donorRead.ok).toBe(true);
 
-      if (donorRead.ok) expect(donorRead.value.rows).toEqual([]);
+      if (donorRead.ok) {
+        expect(donorRead.value.rows).toEqual([]);
+      }
 
       const writeDenied = await asCaller(
         {
@@ -1097,7 +1109,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(res.ok).toBe(true);
 
-      if (!res.ok) return;
+      if (!res.ok) {
+        return;
+      }
+
       const byId = new Map(res.value.rows.map((r) => [r.id, r]));
       expect(byId.get(linkOnlyWorkerA)).toEqual({
         id: linkOnlyWorkerA,
@@ -1131,7 +1146,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(financeRes.ok).toBe(true);
 
-      if (financeRes.ok) expect(financeRes.value.rows).toEqual([]);
+      if (financeRes.ok) {
+        expect(financeRes.value.rows).toEqual([]);
+      }
     });
 
     it("suspending Org A in another committed session makes every moved read return 0 rows", async () => {

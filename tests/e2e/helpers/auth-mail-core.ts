@@ -31,7 +31,9 @@ export async function entrySiteOf(
     ),
   );
 
-  if (!rows[0]) throw new Error("the organization has no website Site");
+  if (!rows[0]) {
+    throw new Error("the organization has no website Site");
+  }
 
   return rows[0].id;
 }
@@ -60,7 +62,10 @@ export function coreMailFor(
   let savedHosts: string | null = null;
 
   test.beforeAll(async () => {
-    if (!env) return;
+    if (!env) {
+      return;
+    }
+
     const runKey = process.env.AUTH_MAIL_RESEND_ENCRYPTION_KEY ?? "";
     expect(runKey, "run through bun run test:e2e:auth-mail").not.toBe("");
     stub = await mailStub(`http://localhost:${authMailMailPort()}`);
@@ -103,7 +108,10 @@ export function coreMailFor(
     await stub?.close();
     stub = null;
 
-    if (!env) return;
+    if (!env) {
+      return;
+    }
+
     await withOwner(env, async (db) => {
       for (const { tenantId, row } of savedSenders) {
         await db.query(
@@ -125,7 +133,9 @@ export function coreMailFor(
   });
 
   const current = () => {
-    if (!stub) throw new Error("the organization's mail is not caught yet");
+    if (!stub) {
+      throw new Error("the organization's mail is not caught yet");
+    }
 
     return stub;
   };

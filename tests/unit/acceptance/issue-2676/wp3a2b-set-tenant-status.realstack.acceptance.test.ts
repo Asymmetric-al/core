@@ -50,7 +50,10 @@ function downSqlFromMigration(file: string) {
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i]!;
 
-    if (!line.startsWith("--")) break;
+    if (!line.startsWith("--")) {
+      break;
+    }
+
     sqlLines.push(line.replace(/^--\s?/, ""));
   }
 

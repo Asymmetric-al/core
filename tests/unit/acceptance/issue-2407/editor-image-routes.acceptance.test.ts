@@ -149,9 +149,13 @@ function request({
 } = {}) {
   const form = new FormData();
 
-  if (file) form.set("file", file);
+  if (file) {
+    form.set("file", file);
+  }
 
-  if (purpose !== null) form.set("purpose", purpose);
+  if (purpose !== null) {
+    form.set("purpose", purpose);
+  }
 
   // Client text that must never reach the key or bucket.
   for (const [k, v] of Object.entries({
@@ -160,13 +164,19 @@ function request({
     name: "evil",
     tenantId: "other-tenant",
     userId: "other-user",
-  }))
+  })) {
     form.set(k, v);
+  }
+
   const headers = new Headers(cookie ? { cookie } : {});
 
-  if (token !== null) headers.set("authorization", `Bearer ${token}`);
+  if (token !== null) {
+    headers.set("authorization", `Bearer ${token}`);
+  }
 
-  if (length !== undefined) headers.set("content-length", length);
+  if (length !== undefined) {
+    headers.set("content-length", length);
+  }
 
   return new Request("http://localhost:4000/api/upload/editor-image", {
     method: "POST",
@@ -329,7 +339,10 @@ describe.each(MOUNTS)("#2407a criterion 12 [A] %s mount", (mount) => {
 
     const body = new ReadableStream<Uint8Array>({
       pull(c) {
-        if (sent >= bytes.length) return c.close();
+        if (sent >= bytes.length) {
+          return c.close();
+        }
+
         c.enqueue(bytes.subarray(sent, (sent += 16 * 1024)));
       },
     });

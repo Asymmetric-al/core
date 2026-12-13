@@ -13,7 +13,10 @@ export function commonMoneyCurrency(
 ): string | null {
   const currency = knownCurrency(rows[0]?.currency);
 
-  if (!currency) return null;
+  if (!currency) {
+    return null;
+  }
+
   let total = 0;
 
   for (const row of rows) {
@@ -22,11 +25,15 @@ export function commonMoneyCurrency(
       row.amount == null ||
       !Number.isSafeInteger(row.amount) ||
       row.amount < 0
-    )
+    ) {
       return null;
+    }
+
     total += row.amount;
 
-    if (!Number.isSafeInteger(total)) return null;
+    if (!Number.isSafeInteger(total)) {
+      return null;
+    }
   }
 
   return currency;

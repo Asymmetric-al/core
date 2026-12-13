@@ -42,7 +42,10 @@ const CANONICAL_SITE_ID =
 const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
 
 function parsePositiveInteger(value: string | null): number | null {
-  if (value === null || !POSITIVE_INTEGER.test(value)) return null;
+  if (value === null || !POSITIVE_INTEGER.test(value)) {
+    return null;
+  }
+
   const parsed = Number(value);
 
   return Number.isSafeInteger(parsed) ? parsed : null;
@@ -52,7 +55,9 @@ export const servedSite = cache(async (): Promise<ServedSite> => {
   const requestHeaders = await headers();
   const host = publicRequestHost(requestHeaders);
 
-  if (!host || isCoreName(host)) return { kind: "core" };
+  if (!host || isCoreName(host)) {
+    return { kind: "core" };
+  }
 
   if (!isPublicReleaseAdmissionOn()) {
     return { kind: "organization", host, site: null };
@@ -127,7 +132,9 @@ export async function SiteFooterCredit() {
 export async function SiteChromeSync() {
   const served = await servedSite();
 
-  if (served.kind !== "organization") return null;
+  if (served.kind !== "organization") {
+    return null;
+  }
 
   return <SyncSiteChrome site={served.site} />;
 }

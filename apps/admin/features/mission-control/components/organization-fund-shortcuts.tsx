@@ -74,7 +74,9 @@ function currencyNotice(currencies: readonly string[]) {
 function awaitingReviewText(fund: OrganizationFundSummary) {
   const { giftCount, amountCents, currencies } = fund.awaitingReview;
 
-  if (giftCount === 0) return null;
+  if (giftCount === 0) {
+    return null;
+  }
 
   return amountCents === null
     ? `Awaiting review: ${giftWord(giftCount)} in more than one currency`
@@ -133,7 +135,9 @@ export function OrganizationFundShortcutsView({
   const headingId = useId();
   const pinned = pinnedOrganizationFunds(funds);
 
-  if (pinned.length === 0) return null;
+  if (pinned.length === 0) {
+    return null;
+  }
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -168,7 +172,9 @@ export function OrganizationFundShortcuts({
     enabled,
   });
 
-  if (!enabled) return null;
+  if (!enabled) {
+    return null;
+  }
 
   if (isError) {
     return (

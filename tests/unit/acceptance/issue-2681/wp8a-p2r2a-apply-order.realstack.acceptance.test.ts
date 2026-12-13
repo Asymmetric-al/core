@@ -465,8 +465,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const outcomes: Record<string, unknown>[] = [];
 
-        for (const e of [applied, stale, contradicted] as StoredEvent[])
+        for (const e of [applied, stale, contradicted] as StoredEvent[]) {
           outcomes.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
+        }
+
         expect(outcomes.map((o) => `${o.outcome} ${o.reason ?? ""}`)).toEqual([
           "applied ",
           "stale ",
@@ -475,8 +477,10 @@ describe.skipIf(!ADMIN_URL)(
         const before = digest(await moneyRows(db, fx.A.tenant));
         const again: Record<string, unknown>[] = [];
 
-        for (const e of [applied, stale, contradicted] as StoredEvent[])
+        for (const e of [applied, stale, contradicted] as StoredEvent[]) {
           again.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
+        }
+
         expect(again).toEqual([
           {
             outcome: "no_change",

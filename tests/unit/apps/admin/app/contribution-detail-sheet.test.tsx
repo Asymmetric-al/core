@@ -907,10 +907,15 @@ describe("ContributionDetailSheet pending action focus", () => {
     const prior = globalThis.fetch;
 
     const request = vi.fn(async (_url: unknown, init?: RequestInit) => {
-      if (!init?.body) return Response.json({});
+      if (!init?.body) {
+        return Response.json({});
+      }
+
       calls.push(JSON.parse(String(init.body)));
 
-      if (calls.length === 1) throw new Error("network unavailable");
+      if (calls.length === 1) {
+        throw new Error("network unavailable");
+      }
 
       return Response.json(
         {
@@ -1710,8 +1715,11 @@ describe("ContributionDetailSheet CRM post state (ADR-CD-012)", () => {
       success.mockRestore();
       failure.mockRestore();
 
-      if (clipboard) Object.defineProperty(navigator, "clipboard", clipboard);
-      else Reflect.deleteProperty(navigator, "clipboard");
+      if (clipboard) {
+        Object.defineProperty(navigator, "clipboard", clipboard);
+      } else {
+        Reflect.deleteProperty(navigator, "clipboard");
+      }
     }
   });
 

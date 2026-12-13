@@ -25,7 +25,9 @@ export function migration(suffix: string) {
     (f) => /^\d{14}_/.test(f) && f.endsWith(`${suffix}.sql`),
   );
 
-  if (!name) throw new Error(`no migration ends with ${suffix}.sql`);
+  if (!name) {
+    throw new Error(`no migration ends with ${suffix}.sql`);
+  }
 
   return `${MIG}/${name}`;
 }
@@ -78,8 +80,9 @@ export const DISPLAY: Record<(typeof USERS)[number], string> = {
 export function fixtureIds() {
   const id: Record<string, string> = {};
 
-  for (const k of ["TA", "TB", ...USERS, ...ROWS.map((r) => r[0])])
+  for (const k of ["TA", "TB", ...USERS, ...ROWS.map((r) => r[0])]) {
     id[k] = randomUUID();
+  }
 
   return id;
 }

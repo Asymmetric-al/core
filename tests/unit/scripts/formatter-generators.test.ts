@@ -14,8 +14,9 @@ async function fixture() {
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 it("formats extracted currency rows before replacing the generated file", async () => {
@@ -26,8 +27,9 @@ it("formats extracted currency rows before replacing the generated file", async 
     script,
     "scripts/lib/format-source.mts",
     "scripts/lib/format-options.mts",
-  ])
+  ]) {
     await cp(file, path.join(root, file));
+  }
 
   const target = path.join(
     root,
@@ -76,7 +78,9 @@ it("removes only the obsolete Payload header, once, and validates both maps befo
     path.join(root, "app/(payload)", name, "importMap.js"),
   );
 
-  for (const file of maps) await mkdir(path.dirname(file), { recursive: true });
+  for (const file of maps) {
+    await mkdir(path.dirname(file), { recursive: true });
+  }
 
   const source =
     "/* eslint-disable import-x/no-duplicates, import-x/order -- TODO(AL-000): auto-generated Payload import map */\r\n/* keep */\r\nexport const importMap = {a:1}\r\n";
@@ -99,9 +103,10 @@ it("removes only the obsolete Payload header, once, and validates both maps befo
     const result = run();
     expect(result.status, result.stderr).toBe(0);
 
-    for (const file of maps)
+    for (const file of maps) {
       expect(await readFile(file, "utf8")).toBe(
         "/* keep */\n/** @type {Record<string, unknown>} */\nexport const importMap = { a: 1 };\n",
       );
+    }
   }
 });

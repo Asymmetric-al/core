@@ -66,7 +66,10 @@ async function askForRelease(
     client.rpc("read_public_release", args).abortSignal(signal),
   );
 
-  if (!answer) throw new Error(UNAVAILABLE);
+  if (!answer) {
+    throw new Error(UNAVAILABLE);
+  }
+
   const { data, error } = answer;
 
   if (error || !Array.isArray(data) || data.length > 1) {
@@ -97,7 +100,10 @@ export async function readPublicRelease(
 
   const client = createAnonymousClient();
 
-  if (!client) throw new Error(UNAVAILABLE);
+  if (!client) {
+    throw new Error(UNAVAILABLE);
+  }
+
   const admitted = await admitPublicRequest(tenantHost, path, client);
 
   if (admitted.kind === "unavailable") {

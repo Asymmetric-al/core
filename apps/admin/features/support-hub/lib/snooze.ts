@@ -81,9 +81,13 @@ export function formatSnoozeTime(
     (startOfLocalDay(wake) - startOfLocalDay(toDate(now))) / DAY_MS,
   );
 
-  if (days === 0) return `Today, ${time}`;
+  if (days === 0) {
+    return `Today, ${time}`;
+  }
 
-  if (days === 1) return `Tomorrow, ${time}`;
+  if (days === 1) {
+    return `Tomorrow, ${time}`;
+  }
 
   const day = new Intl.DateTimeFormat(undefined, {
     weekday: "short",

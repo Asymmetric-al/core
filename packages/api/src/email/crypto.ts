@@ -42,7 +42,9 @@ function heldKeys(): HeldKey[] {
   const keys = [heldKey(current)];
   const previous = process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
 
-  if (previous && previous !== current) keys.push(heldKey(previous));
+  if (previous && previous !== current) {
+    keys.push(heldKey(previous));
+  }
 
   return keys;
 }
@@ -95,8 +97,9 @@ function checkedParts(
     payload: Buffer.from(payload, "base64url"),
   };
 
-  if (parts.iv.length !== IV_BYTES || parts.authTag.length !== AUTH_TAG_BYTES)
+  if (parts.iv.length !== IV_BYTES || parts.authTag.length !== AUTH_TAG_BYTES) {
     throw formatInvalid();
+  }
 
   return parts;
 }
@@ -104,8 +107,9 @@ function checkedParts(
 function storedParts(encryptedApiKey: string): StoredParts {
   const parts = encryptedApiKey.split(":");
 
-  if (parts.some((part) => !part || /[^A-Za-z0-9_-]/.test(part)))
+  if (parts.some((part) => !part || /[^A-Za-z0-9_-]/.test(part))) {
     throw formatInvalid();
+  }
 
   if (parts[0] === "v1" && parts.length === 4) {
     return checkedParts(null, parts[1]!, parts[2]!, parts[3]!);
@@ -154,7 +158,9 @@ export function decryptResendApiKey(encryptedApiKey: string): string {
   for (const held of candidates) {
     const plain = decryptWith(held.key, parts);
 
-    if (plain !== null) return plain;
+    if (plain !== null) {
+      return plain;
+    }
   }
 
   throw new ApiHttpError(500, "Stored tenant API key decryption failed.");

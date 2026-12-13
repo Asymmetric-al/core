@@ -33,7 +33,10 @@ async function pass(method: string, factorId?: string) {
       (gate.factorId === undefined || gate.factorId === factorId),
   );
 
-  if (index < 0) return;
+  if (index < 0) {
+    return;
+  }
+
   const [gate] = h.gates.splice(index, 1);
   gate!.reached();
   await gate!.opened;
@@ -91,13 +94,16 @@ vi.mock("@asym/database/supabase/server", () => ({
             await pass("challengeAndVerify", factorId);
             h.calls.push(`verify:${factorId}`);
 
-            if (!h.factors.has(factorId))
+            if (!h.factors.has(factorId)) {
               return { error: { code: "mfa_factor_not_found", status: 404 } };
+            }
 
-            if (code !== GOOD)
+            if (code !== GOOD) {
               return {
                 error: { code: "mfa_verification_failed", status: 422 },
               };
+            }
+
             h.factors.set(factorId, "verified");
             session.level = "aal2";
 
@@ -109,8 +115,10 @@ vi.mock("@asym/database/supabase/server", () => ({
             if (
               h.factors.get(factorId) === "verified" &&
               session.level !== "aal2"
-            )
+            ) {
               return { error: { code: "insufficient_aal", status: 403 } };
+            }
+
             h.calls.push(`unenroll:${factorId}`);
             h.factors.delete(factorId);
 
@@ -130,14 +138,19 @@ vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: async () => {
     await Promise.resolve();
 
-    if (h.lease) return null;
+    if (h.lease) {
+      return null;
+    }
+
     h.leases += 1;
     h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
 
     return h.lease;
   },
   releaseLinkIssuanceLease: async (_account: string, token: string) => {
-    if (h.lease === token) h.lease = null;
+    if (h.lease === token) {
+      h.lease = null;
+    }
   },
 }));
 

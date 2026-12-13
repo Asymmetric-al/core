@@ -74,7 +74,9 @@ describe("the large-table list", () => {
         const statement = text.trim();
         const create = createTable.exec(statement);
 
-        if (create) created.add(tableName(create[1]));
+        if (create) {
+          created.add(tableName(create[1]));
+        }
 
         const drop =
           /^DROP\s+TABLE\s+(?:IF\s+EXISTS\s+)?([\s\S]+?)(?:\s+(?:CASCADE|RESTRICT))?$/i.exec(
@@ -82,14 +84,16 @@ describe("the large-table list", () => {
           );
 
         if (drop) {
-          for (const name of splitTopLevelCommas(drop[1]))
+          for (const name of splitTopLevelCommas(drop[1])) {
             dropped.add(tableName(name));
+          }
         }
 
         const alter = ALTER_TABLE_RE.exec(statement);
 
-        if (alter && /^RENAME\s+TO\b/i.test(alter[2]!))
+        if (alter && /^RENAME\s+TO\b/i.test(alter[2]!)) {
           renamed.push(tableName(alter[1]));
+        }
       }
     }
 
@@ -180,8 +184,9 @@ describe("the lock check on a large table", () => {
       (sql: string) => `/* outer /* ${sql} */ still a comment */`,
     ],
   ])("passes every form inside %s", (_case, wrap) => {
-    for (const [, sql] of FAILING_FORMS)
+    for (const [, sql] of FAILING_FORMS) {
       expect(kinds(wrap(sql)), sql).toEqual([]);
+    }
   });
 
   it("passes every form inside a string literal", () => {

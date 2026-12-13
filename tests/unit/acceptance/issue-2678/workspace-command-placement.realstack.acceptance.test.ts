@@ -266,8 +266,10 @@ describe.skipIf(!ADMIN_URL)(
         "delete from public.legal_entities where tenant_id = any($1::uuid[])",
         "delete from authz.memberships where tenant_id = any($1::uuid[])",
         "delete from public.tenants where id = any($1::uuid[])",
-      ])
+      ]) {
         await db.query(sql, [[id.TA, id.TB]]);
+      }
+
       await db.query("delete from auth.users where id = any($1::uuid[])", [
         USERS.map((k) => id[k]),
       ]);
@@ -315,8 +317,10 @@ describe.skipIf(!ADMIN_URL)(
           await holder.query("commit");
           const got = await outcome;
 
-          if (got.code !== "answered")
+          if (got.code !== "answered") {
             await callerClient.query("rollback to savepoint raced");
+          }
+
           await callerClient.query("reset role");
 
           const written = await callerClient.query(COMMANDS[command].written, [
@@ -330,7 +334,10 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await holder.query("rollback").catch(() => undefined);
 
-          if (outcome) await outcome;
+          if (outcome) {
+            await outcome;
+          }
+
           await callerClient.query("rollback").catch(() => undefined);
           await holder.end().catch(() => undefined);
           await callerClient.end().catch(() => undefined);

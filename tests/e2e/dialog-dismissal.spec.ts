@@ -124,7 +124,9 @@ for (const replacement of [false, true]) {
               })
             : null;
 
-          for (const animation of animations) animation.cancel();
+          for (const animation of animations) {
+            animation.cancel();
+          }
 
           let retainedDuringReplacement = true;
 

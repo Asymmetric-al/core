@@ -79,7 +79,9 @@ vi.mock("@supabase/ssr", () => ({
     rpc: async (fn: string) => {
       state.rpcCalls += 1;
 
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return {
         data: state.rpcError ? null : state.rows,
@@ -141,7 +143,10 @@ function rewriteTarget(response: Response) {
 function location(response: Response) {
   const value = response.headers.get("location");
 
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const url = new URL(value, "http://localhost:3330");
 
   return url.pathname + url.search;
@@ -592,8 +597,11 @@ describe("an E2E bypass identity is judged by the rows its signed cookie names",
   afterEach(() => {
     process.env.E2E_AUTH_BYPASS = originalBypass;
 
-    if (originalSecret === undefined) delete process.env.E2E_AUTH_SECRET;
-    else process.env.E2E_AUTH_SECRET = originalSecret;
+    if (originalSecret === undefined) {
+      delete process.env.E2E_AUTH_SECRET;
+    } else {
+      process.env.E2E_AUTH_SECRET = originalSecret;
+    }
   });
 
   it("admits each organization only under its own address", async () => {

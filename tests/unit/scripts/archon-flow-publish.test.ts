@@ -272,8 +272,9 @@ describe("owner of a failing final criterion (S5.8, R6.4)", () => {
     });
     expect(criterionOwner({ owner: "acceptance" })).toBe("acceptance");
 
-    for (const owner of ["implementation", "tests", "", undefined, null, 1])
+    for (const owner of ["implementation", "tests", "", undefined, null, 1]) {
       expect(criterionOwner({ owner }), String(owner)).toBe("implementation");
+    }
   });
 });
 
@@ -483,7 +484,9 @@ describe("the coordinator brief in the PR body", () => {
     expect(kept.at(-1)).toBe("_(The coordinator brief is shortened here.)_");
     expect(kept.at(-2)).toBe("");
 
-    for (const line of kept.slice(0, -2)) expect(lines).toContain(line);
+    for (const line of kept.slice(0, -2)) {
+      expect(lines).toContain(line);
+    }
   });
 });
 
@@ -535,11 +538,12 @@ describe("hook evidence in the PR body (boundary-shell-secrets#2, publication-me
       {},
       { prePush: false },
       { prePush: "yes" },
-    ])
+    ]) {
       expect(
         hooksLine({ preCommit: "earlier-round" }, publication),
         JSON.stringify(publication),
       ).toMatch(/pre-push hook not verified/);
+    }
   });
 });
 

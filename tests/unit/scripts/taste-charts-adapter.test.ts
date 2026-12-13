@@ -43,8 +43,9 @@ async function fixture() {
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("reviewed Taste chart refresh repair", () => {

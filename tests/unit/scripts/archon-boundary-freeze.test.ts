@@ -71,8 +71,9 @@ const TEST_TEXT = "expect(total).toBe(100);\n";
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function repository() {
@@ -119,8 +120,9 @@ function repository() {
     message = "candidate",
   ) => {
     for (const [file, text] of Object.entries(files)) {
-      if (text === null) rmSync(`${repo}/${file}`);
-      else {
+      if (text === null) {
+        rmSync(`${repo}/${file}`);
+      } else {
         mkdirSync(path.posix.dirname(`${repo}/${file}`), { recursive: true });
         writeFileSync(`${repo}/${file}`, text);
       }

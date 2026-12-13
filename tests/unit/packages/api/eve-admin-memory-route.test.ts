@@ -163,8 +163,10 @@ const routeCases: RouteCase[] = [
 function createSupabaseAdmin() {
   return {
     rpc: (...args: unknown[]) => {
-      if (args[0] === "platform_operator_session")
+      if (args[0] === "platform_operator_session") {
         return Promise.resolve(operatorSessionMock());
+      }
+
       const resultPromise = Promise.resolve(profileSingleMock(...args));
 
       const query = {

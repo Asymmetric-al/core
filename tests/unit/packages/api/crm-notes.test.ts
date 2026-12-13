@@ -50,7 +50,10 @@ class MemoryCrmNotesSupabase {
     fn: "create_crm_note" | "crm_notes_page",
     args: Record<string, unknown>,
   ) {
-    if (fn === "crm_notes_page") return this.page(args);
+    if (fn === "crm_notes_page") {
+      return this.page(args);
+    }
+
     this.commandCalls.push(args);
 
     if (this.refusal) {
@@ -108,7 +111,9 @@ class MemoryCrmNotesSupabase {
   private page(args: Record<string, unknown>) {
     this.pageCalls.push(args);
 
-    if (this.pageError) return { data: null, error: this.pageError };
+    if (this.pageError) {
+      return { data: null, error: this.pageError };
+    }
 
     const rows = this.notes
       .filter((note) => note.tenant_id === args.p_tenant_id)
@@ -244,11 +249,12 @@ describe("listMissionControlCrmNotes", () => {
   it("reads one page through crm_notes_page with the actor's tenant, the search, the sort and the page, and states the exact total (AL-2678 WP5 rest r6, plan line 999: Postgres filters, counts, sorts and pages under row security, which leaves restricted notes out for anyone but a tenant administrator, proved on the real stack by issue-2678/crm-pages)", async () => {
     const store = new MemoryCrmNotesSupabase();
 
-    for (let i = 0; i < 3; i += 1)
+    for (let i = 0; i < 3; i += 1) {
       seedNote(store, {
         id: `7777777${i}-7777-4777-8777-777777777777`,
         title: `Note ${i}`,
       });
+    }
 
     const response = await listMissionControlCrmNotes({
       actor: staffActor(),

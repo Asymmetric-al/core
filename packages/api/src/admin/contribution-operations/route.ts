@@ -133,11 +133,12 @@ export const actionRequestSchema = z
         !z.guid().safeParse(body.payload.resendOf).success ||
         (body.payload.currentReceipt !== undefined &&
           !isValidCurrentReceiptEmailSelection(body.payload.currentReceipt)))
-    )
+    ) {
       ctx.addIssue({
         code: "custom",
         message: "Review the receipt delivery before authorizing a resend.",
       });
+    }
   })
   .transform((body) =>
     body.actionType === "resend_receipt" &&
@@ -379,7 +380,9 @@ function receiptAuthorizationError(code: string, hint?: unknown) {
     hint: typeof hint === "string" ? hint : undefined,
   });
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
 
   switch (code) {
     case "40001":
@@ -427,7 +430,9 @@ export const POST = withPlatformOperation(
       evidenceCommand = linkedEvidenceResend;
       const refusal = await requireRefundProof(body.actionType, request, auth);
 
-      if (refusal) return refusal;
+      if (refusal) {
+        return refusal;
+      }
 
       const callerSession = await resolveCallerSessionForAction({
         actionType: body.actionType,
@@ -461,11 +466,13 @@ export const POST = withPlatformOperation(
         if (
           !session ||
           !viewerCapabilities.includes("contributions.manage_receipts")
-        )
+        ) {
           throw new ApiHttpError(
             403,
             "An active receipt manager assignment is required.",
           );
+        }
+
         const requestKey = body.idempotencyKey!;
         const parentId = String(body.payload.resendOf).trim().toLowerCase();
 
@@ -480,8 +487,10 @@ export const POST = withPlatformOperation(
             parentId,
             requestKey,
           )
-        )
+        ) {
           expectedRevision = null;
+        }
+
         const appendAudit = dependencies.appendAuditEvent!;
         dependencies.appendAuditEvent = async (event) => {
           if (replayed) {
@@ -498,13 +507,16 @@ export const POST = withPlatformOperation(
               .limit(1)
               .maybeSingle();
 
-            if (previous.error)
+            if (previous.error) {
               throw new ApiHttpError(
                 503,
                 "Could not read the recorded resend. Retry the same request.",
               );
+            }
 
-            if (previous.data?.id) return previous.data.id;
+            if (previous.data?.id) {
+              return previous.data.id;
+            }
           }
 
           return appendAudit({
@@ -534,13 +546,16 @@ export const POST = withPlatformOperation(
               },
             );
 
-            if (error) throw receiptAuthorizationError(error.code, error.hint);
+            if (error) {
+              throw receiptAuthorizationError(error.code, error.hint);
+            }
 
-            if (data !== true)
+            if (data !== true) {
               throw new ApiHttpError(
                 409,
                 "The resend was not authorized. Reload the gift.",
               );
+            }
           },
         };
 
@@ -566,7 +581,9 @@ export const POST = withPlatformOperation(
         dependencies,
       });
 
-      if (replayed) result.idempotentReplay = true;
+      if (replayed) {
+        result.idempotentReplay = true;
+      }
 
       if (result.approvalStatus === "applied" && !result.idempotentReplay) {
         revalidateAdminContributionsCache(auth.tenantId);
@@ -589,12 +606,13 @@ export const POST = withPlatformOperation(
         typeof error.code === "string" &&
         ["40001", "42501", "P0002", "22023"].includes(error.code) &&
         !(error instanceof ApiHttpError)
-      )
+      ) {
         return toErrorResponse(
           receiptAuthorizationError(error.code, error.hint),
           "Receipt resend refused.",
           requestId,
         );
+      }
 
       return toErrorResponse(
         error,
@@ -638,7 +656,10 @@ export const POST_CORRECTION_REQUEST_DECISION = withPlatformOperation(
           auth,
         );
 
-        if (refusal) return refusal;
+        if (refusal) {
+          return refusal;
+        }
+
         assertContributionRouteActionSupported(correctionRequest.actionType);
 
         if (correctionRequest.actionType === "donor_relink") {

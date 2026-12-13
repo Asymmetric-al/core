@@ -114,14 +114,18 @@ function runFixture(
   ]) {
     const value = process.env[key];
 
-    if (value) environment[key] = value;
+    if (value) {
+      environment[key] = value;
+    }
   }
 
-  if (overrides.report !== undefined)
+  if (overrides.report !== undefined) {
     environment.PLAYWRIGHT_REPORT_DIR = overrides.report;
+  }
 
-  if (overrides.output !== undefined)
+  if (overrides.output !== undefined) {
     environment.PLAYWRIGHT_OUTPUT_DIR = overrides.output;
+  }
 
   const result = spawnSync(
     process.execPath,

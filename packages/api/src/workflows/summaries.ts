@@ -55,11 +55,17 @@ type SummaryLedgerRow = Pick<
 >;
 
 function dispatchStateFor(row: SummaryLedgerRow): WorkflowSummaryState {
-  if (row.status === "dead_letter") return "dead_letter";
+  if (row.status === "dead_letter") {
+    return "dead_letter";
+  }
 
-  if (row.status === "failed") return "retrying";
+  if (row.status === "failed") {
+    return "retrying";
+  }
 
-  if (row.status === "pending") return "dispatching";
+  if (row.status === "pending") {
+    return "dispatching";
+  }
 
   return "processing";
 }
@@ -73,7 +79,9 @@ async function loadDonationSagaOutcomes(
 ): Promise<OutcomeBySubjectId> {
   const outcomes: OutcomeBySubjectId = new Map();
 
-  if (subjectIds.length === 0) return outcomes;
+  if (subjectIds.length === 0) {
+    return outcomes;
+  }
 
   const { data, error } = await client
     .from("donation_saga_outbox")
@@ -81,16 +89,22 @@ async function loadDonationSagaOutcomes(
     .eq("tenant_id", tenantId)
     .in("id", subjectIds);
 
-  if (error) throw new Error("workflow_summaries_failed: donation_saga_outbox");
+  if (error) {
+    throw new Error("workflow_summaries_failed: donation_saga_outbox");
+  }
 
   for (const row of data ?? []) {
     const status = String(row.status);
 
-    if (status === "completed") outcomes.set(String(row.id), "completed");
-    else if (status === "dead_letter")
+    if (status === "completed") {
+      outcomes.set(String(row.id), "completed");
+    } else if (status === "dead_letter") {
       outcomes.set(String(row.id), "dead_letter");
-    else if (status === "failed") outcomes.set(String(row.id), "retrying");
-    else outcomes.set(String(row.id), "processing");
+    } else if (status === "failed") {
+      outcomes.set(String(row.id), "retrying");
+    } else {
+      outcomes.set(String(row.id), "processing");
+    }
   }
 
   return outcomes;
@@ -103,7 +117,9 @@ async function loadStripeEventOutcomes(
 ): Promise<OutcomeBySubjectId> {
   const outcomes: OutcomeBySubjectId = new Map();
 
-  if (subjectIds.length === 0) return outcomes;
+  if (subjectIds.length === 0) {
+    return outcomes;
+  }
 
   const { data, error } = await client
     .from("stripe_raw_events")
@@ -111,7 +127,9 @@ async function loadStripeEventOutcomes(
     .eq("tenant_id", tenantId)
     .in("id", subjectIds);
 
-  if (error) throw new Error("workflow_summaries_failed: stripe_raw_events");
+  if (error) {
+    throw new Error("workflow_summaries_failed: stripe_raw_events");
+  }
 
   for (const row of data ?? []) {
     const status = String(row.processing_status);
@@ -137,7 +155,9 @@ async function loadInboundEmailOutcomes(
 ): Promise<OutcomeBySubjectId> {
   const outcomes: OutcomeBySubjectId = new Map();
 
-  if (subjectIds.length === 0) return outcomes;
+  if (subjectIds.length === 0) {
+    return outcomes;
+  }
 
   const [emailResult, reviewResult] = await Promise.all([
     client
@@ -153,13 +173,15 @@ async function loadInboundEmailOutcomes(
       .in("inbound_email_id", subjectIds),
   ]);
 
-  if (emailResult.error)
+  if (emailResult.error) {
     throw new Error("workflow_summaries_failed: email_inbound_messages");
+  }
 
-  if (reviewResult.error)
+  if (reviewResult.error) {
     throw new Error(
       "workflow_summaries_failed: support_inbound_routing_reviews",
     );
+  }
 
   const reviewHeld = new Set(
     (reviewResult.data ?? []).map((review) => String(review.inbound_email_id)),
@@ -216,7 +238,10 @@ export async function summarizeWorkflowRuns(
   const subjectIdsByType = new Map<string, string[]>();
 
   for (const row of rows) {
-    if (row.status !== "dispatched") continue;
+    if (row.status !== "dispatched") {
+      continue;
+    }
+
     const list = subjectIdsByType.get(row.subject_type) ?? [];
     list.push(row.subject_id);
     subjectIdsByType.set(row.subject_type, list);
@@ -253,7 +278,9 @@ export async function summarizeWorkflowRuns(
               ? inboundOutcomes.get(row.subject_id)
               : undefined;
 
-      if (outcome) state = outcome;
+      if (outcome) {
+        state = outcome;
+      }
     }
 
     return {

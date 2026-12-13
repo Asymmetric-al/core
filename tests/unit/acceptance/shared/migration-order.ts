@@ -26,10 +26,16 @@ export function ciBaseCommit(
 ): string | undefined {
   const file = env.GITHUB_EVENT_PATH;
 
-  if (!file || !existsSync(file)) return undefined;
+  if (!file || !existsSync(file)) {
+    return undefined;
+  }
+
   const event: unknown = JSON.parse(readFileSync(file, "utf8"));
 
-  if (!isRecord(event)) return undefined;
+  if (!isRecord(event)) {
+    return undefined;
+  }
+
   let sha: unknown;
 
   if (env.GITHUB_EVENT_NAME === "pull_request") {
@@ -77,7 +83,9 @@ export function outOfOrderMigrations(
   const base = onBase.filter((f) => FORWARD.test(f));
   const newest = base.map(version).sort().at(-1);
 
-  if (newest === undefined) return [];
+  if (newest === undefined) {
+    return [];
+  }
 
   return local
     .filter((f) => FORWARD.test(f) && !base.includes(f))

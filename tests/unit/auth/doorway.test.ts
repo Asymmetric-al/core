@@ -22,7 +22,10 @@ const probe = vi.hoisted(() => {
       return token;
     },
     redeemOnce(token: string): boolean {
-      if (tokens.get(token) !== false) return false;
+      if (tokens.get(token) !== false) {
+        return false;
+      }
+
       tokens.set(token, true);
       probe.redemptions += 1;
 
@@ -74,7 +77,9 @@ vi.mock(
 
         const opening = await links.openProtectedLanding(key, "claim_probe");
 
-        if (opening.status !== "sealed") return page.doorwayRefused(context);
+        if (opening.status !== "sealed") {
+          return page.doorwayRefused(context);
+        }
 
         const token = seal.openWithLanding(opening.sealed, context.landingId, {
           tenantId: context.tenantId,
@@ -84,8 +89,9 @@ vi.mock(
           selector: context.selector,
         });
 
-        if (!token || !probe.redeemOnce(token))
+        if (!token || !probe.redeemOnce(token)) {
           return page.doorwayRefused(context);
+        }
 
         if (
           !(await links.confirmProtectedLanding(
@@ -93,8 +99,9 @@ vi.mock(
             "claim_probe",
             opening.recipientUserId,
           ))
-        )
+        ) {
           return page.doorwayRefused(context);
+        }
 
         return page.doorwayResponse({ title: "Confirmed", message: "Done." });
       },
@@ -237,15 +244,19 @@ const PROTECTED_HEADERS = {
 };
 
 function expectProtectedHeaders(response: Response) {
-  for (const [name, value] of Object.entries(PROTECTED_HEADERS))
+  for (const [name, value] of Object.entries(PROTECTED_HEADERS)) {
     expect(response.headers.get(name), name).toBe(value);
+  }
 }
 
 beforeEach(() => {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
   vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
 
-  for (const fn of Object.values(store)) fn.mockReset();
+  for (const fn of Object.values(store)) {
+    fn.mockReset();
+  }
+
   serving.role = "staff";
   serving.surface = "staff";
   store.origin.mockImplementation(async () => ({
@@ -860,7 +871,9 @@ describe("AL-2671 N4 2a: a cleared doorway cookie stays cleared through Next's o
     headers.append("set-cookie", clearLanding("/admin/auth/link/sss"));
     const merged = new ResponseCookies(headers);
 
-    for (const cookie of merged.getAll()) merged.set(cookie);
+    for (const cookie of merged.getAll()) {
+      merged.set(cookie);
+    }
 
     const line = headers
       .getSetCookie()

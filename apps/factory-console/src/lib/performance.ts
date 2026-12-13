@@ -130,43 +130,63 @@ export function statistic(
 export function unverifiedReason(item: WorkItem): string | null {
   const pr = item.pr;
 
-  if (!pr) return "No pull request is recorded";
+  if (!pr) {
+    return "No pull request is recorded";
+  }
+
   const published = pr.head ?? item.head ?? null;
 
-  if (!published) return "The published head is not recorded";
+  if (!published) {
+    return "The published head is not recorded";
+  }
+
   const final = item.final;
 
-  if (!final) return "No final acceptance is recorded";
+  if (!final) {
+    return "No final acceptance is recorded";
+  }
 
-  if (final.decision !== "PASS")
+  if (final.decision !== "PASS") {
     return `Final acceptance is ${final.decision}, not PASS`;
+  }
 
-  if (final.candidate !== published)
+  if (final.candidate !== published) {
     return "Final acceptance is for a different candidate than the published head";
+  }
+
   const revision = item.acceptance?.revision ?? null;
 
-  if (!revision) return "No acceptance record is stored";
+  if (!revision) {
+    return "No acceptance record is stored";
+  }
 
-  if (final.acceptanceRevision !== revision)
+  if (final.acceptanceRevision !== revision) {
     return "Final acceptance is for an earlier acceptance revision";
+  }
 
   for (const [key, name] of REVIEWERS) {
     const review = item.reviews?.[key];
 
-    if (!review) return `${name}'s review is not recorded`;
+    if (!review) {
+      return `${name}'s review is not recorded`;
+    }
 
-    if (review.decision !== "CLEAR")
+    if (review.decision !== "CLEAR") {
       return `${name}'s review is ${review.decision}, not CLEAR`;
+    }
 
-    if (review.candidate !== published)
+    if (review.candidate !== published) {
       return `${name}'s review is for a different candidate than the published head`;
+    }
 
-    if (review.acceptance && review.acceptance !== revision)
+    if (review.acceptance && review.acceptance !== revision) {
       return `${name}'s review is for an earlier acceptance revision`;
+    }
   }
 
-  if (item.status === "MERGED" && !(pr.mergedAt && pr.mergeCommit))
+  if (item.status === "MERGED" && !(pr.mergedAt && pr.mergeCommit)) {
     return "The merge is not recorded with its time and merge commit";
+  }
 
   return null;
 }
@@ -185,14 +205,20 @@ function finishedRecord(item: WorkItem) {
  * records its start.
  */
 function waitOf(item: WorkItem, start: number, end: number): number | null {
-  if (!item.history.length || item.history.length < item.round) return null;
+  if (!item.history.length || item.history.length < item.round) {
+    return null;
+  }
+
   const spans: Span[] = [];
 
   for (const entry of item.history) {
     const from = time(entry.startedAt);
     const to = time(entry.at);
 
-    if (from === null || to === null) return null;
+    if (from === null || to === null) {
+      return null;
+    }
+
     spans.push({ start: Math.max(start, from), end: Math.min(end, to) });
   }
 
@@ -203,7 +229,10 @@ export function delivery(
   item: WorkItem,
   mergedOutside: boolean | null,
 ): Delivery | null {
-  if (item.status !== "PR_READY" && item.status !== "MERGED") return null;
+  if (item.status !== "PR_READY" && item.status !== "MERGED") {
+    return null;
+  }
+
   const record = finishedRecord(item);
   const at = record?.at ?? item.pr?.mergedAt ?? item.updatedAt ?? null;
   const start = time(item.assignment.assignedAt);
@@ -281,8 +310,9 @@ export function performanceView(
   const reworked = verified.filter((row) => row.repairRounds > 0).length;
   const owners = new Map<string, Delivery[]>();
 
-  for (const row of deliveries)
+  for (const row of deliveries) {
     owners.set(row.owner, [...(owners.get(row.owner) ?? []), row]);
+  }
 
   return {
     observedAt,

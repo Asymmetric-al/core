@@ -111,13 +111,17 @@ function donationsTable(rows: Row[], failAtFrom?: number) {
                 String(right[column]),
               );
 
-              if (compared !== 0) return compared;
+              if (compared !== 0) {
+                return compared;
+              }
             }
 
             return 0;
           });
 
-          if (window) result = result.slice(window.from, window.to + 1);
+          if (window) {
+            result = result.slice(window.from, window.to + 1);
+          }
 
           return Promise.resolve({
             data: result.slice(0, SERVER_MAX_ROWS),

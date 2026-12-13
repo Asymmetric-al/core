@@ -41,7 +41,9 @@ function getCellValue<TData extends RowData>(
 ): unknown {
   const cell = row.getAllCells().find((c) => c.column.id === columnId);
 
-  if (!cell) return "";
+  if (!cell) {
+    return "";
+  }
 
   return cell.getValue();
 }
@@ -81,11 +83,17 @@ export function exportToCSV<TData extends RowData>(
   const includeColumnIds = includeColumns ? new Set(includeColumns) : null;
 
   const exportColumns = allColumns.filter((column) => {
-    if (excludeColumnIds.has(column.id)) return false;
+    if (excludeColumnIds.has(column.id)) {
+      return false;
+    }
 
-    if (includeColumnIds && !includeColumnIds.has(column.id)) return false;
+    if (includeColumnIds && !includeColumnIds.has(column.id)) {
+      return false;
+    }
 
-    if (!column.getIsVisible()) return false;
+    if (!column.getIsVisible()) {
+      return false;
+    }
 
     return true;
   });

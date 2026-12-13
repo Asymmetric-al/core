@@ -72,7 +72,9 @@ const NETWORK_FAILURE =
 function describeLoadError(message: string | null): string {
   const trimmed = message?.trim() ?? "";
 
-  if (NETWORK_FAILURE.test(trimmed)) return NETWORK_ERROR_NEXT_STEP;
+  if (NETWORK_FAILURE.test(trimmed)) {
+    return NETWORK_ERROR_NEXT_STEP;
+  }
 
   return trimmed && !GENERIC_LOAD_ERROR.test(trimmed)
     ? trimmed

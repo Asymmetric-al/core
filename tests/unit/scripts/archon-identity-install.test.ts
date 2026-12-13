@@ -92,7 +92,8 @@ describe("installed native launcher binding", () => {
       "CLAUDE_CODE_OAUTH_TOKEN",
       "NODE_OPTIONS",
       "BUN_OPTIONS",
-    ])
+    ]) {
       expect(line?.split(/[= ]/)).toContain(key);
+    }
   });
 });

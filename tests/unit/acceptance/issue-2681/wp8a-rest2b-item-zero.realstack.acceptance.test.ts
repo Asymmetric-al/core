@@ -310,7 +310,7 @@ describe.skipIf(!ADMIN_URL)(
           await feeFund(db, fx.B);
           const refused: string[] = [];
 
-          for (let i = 0; i < 25; i += 1)
+          for (let i = 0; i < 25; i += 1) {
             refused.push(
               begun(
                 await begin(db, {
@@ -319,6 +319,7 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               ).operation_id,
             );
+          }
 
           const other = begun(
             await begin(db, {
@@ -346,10 +347,12 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          for (const id of refused)
+          for (const id of refused) {
             expect(await claim(db, id)).toMatchObject({
               outcome: "organization_inactive",
             });
+          }
+
           await role(db, "service_role");
 
           const due = (
@@ -423,11 +426,13 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.id as string;
 
-          for (let i = 0; i < 252; i += 1)
+          for (let i = 0; i < 252; i += 1) {
             await giftIntake(db, fx.A, {
               actor: { user, email: null, confirmed: true },
               lines: [{ amount: 100 }],
             });
+          }
+
           await replica(
             db,
             "UPDATE public.donations SET status = 'completed' WHERE tenant_id = $1 AND intake_format = 'line_based'",

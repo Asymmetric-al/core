@@ -517,11 +517,13 @@ describe("Members screen", () => {
         if (
           String(url) === "/api/admin/members/invitations" &&
           init?.method === "POST"
-        )
+        ) {
           return { ok: post.ok, json: async () => post.body };
+        }
 
-        if (String(url).startsWith("/api/admin/members/invitations"))
+        if (String(url).startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
+        }
 
         return { ok: true, json: async () => ({ users: [] }) };
       });
@@ -638,11 +640,12 @@ describe("Members screen", () => {
 
     it("treats a pending-invitations answer that is not the route's list as a failed load", async () => {
       fetchMock.mockImplementation(async (url: string) => {
-        if (String(url).startsWith("/api/admin/members/invitations"))
+        if (String(url).startsWith("/api/admin/members/invitations")) {
           return {
             ok: true,
             json: async () => ({ invitations: [{ id: "inv-bad", email: 7 }] }),
           };
+        }
 
         return { ok: true, json: async () => ({ users: [] }) };
       });
@@ -713,10 +716,11 @@ describe("Members screen", () => {
         (await view.findByText(new RegExp(copy, "i"))).textContent,
       ).toContain(copy);
 
-      if (!["sent", "waiting"].includes(delivery))
+      if (!["sent", "waiting"].includes(delivery)) {
         expect(
           view.getByText(/revoke this invitation and invite again/i),
         ).toBeTruthy();
+      }
     },
   );
   it("lists pending invitations for admins, revokes one with a reason, and sends expectedUpdatedAt on role changes", async () => {
@@ -1044,15 +1048,17 @@ describe("Members screen", () => {
         if (
           String(url) === "/api/admin/members/role" &&
           init?.method === "POST"
-        )
+        ) {
           return {
             ok: false,
             status: answer.status,
             json: async () => answer.body,
           };
+        }
 
-        if (String(url).startsWith("/api/admin/members/invitations"))
+        if (String(url).startsWith("/api/admin/members/invitations")) {
           return { ok: true, json: async () => ({ invitations: [] }) };
+        }
 
         return {
           ok: true,
@@ -1193,20 +1199,25 @@ describe("a members write whose outcome is unknown is never offered again until 
     fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? "GET";
 
-      if (String(url) === write.url && method === "POST") return write.answer();
+      if (String(url) === write.url && method === "POST") {
+        return write.answer();
+      }
 
       if (String(url).startsWith("/api/admin/members/invitations")) {
         reads.invitations += 1;
 
-        if (reads.invitations > 1 && write.secondInvitations)
+        if (reads.invitations > 1 && write.secondInvitations) {
           return write.secondInvitations;
+        }
 
         return { ok: true, json: async () => ({ invitations: [pending] }) };
       }
 
       reads.users += 1;
 
-      if (reads.users > 1 && write.secondUsers) return write.secondUsers;
+      if (reads.users > 1 && write.secondUsers) {
+        return write.secondUsers;
+      }
 
       return { ok: true, json: async () => ({ users: [sam("finance")] }) };
     });
@@ -1322,7 +1333,9 @@ describe("a members write whose outcome is unknown is never offered again until 
     async ({ url, list, start, action }) => {
       const reads = { users: 0, invitations: 0 };
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
-        if (String(path) === url && init?.method === "POST") return cutOff();
+        if (String(path) === url && init?.method === "POST") {
+          return cutOff();
+        }
 
         const read = String(path).startsWith("/api/admin/members/invitations")
           ? "invitations"
@@ -1330,7 +1343,9 @@ describe("a members write whose outcome is unknown is never offered again until 
 
         reads[read] += 1;
 
-        if (read === list && reads[read] === 2) return { ok: false };
+        if (read === list && reads[read] === 2) {
+          return { ok: false };
+        }
 
         return read === "users"
           ? { ok: true, json: async () => ({ users: [sam("finance")] }) }

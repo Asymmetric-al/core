@@ -31,7 +31,10 @@ export function coreSurfaceOrigin(
 
   const origin = canonicalUpstreamOrigin(configured?.replace(/\/$/, ""));
 
-  if (!origin) return null;
+  if (!origin) {
+    return null;
+  }
+
   const url = new URL(origin);
   const admission = surfaces[surface];
 
@@ -46,7 +49,9 @@ export function coreSurfaceOrigin(
       : null;
   }
 
-  if (url.protocol !== "https:" || url.port) return null;
+  if (url.protocol !== "https:" || url.port) {
+    return null;
+  }
 
   if (
     admission.labels.some((label) =>

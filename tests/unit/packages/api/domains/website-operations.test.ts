@@ -59,9 +59,14 @@ it.each([
 ] as const)("detects a failed %s check", async (failure, expected) => {
   const io = ports();
 
-  if (failure === "control") io.resolveTxt.mockResolvedValue([]);
+  if (failure === "control") {
+    io.resolveTxt.mockResolvedValue([]);
+  }
+
   io.probe.mockImplementation(async ({ url }) => {
-    if (url.endsWith("/")) return answer(failure === "https" ? 503 : 200);
+    if (url.endsWith("/")) {
+      return answer(failure === "https" ? 503 : 200);
+    }
 
     return {
       ...answer(failure === "login" && url.endsWith("/login") ? 200 : 404),

@@ -55,7 +55,9 @@ const browserSteps = steps.filter((step) => String(step.name) in SERVERS);
 const expected = (step: WorkflowStep): string | null | undefined => {
   const name = String(step.name ?? "");
 
-  if (name in SERVERS) return answered(...SERVERS[name]!);
+  if (name in SERVERS) {
+    return answered(...SERVERS[name]!);
+  }
 
   return name in SETUP_AND_TEARDOWN ? SETUP_AND_TEARDOWN[name] : undefined;
 };

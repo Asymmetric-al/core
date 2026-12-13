@@ -67,8 +67,9 @@ export function ConversationLabelMenu({
       ...activeIds.filter((id) => !next.includes(id)),
     ];
 
-    for (const labelId of toggled)
+    for (const labelId of toggled) {
       toggleLabel.mutate({ conversationId: conversation.id, labelId });
+    }
   };
 
   return (
@@ -81,7 +82,9 @@ export function ConversationLabelMenu({
       onOpenChange={setOpen}
       filter={matchesLabel}
       onInputValueChange={(_query, details) => {
-        if (details.isItemPress) details.cancel();
+        if (details.isItemPress) {
+          details.cancel();
+        }
       }}
     >
       <ComboboxTrigger

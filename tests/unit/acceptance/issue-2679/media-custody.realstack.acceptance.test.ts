@@ -449,13 +449,14 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(careRows).toHaveLength(5);
 
-      for (const row of careRows)
+      for (const row of careRows) {
         expect(row).toMatchObject({
           sensitivity_category: "care",
           visible: false,
           editable: false,
           exportable: false,
         });
+      }
 
       const statusRows = policyRows.rows.filter(
         (r) => r.field_key === "status",
@@ -1591,7 +1592,9 @@ describe.skipIf(!ADMIN_URL)(
         const mutatesTable =
           /\b(insert\s+into|update)\s+public\.media_assets\b/i.test(src);
 
-        if (!mutatesTable) return false;
+        if (!mutatesTable) {
+          return false;
+        }
 
         return (
           /\b(content_hash|master_key|variants|byte_size|width|height)\b/i.test(

@@ -87,7 +87,9 @@ function SaveViewForm({
       return;
     }
 
-    if (scope === "workspace" && !access.canManageAll) return;
+    if (scope === "workspace" && !access.canManageAll) {
+      return;
+    }
 
     try {
       await saveSavedView.mutateAsync({
@@ -136,7 +138,9 @@ function SaveViewForm({
         onSubmit={(event) => {
           event.preventDefault();
 
-          if (!saveSavedView.isPending) void handleSave();
+          if (!saveSavedView.isPending) {
+            void handleSave();
+          }
         }}
       >
         <div className="flex flex-col gap-4 py-2">

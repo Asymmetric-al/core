@@ -10,8 +10,9 @@ const requireFromRepo = createRequire(path.join(process.cwd(), "package.json"));
 const temporaryRoots: string[] = [];
 
 afterEach(() => {
-  for (const root of temporaryRoots.splice(0))
+  for (const root of temporaryRoots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function loadAfterAppDirectory(override?: string) {

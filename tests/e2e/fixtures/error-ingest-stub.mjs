@@ -37,7 +37,9 @@ createServer((request, response) => {
   request.on("data", (chunk) => {
     size += chunk.length;
 
-    if (size <= MAX_BYTES) chunks.push(chunk);
+    if (size <= MAX_BYTES) {
+      chunks.push(chunk);
+    }
   });
   request.on("end", () => {
     received.push({

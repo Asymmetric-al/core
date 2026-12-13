@@ -117,8 +117,9 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
       expect(at(s, valRe(n))).toBeLessThan(drop);
     }
 
-    for (const re of [addRe(NEW_FK), valRe(NEW_FK), DROP_OLD])
+    for (const re of [addRe(NEW_FK), valRe(NEW_FK), DROP_OLD]) {
       expect(between(s, re), String(re)).toBe(true);
+    }
   });
   it("12.1: no other forward migration adds or drops a donations -> donors FK (all forward, rollback_* excluded)", () => {
     const own = MIGRATION.split("/").pop();
@@ -126,18 +127,22 @@ describe("#2252 C9 + 12.1: forward migration discipline", () => {
 
     for (const f of readdirSync(MIG).filter(
       (x) => /^\d{14}_.*\.sql$/.test(x) && x !== own,
-    ))
+    )) {
       for (const st of code(read(`${MIG}/${f}`))
         .split(";")
-        .map(ws))
+        .map(ws)) {
         if (
           /^ALTER TABLE (IF EXISTS )?(ONLY )?("?public"?\.)?"?donations"? /i.test(
             st,
           ) &&
           (/REFERENCES ("?public"?\.)?"?donors"?\b/i.test(st) ||
             /CONSTRAINT (IF EXISTS )?"?donations_donor_\w*/i.test(st))
-        )
+        ) {
           bad.push(`${f}: ${st.slice(0, 120)}`);
+        }
+      }
+    }
+
     expect(bad).toEqual([]);
   });
 });
@@ -171,7 +176,7 @@ describe("#2252 C9 + 12.1: rollback discipline", () => {
 });
 
 describe("#2252 C10: no new objects or grants", () => {
-  for (const f of [MIGRATION, ROLLBACK])
+  for (const f of [MIGRATION, ROLLBACK]) {
     it(`${f.split("/").pop()}: no CREATE <object>, GRANT, ALTER DEFAULT PRIVILEGES or OWNER TO`, () => {
       const s = code(read(f));
       expect(s.trim(), "file exists").not.toBe("");
@@ -182,6 +187,7 @@ describe("#2252 C10: no new objects or grants", () => {
       expect(s).not.toMatch(/ALTER\s+DEFAULT\s+PRIVILEGES/i);
       expect(s).not.toMatch(/\bOWNER\s+TO\b/i);
     });
+  }
 });
 
 /** The dedented lines from the one holding "SELECT d.id AS donation_id" to the one ending "ORDER BY d.id;". */
@@ -189,7 +195,10 @@ function queryBlock(lines: string[]) {
   const a = lines.findIndex((l) => l.includes("SELECT d.id AS donation_id"));
   const b = lines.findIndex((l, i) => i >= a && /ORDER BY d\.id;\s*$/.test(l));
 
-  if (a < 0 || b < 0) return "";
+  if (a < 0 || b < 0) {
+    return "";
+  }
+
   const block = lines.slice(a, b + 1);
   const pad = Math.min(...block.map((l) => l.match(/^ */)![0].length));
 
@@ -201,7 +210,10 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
     const doc = read(DOC);
     const i = doc.split("\n").findIndex((l) => l.trim() === SECTION);
 
-    if (i < 0) return "";
+    if (i < 0) {
+      return "";
+    }
+
     const rest = doc.split("\n").slice(i + 1);
     const end = rest.findIndex((l) => /^## /.test(l));
 
@@ -212,8 +224,9 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
     const s = section();
     expect(s, SECTION).not.toBe("");
 
-    for (const n of [...SPINE.map(([, x]) => x), ...FOLLOW_UPS])
+    for (const n of [...SPINE.map(([, x]) => x), ...FOLLOW_UPS]) {
       expect(s, n).toContain(n);
+    }
   });
   it("states the composite + CHECK rule and the deploy step", () => {
     const s = ws(section());

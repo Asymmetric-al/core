@@ -24,23 +24,27 @@ type CreatePostResult =
   | { ok: false; status: number; error: string; code?: string };
 
 function refused(error: CommandRefusal): CreatePostResult {
-  if (isWorkerRecordNotSetUp(error))
+  if (isWorkerRecordNotSetUp(error)) {
     return {
       ok: false,
       status: 409,
       error: WORKER_RECORD_NOT_SET_UP_MESSAGE,
       code: WORKER_RECORD_NOT_SET_UP,
     };
+  }
 
-  if (error.code === "42501")
+  if (error.code === "42501") {
     return { ok: false, status: 403, error: "Forbidden" };
+  }
 
-  if (error.code === "22023")
+  if (error.code === "22023") {
     return {
       ok: false,
       status: 400,
       error: error.message ?? "Invalid update",
     };
+  }
+
   logApiError("posts.create.save", error);
 
   return { ok: false, status: 500, error: UPDATE_NOT_SAVED };
@@ -71,7 +75,10 @@ export async function createMissionaryPost({
     },
   );
 
-  if (error) return refused(error);
+  if (error) {
+    return refused(error);
+  }
+
   const saved = savedUpdate(data);
 
   if (!saved) {

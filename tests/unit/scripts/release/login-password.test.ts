@@ -34,8 +34,10 @@ describe("argon2idVerifier", () => {
     expect(m!.data).toBeUndefined();
 
     // Unpadded standard base64, as Go's RawStdEncoding decodes it.
-    for (const part of [m!.salt!, m!.hash!])
+    for (const part of [m!.salt!, m!.hash!]) {
       expect(part).toMatch(/^[A-Za-z0-9+/]+$/);
+    }
+
     expect(verifier).not.toContain(password);
   });
 

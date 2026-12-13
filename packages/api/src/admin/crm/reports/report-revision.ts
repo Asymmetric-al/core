@@ -21,9 +21,11 @@ export type ReportGroupFacts = Readonly<{
  * another key order serialize alike (re-check H5).
  */
 function canonical(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonical);
+  if (Array.isArray(value)) {
+    return value.map(canonical);
+  }
 
-  if (value !== null && typeof value === "object")
+  if (value !== null && typeof value === "object") {
     return Object.fromEntries(
       Object.keys(value)
         .sort()
@@ -32,6 +34,7 @@ function canonical(value: unknown): unknown {
           canonical((value as Record<string, unknown>)[key]),
         ]),
     );
+  }
 
   return value;
 }

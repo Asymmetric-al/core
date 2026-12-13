@@ -40,7 +40,9 @@ function codePoints(klass: string): Set<number> {
   const next = () => {
     const m = token.exec(klass);
 
-    if (!m) throw new Error(`unreadable class at ${token.lastIndex}`);
+    if (!m) {
+      throw new Error(`unreadable class at ${token.lastIndex}`);
+    }
 
     return parseInt(m[1] ?? m[2]!, 16);
   };
@@ -54,8 +56,12 @@ function codePoints(klass: string): Set<number> {
       token.lastIndex += 1;
       const last = next();
 
-      for (let c = first; c <= last; c++) out.add(c);
-    } else out.add(first);
+      for (let c = first; c <= last; c++) {
+        out.add(c);
+      }
+    } else {
+      out.add(first);
+    }
   }
 
   return out;
@@ -69,8 +75,11 @@ function hex(c: number) {
 }
 
 function* allCodePoints() {
-  for (let c = 0x0001; c <= 0x10ffff; c++)
-    if (c < 0xd800 || c > 0xdfff) yield c;
+  for (let c = 0x0001; c <= 0x10ffff; c++) {
+    if (c < 0xd800 || c > 0xdfff) {
+      yield c;
+    }
+  }
 }
 
 const has = (re: RegExp, c: number) => re.test(String.fromCodePoint(c));
@@ -101,25 +110,36 @@ describe(`AL-2678 r1: the safety text's classes, derived from this runtime's Uni
   it("every default-ignorable code point, assigned or not, is removed", () => {
     const missing: string[] = [];
 
-    for (const c of allCodePoints())
-      if (has(DEFAULT_IGNORABLE, c) && !removed.has(c)) missing.push(hex(c));
+    for (const c of allCodePoints()) {
+      if (has(DEFAULT_IGNORABLE, c) && !removed.has(c)) {
+        missing.push(hex(c));
+      }
+    }
+
     expect(missing).toEqual([]);
   });
 
   it("every format character is removed or is a visible format mark on the named kept list", () => {
     const missing: string[] = [];
 
-    for (const c of allCodePoints())
-      if (has(FORMAT, c) && !removed.has(c) && !kept(c)) missing.push(hex(c));
+    for (const c of allCodePoints()) {
+      if (has(FORMAT, c) && !removed.has(c) && !kept(c)) {
+        missing.push(hex(c));
+      }
+    }
+
     expect(missing).toEqual([]);
   });
 
   it("every control character that is not whitespace is removed", () => {
     const missing: string[] = [];
 
-    for (const c of allCodePoints())
-      if (has(CONTROL, c) && !has(WHITE_SPACE, c) && !removed.has(c))
+    for (const c of allCodePoints()) {
+      if (has(CONTROL, c) && !has(WHITE_SPACE, c) && !removed.has(c)) {
         missing.push(hex(c));
+      }
+    }
+
     expect(missing).toEqual([]);
   });
 
@@ -131,21 +151,25 @@ describe(`AL-2678 r1: the safety text's classes, derived from this runtime's Uni
   it("nothing else is removed, no whitespace is removed, and every kept mark is a format character the pattern keeps", () => {
     const extra: string[] = [];
 
-    for (const c of removed)
+    for (const c of removed) {
       if (
         !has(DEFAULT_IGNORABLE, c) &&
         !has(FORMAT, c) &&
         !(has(CONTROL, c) && !has(WHITE_SPACE, c)) &&
         !NOT_IGNORABLE_BUT_BLANK.includes(c)
-      )
+      ) {
         extra.push(hex(c));
+      }
+    }
+
     expect(extra).toEqual([]);
     expect([...removed].filter((c) => spaces.has(c)).map(hex)).toEqual([]);
 
-    for (const [a, b] of KEPT_FORMAT)
+    for (const [a, b] of KEPT_FORMAT) {
       for (let c = a; c <= b; c++) {
         expect(has(FORMAT, c), hex(c)).toBe(true);
         expect(removed.has(c), hex(c)).toBe(false);
       }
+    }
   });
 });

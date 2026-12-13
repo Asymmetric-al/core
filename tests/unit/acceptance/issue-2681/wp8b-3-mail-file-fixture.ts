@@ -168,7 +168,10 @@ export function receiptFiles(db: pg.Client) {
   }) {
     const org = organizations.get(first.tenant);
 
-    if (!org) throw new Error("Missing receipt fixture organization.");
+    if (!org) {
+      throw new Error("Missing receipt fixture organization.");
+    }
+
     const result = await posted(org, first.email);
     expect(result.donorId).toBe(first.donor);
 

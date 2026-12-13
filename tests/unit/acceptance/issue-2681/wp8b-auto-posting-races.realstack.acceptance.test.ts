@@ -117,7 +117,9 @@ describe.skipIf(!ADMIN_URL)(
         const paid = await pay(db, intake);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
 
         return { intake, paid };
       });
@@ -436,7 +438,7 @@ describe.skipIf(!ADMIN_URL)(
       }
     }
 
-    for (const form of ["direct", "fund"] as const)
+    for (const form of ["direct", "fund"] as const) {
       for (const first of ["approve", "restrict"] as const) {
         it(`manual approval racing ${form} restriction holds or reissues when ${first} commits first`, () =>
           withTwoSessions(async (a, b, fx) => {
@@ -516,6 +518,7 @@ describe.skipIf(!ADMIN_URL)(
             }
           }));
       }
+    }
 
     for (const order of ["worker_first", "review_first"] as const) {
       it(`worker vs. review and re-split (${order}): one post; a review committed first is what the worker posts, a review after the post is refused 23514`, () =>
@@ -890,8 +893,9 @@ describe.skipIf(!ADMIN_URL)(
               const a = await first(s1);
               expect(a.ok, a.message).toBe(true);
 
-              if (!restrictionFirst)
+              if (!restrictionFirst) {
                 expect(answerOf(a)).toEqual({ outcome: "ready" });
+              }
             },
             () => second(s2),
           );
@@ -899,10 +903,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(result.waited).toBe(true);
           expect(result.followed.ok, result.followed.message).toBe(true);
 
-          if (restrictionFirst)
+          if (restrictionFirst) {
             expect(answerOf(result.followed)).toEqual({
               outcome: "stale_claim",
             });
+          }
+
           expect(
             (
               await db.query(

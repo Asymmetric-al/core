@@ -58,11 +58,13 @@ function forwardViolations(text: string): string[] {
       rest,
     );
 
-    if (roles && /(^|[\s,"])(anon|public)("|\b)/i.test(roles[1]!))
+    if (roles && /(^|[\s,"])(anon|public)("|\b)/i.test(roles[1]!)) {
       out.push(`policy on ${m[1]} TO ${roles[1]!.trim()}`);
+    }
 
-    if (/USING\s*\(\s*\(?\s*true\s*\)?\s*\)/i.test(rest))
+    if (/USING\s*\(\s*\(?\s*true\s*\)?\s*\)/i.test(rest)) {
       out.push(`policy on ${m[1]} USING (true)`);
+    }
   }
 
   const grant = new RegExp(
@@ -70,8 +72,11 @@ function forwardViolations(text: string): string[] {
     "gi",
   );
 
-  for (const m of body.matchAll(grant))
-    if (/\banon\b/i.test(m[2] ?? "")) out.push(`grant on ${m[1]} to anon`);
+  for (const m of body.matchAll(grant)) {
+    if (/\banon\b/i.test(m[2] ?? "")) {
+      out.push(`grant on ${m[1]} to anon`);
+    }
+  }
 
   return out;
 }
@@ -168,8 +173,10 @@ describe("#2312 migration text (criterion 4)", () => {
       /d\.tenant_id = follows\.tenant_id/i,
       /p\.user_id = \( ?SELECT auth\.uid\(\) ?\) OR p\.id = \( ?SELECT auth\.uid\(\) ?\)/i,
       /authz\.has_staff_membership\( ?follows\.tenant_id, NULL::authz\.staff_role\[\] ?\)/i,
-    ])
+    ]) {
       expect(p).toMatch(s);
+    }
+
     expect(p, "OQ2a: the followed missionary is not an owner").not.toMatch(
       /follows\.missionary_id/i,
     );

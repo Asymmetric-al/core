@@ -119,7 +119,9 @@ function profileMenuItems(
     (item) => item.id === "admin",
   );
 
-  if (!administration) return [ACCOUNT_MENU_ITEM, ABOUT_MENU_ITEM];
+  if (!administration) {
+    return [ACCOUNT_MENU_ITEM, ABOUT_MENU_ITEM];
+  }
 
   const staffDirectory = administration.items?.find(
     (item) => item.id === "admin-teams",
@@ -149,7 +151,9 @@ function useCloseMobileSidebar() {
   const { isMobile, setOpenMobile } = useSidebar();
 
   return () => {
-    if (isMobile) setOpenMobile(false);
+    if (isMobile) {
+      setOpenMobile(false);
+    }
   };
 }
 
@@ -364,7 +368,9 @@ function HeaderBreadcrumbs() {
         pathname === entry.href || pathname.startsWith(`${entry.href}/`),
     );
 
-    if (!page) return null;
+    if (!page) {
+      return null;
+    }
 
     return (
       <div className="min-w-0">

@@ -146,7 +146,7 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
           return builder;
         },
         then: (resolve: (value: unknown) => void) => {
-          if (table === "account_links")
+          if (table === "account_links") {
             return resolve({
               data:
                 filters.user_id === LOCKED
@@ -154,8 +154,9 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
                   : [],
               error: null,
             });
+          }
 
-          if (table === "missionaries")
+          if (table === "missionaries") {
             return resolve({
               data: (filters.party_id as string[] | undefined)?.includes(
                 LOCKED_PARTY,
@@ -164,8 +165,11 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
                 : [],
               error: null,
             });
+          }
 
-          if (table === "donors") return resolve({ data: [], error: null });
+          if (table === "donors") {
+            return resolve({ data: [], error: null });
+          }
 
           const named =
             table === "donations" &&
@@ -252,8 +256,9 @@ describe("api/auth/cleanup-demo-users — accounts with giving history", () => {
         return { data: tenant ? [tenant] : [], error: null };
       }
 
-      if (fn !== "actor_gifts_without_donor")
+      if (fn !== "actor_gifts_without_donor") {
         return { data: null, error: { message: `unexpected ${fn}` } };
+      }
 
       return {
         data: spec.donorless?.[`${args.p_tenant_id}/${args.p_user_id}`] ?? [],

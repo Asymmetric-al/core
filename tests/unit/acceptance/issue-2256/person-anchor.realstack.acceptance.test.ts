@@ -257,8 +257,9 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       `INSERT INTO public.parties (tenant_id, display_name) VALUES ('${A}', 'x')`,
       `UPDATE public.parties SET display_name = 'x' WHERE id = '${PA}'`,
       `DELETE FROM public.parties WHERE id = '${PA}'`,
-    ])
+    ]) {
       expect((await as("staffA", sql)).code, sql).toBe("42501");
+    }
   });
 
   tx(
@@ -388,10 +389,13 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
       ).filter((p) => {
         const expr = `${p.qual ?? ""} ${p.with_check ?? ""}`;
 
-        if (p.tablename === "profiles" && /\btenant_id\b/.test(expr))
+        if (p.tablename === "profiles" && /\btenant_id\b/.test(expr)) {
           return true;
+        }
 
-        if (/\bprofiles\.tenant_id\b/.test(expr)) return true;
+        if (/\bprofiles\.tenant_id\b/.test(expr)) {
+          return true;
+        }
 
         return [...expr.matchAll(/\bprofiles\s+(?:AS\s+)?(\w+)/gi)].some((m) =>
           new RegExp(`\\b${m[1]}\\.tenant_id\\b`).test(expr),

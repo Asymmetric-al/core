@@ -212,7 +212,9 @@ const fixedScopeListeners = new Set<() => void>();
 function sessionChanged(): boolean {
   const now = readBrowserSessionSignal();
 
-  if (now === undefined || (!fixedScope && !sessionBound)) return false;
+  if (now === undefined || (!fixedScope && !sessionBound)) {
+    return false;
+  }
 
   if (fixedSessionUser === undefined) {
     fixedSessionUser = fixedScope ? sessionBaseline(fixedScope, now) : now;
@@ -269,11 +271,17 @@ function notifyScopeRetired(): void {
  * mounted, the reload is asked for here.
  */
 export function isDocumentSessionAuthorityWithheld(): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined") {
+    return false;
+  }
 
-  if (retired || pendingRetirement) return true;
+  if (retired || pendingRetirement) {
+    return true;
+  }
 
-  if (!fixedScope && !sessionBound) return false;
+  if (!fixedScope && !sessionBound) {
+    return false;
+  }
 
   return sessionChanged();
 }
@@ -283,8 +291,10 @@ export function retireDocumentScope(): void {
     typeof window === "undefined" ||
     (!fixedScope && !sessionBound) ||
     retired
-  )
+  ) {
     return;
+  }
+
   pendingRetirement = false;
   retired = true;
   notifyScopeRetired();
@@ -301,7 +311,9 @@ function noteRetiringPerson(
   signal: string | null | undefined,
   userId: string | null,
 ): void {
-  if (retiringSessionUser !== undefined) return;
+  if (retiringSessionUser !== undefined) {
+    return;
+  }
 
   if (signal === undefined || sessionChanged()) {
     retiringSessionUser = fixedSessionUser ?? null;
@@ -316,7 +328,9 @@ function noteRetiringPerson(
 function sessionChangedSinceFixed(): boolean {
   const now = readBrowserSessionSignal();
 
-  if (now === undefined || fixedScope === null) return false;
+  if (now === undefined || fixedScope === null) {
+    return false;
+  }
 
   const baseline =
     fixedSessionUser === undefined
@@ -330,13 +344,18 @@ let sessionWatchInstalled = false;
 
 /** Checks again when the person returns to this tab (JB1). */
 function watchSessionPerson(): void {
-  if (sessionWatchInstalled) return;
+  if (sessionWatchInstalled) {
+    return;
+  }
+
   sessionWatchInstalled = true;
   window.addEventListener("focus", checkSessionPerson);
   window.addEventListener("pageshow", checkSessionPerson);
   window.cookieStore?.addEventListener("change", checkSessionPerson);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") checkSessionPerson();
+    if (document.visibilityState === "visible") {
+      checkSessionPerson();
+    }
   });
 }
 
@@ -559,14 +578,17 @@ export function BrowserSessionDocument({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
-    if (window.cookieStore) return;
+    if (window.cookieStore) {
+      return;
+    }
 
     const timer = window.setInterval(() => {
       if (
         (sessionBound || fixedScope) &&
         document.visibilityState === "visible"
-      )
+      ) {
         checkSessionPerson();
+      }
     }, 1500);
 
     return () => window.clearInterval(timer);
@@ -594,12 +616,16 @@ export class DocumentScopeSegmentError extends Error {
  * the server and where the browser cannot say.
  */
 function loadedOutside(segment: DocumentSegment): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined") {
+    return false;
+  }
 
   try {
     const [entry] = performance.getEntriesByType("navigation");
 
-    if (!entry) return false;
+    if (!entry) {
+      return false;
+    }
 
     return !segment.contains(appPathname(new URL(entry.name).pathname));
   } catch {
@@ -700,20 +726,28 @@ export function DocumentScopeProvider({
   // A document rendered in its scope: a later crossing is a new one (JB2).
   // A refused scope's claim stays for its window (JR3).
   useEffect(() => {
-    if (shown) forgetDocumentReload();
+    if (shown) {
+      forgetDocumentReload();
+    }
   }, [shown]);
 
   // Tell readers above this provider (retained drafts) the scope is fixed.
   useLayoutEffect(() => {
-    if (fixed) fixedScopeListeners.forEach((listener) => listener());
+    if (fixed) {
+      fixedScopeListeners.forEach((listener) => listener());
+    }
   }, [fixed]);
   useEffect(() => {
-    if (fixed) checkSessionPerson();
+    if (fixed) {
+      checkSessionPerson();
+    }
   }, [fixed]);
   // Leaving the segment softly loads the new address as a document (BR1),
   // through the bounded reload (JB2).
   useEffect(() => {
-    if (!guarded || !fixed) return;
+    if (!guarded || !fixed) {
+      return;
+    }
 
     return () => {
       // Next writes the new address in an insertion effect, before this
@@ -797,16 +831,27 @@ export type DocumentScopeForSend =
   | { readonly kind: "retired" };
 
 export function readDocumentScopeForSend(): DocumentScopeForSend {
-  if (typeof window === "undefined") return { kind: "unscoped" };
+  if (typeof window === "undefined") {
+    return { kind: "unscoped" };
+  }
 
-  if (retired || pendingRetirement) return { kind: "retired" };
+  if (retired || pendingRetirement) {
+    return { kind: "retired" };
+  }
 
-  if (!fixedScope && !sessionBound) return { kind: "unscoped" };
+  if (!fixedScope && !sessionBound) {
+    return { kind: "unscoped" };
+  }
+
   checkSessionPerson();
 
-  if (retired) return { kind: "retired" };
+  if (retired) {
+    return { kind: "retired" };
+  }
 
-  if (!fixedScope) return { kind: "unscoped" };
+  if (!fixedScope) {
+    return { kind: "unscoped" };
+  }
 
   return fixedSegment?.contains(appPathname(window.location.pathname))
     ? { kind: "scoped", scope: fixedScope }

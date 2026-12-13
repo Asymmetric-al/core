@@ -115,7 +115,9 @@ export function sessionCookiePolicy(
 
   const ref = url ? projectRef(url) : null;
 
-  if (!ref) return null;
+  if (!ref) {
+    return null;
+  }
 
   const env =
     options.env ?? (typeof process === "undefined" ? {} : process.env);
@@ -168,7 +170,9 @@ export function browserSessionCookiePolicy(): SessionCookiePolicy | null {
     globalThis as { location?: { protocol: string; host: string } }
   ).location;
 
-  if (!place) return null;
+  if (!place) {
+    return null;
+  }
 
   return sessionCookiePolicy(
     { protocol: place.protocol, host: place.host },
@@ -191,9 +195,13 @@ export function isSessionCookieName(
   policy: SessionCookiePolicy,
   name: string,
 ): boolean {
-  if (name === policy.name) return true;
+  if (name === policy.name) {
+    return true;
+  }
 
-  if (!name.startsWith(`${policy.name}.`)) return false;
+  if (!name.startsWith(`${policy.name}.`)) {
+    return false;
+  }
 
   return /^\d+$/.test(name.slice(policy.name.length + 1));
 }
@@ -201,17 +209,25 @@ export function isSessionCookieName(
 export function preReleaseSessionPolicy(
   policy: SessionCookiePolicy,
 ): SessionCookiePolicy | null {
-  if (!policy.secure) return null;
+  if (!policy.secure) {
+    return null;
+  }
+
   const name = policy.name.slice(HOST_PREFIX.length);
 
   return { ...policy, name, verifierName: `${name}-code-verifier` };
 }
 
 function isLegacyName(policy: SessionCookiePolicy, name: string): boolean {
-  if (!policy.secure) return false;
+  if (!policy.secure) {
+    return false;
+  }
+
   const base = policy.name.slice(HOST_PREFIX.length);
 
-  if (name === `${base}-code-verifier`) return true;
+  if (name === `${base}-code-verifier`) {
+    return true;
+  }
 
   return isSessionCookieName({ ...policy, name: base }, name);
 }
@@ -227,14 +243,17 @@ function clearOf(
   policy: SessionCookiePolicy,
   name: string,
 ): SessionCookieWrite | null {
-  if (isSessionCookieName(policy, name) || name === policy.verifierName)
+  if (isSessionCookieName(policy, name) || name === policy.verifierName) {
     return cleared(name, attributes(policy, true));
+  }
 
-  if (name === policy.signalName)
+  if (name === policy.signalName) {
     return cleared(name, attributes(policy, false));
+  }
 
-  if (isLegacyName(policy, name))
+  if (isLegacyName(policy, name)) {
     return cleared(name, attributes(policy, true));
+  }
 
   return null;
 }
@@ -249,11 +268,16 @@ export function sessionCookieClears(
   for (const entry of cookies) {
     const name = typeof entry === "string" ? entry : entry.name;
 
-    if (seen.has(name)) continue;
+    if (seen.has(name)) {
+      continue;
+    }
+
     seen.add(name);
     const clear = clearOf(policy, name);
 
-    if (clear) clears.push(clear);
+    if (clear) {
+      clears.push(clear);
+    }
   }
 
   return clears;
@@ -276,12 +300,16 @@ function sessionIdOf(
   if (raw === undefined) {
     const chunks: string[] = [];
 
-    for (let index = 0; jar.has(`${policy.name}.${index}`); index += 1)
+    for (let index = 0; jar.has(`${policy.name}.${index}`); index += 1) {
       chunks.push(jar.get(`${policy.name}.${index}`) ?? "");
+    }
+
     raw = chunks.join("");
   }
 
-  if (!raw) return undefined;
+  if (!raw) {
+    return undefined;
+  }
 
   try {
     const json = raw.startsWith("base64-")
@@ -291,7 +319,9 @@ function sessionIdOf(
     const token = (JSON.parse(json) as { access_token?: unknown } | null)
       ?.access_token;
 
-    if (typeof token !== "string") return null;
+    if (typeof token !== "string") {
+      return null;
+    }
 
     const claims = JSON.parse(decodeBase64Url(token.split(".")[1] ?? "")) as {
       session_id?: unknown;
@@ -326,8 +356,12 @@ export async function sessionSignalOfCookies(
 ): Promise<string | null> {
   const jar = new Map<string, string>();
 
-  for (const cookie of cookies)
-    if (typeof cookie.value === "string") jar.set(cookie.name, cookie.value);
+  for (const cookie of cookies) {
+    if (typeof cookie.value === "string") {
+      jar.set(cookie.name, cookie.value);
+    }
+  }
+
   const sessionId = sessionIdOf(policy, jar);
 
   return typeof sessionId === "string" ? sessionSignalFor(sessionId) : null;
@@ -340,16 +374,22 @@ async function companions(
 ): Promise<SessionCookieWrite[]> {
   const jar = new Map<string, string>();
 
-  for (const cookie of current)
-    if (typeof cookie.value === "string") jar.set(cookie.name, cookie.value);
+  for (const cookie of current) {
+    if (typeof cookie.value === "string") {
+      jar.set(cookie.name, cookie.value);
+    }
+  }
+
   const written = new Set<string>();
 
   for (const write of writes) {
     written.add(write.name);
 
-    if (write.value === "" || write.options.maxAge === 0)
+    if (write.value === "" || write.options.maxAge === 0) {
       jar.delete(write.name);
-    else jar.set(write.name, write.value);
+    } else {
+      jar.set(write.name, write.value);
+    }
   }
 
   const more: SessionCookieWrite[] = [];
@@ -359,19 +399,22 @@ async function companions(
   if (typeof sessionId === "string") {
     const signal = await sessionSignalFor(sessionId);
 
-    if (present !== signal)
+    if (present !== signal) {
       more.push({
         name: policy.signalName,
         value: signal,
         options: { ...attributes(policy, false), maxAge: LIFETIME_SECONDS },
       });
+    }
   } else if (sessionId === undefined && present !== undefined) {
     more.push(cleared(policy.signalName, attributes(policy, false)));
   }
 
-  for (const name of jar.keys())
-    if (!written.has(name) && isLegacyName(policy, name))
+  for (const name of jar.keys()) {
+    if (!written.has(name) && isLegacyName(policy, name)) {
       more.push(cleared(name, attributes(policy, true)));
+    }
+  }
 
   return more;
 }
@@ -382,11 +425,13 @@ function normalized(
 ): SessionCookieWrite {
   const options = attributes(policy, true);
 
-  if (typeof cookie.options?.maxAge === "number")
+  if (typeof cookie.options?.maxAge === "number") {
     options.maxAge = cookie.options.maxAge;
+  }
 
-  if (cookie.options?.expires instanceof Date)
+  if (cookie.options?.expires instanceof Date) {
     options.expires = cookie.options.expires;
+  }
 
   return { name: cookie.name, value: cookie.value, options };
 }
@@ -404,7 +449,10 @@ export function sessionCookieClient(
       ...(await companions(policy, (await store.getAll()) ?? [], writes)),
     );
 
-    if (writes.length === 0) return;
+    if (writes.length === 0) {
+      return;
+    }
+
     await store.setAll?.(writes, { ...headers, ...SESSION_CACHE_HEADERS });
   };
 

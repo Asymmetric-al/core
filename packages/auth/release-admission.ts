@@ -65,7 +65,10 @@ function toBase64Url(bytes: ArrayBuffer): string {
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
+  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) {
+    return null;
+  }
+
   const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
 
@@ -94,7 +97,10 @@ function siteChromeSigningKey(): string | null {
 function siteChromeVerifyKeys(): string[] {
   const primary = siteChromeSigningKey();
 
-  if (!primary) return [];
+  if (!primary) {
+    return [];
+  }
+
   const keys = [primary];
 
   const usesFrontStamp =
@@ -142,7 +148,9 @@ export async function signSiteChromeProof(
 ): Promise<string | null> {
   const secret = siteChromeSigningKey();
 
-  if (!secret || !host.trim() || !pathname.startsWith("/")) return null;
+  if (!secret || !host.trim() || !pathname.startsWith("/")) {
+    return null;
+  }
 
   const signature = await crypto.subtle.sign(
     "HMAC",
@@ -164,13 +172,22 @@ export async function verifySiteChromeProof(
 
   const secrets = siteChromeVerifyKeys();
 
-  if (secrets.length === 0) return false;
+  if (secrets.length === 0) {
+    return false;
+  }
+
   const parts = stamp.split(".");
 
-  if (parts.length !== 2 || parts[0] !== SITE_CHROME_VERSION) return false;
+  if (parts.length !== 2 || parts[0] !== SITE_CHROME_VERSION) {
+    return false;
+  }
+
   const bytes = fromBase64Url(parts[1] ?? "");
 
-  if (!bytes) return false;
+  if (!bytes) {
+    return false;
+  }
+
   const payload = siteChromePayload(host, pathname);
 
   for (const secret of secrets) {
@@ -198,7 +215,9 @@ export function isPublicReleaseAdmissionOn(
 function createPublicAdmissionClient(): PublicAdmissionClient | null {
   const { url, key } = getSupabasePublicConfig();
 
-  if (!url || !key) return null;
+  if (!url || !key) {
+    return null;
+  }
 
   const client: PublicAdmissionClient = createClient(url, key, {
     auth: { autoRefreshToken: false, persistSession: false },
@@ -228,7 +247,9 @@ export async function withinPublicReadDeadline<T>(
 }
 
 function admittedRow(raw: unknown, path: string | null): PublicAdmission {
-  if (raw === null || typeof raw !== "object") return UNAVAILABLE;
+  if (raw === null || typeof raw !== "object") {
+    return UNAVAILABLE;
+  }
 
   const {
     tenant_id: tenantId,
@@ -311,7 +332,10 @@ export async function admitPublicRequest(
   try {
     const admissionClient = client ?? createPublicAdmissionClient();
 
-    if (!admissionClient) return UNAVAILABLE;
+    if (!admissionClient) {
+      return UNAVAILABLE;
+    }
+
     answer = await withinPublicReadDeadline((signal) =>
       admissionClient
         .rpc("admit_public_request_v2", { p_host: host, p_path: path })
@@ -325,9 +349,13 @@ export async function admitPublicRequest(
     return UNAVAILABLE;
   }
 
-  if (answer.data.length === 0) return REFUSED;
+  if (answer.data.length === 0) {
+    return REFUSED;
+  }
 
-  if (answer.data.length > 1) return UNAVAILABLE;
+  if (answer.data.length > 1) {
+    return UNAVAILABLE;
+  }
 
   return admittedRow(answer.data[0], path);
 }

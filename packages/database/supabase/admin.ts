@@ -16,9 +16,13 @@ const missingServiceKey = "SUPABASE_SERVICE_ROLE_KEY is not configured";
 const disabledAdmin = `Admin endpoints are disabled because ${missingServiceKey}.`;
 
 export function publicAdminClientFailure(error: string | null): string {
-  if (error === disabledAdmin) return disabledAdmin;
+  if (error === disabledAdmin) {
+    return disabledAdmin;
+  }
 
-  if (error === missingServiceKey) return missingServiceKey;
+  if (error === missingServiceKey) {
+    return missingServiceKey;
+  }
 
   return "Admin client unavailable";
 }

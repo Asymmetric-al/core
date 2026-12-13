@@ -576,8 +576,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           gift = await intake(A),
           pi = paymentIntent();
 
-        if (when === "bound before success")
+        if (when === "bound before success") {
           await recordReference(db, gift.donationId, pi);
+        }
+
         const e = await defer(A, pi, "refund");
         expect((await drain(e)).outcome).toBe("waiting_for_evidence");
 
@@ -591,8 +593,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         if (when === "bound before success") {
           const success = await storeEvent(db, A, { pi, amount: 10000 });
           expect((await work(db, success.id)).outcome).toBe("applied");
-        } else
+        } else {
           expect((await pay(db, gift, pi)).outcome.outcome).toBe("applied");
+        }
+
         const stage = (await giftOf(db, gift.donationId))!;
         expect(
           await service(db, "select public.auto_post_staged_gift($1) r", [
@@ -600,7 +604,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           ]),
         ).toMatchObject({ outcome: "waiting", waiting_on: "deferred_event" });
 
-        if (when === "inside") await age(e);
+        if (when === "inside") {
+          await age(e);
+        }
+
         expect(await due([e.id])).toEqual([e.id]);
         expect((await drain(e)).outcome).toBe("applied");
         expect(await amounts(A)).toEqual({
@@ -615,7 +622,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           /changed no money|review and post/i,
         );
 
-        if (when === "after")
+        if (when === "after") {
           expect(await cases(A)).toMatchObject([
             {
               status: "completed",
@@ -623,6 +630,8 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
               resolved_by: null,
             },
           ]);
+        }
+
         expect(await claim(e)).toMatchObject({
           claimed: false,
           terminal: true,

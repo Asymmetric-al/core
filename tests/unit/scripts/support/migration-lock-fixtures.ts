@@ -10,8 +10,9 @@ export const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 export const tempDirs: string[] = [];
 
 export function removeTempDirs() {
-  for (const dir of tempDirs.splice(0))
+  for (const dir of tempDirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export function migrationsRepo(files: Record<string, string>) {

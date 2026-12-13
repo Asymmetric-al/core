@@ -33,7 +33,10 @@ describe("run-operator-mfa", () => {
     const timeouts = spawn.mock.calls.map(([, , options]) => options.timeout);
     expect(timeouts).toHaveLength(2);
 
-    for (const timeout of timeouts) expect(timeout).toBeGreaterThan(0);
+    for (const timeout of timeouts) {
+      expect(timeout).toBeGreaterThan(0);
+    }
+
     expect(timeouts[0] + timeouts[1]).toBeLessThan(600_000);
   });
 
@@ -137,7 +140,8 @@ describe("run-operator-mfa", () => {
       "scripts/platform/**",
       "packages/api/src/shared/platform-operator.ts",
       "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(path), path).toBe(true);
+    }
   });
 });

@@ -729,10 +729,11 @@ describe.skipIf(!ADMIN_URL)(
         ).sort(),
       ).toEqual(["created_at", "id", "updated_at", "worker_public_name"]);
 
-      for (const literal of withheldLiterals("restricted"))
+      for (const literal of withheldLiterals("restricted")) {
         expect(JSON.stringify(sameTenant).includes(literal), literal).toBe(
           false,
         );
+      }
 
       const otherOrganization = await giftListAsDonor("tenantB");
       expect(otherOrganization.map((row) => row.id)).toEqual([gift.tenantB]);
@@ -754,8 +755,9 @@ describe.skipIf(!ADMIN_URL)(
         gift.sameTenantToStandard,
         w.missionField,
         w.login,
-      ])
+      ]) {
         expect(self.includes(literal), literal).toBe(false);
+      }
     });
 
     it("no worker can lack a readable Party: the schema refuses a worker without one, a worker naming another organization's Party, and the removal of a Party a worker names; and the publication predicate, given such a worker, says not publishable", async () => {

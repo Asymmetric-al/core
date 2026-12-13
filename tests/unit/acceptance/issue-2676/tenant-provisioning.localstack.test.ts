@@ -37,7 +37,10 @@ function base32(secret: string): Buffer {
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
-    if (index < 0) throw new Error("the TOTP secret is not base32");
+    if (index < 0) {
+      throw new Error("the TOTP secret is not base32");
+    }
+
     value = (value << 5) | index;
     bits += 5;
 
@@ -286,7 +289,7 @@ describe.skipIf(!READY)(
         }
       }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
           const { rows } = await db.query(
             "select tenant_id as id from platform.tenant_provisioning where provisioning_key = $1",
@@ -305,18 +308,21 @@ describe.skipIf(!READY)(
             "public.funds",
             "public.legal_entities",
             "public.audit_logs",
-          ])
+          ]) {
             await db.query(
               `delete from ${table} where tenant_id = any($1::uuid[])`,
               [tenants],
             );
+          }
+
           await db.query(
             "delete from public.tenants where id = any($1::uuid[])",
             [tenants],
           );
         });
+      }
 
-      if (connected)
+      if (connected) {
         await attempt(async () => {
           await db.query(
             "delete from public.audit_logs where resource_type = 'platform_operator' and resource_id = any($1::text[])",
@@ -334,6 +340,7 @@ describe.skipIf(!READY)(
             );
           }
         });
+      }
 
       for (const id of ids) {
         await attempt(async () => {
@@ -350,7 +357,9 @@ describe.skipIf(!READY)(
         });
       }
 
-      if (connected) await attempt(() => db.end());
+      if (connected) {
+        await attempt(() => db.end());
+      }
 
       if (errors.length > 0) {
         throw new AggregateError(errors, "provisioning proof cleanup failed");

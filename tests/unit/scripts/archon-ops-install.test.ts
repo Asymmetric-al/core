@@ -87,8 +87,9 @@ const paused = ok({
 const dirs: string[] = [];
 
 afterEach(() => {
-  for (const dir of dirs.splice(0))
+  for (const dir of dirs.splice(0)) {
     rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 const tempDir = () => {
@@ -523,7 +524,9 @@ describe("installed pieces are hash-verified", () => {
     };
 
     const sha = (file: string) => {
-      if (!(file in hashes)) throw new Error(`ENOENT ${file}`);
+      if (!(file in hashes)) {
+        throw new Error(`ENOENT ${file}`);
+      }
 
       return hashes[file];
     };
@@ -552,8 +555,10 @@ describe("installed pieces are hash-verified", () => {
       "PIN.checkImage",
       "PIN.nodeVersion",
       "PIN.node",
-    ])
+    ]) {
       expect(installer).toContain(pin);
+    }
+
     expect(installer).toContain("PLUGINS");
     // pluginProblem checks the executable hash and then pluginReceiptProblem.
     expect(installer).toContain("pluginProblem(");
@@ -847,8 +852,10 @@ describe("recorded identity of the installed release", () => {
   it("records the host OS and toolchain versions with the release", () => {
     expect(installer).toContain("hostVersions(");
 
-    for (const tool of ["uname", "os-release", "docker", "gh", "git", "bun"])
+    for (const tool of ["uname", "os-release", "docker", "gh", "git", "bun"]) {
       expect(installer).toContain(tool);
+    }
+
     expect(installer).toMatch(/host: hostVersions\(\)/);
   });
 
@@ -1031,8 +1038,9 @@ describe("every piece is verified before anything changes", () => {
       "validateConfig(",
       "legacyCheckSlots(",
       "liveWorkRefusal(",
-    ])
+    ]) {
       expect(verification).toContain(check);
+    }
   });
 
   it("adds missing plugins with the verified launcher into the temporary home, never into ARCHON_HOME", () => {
@@ -1054,12 +1062,15 @@ describe("every piece is verified before anything changes", () => {
 
     expect(mutations.length).toBeGreaterThan(0);
 
-    for (const line of mutations) expect(line).toContain("verifyHome");
+    for (const line of mutations) {
+      expect(line).toContain("verifyHome");
+    }
 
-    for (const line of lines.filter((entry) => entry.includes("asAdmin([")))
+    for (const line of lines.filter((entry) => entry.includes("asAdmin(["))) {
       expect(line).toMatch(
         /verifyHome|"state", "(list|get)"|\[CLAUDE, "auth", "status", "--json"\]/,
       );
+    }
   });
 
   it("copies an added plugin in only after the layout and checks it again in place", () => {

@@ -23,7 +23,10 @@ export const scriptedAllowlist = {
 };
 
 function isScripted(target: unknown): boolean {
-  if (scriptedAllowlist.text === null) return false;
+  if (scriptedAllowlist.text === null) {
+    return false;
+  }
+
   const value = target instanceof URL ? target.pathname : String(target ?? "");
 
   return value.replaceAll("\\", "/").endsWith(scriptedAllowlist.suffix);

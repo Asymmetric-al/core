@@ -82,7 +82,10 @@ export function assertDatabaseTarget({
   }
 
   if (isLoopbackDatabaseUrl(url)) {
-    if (allowLoopback) return;
+    if (allowLoopback) {
+      return;
+    }
+
     throw new Error("A hosted release refuses a loopback database.");
   }
 

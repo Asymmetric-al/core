@@ -254,7 +254,9 @@ function captureConsole() {
     stderr,
     consoleCalls,
     restore: () => {
-      for (const spy of spies) spy.mockRestore();
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
     },
   };
 }
@@ -264,7 +266,9 @@ function captureConsole() {
  * (the expected red state before implementation) when no seam is exported.
  */
 export async function loadCommand(): Promise<LoadedCommand> {
-  if (cachedCommand) return cachedCommand;
+  if (cachedCommand) {
+    return cachedCommand;
+  }
 
   const savedExitCode = process.exitCode;
   const savedArgv = process.argv;
@@ -345,8 +349,11 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
   }
 
   for (const [key, value] of Object.entries(deps.env)) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
   }
 
   process.argv = [process.execPath, COMMAND_SCRIPT_PATH, ...deps.argv];
@@ -363,7 +370,9 @@ export async function runCommand(deps: CommandDeps): Promise<CommandResult> {
     capture.restore();
 
     for (const key of Object.keys(process.env)) {
-      if (!(key in savedEnv)) delete process.env[key];
+      if (!(key in savedEnv)) {
+        delete process.env[key];
+      }
     }
 
     Object.assign(process.env, savedEnv);
@@ -445,14 +454,19 @@ export function readAllowlist(
 export function parseAllowlistText(text: string): ParsedAllowlist {
   const json: unknown = JSON.parse(text);
 
-  if (!isPlainObject(json)) throw schemaError("top level is not an object");
+  if (!isPlainObject(json)) {
+    throw schemaError("top level is not an object");
+  }
+
   const topKeys = sortedKeys(json);
 
   if (topKeys.join(",") !== "nonProductionProjects,owners") {
     throw schemaError(`top-level keys are [${topKeys.join(", ")}]`);
   }
 
-  if (!Array.isArray(json.owners)) throw schemaError("owners is not an array");
+  if (!Array.isArray(json.owners)) {
+    throw schemaError("owners is not an array");
+  }
 
   if (!Array.isArray(json.nonProductionProjects)) {
     throw schemaError("nonProductionProjects is not an array");
@@ -561,7 +575,9 @@ export const PROOF_FILE_NAME =
 const createdProofFiles = new Set<string>();
 
 export function listProofFiles(): string[] {
-  if (!existsSync(PROOFS_DIR)) return [];
+  if (!existsSync(PROOFS_DIR)) {
+    return [];
+  }
 
   return readdirSync(PROOFS_DIR)
     .filter((name) => name.endsWith(".json"))
@@ -593,7 +609,9 @@ export function newProofFiles(before: string[], marker: string): string[] {
   const known = new Set(before);
 
   const created = listProofFiles().filter((name) => {
-    if (known.has(name)) return false;
+    if (known.has(name)) {
+      return false;
+    }
 
     try {
       return readFileSync(path.join(PROOFS_DIR, name), "utf8").includes(marker);
@@ -602,7 +620,9 @@ export function newProofFiles(before: string[], marker: string): string[] {
     }
   });
 
-  for (const name of created) createdProofFiles.add(name);
+  for (const name of created) {
+    createdProofFiles.add(name);
+  }
 
   return created;
 }
@@ -624,7 +644,9 @@ export function collectKeys(
   keys = new Set<string>(),
 ): Set<string> {
   if (Array.isArray(value)) {
-    for (const item of value) collectKeys(item, keys);
+    for (const item of value) {
+      collectKeys(item, keys);
+    }
   } else if (value && typeof value === "object") {
     for (const [key, child] of Object.entries(value)) {
       keys.add(key);
@@ -687,10 +709,15 @@ export function parseCodeowners(text: string): CodeownersRule[] {
   for (const raw of text.split("\n")) {
     const line = raw.replace(/(^|\s)#.*$/, "").trim();
 
-    if (!line) continue;
+    if (!line) {
+      continue;
+    }
+
     const [pattern, ...owners] = line.split(/\s+/);
 
-    if (pattern) rules.push({ pattern, owners });
+    if (pattern) {
+      rules.push({ pattern, owners });
+    }
   }
 
   return rules;
@@ -726,10 +753,16 @@ export function codeownersPatternMatches(
   let p = pattern;
   const anchored = p.startsWith("/") || p.slice(0, -1).includes("/");
 
-  if (p.startsWith("/")) p = p.slice(1);
+  if (p.startsWith("/")) {
+    p = p.slice(1);
+  }
+
   const dirOnly = p.endsWith("/");
 
-  if (dirOnly) p = p.slice(0, -1);
+  if (dirOnly) {
+    p = p.slice(0, -1);
+  }
+
   const body = globToRegExp(p);
   const prefix = anchored ? "^" : "^(?:.*/)?";
   const suffix = "(?:/.*)?$";
@@ -744,7 +777,9 @@ export function effectiveOwners(
   let owners: string[] | undefined;
 
   for (const rule of rules) {
-    if (codeownersPatternMatches(rule.pattern, filePath)) owners = rule.owners;
+    if (codeownersPatternMatches(rule.pattern, filePath)) {
+      owners = rule.owners;
+    }
   }
 
   return owners;

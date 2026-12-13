@@ -25,13 +25,17 @@ function workspacePackageDirs(): Map<string, string> {
   for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
     const manifestPath = path.join(packagesRoot, entry.name, "package.json");
 
-    if (!entry.isDirectory() || !existsSync(manifestPath)) continue;
+    if (!entry.isDirectory() || !existsSync(manifestPath)) {
+      continue;
+    }
 
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       name?: string;
     };
 
-    if (manifest.name) dirs.set(manifest.name, path.dirname(manifestPath));
+    if (manifest.name) {
+      dirs.set(manifest.name, path.dirname(manifestPath));
+    }
   }
 
   return dirs;
@@ -50,7 +54,9 @@ function resolveWorkspaceSpecifier(
   const [scope, name, ...rest] = specifier.split("/");
   const packageDir = packageDirs.get(`${scope}/${name}`);
 
-  if (!packageDir) throw new Error(`Unknown workspace package: ${specifier}`);
+  if (!packageDir) {
+    throw new Error(`Unknown workspace package: ${specifier}`);
+  }
 
   const manifest = JSON.parse(
     readFileSync(path.join(packageDir, "package.json"), "utf8"),
@@ -60,7 +66,9 @@ function resolveWorkspaceSpecifier(
   const relative = typeof target === "string" ? target : target?.default;
   const resolved = relative && resolveFile(path.join(packageDir, relative));
 
-  if (!resolved) throw new Error(`Cannot resolve ${specifier}`);
+  if (!resolved) {
+    throw new Error(`Cannot resolve ${specifier}`);
+  }
 
   return resolved;
 }
@@ -109,7 +117,9 @@ function runtimeSpecifiers(filePath: string): string[] {
         clause.elements.length > 0 &&
         clause.elements.every((element) => element.isTypeOnly);
 
-      if (!onlyTypes) specifiers.push(statement.moduleSpecifier.text);
+      if (!onlyTypes) {
+        specifiers.push(statement.moduleSpecifier.text);
+      }
     }
   }
 
@@ -125,7 +135,10 @@ function collectRuntimeGraph(entry: string) {
   while (pending.length > 0) {
     const filePath = pending.pop()!;
 
-    if (modules.has(filePath)) continue;
+    if (modules.has(filePath)) {
+      continue;
+    }
+
     modules.add(filePath);
 
     for (const specifier of runtimeSpecifiers(filePath)) {
@@ -134,7 +147,10 @@ function collectRuntimeGraph(entry: string) {
           path.resolve(path.dirname(filePath), specifier),
         );
 
-        if (!resolved) throw new Error(`Cannot resolve ${specifier}`);
+        if (!resolved) {
+          throw new Error(`Cannot resolve ${specifier}`);
+        }
+
         pending.push(resolved);
       } else if (specifier.startsWith("@asym/")) {
         pending.push(resolveWorkspaceSpecifier(specifier, packageDirs));

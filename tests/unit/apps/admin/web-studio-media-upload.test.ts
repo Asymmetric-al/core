@@ -58,7 +58,9 @@ function happyPath() {
   documentFetch.mockImplementation(async (input) => {
     const address = String(input);
 
-    if (address === SIGNED) return new Response(null, { status: 200 });
+    if (address === SIGNED) {
+      return new Response(null, { status: 200 });
+    }
 
     if (address === "/web-studio/api/web-studio/media/register") {
       return json(200, { id: ASSET });

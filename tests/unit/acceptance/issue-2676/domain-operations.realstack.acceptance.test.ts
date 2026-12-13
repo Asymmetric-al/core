@@ -218,8 +218,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(audit.rowCount).toBe(2);
 
-        for (const row of audit.rows)
+        for (const row of audit.rows) {
           expect(row.details).toEqual({ kind, expires_at: expect.any(String) });
+        }
+
         await db.query("set local role service_role");
 
         const press = async (selector: string) =>

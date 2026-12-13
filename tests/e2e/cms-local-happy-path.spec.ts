@@ -310,7 +310,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
           .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
           .first();
 
-        if (await toggle.isVisible()) await toggle.click();
+        if (await toggle.isVisible()) {
+          await toggle.click();
+        }
       }
 
       await combobox.click();

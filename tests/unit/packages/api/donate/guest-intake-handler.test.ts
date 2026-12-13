@@ -86,10 +86,11 @@ function setup(
     const fn = logical(asked, args);
     calls.push({ fn, args });
 
-    if (fn === "check_signed_in_repeat_gift")
+    if (fn === "check_signed_in_repeat_gift") {
       return { data: { state: "clear" }, error: null };
+    }
 
-    if (fn === "take_intake_attempt")
+    if (fn === "take_intake_attempt") {
       return {
         data:
           (over.token ?? true)
@@ -97,6 +98,7 @@ function setup(
             : { admitted: false, retry_after_seconds: 60, bucket: "address" },
         error: null,
       };
+    }
 
     return (
       over.begin ?? {
@@ -932,17 +934,22 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       const fn = logical(asked, args);
       calls.push({ fn, args });
 
-      if (fn === "take_intake_attempt")
+      if (fn === "take_intake_attempt") {
         return {
           data: { admitted: true, retry_after_seconds: null },
           error: null,
         };
+      }
+
       const queued = queues[fn]?.shift();
 
-      if (queued) return queued;
+      if (queued) {
+        return queued;
+      }
 
-      if (fn === "begin_line_gift" || fn === "begin_checked_line_gift")
+      if (fn === "begin_line_gift" || fn === "begin_checked_line_gift") {
         return { data: CREATED, error: null };
+      }
 
       return { data: null, error: { message: "unexpected" } };
     });
@@ -1127,8 +1134,9 @@ describe("AL-2681 issue 2857 item 61: a signed-in gift is checked against the lo
       },
       {
         readPayment: vi.fn(async (input: { paymentIntentId: string }) => {
-          if (input.paymentIntentId === "pi_brokenone")
+          if (input.paymentIntentId === "pi_brokenone") {
             throw new Error("Stripe unavailable");
+          }
 
           return {
             id: PI_OPEN,

@@ -87,7 +87,10 @@ describe.skipIf(!ADMIN_URL)(
       });
       await db.connect();
 
-      if (!ADMIN_URL) return;
+      if (!ADMIN_URL) {
+        return;
+      }
+
       fx = await seedTwoTenants(db);
       await db.query(
         "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
@@ -100,7 +103,10 @@ describe.skipIf(!ADMIN_URL)(
       second = await publishableWorker(fx.A, 3500);
       await role(db, null);
 
-      for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+      for (const statement of GUARD_TEST_REVOKES) {
+        await db.query(statement);
+      }
+
       await db.query("COMMIT");
     });
 
@@ -108,7 +114,10 @@ describe.skipIf(!ADMIN_URL)(
       vi.unstubAllGlobals();
       await db.query("ROLLBACK").catch(() => undefined);
 
-      if (fx) await removeTwoTenants(db, fx);
+      if (fx) {
+        await removeTwoTenants(db, fx);
+      }
+
       await db.end();
     });
 

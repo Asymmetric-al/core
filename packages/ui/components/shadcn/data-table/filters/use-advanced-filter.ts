@@ -78,7 +78,9 @@ export function useAdvancedFilter({
     (fieldId: string) => {
       const field = fields.find((f) => f.id === fieldId);
 
-      if (!field) return;
+      if (!field) {
+        return;
+      }
 
       const newCondition: FilterCondition = {
         id: crypto.randomUUID(),
@@ -204,7 +206,10 @@ export function advancedFilterFn(
     case "between": {
       const range = value as { min: number | null; max: number | null } | null;
 
-      if (!range) return true;
+      if (!range) {
+        return true;
+      }
+
       const num = Number(cellValue);
       const minOk = range.min === null || num >= range.min;
       const maxOk = range.max === null || num <= range.max;
@@ -268,7 +273,9 @@ export function createAdvancedFilterFn<TData>(
   getRowValue: (row: TData, columnId: string) => unknown,
 ) => boolean {
   return (row, getRowValue) => {
-    if (filter.conditions.length === 0) return true;
+    if (filter.conditions.length === 0) {
+      return true;
+    }
 
     const results = filter.conditions.map((condition: FilterCondition) => {
       const cellValue = getRowValue(row, condition.field);

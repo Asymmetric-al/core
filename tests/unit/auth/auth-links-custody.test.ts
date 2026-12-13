@@ -17,11 +17,17 @@ function sources(dir: string, found: string[] = []): string[] {
   for (const entry of readdirSync(path.join(ROOT, dir))) {
     const relative = path.posix.join(dir, entry);
 
-    if (SKIP_DIR.test(relative)) continue;
+    if (SKIP_DIR.test(relative)) {
+      continue;
+    }
+
     const full = path.join(ROOT, relative);
 
-    if (statSync(full).isDirectory()) sources(relative, found);
-    else if (SOURCE.test(entry) && !TEST_FILE.test(entry)) found.push(relative);
+    if (statSync(full).isDirectory()) {
+      sources(relative, found);
+    } else if (SOURCE.test(entry) && !TEST_FILE.test(entry)) {
+      found.push(relative);
+    }
   }
 
   return found;

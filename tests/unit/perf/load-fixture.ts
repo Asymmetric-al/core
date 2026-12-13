@@ -64,10 +64,16 @@ export async function loadFixture() {
     } else if (path.startsWith("/api/media/")) {
       fixture.images++;
 
-      if (req.headers["if-none-match"] === '"fixture"') fixture.conditional++;
+      if (req.headers["if-none-match"] === '"fixture"') {
+        fixture.conditional++;
+      }
+
       read("admit_public_media", fixture.imageReads);
 
-      if (fixture.hangingImage) return;
+      if (fixture.hangingImage) {
+        return;
+      }
+
       res.writeHead(
         req.headers["if-none-match"] === '"fixture"'
           ? fixture.imageStatus
@@ -104,13 +110,18 @@ export async function loadFixture() {
               `<img src="/api/media/${i}" loading="${fixture.eager && i === 0 ? "eager" : "lazy"}">`,
           ).join("");
 
-        if (!warm && fixture.bodyDelay)
+        if (!warm && fixture.bodyDelay) {
           setTimeout(() => res.end(html), fixture.bodyDelay);
-        else res.end(html);
+        } else {
+          res.end(html);
+        }
       };
 
-      if (!warm && fixture.pageDelay) setTimeout(respond, fixture.pageDelay);
-      else respond();
+      if (!warm && fixture.pageDelay) {
+        setTimeout(respond, fixture.pageDelay);
+      } else {
+        respond();
+      }
     }
   });
 
@@ -118,8 +129,10 @@ export async function loadFixture() {
   await once(server, "listening");
   const address = server.address();
 
-  if (!address || typeof address === "string")
+  if (!address || typeof address === "string") {
     throw new Error("Expected a TCP port.");
+  }
+
   const origin = `http://127.0.0.1:${address.port}`;
 
   const db = Object.assign(new pg.Client(), {
@@ -138,7 +151,10 @@ export async function loadFixture() {
     options,
     run: (withdraw?: () => Promise<void>) => runLoad(db, options, withdraw),
     async close() {
-      if (!server.listening) return;
+      if (!server.listening) {
+        return;
+      }
+
       const closed = once(server, "close");
       server.close();
       server.closeAllConnections();

@@ -416,10 +416,13 @@ describe("the search for the tests that name a changed file (AL-2671, D1)", () =
     const git = (args: string[]) => {
       calls.push(args);
 
-      if (args.includes("origin/develop...HEAD"))
+      if (args.includes("origin/develop...HEAD")) {
         return "committed.ts\0both.ts\0";
+      }
 
-      if (args.includes("--others")) return "un tracked.ts\0";
+      if (args.includes("--others")) {
+        return "un tracked.ts\0";
+      }
 
       return "edited\nfile.ts\0both.ts\0";
     };
@@ -833,7 +836,9 @@ describe("the search does not take a longer path for the file (AL-2671, fix roun
 describe("the search, run in a repository (AL-2671, D1)", () => {
   const sandboxes: string[] = [];
   afterAll(() => {
-    for (const dir of sandboxes) rmSync(dir, { recursive: true, force: true });
+    for (const dir of sandboxes) {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   const repository = () => {
@@ -864,7 +869,10 @@ describe("the search, run in a repository (AL-2671, D1)", () => {
     write("tests/unit/script.test.ts", 'run("bun run verify:thing");\n');
     write("tests/unit/unrelated.test.ts", 'read("package.json"); read("x");\n');
 
-    for (const guard of MANIFEST_GUARDS) write(guard, "export {};\n");
+    for (const guard of MANIFEST_GUARDS) {
+      write(guard, "export {};\n");
+    }
+
     git("add", "-A");
     git("commit", "-q", "-m", "base");
     git("update-ref", "refs/remotes/origin/develop", "HEAD");

@@ -155,7 +155,10 @@ it.each(cases)(
       .map((line, index) => {
         const cells = line.split("|");
 
-        if (cells[1]?.trim() !== owner) return line;
+        if (cells[1]?.trim() !== owner) {
+          return line;
+        }
+
         row = index + 1;
         cells[column + 1] = ` ${value} `;
 

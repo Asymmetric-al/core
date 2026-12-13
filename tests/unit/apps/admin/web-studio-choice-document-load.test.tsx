@@ -102,7 +102,9 @@ function row(id: string, staffRole: string) {
 function form(fields: Record<string, string>) {
   const data = new FormData();
 
-  for (const [key, value] of Object.entries(fields)) data.set(key, value);
+  for (const [key, value] of Object.entries(fields)) {
+    data.set(key, value);
+  }
 
   return data;
 }

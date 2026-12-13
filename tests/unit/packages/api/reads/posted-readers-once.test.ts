@@ -178,7 +178,9 @@ class FakeQuery implements PromiseLike<{
             String(right[column] ?? ""),
           );
 
-          if (compared !== 0) return ascending ? compared : -compared;
+          if (compared !== 0) {
+            return ascending ? compared : -compared;
+          }
         }
 
         return 0;
@@ -543,20 +545,29 @@ const MIXED_DONATIONS: Row[] = [
 
 function filterPostedLines(lines: Row[], args: Row): Row[] {
   return lines.filter((line) => {
-    if (args.p_tenant_id && line.tenant_id !== args.p_tenant_id) return false;
-
-    if (args.p_donor_id && line.donor_id !== args.p_donor_id) return false;
-
-    if (args.p_fund_id && line.fund_id !== args.p_fund_id) return false;
-
-    if (args.p_missionary_id && line.missionary_id !== args.p_missionary_id)
+    if (args.p_tenant_id && line.tenant_id !== args.p_tenant_id) {
       return false;
+    }
 
-    if (args.p_date_from && String(line.gift_date) < String(args.p_date_from))
+    if (args.p_donor_id && line.donor_id !== args.p_donor_id) {
       return false;
+    }
 
-    if (args.p_date_to && String(line.gift_date) > String(args.p_date_to))
+    if (args.p_fund_id && line.fund_id !== args.p_fund_id) {
       return false;
+    }
+
+    if (args.p_missionary_id && line.missionary_id !== args.p_missionary_id) {
+      return false;
+    }
+
+    if (args.p_date_from && String(line.gift_date) < String(args.p_date_from)) {
+      return false;
+    }
+
+    if (args.p_date_to && String(line.gift_date) > String(args.p_date_to)) {
+      return false;
+    }
 
     return true;
   });

@@ -54,8 +54,9 @@ function answer(
   if (
     Date.parse(checkedAt) >= Date.parse(idleEndsAt) ||
     (endsAt && Date.parse(checkedAt) >= Date.parse(endsAt))
-  )
+  ) {
     return expired();
+  }
 
   return Response.json({ idleEndsAt, endsAt, checkedAt });
 }
@@ -99,27 +100,38 @@ function person(type: string, init: Record<string, unknown> = {}) {
   const live = new Set<EventListener>();
 
   for (const [, added, [name, listener, options]] of order) {
-    if (name !== type || typeof listener !== "function") continue;
+    if (name !== type || typeof listener !== "function") {
+      continue;
+    }
 
-    if (!added) live.delete(listener);
-    else if (typeof options === "object" && options.capture && options.passive)
+    if (!added) {
+      live.delete(listener);
+    } else if (
+      typeof options === "object" &&
+      options.capture &&
+      options.passive
+    ) {
       live.add(listener);
+    }
   }
 
   const event = { type, isTrusted: true, repeat: false, ...init };
 
-  for (const listener of live) listener(event as unknown as Event);
+  for (const listener of live) {
+    listener(event as unknown as Event);
+  }
 }
 
 async function closed(name?: string) {
   const open = () =>
     screen.queryByRole("alertdialog", name === undefined ? {} : { name });
 
-  for (let frame = 0; frame < 30 && open(); frame++)
+  for (let frame = 0; frame < 30 && open(); frame++) {
     await act(async () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       await vi.advanceTimersByTimeAsync(50);
     });
+  }
 
   return open();
 }
@@ -139,10 +151,11 @@ async function initialFocusIn(dialog: HTMLElement) {
     let frame = 0;
     frame < 30 && !dialog.contains(document.activeElement);
     frame++
-  )
+  ) {
     await act(async () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
     });
+  }
 
   return document.activeElement;
 }
@@ -685,8 +698,9 @@ describe("confirming a staff session", () => {
     const schedule = window.setTimeout.bind(window);
     vi.spyOn(window, "setTimeout").mockImplementation(
       (callback, delay, ...args) => {
-        if (delay === 10_000)
+        if (delay === 10_000) {
           observations.push(["unavailable retry", marker()]);
+        }
 
         return schedule(callback, delay, ...args);
       },
@@ -846,9 +860,11 @@ describe("confirming a staff session", () => {
 
       const observer = new MutationObserver((records) => {
         for (const record of records) {
-          if (record.type === "attributes") events.push("concealment lifted");
-          else if (region!.contains(record.target) && region!.textContent)
+          if (record.type === "attributes") {
+            events.push("concealment lifted");
+          } else if (region!.contains(record.target) && region!.textContent) {
             events.push(region!.textContent);
+          }
         }
       });
 
@@ -1091,7 +1107,10 @@ describe("a re-read of the deadlines that never answers", () => {
     h.ownApiFetch.mockImplementation(
       (_path: string, init?: RequestInit) =>
         new Promise<Response>((resolve, reject) => {
-          if (answering) resolve(answer(at(120)));
+          if (answering) {
+            resolve(answer(at(120)));
+          }
+
           init?.signal?.addEventListener("abort", () =>
             reject(new DOMException("The check was abandoned.", "AbortError")),
           );
@@ -1636,8 +1655,11 @@ describe("a session the server has ended", () => {
       expect(h.requestDocumentReload).not.toHaveBeenCalled();
 
       await act(async () => {
-        if (outcome === "rejected") signOut.reject(new Error("Request failed"));
-        else signOut.resolve(confirmed ? { ok: true } : { ok: false });
+        if (outcome === "rejected") {
+          signOut.reject(new Error("Request failed"));
+        } else {
+          signOut.resolve(confirmed ? { ok: true } : { ok: false });
+        }
       });
       await advance(0);
       expect(concealed()).toBe(confirmed);

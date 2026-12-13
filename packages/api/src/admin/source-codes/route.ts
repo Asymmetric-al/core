@@ -76,26 +76,41 @@ const updateSourceCodeSchema = z
   );
 
 function mapDatabaseErrorStatus(code: string | undefined): number {
-  if (code === "42501") return 403;
+  if (code === "42501") {
+    return 403;
+  }
 
-  if (code === "P0002") return 404;
+  if (code === "P0002") {
+    return 404;
+  }
 
-  if (code === "22023") return 400;
+  if (code === "22023") {
+    return 400;
+  }
 
-  if (code === "23505" || code === "23503") return 409;
+  if (code === "23505" || code === "23503") {
+    return 409;
+  }
 
   return 500;
 }
 
 function safeSourceCodeErrorMessage(status: number, fallback: string): string {
-  if (status === 403)
+  if (status === 403) {
     return "You do not have permission to manage source codes.";
+  }
 
-  if (status === 404) return "Source code not found.";
+  if (status === 404) {
+    return "Source code not found.";
+  }
 
-  if (status === 400) return "Invalid source code request.";
+  if (status === 400) {
+    return "Invalid source code request.";
+  }
 
-  if (status === 409) return "Conflict with an existing source code.";
+  if (status === 409) {
+    return "Conflict with an existing source code.";
+  }
 
   return fallback;
 }

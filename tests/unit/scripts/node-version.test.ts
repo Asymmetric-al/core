@@ -59,8 +59,9 @@ describe("approved Node runtime", () => {
       ]),
     );
 
-    for (const { file, doc } of workflows)
+    for (const { file, doc } of workflows) {
       expect(nodeVersionProblems(doc, pin), file).toEqual([]);
+    }
   });
 
   // The two workflows that run node on the runner's default Node predate this
@@ -185,7 +186,7 @@ describe("approved Node runtime", () => {
         "npx -y tool",
         "npm install --global x",
         "set -e\nnode -e 1",
-      ])
+      ]) {
         expect(
           runsNodeWithoutSetup(
             workflow(
@@ -197,6 +198,8 @@ describe("approved Node runtime", () => {
           ),
           command,
         ).toBe(true);
+      }
+
       expect(
         runsNodeWithoutSetup(
           workflow(
@@ -264,10 +267,13 @@ function nodeVersionProblems(doc: Doc, pin: string): string[] {
   const envVersion = (env: unknown, where: string) => {
     const value = (env as Record<string, unknown> | undefined)?.NODE_VERSION;
 
-    if (value === undefined) return undefined;
+    if (value === undefined) {
+      return undefined;
+    }
 
-    if (String(value) !== pin)
+    if (String(value) !== pin) {
       problems.push(`${where} NODE_VERSION is ${String(value)}`);
+    }
 
     return String(value);
   };
@@ -277,38 +283,51 @@ function nodeVersionProblems(doc: Doc, pin: string): string[] {
   for (const [id, job] of jobsOf(doc)) {
     const jobVersion = envVersion(job.env, `job ${id}'s`) ?? workflowVersion;
 
-    if (job.container !== undefined)
+    if (job.container !== undefined) {
       problems.push(`job ${id} runs in a container`);
+    }
 
     for (const service of Object.values(
       (job.services ?? {}) as Record<string, { image?: unknown }>,
-    ))
-      if (isNodeImage(service?.image))
+    )) {
+      if (isNodeImage(service?.image)) {
         problems.push(
           `job ${id} starts the Node image ${String(service.image)}`,
         );
+      }
+    }
 
     for (const step of stepsOf(job)) {
-      if (isNodeImage(step.uses))
+      if (isNodeImage(step.uses)) {
         problems.push(`job ${id} runs the Node image ${step.uses}`);
+      }
 
       const stepVersion =
         envVersion(step.env, `a step of job ${id}'s`) ?? jobVersion;
 
-      if (step.with && "node-version-file" in step.with)
+      if (step.with && "node-version-file" in step.with) {
         problems.push(`job ${id} reads node-version-file`);
+      }
+
       const version = step.with?.["node-version"];
 
-      if (isSetupNode(step) && version === undefined)
+      if (isSetupNode(step) && version === undefined) {
         problems.push(`job ${id} sets up Node with no node-version`);
+      }
 
-      if (version === undefined) continue;
+      if (version === undefined) {
+        continue;
+      }
+
       const text = String(version).trim();
 
       if (/^\$\{\{\s*env\.NODE_VERSION\s*\}\}$/.test(text)) {
-        if (stepVersion === undefined)
+        if (stepVersion === undefined) {
           problems.push(`job ${id} reads env.NODE_VERSION, which nothing sets`);
-      } else if (text !== pin) problems.push(`job ${id} sets up Node ${text}`);
+        }
+      } else if (text !== pin) {
+        problems.push(`job ${id} sets up Node ${text}`);
+      }
     }
   }
 

@@ -20,7 +20,9 @@ const RESULT_MARKER = "vitest-run-files:";
 
 const args = JSON.parse(process.argv[2] ?? "[]");
 
-if (!Array.isArray(args)) throw new Error("expected a JSON array of arguments");
+if (!Array.isArray(args)) {
+  throw new Error("expected a JSON array of arguments");
+}
 
 const { filter, options } = parseCLI(["vitest", ...args]);
 
@@ -29,8 +31,9 @@ if (options.exclude) {
   delete options.exclude;
 }
 
-if (filter.some((entry) => entry.includes(":")))
+if (filter.some((entry) => entry.includes(":"))) {
   options.includeTaskLocation ??= true;
+}
 
 // The CLI normalises each filter (pathe's normalize) before matching.
 const filters = filter.map((entry) =>

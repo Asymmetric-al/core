@@ -206,11 +206,12 @@ describe("api/email/assets/upload", () => {
       const response = await POST(req);
       expect(response.status).toBe(status);
 
-      if (status === 413)
+      if (status === 413) {
         expect(await response.json()).toEqual({
           error: "Image file must be 4 MB or smaller.",
           requestId: "uuid-1234",
         });
+      }
     },
   );
 
@@ -222,7 +223,10 @@ describe("api/email/assets/upload", () => {
         "x".repeat(4_500_000),
       );
 
-      if (kind === "declared") req.headers.set("content-length", "4500000");
+      if (kind === "declared") {
+        req.headers.set("content-length", "4500000");
+      }
+
       const parse = vi.spyOn(Response.prototype, "formData");
       const originalParse = vi.spyOn(req, "formData");
       const response = await POST(req);

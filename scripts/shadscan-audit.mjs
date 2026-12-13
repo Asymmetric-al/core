@@ -87,15 +87,17 @@ export function runScanner({ binary, root, timeoutMs, environment, platform }) {
     },
   );
 
-  if (result.error?.code === "ETIMEDOUT")
+  if (result.error?.code === "ETIMEDOUT") {
     throw new Error(
       `Shadscan did not finish within ${Math.round(timeoutMs / 1000)} seconds`,
     );
+  }
 
-  if (result.error || result.status !== 0)
+  if (result.error || result.status !== 0) {
     throw new Error(
       `Shadscan could not complete (exit ${result.status ?? "unknown"}): ${result.error?.message ?? (result.stderr ?? "").slice(0, 2000)}`,
     );
+  }
 
   return result.stdout;
 }
@@ -111,18 +113,20 @@ export function parseReport(stdout, schema, installedVersion) {
 
   const parsed = schema.safeParse(report);
 
-  if (!parsed.success)
+  if (!parsed.success) {
     throw new Error(
       `Shadscan report does not match the installed report schema: ${parsed.error.issues
         .slice(0, 5)
         .map((issue) => `${issue.path.join(".") || "(root)"} ${issue.message}`)
         .join("; ")}`,
     );
+  }
 
-  if (report.engineVersion !== installedVersion)
+  if (report.engineVersion !== installedVersion) {
     throw new Error(
       `Shadscan report engine ${report.engineVersion} does not match the installed ${installedVersion}`,
     );
+  }
 
   return report;
 }
@@ -138,9 +142,11 @@ function parseArguments(args) {
       argument === "--output" &&
       remaining[0] &&
       !remaining[0].startsWith("--")
-    )
+    ) {
       options.output = path.resolve(remaining.shift());
-    else throw new Error("Usage: shadscan:audit [--output directory]");
+    } else {
+      throw new Error("Usage: shadscan:audit [--output directory]");
+    }
   }
 
   return options;
@@ -191,12 +197,14 @@ export async function main(argv = process.argv.slice(2), overrides = {}) {
       `Shadscan ${report.engineVersion} (${report.rulesetVersion}), pooled application score ${report.score ?? "unassessed"}/100 (advisory)`,
     );
 
-    for (const app of summary.applications)
+    for (const app of summary.applications) {
       log(
         app.discovered
           ? `${app.packageDir}: ${app.score ?? "unassessed"}/100, ${app.failingRules.length} failing rules`
           : `${app.packageDir}: not discovered`,
       );
+    }
+
     log(`Report: ${output}`);
 
     return 0;

@@ -246,7 +246,9 @@ export function AutomationRuleForm({
           }))}
           value={trigger}
           onValueChange={(value) => {
-            if (value !== null) setTrigger(value);
+            if (value !== null) {
+              setTrigger(value);
+            }
           }}
         >
           <div className="max-w-sm">
@@ -382,7 +384,10 @@ function focusNeighbourRow(
 ) {
   const rows = list?.children;
 
-  if (!rows?.[index]?.contains(document.activeElement)) return;
+  if (!rows?.[index]?.contains(document.activeElement)) {
+    return;
+  }
+
   const neighbour = rows[index + 1] ?? rows[index - 1];
   (
     neighbour?.querySelector<HTMLElement>(

@@ -62,7 +62,10 @@ async function fill(page: Page, partner: typeof first) {
   await expect(dialog.getByLabel("Email")).toHaveCount(0);
   await dialog.getByLabel("Name").fill(partner.name);
 
-  if (partner.phone) await dialog.getByLabel("Phone").fill(partner.phone);
+  if (partner.phone) {
+    await dialog.getByLabel("Phone").fill(partner.phone);
+  }
+
   await dialog.getByLabel("Location").fill(partner.location);
 
   return dialog;
@@ -80,7 +83,10 @@ function partnerPosts(page: Page) {
 test.beforeAll(async () => {
   const { project } = test.info();
 
-  if (!env?.dbUrl || !onMissionaryProject() || !project.use.baseURL) return;
+  if (!env?.dbUrl || !onMissionaryProject() || !project.use.baseURL) {
+    return;
+  }
+
   worker = await createPerson(env, "partners", [
     { role: "missionary", tenantId: DEMO },
   ]);
@@ -105,7 +111,10 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (!env?.dbUrl || !worker) return;
+  if (!env?.dbUrl || !worker) {
+    return;
+  }
+
   await withOwner(env, async (db) => {
     const donors = await db.query<{ party_id: string | null }>(
       "delete from public.donors where tenant_id = $1 and missionary_id = $2 returning party_id",
@@ -159,7 +168,10 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
     const lost: number[] = [];
 
     const loseTheAnswer = async (route: Route) => {
-      if (route.request().method() !== "POST") return route.fallback();
+      if (route.request().method() !== "POST") {
+        return route.fallback();
+      }
+
       const reached = await route.fetch();
       lost.push(reached.status());
       await route.abort("failed");

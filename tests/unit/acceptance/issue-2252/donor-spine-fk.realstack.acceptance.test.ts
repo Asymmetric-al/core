@@ -188,8 +188,10 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
 
   it("C2: a NULL-tenant donation is refused by NOT NULL (23502); with the column nullable again, one naming a donor is refused by the CHECK (23514) and (NULL, NULL) succeeds (D-18, AL-2681 PR 2a, W8-R16: donations.tenant_id is NOT NULL behind its count gate; before, the CHECK alone answered)", () =>
     tx(async () => {
-      for (const donor of [DA, null])
+      for (const donor of [DA, null]) {
         expect(await insert(null, donor)).toMatchObject({ code: "23502" });
+      }
+
       await db.query(
         "alter table public.donations alter column tenant_id drop not null; alter table public.donations drop constraint donations_tenant_id_present",
       );
@@ -218,7 +220,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       () => [DA, TB],
     ],
     ["deleting", "delete from public.donors where id = $1", () => [DA]],
-  ] as const)
+  ] as const) {
     it(`OQ6: ${what} a donor that donations reference is refused at statement time (23503, the composite FK)`, () =>
       tx(async () => {
         expect(await attempt(sql, args())).toMatchObject({
@@ -235,6 +237,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
           { tenant_id: TA, donor_id: DA, donor_tenant: TA },
         ]);
       }));
+  }
 
   /** C3 + §2 In 1: NO ACTION / NO ACTION; the migration declares no DEFERRABLE. */
   const SPEC_ACTIONS = { upd: "a", del: "a", deferrable: false };
@@ -275,7 +278,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
       expect((await db.query(PREFLIGHT_QUERY)).rows).toEqual([]);
     }));
 
-  for (const kind of ["cross", "null"] as const)
+  for (const kind of ["cross", "null"] as const) {
     it(`C4: the forward body refuses a pre-existing ${kind}-tenant row with counts only and rewrites nothing (D-18, AL-2681 PR 2a, W8-R16: the row is written with tenant_id nullable again, as before the NOT NULL rule)`, () =>
       tx(async () => {
         await db.query(body(ROLLBACK));
@@ -299,8 +302,9 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
         expect(err?.code).toBe("23503");
         expect(err?.message).toContain(PREFLIGHT_PHRASE);
 
-        for (const id of [cx, tenant, donor].filter(Boolean))
+        for (const id of [cx, tenant, donor].filter(Boolean)) {
           expect(JSON.stringify(err), "no ids in the error").not.toContain(id);
+        }
 
         const row = await db.query(
           "select tenant_id, donor_id from public.donations where id = $1",
@@ -321,6 +325,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
           ]),
         ).toEqual([[cx, kind === "cross" ? "cross_tenant" : "null_tenant"]]);
       }));
+  }
 
   it(`C5/C6: the evaluator passes: 7 spine FKs, 29 FKs into donors = 7 spine + 8 follow-ups + 14 other composite (#2255's 2, AL-2678's 3, AL-2681 WP8b PR 2a's posted_gifts and gift_receipt_facts 2, AL-2681 WP8b PR 1's staged_gifts and donation_saga_outbox 2, AL-2678 Media Purge PR 2a's donor_avatar_uploads, media_uses, and donor_avatar_clears 3, AL-2671's contribution audit event and follower request 2); ${AL2678_D18}; ${AL2681_WP8B}; ${AL2678_MEDIA_PURGE_2A}; ${AL2671_BATCH_KEYS}`, () =>
     tx(async () => {

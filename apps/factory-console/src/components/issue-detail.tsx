@@ -86,14 +86,19 @@ export function IssueSheet({
   // Keep the last issue on screen while the sheet animates closed.
   const [shown, setShown] = useState<number | null>(issue);
 
-  if (issue !== null && issue !== shown) setShown(issue);
+  if (issue !== null && issue !== shown) {
+    setShown(issue);
+  }
+
   const current = issue ?? shown;
 
   return (
     <Sheet
       open={issue !== null}
       onOpenChange={(open) => {
-        if (!open) close();
+        if (!open) {
+          close();
+        }
       }}
     >
       <SheetContent side="right" className="w-full sm:max-w-2xl">
@@ -189,7 +194,7 @@ function Summary({
   view: IssueDetailView | null;
   pending: boolean;
 }) {
-  if (!view)
+  if (!view) {
     return (
       <>
         {pending
@@ -197,6 +202,8 @@ function Summary({
           : "No observation of this issue is available."}
       </>
     );
+  }
+
   const { item } = view;
 
   return (
@@ -307,7 +314,9 @@ function newestFirst<Entry extends { at: string }>(
 
 /** The pack records the admission reason as JSON; show its summary when present. */
 function admissionReason(raw: string | null | undefined): string | null {
-  if (!raw) return null;
+  if (!raw) {
+    return null;
+  }
 
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -315,7 +324,9 @@ function admissionReason(raw: string | null | undefined): string | null {
     if (parsed && typeof parsed === "object" && "summary" in parsed) {
       const { summary } = parsed as { summary: unknown };
 
-      if (typeof summary === "string" && summary.trim()) return summary;
+      if (typeof summary === "string" && summary.trim()) {
+        return summary;
+      }
     }
   } catch {
     // Plain text reason.
@@ -397,10 +408,13 @@ function ProtectedPaths({
 }: {
   grant: IssueDetailView["allowProtected"];
 }) {
-  if (grant === null)
+  if (grant === null) {
     return <>Not authorized: its scope may not reach protected paths</>;
+  }
 
-  if (grant === true) return <>Authorized for every protected path</>;
+  if (grant === true) {
+    return <>Authorized for every protected path</>;
+  }
 
   return (
     <span className="flex min-w-0 flex-col gap-1">
@@ -817,7 +831,10 @@ function CurrentRoundBlock({
 }
 
 function RefusalFact({ refusal }: { refusal: WorkItem["lastRefusal"] }) {
-  if (!refusal) return <>None recorded</>;
+  if (!refusal) {
+    return <>None recorded</>;
+  }
+
   const explanation = REFUSAL_MESSAGES[refusal.code];
 
   return (
@@ -874,7 +891,9 @@ function BlockerBlock({ item }: { item: WorkItem }) {
 }
 
 function SourceList({ items }: { items: readonly string[] | undefined }) {
-  if (!items?.length) return <EmptyNote>None recorded</EmptyNote>;
+  if (!items?.length) {
+    return <EmptyNote>None recorded</EmptyNote>;
+  }
 
   return (
     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
@@ -890,7 +909,7 @@ function SourceList({ items }: { items: readonly string[] | undefined }) {
 function BriefBlock({ item }: { item: WorkItem }) {
   const { brief } = item;
 
-  if (!brief)
+  if (!brief) {
     return (
       <Block title="Brief">
         <EmptyNote>
@@ -899,6 +918,7 @@ function BriefBlock({ item }: { item: WorkItem }) {
         </EmptyNote>
       </Block>
     );
+  }
 
   return (
     <Block title="Brief">
@@ -970,12 +990,13 @@ function BriefBlock({ item }: { item: WorkItem }) {
 function AcceptanceBlock({ item }: { item: WorkItem }) {
   const { acceptance } = item;
 
-  if (!acceptance)
+  if (!acceptance) {
     return (
       <Block title="Acceptance">
         <EmptyNote>Ezra has not defined acceptance yet.</EmptyNote>
       </Block>
     );
+  }
 
   return (
     <Block title="Acceptance">
@@ -1147,12 +1168,13 @@ function ReviewsBlock({ item }: { item: WorkItem }) {
 function FinalBlock({ item }: { item: WorkItem }) {
   const { final } = item;
 
-  if (!final)
+  if (!final) {
     return (
       <Block title="Final acceptance">
         <EmptyNote>Ezra has not run final acceptance yet.</EmptyNote>
       </Block>
     );
+  }
 
   return (
     <Block title="Final acceptance">
@@ -1293,15 +1315,21 @@ function PullRequestBlock({ item }: { item: WorkItem }) {
 function mergedByText(item: WorkItem) {
   const by = item.pr?.mergedBy;
 
-  if (by === "factory") return "The factory";
+  if (by === "factory") {
+    return "The factory";
+  }
 
-  if (by === "external") return "Outside the factory";
-
-  if (item.history.some((entry) => entry.external))
+  if (by === "external") {
     return "Outside the factory";
+  }
 
-  if (item.status === "MERGED" && item.assignment.endState !== "MERGED")
+  if (item.history.some((entry) => entry.external)) {
+    return "Outside the factory";
+  }
+
+  if (item.status === "MERGED" && item.assignment.endState !== "MERGED") {
     return "Outside the factory (this assignment never authorized a factory merge)";
+  }
 
   return "Not recorded";
 }

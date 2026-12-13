@@ -28,7 +28,9 @@ export function LinkBubbleMenu() {
     useEditorState({
       editor,
       selector: ({ editor: currentEditor }) => {
-        if (!currentEditor) return DEFAULT_LINK_BUBBLE_STATE;
+        if (!currentEditor) {
+          return DEFAULT_LINK_BUBBLE_STATE;
+        }
 
         return {
           href:
@@ -39,7 +41,9 @@ export function LinkBubbleMenu() {
       },
     }) ?? DEFAULT_LINK_BUBBLE_STATE;
 
-  if (!editor) return null;
+  if (!editor) {
+    return null;
+  }
 
   const handleEdit = () => {
     setUrl(bubbleMenuState.href);

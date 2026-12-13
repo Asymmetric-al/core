@@ -113,11 +113,12 @@ async function createFixture(emil = false) {
     }
   }
 
-  if (emil)
+  if (emil) {
     await cp(
       path.join(repoRoot, "skills-lock.json"),
       path.join(root, "skills-lock.json"),
     );
+  }
 
   return root;
 }
@@ -314,8 +315,9 @@ function run(
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("skill refresh transaction", () => {
@@ -440,7 +442,10 @@ ${copy}`,
         ),
       );
 
-      if (fault === "partial-lock") await injectFault(root, fault);
+      if (fault === "partial-lock") {
+        await injectFault(root, fault);
+      }
+
       const result = run(root, fault, "cursor/plugins");
       expect(result.status, result.output).toBe(
         fault === "partial-lock" ? 1 : 0,
@@ -461,10 +466,11 @@ ${copy}`,
         expect(
           await readFile(path.join(canonical, "launcher.sh"), "utf8"),
         ).toBe("#!/bin/sh\n# Original executable\n");
-      } else
+      } else {
         expect(
           (await stat(path.join(canonical, "ordinary.sh"))).mode & 0o777,
         ).toBe(clonedModes["ordinary.sh"]);
+      }
     },
   );
   it("isolates fixture Git directory, worktree and index from inherited hook state", async () => {
@@ -730,10 +736,11 @@ ${copy}`,
     expect(result.status).not.toBe(0);
     await expect(readFile(lockPath, "utf8")).resolves.toBe(originalLock);
 
-    for (const [name, original] of originals)
+    for (const [name, original] of originals) {
       await expect(
         readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf8"),
       ).resolves.toBe(original);
+    }
   });
 
   it("successfully refreshes both skills without leaving transaction artifacts", async () => {
@@ -741,10 +748,12 @@ ${copy}`,
     const result = run(root, "none");
     expect(result.status, result.output).toBe(0);
 
-    for (const name of ["supabase", "supabase-postgres-best-practices"])
+    for (const name of ["supabase", "supabase-postgres-best-practices"]) {
       await expect(
         readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf8"),
       ).resolves.toBe(`# new ${name}\n`);
+    }
+
     expect(
       (await readdir(path.join(root, "docs/ai/skills"))).filter((name) =>
         name.startsWith("."),
@@ -777,10 +786,11 @@ ${copy}`,
       for (const name of [
         "ci-watcher.md",
         "thermo-nuclear-code-quality-review.md",
-      ])
+      ]) {
         await expect(
           readFile(path.join(root, ".cursor/agents", name), "utf8"),
         ).resolves.toBe(`old ${name}\n`);
+      }
     },
   );
 
@@ -835,7 +845,10 @@ ${copy}`,
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toContain("Skill refresh rollback failed");
 
-      if (focused) expect(result.output).toContain("rollback was incomplete");
+      if (focused) {
+        expect(result.output).toContain("rollback was incomplete");
+      }
+
       expect(result.output).not.toContain("REACHED_LATER_GITHUB_GROUP");
       expect(result.output).not.toContain("without changing canonical skills");
       expect(result.output).not.toContain("upstream skill refresh complete");
@@ -913,10 +926,11 @@ ${copy}`,
     for (const name of [
       "ci-watcher.md",
       "thermo-nuclear-code-quality-review.md",
-    ])
+    ]) {
       await expect(
         readFile(path.join(root, ".cursor/agents", name), "utf8"),
       ).resolves.toBe(`new ${name}\n`);
+    }
 
     const lock = JSON.parse(
       await readFile(path.join(root, "skills-lock.json"), "utf8"),
@@ -948,10 +962,11 @@ ${copy}`,
     for (const name of [
       "ci-watcher.md",
       "thermo-nuclear-code-quality-review.md",
-    ])
+    ]) {
       await expect(
         readFile(path.join(root, ".cursor/agents", name), "utf8"),
       ).resolves.toBe(`old ${name}\n`);
+    }
   });
 });
 

@@ -37,13 +37,19 @@ function compilerErrors() {
     { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
   );
 
-  if (!config) throw new Error("fixture tsconfig did not parse");
+  if (!config) {
+    throw new Error("fixture tsconfig did not parse");
+  }
+
   const program = ts.createProgram(config.fileNames, config.options);
 
   return ts.getPreEmitDiagnostics(program).map((diagnostic) => {
     const file = diagnostic.file;
 
-    if (!file) return `global TS${diagnostic.code}`;
+    if (!file) {
+      return `global TS${diagnostic.code}`;
+    }
+
     const { line } = file.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
 
     return `${relative(DIR, file.fileName)}:${line + 1} TS${diagnostic.code}`;

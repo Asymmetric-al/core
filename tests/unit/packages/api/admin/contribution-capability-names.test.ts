@@ -21,7 +21,8 @@ describe("the contribution capability names", () => {
   });
 
   it("name only capabilities the registry has", () => {
-    for (const name of CONTRIBUTION_CAPABILITY_NAMES)
+    for (const name of CONTRIBUTION_CAPABILITY_NAMES) {
       expect(registry).toContain(name);
+    }
   });
 });

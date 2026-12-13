@@ -19,7 +19,7 @@ export function TeamsReport() {
   const series = report.data;
   const { rootRef, ...reportStatus } = useReportStatus([report, teams]);
 
-  if (reportStatus.isError || reportStatus.isLoading)
+  if (reportStatus.isError || reportStatus.isLoading) {
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
         <ReportFilters
@@ -52,6 +52,7 @@ export function TeamsReport() {
         )}
       </div>
     );
+  }
 
   return (
     <div ref={rootRef} className="flex flex-col gap-6">

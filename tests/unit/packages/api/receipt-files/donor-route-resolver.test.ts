@@ -84,7 +84,9 @@ function callerClient(input: {
           : { data: { user: null }, error: { message: "no session" } },
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+      if (table !== "profiles") {
+        throw new Error(`unexpected table ${table}`);
+      }
 
       return profiles;
     },
@@ -115,7 +117,9 @@ async function throughDonorProxy() {
   for (const name of names!.split(",")) {
     const value = response.headers.get(`x-middleware-request-${name}`);
 
-    if (value !== null) forwarded.set(name, value);
+    if (value !== null) {
+      forwarded.set(name, value);
+    }
   }
 
   return forwarded;

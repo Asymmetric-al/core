@@ -179,7 +179,10 @@ it("disables the type of update when write access is revoked", () => {
   const group = screen.getByRole("group", { name: "Type of update" });
   const chips = within(group).getAllByRole<HTMLButtonElement>("button");
 
-  for (const chip of chips) expect(chip.disabled).toBe(true);
+  for (const chip of chips) {
+    expect(chip.disabled).toBe(true);
+  }
+
   fireEvent.click(chips[1]!);
   expect(view.setPostType).not.toHaveBeenCalled();
 });

@@ -76,10 +76,11 @@ describe.each([false, true])(
       expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
       expect(session.signOut).toHaveBeenCalledWith({ scope: "local" });
 
-      if (status === 307)
+      if (status === 307) {
         expect(new URL(response.headers.get("location")!).pathname).toMatch(
           /\/login$/,
         );
+      }
     });
   },
 );

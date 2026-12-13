@@ -38,7 +38,10 @@ export const runProcess: ProcessRunner = (argv, options) =>
     let started = false;
 
     const finish = (code: number | null, spawnFailed = false) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       clearTimeout(timer);
       resolve({ code, stdout, stderr, timedOut, overflow, spawnFailed });
@@ -88,8 +91,11 @@ export const runProcess: ProcessRunner = (argv, options) =>
         return;
       }
 
-      if (target === "stdout") stdout += chunk.toString("utf8");
-      else stderr += chunk.toString("utf8");
+      if (target === "stdout") {
+        stdout += chunk.toString("utf8");
+      } else {
+        stderr += chunk.toString("utf8");
+      }
     };
 
     child.stdout?.on("data", collect("stdout"));

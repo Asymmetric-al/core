@@ -422,8 +422,9 @@ describe("freezeRendererQualificationCharter", () => {
             (item) => item.case_id === "O01",
           )?.fixture;
 
-          if (!openFixture)
+          if (!openFixture) {
             throw new Error("O01 fixture missing from test data");
+          }
 
           input.held_back_corpus = input.held_back_corpus.map((item) =>
             item.case_id === "H12"
@@ -1591,7 +1592,9 @@ describe("protocol-fixed fields are pinned at freeze", () => {
         mutated((input) => {
           const duplicate = input.gates[0];
 
-          if (duplicate) input.gates = [...input.gates, duplicate];
+          if (duplicate) {
+            input.gates = [...input.gates, duplicate];
+          }
         }),
       ),
     ).toContain("gates_incomplete");
@@ -1601,7 +1604,9 @@ describe("protocol-fixed fields are pinned at freeze", () => {
         mutated((input) => {
           const duplicate = input.validators[0];
 
-          if (duplicate) input.validators = [...input.validators, duplicate];
+          if (duplicate) {
+            input.validators = [...input.validators, duplicate];
+          }
         }),
       ),
     ).toContain("validator_missing");

@@ -33,7 +33,9 @@ export async function readCommentAuthors(
       p_user_ids: userIds.slice(start, start + AUTHOR_BATCH),
     });
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
 
     for (const row of z.array(authorRowSchema).parse(data ?? [])) {
       authors.set(row.user_id, {

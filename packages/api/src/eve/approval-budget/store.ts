@@ -166,8 +166,9 @@ export async function loadEveApprovalBudgetAdminView(input: {
 }): Promise<EveApprovalBudgetAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client)
+  if (!client) {
     throw new Error("Eve approval budget store client is unavailable.");
+  }
 
   let catalogData: unknown[];
   let policyData: unknown[];
@@ -213,7 +214,10 @@ export async function loadEveApprovalBudgetAdminView(input: {
       { p_tenant_id: input.tenantId },
     );
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
+
     const parsedCatalog = sessionApprovalPolicyCatalogSchema.parse(data);
     catalogData = parsedCatalog.action_catalog;
     policyData = parsedCatalog.approval_policies;
@@ -240,7 +244,9 @@ export async function loadEveApprovalBudgetAdminView(input: {
     ]);
 
     for (const result of [catalogResult, policyResult, budgetResult]) {
-      if (result.error) throw new Error(result.error.message);
+      if (result.error) {
+        throw new Error(result.error.message);
+      }
     }
 
     catalogData = catalogResult.data ?? [];
@@ -254,7 +260,9 @@ export async function loadEveApprovalBudgetAdminView(input: {
     approvalResult,
     decisionResult,
   ]) {
-    if (result.error) throw new Error(result.error.message);
+    if (result.error) {
+      throw new Error(result.error.message);
+    }
   }
 
   const catalogResult = { data: catalogData };
@@ -265,7 +273,9 @@ export async function loadEveApprovalBudgetAdminView(input: {
   for (const value of usageResult.data ?? []) {
     const row = usageSchema.parse(value);
 
-    if (!latestUsage.has(row.budget_id)) latestUsage.set(row.budget_id, row);
+    if (!latestUsage.has(row.budget_id)) {
+      latestUsage.set(row.budget_id, row);
+    }
   }
 
   const additions = new Map<

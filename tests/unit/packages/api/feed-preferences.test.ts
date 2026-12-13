@@ -53,7 +53,9 @@ function createQuery<T>(
   query.single = vi.fn().mockResolvedValue(result);
   query.upsert = vi.fn(() => query);
 
-  if (terminal) query[terminal] = vi.fn().mockResolvedValue(result);
+  if (terminal) {
+    query[terminal] = vi.fn().mockResolvedValue(result);
+  }
 
   return query;
 }

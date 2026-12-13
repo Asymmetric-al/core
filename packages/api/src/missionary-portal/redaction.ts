@@ -42,18 +42,27 @@ export interface RecipientAnonymitySignal extends AnonymitySignal {
 export function isAnonymousToRecipient(
   signal: RecipientAnonymitySignal,
 ): boolean {
-  if (signal.restrictedParty !== false) return true;
+  if (signal.restrictedParty !== false) {
+    return true;
+  }
+
   const flagged = "namedToWorker" in signal;
 
-  if (flagged && signal.namedToWorker !== true) return true;
+  if (flagged && signal.namedToWorker !== true) {
+    return true;
+  }
 
-  if (signal.donorIdentityStatus === "unknown_offline") return true;
+  if (signal.donorIdentityStatus === "unknown_offline") {
+    return true;
+  }
 
   if (typeof signal.giftAnonymousToRecipient === "boolean") {
     return signal.giftAnonymousToRecipient;
   }
 
-  if (flagged) return false;
+  if (flagged) {
+    return false;
+  }
 
   return (
     readPreferences(signal.givingPreferences)?.defaultAnonymousToRecipient !==
@@ -66,7 +75,9 @@ export function isWithheldFromWorker(namedToWorker: unknown): boolean {
 }
 
 export function isAnonymousToPublic(signal: AnonymitySignal): boolean {
-  if (signal.donorIdentityStatus === "unknown_offline") return true;
+  if (signal.donorIdentityStatus === "unknown_offline") {
+    return true;
+  }
 
   if (typeof signal.giftAnonymousToPublic === "boolean") {
     return signal.giftAnonymousToPublic;
@@ -97,7 +108,9 @@ export interface RedactableDonorRelationship {
 export function redactDonorRelationshipForMissionary<
   T extends RedactableDonorRelationship,
 >(relationship: T, anonymous: boolean): T {
-  if (!anonymous) return relationship;
+  if (!anonymous) {
+    return relationship;
+  }
 
   return {
     ...relationship,
@@ -116,7 +129,9 @@ export function redactGiftForMissionary<T extends { donorId: string | null }>(
   gift: T,
   anonymous: boolean,
 ): T {
-  if (!anonymous) return gift;
+  if (!anonymous) {
+    return gift;
+  }
 
   return { ...gift, donorId: null };
 }
@@ -125,9 +140,13 @@ export function redactGiftForMissionary<T extends { donorId: string | null }>(
 export function redactTaskDonorForMissionary<
   T extends { name: string; email: string | null; avatar_url: string | null },
 >(donor: T | null, anonymous: boolean): T | null {
-  if (!donor) return null;
+  if (!donor) {
+    return null;
+  }
 
-  if (!anonymous) return donor;
+  if (!anonymous) {
+    return donor;
+  }
 
   return {
     ...donor,
@@ -146,7 +165,9 @@ export function projectPublicDonorDisplayName(
   donorName: string | null,
   anonymousToPublic: boolean,
 ): string {
-  if (anonymousToPublic || !donorName) return ANONYMOUS_DONOR_LABEL;
+  if (anonymousToPublic || !donorName) {
+    return ANONYMOUS_DONOR_LABEL;
+  }
 
   return donorName;
 }

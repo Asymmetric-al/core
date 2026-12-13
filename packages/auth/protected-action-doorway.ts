@@ -29,10 +29,15 @@ export function doorwayWithoutEndedSession(
 ): NextResponse {
   const clears = ended.cookies.getAll();
 
-  for (const { name } of clears) request.cookies.delete(name);
+  for (const { name } of clears) {
+    request.cookies.delete(name);
+  }
+
   const response = forward(request);
 
-  for (const clear of clears) response.cookies.set(clear);
+  for (const clear of clears) {
+    response.cookies.set(clear);
+  }
 
   return applyProtectedActionHeaders(response);
 }

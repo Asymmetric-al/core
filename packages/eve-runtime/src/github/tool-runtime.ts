@@ -50,7 +50,9 @@ export interface EveGithubToolRequest {
 }
 
 function required<T>(value: T | undefined, name: string): T {
-  if (value === undefined) throw new Error(`GitHub operator requires ${name}.`);
+  if (value === undefined) {
+    throw new Error(`GitHub operator requires ${name}.`);
+  }
 
   return value;
 }
@@ -251,7 +253,9 @@ export async function runEveGithubOperatorTool(input: {
     input.supabaseAdmin ??
     (await resolveGithubWorkerAdminClient(input.auth ?? null));
 
-  if (!workerClient) throw new Error("Eve's governance store is unavailable.");
+  if (!workerClient) {
+    throw new Error("Eve's governance store is unavailable.");
+  }
 
   const changedFiles =
     input.request.operation === "push_safe_fix"

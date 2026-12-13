@@ -66,7 +66,9 @@ export function placeCaretAtStart(editor: EmailEditorView): void {
   const { view } = editor;
   const state = view?.state ?? editor.state;
 
-  if (!view || !state || typeof view.dispatch !== "function") return;
+  if (!view || !state || typeof view.dispatch !== "function") {
+    return;
+  }
 
   const tr = state.tr
     .setSelection(Selection.atStart(state.doc))
@@ -91,9 +93,15 @@ export function placeCaretAtStart(editor: EmailEditorView): void {
 export function revealEmptyPlaceholders(editor: EmailEditorView): void {
   const state = editor.view?.state ?? editor.state;
 
-  if (!state) return;
+  if (!state) {
+    return;
+  }
+
   const { selection } = state;
 
-  if (selection.empty && selection.$anchor.parent.inlineContent) return;
+  if (selection.empty && selection.$anchor.parent.inlineContent) {
+    return;
+  }
+
   placeCaretAtStart(editor);
 }

@@ -52,17 +52,22 @@ function fakeAdmin() {
           m.writes.push({ table, ...write });
           const rows = write.op === "update" ? hit() : [];
 
-          for (const r of rows) Object.assign(r, write.values);
+          for (const r of rows) {
+            Object.assign(r, write.values);
+          }
 
           return { data: rows.map((r) => ({ ...r })), error: null };
         }
 
         const rows = hit().map((r) => ({ ...r }));
 
-        if (mode === "many") return { data: rows, error: null };
+        if (mode === "many") {
+          return { data: rows, error: null };
+        }
 
-        if (rows.length === 1 || (mode === "maybe" && rows.length === 0))
+        if (rows.length === 1 || (mode === "maybe" && rows.length === 0)) {
           return { data: rows[0] ?? null, error: null };
+        }
 
         return { data: null, error: { code: "PGRST116", message: "no row" } };
       };
@@ -86,8 +91,10 @@ function fakeAdmin() {
 
       for (const name of "select order limit range gte gt lt lte not or filter".split(
         " ",
-      ))
+      )) {
         q[name] = chain();
+      }
+
       Object.assign(q, {
         eq: where((a, b) => a === b),
         neq: where((a, b) => a !== b),
@@ -110,40 +117,47 @@ function fakeAdmin() {
       return q;
     },
     rpc(name: string, args: Row = {}) {
-      if (name === "donor_own_gift_page" || name === "donor_portal_gift_page")
+      if (name === "donor_own_gift_page" || name === "donor_portal_gift_page") {
         return Promise.resolve({ data: [], error: null });
+      }
 
       if (
         name === "donor_own_lifetime" ||
         name === "donor_portal_lifetime" ||
         name === "donor_portal_login_lifetime"
-      )
+      ) {
         return Promise.resolve({
           data: [{ given_cents: 0, gift_count: 0 }],
           error: null,
         });
+      }
 
-      if (name === "donor_own_refund_entry_count")
+      if (name === "donor_own_refund_entry_count") {
         return Promise.resolve({ data: 0, error: null });
+      }
 
-      if (name === "donor_own_pledges")
+      if (name === "donor_own_pledges") {
         return Promise.resolve({ data: [], error: null });
+      }
 
-      if (name === "donor_own_receipt_file_states")
+      if (name === "donor_own_receipt_file_states") {
         return Promise.resolve({ data: [], error: null });
+      }
 
-      if (name === "donor_own_avatar_state")
+      if (name === "donor_own_avatar_state") {
         return Promise.resolve({
           data: [{ ...m.donorAvatarState }],
           error: null,
         });
+      }
 
       if (
         name === "admit_donor_avatar_finalize" ||
         name === "resolve_signed_in_media_access" ||
         name === "set_donor_avatar"
-      )
+      ) {
         return m.sessionRpc(name, args);
+      }
 
       if (name === "update_donor_portal_profile") {
         const pPatch = (args.p_profile_patch ?? {}) as Row;
@@ -178,7 +192,9 @@ function fakeAdmin() {
           error: null,
         };
 
-        if (!("avatar_asset_id" in dPatch)) return Promise.resolve(saved);
+        if (!("avatar_asset_id" in dPatch)) {
+          return Promise.resolve(saved);
+        }
 
         return Promise.resolve(
           m.sessionRpc("set_donor_avatar", {
@@ -248,10 +264,12 @@ function fakeAdmin() {
         };
       }
 
-      if (name === "posted_gift_effective_lines_for_tenant")
+      if (name === "posted_gift_effective_lines_for_tenant") {
         return {
           range: () => Promise.resolve({ data: [], error: null }),
         };
+      }
+
       throw new Error("Unexpected profile RPC: " + name);
     },
   };
@@ -344,7 +362,10 @@ function seed() {
         return { data: true, error: null };
       }
 
-      if (name !== "set_donor_avatar") return { data: null, error: null };
+      if (name !== "set_donor_avatar") {
+        return { data: null, error: null };
+      }
+
       const assetId = args.p_asset_id as string | null;
       m.donorAvatarState = assetId
         ? { state: "current", asset_id: assetId }
@@ -353,9 +374,14 @@ function seed() {
       const profileRow = m.tables.profiles!.find((r) => r.id === PROFILE.D);
       const donorRow = m.tables.donors!.find((r) => r.profile_id === PROFILE.D);
 
-      if (profileRow) profileRow.avatar_url = nextUrl;
+      if (profileRow) {
+        profileRow.avatar_url = nextUrl;
+      }
 
-      if (donorRow) donorRow.avatar_url = nextUrl;
+      if (donorRow) {
+        donorRow.avatar_url = nextUrl;
+      }
+
       m.writes.push({
         table: "set_donor_avatar",
         op: "rpc",

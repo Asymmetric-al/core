@@ -751,8 +751,9 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(ids).toContain(next);
 
-      for (const id of [byManifest, byReview, byActivation, byClose])
+      for (const id of [byManifest, byReview, byActivation, byClose]) {
         expect({ id, listed: ids.includes(id) }).toEqual({ id, listed: false });
+      }
     });
 
     it("no step of the run writes a lifecycle row without an organization", async () => {

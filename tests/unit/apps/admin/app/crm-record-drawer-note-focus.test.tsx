@@ -150,7 +150,10 @@ async function startSave() {
   const save = within(dialog).getByRole("button", { name: "Save note" });
   const form = save.closest("form");
 
-  if (!form) throw new Error("note form not found");
+  if (!form) {
+    throw new Error("note form not found");
+  }
+
   save.focus();
   fireEvent.click(save);
   await waitFor(() => expect(note.mutateAsync).toHaveBeenCalled());

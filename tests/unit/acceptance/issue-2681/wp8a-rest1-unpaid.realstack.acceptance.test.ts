@@ -63,7 +63,9 @@ describe.skipIf(!ADMIN_URL)(
 
       await role(db, null);
 
-      if (!r.ok) throw new Error(`sweep refused: ${r.code} ${r.message}`);
+      if (!r.ok) {
+        throw new Error(`sweep refused: ${r.code} ${r.message}`);
+      }
 
       return r.rows[0]!.r as Outcome;
     }
@@ -173,14 +175,15 @@ describe.skipIf(!ADMIN_URL)(
 
             await claim(db, op);
 
-            if (target !== "sending")
+            if (target !== "sending") {
               await report(db, op, 1, {
                 result: "unknown",
                 retry_delay_seconds: 30,
                 error_code: "stripe_timeout",
               });
+            }
 
-            if (target === "parked")
+            if (target === "parked") {
               expect(
                 (
                   await guardUpdate(
@@ -191,6 +194,8 @@ describe.skipIf(!ADMIN_URL)(
                   )
                 ).ok,
               ).toBe(true);
+            }
+
             await ageIntake(db, intake.donationId, 8);
             expect(await sweep(intake.donationId)).toMatchObject({
               outcome: "in_flight",
@@ -825,7 +830,9 @@ describe.skipIf(!ADMIN_URL)(
             `ALTER TABLE public.donation_saga_outbox ADD CONSTRAINT donation_saga_outbox_park_reason_check CHECK (${check}) NOT VALID`,
           );
 
-          if (backfill) await db.query(backfill);
+          if (backfill) {
+            await db.query(backfill);
+          }
 
           const validated = await attempt(
             db,

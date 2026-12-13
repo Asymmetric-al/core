@@ -112,16 +112,19 @@ beforeEach(() => {
       if (headers.get("authorization") === "Bearer verified-unit-session") {
         const path = new URL(url).pathname;
 
-        if (path === "/auth/v1/user")
+        if (path === "/auth/v1/user") {
           return Response.json({
             id: USER,
             aud: "authenticated",
             email: "staff@example.test",
           });
+        }
 
-        if (path === "/rest/v1/profiles") return Response.json({ id: USER });
+        if (path === "/rest/v1/profiles") {
+          return Response.json({ id: USER });
+        }
 
-        if (path === "/rest/v1/rpc/current_user_assignments")
+        if (path === "/rest/v1/rpc/current_user_assignments") {
           return Response.json(
             sessionRows.map((row) => ({
               id: row.id,
@@ -133,6 +136,7 @@ beforeEach(() => {
               updated_at: "2026-11-01T00:00:00Z",
             })),
           );
+        }
       }
 
       if (url.startsWith(`${SUPABASE_URL}/rest/v1/`)) {
@@ -151,8 +155,11 @@ afterEach(() => {
   vi.resetModules();
 
   for (const key of ENV_KEYS) {
-    if (savedEnv[key] === undefined) delete process.env[key];
-    else process.env[key] = savedEnv[key];
+    if (savedEnv[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = savedEnv[key];
+    }
   }
 });
 

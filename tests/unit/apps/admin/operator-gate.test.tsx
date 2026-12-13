@@ -41,7 +41,10 @@ vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     state.scopes.push(scope);
 
-    if (state.clientError) throw state.clientError;
+    if (state.clientError) {
+      throw state.clientError;
+    }
+
     state.clients += 1;
 
     return {
@@ -91,7 +94,9 @@ const read = (file: string) =>
 function filesUnder(dir: string): string[] {
   const absolute = path.join(process.cwd(), dir);
 
-  if (!existsSync(absolute)) return [];
+  if (!existsSync(absolute)) {
+    return [];
+  }
 
   return readdirSync(absolute, { withFileTypes: true, recursive: true })
     .filter((entry) => entry.isFile())

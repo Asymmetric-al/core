@@ -114,12 +114,17 @@ export async function acceptMembershipInvitation(
     ? call.setHeader(TENANT_HEADER, nameTenantId)
     : call);
 
-  if (!error && data) return { ok: true, data };
+  if (!error && data) {
+    return { ok: true, data };
+  }
+
   const pgCode = error?.code;
 
-  if (pgCode === "42501") return INVITATION_INVALID;
+  if (pgCode === "42501") {
+    return INVITATION_INVALID;
+  }
 
-  if (pgCode === "55000")
+  if (pgCode === "55000") {
     return {
       ok: false,
       status: 409,
@@ -128,8 +133,9 @@ export async function acceptMembershipInvitation(
         error?.message ||
         "This organization is not currently active and cannot accept invitations",
     };
+  }
 
-  if (pgCode === "23505")
+  if (pgCode === "23505") {
     return {
       ok: false,
       status: 409,
@@ -138,9 +144,13 @@ export async function acceptMembershipInvitation(
         error?.message ||
         "You already hold this active membership in this organization",
     };
+  }
+
   const worker = pgCode ? KNOWN_REFUSALS[pgCode] : undefined;
 
-  if (worker) return { ok: false, ...worker };
+  if (worker) {
+    return { ok: false, ...worker };
+  }
 
   return {
     ok: false,
@@ -168,7 +178,9 @@ function redirectPathFor(
   nameTenantId: string | null,
   off: boolean,
 ): string {
-  if (off) return `/${tenantId}`;
+  if (off) {
+    return `/${tenantId}`;
+  }
 
   return tenantId === nameTenantId ? "/" : "/no-access";
 }
@@ -236,7 +248,10 @@ export async function POST(request: NextRequest) {
 
   const name = readNameTenantState(request.headers);
 
-  if (isNameTenantRefused(name)) return invitationInvalid();
+  if (isNameTenantRefused(name)) {
+    return invitationInvalid();
+  }
+
   const nameTenantId = nameTenantIdOf(name);
 
   const outcome = await acceptMembershipInvitation(
@@ -246,11 +261,13 @@ export async function POST(request: NextRequest) {
     nameTenantId,
   );
 
-  if (!outcome.ok)
+  if (!outcome.ok) {
     return NextResponse.json(
       { error: outcome.error, code: outcome.code },
       { status: outcome.status, headers: NO_STORE_HEADERS },
     );
+  }
+
   const data = outcome.data;
 
   return markSharedOriginSessionChange(

@@ -65,7 +65,9 @@ export async function runEveStrictAutoMergeTool(input: {
     input.supabaseAdmin ??
     (await resolveGithubWorkerAdminClient(input.auth ?? null));
 
-  if (!workerClient) throw new Error("Eve's governance store is unavailable.");
+  if (!workerClient) {
+    throw new Error("Eve's governance store is unavailable.");
+  }
 
   const identity = createGithubBotEveAuditIdentity({
     actorProfileId,

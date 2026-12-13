@@ -1688,7 +1688,10 @@ describe.skipIf(!ADMIN_URL)(
         await pay(db, intake);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
         const gift = (await giftOf(db, intake.donationId))!;
 
@@ -2623,7 +2626,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0]!.updated_at as string;
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
       } catch (error) {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -2653,7 +2659,10 @@ describe.skipIf(!ADMIN_URL)(
         await Promise.allSettled([s1.end(), s2.end()]);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query(
           "DELETE FROM public.contribution_refund_attempts WHERE tenant_id = $1",
           [fx.A.tenant],
@@ -3478,7 +3487,10 @@ describe.skipIf(!ADMIN_URL)(
         });
         expect(first.ok).toBe(true);
 
-        if (!first.ok) throw new Error("Fixture claim failed.");
+        if (!first.ok) {
+          throw new Error("Fixture claim failed.");
+        }
+
         const { id, token: reserved } = first.rows[0]!;
 
         const { token } = (
@@ -3557,8 +3569,10 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(linked.rows[0]!.failed_at !== null).toBe(status === "failed");
 
-          if (status === "failed")
+          if (status === "failed") {
             expect(linked.rows[0]!.reason).toContain("charge_disputed");
+          }
+
           expect(
             (
               await db.query(
@@ -3586,7 +3600,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!;
 
-          if (state === "pending")
+          if (state === "pending") {
             await db.query(
               "SELECT FROM public.finalize_contribution_refund_attempt_locked($1,$2,$3,$4,'re_guard')",
               [
@@ -3600,6 +3614,7 @@ describe.skipIf(!ADMIN_URL)(
                 },
               ],
             );
+          }
 
           for (const [age, expected] of [
             [minutes * 60 - 30, 0],
@@ -3643,13 +3658,15 @@ describe.skipIf(!ADMIN_URL)(
 
           let revision = token;
 
-          if (rule === "one dispatch")
+          if (rule === "one dispatch") {
             revision = (await submit(token)).rows[0].token;
-          else
+          } else {
             await db.query(
               "UPDATE public.contribution_refund_attempts SET claimed_at=clock_timestamp()-interval '23 hours' WHERE id=$1",
               [id],
             );
+          }
+
           expect((await submit(revision)).rows).toHaveLength(0);
         }),
     );
@@ -4215,8 +4232,9 @@ describe.skipIf(!ADMIN_URL)(
           mail.mockImplementation(async (_credential, message) => {
             accepted.add(message.idempotencyKey);
 
-            if (mail.mock.calls.length === 1)
+            if (mail.mock.calls.length === 1) {
               throw new Error("connection lost after acceptance");
+            }
 
             return {
               success: true,
@@ -4351,14 +4369,17 @@ describe.skipIf(!ADMIN_URL)(
         new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
       );
 
-      if (!declaration || declaration.index === undefined)
+      if (!declaration || declaration.index === undefined) {
         throw new Error("Missing " + name + " in " + file);
+      }
 
       const body = source
         .slice(declaration.index)
         .match(/AS \$fn\$([\s\S]*?)\$fn\$;/);
 
-      if (!body) throw new Error("Missing body for " + name + " in " + file);
+      if (!body) {
+        throw new Error("Missing body for " + name + " in " + file);
+      }
 
       return body[1]!;
     };

@@ -18,7 +18,9 @@ export function resolveEveSpecialistIdentity(
 ): EveSessionIdentity {
   const adminIdentity = identityFromEveSessionAuthSnapshot(snapshot);
 
-  if (adminIdentity) return adminIdentity;
+  if (adminIdentity) {
+    return adminIdentity;
+  }
 
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
 

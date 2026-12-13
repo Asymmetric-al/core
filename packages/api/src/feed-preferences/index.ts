@@ -74,7 +74,9 @@ type AuthenticatedDonorLookup =
 async function openDonorSession(request: Request) {
   const auth = await getAuthContext(request).catch(respondToSessionOutage);
 
-  if (auth instanceof Response) return { refusal: auth } as const;
+  if (auth instanceof Response) {
+    return { refusal: auth } as const;
+  }
 
   if (!auth.isAuthenticated) {
     return {
@@ -231,7 +233,10 @@ export async function GET(request: Request) {
   try {
     const session = await openDonorSession(request);
 
-    if ("refusal" in session) return session.refusal;
+    if ("refusal" in session) {
+      return session.refusal;
+    }
+
     const { auth, supabase } = session;
     const donorLookup = await findDonorByAuthenticatedUser(supabase, auth);
     const failure = donorLookupFailure(donorLookup);
@@ -279,7 +284,10 @@ export async function POST(request: Request) {
   try {
     const session = await openDonorSession(request);
 
-    if ("refusal" in session) return session.refusal;
+    if ("refusal" in session) {
+      return session.refusal;
+    }
+
     const { auth, supabase } = session;
     const donorLookup = await findDonorByAuthenticatedUser(supabase, auth);
     const failure = donorLookupFailure(donorLookup);

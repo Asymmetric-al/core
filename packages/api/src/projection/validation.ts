@@ -68,8 +68,10 @@ export function qualified(input: ProjectionInput): boolean {
     auth.kind !== "human" ||
     !scope ||
     !sameBinding(auth.binding, scope.binding)
-  )
+  ) {
     return false;
+  }
+
   const { binding, current, assignment, ceiling, legalEntities } = auth;
 
   if (
@@ -80,8 +82,9 @@ export function qualified(input: ProjectionInput): boolean {
     !current ||
     current.contextRevision !== binding.contextRevision ||
     current.sourceRevision !== binding.sourceRevision
-  )
+  ) {
     return false;
+  }
 
   if (
     !assignment ||
@@ -90,8 +93,9 @@ export function qualified(input: ProjectionInput): boolean {
     assignment.revision !== assignment.currentRevision ||
     assignment.principalId !== binding.principalId ||
     assignment.tenantId !== binding.tenantId
-  )
+  ) {
     return false;
+  }
 
   if (
     !ceiling ||
@@ -103,8 +107,9 @@ export function qualified(input: ProjectionInput): boolean {
     ceiling.operation !== binding.operation ||
     !fields(ceiling.readableFields) ||
     !fields(ceiling.exportableFields)
-  )
+  ) {
     return false;
+  }
 
   if (
     !legalEntities ||
@@ -112,14 +117,16 @@ export function qualified(input: ProjectionInput): boolean {
     legalEntities.revision !== legalEntities.currentRevision ||
     !Array.isArray(legalEntities.ids) ||
     !legalEntities.ids.every(reference)
-  )
+  ) {
     return false;
+  }
 
   if (
     !Array.isArray(scope.predicates) ||
     !scope.predicates.every((predicate) => typeof predicate === "function")
-  )
+  ) {
     return false;
+  }
 
   for (const restriction of [
     scope.legalEntity,
@@ -133,8 +140,9 @@ export function qualified(input: ProjectionInput): boolean {
       !dataObject(restriction) ||
       (restriction.kind !== "applicable" &&
         restriction.kind !== "not_applicable")
-    )
+    ) {
       return false;
+    }
   }
 
   if (scope.legalEntity.kind === "applicable") {
@@ -145,25 +153,32 @@ export function qualified(input: ProjectionInput): boolean {
       row.legal_entity_id !== entity.entityId ||
       entity.scopeRevision !== legalEntities.revision ||
       !legalEntities.ids.includes(entity.entityId)
-    )
+    ) {
       return false;
-  } else if (row.legal_entity_id !== undefined && row.legal_entity_id !== null)
+    }
+  } else if (
+    row.legal_entity_id !== undefined &&
+    row.legal_entity_id !== null
+  ) {
     return false;
+  }
 
   if (
     scope.ownership.kind === "applicable" &&
     (!fieldKey(scope.ownership.ownerField) ||
       row[scope.ownership.ownerField] !== binding.principalId)
-  )
+  ) {
     return false;
+  }
 
   if (
     scope.relationship.kind === "applicable" &&
     (scope.relationship.viewerId !== binding.principalId ||
       scope.relationship.recordId !== binding.recordId ||
       scope.relationship.related !== true)
-  )
+  ) {
     return false;
+  }
 
   // Other dispositions are validated by the subtractive enforcement stage.
   return true;
@@ -178,13 +193,18 @@ export function snapshot(
   if (
     value === null ||
     ["string", "boolean", "undefined"].includes(typeof value)
-  )
+  ) {
     return value;
+  }
 
-  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
 
-  if (!dataObject(value) && !Array.isArray(value))
+  if (!dataObject(value) && !Array.isArray(value)) {
     throw new Error("Non-data fact");
+  }
+
   const object = value as object;
   const prototype = Object.getPrototypeOf(object);
 
@@ -192,10 +212,14 @@ export function snapshot(
     !allowRootPrototype &&
     prototype !== null &&
     prototype !== (Array.isArray(value) ? Array.prototype : Object.prototype)
-  )
+  ) {
     throw new Error("Non-data prototype");
+  }
 
-  if (ancestors.has(object)) throw new Error("Cyclic fact");
+  if (ancestors.has(object)) {
+    throw new Error("Cyclic fact");
+  }
+
   ancestors.add(object);
 
   const copy: Record<string, unknown> | unknown[] = Array.isArray(value)
@@ -205,8 +229,10 @@ export function snapshot(
   for (const key of Reflect.ownKeys(object)) {
     const descriptor = Object.getOwnPropertyDescriptor(object, key);
 
-    if (!descriptor || !("value" in descriptor))
+    if (!descriptor || !("value" in descriptor)) {
       throw new Error("Accessor fact");
+    }
+
     Object.defineProperty(copy, key, {
       value: snapshot(descriptor.value, ancestors),
       enumerable: descriptor.enumerable,

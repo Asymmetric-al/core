@@ -166,8 +166,10 @@ describe("measured coverage feedback", () => {
       const feedback = readCoverageCaveat(temporaryDirectory);
       expect(feedback).toContain("Measured source coverage");
 
-      for (const metric of Object.keys(total))
+      for (const metric of Object.keys(total)) {
         expect(feedback).toContain(`${metric} 75% (3/4)`);
+      }
+
       const startedAt = Date.now();
       utimesSync(
         summaryPath,

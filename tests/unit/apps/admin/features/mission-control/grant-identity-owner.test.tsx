@@ -51,7 +51,9 @@ vi.mock("@asym/database/document-scope", async (importOriginal) => {
 function fixScope(scope: typeof documentScope.current) {
   documentScope.current = scope;
   act(() => {
-    for (const listener of documentScope.listeners) listener();
+    for (const listener of documentScope.listeners) {
+      listener();
+    }
   });
 }
 

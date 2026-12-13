@@ -92,7 +92,9 @@ export const POST = withOperation(
     if (error || !data) {
       const staffRefusal = databaseStaffRefusal(error);
 
-      if (staffRefusal) return staffRefusal;
+      if (staffRefusal) {
+        return staffRefusal;
+      }
 
       if (error?.code === "40001") {
         return NextResponse.json(

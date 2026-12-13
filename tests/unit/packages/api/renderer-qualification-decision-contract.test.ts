@@ -135,7 +135,9 @@ describe("renderer qualification frozen decision contract", () => {
     const input = structuredClone(buildFixtureContestInput());
     const firstDimension = input.score_dimensions[0];
 
-    if (!firstDimension) throw new Error("Fixture is missing score dimensions");
+    if (!firstDimension) {
+      throw new Error("Fixture is missing score dimensions");
+    }
 
     Object.assign(firstDimension, {
       rubric_override: {

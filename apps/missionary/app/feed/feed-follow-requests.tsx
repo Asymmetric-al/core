@@ -36,7 +36,10 @@ function RequestRow({
   // The page removes the row as soon as it asks the server, and puts it
   // back if the server refuses, so this only guards double clicks.
   const resolve = async (approved: boolean) => {
-    if (pending) return;
+    if (pending) {
+      return;
+    }
+
     setPending(approved ? "accept" : "decline");
     await onResolve(request, approved);
     setPending(null);

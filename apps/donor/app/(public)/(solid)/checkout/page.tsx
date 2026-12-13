@@ -38,11 +38,17 @@ type SessionRead =
 const SIGNED_OUT: SessionRead = { state: "signed_out" };
 
 function serviceFailed(error: { name?: string; status?: number } | null) {
-  if (!error) return false;
+  if (!error) {
+    return false;
+  }
 
-  if (error.name === "AuthRetryableFetchError") return true;
+  if (error.name === "AuthRetryableFetchError") {
+    return true;
+  }
 
-  if (error.name === "AuthUnknownError") return true;
+  if (error.name === "AuthUnknownError") {
+    return true;
+  }
 
   return (
     typeof error.status !== "number" ||
@@ -63,8 +69,9 @@ async function readSession(): Promise<SessionRead> {
       error,
     } = await supabase.auth.getUser();
 
-    if (user?.email && user.id)
+    if (user?.email && user.id) {
       return { state: "signed_in", email: user.email, userId: user.id };
+    }
 
     return serviceFailed(error) ? { state: "unavailable" } : SIGNED_OUT;
   } catch {

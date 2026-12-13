@@ -956,7 +956,10 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           );
 
-          if (res.rows[0]?.wait_event_type === "Lock") return;
+          if (res.rows[0]?.wait_event_type === "Lock") {
+            return;
+          }
+
           await new Promise((r) => setTimeout(r, 20));
         }
 

@@ -101,11 +101,12 @@ describe("the oracle lint preset", () => {
 
     expect(files.length).toBeGreaterThan(0);
 
-    for (const file of files)
+    for (const file of files) {
       await expect(
         oracleRules(file, readFileSync(path.join(root, file), "utf8")),
         file,
       ).resolves.toEqual([]);
+    }
   });
 
   it("does not lint the gap check's working copies", async () => {

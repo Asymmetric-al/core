@@ -124,8 +124,9 @@ function fakeClient(options: {
     rpc: vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
       rpcCalls.push({ fn, args });
 
-      if (fn === "gift_receipt_file_hold")
+      if (fn === "gift_receipt_file_hold") {
         return { data: { held: 3 }, error: null };
+      }
 
       if (fn === "gift_receipt_file_claim") {
         if (options.claimError) {
@@ -145,8 +146,9 @@ function fakeClient(options: {
         return { data: options.finish ?? { outcome: "ready" }, error: null };
       }
 
-      if (fn === "gift_receipt_file_fail")
+      if (fn === "gift_receipt_file_fail") {
         return { data: { outcome: "pending" }, error: null };
+      }
 
       return { data: null, error: { message: `unexpected ${fn}` } };
     }),
@@ -156,7 +158,7 @@ function fakeClient(options: {
           async upload(key: string, body: Uint8Array, opts: unknown) {
             storageCalls.push({ op: "upload", bucket, key, options: opts });
 
-            if (objects.has(key))
+            if (objects.has(key)) {
               return {
                 data: null,
                 error: {
@@ -164,6 +166,8 @@ function fakeClient(options: {
                   message: "The resource already exists",
                 },
               };
+            }
+
             objects.set(key, new Uint8Array(body));
 
             return { data: { path: key }, error: null };

@@ -97,13 +97,15 @@ const NO_CAPABILITY =
 function absent(value: unknown) {
   const text = JSON.stringify(value).toLowerCase();
 
-  for (const word of FORBIDDEN)
+  for (const word of FORBIDDEN) {
     expect(text, `holds ${word}`).not.toContain(word.toLowerCase());
+  }
 
-  for (const key of IDENTITY_KEYS)
+  for (const key of IDENTITY_KEYS) {
     expect(text, `holds the key ${key}`).not.toContain(
       `"${key.toLowerCase()}"`,
     );
+  }
 }
 
 function functionText(text: string, from: number) {
@@ -114,13 +116,20 @@ function downSql(file: string) {
   const lines = readFileSync(file, "utf8").split(/\r?\n/);
   const start = lines.findIndex((line) => line.startsWith("-- Down "));
 
-  if (start < 0) throw new Error(`${file} has no Down`);
+  if (start < 0) {
+    throw new Error(`${file} has no Down`);
+  }
+
   const body: string[] = [];
 
   for (const line of lines.slice(start + 1)) {
-    if (line.startsWith("--   ")) body.push(line.slice("--   ".length));
-    else if (line === "--" && body.length) body.push("");
-    else if (body.length) break;
+    if (line.startsWith("--   ")) {
+      body.push(line.slice("--   ".length));
+    } else if (line === "--" && body.length) {
+      body.push("");
+    } else if (body.length) {
+      break;
+    }
   }
 
   return body.join("\n");
@@ -308,8 +317,10 @@ describe.skipIf(!ADMIN_URL)(
         [id.mA, id.m2, id.wU, id.wK, id.wV].sort(),
       );
 
-      for (const row of all.rows)
+      for (const row of all.rows) {
         expect(Object.keys(row).sort()).toEqual(COLUMNS);
+      }
+
       expect(byAssignment[id.wK]).toMatchObject({
         party_id: id.pK,
         display_name: "Worker Kestrel",
@@ -344,7 +355,10 @@ describe.skipIf(!ADMIN_URL)(
         [id.mA, id.m2, id.wU, id.wK, id.wV].sort(),
       );
 
-      for (const row of all.rows) expect(row.has_legal_identity).toBeNull();
+      for (const row of all.rows) {
+        expect(row.has_legal_identity).toBeNull();
+      }
+
       absent(all.rows);
     });
 
@@ -363,8 +377,9 @@ describe.skipIf(!ADMIN_URL)(
       expect(inA.sort()).toEqual([id.mA, id.m2, id.wU, id.wK, id.wV].sort());
       expect(inB.sort()).toEqual([id.mB, id.wZ].sort());
 
-      for (const row of [...(await records(dualA)).rows])
+      for (const row of [...(await records(dualA)).rows]) {
         expect(row.has_legal_identity).toBeNull();
+      }
     });
 
     it("a donor, a missionary, a person with no membership, a platform operator and the staff of a suspended organization get no worker; anon and service_role may not execute it", async () => {
@@ -474,11 +489,13 @@ describe.skipIf(!ADMIN_URL)(
           ).code,
         ).toBe("42501");
 
-        for (const reason of ["", "   ", "\u200b ", "\u00a0\u2003"])
+        for (const reason of ["", "   ", "\u200b ", "\u00a0\u2003"]) {
           expect(await reveal(admin, id.pK, reason)).toMatchObject({
             code: "22023",
             message: "A reason is required",
           });
+        }
+
         expect(await reveal(admin, id.pZ, "check")).toMatchObject({
           code: "P0002",
           message: "No Party with that id in this organization",
@@ -848,7 +865,9 @@ describe.skipIf(!ADMIN_URL)(
         await db?.end();
       } finally {
         try {
-          if (created) await admin.query(`drop database ${name} with (force)`);
+          if (created) {
+            await admin.query(`drop database ${name} with (force)`);
+          }
         } finally {
           await admin.end();
         }

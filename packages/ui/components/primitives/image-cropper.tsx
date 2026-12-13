@@ -127,7 +127,9 @@ export function ImageCropper({
   }, []);
 
   const handleSave = useCallback(async () => {
-    if (!state.croppedAreaPixels || processingRef.current) return;
+    if (!state.croppedAreaPixels || processingRef.current) {
+      return;
+    }
 
     processingRef.current = true;
     dispatch({ type: "setIsProcessing", isProcessing: true });
@@ -163,7 +165,9 @@ export function ImageCropper({
   ]);
 
   const handleCancel = useCallback(() => {
-    if (state.isProcessing) return;
+    if (state.isProcessing) {
+      return;
+    }
 
     dispatch({ type: "reset" });
     processingRef.current = false;

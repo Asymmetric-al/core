@@ -173,20 +173,34 @@ function matchesFilters(
   for (const f of filters) {
     const actual = (row as Record<string, unknown>)[f.col];
 
-    if (f.op === "eq" && actual !== f.val) return false;
+    if (f.op === "eq" && actual !== f.val) {
+      return false;
+    }
 
-    if (f.op === "neq" && actual === f.val) return false;
+    if (f.op === "neq" && actual === f.val) {
+      return false;
+    }
 
-    if (f.op === "in" && !f.vals.includes(actual)) return false;
+    if (f.op === "in" && !f.vals.includes(actual)) {
+      return false;
+    }
 
-    if (f.op === "is" && actual !== f.val) return false;
+    if (f.op === "is" && actual !== f.val) {
+      return false;
+    }
 
-    if (f.op === "notIs" && actual === f.val) return false;
+    if (f.op === "notIs" && actual === f.val) {
+      return false;
+    }
 
     if (f.op === "lte") {
-      if (typeof actual !== "string" || typeof f.val !== "string") return false;
+      if (typeof actual !== "string" || typeof f.val !== "string") {
+        return false;
+      }
 
-      if (new Date(actual).getTime() > new Date(f.val).getTime()) return false;
+      if (new Date(actual).getTime() > new Date(f.val).getTime()) {
+        return false;
+      }
     }
   }
 
@@ -201,7 +215,9 @@ function createFakeAdminClient() {
       if (fakeState.customRpcHandler) {
         const custom = await fakeState.customRpcHandler(fnName, params);
 
-        if (custom !== null) return custom;
+        if (custom !== null) {
+          return custom;
+        }
       }
 
       if (fnName === "prepare_media_upload_token") {
@@ -389,9 +405,13 @@ function createFakeAdminClient() {
       throw new Error(`Unexpected RPC: ${fnName}`);
     },
     from(table: string) {
-      if (table === "ministry_media_uploads") return ministryUploadsTable();
+      if (table === "ministry_media_uploads") {
+        return ministryUploadsTable();
+      }
 
-      if (table === "donor_avatar_uploads") return donorAvatarUploadsTable();
+      if (table === "donor_avatar_uploads") {
+        return donorAvatarUploadsTable();
+      }
 
       if (table !== "media_assets") {
         throw new Error(`Unexpected table: ${table}`);
@@ -461,7 +481,9 @@ function createFakeAdminClient() {
 
       const builder = {
         select(_columns?: string, opts?: { count?: "exact"; head?: boolean }) {
-          if (opts?.head) wantCountOnly = true;
+          if (opts?.head) {
+            wantCountOnly = true;
+          }
 
           return builder;
         },
@@ -1070,7 +1092,9 @@ describe("media-store custody and Sharp sanitization", () => {
 
     expect(read.notModified).toBe(false);
 
-    if (!read.notModified) await read.stream.cancel();
+    if (!read.notModified) {
+      await read.stream.cancel();
+    }
 
     const downloads = fakeState.downloadCalls.length;
 
@@ -2274,7 +2298,9 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
       assetId,
     });
 
-    if (!first.notModified) await first.stream.cancel();
+    if (!first.notModified) {
+      await first.stream.cancel();
+    }
 
     for (const header of ['"x,*,y"', '"abc", *', '*, W/"other"']) {
       const read = await readMediaVariant(authA, {
@@ -2285,7 +2311,9 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
 
       expect(read.notModified, `If-None-Match: ${header}`).toBe(false);
 
-      if (!read.notModified) await read.stream.cancel();
+      if (!read.notModified) {
+        await read.stream.cancel();
+      }
     }
 
     for (const header of [
@@ -2359,7 +2387,10 @@ describe("#2773 (WP6 rest, pull request 2): media-store before any screen calls 
       assetId,
     });
 
-    if (read.notModified) throw new Error("expected a body");
+    if (read.notModified) {
+      throw new Error("expected a body");
+    }
+
     const reader = read.stream.getReader();
     const pending = reader.read();
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -2396,12 +2427,13 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
       version: 1,
     });
 
-    if (uploadedBy)
+    if (uploadedBy) {
       fakeState.ministryUploads.set(assetId, {
         tenant_id: tenantA,
         asset_id: assetId,
         created_by: uploadedBy,
       });
+    }
   }
 
   it("Web Studio's lane refuses a missionary's upload with the missing-asset refusal and writes nothing", async () => {
@@ -2473,10 +2505,12 @@ describe("WP7 2a: finalize lanes (never-item 3)", () => {
       error: null,
     });
 
-    for (const assetId of [another, unmarked])
+    for (const assetId of [another, unmarked]) {
       await expect(
         finalizeMediaUpload(missionary, { assetId, ...ministry }),
       ).rejects.toMatchObject({ status: 404 });
+    }
+
     expect(fakeState.downloadCalls).toEqual([]);
     expect(fakeState.rows.get(another)!.status).toBe("uploading");
     expect(
@@ -3032,7 +3066,9 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
 
       let finishError = staleToken;
       fakeState.customRpcHandler = async (fnName) => {
-        if (fnName === firstRefusal) return { data: null, error: staleToken };
+        if (fnName === firstRefusal) {
+          return { data: null, error: staleToken };
+        }
 
         switch (fnName) {
           case "open_media_purge_run":

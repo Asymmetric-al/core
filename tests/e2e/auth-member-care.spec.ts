@@ -96,7 +96,10 @@ test.describe("Member Care on the caller's session (D-18, AL-2678: the subject m
   });
 
   test.afterAll(async () => {
-    if (!env?.dbUrl) return;
+    if (!env?.dbUrl) {
+      return;
+    }
+
     await withOwner(env, async (db) => {
       await db.query(
         "delete from public.member_care_private_notes where missionary_id = $1",

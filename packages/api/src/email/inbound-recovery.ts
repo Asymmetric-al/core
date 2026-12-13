@@ -61,7 +61,10 @@ export async function recoverInboundReplies(
   const dispatchMessage =
     deps?.dispatchInboundMessage ?? dispatchInboundMessage;
 
-  if (!(await checkActive(client, tenantId))) return "deferred";
+  if (!(await checkActive(client, tenantId))) {
+    return "deferred";
+  }
+
   const messages = await listMessages(apiKey, MAX_MESSAGES);
   const cutoff = Date.now() - LOOKBACK_MS;
   let incomplete = false;
@@ -74,7 +77,9 @@ export async function recoverInboundReplies(
       continue;
     }
 
-    if (received < cutoff) continue;
+    if (received < cutoff) {
+      continue;
+    }
 
     try {
       const { data, error } = await storeMessage(
@@ -94,10 +99,13 @@ export async function recoverInboundReplies(
         },
       );
 
-      if (error || !isRecord(data))
+      if (error || !isRecord(data)) {
         throw new Error("Inbound store unavailable");
+      }
 
-      if (data.skipped === true) continue;
+      if (data.skipped === true) {
+        continue;
+      }
 
       if (
         data.stored !== true ||
@@ -115,18 +123,21 @@ export async function recoverInboundReplies(
           mail.id,
         );
 
-        if ("claimReleaseFailed" in result && result.claimReleaseFailed)
+        if ("claimReleaseFailed" in result && result.claimReleaseFailed) {
           reportFailure?.(
             releaseFailure(result.request.id, result.claimReleaseFailed),
           );
+        }
       } catch (error) {
         reportFailure?.({
           operation: "dispatch-message",
           messageId: data.id,
         });
 
-        if (error instanceof HandoffAndReleaseError)
+        if (error instanceof HandoffAndReleaseError) {
           reportFailure?.(releaseFailure(error.requestId, error.release));
+        }
+
         throw error;
       }
     } catch {
@@ -134,7 +145,9 @@ export async function recoverInboundReplies(
     }
   }
 
-  if (incomplete) throw new Error("Inbound recovery incomplete");
+  if (incomplete) {
+    throw new Error("Inbound recovery incomplete");
+  }
 }
 
 export async function resumeDeferredInboundRecovery(
@@ -158,8 +171,10 @@ export async function resumeDeferredInboundRecovery(
     .order("updated_at", { ascending: true })
     .limit(limit);
 
-  if (error)
+  if (error) {
     throw new Error("inbound_recovery_resume_failed: " + error.message);
+  }
+
   const failures: DeferredRecoveryFailure[] = [];
 
   for (const settings of (data ?? []) as {
@@ -180,7 +195,9 @@ export async function resumeDeferredInboundRecovery(
         deps,
       );
 
-      if (recovery === "deferred") continue;
+      if (recovery === "deferred") {
+        continue;
+      }
     } catch {
       outcome = "incomplete";
     }
@@ -195,7 +212,9 @@ export async function resumeDeferredInboundRecovery(
         },
       );
 
-      if (error) throw error;
+      if (error) {
+        throw error;
+      }
     } catch {
       failures.push({
         operation: "record-inbound-outcome",
@@ -204,5 +223,7 @@ export async function resumeDeferredInboundRecovery(
     }
   }
 
-  if (failures.length) throw new DeferredRecoveryError(failures);
+  if (failures.length) {
+    throw new DeferredRecoveryError(failures);
+  }
 }

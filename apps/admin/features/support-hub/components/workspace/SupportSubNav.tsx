@@ -259,11 +259,16 @@ function MobileTabSelect({ tabs, activeHref }: MobileTabSelectProps) {
 
   // Client navigation keeps the shell and its state, like the desktop tabs.
   const handleChange = (href: string | null) => {
-    if (href === null) return;
+    if (href === null) {
+      return;
+    }
+
     startNavigation(() => router.push(href));
   };
 
-  if (!active) return null;
+  if (!active) {
+    return null;
+  }
 
   return (
     <div className="md:hidden">

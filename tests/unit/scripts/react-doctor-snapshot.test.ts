@@ -53,8 +53,9 @@ function fixture() {
 afterEach(() => {
   vi.unstubAllEnvs();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("React Doctor disposable source snapshots", () => {

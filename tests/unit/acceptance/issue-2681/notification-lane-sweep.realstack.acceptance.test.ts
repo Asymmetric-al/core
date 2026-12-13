@@ -237,10 +237,11 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const offRecords: string[] = [];
 
-        for (let i = 0; i < 51; i += 1)
+        for (let i = 0; i < 51; i += 1) {
           offRecords.push(
             await laneRecord(db, off.tenant, { nextIn: -3_600 - i }),
           );
+        }
 
         const pastDeadline = await laneRecord(db, old.tenant, {
           createdIn: -8 * 3_600,
@@ -532,10 +533,11 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const backlog: string[] = [];
 
-        for (let i = 0; i < 51; i += 1)
+        for (let i = 0; i < 51; i += 1) {
           backlog.push(
             await laneRecord(db, big.tenant, { nextIn: -3_600 - i }),
           );
+        }
 
         const newer = await laneRecord(db, small.tenant, {
           channel: "email",

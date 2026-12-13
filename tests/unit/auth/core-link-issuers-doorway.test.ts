@@ -112,7 +112,9 @@ function request(
 }
 
 async function settle() {
-  while (h.after.length) await h.after.shift()!();
+  while (h.after.length) {
+    await h.after.shift()!();
+  }
 }
 
 describe.each([
@@ -123,8 +125,12 @@ describe.each([
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
     h.after.length = 0;
 
-    for (const fn of Object.values(h))
-      if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
+    for (const fn of Object.values(h)) {
+      if (typeof fn === "function" && "mockReset" in fn) {
+        fn.mockReset();
+      }
+    }
+
     h.sender.mockResolvedValue(SENDER);
     h.deliver.mockResolvedValue({ status: "sent" });
     h.refuse.mockResolvedValue(null);

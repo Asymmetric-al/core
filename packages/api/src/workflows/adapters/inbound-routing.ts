@@ -445,7 +445,9 @@ async function resumeMatchingPendingReviews(
       bcc_recipients: string[];
     } | null;
 
-    if (!email) return false;
+    if (!email) {
+      return false;
+    }
 
     const recipients = [
       ...(email.to_recipients ?? []),

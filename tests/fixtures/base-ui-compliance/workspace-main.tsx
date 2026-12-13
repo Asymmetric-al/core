@@ -31,8 +31,9 @@ function WorkspaceContracts() {
 
   useEffect(() => {
     const navigate = (event: Event) => {
-      if (event instanceof CustomEvent && typeof event.detail === "string")
+      if (event instanceof CustomEvent && typeof event.detail === "string") {
         setDestination(event.detail);
+      }
     };
 
     const signOut = () => setSignOutCalls((count) => count + 1);
@@ -64,7 +65,7 @@ function WorkspaceContracts() {
     </div>
   );
 
-  if (shared)
+  if (shared) {
     return (
       <main className="min-h-svh bg-background text-foreground p-4">
         <NavigationCommandPalette
@@ -76,6 +77,7 @@ function WorkspaceContracts() {
         {content}
       </main>
     );
+  }
 
   const page = analytics ? <AnalyticsPage /> : content;
 

@@ -32,15 +32,22 @@ async function blockedOrSettled(
   const end = Date.now() + ms;
 
   for (;;) {
-    if (settled) return false;
+    if (settled) {
+      return false;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) return true;
+    if (r.rows[0].blocked) {
+      return true;
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(
         `backend ${waiter} neither finished nor waited on ${holder}`,
       );
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -81,11 +88,12 @@ describe.skipIf(!ADMIN_URL)(
         [id, T],
       );
 
-      if (profile)
+      if (profile) {
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
           [T, profile, id],
         );
+      }
 
       return id;
     }
@@ -93,13 +101,14 @@ describe.skipIf(!ADMIN_URL)(
     const keysOf = async (rows: Record<string, string>) => {
       const out: Record<string, string | null> = {};
 
-      for (const [table, row] of Object.entries(rows))
+      for (const [table, row] of Object.entries(rows)) {
         out[table] = (
           await admin.query(
             `select ministry_assignment_id as a from public.${table} where id = $1`,
             [row],
           )
         ).rows[0].a;
+      }
 
       return out;
     };
@@ -166,7 +175,10 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     beforeAll(async () => {
-      for (const client of [admin, c1, c2]) await client.connect();
+      for (const client of [admin, c1, c2]) {
+        await client.connect();
+      }
+
       c1pid = await backendPid(c1);
       c2pid = await backendPid(c2);
       await admin.query(
@@ -214,14 +226,18 @@ describe.skipIf(!ADMIN_URL)(
         ],
         ["delete from public.tenants where id = $1", [T]],
         ["delete from auth.users where id = any($1::uuid[])", [logins]],
-      ] as const)
+      ] as const) {
         try {
           await admin.query(sql, [...params]);
         } catch (e) {
           failures.push(`${sql}: ${String(e)}`);
         }
+      }
 
-      for (const client of [admin, c1, c2]) await client.end();
+      for (const client of [admin, c1, c2]) {
+        await client.end();
+      }
+
       expect(failures, "the interleaving fixture's cleanup").toEqual([]);
     });
 
@@ -291,11 +307,12 @@ describe.skipIf(!ADMIN_URL)(
       ).toBe("0");
       const after = await readReport(admin);
 
-      for (const table of ["posts", "missionary_tasks", "donors"])
+      for (const table of ["posts", "missionary_tasks", "donors"]) {
         expect([table, delta(after, before, table).invalid]).toEqual([
           table,
           0,
         ]);
+      }
 
       const repaired = (await repairOnDisposable(admin)).filter((row) =>
         [post, task, donor].includes(row.row_id as string),
@@ -349,8 +366,8 @@ describe.skipIf(!ADMIN_URL)(
         "none to one: S2 gives a worker with no login that login",
         "that worker's key, since it is then the sole assignment",
       ],
-    ] as const)
-      for (const first of ["children", "link"] as const)
+    ] as const) {
+      for (const first of ["children", "link"] as const) {
         it(`F3 (fix round of pull request 2859), ${race}, ${first === "children" ? "S1's children written first" : "S2's link first"}: one row of each of the five tables the derivation serves ends with ${owner}, whichever commits last (red: ${first === "children" ? "S2 does not wait and the rows keep what S1 derived" : "S1 does not wait and derives from what it saw"})`, async () => {
           const P = await login();
           const { expected, link } = await linking(kind, P);
@@ -391,6 +408,8 @@ describe.skipIf(!ADMIN_URL)(
             await waiter.query("rollback").catch(() => undefined);
           }
         });
+      }
+    }
 
     it("9. item 3: the repair locks the rows it reads, so when another session changes a wrong key and commits while the repair waits, the old key it reports is the key it replaced (red: the key it read before it waited)", async () => {
       const P = await login();
@@ -558,7 +577,10 @@ describe.skipIf(!ADMIN_URL)(
       const m = await movable();
       await c1.query("begin");
 
-      for (const login of m.ascending) await c1.query(KEY_LOCK, [T, login]);
+      for (const login of m.ascending) {
+        await c1.query(KEY_LOCK, [T, login]);
+      }
+
       await c1.query(
         "select 1 from public.missionary_tasks where id = $1 for update",
         [m.task],
@@ -616,7 +638,10 @@ describe.skipIf(!ADMIN_URL)(
 
       const move = codeOf(
         (async () => {
-          for (const login of m.ascending) await c1.query(KEY_LOCK, [T, login]);
+          for (const login of m.ascending) {
+            await c1.query(KEY_LOCK, [T, login]);
+          }
+
           await c1.query(
             "select 1 from public.missionary_tasks where id = $1 for update",
             [m.task],

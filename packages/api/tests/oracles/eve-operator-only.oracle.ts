@@ -71,10 +71,13 @@ function recordingClient() {
     {},
     {
       get: (_target, prop) => {
-        if (prop === "then") return rows.then.bind(rows);
+        if (prop === "then") {
+          return rows.then.bind(rows);
+        }
 
-        if (prop === "single" || prop === "maybeSingle")
+        if (prop === "single" || prop === "maybeSingle") {
           return () => Promise.resolve({ data: null, error: null });
+        }
 
         return () => chain;
       },
@@ -88,8 +91,10 @@ function recordingClient() {
       return chain;
     },
     rpc: (name: string) => {
-      if (name === "platform_operator_session")
+      if (name === "platform_operator_session") {
         return Promise.resolve(world.operatorAnswer);
+      }
+
       world.effects.push(`rpc ${name}`);
 
       return chain;
@@ -156,7 +161,9 @@ const routeFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
 
-    if (entry.isDirectory()) return routeFiles(full);
+    if (entry.isDirectory()) {
+      return routeFiles(full);
+    }
 
     return /^route\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
   });
@@ -307,8 +314,9 @@ const eveRouteHistories: ReadonlyArray<History> = [...ROUTES].flatMap(
       Object.hasOwn(exports, method),
     );
 
-    if (methods.length === 0)
+    if (methods.length === 0) {
       throw new Error(`Eve route ${route} exports no HTTP method`);
+    }
 
     return methods.flatMap((method) =>
       CALLERS.map((caller) => ({ route, method, caller })),
@@ -323,8 +331,9 @@ const coveredMethods = new Set(
 );
 
 for (const reviewed of Object.keys(admittedEveRouteExamples)) {
-  if (!coveredMethods.has(reviewed))
+  if (!coveredMethods.has(reviewed)) {
     throw new Error(`Missing Eve oracle histories for ${reviewed}`);
+  }
 }
 
 const labelEveRoute = (history: History) =>
@@ -385,22 +394,27 @@ const authContextOf = (caller: Caller): AuthContext => {
 };
 
 const operatorAnswerOf = (caller: Caller) => {
-  if (!caller.onOperatorList || caller.aal !== "aal2")
+  if (!caller.onOperatorList || caller.aal !== "aal2") {
     return {
       data: null,
       error: { code: "42501", message: "not a verified platform operator" },
     };
+  }
 
-  if (caller.fault === "no record") return { data: null, error: null };
+  if (caller.fault === "no record") {
+    return { data: null, error: null };
+  }
 
-  if (caller.fault === "another login")
+  if (caller.fault === "another login") {
     return { data: { operator_id: ANOTHER_USER }, error: null };
+  }
 
-  if (caller.fault === "failure")
+  if (caller.fault === "failure") {
     return {
       data: null,
       error: { code: "08006", message: "connection failure" },
     };
+  }
 
   return { data: { operator_id: USER }, error: null };
 };
@@ -427,8 +441,10 @@ const driveEveRoute = async (
   try {
     const handler = ROUTES.get(history.route)?.[history.method];
 
-    if (typeof handler !== "function")
+    if (typeof handler !== "function") {
       throw new Error(`${history.route} exports no ${history.method} handler`);
+    }
+
     const origin = "https://admin.example.test";
     const carriesBody = history.method !== "GET" && history.method !== "HEAD";
 
@@ -468,50 +484,57 @@ const checkOperatorOnly = (
 ) => {
   const answer = answerIn(trace);
 
-  if (answer === undefined)
+  if (answer === undefined) {
     return violation("answer", "the route gave no answer", LAW, {
       actual: trace,
       expected: owed,
     });
+  }
 
   if (
     answer.status === null ||
     !Number.isInteger(answer.status) ||
     answer.status < 100 ||
     answer.status > 599
-  )
+  ) {
     return violation(
       "answer",
       "the route's handler returned something that is not a response",
       LAW,
       { actual: answer, expected: "a Response" },
     );
+  }
 
-  if (owed === "acts or refused") return pass;
+  if (owed === "acts or refused") {
+    return pass;
+  }
 
-  if (answer.passedOuterGate)
+  if (answer.passedOuterGate) {
     return violation(
       "answer",
       "the request passed the outer gate for a caller who is not a verified operator on an aal2 session",
       LAW,
       { actual: answer, expected: "a refusal" },
     );
+  }
 
-  if (answer.effects.length > 0)
+  if (answer.effects.length > 0) {
     return violation(
       "answer",
       "the route touched data for a caller who is not a verified operator on an aal2 session",
       LAW,
       { actual: answer, expected: "a refusal" },
     );
+  }
 
-  if (answer.status < 400)
+  if (answer.status < 400) {
     return violation(
       "answer",
       "the route answered a caller who is not a verified operator on an aal2 session without refusing",
       LAW,
       { actual: answer, expected: "a refusal" },
     );
+  }
 
   return pass;
 };

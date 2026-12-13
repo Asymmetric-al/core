@@ -35,7 +35,10 @@ async function listen(): Promise<Listener> {
     port: (server.address() as net.AddressInfo).port,
     connections: () => connections,
     close: () => {
-      for (const socket of sockets) socket.destroy();
+      for (const socket of sockets) {
+        socket.destroy();
+      }
+
       server.close();
     },
   };
@@ -59,7 +62,9 @@ async function loadRoutes(env: Record<string, string>) {
   vi.stubEnv("PAYLOAD_SECRET", "route-guard-test-secret");
   vi.stubEnv("VERCEL_ENV", "production");
 
-  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+  for (const [key, value] of Object.entries(env)) {
+    vi.stubEnv(key, value);
+  }
 
   const rest =
     await import("../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");

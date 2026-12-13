@@ -640,9 +640,11 @@ describe.skipIf(!ADMIN_URL)(
         const others: string[] = [];
         const expected: string[] = [];
 
-        for (const from of PROVIDER_STATUSES)
+        for (const from of PROVIDER_STATUSES) {
           for (const to of PROVIDER_STATUSES) {
-            if (edges.has(`${from}>${to}`)) continue;
+            if (edges.has(`${from}>${to}`)) {
+              continue;
+            }
 
             const r = await guardUpdate(
               db,
@@ -654,6 +656,7 @@ describe.skipIf(!ADMIN_URL)(
             others.push(`${from}>${to}: ${refusal(r)}`);
             expected.push(`${from}>${to}: 23514 provider_request_bad_move`);
           }
+        }
 
         expect(others).toHaveLength(81 - edges.size);
         expect(others).toEqual(expected);

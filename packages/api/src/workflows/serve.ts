@@ -66,15 +66,20 @@ const unavailable = (code: string) =>
   );
 
 export const PUT: RequestHandler = async (request, context) => {
-  if (originRefused) return unavailable("job_sync_origin_invalid");
+  if (originRefused) {
+    return unavailable("job_sync_origin_invalid");
+  }
 
   if (
     request.headers.has("x-inngest-signature") ||
     !carriesReleaseProof(request, process.env.VERCEL_AUTOMATION_BYPASS_SECRET)
-  )
+  ) {
     return signed.PUT(request, context);
+  }
 
-  if (!released || !serveOrigin) return unavailable("job_sync_origin_unset");
+  if (!released || !serveOrigin) {
+    return unavailable("job_sync_origin_unset");
+  }
 
   return released.PUT(
     new NextRequest(new URL(servePath, serveOrigin), { method: "PUT" }),

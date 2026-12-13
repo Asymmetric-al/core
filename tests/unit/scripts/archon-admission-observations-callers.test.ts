@@ -208,8 +208,9 @@ beforeEach(() => {
   };
   state.github = {
     issue: vi.fn(async (number: number) => {
-      if (!issues.has(number))
+      if (!issues.has(number)) {
         throw Object.assign(new Error("Not found"), { status: 404 });
+      }
 
       return structuredClone(issues.get(number));
     }),
@@ -240,8 +241,9 @@ beforeEach(() => {
         route.split("/contents/")[1]?.split("?")[0] ?? "",
       );
 
-      if (!sources.has(relative))
+      if (!sources.has(relative)) {
         throw Object.assign(new Error("Not found"), { status: 404 });
+      }
 
       return {
         data: {
@@ -352,8 +354,10 @@ describe("selector admission observations through facts.ts", () => {
       ),
     );
 
-    for (const number of [50, 51, 52, 53, 54])
+    for (const number of [50, 51, 52, 53, 54]) {
       issues.set(number, issue(number));
+    }
+
     const ledger = await facts();
     expect(ledger.input.items["#12"].value.dependencies).toEqual([
       { kind: "dispatch", targetId: "#50", requires: "dispatch-ready" },
@@ -555,8 +559,9 @@ describe("selector admission observations through facts.ts", () => {
   it("does not interpret an unavailable native dependency endpoint as no dependencies", async () => {
     const actual = state.github.paginate.getMockImplementation();
     state.github.paginate.mockImplementation(async (route: string) => {
-      if (route.includes("/12/dependencies/blocked_by"))
+      if (route.includes("/12/dependencies/blocked_by")) {
         throw Object.assign(new Error("Endpoint unavailable"), { status: 404 });
+      }
 
       return actual(route);
     });
@@ -778,10 +783,12 @@ describe("fresh admission observation contract", () => {
           if (
             unavailableNative &&
             url.pathname === `${prefix}/issues/12/dependencies/blocked_by`
-          )
+          ) {
             return new Response(JSON.stringify({ message: "Not Found" }), {
               status: 404,
             });
+          }
+
           const key = `${url.pathname}${url.searchParams.get("page") === "2" ? "?page=2" : ""}`;
           const page = pages.get(key);
           let body = page?.body;
@@ -791,9 +798,11 @@ describe("fresh admission observation contract", () => {
               `^${prefix}/issues/(\\d+)(/(?:comments|dependencies/blocked_by))?$`,
             ).exec(url.pathname);
 
-            if (match && issues.has(Number(match[1])))
+            if (match && issues.has(Number(match[1]))) {
               body = match[2] ? [] : issues.get(Number(match[1]));
-            else unexpected.push(key);
+            } else {
+              unexpected.push(key);
+            }
           }
 
           return new Response(JSON.stringify(body ?? []), {
@@ -948,7 +957,9 @@ describe("fresh admission observation contract", () => {
     expect(missing.input.items["#50"].status).toBe("missing");
     const original = state.github.issue.getMockImplementation();
     state.github.issue.mockImplementation(async (target: number) => {
-      if (target === 50) throw new Error("API unavailable");
+      if (target === 50) {
+        throw new Error("API unavailable");
+      }
 
       return original(target);
     });

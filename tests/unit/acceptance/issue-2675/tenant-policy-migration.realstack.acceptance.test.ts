@@ -469,8 +469,10 @@ describe.skipIf(!ADMIN_URL)(
       ...USERS,
       ...ROWS.map((r) => r[0]),
       ..."dSG dMG dDON dOther dB misMG misMIS misB g1 g2 g3 g4 g5".split(" "),
-    ])
+    ]) {
       id[k] = randomUUID();
+    }
+
     const as = asRole(db, id);
     const q = (k: string) => `'${id[k]}'`;
 
@@ -564,24 +566,27 @@ describe.skipIf(!ADMIN_URL)(
         ["dDON", "TA", "UDON"],
         ["dOther", "TA", null],
         ["dB", "TB", null],
-      ] as const)
+      ] as const) {
         await insertRow("donors", {
           id: q(d),
           tenant_id: q(tenant),
           profile_id: profile ? q(profile) : "null",
           email: `'${d.toLowerCase()}-${id[d]}@example.org'`,
         });
+      }
 
       for (const [m, tenant, profile] of [
         ["misMG", "TA", "UMG"],
         ["misMIS", "TA", "UMIS"],
         ["misB", "TB", null],
-      ] as const)
+      ] as const) {
         await insertRow("missionaries", {
           id: q(m),
           tenant_id: q(tenant),
           profile_id: profile ? q(profile) : "null",
         });
+      }
+
       await db.query(
         `update public.missionaries set party_id = id where id in (${q("misMG")}, ${q("misMIS")}, ${q("misB")});
          update public.donors set party_id = id where id in (${q("dSG")}, ${q("dDON")}, ${q("dOther")}, ${q("dB")});
@@ -601,13 +606,15 @@ describe.skipIf(!ADMIN_URL)(
         ["g3", "TA", "dOther", "misMG"],
         ["g4", "TA", "dDON", "misMIS"],
         ["g5", "TB", "dB", "misB"],
-      ] as const)
+      ] as const) {
         await insertRow("donations", {
           id: q(g),
           tenant_id: q(tenant),
           donor_id: q(donor),
           missionary_id: q(missionary),
         });
+      }
+
       await db.query("set local session_replication_role = origin");
     }
 
@@ -768,8 +775,9 @@ describe.skipIf(!ADMIN_URL)(
             // current_tenant_id keeps the PUBLIC EXECUTE that #2270 (C1)
             // pins for the invoker helpers; anon still reaches no row, since
             // it may not call the resolver beneath it.
-            if (f.fn !== "authz.current_tenant_id()")
+            if (f.fn !== "authz.current_tenant_id()") {
               expect(f.anon, f.fn as string).toBe(false);
+            }
           }
 
           const staffRead = await rows(
@@ -965,7 +973,7 @@ describe.skipIf(!ADMIN_URL)(
             "member_care_private_notes",
             "member_care_requirements",
             "field_policies",
-          ])
+          ]) {
             for (const [u, m] of callers) {
               const r = await as(
                 "authenticated",
@@ -978,6 +986,7 @@ describe.skipIf(!ADMIN_URL)(
                 new RegExp(`permission denied for table ${t}`),
               );
             }
+          }
         }));
 
       it("a donor-class or missionary-class member reads no row of a staff-only table, which a staff member of the tenant does read; care-only tables admit member_care only (AL-2677 WP4b part 1, D-18) (D-18, AL-2678: external_identifiers joins the staff-only tables with a typed target) (D-18, AL-2677 WP4b Wave 3: pdf_templates moves from no grant to a tenant-admin read, so a non-admin staff member reads no row of it)", () =>
@@ -989,7 +998,7 @@ describe.skipIf(!ADMIN_URL)(
             ...CARE_ONLY,
             ...NOBODY,
             ...ADMIN_ONLY,
-          ])
+          ]) {
             await insertRow(t, {
               tenant_id: q("TA"),
               ...(t === "member_care_private_notes"
@@ -997,6 +1006,8 @@ describe.skipIf(!ADMIN_URL)(
                 : {}),
               ...(t === "external_identifiers" ? EXTERNAL_TARGET : {}),
             });
+          }
+
           await db.query("set local session_replication_role = origin");
 
           for (const t of [
@@ -1367,9 +1378,12 @@ describe.skipIf(!ADMIN_URL)(
         tx(async () => {
           await replica(true);
 
-          for (const t of ["assets", "campaigns", "funds"])
-            for (const tenant of ["TA", "TB"])
+          for (const t of ["assets", "campaigns", "funds"]) {
+            for (const tenant of ["TA", "TB"]) {
               await insertRow(t, { tenant_id: q(tenant) });
+            }
+          }
+
           await replica(false);
 
           for (const t of ["assets", "campaigns", "funds"]) {
@@ -1619,7 +1633,7 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(left).toEqual([]);
 
-          for (const t of ["pdf_templates", "crm_record_links"])
+          for (const t of ["pdf_templates", "crm_record_links"]) {
             for (const sql of [
               `insert into public.${t} (tenant_id) values (${q("TA")})`,
               `update public.${t} set tenant_id = tenant_id where tenant_id = ${q("TA")}`,
@@ -1635,6 +1649,7 @@ describe.skipIf(!ADMIN_URL)(
                 new RegExp(`permission denied for table ${t}`),
               );
             }
+          }
         }));
 
       // Amended by council R1 (record D-18): the commenter read and the
@@ -1668,12 +1683,14 @@ describe.skipIf(!ADMIN_URL)(
             review_state: "'approved'",
           });
 
-          for (const u of ["UADM", "UP"])
+          for (const u of ["UADM", "UP"]) {
             await insertRow("post_comments", {
               post_id: `'${post}'`,
               user_id: q(u),
               content: "'hello'",
             });
+          }
+
           await replica(false);
 
           const profile = await as(
@@ -1700,7 +1717,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(defined).toBe(shipped);
 
-          if (!defined) return;
+          if (!defined) {
+            return;
+          }
 
           const authors = async (u: User, m?: string) => {
             const r = await as(
@@ -1753,11 +1772,12 @@ describe.skipIf(!ADMIN_URL)(
             ],
           };
 
-          for (const [bucket, [a, b]] of Object.entries(paths))
+          for (const [bucket, [a, b]] of Object.entries(paths)) {
             await db.query(
               "insert into storage.objects (bucket_id, name, owner) values ($1, $2, $4), ($1, $3, $4)",
               [bucket, a, b, id.UP],
             );
+          }
 
           for (const [bucket, [a]] of Object.entries(paths)) {
             const read = await as(
@@ -1876,7 +1896,7 @@ describe.skipIf(!ADMIN_URL)(
 
             // A blank header answers exactly as an omitted one, for a caller
             // with one row there and for one with two.
-            for (const sub of ["UP", "USG"] as User[])
+            for (const sub of ["UP", "USG"] as User[]) {
               expect(
                 await outcome(
                   sub,
@@ -1885,6 +1905,7 @@ describe.skipIf(!ADMIN_URL)(
                 ),
                 `${sub} ${sql}`,
               ).toEqual(await outcome(sub, { "x-asym-tenant": id.TA! }, sql));
+            }
           }
 
           // The command resolves the row the upper-case header names, not
@@ -1904,11 +1925,12 @@ describe.skipIf(!ADMIN_URL)(
             (await outcome("UP", { "x-asym-tenant": "garbage" }, donors)).code,
           ).toBe("22P02");
 
-          for (const sub of ["UP", "USG"] as User[])
+          for (const sub of ["UP", "USG"] as User[]) {
             expect(
               await outcome(sub, { "x-asym-tenant": " " }, donors),
               sub,
             ).toEqual(await outcome(sub, undefined, donors));
+          }
         }));
 
       it("defect 9: with no assignment header, a person with a staff and a donor row in the tenant passes no staff check of the member directory; naming the staff row does (D-18: AL-2676, D-16 ruling on caller_assignment Q3: drops USG no-header call, asserts directory message, and requires x-asym-tenant for UADM one-row fallback)", () =>
@@ -2160,8 +2182,9 @@ describe.skipIf(!ADMIN_URL)(
           await replica(true);
 
           for (const t of tables) {
-            if (t !== "gift_disputes")
+            if (t !== "gift_disputes") {
               await insertRow(t, { tenant_id: q("TA"), ...(subject[t] ?? {}) });
+            }
           }
 
           for (const [t, given] of Object.entries(pinnedRow)) {
@@ -2241,11 +2264,12 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(there[0]!.n, t).toBeGreaterThan(0);
 
-            for (const [u, headers] of callers)
+            for (const [u, headers] of callers) {
               expect(
                 await count(u, headers, t),
                 `${t} ${u} ${JSON.stringify(headers)}`,
               ).toBe(0);
+            }
           }
 
           // Positive controls: with both headers the subject's rows come back.
@@ -2358,13 +2382,15 @@ describe.skipIf(!ADMIN_URL)(
           for (const [donor, tenant] of [
             [mine, "TA"],
             [theirs, "TB"],
-          ] as const)
+          ] as const) {
             await insertRow("donors", {
               id: `'${donor}'`,
               tenant_id: q(tenant),
               profile_id: `'${user}'`,
               email: `'${donor}@example.org'`,
             });
+          }
+
           await db.query(
             `update public.donors set party_id = id where id in ('${mine}', '${theirs}');
              insert into public.parties (id, tenant_id, display_name) select id, tenant_id, 'acc2675' from public.donors where id in ('${mine}', '${theirs}');
@@ -2408,7 +2434,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const subselects: { n: string; alias: string; where: string }[] = [];
 
-          for (const { n, e } of policies)
+          for (const { n, e } of policies) {
             for (const m of e.matchAll(
               /FROM (donors d|support_agents a)\s+WHERE (?=\()/g,
             )) {
@@ -2417,8 +2443,11 @@ describe.skipIf(!ADMIN_URL)(
               let end = start;
 
               for (; end < e.length; end++) {
-                if (e[end] === "(") depth++;
-                else if (e[end] === ")" && --depth === 0) break;
+                if (e[end] === "(") {
+                  depth++;
+                } else if (e[end] === ")" && --depth === 0) {
+                  break;
+                }
               }
 
               subselects.push({
@@ -2427,17 +2456,19 @@ describe.skipIf(!ADMIN_URL)(
                 where: e.slice(start, end + 1),
               });
             }
+          }
 
           for (const table of [
             "donor_activities",
             "donor_feed_preferences",
             "donations",
             "support_notification_preferences",
-          ])
+          ]) {
             expect(
               subselects.some((s) => s.n.startsWith(`${table}: `)),
               table,
             ).toBe(true);
+          }
 
           const missing = subselects
             .filter(
@@ -2622,14 +2653,19 @@ describe.skipIf(!ADMIN_URL)(
           };
 
           // With UP's row in TA live, the object moves.
-          for (const o of objects) expect(await moved(o), o.bucket).toBe(true);
+          for (const o of objects) {
+            expect(await moved(o), o.bucket).toBe(true);
+          }
+
           await db.query(
             "update authz.memberships set revoked_at = now() where id = $1",
             [id.mPA],
           );
 
           // Revoked in TA and live in TB: it does not.
-          for (const o of objects) expect(await moved(o), o.bucket).toBe(false);
+          for (const o of objects) {
+            expect(await moved(o), o.bucket).toBe(false);
+          }
 
           // And both update policies test the path's tenant in USING.
           const using = await rows(
@@ -2640,8 +2676,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(using).toHaveLength(2);
 
-          for (const p of using)
+          for (const p of using) {
             expect(p.q, p.n as string).toContain("authz.caller_tenant_ids()");
+          }
         }));
     });
 
@@ -2719,11 +2756,12 @@ describe.skipIf(!ADMIN_URL)(
           "delete from supabase_migrations.schema_migrations where version >= '20261119135300'",
         );
 
-        for (const v of versions)
+        for (const v of versions) {
           await db.query(
             "insert into supabase_migrations.schema_migrations (version, name) values ($1, 'acc2675')",
             [v],
           );
+        }
       };
 
       const members = async () =>

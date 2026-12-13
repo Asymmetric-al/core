@@ -65,7 +65,10 @@ describe("the dev servers Playwright starts", () => {
     vi.stubEnv("CMS_LOCAL_STRICT", "");
     vi.stubEnv("PLAYWRIGHT_INCLUDE_DONOR", "");
 
-    for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+    for (const [key, value] of Object.entries(env)) {
+      vi.stubEnv(key, value);
+    }
+
     vi.resetModules();
     const config = (await import("../../playwright.config")).default;
     const servers = [config.webServer ?? []].flat();

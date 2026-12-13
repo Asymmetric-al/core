@@ -54,15 +54,21 @@ function harness({
     kill: vi.fn((signal: Signal) => {
       signals.push(signal);
 
-      if (exitsOn.includes(signal)) void exit(null, signal);
+      if (exitsOn.includes(signal)) {
+        void exit(null, signal);
+      }
 
       return true;
     }),
   });
 
   async function exit(code: number | null, signal: string | null = null) {
-    for (const stream of [child.stdout, child.stderr])
-      if (!stream.writableEnded) stream.end();
+    for (const stream of [child.stdout, child.stderr]) {
+      if (!stream.writableEnded) {
+        stream.end();
+      }
+    }
+
     await Promise.all([finished(child.stdout), finished(child.stderr)]).catch(
       () => {},
     );
@@ -645,8 +651,10 @@ describe("cleanEnvironment", () => {
   };
 
   beforeEach(() => {
-    for (const [key, value] of Object.entries(inherited))
+    for (const [key, value] of Object.entries(inherited)) {
       vi.stubEnv(key, value);
+    }
+
     vi.stubEnv("GITHUB_TOKEN", "ghp_secret");
     vi.stubEnv("GH_TOKEN", "gho_secret");
     vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-secret");

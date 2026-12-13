@@ -88,7 +88,9 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       ...headers,
     };
 
-    if (token) reqHeaders.authorization = `Bearer ${token}`;
+    if (token) {
+      reqHeaders.authorization = `Bearer ${token}`;
+    }
 
     const res = await fetch(`${baseUrl}/rest/v1/rpc/current_tenant_shell`, {
       method: "POST",

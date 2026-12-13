@@ -111,7 +111,9 @@ describe("public Payload JWT compatibility", () => {
 
     const encodedHeader = token.split(".")[0];
 
-    if (!encodedHeader) throw new Error("The SDK returned an empty JWT header");
+    if (!encodedHeader) {
+      throw new Error("The SDK returned an empty JWT header");
+    }
 
     const header: unknown = JSON.parse(
       Buffer.from(encodedHeader, "base64url").toString("utf8"),

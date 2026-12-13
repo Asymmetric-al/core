@@ -132,7 +132,10 @@ function req(basePath: string, path: string) {
 }
 
 function pathOf(value: string | null) {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const url = new URL(value, "http://localhost:25051");
 
   return `${url.pathname}${url.search}`;

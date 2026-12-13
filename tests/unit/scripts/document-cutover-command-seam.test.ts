@@ -109,7 +109,9 @@ afterEach(() => {
   vi.restoreAllMocks();
 
   for (const key of Object.keys(process.env)) {
-    if (!(key in savedEnv)) delete process.env[key];
+    if (!(key in savedEnv)) {
+      delete process.env[key];
+    }
   }
 
   Object.assign(process.env, savedEnv);
@@ -139,7 +141,9 @@ describe("#2066 command seam — env comes from deps, not the process", () => {
 
   it("stops the line on a production target named only in deps.env", async () => {
     for (const key of Object.keys(process.env)) {
-      if (key.startsWith("VERCEL_")) delete process.env[key];
+      if (key.startsWith("VERCEL_")) {
+        delete process.env[key];
+      }
     }
 
     const exitCode = await runDocumentCutoverCommand({
@@ -190,7 +194,10 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
 
     const [owner] = allowlist.owners;
 
-    if (!owner) throw new Error("allowlist.json lists no owner");
+    if (!owner) {
+      throw new Error("allowlist.json lists no owner");
+    }
+
     approvalCalls.authorizations = [];
     const store = new InMemoryDocumentCutoverProofStore();
 

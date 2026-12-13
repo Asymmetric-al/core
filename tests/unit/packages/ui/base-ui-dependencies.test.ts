@@ -34,8 +34,9 @@ describe("Base UI dependency contract", () => {
       ]) {
         const declared = manifest[section]?.["@base-ui/react"];
 
-        if (declared && declared !== version)
+        if (declared && declared !== version) {
           mismatches.push(`${file}: ${declared}`);
+        }
       }
     }
 

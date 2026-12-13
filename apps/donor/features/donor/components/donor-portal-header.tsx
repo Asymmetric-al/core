@@ -110,7 +110,10 @@ export function DonorPortalHeader() {
   const settingsActive = isSectionActive(pathname, SETTINGS_HREF);
 
   const signOut = () => {
-    if (signOutInFlight.current) return;
+    if (signOutInFlight.current) {
+      return;
+    }
+
     signOutInFlight.current = true;
     startSigningOut(async () => {
       await signOutClientSession().finally(() => {

@@ -84,7 +84,9 @@ export function CommentsDialog({
     queryFn: async () => {
       const res = await ownApiFetch(`/api/posts/${postId}/comments`);
 
-      if (!res.ok) throw new Error("Failed to fetch comments");
+      if (!res.ok) {
+        throw new Error("Failed to fetch comments");
+      }
 
       return res.json();
     },
@@ -100,7 +102,9 @@ export function CommentsDialog({
         body: JSON.stringify({ content }),
       });
 
-      if (!res.ok) throw new Error("Failed to add comment");
+      if (!res.ok) {
+        throw new Error("Failed to add comment");
+      }
 
       return res.json();
     },

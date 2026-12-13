@@ -34,7 +34,9 @@ export class FixtureState implements StateReader {
   failure: string | null = null;
 
   constructor(seed: Record<string, unknown> = {}) {
-    for (const [name, value] of Object.entries(seed)) this.set(name, value);
+    for (const [name, value] of Object.entries(seed)) {
+      this.set(name, value);
+    }
   }
 
   set(name: string, value: unknown, lease: Stored["lease"] = null) {
@@ -53,7 +55,10 @@ export class FixtureState implements StateReader {
   async get(name: string): Promise<StateDocument> {
     this.reads.push(`get ${name}`);
 
-    if (this.failure) throw new StateUnavailable(this.failure);
+    if (this.failure) {
+      throw new StateUnavailable(this.failure);
+    }
+
     const stored = this.docs.get(name);
 
     return {
@@ -67,7 +72,9 @@ export class FixtureState implements StateReader {
   async list(prefix: string): Promise<StateDocument[]> {
     this.reads.push(`list ${prefix}`);
 
-    if (this.failure) throw new StateUnavailable(this.failure);
+    if (this.failure) {
+      throw new StateUnavailable(this.failure);
+    }
 
     return [...this.docs.entries()]
       .filter(([name]) => name.startsWith(prefix))
@@ -116,7 +123,9 @@ function parseArgs(argv: readonly string[]) {
     if (value.startsWith("--")) {
       flags[value.slice(2)] = argv[index + 1];
       index += 1;
-    } else positional.push(value);
+    } else {
+      positional.push(value);
+    }
   }
 
   return { positional, flags };
@@ -153,11 +162,12 @@ export class FixtureControl implements ControlRunner {
   async run(args: readonly string[]): Promise<ControlRun> {
     this.calls.push([...args]);
 
-    if (this.mode === "timeout")
+    if (this.mode === "timeout") {
       return { exit: null, json: null, timedOut: true, overflow: false };
+    }
 
     // crash: the executable never started; killed: it started, then died by a signal.
-    if (this.mode === "crash")
+    if (this.mode === "crash") {
       return {
         exit: null,
         started: false,
@@ -165,8 +175,9 @@ export class FixtureControl implements ControlRunner {
         timedOut: false,
         overflow: false,
       };
+    }
 
-    if (this.mode === "killed")
+    if (this.mode === "killed") {
       return {
         exit: null,
         started: true,
@@ -174,9 +185,11 @@ export class FixtureControl implements ControlRunner {
         timedOut: false,
         overflow: false,
       };
+    }
 
-    if (this.mode === "garbage")
+    if (this.mode === "garbage") {
       return { exit: 1, json: null, timedOut: false, overflow: false };
+    }
 
     try {
       const json = this.execute(args);
@@ -205,8 +218,10 @@ export class FixtureControl implements ControlRunner {
     const current = this.state.value<Rec>(name);
     const planned = plan(current);
 
-    if ("noop" in planned)
+    if ("noop" in planned) {
       return { ok: true, noop: true, value: planned.value };
+    }
+
     this.state.set(name, planned);
 
     return {
@@ -224,8 +239,9 @@ export class FixtureControl implements ControlRunner {
     const reason = flags.reason ? flags.reason.slice(0, 600) : null;
 
     const needRequest = () => {
-      if (!requestPattern.test(request))
+      if (!requestPattern.test(request)) {
         throw new Refusal("request-id-required");
+      }
     };
 
     const seen = (value: Rec | null) =>
@@ -247,21 +263,34 @@ export class FixtureControl implements ControlRunner {
             requests: [],
           }) as Rec;
 
-          if (seen(doc)) return { noop: true, value: doc };
+          if (seen(doc)) {
+            return { noop: true, value: doc };
+          }
+
           const next = structuredClone(doc);
 
-          if (action === "pause-intake") next.intake = "paused";
-          else if (action === "resume-intake") {
-            if (doc.mode === "stop") throw new Refusal("factory-stopped");
+          if (action === "pause-intake") {
+            next.intake = "paused";
+          } else if (action === "resume-intake") {
+            if (doc.mode === "stop") {
+              throw new Refusal("factory-stopped");
+            }
+
             next.intake = "open";
-          } else if (action === "drain")
+          } else if (action === "drain") {
             Object.assign(next, { intake: "paused", mode: "drain" });
-          else if (action === "stop")
+          } else if (action === "stop") {
             Object.assign(next, { intake: "paused", mode: "stop" });
-          else if (action === "resume") next.mode = "run";
-          else if (action === "hold-merge") next.mergeHold = true;
-          else if (action === "release-merge") next.mergeHold = false;
-          else throw new Refusal("unknown-action");
+          } else if (action === "resume") {
+            next.mode = "run";
+          } else if (action === "hold-merge") {
+            next.mergeHold = true;
+          } else if (action === "release-merge") {
+            next.mergeHold = false;
+          } else {
+            throw new Refusal("unknown-action");
+          }
+
           next.reason = reason;
           next.updatedAt = stamp;
           next.updatedBy = by;
@@ -278,40 +307,64 @@ export class FixtureControl implements ControlRunner {
         needRequest();
         const issue = Number(rest[0]);
 
-        if (!Number.isSafeInteger(issue) || issue <= 0)
+        if (!Number.isSafeInteger(issue) || issue <= 0) {
           throw new Refusal("invalid-issue");
+        }
+
         const action = rest[1];
 
         return this.write(`core/issues/${issue}`, (value) => {
-          if (!value) throw new Refusal("no-assignment");
+          if (!value) {
+            throw new Refusal("no-assignment");
+          }
 
-          if (seen(value)) return { noop: true, value };
+          if (seen(value)) {
+            return { noop: true, value };
+          }
+
           const next = structuredClone(value) as Rec & Record<string, unknown>;
 
           if (action === "hold") {
-            if (value.control === "stop") throw new Refusal("stopped");
+            if (value.control === "stop") {
+              throw new Refusal("stopped");
+            }
+
             next.control = "hold";
           } else if (action === "release") {
-            if (value.control !== "hold") throw new Refusal("not-held");
+            if (value.control !== "hold") {
+              throw new Refusal("not-held");
+            }
+
             next.control = "run";
           } else if (action === "stop") {
             next.control = "stop";
 
-            if (!value.run) next.status = "stopped";
+            if (!value.run) {
+              next.status = "stopped";
+            }
           } else if (action === "retry") {
-            if (value.control !== "run") throw new Refusal("not-running");
+            if (value.control !== "run") {
+              throw new Refusal("not-running");
+            }
 
-            if (value.status !== "BLOCKED") throw new Refusal("not-blocked");
+            if (value.status !== "BLOCKED") {
+              throw new Refusal("not-blocked");
+            }
+
             Object.assign(next, {
               status: "pending",
               route: "initial",
               blocker: null,
             });
           } else if (action === "reopen") {
-            if (value.control === "hold") throw new Refusal("not-running");
+            if (value.control === "hold") {
+              throw new Refusal("not-running");
+            }
 
-            if (!["PR_READY", "stopped"].includes(String(value.status)))
+            if (!["PR_READY", "stopped"].includes(String(value.status))) {
               throw new Refusal("not-reopenable");
+            }
+
             Object.assign(next, {
               control: "run",
               status: "pending",
@@ -323,11 +376,16 @@ export class FixtureControl implements ControlRunner {
             if (value.status === "active") {
               const lease = this.state.docs.get(`core/issues/${issue}`)?.lease;
 
-              if (lease?.live) throw new Refusal("lease-live");
+              if (lease?.live) {
+                throw new Refusal("lease-live");
+              }
+
               const run = value.run as { id: string; route: string } | null;
 
-              if (!run || lease?.runId !== run.id)
+              if (!run || lease?.runId !== run.id) {
                 throw new Refusal("run-unconfirmed");
+              }
+
               Object.assign(next, {
                 status: "waiting",
                 route: run.route,
@@ -345,9 +403,13 @@ export class FixtureControl implements ControlRunner {
                   },
                 ].slice(-12),
               });
-            } else if (!["pending", "waiting"].includes(String(value.status)))
+            } else if (!["pending", "waiting"].includes(String(value.status))) {
               throw new Refusal("not-active");
-          } else throw new Refusal("unknown-action");
+            }
+          } else {
+            throw new Refusal("unknown-action");
+          }
+
           next.controlReason = reason;
           next.updatedAt = stamp;
           next.requests = [
@@ -367,15 +429,22 @@ export class FixtureControl implements ControlRunner {
           .map(Number)
           .filter((value) => Number.isSafeInteger(value) && value > 0);
 
-        if (!issues.length) throw new Refusal("scope-issues-required");
+        if (!issues.length) {
+          throw new Refusal("scope-issues-required");
+        }
 
-        if (!["PR_READY", "MERGED"].includes(String(flags["end-state"])))
+        if (!["PR_READY", "MERGED"].includes(String(flags["end-state"]))) {
           throw new Refusal("end-state-required");
+        }
 
-        if (flags.owner !== "conrad") throw new Refusal("unknown-owner");
+        if (flags.owner !== "conrad") {
+          throw new Refusal("unknown-owner");
+        }
 
         return this.write("core/scope", (value) => {
-          if (seen(value)) return { noop: true, value: value as Rec };
+          if (seen(value)) {
+            return { noop: true, value: value as Rec };
+          }
 
           return {
             v: 1,
@@ -411,14 +480,18 @@ export class FixtureControl implements ControlRunner {
           !Number.isInteger(priority) ||
           priority < 0 ||
           priority > 100
-        )
+        ) {
           throw new Refusal("invalid-priority");
+        }
 
         return this.write("core/scope", (value) => {
-          if (!value) throw new Refusal("no-scope");
+          if (!value) {
+            throw new Refusal("no-scope");
+          }
 
-          if (!(value.issues as number[]).includes(issue))
+          if (!(value.issues as number[]).includes(issue)) {
             throw new Refusal("not-in-scope");
+          }
 
           return {
             ...value,
@@ -438,7 +511,9 @@ export class FixtureControl implements ControlRunner {
         needRequest();
         const runId = rest[0] ?? "";
 
-        if (!/^[a-f0-9-]{36}$/.test(runId)) throw new Refusal("invalid-run");
+        if (!/^[a-f0-9-]{36}$/.test(runId)) {
+          throw new Refusal("invalid-run");
+        }
 
         // Hold the issue whose round this run is first, so the cancelled
         // round is not requeued (control.mjs cancel-run).
@@ -535,13 +610,15 @@ export class FixtureControl implements ControlRunner {
           command === "ask" &&
           (!inputs.question?.trim() ||
             !/^[a-z0-9-]{8,64}$/.test(String(inputs.conversation)))
-        )
+        ) {
           throw new Refusal("invalid-question");
+        }
+
         const deliveryId = `${command}:${request}`;
         const body = JSON.stringify(inputs);
         const previous = this.deliveries.get(deliveryId);
 
-        if (previous !== undefined && previous !== body)
+        if (previous !== undefined && previous !== body) {
           return {
             ok: false,
             outcome: "conflict",
@@ -549,8 +626,9 @@ export class FixtureControl implements ControlRunner {
             receipt: null,
             detail: "Delivery id reused with another body",
           };
+        }
 
-        if (previous !== undefined)
+        if (previous !== undefined) {
           return {
             ok: true,
             outcome: "accepted",
@@ -558,6 +636,8 @@ export class FixtureControl implements ControlRunner {
             receipt: `receipt-${request}`,
             detail: null,
           };
+        }
+
         this.deliveries.set(deliveryId, body);
 
         const fired = this.hooks.fire?.(
@@ -1080,7 +1160,9 @@ export function createFixtureState(base = Date.now()) {
   ] as const) {
     const stored = state.docs.get(`core/issues/${issue}`);
 
-    if (stored) stored.lease = { runId, live: true };
+    if (stored) {
+      stored.lease = { runId, live: true };
+    }
   }
 
   return state;

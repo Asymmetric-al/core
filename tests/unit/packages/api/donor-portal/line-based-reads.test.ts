@@ -93,20 +93,23 @@ describe("AL-2681 WP8a part 2 rest, PR 1: what a person reads of a line-based gi
       "intake_format.eq.legacy_header,status.in.(processing,completed,failed,refunded)",
     );
 
-    for (const status of ["pending", "abandoned"])
+    for (const status of ["pending", "abandoned"]) {
       expect(isCountedIntake({ intake_format: "line_based", status })).toBe(
         false,
       );
+    }
 
-    for (const status of ["processing", "completed", "failed", "refunded"])
+    for (const status of ["processing", "completed", "failed", "refunded"]) {
       expect(isCountedIntake({ intake_format: "line_based", status })).toBe(
         true,
       );
+    }
 
-    for (const status of ["pending", "abandoned", "completed"])
+    for (const status of ["pending", "abandoned", "completed"]) {
       expect(isCountedIntake({ intake_format: "legacy_header", status })).toBe(
         true,
       );
+    }
   });
 
   it("a paid line-based gift waiting for review reads Received (not yet receipted) and is designated from its first donor line by the worker's public name; a posted one reads Paid; a declined one Failed; a legacy gift reads as before", () => {

@@ -94,7 +94,9 @@ describe("useDonationMetrics", () => {
         get(target, property, receiver) {
           if (property === "now") {
             return () => {
-              if (renderingMetrics) renderClockReads.push("Date.now()");
+              if (renderingMetrics) {
+                renderClockReads.push("Date.now()");
+              }
 
               return target.now();
             };

@@ -45,7 +45,9 @@ function supabaseClient() {
   return {
     auth: { getSession: mocks.getSession, getUser: mocks.getUser },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+      if (table !== "profiles") {
+        throw new Error(`unexpected table ${table}`);
+      }
 
       return {
         select: () => ({ eq: () => ({ single: mocks.profile }) }),

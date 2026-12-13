@@ -27,9 +27,13 @@ const LAZY_ICON_MAP = new Map<
 
 export function DynamicIcon({ name, fallback, ...props }: DynamicIconProps) {
   const kebabName = useMemo(() => {
-    if (isLucideIconComponent(name)) return null;
+    if (isLucideIconComponent(name)) {
+      return null;
+    }
 
-    if (!name) return null;
+    if (!name) {
+      return null;
+    }
 
     return resolveDynamicIconKebabName(name, dynamicIconImports);
   }, [name]);

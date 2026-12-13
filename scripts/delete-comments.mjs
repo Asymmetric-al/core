@@ -40,17 +40,25 @@ function isEmptyJsxContainer(node) {
 
 function walk(node, visit) {
   if (Array.isArray(node)) {
-    for (const child of node) walk(child, visit);
+    for (const child of node) {
+      walk(child, visit);
+    }
 
     return;
   }
 
-  if (node === null || typeof node !== "object") return;
+  if (node === null || typeof node !== "object") {
+    return;
+  }
 
-  if (typeof node.type === "string") visit(node);
+  if (typeof node.type === "string") {
+    visit(node);
+  }
 
   for (const [key, value] of Object.entries(node)) {
-    if (!POSITION_KEYS.has(key)) walk(value, visit);
+    if (!POSITION_KEYS.has(key)) {
+      walk(value, visit);
+    }
   }
 }
 
@@ -58,7 +66,9 @@ function removalSpans(ast, banned) {
   const remaining = new Set(banned);
   const spans = [];
   walk(ast.body, (node) => {
-    if (!isEmptyJsxContainer(node)) return;
+    if (!isEmptyJsxContainer(node)) {
+      return;
+    }
 
     const inside = (ast.comments ?? []).filter(
       (comment) =>
@@ -69,19 +79,29 @@ function removalSpans(ast, banned) {
       inside.some((candidate) => candidate.range[0] === comment.range[0]),
     );
 
-    if (owned.length === 0 || owned.length !== inside.length) return;
+    if (owned.length === 0 || owned.length !== inside.length) {
+      return;
+    }
 
-    for (const comment of owned) remaining.delete(comment);
+    for (const comment of owned) {
+      remaining.delete(comment);
+    }
+
     spans.push([...node.range]);
   });
 
-  for (const comment of remaining) spans.push([...comment.range]);
+  for (const comment of remaining) {
+    spans.push([...comment.range]);
+  }
 
   return spans.sort((a, b) => b[0] - a[0]);
 }
 
 export function stripComments(text, file) {
-  if (!mayHoldComments(text)) return { removed: 0, text };
+  if (!mayHoldComments(text)) {
+    return { removed: 0, text };
+  }
+
   const ast = parseSource(text, file);
   const banned = bannedIn(ast, text, file);
   let stripped = text;
@@ -122,11 +142,17 @@ function cleanJsxText(value) {
   for (const [index, line] of lines.entries()) {
     let trimmed = line.replaceAll("\t", " ");
 
-    if (index !== 0) trimmed = trimmed.replace(/^ +/, "");
+    if (index !== 0) {
+      trimmed = trimmed.replace(/^ +/, "");
+    }
 
-    if (index !== lines.length - 1) trimmed = trimmed.replace(/ +$/, "");
+    if (index !== lines.length - 1) {
+      trimmed = trimmed.replace(/ +$/, "");
+    }
 
-    if (trimmed !== "") text += index === lastFilled ? trimmed : `${trimmed} `;
+    if (trimmed !== "") {
+      text += index === lastFilled ? trimmed : `${trimmed} `;
+    }
   }
 
   return text;
@@ -137,13 +163,21 @@ function normalize(node) {
     return node.map(normalize).filter((child) => child !== DROPPED);
   }
 
-  if (typeof node === "bigint") return `${node}n`;
+  if (typeof node === "bigint") {
+    return `${node}n`;
+  }
 
-  if (node === null || typeof node !== "object") return node;
+  if (node === null || typeof node !== "object") {
+    return node;
+  }
 
-  if (node instanceof RegExp) return String(node);
+  if (node instanceof RegExp) {
+    return String(node);
+  }
 
-  if (isEmptyJsxContainer(node)) return DROPPED;
+  if (isEmptyJsxContainer(node)) {
+    return DROPPED;
+  }
 
   if (node.type === "JSXText") {
     const value = cleanJsxText(node.value);
@@ -154,7 +188,10 @@ function normalize(node) {
   const normalized = {};
 
   for (const [key, value] of Object.entries(node)) {
-    if (POSITION_KEYS.has(key)) continue;
+    if (POSITION_KEYS.has(key)) {
+      continue;
+    }
+
     const child = normalize(value);
     normalized[key] = child === DROPPED ? null : child;
   }
@@ -170,7 +207,9 @@ export function sameProgram(before, after, file) {
 }
 
 export function listComments(text, file) {
-  if (!mayHoldComments(text)) return [];
+  if (!mayHoldComments(text)) {
+    return [];
+  }
 
   return bannedIn(parseSource(text, file), text, file).map((comment) => ({
     file,
@@ -269,7 +308,9 @@ export async function runDeleteComments({
     try {
       const { removed, text: stripped } = stripComments(text, file);
 
-      if (removed === 0) continue;
+      if (removed === 0) {
+        continue;
+      }
 
       const formatted = excluded.has(file)
         ? stripped
@@ -294,12 +335,18 @@ export async function runDeleteComments({
 
   log(`delete-comments: removed ${comments} comments from ${written} file(s).`);
 
-  if (unsafe.length === 0) return 0;
+  if (unsafe.length === 0) {
+    return 0;
+  }
+
   error(
     `delete-comments: left ${unsafe.length} file(s) unchanged, because they cannot be parsed or removing their comments would change the code:`,
   );
 
-  for (const file of unsafe) error(`  ${file}`);
+  for (const file of unsafe) {
+    error(`  ${file}`);
+  }
+
   error(
     "Remove those comments by hand and check the JSX text beside each one.",
   );

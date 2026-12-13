@@ -747,8 +747,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           [id.UDON],
         );
 
-        for (const r of [a, b])
+        for (const r of [a, b]) {
           expect(r.rows.map((row) => row.profile_id)).toContain(profile.id);
+        }
+
         expect(
           a.rows.find((row) => keyOf(row.membership_id) === "mAdm"),
         ).toMatchObject({
@@ -849,7 +851,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           expect(page.rows.length).toBeLessThanOrEqual(2);
           seen.push(...page.rows.map((row) => String(row.membership_id)));
 
-          if (page.rows.length < 2) break;
+          if (page.rows.length < 2) {
+            break;
+          }
+
           after = seen.at(-1)!;
         }
 
@@ -943,11 +948,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           [Object.values(ids)],
         );
 
-        for (const [p, [role, tenant]] of Object.entries(legacy))
+        for (const [p, [role, tenant]] of Object.entries(legacy)) {
           await db.query(
             "update public.profiles set role = $2, tenant_id = $3 where user_id = $1",
             [ids[p], role, tenant ? id[tenant] : null],
           );
+        }
+
         // Rows the 2026-02 backfill and later grants left behind.
         await db.query(
           `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_active) values
@@ -1001,7 +1008,10 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         const live = after.filter((r) => r.is_active && r.role === "staff");
         expect(live.length).toBeGreaterThan(0);
 
-        for (const r of live) expect(r.caps).not.toContain("care.access");
+        for (const r of live) {
+          expect(r.caps).not.toContain("care.access");
+        }
+
         expect(
           after.find((r) => r.k === "adminNone")!.caps as string[],
         ).toContain("people.manage_members");

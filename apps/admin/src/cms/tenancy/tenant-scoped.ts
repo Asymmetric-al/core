@@ -70,7 +70,10 @@ export function discardSuppliedId(
   keepsServiceId: boolean,
 ): CollectionBeforeOperationHook {
   return ({ args, operation, req }) => {
-    if (operation !== "create") return args;
+    if (operation !== "create") {
+      return args;
+    }
+
     const data = (args as { data?: Record<string, unknown> }).data;
 
     if (
@@ -92,7 +95,10 @@ export const keepTenant: CollectionBeforeValidateHook = ({
   originalDoc,
   req,
 }) => {
-  if (!data) return data;
+  if (!data) {
+    return data;
+  }
+
   const actor = readEditingActor(req);
   const service = isServicePortRequest(req);
 
@@ -191,7 +197,10 @@ function firstRefusalPerPath(refusals: FieldRefusal[]): FieldRefusal[] {
   const seen = new Set<string>();
 
   return refusals.filter((refusal) => {
-    if (seen.has(refusal.path)) return false;
+    if (seen.has(refusal.path)) {
+      return false;
+    }
+
     seen.add(refusal.path);
 
     return true;
@@ -203,7 +212,9 @@ async function assertDeleteAllowed(
   id: string | number,
   req: PayloadRequest,
 ): Promise<void> {
-  if (isServicePortRequest(req)) return;
+  if (isServicePortRequest(req)) {
+    return;
+  }
 
   if (!readEditingActor(req)) {
     throw new APIError(NO_ACTOR, 403);

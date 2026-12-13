@@ -148,11 +148,12 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const comment = async (post: string, users: string[]) => {
-      for (const user of users)
+      for (const user of users) {
         await db.query(
           "insert into public.post_comments (post_id, user_id, content) values ($1, $2, 'acc2678 r2a')",
           [post, user],
         );
+      }
     };
 
     const authorsAs = async (who: object, post: string) => {
@@ -274,7 +275,7 @@ describe.skipIf(!ADMIN_URL)(
         const seen: [string, string | null, string | null, string | null][] =
           [];
 
-        for (const c of NEW_REMOVED)
+        for (const c of NEW_REMOVED) {
           seen.push([
             hex(c),
             await refusal(
@@ -287,6 +288,8 @@ describe.skipIf(!ADMIN_URL)(
               `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'restricted', null, null, chr(${c}))`,
             ),
           ]);
+        }
+
         expect(seen).toEqual(
           NEW_REMOVED.map((c) => [
             hex(c),
@@ -605,10 +608,12 @@ describe.skipIf(!ADMIN_URL)(
               and pg_get_constraintdef(oid) like '%security_level%'`,
         );
 
-        for (const { conname } of checks.rows)
+        for (const { conname } of checks.rows) {
           await db.query(
             `alter table public.parties drop constraint "${conname}"`,
           );
+        }
+
         await db.query(
           "alter table public.parties alter column security_level drop not null",
         );
@@ -667,16 +672,18 @@ describe.skipIf(!ADMIN_URL)(
               and pg_get_constraintdef(oid) like '%security_level%'`,
         );
 
-        for (const { conname } of checks.rows)
+        for (const { conname } of checks.rows) {
           await db.query(
             `alter table public.parties drop constraint "${conname}"`,
           );
+        }
+
         await db.query(
           "alter table public.parties alter column security_level drop not null",
         );
         const seen: Record<string, unknown> = {};
 
-        for (const level of ["'critical'", "null"])
+        for (const level of ["'critical'", "null"]) {
           for (const aliased of [false, true]) {
             await withoutAliasCheck(
               `update public.parties set security_level = ${level}, public_alias = ${aliased ? "'Willow'" : "null"} where id = '${id.pM2}';
@@ -688,6 +695,7 @@ describe.skipIf(!ADMIN_URL)(
               nonWorker: got[k.UCN!],
             };
           }
+        }
 
         expect(seen).toEqual({
           "'critical'": { worker: [null, null], nonWorker: [null, null] },
@@ -744,7 +752,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      for (const role of ["anon", "authenticated"])
+      for (const role of ["anon", "authenticated"]) {
         for (const [fn, row] of [
           [
             "worker_public_name",
@@ -766,6 +774,7 @@ describe.skipIf(!ADMIN_URL)(
             `permission denied for function ${fn}`,
           ]);
         }
+      }
     });
 
     it("r2a test 1: a member of the post's organization reads W by the alias with no photo, V by the Party name with the photo, X, Y (two worker rows here) and Z (a restricted worker of another organization only) as NULL with no photo, D by the display name with the photo, and N, whose profile is gone, as one row of NULLs; no row holds a forbidden name (gate a; D-18, AL-2678 WP5-Expand: each worker's login is its account link, so Y's two worker rows here become a second login on Y's worker's Party)", async () => {
@@ -1000,11 +1009,12 @@ describe.skipIf(!ADMIN_URL)(
           ["pHRA", "TA", "Party Bramble"],
         ];
 
-        for (const [party, tenant, name] of parties)
+        for (const [party, tenant, name] of parties) {
           await db.query(
             "insert into public.parties (id, tenant_id, display_name) values ($1, $2, $3)",
             [k[party], id[tenant], name],
           );
+        }
 
         const level = (party: string, security: string, aliasSql: string) =>
           `update public.parties set security_level = '${security}', security_level_source = 'manual', public_alias = ${aliasSql} where id = '${k[party]}';`;
@@ -1047,11 +1057,13 @@ describe.skipIf(!ADMIN_URL)(
           ["mHR5", "TA", "pHR5", "UHR5"],
         ];
 
-        for (const [row, tenant, party] of workers)
+        for (const [row, tenant, party] of workers) {
           await db.query(
             "insert into public.missionaries (id, tenant_id, party_id, legal_entity_id) values ($1, $2, $3, $2)",
             [k[row], id[tenant], k[party]],
           );
+        }
+
         await db.query("insert into auth.users (id) values ($1), ($2)", [
           k.UR5x,
           k.UHR5x,
@@ -1083,11 +1095,12 @@ describe.skipIf(!ADMIN_URL)(
           ["TA", "UHRA", "pHRA"],
         ];
 
-        for (const [tenant, user, party] of links)
+        for (const [tenant, user, party] of links) {
           await db.query(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
             [id[tenant], k[user], k[party]],
           );
+        }
 
         const donorRows: ["TA" | "TB", string, string][] = [
           ["TA", "UR2d", "pR2d"],

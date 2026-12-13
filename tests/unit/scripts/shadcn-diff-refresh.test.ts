@@ -47,8 +47,10 @@ describe("targeted shadcn review refresh", () => {
     expect(result.status, result.stderr).toBe(0);
     const hash = (file: string) => sourceHash(`${file}\n`);
 
-    for (const entry of input.baseline.proofSources)
+    for (const entry of input.baseline.proofSources) {
       entry.sha256 = hash(entry.path);
+    }
+
     input.baseline.protectedSources[0]!.localSha256 = hash(support);
     input.baseline.localOnly[0]!.localSha256 = hash(`packages/ui/${adapter}`);
     input.baseline.files.find((entry) => entry.path === registry)!.localSha256 =
@@ -95,12 +97,13 @@ describe("targeted shadcn review refresh", () => {
   it.each(["transport", "inventory", "owner"])(
     "leaves the original bytes on %s failure",
     (failure) => {
-      if (failure === "transport") delete input.responses[diffRequest];
-      else if (failure === "inventory")
+      if (failure === "transport") {
+        delete input.responses[diffRequest];
+      } else if (failure === "inventory") {
         input.responses["add dialog --dry-run"] = input.responses[
           "add dialog --dry-run"
         ]!.replace("overwrite", "create");
-      else {
+      } else {
         input.baseline.files.find((entry) => entry.path === registry)!.owners =
           ["button"];
         input.reset();

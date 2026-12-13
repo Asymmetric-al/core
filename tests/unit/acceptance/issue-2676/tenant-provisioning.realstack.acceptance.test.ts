@@ -108,8 +108,10 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
 
-    for (const key of ["UOP", "tbSite", "tbHome", "tbEntity", "tbFund"])
+    for (const key of ["UOP", "tbSite", "tbHome", "tbEntity", "tbFund"]) {
       id[key] = randomUUID();
+    }
+
     const OPERATOR: Who = { sub: "UOP", aal: "aal2" };
     let tbBaseline: Record<string, unknown[]> = {};
 
@@ -146,13 +148,14 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows.map((r) => r.v);
 
-      for (const table of TENANT_TABLES)
+      for (const table of TENANT_TABLES) {
         out[table] = (
           await db.query(
             `select to_jsonb(t) as v from ${table} t where t.tenant_id = any($1::uuid[]) order by to_jsonb(t)::text`,
             [tenants],
           )
         ).rows.map((r) => r.v);
+      }
 
       return out;
     }
@@ -160,9 +163,10 @@ describe.skipIf(!ADMIN_URL)(
     async function totals() {
       const out: Record<string, number> = {};
 
-      for (const table of ["public.tenants", ...TENANT_TABLES])
+      for (const table of ["public.tenants", ...TENANT_TABLES]) {
         out[table] = (await db.query(`select count(*)::int as n from ${table}`))
           .rows[0].n as number;
+      }
 
       return out;
     }
@@ -392,7 +396,7 @@ describe.skipIf(!ADMIN_URL)(
           "authenticated",
           "service_role",
           "tenant_guard",
-        ])
+        ]) {
           for (const privilege of [
             "SELECT",
             "INSERT",
@@ -401,7 +405,7 @@ describe.skipIf(!ADMIN_URL)(
             "TRUNCATE",
             "REFERENCES",
             "TRIGGER",
-          ])
+          ]) {
             expect([
               role,
               privilege,
@@ -412,6 +416,9 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows[0].ok,
             ]).toEqual([role, privilege, false]);
+          }
+        }
+
         expect(
           (
             await db.query(
@@ -457,7 +464,7 @@ describe.skipIf(!ADMIN_URL)(
           "authenticated",
           "service_role",
           "tenant_guard",
-        ])
+        ]) {
           expect([
             role,
             (
@@ -467,6 +474,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].ok,
           ]).toEqual([role, false]);
+        }
 
         const commands = (
           await db.query(
@@ -527,11 +535,15 @@ describe.skipIf(!ADMIN_URL)(
           [{ sub: "UOP" }, NO_SECOND_FACTOR],
         ];
 
-        for (const fn of FUNCTIONS)
-          for (const [who, message] of refusals)
-            for (const r of inputs) await refused(who, r, "42501", message, fn);
+        for (const fn of FUNCTIONS) {
+          for (const [who, message] of refusals) {
+            for (const r of inputs) {
+              await refused(who, r, "42501", message, fn);
+            }
+          }
+        }
 
-        for (const role of ["anon", "service_role"])
+        for (const role of ["anon", "service_role"]) {
           await refused(
             { sub: "UOP", aal: "aal2" },
             request(),
@@ -540,9 +552,10 @@ describe.skipIf(!ADMIN_URL)(
             "public.provision_tenant",
             role,
           );
+        }
 
         for (const fn of FUNCTIONS) {
-          for (const role of ["anon", "service_role", "authenticated"])
+          for (const role of ["anon", "service_role", "authenticated"]) {
             expect([
               fn,
               role,
@@ -553,6 +566,8 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows[0].ok,
             ]).toEqual([fn, role, role === "authenticated"]);
+          }
+
           expect(
             (
               await db.query(
@@ -748,8 +763,9 @@ describe.skipIf(!ADMIN_URL)(
         });
         const details = JSON.stringify(audit.details);
 
-        for (const secret of [invitation.verifier, invitation.selector, "@"])
+        for (const secret of [invitation.verifier, invitation.selector, "@"]) {
           expect(details).not.toContain(secret);
+        }
 
         for (const staffRole of STAFF_ROLES) {
           const named = await provisioned(request({ staffRole }));
@@ -819,9 +835,11 @@ describe.skipIf(!ADMIN_URL)(
           [{ staffRole: "\n" }, BAD_STAFF_ROLE],
         ];
 
-        for (const [change, message] of cases)
-          for (const fn of FUNCTIONS)
+        for (const [change, message] of cases) {
+          for (const fn of FUNCTIONS) {
             await refused(OPERATOR, request(change), "22023", message, fn);
+          }
+        }
 
         const edge = await provisioned(
           request({ slug: "a", name: "n".repeat(160), key: "k".repeat(200) }),
@@ -863,8 +881,9 @@ describe.skipIf(!ADMIN_URL)(
           { slug: `${r.slug}-two` },
           { email: "someone-else@example.org" },
           { staffRole: "finance" },
-        ])
+        ]) {
           await refused(OPERATOR, { ...r, ...other }, "23505", KEY_REUSED);
+        }
 
         for (const [bad, message] of [
           [{ email: null }, BAD_EMAIL],
@@ -872,11 +891,13 @@ describe.skipIf(!ADMIN_URL)(
           [{ email: "re-run@example.org x" }, BAD_EMAIL],
           [{ staffRole: "bogus" }, BAD_STAFF_ROLE],
           [{ staffRole: "development\t" }, BAD_STAFF_ROLE],
-        ] as [Partial<Request>, string][])
+        ] as [Partial<Request>, string][]) {
           await refused(OPERATOR, { ...r, ...bad }, "22023", message);
+        }
 
-        for (const slug of [r.slug, `acc2675-${id.TA}`])
+        for (const slug of [r.slug, `acc2675-${id.TA}`]) {
           await refused(OPERATOR, request({ slug }), "23505", SLUG_TAKEN);
+        }
       }));
 
     it("test 5: the anonymous lookup returns nothing for a provisioned organization's slug, its .localhost name or any host of it", () =>
@@ -890,8 +911,10 @@ describe.skipIf(!ADMIN_URL)(
           `${r.slug}.localhost:3000`,
           r.slug!,
           `${r.slug}.example.org`,
-        ])
+        ]) {
           expect([host, await resolveAsAnon(db, host)]).toEqual([host, []]);
+        }
+
         expect(
           (
             await db.query(
@@ -982,15 +1005,17 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const said = `${refusal.message} ${JSON.stringify(refusal)}`;
 
-        for (const secret of [padded.tenant, long.tenant, "Padded", "LLLL"])
+        for (const secret of [padded.tenant, long.tenant, "Padded", "LLLL"]) {
           expect(said).not.toContain(secret);
+        }
 
-        for (const tenant of [padded.tenant, long.tenant, unrelated.tenant])
+        for (const tenant of [padded.tenant, long.tenant, unrelated.tenant]) {
           expect(await homeRows(tenant)).toEqual({
             sites: null,
             homes: null,
             brands: null,
           });
+        }
       }));
 
     it("test 7: the backfill gives every organization, whatever its status, exactly one default Site, home record and brand, keeps what exists (a brand renamed by set_account_brand too), and creates nothing on a second run", () =>
@@ -1362,19 +1387,23 @@ describe.skipIf(!ADMIN_URL)(
         const deadline = Date.now() + 15_000;
 
         while (Date.now() < deadline) {
-          if (state.done)
+          if (state.done) {
             return `settled without waiting: ${
               state.done.error
                 ? `${state.done.error.code} ${state.done.error.message}`
                 : JSON.stringify(state.done.rows)
             }`;
+          }
 
           const { rows } = await db.query(
             "select $2::int = any(pg_blocking_pids($1)) as waiting",
             [waiter, holder],
           );
 
-          if (rows[0].waiting) return "waiting";
+          if (rows[0].waiting) {
+            return "waiting";
+          }
+
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
 
@@ -1465,12 +1494,13 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       for (const c of [a, b]) {
-        if (connected.has(c))
+        if (connected.has(c)) {
           try {
             await c.query("rollback");
           } catch (e) {
             cleanupErrors.push(e);
           }
+        }
 
         await Promise.allSettled(pending);
       }
@@ -1493,11 +1523,13 @@ describe.skipIf(!ADMIN_URL)(
           "public.funds",
           "public.legal_entities",
           "public.audit_logs",
-        ])
+        ]) {
           await db.query(
             `delete from ${table} where tenant_id = any($1::uuid[])`,
             [tenants],
           );
+        }
+
         await db.query(
           "delete from public.tenants where id = any($1::uuid[])",
           [tenants],
@@ -1522,26 +1554,31 @@ describe.skipIf(!ADMIN_URL)(
         cleanupErrors.push(e);
       }
 
-      for (const c of connected)
+      for (const c of connected) {
         try {
           await c.end();
         } catch (e) {
           cleanupErrors.push(e);
         }
+      }
 
-      if (failure && cleanupErrors.length > 0)
+      if (failure && cleanupErrors.length > 0) {
         throw new AggregateError(
           [failure, ...cleanupErrors],
           "the two-connection case failed, and so did its cleanup",
         );
+      }
 
-      if (failure) throw failure;
+      if (failure) {
+        throw failure;
+      }
 
-      if (cleanupErrors.length > 0)
+      if (cleanupErrors.length > 0) {
         throw new AggregateError(
           cleanupErrors,
           "the two-connection case's cleanup failed",
         );
+      }
     });
   },
 );

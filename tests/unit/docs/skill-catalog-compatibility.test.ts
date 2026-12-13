@@ -35,8 +35,9 @@ const read = (name: string, file = "SKILL.md") =>
   readFile(path.join(root, "docs/ai/skills", name, file), "utf8");
 
 afterEach(async () => {
-  for (const temp of temporaryRoots.splice(0))
+  for (const temp of temporaryRoots.splice(0)) {
     await rm(temp, { recursive: true, force: true });
+  }
 });
 
 describe("integrated catalog Core contracts", () => {
@@ -62,8 +63,9 @@ describe("integrated catalog Core contracts", () => {
       for (const entry of await readdir(directory, { withFileTypes: true })) {
         const file = path.join(directory, entry.name);
 
-        if (entry.isDirectory()) await visit(file);
-        else if (entry.name.endsWith(".md")) {
+        if (entry.isDirectory()) {
+          await visit(file);
+        } else if (entry.name.endsWith(".md")) {
           const body = await readFile(file, "utf8");
 
           for (const match of body.matchAll(/\]\(([^)]+)\)/g)) {
@@ -74,8 +76,10 @@ describe("integrated catalog Core contracts", () => {
               target.includes(":") ||
               target.startsWith("/") ||
               !target.endsWith(".md")
-            )
+            ) {
               continue;
+            }
+
             expect(
               existsSync(path.resolve(path.dirname(file), target)),
               `${file}: ${target}`,
@@ -145,10 +149,12 @@ describe("integrated catalog Core contracts", () => {
       "[Base UI render Composition](#91-base-ui-render-composition)",
     );
 
-    for (const content of [compiled, render, state])
+    for (const content of [compiled, render, state]) {
       expect(content).not.toMatch(
         /from ["']@radix-ui\/|<Slot\b|useControllableState/u,
       );
+    }
+
     expect(render).toContain("DialogTrigger render={<Button");
     expect(render).toContain("buttonVariants");
     expect(state).toContain("defaultValue");
@@ -254,11 +260,13 @@ describe("integrated catalog Core contracts", () => {
     await mkdir(viewer, { recursive: true });
     await writeFile(path.join(viewer, "../SKILL.md"), "# Skill creator\n");
 
-    for (const file of ["generate_review.py", "viewer.html"])
+    for (const file of ["generate_review.py", "viewer.html"]) {
       await cp(
         path.join(root, ".agents/skills/skill-creator/eval-viewer", file),
         path.join(viewer, file),
       );
+    }
+
     const generatorPath = path.join(viewer, "generate_review.py");
     const generator = await readFile(generatorPath, "utf8");
     await writeFile(

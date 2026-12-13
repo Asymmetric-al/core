@@ -358,8 +358,9 @@ describe("agent instruction routing fixtures", () => {
         "`get_errors`",
         "`agent-browser`",
         "Don't run `next build` to check compilation while editing",
-      ])
+      ]) {
         expect(workflow, `${app}: ${required}`).toContain(required);
+      }
     },
   );
 
@@ -432,8 +433,12 @@ describe("agent instruction routing fixtures", () => {
         "apps/example/AGENTS.md",
       ]);
     } finally {
-      if (previous === undefined) delete process.env.GIT_CONFIG_GLOBAL;
-      else process.env.GIT_CONFIG_GLOBAL = previous;
+      if (previous === undefined) {
+        delete process.env.GIT_CONFIG_GLOBAL;
+      } else {
+        process.env.GIT_CONFIG_GLOBAL = previous;
+      }
+
       rmSync(root, { recursive: true, force: true });
     }
   });
@@ -488,8 +493,9 @@ describe("agent instruction routing fixtures", () => {
           }) !== undefined,
       );
 
-      if (shipsSkillGuide)
+      if (shipsSkillGuide) {
         expect(ignored, root).toContain(`${root}/skills/*/AGENTS.md`);
+      }
     }
   });
 
@@ -662,7 +668,9 @@ describe("agent instruction routing fixtures", () => {
           manifest.dependencies?.[packageName] ??
           manifest.devDependencies?.[packageName];
 
-        if (declared) expect(declared).toBe(tableVersion);
+        if (declared) {
+          expect(declared).toBe(tableVersion);
+        }
       }
     }
 

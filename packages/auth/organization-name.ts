@@ -11,9 +11,13 @@ interface HostReader {
 export function requestHost(request: HostReader): string {
   const header = request.headers.get("host")?.trim();
 
-  if (header) return header;
+  if (header) {
+    return header;
+  }
 
-  if (request.nextUrl?.host) return request.nextUrl.host;
+  if (request.nextUrl?.host) {
+    return request.nextUrl.host;
+  }
 
   try {
     return request.url ? new URL(request.url).host : "";
@@ -80,11 +84,17 @@ export function isAnonymousDonorPath(
   pathname: string,
   givingOpen: boolean,
 ): boolean {
-  if (isSessionRootPath(pathname)) return false;
+  if (isSessionRootPath(pathname)) {
+    return false;
+  }
 
-  if (underRoot(pathname, "/checkout")) return givingOpen;
+  if (underRoot(pathname, "/checkout")) {
+    return givingOpen;
+  }
 
-  if (!underRoot(pathname, "/api")) return true;
+  if (!underRoot(pathname, "/api")) {
+    return true;
+  }
 
   if ((ANONYMOUS_API_PATHS as readonly string[]).includes(pathname)) {
     return true;
@@ -107,7 +117,9 @@ export function isSessionCookie(name: string): boolean {
 }
 
 export function withoutSessionCookies(cookie: string | null): string | null {
-  if (!cookie) return null;
+  if (!cookie) {
+    return null;
+  }
 
   const kept = cookie
     .split(";")
@@ -123,11 +135,18 @@ export function anonymousRequest(request: NextRequest): NextRequest {
   const kept = withoutSessionCookies(cookie);
   const bearer = request.headers.has("authorization");
 
-  if (kept === cookie && !bearer) return request;
+  if (kept === cookie && !bearer) {
+    return request;
+  }
+
   const headers = new Headers(request.headers);
 
-  if (kept === null) headers.delete("cookie");
-  else headers.set("cookie", kept);
+  if (kept === null) {
+    headers.delete("cookie");
+  } else {
+    headers.set("cookie", kept);
+  }
+
   headers.delete("authorization");
 
   const hasBody =

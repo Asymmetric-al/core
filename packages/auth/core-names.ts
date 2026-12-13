@@ -26,10 +26,16 @@ export function coreHostText(raw: string): string {
   if (lower.startsWith("[")) {
     const end = lower.indexOf("]");
 
-    if (end <= 1) return "";
+    if (end <= 1) {
+      return "";
+    }
+
     const rest = lower.slice(end + 1);
 
-    if (rest.length > 0 && !/^:\d{1,5}$/.test(rest)) return "";
+    if (rest.length > 0 && !/^:\d{1,5}$/.test(rest)) {
+      return "";
+    }
+
     const address = lower.slice(1, end);
 
     return IPV6_TEXT.test(address) ? address : "";
@@ -39,11 +45,16 @@ export function coreHostText(raw: string): string {
   const first = lower.indexOf(":");
 
   if (first !== -1 && first === lower.lastIndexOf(":")) {
-    if (!/:\d{1,5}$/.test(lower)) return "";
+    if (!/:\d{1,5}$/.test(lower)) {
+      return "";
+    }
+
     host = lower.slice(0, first);
   }
 
-  if (host.endsWith(".")) host = host.slice(0, -1);
+  if (host.endsWith(".")) {
+    host = host.slice(0, -1);
+  }
 
   return HOST_NAME.test(host) || IPV6_TEXT.test(host) ? host : "";
 }
@@ -51,14 +62,23 @@ export function coreHostText(raw: string): string {
 function ipv4Octets(host: string): number[] | null {
   const parts = host.split(".");
 
-  if (parts.length !== 4) return null;
+  if (parts.length !== 4) {
+    return null;
+  }
+
   const octets: number[] = [];
 
   for (const part of parts) {
-    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) return null;
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) {
+      return null;
+    }
+
     const value = Number(part);
 
-    if (value > 255) return null;
+    if (value > 255) {
+      return null;
+    }
+
     octets.push(value);
   }
 
@@ -66,17 +86,28 @@ function ipv4Octets(host: string): number[] | null {
 }
 
 function isIpv6Loopback(host: string): boolean {
-  if (!host.includes(":")) return false;
+  if (!host.includes(":")) {
+    return false;
+  }
+
   const halves = host.split("::");
 
-  if (halves.length > 2) return false;
+  if (halves.length > 2) {
+    return false;
+  }
 
   const side = (text: string): number[] | null => {
-    if (text === "") return [];
+    if (text === "") {
+      return [];
+    }
+
     const values: number[] = [];
 
     for (const group of text.split(":")) {
-      if (!/^[0-9a-f]{1,4}$/.test(group)) return null;
+      if (!/^[0-9a-f]{1,4}$/.test(group)) {
+        return null;
+      }
+
       values.push(parseInt(group, 16));
     }
 
@@ -85,19 +116,31 @@ function isIpv6Loopback(host: string): boolean {
 
   const left = side(halves[0]!);
 
-  if (!left) return false;
+  if (!left) {
+    return false;
+  }
+
   let full: number[];
 
   if (halves.length === 1) {
-    if (left.length !== 8) return false;
+    if (left.length !== 8) {
+      return false;
+    }
+
     full = left;
   } else {
     const right = side(halves[1]!);
 
-    if (!right) return false;
+    if (!right) {
+      return false;
+    }
+
     const missing = 8 - (left.length + right.length);
 
-    if (missing < 1) return false;
+    if (missing < 1) {
+      return false;
+    }
+
     full = [...left, ...Array.from({ length: missing }, () => 0), ...right];
   }
 
@@ -105,7 +148,10 @@ function isIpv6Loopback(host: string): boolean {
 }
 
 export function isCoreDevelopmentHost(host: string): boolean {
-  if (host === "localhost") return true;
+  if (host === "localhost") {
+    return true;
+  }
+
   const ipv4 = ipv4Octets(host);
 
   if (ipv4) {
@@ -116,7 +162,10 @@ export function isCoreDevelopmentHost(host: string): boolean {
 }
 
 function configuredHost(raw: string | undefined): string {
-  if (!raw) return "";
+  if (!raw) {
+    return "";
+  }
+
   const withoutScheme = trimSpaceAndTab(raw).replace(/^https?:\/\//i, "");
 
   return coreHostText(withoutScheme.split("/")[0] ?? "");
@@ -128,16 +177,24 @@ export function isCoreName(
 ): boolean {
   const host = coreHostText(rawHost);
 
-  if (!host) return false;
+  if (!host) {
+    return false;
+  }
 
-  if (isCoreDevelopmentHost(host)) return true;
+  if (isCoreDevelopmentHost(host)) {
+    return true;
+  }
 
   for (const suffix of CORE_SUFFIXES) {
-    if (host === suffix || host.endsWith(`.${suffix}`)) return true;
+    if (host === suffix || host.endsWith(`.${suffix}`)) {
+      return true;
+    }
   }
 
   for (const entry of parseOperationsNames(env.OPERATIONS_NAMES).names) {
-    if (coreHostText(entry) === host) return true;
+    if (coreHostText(entry) === host) {
+      return true;
+    }
   }
 
   for (const candidate of [
@@ -147,7 +204,9 @@ export function isCoreName(
   ]) {
     const exact = configuredHost(candidate);
 
-    if (exact && exact === host) return true;
+    if (exact && exact === host) {
+      return true;
+    }
   }
 
   return false;

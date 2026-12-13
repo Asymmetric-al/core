@@ -81,8 +81,9 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function fixture() {
@@ -162,7 +163,9 @@ function fixture() {
         document.revision += 1;
         document.value = structuredClone(next);
 
-        if (options.lease === "release") document.lease.live = false;
+        if (options.lease === "release") {
+          document.lease.live = false;
+        }
 
         return structuredClone(document);
       },
@@ -402,13 +405,15 @@ it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
   async (mode) => {
     const current = fixture();
 
-    if (mode === "unavailable")
+    if (mode === "unavailable") {
       current.raw.mockRejectedValue(new Error("offline transport"));
+    }
 
-    if (mode === "malformed")
+    if (mode === "malformed") {
       current.raw.mockResolvedValue({ code: 0, json: {} });
+    }
 
-    if (mode === "wrong-run")
+    if (mode === "wrong-run") {
       current.raw.mockResolvedValue({
         code: 0,
         json: {
@@ -418,9 +423,11 @@ it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
           events: [],
         },
       });
+    }
 
-    if (mode === "malformed-outcomes")
+    if (mode === "malformed-outcomes") {
       writeFileSync(current.outcomesFile, "null");
+    }
 
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
@@ -498,10 +505,12 @@ it.each([false, true])(
       });
     }
 
-    for (const file of readdirSync(path.join(current.artifacts, "round")))
+    for (const file of readdirSync(path.join(current.artifacts, "round"))) {
       current.ledger[file.slice(0, -5)] = JSON.parse(
         readFileSync(path.join(current.artifacts, "round", file), "utf8"),
       );
+    }
+
     docker(confirmed ? [{ operation: "ps" }, { operation: "ps" }] : []);
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
 
@@ -675,7 +684,10 @@ it.each([
       route: "oracle",
     };
 
-    if (source === "incoming") current.ledger.freeze = { cleanup: reference };
+    if (source === "incoming") {
+      current.ledger.freeze = { cleanup: reference };
+    }
+
     docker([{ operation: "ps" }, { operation: "ps" }]);
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
     expect(state.fire).not.toHaveBeenCalled();

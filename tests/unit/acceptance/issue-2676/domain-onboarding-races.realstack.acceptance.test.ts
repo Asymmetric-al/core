@@ -388,7 +388,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await s2Pending;
 
-        if (s2Err) throw s2Err;
+        if (s2Err) {
+          throw s2Err;
+        }
+
         await s2.query("commit");
 
         expect(s2Outcome).toEqual({
@@ -913,7 +916,10 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("commit");
         await s1Pending;
 
-        if (s1Err) throw s1Err;
+        if (s1Err) {
+          throw s1Err;
+        }
+
         await s1.query("commit");
         expect(s1Outcome).toEqual({
           claimed: false,
@@ -989,7 +995,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await demotePending;
 
-        if (demoteErr) throw demoteErr;
+        if (demoteErr) {
+          throw demoteErr;
+        }
+
         await s2.query("commit");
 
         const susHost = `r8-sus-${orgSus.tenantId.slice(0, 8)}.hope-missions.org`;
@@ -1052,7 +1061,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await suspendPending;
 
-        if (suspendErr) throw suspendErr;
+        if (suspendErr) {
+          throw suspendErr;
+        }
+
         await s2.query("commit");
 
         const opHost = `r8-op-${orgOp.tenantId.slice(0, 8)}.hope-missions.org`;
@@ -1101,7 +1113,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await opDelPending;
 
-        if (opDelErr) throw opDelErr;
+        if (opDelErr) {
+          throw opDelErr;
+        }
+
         await s2.query("commit");
 
         await s1.query("begin");
@@ -1434,7 +1449,10 @@ describe.skipIf(!ADMIN_URL)(
 
           await s2Pending;
 
-          if (s2Err) throw s2Err;
+          if (s2Err) {
+            throw s2Err;
+          }
+
           await s2.query("rollback");
         }
 
@@ -1474,7 +1492,10 @@ describe.skipIf(!ADMIN_URL)(
         await s1.query("commit");
         await waitPending;
 
-        if (waitErr) throw waitErr;
+        if (waitErr) {
+          throw waitErr;
+        }
+
         await s2.query("rollback");
       } finally {
         const cleanupResults = await Promise.allSettled([
@@ -1549,7 +1570,10 @@ describe.skipIf(!ADMIN_URL)(
           });
 
           const timer = setTimeout(() => {
-            if (settled) return;
+            if (settled) {
+              return;
+            }
+
             settled = true;
 
             if (child.pid !== undefined) {
@@ -1568,13 +1592,19 @@ describe.skipIf(!ADMIN_URL)(
           }, hardLimitMs);
 
           child.on("error", (err) => {
-            if (settled) return;
+            if (settled) {
+              return;
+            }
+
             settled = true;
             clearTimeout(timer);
             reject(err);
           });
           child.on("close", (code) => {
-            if (settled) return;
+            if (settled) {
+              return;
+            }
+
             settled = true;
             clearTimeout(timer);
             resolve({

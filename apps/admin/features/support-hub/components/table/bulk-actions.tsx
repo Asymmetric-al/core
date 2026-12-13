@@ -62,7 +62,9 @@ function toastBulkReport(
 ) {
   const said = describeBulkReport(report, successMessage, failureMessage);
 
-  if (said) toast[said.tone](said.message);
+  if (said) {
+    toast[said.tone](said.message);
+  }
 }
 
 /**
@@ -94,7 +96,9 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
     const rows = pendingLabelRows;
     closeLabelDialog();
 
-    if (rows.length === 0) return;
+    if (rows.length === 0) {
+      return;
+    }
 
     const report = await runBulkMutations(rows, (row) =>
       toggleLabel.mutateAsync({
@@ -205,7 +209,10 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
       label: "Add label...",
       icon: Tag,
       onClick: (rows) => {
-        if (rows.length === 0) return;
+        if (rows.length === 0) {
+          return;
+        }
+
         setPendingLabelRows(rows);
       },
     },
@@ -215,7 +222,9 @@ export function useSupportBulkActions(): UseBulkActionsReturn {
     <Dialog
       open={isLabelDialogOpen}
       onOpenChange={(open) => {
-        if (!open) closeLabelDialog();
+        if (!open) {
+          closeLabelDialog();
+        }
       }}
     >
       <DialogContent className="sm:max-w-md">

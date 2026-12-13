@@ -101,7 +101,10 @@ function createFakeStripe(
   let failNextLink = false;
 
   const create = (params: Record<string, unknown>, key?: string) => {
-    if (key && byKey.has(key)) return accounts.get(byKey.get(key)!)!;
+    if (key && byKey.has(key)) {
+      return accounts.get(byKey.get(key)!)!;
+    }
+
     seq += 1;
 
     const account: FakeAccount = {
@@ -117,7 +120,9 @@ function createFakeStripe(
 
     accounts.set(account.id, account);
 
-    if (key) byKey.set(key, account.id);
+    if (key) {
+      byKey.set(key, account.id);
+    }
 
     return account;
   };
@@ -133,7 +138,10 @@ function createFakeStripe(
             ) => {
               calls.create.push({ params, key: opts?.idempotencyKey });
 
-              if (options.failCreateWith) throw options.failCreateWith;
+              if (options.failCreateWith) {
+                throw options.failCreateWith;
+              }
+
               const account = create(params, opts?.idempotencyKey);
 
               if (lost > 0) {
@@ -151,12 +159,13 @@ function createFakeStripe(
             calls.retrieve.push(id);
             const account = accounts.get(id);
 
-            if (!account)
+            if (!account) {
               throw stripeError(
                 "StripeInvalidRequestError",
                 "No such account",
                 404,
               );
+            }
 
             return account;
           }),
@@ -266,23 +275,34 @@ function createFakeSession(
 
   const session = {
     from: (table: string) => {
-      if (table === "legal_entities") return query([ENTITY]);
+      if (table === "legal_entities") {
+        return query([ENTITY]);
+      }
 
-      if (table === "payment_account_bindings") return query([]);
+      if (table === "payment_account_bindings") {
+        return query([]);
+      }
 
-      if (table === "payment_onboarding_intents") return query([]);
+      if (table === "payment_onboarding_intents") {
+        return query([]);
+      }
+
       throw new Error(`Unexpected table ${table}`);
     },
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       rpcCalls.push({ fn, args });
 
-      if (options.refuseWith) return { data: null, error: options.refuseWith };
+      if (options.refuseWith) {
+        return { data: null, error: options.refuseWith };
+      }
 
-      if (fn === "list_payment_legal_entities")
+      if (fn === "list_payment_legal_entities") {
         return { data: [ENTITY], error: null };
+      }
 
-      if (fn !== "begin_payment_account_onboarding")
+      if (fn !== "begin_payment_account_onboarding") {
         return { data: null, error: { message: `unexpected ${fn}` } };
+      }
 
       if (options.confirmed) {
         const intent: Intent = {
@@ -302,7 +322,10 @@ function createFakeSession(
         return { data: intent, error: null };
       }
 
-      if (open) return { data: { ...open, replayed: true }, error: null };
+      if (open) {
+        return { data: { ...open, replayed: true }, error: null };
+      }
+
       open = {
         intent_id: intentId,
         tenant_id: String(args.p_tenant_id),
@@ -524,10 +547,12 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
   });
 
   it("refuses live keys, requires a connected account on connected-account requests, and classifies provider outcomes", () => {
-    for (const key of ["sk_live_x", "rk_live_x", "pk_live_x"])
+    for (const key of ["sk_live_x", "rk_live_x", "pk_live_x"]) {
       expect(() => assertStripeTestModeKey(key)).toThrow(
         StripeLiveModeRefusedError,
       );
+    }
+
     expect(assertStripeTestModeKey("sk_test_123")).toBe("sk_test_123");
     expect(assertStripeTestModeKey("rk_test_123")).toBe("rk_test_123");
     expect(() => assertStripeTestModeKey("whsec_x")).toThrow();
@@ -574,13 +599,14 @@ describe("Stripe Connect helper (W8-R2, R38: Accounts v2)", () => {
       [{ livemode: true }, "intent-1"],
       [{ closed: true }, "intent-1"],
       [{ dashboard: "express" }, "intent-1"],
-    ] as const)
+    ] as const) {
       expect(() =>
         assertAccountBelongsToIntent(
           { ...account, ...change },
           { intentId: intent, livemode: false },
         ),
       ).toThrow(ConnectedAccountMismatchError);
+    }
   });
 });
 

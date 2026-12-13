@@ -95,15 +95,18 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
     headers: { accept: "application/json" },
   });
 
-  if (!response.ok)
+  if (!response.ok) {
     throw workerRefusal(
       response.status,
       await response.json().catch(() => null),
     );
+  }
+
   const parsed = schema.safeParse(await response.json().catch(() => null));
 
-  if (!parsed.success)
+  if (!parsed.success) {
     throw new WorkerRequestError(response.status, null, FAILURE_TEXT);
+  }
 
   return parsed.data;
 }
@@ -131,8 +134,10 @@ async function postJson<T>(
       { refused: FAILURE_TEXT, unknown },
     );
   } catch (error) {
-    if (error instanceof RefusedWrite)
+    if (error instanceof RefusedWrite) {
       throw workerRefusal(error.status, error.payload);
+    }
+
     throw error;
   }
 }
@@ -193,8 +198,9 @@ export function useWorkerCommand(assignmentId: string) {
         workerEnvelopeSchema,
       );
 
-      if (worker.assignmentId !== assignmentId)
+      if (worker.assignmentId !== assignmentId) {
         throw new UnknownOutcomeError(OUTCOME_UNKNOWN_TEXT);
+      }
 
       return worker;
     },

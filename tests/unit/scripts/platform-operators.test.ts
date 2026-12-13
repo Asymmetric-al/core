@@ -243,8 +243,10 @@ describe("operator script statements", () => {
 
     const sql = operatorScript(parsed.action);
 
-    for (const value of ["o'brien", "DROP TABLE x", "break out"])
+    for (const value of ["o'brien", "DROP TABLE x", "break out"]) {
       expect(sql).not.toContain(value);
+    }
+
     expect(psqlInputs(parsed)).toEqual({
       [PSQL_INPUTS.userId]: "",
       [PSQL_INPUTS.email]: "o'brien@example.org",
@@ -252,7 +254,8 @@ describe("operator script statements", () => {
       [PSQL_INPUTS.reason]: "$add$ break out",
     });
 
-    for (const name of Object.values(PSQL_INPUTS))
+    for (const name of Object.values(PSQL_INPUTS)) {
       expect(sql).toMatch(new RegExp(`^\\\\getenv op_\\w+ ${name}$`, "m"));
+    }
   });
 });

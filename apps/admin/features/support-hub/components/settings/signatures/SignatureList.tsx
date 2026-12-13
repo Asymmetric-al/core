@@ -51,7 +51,9 @@ export function SignatureList() {
   const rowActionsRefs = React.useRef(new Map<string, HTMLDivElement>());
 
   const ownerName = (ownerAgentId: string | null): string => {
-    if (!ownerAgentId) return "Workspace";
+    if (!ownerAgentId) {
+      return "Workspace";
+    }
 
     return agents.find((agent) => agent.id === ownerAgentId)?.name ?? "Unknown";
   };
@@ -83,8 +85,9 @@ export function SignatureList() {
     // works, so focus moves to the row's Edit button, its first action.
     const actions = rowActionsRefs.current.get(row.id);
 
-    if (actions?.contains(document.activeElement))
+    if (actions?.contains(document.activeElement)) {
       actions.querySelector("button")?.focus();
+    }
 
     try {
       await setDefault.mutateAsync({ id: row.id });
@@ -157,8 +160,11 @@ export function SignatureList() {
                   </ItemContent>
                   <ItemActions
                     ref={(element) => {
-                      if (element) rowActionsRefs.current.set(row.id, element);
-                      else rowActionsRefs.current.delete(row.id);
+                      if (element) {
+                        rowActionsRefs.current.set(row.id, element);
+                      } else {
+                        rowActionsRefs.current.delete(row.id);
+                      }
                     }}
                   >
                     <SettingsIconButton

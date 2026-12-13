@@ -129,10 +129,11 @@ describe.skipIf(!ADMIN_URL)(
         [limit],
       );
 
-      if (!listed.ok)
+      if (!listed.ok) {
         throw new Error(
           `money_due_work refused: ${listed.code} ${listed.message}`,
         );
+      }
 
       return listed.rows.map((r) => r.id as string);
     }
@@ -174,8 +175,8 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function resolveHolds(finance: Staff, giftId: string) {
-      for (const hold of await holdsOf(db, giftId))
-        if (hold.resolved_at === null)
+      for (const hold of await holdsOf(db, giftId)) {
+        if (hold.resolved_at === null) {
           outcomeOf(
             await asCaller(
               db,
@@ -184,6 +185,8 @@ describe.skipIf(!ADMIN_URL)(
               [finance.tenant, hold.id, "Checked by a person"],
             ),
           );
+        }
+      }
     }
 
     async function partyOf(missionaryId: string) {
@@ -594,11 +597,12 @@ describe.skipIf(!ADMIN_URL)(
           threshold_cents: 5000,
         });
 
-        for (const id of [restricted.id, backstop.id, large.id])
+        for (const id of [restricted.id, backstop.id, large.id]) {
           expect(await stateOf(id)).toMatchObject({
             status: "needs_review",
             review_reason: "held",
           });
+        }
 
         await setLevel(adminA, w, "standard");
         await setLevel(adminA, wBackstop, "standard");
@@ -687,8 +691,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const staged = [];
 
-        for (const line of gifts)
+        for (const line of gifts) {
           staged.push({ line, gift: await paidGift(fx.A, { lines: [line] }) });
+        }
+
         outcomeOf(
           await asCaller(
             db,
@@ -906,8 +912,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(await due(2)).toEqual([gifts[0], gifts[1]]);
 
-        for (const id of [gifts[0]!, gifts[1]!])
+        for (const id of [gifts[0]!, gifts[1]!]) {
           expect(await outcome(id)).toMatchObject({ outcome: "posted" });
+        }
 
         const second = await due(2);
         expect(second[0]).toBe(gifts[2]);
@@ -1030,11 +1037,12 @@ describe.skipIf(!ADMIN_URL)(
             facts: byPerson.facts,
           });
 
-          if (!c.posts)
+          if (!c.posts) {
             expect(byWorker.answer).toMatchObject({
               outcome: "refused",
               refusal: "staged_gift_refunded_or_closed",
             });
+          }
         }
 
         expect(

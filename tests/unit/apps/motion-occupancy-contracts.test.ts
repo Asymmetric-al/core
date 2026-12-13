@@ -28,11 +28,14 @@ function matchPair(
   for (let index = openIndex; index < source.length; index += 1) {
     const char = source[index];
 
-    if (char === open) depth += 1;
-    else if (char === close) {
+    if (char === open) {
+      depth += 1;
+    } else if (char === close) {
       depth -= 1;
 
-      if (depth === 0) return index;
+      if (depth === 0) {
+        return index;
+      }
     }
   }
 

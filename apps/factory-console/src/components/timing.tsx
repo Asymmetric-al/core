@@ -46,7 +46,9 @@ export function IssueTiming({
 }) {
   const { now } = useConsole();
 
-  if (!now) return <EmptyNote>Measuring…</EmptyNote>;
+  if (!now) {
+    return <EmptyNote>Measuring…</EmptyNote>;
+  }
 
   const timing = issueTiming({
     assignedAt: item.assignment.assignedAt,

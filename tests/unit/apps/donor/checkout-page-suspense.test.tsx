@@ -43,7 +43,9 @@ vi.mock("@asym/database/supabase/server", () => ({
         reads.user += 1;
         request.order.push("user");
 
-        if (request.session?.throws) throw new TypeError("fetch failed");
+        if (request.session?.throws) {
+          throw new TypeError("fetch failed");
+        }
 
         return request.session?.answer ?? { data: { user: null } };
       },
@@ -64,16 +66,23 @@ function suspenseIn(node: unknown): Element | null {
     for (const child of node) {
       const found = suspenseIn(child);
 
-      if (found) return found;
+      if (found) {
+        return found;
+      }
     }
 
     return null;
   }
 
-  if (!isValidElement(node)) return null;
+  if (!isValidElement(node)) {
+    return null;
+  }
+
   const element = node as Element;
 
-  if (element.type === Suspense) return element;
+  if (element.type === Suspense) {
+    return element;
+  }
 
   return suspenseIn(element.props.children);
 }

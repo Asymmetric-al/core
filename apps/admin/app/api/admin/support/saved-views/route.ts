@@ -25,7 +25,9 @@ export async function POST(request: Request) {
   return withSupportHubAccess(request, async (context) => {
     const body = await readJsonBody(request, saveSavedViewSchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     try {
       const savedView = await supportHubOwnership.saveSavedView(

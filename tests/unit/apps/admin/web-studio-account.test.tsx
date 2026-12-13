@@ -135,7 +135,10 @@ vi.mock(
 afterEach(cleanup);
 
 async function renderAccountRoute() {
-  if (!accountComponentPath) throw new Error("No account view configured");
+  if (!accountComponentPath) {
+    throw new Error("No account view configured");
+  }
+
   const [file, exportName] = accountComponentPath.split("#");
 
   const module = (await import(

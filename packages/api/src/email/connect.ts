@@ -38,7 +38,9 @@ function provenInboundDomain(
 ): string | null {
   const senderDomain = extractEmailAddress(defaultFromEmail)?.split("@")[1];
 
-  if (!senderDomain) return null;
+  if (!senderDomain) {
+    return null;
+  }
 
   return (listed ?? []).some(
     (domain) =>
@@ -296,8 +298,9 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
       apiKeyHint: getApiKeyHint(body.apiKey),
     });
 
-    if (!saved.connection_verified_at)
+    if (!saved.connection_verified_at) {
       throw new ApiHttpError(500, "The Resend connection could not be saved.");
+    }
 
     const settings =
       (await recordVerifiedProviderFacts({

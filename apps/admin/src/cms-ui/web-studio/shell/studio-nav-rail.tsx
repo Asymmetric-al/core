@@ -83,7 +83,9 @@ function toRecentDocLinks(
   );
 
   return items.flatMap((item) => {
-    if (!item || typeof item !== "object") return [];
+    if (!item || typeof item !== "object") {
+      return [];
+    }
 
     const { collectionSlug, id, title } = item as {
       collectionSlug?: unknown;
@@ -132,7 +134,9 @@ function useStudioNavRailState() {
           WEB_STUDIO_PREF_KEYS.navCollapsed,
         );
 
-        if (cancelled) return;
+        if (cancelled) {
+          return;
+        }
 
         if (pref && typeof pref.collapsed === "boolean") {
           setCollapsed(pref.collapsed);

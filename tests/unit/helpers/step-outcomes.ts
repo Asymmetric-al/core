@@ -57,7 +57,9 @@ export function runJobSteps(
           ? "success"
           : outcome;
 
-      if (conclusion === "failure") failed = true;
+      if (conclusion === "failure") {
+        failed = true;
+      }
     }
 
     outcomes.set(step, outcome);

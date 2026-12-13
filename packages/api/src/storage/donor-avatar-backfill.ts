@@ -167,7 +167,9 @@ export function assertMatchingDonorAvatarTarget(input: {
 }
 
 function isSafeLegacyPathSegment(segment: string): boolean {
-  if (!segment || /%(2f|5c)/i.test(segment)) return false;
+  if (!segment || /%(2f|5c)/i.test(segment)) {
+    return false;
+  }
 
   try {
     const decoded = decodeURIComponent(segment);
@@ -182,7 +184,10 @@ export function parseLegacyDonorAvatarObjectKey(
   url: string | null | undefined,
   expected: { origin: string; tenantId: string; userId: string },
 ): string | null {
-  if (!url || /[?#\\]/.test(url)) return null;
+  if (!url || /[?#\\]/.test(url)) {
+    return null;
+  }
+
   let parsed: URL;
 
   try {
@@ -563,7 +568,9 @@ export async function runLegacyDonorAvatarBackfill(
     try {
       const u = new URL(originRaw);
 
-      if (u.protocol === "https:" || u.protocol === "http:") origin = u.origin;
+      if (u.protocol === "https:" || u.protocol === "http:") {
+        origin = u.origin;
+      }
     } catch {
       origin = null;
     }

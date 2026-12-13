@@ -33,7 +33,9 @@ describe("Eve retention controls", () => {
   function callerRpc(...replies: Reply[]) {
     const rpc = vi.fn();
 
-    for (const reply of replies) rpc.mockResolvedValueOnce(reply);
+    for (const reply of replies) {
+      rpc.mockResolvedValueOnce(reply);
+    }
 
     return rpc;
   }
@@ -513,14 +515,18 @@ describe("Eve retention controls", () => {
 
       expect(refusal).toMatchObject({ status });
 
-      if (hint) expect(refusal).toMatchObject({ code: hint });
+      if (hint) {
+        expect(refusal).toMatchObject({ code: hint });
+      }
 
-      if (hint === "FRESH_PROOF_REQUIRED")
+      if (hint === "FRESH_PROOF_REQUIRED") {
         expect(refusal).toMatchObject({
           headers: expect.objectContaining({
             "x-asym-fresh-proof": "required",
           }),
         });
+      }
+
       expect(rpc).toHaveBeenCalledOnce();
     },
   );
@@ -616,7 +622,10 @@ describe("Eve retention controls", () => {
   }
 
   function unmockRetentionRoute() {
-    for (const specifier of ROUTE_BOUNDARIES) vi.doUnmock(specifier);
+    for (const specifier of ROUTE_BOUNDARIES) {
+      vi.doUnmock(specifier);
+    }
+
     vi.resetModules();
   }
 
@@ -754,8 +763,10 @@ describe("Eve retention controls", () => {
     return vi.fn(async (name: string, args: Record<string, unknown> = {}) => {
       const answer = answers[name];
 
-      if (!answer)
+      if (!answer) {
         return { data: null, error: { message: `unexpected ${name}` } };
+      }
+
       const value = answer(args);
 
       return value instanceof Error
@@ -1623,10 +1634,12 @@ describe("Eve retention controls", () => {
 
     expect(result).toMatchObject({ launchManifests: 1, failedSteps: [] });
 
-    for (const id of ["busy", "m1", "held", "gone"])
+    for (const id of ["busy", "m1", "held", "gone"]) {
       expect(rpc).toHaveBeenCalledWith("expire_eve_launch_manifest", {
         p_manifest_id: id,
       });
+    }
+
     expect(rpc).not.toHaveBeenCalledWith(
       "expire_eve_launch_manifests",
       expect.anything(),

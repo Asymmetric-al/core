@@ -20,7 +20,9 @@ const FAILURE_CLASSIFICATIONS = [
 ] as const;
 
 function deepFreezeContract<T>(value: T): T {
-  if (typeof value !== "object" || value === null) return value;
+  if (typeof value !== "object" || value === null) {
+    return value;
+  }
 
   for (const child of Object.values(value as Record<string, unknown>)) {
     deepFreezeContract(child);
@@ -120,7 +122,9 @@ function hasExactProtocolValue(
   expected: unknown,
   ancestors = new WeakSet<object>(),
 ): boolean {
-  if (actual === expected) return true;
+  if (actual === expected) {
+    return true;
+  }
 
   if (
     typeof actual !== "object" ||
@@ -131,7 +135,10 @@ function hasExactProtocolValue(
     return false;
   }
 
-  if (ancestors.has(actual)) return false;
+  if (ancestors.has(actual)) {
+    return false;
+  }
+
   ancestors.add(actual);
 
   try {

@@ -88,7 +88,10 @@ function createThing({ subject, email, queueId }: CreateAttempt) {
 }
 
 function attemptOf(thing: string): CreateAttempt | null {
-  if (!thing.startsWith(CREATE_PREFIX)) return null;
+  if (!thing.startsWith(CREATE_PREFIX)) {
+    return null;
+  }
+
   let fields: unknown;
 
   try {
@@ -99,7 +102,10 @@ function attemptOf(thing: string): CreateAttempt | null {
 
   const parsed = createAttemptSchema.safeParse(fields);
 
-  if (!parsed.success) return null;
+  if (!parsed.success) {
+    return null;
+  }
+
   const [subject, email, queueId] = parsed.data;
 
   return { subject, email, queueId };
@@ -178,7 +184,10 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     (things, tickets) => {
       const attempt = things.map(attemptOf).find((each) => each !== null);
 
-      if (!attempt || !tickets) return;
+      if (!attempt || !tickets) {
+        return;
+      }
+
       setFound({
         ticket:
           tickets.find((ticket) => matchesAttempt(ticket, attempt)) ?? null,
@@ -198,7 +207,10 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (submissionInFlight.current || createHeld) return;
+    if (submissionInFlight.current || createHeld) {
+      return;
+    }
+
     const form = event.currentTarget;
     setError(null);
     setSuccess(null);
@@ -242,7 +254,9 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
 
     setFieldErrors(missing);
 
-    if (Object.values(missing).some(Boolean)) return;
+    if (Object.values(missing).some(Boolean)) {
+      return;
+    }
 
     submissionInFlight.current = true;
     setIsSubmitting(true);
@@ -378,7 +392,9 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               clearFieldError("contactName");
               clearFieldError("contactEmail");
 
-              if (value !== null) setContactValue(value);
+              if (value !== null) {
+                setContactValue(value);
+              }
             }}
             id="support-contact"
             name="contact"
@@ -465,7 +481,9 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
             onValueChange={(value) => {
               clearFieldError("queueId");
 
-              if (value !== null) setQueueValue(value);
+              if (value !== null) {
+                setQueueValue(value);
+              }
             }}
             id="support-queue"
             name="queueId"
@@ -498,7 +516,9 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
             onValueChange={(value) => {
               clearFieldError("priority");
 
-              if (value !== null) setPriorityValue(value);
+              if (value !== null) {
+                setPriorityValue(value);
+              }
             }}
             id="support-priority"
             name="priority"

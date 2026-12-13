@@ -386,8 +386,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const who = as("P");
       const rows = await directory(who);
 
-      for (const row of Object.values(rows))
+      for (const row of Object.values(rows)) {
         expect(row.hasLegalIdentity).toBeNull();
+      }
+
       const k = await answer(await record(who, id.wK!), 200);
       expect((k.worker as Record<string, unknown>).hasLegalIdentity).toBeNull();
       expect(typeof (await count(who))).toBe("number");
@@ -430,11 +432,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           reason: "x",
         }),
         await command(who, "reveal", id.wK!, { reason: "x" }),
-      ])
+      ]) {
         expect(await answer(response, 404)).toMatchObject({
           error: "Worker not found.",
           code: "NOT_FOUND",
         });
+      }
+
       expect(await parties()).toEqual(state);
       as("DSA");
       const inA = Object.keys(await directory("DS"));
@@ -905,8 +909,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const inPages = await readWorkerRows(paged, null, 2);
       const whole = await readWorkerRows(workers, null);
 
-      if (!inPages.ok || !whole.ok)
+      if (!inPages.ok || !whole.ok) {
         throw new Error(JSON.stringify({ inPages, whole }));
+      }
+
       const ids = inPages.rows.map((row) => row.assignment_id);
       expect(ranges[0]).toEqual([0, 1]);
       expect(ranges.length).toBeGreaterThanOrEqual(3);
@@ -1188,8 +1194,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           party_id: w.party,
         });
       } finally {
-        if (previous === undefined) delete process.env.CORE_SERVE_UNDER_PATHS;
-        else process.env.CORE_SERVE_UNDER_PATHS = previous;
+        if (previous === undefined) {
+          delete process.env.CORE_SERVE_UNDER_PATHS;
+        } else {
+          process.env.CORE_SERVE_UNDER_PATHS = previous;
+        }
       }
     });
 

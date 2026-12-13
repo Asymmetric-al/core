@@ -121,7 +121,10 @@ describe.skipIf(!ADMIN_URL)(
         const paid = await pay(db, intake);
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         const leakedGrant = (

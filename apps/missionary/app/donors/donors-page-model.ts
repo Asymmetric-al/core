@@ -62,11 +62,17 @@ export function nextPartnerLinkStep(
     isLoadingMore: boolean;
   },
 ): PartnerLinkStep {
-  if (list.isLoading || list.hasError) return "wait";
+  if (list.isLoading || list.hasError) {
+    return "wait";
+  }
 
-  if (loadedIds.includes(partnerId)) return "open";
+  if (loadedIds.includes(partnerId)) {
+    return "open";
+  }
 
-  if (list.isLoadingMore) return "wait";
+  if (list.isLoadingMore) {
+    return "wait";
+  }
 
   return list.hasMore ? "load-more" : "missing";
 }
@@ -206,7 +212,9 @@ export function getDonorEmailHref(
 export function getDonorCallUnavailableReason(
   donor: Pick<Donor, "phone" | "mobile" | "is_anonymous">,
 ): string | null {
-  if (donor.is_anonymous) return "Anonymous partners can’t be called";
+  if (donor.is_anonymous) {
+    return "Anonymous partners can’t be called";
+  }
 
   return getDonorCallHref(donor) ? null : "No phone number on file";
 }
@@ -215,7 +223,9 @@ export function getDonorEmailUnavailableReason(
   email: string | null | undefined,
   isAnonymous = false,
 ): string | null {
-  if (isAnonymous) return "Anonymous partners can’t be emailed";
+  if (isAnonymous) {
+    return "Anonymous partners can’t be emailed";
+  }
 
   return getDonorEmailHref(email) ? null : "No email address on file";
 }

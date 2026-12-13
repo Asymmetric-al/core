@@ -251,7 +251,9 @@ export async function laneAdminCaller(
     )
   ).rows[0]?.id as string | undefined;
 
-  if (!assignment) throw new Error("the lane administrator has no live row");
+  if (!assignment) {
+    throw new Error("the lane administrator has no live row");
+  }
 
   return { user: profile, tenant, assignment };
 }

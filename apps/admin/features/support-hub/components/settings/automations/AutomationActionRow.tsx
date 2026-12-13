@@ -74,7 +74,9 @@ export function AutomationActionRow({
         }))}
         value={action.kind}
         onValueChange={(value) => {
-          if (value !== null) handleKindChange(value);
+          if (value !== null) {
+            handleKindChange(value);
+          }
         }}
       >
         <div className="min-w-45 flex-1">
@@ -104,7 +106,10 @@ export function AutomationActionRow({
             }))}
             value={action.agentId}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               onChange({ kind: "assign_agent", agentId: value });
             }}
             aria-label={`${row} agent`}
@@ -121,7 +126,10 @@ export function AutomationActionRow({
             items={teams.map((team) => ({ value: team.id, label: team.name }))}
             value={action.teamId}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               onChange({ kind: "assign_team", teamId: value });
             }}
             aria-label={`${row} team`}
@@ -141,7 +149,10 @@ export function AutomationActionRow({
             }))}
             value={action.labelId}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               onChange({ kind: "add_label", labelId: value });
             }}
             aria-label={`${row} label`}
@@ -160,7 +171,10 @@ export function AutomationActionRow({
           }))}
           value={action.priority}
           onValueChange={(value) => {
-            if (value === null) return;
+            if (value === null) {
+              return;
+            }
+
             onChange({
               kind: "set_priority",
               priority: value,
@@ -194,7 +208,10 @@ export function AutomationActionRow({
           }))}
           value={action.status}
           onValueChange={(value) => {
-            if (value === null) return;
+            if (value === null) {
+              return;
+            }
+
             onChange({
               kind: "set_status",
               status: value,
@@ -252,7 +269,10 @@ export function AutomationActionRow({
             }))}
             value={action.macroId}
             onValueChange={(value) => {
-              if (value === null) return;
+              if (value === null) {
+                return;
+              }
+
               onChange({ kind: "run_macro", macroId: value });
             }}
             aria-label={`${row} macro`}

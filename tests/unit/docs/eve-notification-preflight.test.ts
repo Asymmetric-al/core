@@ -16,8 +16,10 @@ describe("Eve release evidence", () => {
     expect(commands[0]).toContain("-v release11=false");
     expect(commands[1]).toContain("-v release11=true");
 
-    for (const command of commands)
+    for (const command of commands) {
       expect(command).toContain("-v ON_ERROR_STOP=1");
+    }
+
     expect(query).toContain(":'release11'::boolean as release11 \\gset");
   });
 

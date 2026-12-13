@@ -14,8 +14,9 @@ function configure() {
     // A nonexistent CLI proves no process is needed for these paths.
     FACTORY_ARCHON_CLI: "/nonexistent/archon",
     FACTORY_CONTROL_SCRIPT: "/nonexistent/control.mjs",
-  }))
+  })) {
     vi.stubEnv(key, value);
+  }
 }
 
 function post(

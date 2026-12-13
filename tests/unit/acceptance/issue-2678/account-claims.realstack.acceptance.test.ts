@@ -165,8 +165,9 @@ describe.skipIf(!ADMIN_URL)(
         email("dA"),
       ]);
 
-      for (const donor of ["dCL", "dUN", "dA"] as const)
+      for (const donor of ["dCL", "dUN", "dA"] as const) {
         await proveAddress(donor);
+      }
     });
     afterAll(async () => {
       await db.query("rollback");
@@ -301,8 +302,10 @@ describe.skipIf(!ADMIN_URL)(
         answers.push(result.rows);
       }
 
-      for (const answer of answers)
+      for (const answer of answers) {
         expect(answer).toEqual([{ r: { status: "received" } }]);
+      }
+
       expect(await audit("account_claim_started", id.UCL)).toEqual([
         "claim_opened",
       ]);
@@ -323,11 +326,14 @@ describe.skipIf(!ADMIN_URL)(
         token_sha256: null,
       });
 
-      for (const user of [id.UOT, id.UUN, id.ULK])
+      for (const user of [id.UOT, id.UUN, id.ULK]) {
         expect(await claimOf(user)).toEqual([]);
+      }
 
-      for (const user of [id.UCL, id.UOT, id.UUN, id.ULK])
+      for (const user of [id.UCL, id.UOT, id.UUN, id.ULK]) {
         expect(await linked(user)).toEqual({ links: "0", memberships: "0" });
+      }
+
       await inSavepoint(async () => {
         expect((await start(claimant)).rows).toEqual([
           { r: { status: "received" } },
@@ -344,10 +350,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("a matching email with no proof is refused: no token, a guessed token or another claim's token links nothing", async () => {
-      for (const t of [token(), "", "x"])
+      for (const t of [token(), "", "x"]) {
         expect((await redeem(claimant, t)).rows).toEqual([
           { r: { status: "refused" } },
         ]);
+      }
+
       expect(await linked(id.UCL)).toEqual({ links: "0", memberships: "0" });
     });
 
@@ -556,10 +564,12 @@ describe.skipIf(!ADMIN_URL)(
           [id.UGO],
         );
 
-        for (const user of ["UOP", "UGO"] as const)
+        for (const user of ["UOP", "UGO"] as const) {
           expect((await start(inTenant(user))).rows).toEqual([
             { r: { status: "received" } },
           ]);
+        }
+
         expect(await claimOf(id.UOP)).toEqual([]);
         expect(await claimOf(id.UGO)).toEqual([]);
         expect(await audit("account_claim_started", id.UOP)).toEqual([
@@ -583,8 +593,9 @@ describe.skipIf(!ADMIN_URL)(
           "login_not_confirmed",
         ]);
 
-        for (const user of [id.UOP, id.UGO])
+        for (const user of [id.UOP, id.UGO]) {
           expect(await linked(user)).toEqual({ links: "0", memberships: "0" });
+        }
       }));
 
     it("a start, a token step, a redemption and a status read that name organization B for a claim of A change nothing in either; the claim then redeems in A (finding B6)", () =>
@@ -796,9 +807,12 @@ describe.skipIf(!ADMIN_URL)(
           expect(started.rows, label).toEqual([{ r: { status: "received" } }]);
           expect((await status(who, tenant)).rows, label).toEqual([]);
 
-          for (const claim of await claimOf(id[user], id[tenant]))
-            if (claim.token_sha256 === null)
+          for (const claim of await claimOf(id[user], id[tenant])) {
+            if (claim.token_sha256 === null) {
               await issue(claim.id as string, token());
+            }
+          }
+
           expect((await status(who, tenant)).rows, label).toEqual([]);
           expect(await directRead(who), label).toEqual([]);
           expect((await redeem(who, token(), tenant)).rows, label).toEqual([
@@ -820,8 +834,10 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual([]);
         expect(await claimOf(id.UQ1), "matched: one claim").toHaveLength(1);
 
-        for (const user of ["UQ2", "ULK", "UQ4", "UUN"] as const)
+        for (const user of ["UQ2", "ULK", "UQ4", "UUN"] as const) {
           expect(await claimOf(id[user]), `${user}: no claim`).toEqual([]);
+        }
+
         const [matched] = await claimOf(id.UQ1);
 
         for (const hidden of ["expired", "denied", "approved"]) {
@@ -873,7 +889,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         const { calls, check } = await plant(admin, tenant);
 
-        for (const [user] of calls) if (!users.includes(user)) users.push(user);
+        for (const [user] of calls) {
+          if (!users.includes(user)) {
+            users.push(user);
+          }
+        }
+
         await first.connect();
         await second.connect();
 
@@ -1037,8 +1058,10 @@ describe.skipIf(!ADMIN_URL)(
         const mails = [own, `acc2678-race-left-${randomUUID()}@example.test`];
         const donors = [randomUUID(), randomUUID()];
 
-        for (const i of [0, 1])
+        for (const i of [0, 1]) {
           await insertProvenDonor(admin, donors[i]!, tenant, "Race", mails[i]!);
+        }
+
         const t1 = await claimFor(admin, tenant, user, donors[0]!, mails[0]!);
         const t2 = await claimFor(admin, tenant, user, donors[1]!, mails[1]!);
 
@@ -1202,11 +1225,13 @@ describe.skipIf(!ADMIN_URL)(
       "while another transaction holds the %s row, a matched start answers received at once, opens no claim and records claim_already_open",
       (lock) =>
         withMatchedDonor(async ({ admin, tenant, user, party }) => {
-          if (lock === "membership")
+          if (lock === "membership") {
             await admin.query(
               "insert into authz.memberships (tenant_id,user_id,role) values ($1,$2,'donor')",
               [tenant, user],
             );
+          }
+
           const holder = new pg.Client({ connectionString: ADMIN_URL });
           await holder.connect();
           let pending: Promise<unknown> | undefined;

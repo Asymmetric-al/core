@@ -23,10 +23,13 @@ function recordingClient() {
     {},
     {
       get: (_target, prop) => {
-        if (prop === "then") return rows.then.bind(rows);
+        if (prop === "then") {
+          return rows.then.bind(rows);
+        }
 
-        if (prop === "single" || prop === "maybeSingle")
+        if (prop === "single" || prop === "maybeSingle") {
           return () => Promise.resolve({ data: null, error: null });
+        }
 
         return () => chain;
       },
@@ -40,7 +43,7 @@ function recordingClient() {
       return chain;
     },
     rpc: (name: string) => {
-      if (name === "platform_operator_session")
+      if (name === "platform_operator_session") {
         return Promise.resolve(
           h.operatorCheckFails
             ? {
@@ -54,6 +57,8 @@ function recordingClient() {
                   error: { code: "42501", message: "not an operator" },
                 },
         );
+      }
+
       h.calls.push(`rpc ${name}`);
 
       return chain;
@@ -95,7 +100,9 @@ function routeFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
 
-    if (entry.isDirectory()) return routeFiles(full);
+    if (entry.isDirectory()) {
+      return routeFiles(full);
+    }
 
     return /^route\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
   });
@@ -214,11 +221,12 @@ describe("ADR-0241 / AL-2910: every /api/admin/eve route is a verified platform 
 
       expect(handlers.length, `${route} exports no handler`).toBeGreaterThan(0);
 
-      for (const name of handlers)
+      for (const name of handlers) {
         expect(
           METHODS as readonly string[],
           `${route} exports ${name}`,
         ).toContain(name);
+      }
     }
   });
 

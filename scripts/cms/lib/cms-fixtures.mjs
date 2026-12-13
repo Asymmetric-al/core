@@ -26,7 +26,9 @@ async function ensurePage(payload, { site, tenantId, slug, data, publish }) {
     and: [{ site: { equals: site } }, { slug: { equals: slug } }],
   });
 
-  if (existing) return { doc: existing, status: "kept" };
+  if (existing) {
+    return { doc: existing, status: "kept" };
+  }
 
   const doc = await serviceCreate(payload, {
     collection: "pages",

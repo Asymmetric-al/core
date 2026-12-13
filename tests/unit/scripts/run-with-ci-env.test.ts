@@ -368,7 +368,9 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
         }
       } finally {
         for (const pid of Object.values(pids)) {
-          if (alive(pid)) process.kill(-pid, "SIGKILL");
+          if (alive(pid)) {
+            process.kill(-pid, "SIGKILL");
+          }
         }
       }
     },

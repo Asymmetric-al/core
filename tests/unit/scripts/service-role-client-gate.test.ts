@@ -101,7 +101,10 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
   });
 
   it("scans the identity module file by file, with no directory exemption", () => {
-    for (const file of IDENTITY) expect(isExempt(file), file).toBe(false);
+    for (const file of IDENTITY) {
+      expect(isExempt(file), file).toBe(false);
+    }
+
     expect(isExempt("packages/api/src/identity/later-module.ts")).toBe(false);
     expect(isExempt("packages/database/supabase/admin.ts")).toBe(true);
     expect(
@@ -131,16 +134,18 @@ describe("AL-2910 (audit M-2, ruling D-2910): the visitor forwarding fetch and t
       "packages/api/src/auth/password.ts",
       "packages/api/src/auth/sign-in.ts",
       "packages/api/src/operator/mfa.ts",
-    ])
+    ]) {
       expect(
         rows.find(
           (row) => row.file === file && row.kind === "visitor_forwarding_fetch",
         ),
         file,
       ).toMatchObject({ ruling: "D-2910" });
+    }
 
-    for (const row of under("packages/api/src/identity/"))
+    for (const row of under("packages/api/src/identity/")) {
       expect(row, row.file).toMatchObject({ ruling: "D-2910" });
+    }
   });
 
   it("still lets a caller operation import the identity module's guard", () => {
@@ -1177,8 +1182,9 @@ const runGate = (
 
 describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", () => {
   afterAll(() => {
-    for (const root of ceilingRepos.splice(0))
+    for (const root of ceilingRepos.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("fixture 7a: --require-base with no base exits 1 with CEILING_BASE_UNRESOLVED", () => {
@@ -1291,8 +1297,9 @@ describe("ceiling gate CLI base resolution (D-18: AL-2671 ruling-pin-tax Q1)", (
 
 describe("ceiling room: a row may not stand above the sites the gate finds (AL-2674)", () => {
   afterAll(() => {
-    for (const root of ceilingRepos.splice(0))
+    for (const root of ceilingRepos.splice(0)) {
       rmSync(root, { recursive: true, force: true });
+    }
   });
 
   const roomRepo = (state: SiteState) => {

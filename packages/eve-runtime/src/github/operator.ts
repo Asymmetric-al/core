@@ -78,7 +78,9 @@ async function createIssue(
       return { resourceId: String(match.number), resourceUrl: match.html_url };
     }
 
-    if (existing.body.length < 100) break;
+    if (existing.body.length < 100) {
+      break;
+    }
   }
 
   const created = await githubRequest<{ html_url?: string; number: number }>({
@@ -110,12 +112,16 @@ async function createBranch(
     method: "GET",
     path: `${root}/${pathPart(request.branch)}`,
   }).catch((error: unknown) => {
-    if (error instanceof GithubRequestError && error.status === 404)
+    if (error instanceof GithubRequestError && error.status === 404) {
       return null;
+    }
+
     throw error;
   });
 
-  if (existing) return { resourceId: request.branch };
+  if (existing) {
+    return { resourceId: request.branch };
+  }
 
   const base = await githubRequest<{ object: { sha: string } }>({
     installationId: input.installationId,

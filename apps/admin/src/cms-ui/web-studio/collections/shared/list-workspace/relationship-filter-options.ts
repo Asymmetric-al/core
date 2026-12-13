@@ -81,14 +81,19 @@ export async function loadRelationshipFilterOptions({
           ? fetcher(url, init)
           : fetch(url, init));
 
-        if (!response.ok) return [name, []] as const;
+        if (!response.ok) {
+          return [name, []] as const;
+        }
 
         const body = (await response.json()) as {
           docs?: Array<Record<string, unknown>>;
         };
 
         const options: FilterOption[] = (body.docs ?? []).flatMap((doc) => {
-          if (doc.id === undefined || doc.id === null) return [];
+          if (doc.id === undefined || doc.id === null) {
+            return [];
+          }
+
           const id = String(doc.id);
           const title = doc[titleField];
 
@@ -148,10 +153,15 @@ export function useRelationshipFilterOptions(
   );
 
   useEffect(() => {
-    if (key === "") return;
+    if (key === "") {
+      return;
+    }
+
     const controller = new AbortController();
     void loadOptions(apiURL, controller.signal).then((loaded) => {
-      if (!controller.signal.aborted) setOptions(loaded);
+      if (!controller.signal.aborted) {
+        setOptions(loaded);
+      }
     });
 
     return () => controller.abort();
@@ -168,14 +178,19 @@ export function relationshipLabel(
   value: unknown,
   options: readonly FilterOption[] | undefined,
 ): string | null {
-  if (!options || value === null || value === undefined) return null;
+  if (!options || value === null || value === undefined) {
+    return null;
+  }
 
   const id =
     typeof value === "object" && "id" in value
       ? (value as { id: unknown }).id
       : value;
 
-  if (id === null || id === undefined) return null;
+  if (id === null || id === undefined) {
+    return null;
+  }
+
   const match = options.find((option) => String(option.value) === String(id));
 
   return match ? String(match.label) : null;

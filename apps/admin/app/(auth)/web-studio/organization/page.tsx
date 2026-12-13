@@ -87,7 +87,9 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
     );
   }
 
-  if (choices.organizations.length === 0) return redirectInTenant("/no-access");
+  if (choices.organizations.length === 0) {
+    return redirectInTenant("/no-access");
+  }
 
   // A link from Mission Control named this organization, and Web Studio
   // works in another or in none yet (JC3): offered first, and said why. Only

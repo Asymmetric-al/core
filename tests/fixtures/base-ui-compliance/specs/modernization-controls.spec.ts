@@ -48,8 +48,10 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
     scrolls: element.scrollHeight > element.clientHeight,
   }));
 
-  if ((page.viewportSize()?.width ?? 0) < 768)
+  if ((page.viewportSize()?.width ?? 0) < 768) {
     expect(style.font).toBeGreaterThanOrEqual(16);
+  }
+
   expect(style.resize).toBe("vertical");
   expect(style.scrolls).toBe(true);
   const previewBefore = await preview.boundingBox();
@@ -75,8 +77,12 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
     async () => (await source.boundingBox())!.height,
   );
 
-  if (mobile) await resizedHeight.toBeLessThan(sourceBefore!.height - 30);
-  else await resizedHeight.toBeGreaterThan(sourceBefore!.height + 30);
+  if (mobile) {
+    await resizedHeight.toBeLessThan(sourceBefore!.height - 30);
+  } else {
+    await resizedHeight.toBeGreaterThan(sourceBefore!.height + 30);
+  }
+
   const previewAfter = (await preview.boundingBox())!;
   expect(
     Math.abs(previewAfter.height - previewBefore!.height),

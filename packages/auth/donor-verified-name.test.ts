@@ -66,7 +66,9 @@ function client() {
       getUser: async () => ({ data: { user: mocks.user }, error: null }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({
@@ -80,7 +82,10 @@ function client() {
       };
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       mocks.rpcCalls += 1;
 
       return { data: mocks.rows, error: null };
@@ -368,7 +373,10 @@ describe("on: which organization a donor acts in", () => {
 
         mocks.headers.clear();
 
-        for (const [k, v] of Object.entries(headers)) mocks.headers.set(k, v);
+        for (const [k, v] of Object.entries(headers)) {
+          mocks.headers.set(k, v);
+        }
+
         await expect(
           readPortalDocumentScope(authenticatedDonor(rows[0]!)),
         ).resolves.toBeNull();

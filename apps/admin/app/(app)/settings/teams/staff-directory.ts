@@ -43,7 +43,10 @@ export interface RouteRefusal {
 export function readRouteRefusal(payload: unknown): RouteRefusal {
   const parsed = routeRefusalSchema.safeParse(payload);
 
-  if (!parsed.success) return { error: null, code: null };
+  if (!parsed.success) {
+    return { error: null, code: null };
+  }
+
   const { error, code } = parsed.data;
 
   return { error: error?.trim() ? error : null, code: code ?? null };
@@ -90,7 +93,9 @@ export function memberRowKey(account: StaffAccount): string {
 }
 
 export function staffSubroleLabel(subrole: string | null | undefined): string {
-  if (!subrole) return "Staff";
+  if (!subrole) {
+    return "Staff";
+  }
 
   return STAFF_SUBROLE_DISPLAY[subrole] ?? subrole;
 }
@@ -141,19 +146,26 @@ export async function loadStaffAccounts(
       headers: { Accept: "application/json" },
     });
 
-    if (!response.ok) throw new Error("Could not load members.");
+    if (!response.ok) {
+      throw new Error("Could not load members.");
+    }
 
     const parsed = directoryUsersAnswerSchema.safeParse(
       await response.json().catch(() => null),
     );
 
-    if (!parsed.success) throw new Error("Could not load members.");
+    if (!parsed.success) {
+      throw new Error("Could not load members.");
+    }
+
     const { users } = parsed.data;
     accounts.push(
       ...users.filter((account) => DISPLAYED_MEMBER_ROLES.has(account.role)),
     );
 
-    if (users.length < 100) break;
+    if (users.length < 100) {
+      break;
+    }
   }
 
   return [
@@ -172,13 +184,17 @@ export async function loadPendingInvitations(
     headers: { Accept: "application/json" },
   });
 
-  if (!response.ok) throw new Error("Could not load invitations.");
+  if (!response.ok) {
+    throw new Error("Could not load invitations.");
+  }
 
   const parsed = membershipInvitationListSchema.safeParse(
     await response.json().catch(() => null),
   );
 
-  if (!parsed.success) throw new Error("Could not load invitations.");
+  if (!parsed.success) {
+    throw new Error("Could not load invitations.");
+  }
 
   return parsed.data.invitations;
 }

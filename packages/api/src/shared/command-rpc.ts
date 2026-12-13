@@ -33,10 +33,14 @@ export function commandHttpError(
   const code = error.code ?? undefined;
   const status = (code && COMMAND_STATUS[code]) || 500;
 
-  if (status === 404 && messages.notFound)
+  if (status === 404 && messages.notFound) {
     return new ApiHttpError(404, messages.notFound, undefined, code);
+  }
 
-  if (status >= 500) return new ApiHttpError(500, messages.fallback);
+  if (status >= 500) {
+    return new ApiHttpError(500, messages.fallback);
+  }
+
   const safeMessage = (code && SAFE_COMMAND_MESSAGE[code]) || messages.fallback;
 
   return new ApiHttpError(status, safeMessage, undefined, code);
@@ -48,7 +52,9 @@ export async function runCommand<T>(
 ): Promise<T> {
   const { data, error } = await call;
 
-  if (error) throw commandHttpError(error, messages);
+  if (error) {
+    throw commandHttpError(error, messages);
+  }
 
   return data as T;
 }

@@ -68,7 +68,9 @@ vi.mock("../../../../apps/admin/src/cms/ports/service-port", () => ({
     registered.push({ id: media.id, tenantId: media.tenantId });
     const failure = registerFailures.shift();
 
-    if (failure) throw failure;
+    if (failure) {
+      throw failure;
+    }
 
     return { id: media.id };
   },
@@ -234,7 +236,9 @@ function applyProxyForwardedHeaders(
     for (const name of overrideList.split(",")) {
       const trimmed = name.trim();
 
-      if (!trimmed) continue;
+      if (!trimmed) {
+        continue;
+      }
 
       const value = proxyResponse.headers.get(
         `x-middleware-request-${trimmed}`,
@@ -327,8 +331,11 @@ describe.skipIf(!required && !configured)(
             })),
           setAll: (cookiesToSet) => {
             for (const { name, value } of cookiesToSet) {
-              if (value === "") capturedCookies.delete(name);
-              else capturedCookies.set(name, value);
+              if (value === "") {
+                capturedCookies.delete(name);
+              } else {
+                capturedCookies.set(name, value);
+              }
             }
           },
         },
@@ -412,10 +419,14 @@ describe.skipIf(!required && !configured)(
       masterKey?: string | null;
       variants?: Record<string, { key: string } | undefined>;
     }) {
-      if (asset.masterKey) createdStorageKeys.add(asset.masterKey);
+      if (asset.masterKey) {
+        createdStorageKeys.add(asset.masterKey);
+      }
 
       for (const variant of Object.values(asset.variants ?? {})) {
-        if (variant?.key) createdStorageKeys.add(variant.key);
+        if (variant?.key) {
+          createdStorageKeys.add(variant.key);
+        }
       }
     }
 
@@ -670,7 +681,7 @@ describe.skipIf(!required && !configured)(
 
       expect(swept.purged).toBeGreaterThanOrEqual(1);
 
-      for (const orphan of orphans.rows)
+      for (const orphan of orphans.rows) {
         expect(
           (
             await realAdminClient!.storage
@@ -678,6 +689,8 @@ describe.skipIf(!required && !configured)(
               .exists(orphan.master_key)
           ).data,
         ).toBe(false);
+      }
+
       const legacyKey = `editor/${tenantA}/${staffA.id}/${randomUUID()}.jpg`;
       const legacyBucket = realAdminClient!.storage.from("document-uploads");
       const originalBytes = new Uint8Array(await createDirtyJpeg(32, 16));

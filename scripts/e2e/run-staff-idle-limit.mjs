@@ -76,7 +76,9 @@ export function stopTree(
     runSync = (command, args, options) => spawnSync(command, args, options),
   } = {},
 ) {
-  if (child.exitCode !== null || child.signalCode !== null) return null;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return null;
+  }
 
   if (platform === "win32") {
     const result = runSync(
@@ -85,8 +87,9 @@ export function stopTree(
       { encoding: "utf8" },
     );
 
-    if (result.status === 0 || result.status === TASKKILL_NOT_FOUND)
+    if (result.status === 0 || result.status === TASKKILL_NOT_FOUND) {
       return null;
+    }
 
     const reason =
       result.error?.message ||
@@ -101,7 +104,9 @@ export function stopTree(
 
     return null;
   } catch (error) {
-    if (error?.code === "ESRCH") return null;
+    if (error?.code === "ESRCH") {
+      return null;
+    }
 
     return `could not stop process group ${child.pid}: ${error?.message ?? error}`;
   }
@@ -109,11 +114,15 @@ export function stopTree(
 
 /** @param {string} nextDir */
 export function clearBuildOutput(nextDir) {
-  if (!existsSync(nextDir)) return;
+  if (!existsSync(nextDir)) {
+    return;
+  }
 
-  for (const entry of readdirSync(nextDir))
-    if (entry !== "dev")
+  for (const entry of readdirSync(nextDir)) {
+    if (entry !== "dev") {
       rmSync(path.join(nextDir, entry), { recursive: true, force: true });
+    }
+  }
 }
 
 function run(args, env) {
@@ -131,7 +140,9 @@ async function answers(url, child) {
   const until = Date.now() + ANSWER_LIMIT_MS;
 
   while (Date.now() < until) {
-    if (child.exitCode !== null || child.signalCode !== null) return false;
+    if (child.exitCode !== null || child.signalCode !== null) {
+      return false;
+    }
 
     try {
       await fetch(url, {
@@ -168,17 +179,21 @@ async function main(args) {
     return stopped;
   };
 
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.once(signal, () => {
       stopAll();
       process.exit(1);
     });
+  }
+
   let code = 1;
 
   try {
     code = await serveAndTest(args, ports, env, children);
   } finally {
-    if (!stopAll() && code === 0) code = 1;
+    if (!stopAll() && code === 0) {
+      code = 1;
+    }
   }
 
   return code;
@@ -220,7 +235,9 @@ async function serveAndTest(args, ports, env, children) {
     env,
   );
 
-  if (built !== 0) return built;
+  if (built !== 0) {
+    return built;
+  }
 
   const server = start(
     [

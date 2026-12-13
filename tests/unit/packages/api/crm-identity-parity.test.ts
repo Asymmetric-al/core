@@ -58,8 +58,11 @@ function enumFromMigrationChain() {
     for (const [statement, action] of sql.matchAll(ALTER_TYPE)) {
       const added = ADD_VALUE.exec(action!.trim());
 
-      if (added) labels.push(added[1]!);
-      else unsupported.push(`${path}: ${statement}`);
+      if (added) {
+        labels.push(added[1]!);
+      } else {
+        unsupported.push(`${path}: ${statement}`);
+      }
     }
 
     for (const [statement] of sql.matchAll(DROP_TYPE)) {

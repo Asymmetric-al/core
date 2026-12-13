@@ -474,10 +474,11 @@ describe("ci-preflight contract", () => {
       getPreflightStages(FULL_DOCS_CHANGE),
       fastStages(null),
       fastStages(["apps/donor/app/page.tsx"]),
-    ])
+    ]) {
       expect(stages.map((stage: Stage) => stage.script)).not.toContain(
         "verify:deployment-discipline",
       );
+    }
   });
 
   it("does not run the networked shadcn upstream review inside preflight", () => {
@@ -500,13 +501,14 @@ describe("ci-preflight contract", () => {
       ]),
     );
 
-    for (const id of ["test-unit", "acceptance", "oracles"])
+    for (const id of ["test-unit", "acceptance", "oracles"]) {
       expect(Object.keys(stage(stages, id).env ?? {})).toEqual(
         expect.arrayContaining([
           "NEXT_PUBLIC_SUPABASE_URL",
           "NEXT_PUBLIC_SUPABASE_ANON_KEY",
         ]),
       );
+    }
   });
 });
 
@@ -532,13 +534,14 @@ describe("fast pre-push profile", () => {
         "build",
         "skills:verify",
         "verify:eslint",
-      ])
+      ]) {
         expect(
           commands.filter(
             (command) => command === forbidden || command.endsWith(forbidden),
           ),
           forbidden,
         ).toEqual([]);
+      }
     }
   });
 
@@ -591,8 +594,10 @@ describe("fast pre-push profile", () => {
     const chunks = formatChunks(files) as string[][];
     expect(chunks.flat()).toEqual(files);
 
-    for (const chunk of chunks)
+    for (const chunk of chunks) {
       expect(chunk.join(" ").length).toBeLessThanOrEqual(6000);
+    }
+
     expect(chunks.length).toBeGreaterThan(1);
   });
 
@@ -634,12 +639,13 @@ describe("fast profile stages scoped to their inputs", () => {
   const unrelated = ["README.md", "docs/ai/rules/general.md"];
 
   it("runs each scoped stage when the push changes one of its inputs", () => {
-    for (const id of SCOPED_STAGE_IDS)
+    for (const id of SCOPED_STAGE_IDS) {
       for (const file of STAGE_INPUT_SAMPLES[id]) {
         const selected = stage(fastStages([...unrelated, file]), id);
         expect(selected.skip, `${id} for ${file}`).toBeUndefined();
         expect(selected.script, `${id} for ${file}`).toBeDefined();
       }
+    }
   });
 
   it("skips each scoped stage with a printed reason when no input changed", () => {
@@ -662,19 +668,22 @@ describe("fast profile stages scoped to their inputs", () => {
       "verify-phase28-spec",
       "openspec-validate",
       "verify-openspec-deltas",
-    ])
+    ]) {
       expect(stage(code, id).skip, id).toMatch(/no change to its inputs/);
+    }
 
-    for (const id of ["verify-data-boundary", "verify-cms-public-sole-entry"])
+    for (const id of ["verify-data-boundary", "verify-cms-public-sole-entry"]) {
       expect(stage(code, id).skip, id).toBeUndefined();
+    }
   });
 
   it("runs every scoped stage when a shared input changes", () => {
     for (const file of SHARED_INPUT_SAMPLES) {
       const stages = fastStages([file]);
 
-      for (const id of SCOPED_STAGE_IDS)
+      for (const id of SCOPED_STAGE_IDS) {
         expect(stage(stages, id).skip, `${id} for ${file}`).toBeUndefined();
+      }
     }
   });
 
@@ -710,7 +719,9 @@ describe("fast profile stages scoped to their inputs", () => {
 
       // A job that can skip itself or report success after failing does not
       // count, whatever its steps run.
-      if (/^ {4}(?:if|continue-on-error):/m.test(header)) return [];
+      if (/^ {4}(?:if|continue-on-error):/m.test(header)) {
+        return [];
+      }
 
       return steps.filter(
         (step) => !/(?:^|\n)\s*(?:if|continue-on-error):/.test(step),
@@ -1025,7 +1036,9 @@ describe("runTeed child completion", () => {
     child.emit("exit", 0, null);
 
     const noise = setInterval(() => {
-      if (!child.stdout.destroyed) child.stdout.write("tick\n");
+      if (!child.stdout.destroyed) {
+        child.stdout.write("tick\n");
+      }
     }, 10);
 
     try {

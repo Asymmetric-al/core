@@ -52,7 +52,9 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     const result = await attempt(db, sql, args);
     await role(db, null);
 
-    if (!result.ok) throw Error(result.code + " " + result.message);
+    if (!result.ok) {
+      throw Error(result.code + " " + result.message);
+    }
 
     return result.rows[0]?.r;
   }
@@ -462,7 +464,10 @@ describe.skipIf(!ADMIN_URL)("ended connected accounts", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
 
-      for (let i = 0; i < 27; i++) await known(A);
+      for (let i = 0; i < 27; i++) {
+        await known(A);
+      }
+
       await end(A, "29 days");
       const page = await readPlan(A);
       await end(A, "30 days 1 second");

@@ -169,7 +169,10 @@ export async function createPerson(
 }
 
 export async function deletePerson(env: AuthMailEnv, person: Person | null) {
-  if (!person) return;
+  if (!person) {
+    return;
+  }
+
   await withOwner(env, (db) =>
     db.query("delete from authz.memberships where user_id = $1", [
       person.userId,
@@ -244,30 +247,33 @@ export async function addFixtures(
     for (const [record, tenant, place] of [
       [f.missionaryInDemo, DEMO, `Demo field ${tag}`],
       [f.missionaryInSecond, SECOND, `Harbor field ${tag}`],
-    ] as const)
+    ] as const) {
       await db.query(
         `with party as (insert into public.parties (id, tenant_id, display_name) values ($1, $2, $4) returning id)
          insert into public.missionaries (id, tenant_id, profile_id, location, legal_entity_id, party_id)
          select $1, tenant_id, $3, $4, id, (select id from party) from public.legal_entities where tenant_id=$2`,
         [record, tenant, missionary.userId, place],
       );
+    }
 
     for (const [record, tenant] of [
       [f.missionaryInDemo, DEMO],
       [f.missionaryInSecond, SECOND],
-    ] as const)
+    ] as const) {
       await db.query(
         `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($2, $3, $1, 'profile_backfill')`,
         [record, tenant, missionary.userId],
       );
+    }
 
     for (const [partner, tenant, name] of [
       [f.partnerInDemo, DEMO, `Demo partner ${tag}`],
       [f.partnersInSecond[0]!, SECOND, `Harbor partner A ${tag}`],
       [f.partnersInSecond[1]!, SECOND, `Harbor partner B ${tag}`],
     ] as const)
-      // Named to the missionary, so the partners list shows the name rather
-      // than "Anonymous partner" (packages/api/src/missionary-portal/redaction.ts).
+    // Named to the missionary, so the partners list shows the name rather
+    // than "Anonymous partner" (packages/api/src/missionary-portal/redaction.ts).
+    {
       await db.query(
         `insert into public.donors (id, tenant_id, party_id, name, email, missionary_id, ministry_assignment_id, giving_preferences)
          values ($1, $2, public.donor_party_for_insert($2, null, $3, null), $3, $4, $5, $6, '{"defaultAnonymousToRecipient": false}'::jsonb)`,
@@ -280,6 +286,8 @@ export async function addFixtures(
           tenant === DEMO ? f.missionaryInDemo : f.missionaryInSecond,
         ],
       );
+    }
+
     await db.query(
       `insert into public.funds (id, tenant_id, name, legal_entity_id) select $1, tenant_id, $3, id from public.legal_entities where tenant_id=$2`,
       [f.secondFund, SECOND, `Harbor wells ${tag}`],
@@ -298,12 +306,14 @@ export async function addFixtures(
     for (const [gift, amount] of [
       [f.secondGifts[0]!, 40],
       [f.secondGifts[1]!, 60],
-    ] as const)
+    ] as const) {
       await db.query(
         `insert into public.donations (id, tenant_id, donor_id, fund_id, amount)
          values ($1, $2, $3, $4, $5)`,
         [gift, SECOND, f.secondDonor, f.secondFund, amount],
       );
+    }
+
     // Not the defaults, so a read that silently fell back to them shows.
     await db.query(
       `insert into public.donor_feed_preferences
@@ -318,7 +328,10 @@ export async function addFixtures(
 }
 
 export async function removeFixtures(env: AuthMailEnv, f: Fixtures | null) {
-  if (!f) return;
+  if (!f) {
+    return;
+  }
+
   await withOwner(env, async (db) => {
     const donorIds = [f.partnerInDemo, ...f.partnersInSecond, f.secondDonor];
 
@@ -391,7 +404,9 @@ export async function signIn(page: Page, email: string, password: string) {
 
       return;
     } catch {
-      if (away(new URL(page.url()))) return;
+      if (away(new URL(page.url()))) {
+        return;
+      }
     }
   }
 
@@ -418,7 +433,10 @@ export function collectReads(
     const request = response.request();
     const url = new URL(response.url());
 
-    if (request.method() !== "GET" || !path.test(url.pathname)) return;
+    if (request.method() !== "GET" || !path.test(url.pathname)) {
+      return;
+    }
+
     const headers = request.headers();
 
     const json: unknown =
@@ -482,8 +500,10 @@ export async function stripScopeHeaders(
   await page.route("**/*", async (route) => {
     const headers = { ...route.request().headers() };
 
-    if ("x-asym-tenant" in headers || "x-asym-assignment" in headers)
+    if ("x-asym-tenant" in headers || "x-asym-assignment" in headers) {
       stripped.count += 1;
+    }
+
     delete headers["x-asym-tenant"];
     delete headers["x-asym-assignment"];
     await route.continue({ headers });
@@ -496,8 +516,9 @@ export async function stripScopeHeaders(
 export function countDocumentLoads(page: Page): { count: number } {
   const loads = { count: 0 };
   page.on("request", (request) => {
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       loads.count += 1;
+    }
   });
 
   return loads;

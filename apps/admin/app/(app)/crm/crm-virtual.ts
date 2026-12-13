@@ -47,7 +47,9 @@ export function getCrmVirtualHeight(
 
   const viewport = `max(16rem,${share} calc(100dvh - ${room}))`;
 
-  if (rowCount === null) return viewport;
+  if (rowCount === null) {
+    return viewport;
+  }
 
   const contentHeight =
     rowCount * rowHeight +
@@ -85,7 +87,9 @@ function scrollOffset(element: HTMLElement) {
   ) {
     const { overflowY } = getComputedStyle(node);
 
-    if (overflowY === "auto" || overflowY === "scroll") return node.scrollTop;
+    if (overflowY === "auto" || overflowY === "scroll") {
+      return node.scrollTop;
+    }
   }
 
   return window.scrollY;
@@ -105,7 +109,9 @@ export function useCrmVirtualAllowance(
   useLayoutEffect(() => {
     const panel = panelRef.current;
 
-    if (!panel) return;
+    if (!panel) {
+      return;
+    }
 
     const measure = () => {
       const body = panel.querySelector<HTMLElement>(
@@ -142,7 +148,9 @@ export function useCrmVirtualAllowance(
     const observer = new ResizeObserver(measure);
     observer.observe(panel);
 
-    if (panel.parentElement) observer.observe(panel.parentElement);
+    if (panel.parentElement) {
+      observer.observe(panel.parentElement);
+    }
 
     return () => {
       window.removeEventListener("resize", measure);
@@ -182,7 +190,9 @@ export function crmVirtualOptions({
   /** See `getCrmVirtualHeight`. */
   minViewportShare?: number;
 }): DataGridPanelVirtualOptions | undefined {
-  if (rowCount === 0) return undefined;
+  if (rowCount === 0) {
+    return undefined;
+  }
 
   const height = getCrmVirtualHeight(rowCount, rowHeight, {
     allowance,

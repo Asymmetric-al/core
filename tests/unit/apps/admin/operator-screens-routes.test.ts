@@ -26,10 +26,15 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
     ];
 
     for (const [, wholeType, names] of imports) {
-      if (wholeType) continue;
+      if (wholeType) {
+        continue;
+      }
 
-      for (const name of names!.split(",").map((part) => part.trim()))
-        if (name) expect(name, file).toMatch(/^type\s/);
+      for (const name of names!.split(",").map((part) => part.trim())) {
+        if (name) {
+          expect(name, file).toMatch(/^type\s/);
+        }
+      }
     }
   });
 

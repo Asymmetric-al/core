@@ -333,7 +333,9 @@ const STAGE_INPUTS = {
 };
 
 function matchesInput(file, input) {
-  if (input instanceof RegExp) return input.test(file);
+  if (input instanceof RegExp) {
+    return input.test(file);
+  }
 
   return input.endsWith("/") ? file.startsWith(input) : file === input;
 }
@@ -382,7 +384,9 @@ export function formatChunks(files, limit = FORMAT_CHUNK_CHARS) {
     chunk.push(file);
   }
 
-  if (chunk.length > 0) chunks.push(chunk);
+  if (chunk.length > 0) {
+    chunks.push(chunk);
+  }
 
   return chunks;
 }
@@ -403,13 +407,16 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
   return stages
     .filter((stage) => !FAST_EXCLUDED.has(stage.id))
     .map((stage) => {
-      if (!known) return stage;
+      if (!known) {
+        return stage;
+      }
 
       if (stage.id in scoped) {
         const inputs = scoped[stage.id];
 
-        if (!scopeKnown || !inputs || touchesInputs(changedFiles, inputs))
+        if (!scopeKnown || !inputs || touchesInputs(changedFiles, inputs)) {
           return stage;
+        }
 
         return skipped(
           stage,
@@ -434,7 +441,7 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
             };
       }
 
-      if (stage.id === "typecheck")
+      if (stage.id === "typecheck") {
         return {
           id: stage.id,
           runs: [
@@ -444,6 +451,7 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
             },
           ],
         };
+      }
 
       return stage;
     });
@@ -471,7 +479,9 @@ export function getPreflightStages({
     : apps;
 
   return stages.flatMap((stage) => {
-    if (stage.id !== "build") return [stage];
+    if (stage.id !== "build") {
+      return [stage];
+    }
 
     return [
       ...(wholeProduct ? [stage] : []),
@@ -492,39 +502,54 @@ export function parsePreflightArgs(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
 
-    if (argument === "--fast") fast = true;
-    else if (argument === "--full") full = true;
-    else if (argument === "--only") {
+    if (argument === "--fast") {
+      fast = true;
+    } else if (argument === "--full") {
+      full = true;
+    } else if (argument === "--only") {
       const value = argv[index + 1];
 
-      if (!value || value.startsWith("--")) throw new Error(USAGE);
+      if (!value || value.startsWith("--")) {
+        throw new Error(USAGE);
+      }
+
       only = value;
       index += 1;
-    } else throw new Error(USAGE);
+    } else {
+      throw new Error(USAGE);
+    }
   }
 
-  if (fast && full) throw new Error(USAGE);
+  if (fast && full) {
+    throw new Error(USAGE);
+  }
 
   return { profile: fast ? "fast" : "full", full, only };
 }
 
 export function selectStages(selected, only) {
-  if (!only) return selected;
+  if (!only) {
+    return selected;
+  }
+
   const match = selected.filter((stage) => stage.id === only);
 
-  if (match.length === 0)
+  if (match.length === 0) {
     throw new Error(
       `Unknown stage "${only}". Stages in this profile: ${selected
         .map((stage) => stage.id)
         .join(", ")}`,
     );
+  }
 
   return match;
 }
 
 /** The exact command that repeats one stage, scope and environment included. */
 export function rerunCommand(stage, profile, full = false) {
-  if (stage.script && !stage.env) return `bun run ${stage.script}`;
+  if (stage.script && !stage.env) {
+    return `bun run ${stage.script}`;
+  }
 
   const flags = [
     ...(profile === "fast" ? ["--fast"] : []),
@@ -541,7 +566,9 @@ function lastLines(text, count = TAIL_LINES) {
     .replace(/\r\n?/g, "\n")
     .split("\n");
 
-  while (lines.length > 0 && lines.at(-1).trim() === "") lines.pop();
+  while (lines.length > 0 && lines.at(-1).trim() === "") {
+    lines.pop();
+  }
 
   return lines.slice(-count);
 }
@@ -578,21 +605,24 @@ export function completionLines({
   only,
   onlySkipped,
 }) {
-  if (only && onlySkipped)
+  if (only && onlySkipped) {
     return [
       `==> ${only} did not run (${onlySkipped.skip}); nothing was checked. Run it alone with: ${rerunCommand(onlySkipped, profile)}`,
     ];
+  }
 
-  if (only)
+  if (only) {
     return [
       `==> PASS ${only} (only this stage ran; this is not a complete ${profile} profile)`,
     ];
+  }
 
-  if (profile === "full")
+  if (profile === "full") {
     return [
       `==> Full profile: all ${ran} stages passed in ${seconds}s`,
       FULL_PASS_LINE,
     ];
+  }
 
   return [
     `==> PASS fast pre-push profile: ${ran} stages ran and ${skipped} were skipped, in ${seconds}s. Required CI runs what this profile leaves out: the whole unit and acceptance suites, the oracle laws, skills:verify, verify:eslint and verify:supabase-client-inventory on every pull request, and the build when the change calls for one; the local checks before a handback are in docs/ai/rules/general.md (CI gate)`,
@@ -637,7 +667,10 @@ export function runTeed(
     let child;
 
     const finish = (result, destroyStreams = false) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       clearTimers();
 
@@ -650,9 +683,14 @@ export function runTeed(
     };
 
     const scheduleIdleDrain = () => {
-      if (settled || !exited) return;
+      if (settled || !exited) {
+        return;
+      }
 
-      if (idleTimer !== null) clearTimeout(idleTimer);
+      if (idleTimer !== null) {
+        clearTimeout(idleTimer);
+      }
+
       idleTimer = setTimeout(() => {
         finish({ status: exitStatus, tail }, true);
       }, exitDrainIdleMs);
@@ -677,12 +715,18 @@ export function runTeed(
     }
 
     child.stdout?.on("data", (chunk) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       stdout.write(chunk);
       keep(chunk);
     });
     child.stderr?.on("data", (chunk) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       stderr.write(chunk);
       keep(chunk);
     });
@@ -690,7 +734,10 @@ export function runTeed(
       finish({ status: null, error: error.message, tail }, true),
     );
     child.on("exit", (status) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       exited = true;
       exitStatus = status;
       scheduleIdleDrain();
@@ -727,8 +774,9 @@ async function runStage(stage, { profile, full }) {
         exit: result.status,
         error: result.error,
         tail: result.tail,
-      }))
+      })) {
         console.error(line);
+      }
 
       return "failed";
     }
@@ -740,8 +788,9 @@ async function runStage(stage, { profile, full }) {
 }
 
 function describeChanges(changedFiles) {
-  if (!Array.isArray(changedFiles))
+  if (!Array.isArray(changedFiles)) {
     return "branch diff unknown (no origin/develop?): checking the whole repository";
+  }
 
   return changedFiles.length === 0
     ? "no change against origin/develop: every scoped stage runs"
@@ -785,7 +834,10 @@ async function main() {
   for (const stage of selected) {
     const outcome = await runStage(stage, { profile, full });
 
-    if (outcome === "failed") return 1;
+    if (outcome === "failed") {
+      return 1;
+    }
+
     outcomes.push(outcome);
   }
 
@@ -796,13 +848,17 @@ async function main() {
     seconds: Math.round((Date.now() - started) / 1000),
     only,
     onlySkipped: only && selected[0]?.skip ? selected[0] : undefined,
-  }))
+  })) {
     console.log(line);
+  }
 
   return 0;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   main().then(
     (code) => {
       process.exitCode = code;
@@ -812,3 +868,4 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
       process.exitCode = 1;
     },
   );
+}

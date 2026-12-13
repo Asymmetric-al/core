@@ -320,9 +320,14 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
     );
 
     listReceivedMock.mockImplementation(async (key: string) => {
-      if (key === "fixture-shared") return shared;
+      if (key === "fixture-shared") {
+        return shared;
+      }
 
-      if (key === "fixture-other") return separateAccount;
+      if (key === "fixture-other") {
+        return separateAccount;
+      }
+
       throw new Error("Unknown fixture account");
     });
 
@@ -771,9 +776,11 @@ it.runIf(ADMIN_URL)(
         const before = await compare(original, address, label);
         expect(before.matched, label).toBe(matched);
 
-        if (!sendable || unreadable) expect(before.rewritten, label).toBeNull();
-        else
+        if (!sendable || unreadable) {
+          expect(before.rewritten, label).toBeNull();
+        } else {
           expect(before.rewritten, label).toEqual(expect.stringMatching(/\S/));
+        }
 
         if (!matched && sendable) {
           const key = await suppressionKey(reader as never, address);
@@ -975,7 +982,10 @@ describe.skipIf(!ADMIN_URL)(
         expect(data.rows).toEqual([]);
         const purged = Number(data.purged);
 
-        if (purged === 0) return total;
+        if (purged === 0) {
+          return total;
+        }
+
         total += purged;
       }
 
@@ -1004,7 +1014,9 @@ describe.skipIf(!ADMIN_URL)(
           totals[key] += Number(step[key]);
         }
 
-        if (step.timed_out === false) return { ...step, ...totals };
+        if (step.timed_out === false) {
+          return { ...step, ...totals };
+        }
       }
 
       throw new Error("The scrub exhausted all bounded attempts");

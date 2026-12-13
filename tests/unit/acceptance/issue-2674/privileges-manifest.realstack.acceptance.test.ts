@@ -187,8 +187,9 @@ describe.skipIf(!ADMIN_URL)(
           const grants = H.list(await replays()[kind].rows(H.TABLE_GRANTS_SQL));
           const anon = grants.filter((g) => g.split(" ")[1] === "anon");
 
-          for (const table of H.DEMO_GRANT_RESIDUE)
+          for (const table of H.DEMO_GRANT_RESIDUE) {
             expect(anon.filter((g) => g.startsWith(`${table} `))).toEqual([]);
+          }
 
           for (const g of anon) {
             const [table, , privilege] = g.split(" ");
@@ -203,10 +204,11 @@ describe.skipIf(!ADMIN_URL)(
           H.TABLE_GRANTS_SQL,
           H.COLUMN_GRANTS_SQL,
           H.FUNCTION_EXECUTE_SQL,
-        ])
+        ]) {
           expect(H.list(await hosted.rows(sql))).toEqual(
             H.list(await plain.rows(sql)),
           );
+        }
       });
 
       it.each(KINDS)(
@@ -229,12 +231,13 @@ describe.skipIf(!ADMIN_URL)(
             "post_likes",
             "post_prayers",
             "locations",
-          ])
+          ]) {
             expect(
               (await r.as("anon", `select id from public.${table} limit 1`))
                 .code,
               `anon: ${table}`,
             ).toBe("42501");
+          }
 
           for (const sql of [
             "select count(*) from public.profiles",
@@ -245,19 +248,21 @@ describe.skipIf(!ADMIN_URL)(
             "select count(*) from public.donor_merge_candidates",
             "select id, profile_id from public.missionaries",
             "select count(*) from public.field_policies",
-          ])
+          ]) {
             expect(
               (await r.as("authenticated", sql)).code,
               `authenticated: ${sql}`,
             ).toBeNull();
+          }
 
           // The demo residue: anonymous reads of these tables were empty under RLS
           // and are now refused outright.
-          for (const table of H.DEMO_GRANT_RESIDUE)
+          for (const table of H.DEMO_GRANT_RESIDUE) {
             expect(
               (await r.as("anon", `select count(*) from public.${table}`)).code,
               table,
             ).toBe("42501");
+          }
         },
       );
     });
@@ -583,10 +588,12 @@ describe.skipIf(!ADMIN_URL)(
             "packages/env/src/database-url.mjs",
             H.FP,
             H.MIG,
-          ])
+          ]) {
             cpSync(path.join(H.ROOT, rel), path.join(root, rel), {
               recursive: true,
             });
+          }
+
           const file = path.join(root, H.MANIFEST);
           const manifest = JSON.parse(readFileSync(file, "utf8"));
           editManifest(manifest);

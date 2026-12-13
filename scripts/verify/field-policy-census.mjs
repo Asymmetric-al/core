@@ -119,34 +119,48 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
   const problems = [];
   const fail = (code, detail) => problems.push(`${code} ${detail}`);
 
-  if (JSON.stringify(manifest.surfaces) !== JSON.stringify(SURFACES))
+  if (JSON.stringify(manifest.surfaces) !== JSON.stringify(SURFACES)) {
     fail("SURFACES", `must be exactly ${SURFACES.join(", ")}`);
+  }
 
-  if (JSON.stringify(manifest.categories) !== JSON.stringify(CATEGORIES))
+  if (JSON.stringify(manifest.categories) !== JSON.stringify(CATEGORIES)) {
     fail("CATEGORIES", `must be exactly ${CATEGORIES.join(", ")}`);
+  }
+
   const processors = new Set(manifest.processor_identifiers ?? []);
 
-  if (processors.size !== 6)
+  if (processors.size !== 6) {
     fail("PROCESSORS", "processor_identifiers must list the six Stripe fields");
+  }
+
   const reserved = manifest.reserved_record_types ?? {};
 
-  if (!reserved.receipts?.physically_absent)
+  if (!reserved.receipts?.physically_absent) {
     fail("RESERVED", "receipts must stay reserved and physically absent");
+  }
+
   const derived = Object.keys(manifest.derived_record_types ?? {});
 
-  for (const name of derived)
-    if (Object.hasOwn(manifest.record_types ?? {}, name))
+  for (const name of derived) {
+    if (Object.hasOwn(manifest.record_types ?? {}, name)) {
       fail("DERIVED", `${name} is also a physical record type`);
+    }
+  }
+
   const recordTypes = [...Object.keys(manifest.record_types ?? {}), ...derived];
 
-  if (recordTypes.length === 0) fail("EMPTY", "no record types classified");
+  if (recordTypes.length === 0) {
+    fail("EMPTY", "no record types classified");
+  }
 
   for (const recordType of recordTypes) {
-    if (!IDENTIFIER.test(recordType))
+    if (!IDENTIFIER.test(recordType)) {
       fail("NAME", `record type ${JSON.stringify(recordType)}`);
+    }
 
-    if (recordType in reserved)
+    if (recordType in reserved) {
       fail("RESERVED", `${recordType} is reserved and may not be classified`);
+    }
   }
 
   const floors = new Map();
@@ -154,82 +168,106 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
   for (const column of manifestColumns(manifest)) {
     const key = `${column.recordType}.${column.name}`;
 
-    if (!IDENTIFIER.test(column.name))
+    if (!IDENTIFIER.test(column.name)) {
       fail("NAME", `column ${JSON.stringify(key)}`);
+    }
 
-    for (const field of Object.keys(column))
-      if (field !== "recordType" && field !== "name" && !COLUMN_KEYS.has(field))
+    for (const field of Object.keys(column)) {
+      if (
+        field !== "recordType" &&
+        field !== "name" &&
+        !COLUMN_KEYS.has(field)
+      ) {
         fail("FIELD", `${key} has unknown key ${JSON.stringify(field)}`);
+      }
+    }
 
-    if (typeof column.type !== "string" || column.type === "")
+    if (typeof column.type !== "string" || column.type === "") {
       fail("FIELD", `${key} needs a type`);
+    }
 
-    if (typeof column.nullable !== "boolean")
+    if (typeof column.nullable !== "boolean") {
       fail("FIELD", `${key} needs nullable true or false`);
+    }
 
-    if ("generated" in column && typeof column.generated !== "string")
+    if ("generated" in column && typeof column.generated !== "string") {
       fail("FIELD", `${key} generated must be the expression text`);
+    }
 
     if (
       "default" in column &&
       column.default !== null &&
       typeof column.default !== "string"
-    )
+    ) {
       fail("FIELD", `${key} default must be text or null`);
+    }
 
-    if (!CATEGORIES.includes(column.category))
+    if (!CATEGORIES.includes(column.category)) {
       fail(
         "CATEGORY",
         `${key} has category ${JSON.stringify(column.category)}`,
       );
+    }
 
     if (
       "semantic_category" in column &&
       !CATEGORIES.includes(column.semantic_category)
-    )
+    ) {
       fail(
         "CATEGORY",
         `${key} has semantic_category ${column.semantic_category}`,
       );
+    }
 
-    for (const surface of SURFACES)
-      if (typeof column[surface] !== "string" || !FLAGS.test(column[surface]))
+    for (const surface of SURFACES) {
+      if (typeof column[surface] !== "string" || !FLAGS.test(column[surface])) {
         fail("FLAGS", `${key} ${surface} must match [v-][e-][x-]`);
+      }
+    }
+
     const prior = floors.get(column.name);
 
     if (
       !Object.hasOwn(HOST_PROJECTION_FLOORS, key) &&
       prior &&
       prior.category !== column.category
-    )
+    ) {
       fail(
         "FLOOR",
         `${key} is ${column.category} but ${prior.key} is ${prior.category}; one column name has one category`,
       );
+    }
 
-    if (!Object.hasOwn(HOST_PROJECTION_FLOORS, key) && !prior)
+    if (!Object.hasOwn(HOST_PROJECTION_FLOORS, key) && !prior) {
       floors.set(column.name, { key, category: column.category });
+    }
+
     const processor = column.processor_identifier === true;
 
-    if ("processor_identifier" in column && !processor)
+    if ("processor_identifier" in column && !processor) {
       fail("PROCESSOR", `${key} processor_identifier may only be true`);
+    }
 
-    if (processor !== processors.has(column.name))
+    if (processor !== processors.has(column.name)) {
       fail(
         "PROCESSOR",
         `${key} must ${processors.has(column.name) ? "" : "not "}be flagged processor_identifier`,
       );
+    }
 
-    if (processor)
+    if (processor) {
       for (const surface of SURFACES) {
         const value = column[surface] ?? "";
 
-        if (value[2] !== "-")
+        if (value[2] !== "-") {
           fail("PROCESSOR", `${key} is never exportable (${surface})`);
+        }
 
-        if (surface !== "mission_control" && value !== "---")
+        if (surface !== "mission_control" && value !== "---") {
           fail("PROCESSOR", `${key} is denied on ${surface}`);
+        }
       }
+    }
   }
 
   for (const [key, reviewed] of Object.entries(HOST_PROJECTION_FLOORS)) {
@@ -241,16 +279,19 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
         ? manifest.derived_record_types[record]
         : null;
 
-    if (!columns) continue;
+    if (!columns) {
+      continue;
+    }
 
     if (
       columns?.[field]?.category !== reviewed.category ||
       floors.get(field)?.category !== reviewed.floor
-    )
+    ) {
       fail(
         "FLOOR",
         `${key} override is stale or no longer matches its reviewed categories`,
       );
+    }
   }
 
   for (const source of manifest.pinned_sources ?? []) {
@@ -270,8 +311,9 @@ export function manifestProblems(manifest, { root = repoRoot } = {}) {
       continue;
     }
 
-    if (digest !== source.sha256)
+    if (digest !== source.sha256) {
       fail("PINNED", `${source.path} changed (sha256 ${digest})`);
+    }
   }
 
   return problems;
@@ -349,18 +391,21 @@ export function catalogProblems(manifest, catalog) {
   const fail = (code, detail) => problems.push(`${code} ${detail}`);
   const present = new Set(catalog.relations ?? []);
 
-  for (const recordType of Object.keys(manifest.record_types ?? {}))
-    if (!present.has(recordType))
+  for (const recordType of Object.keys(manifest.record_types ?? {})) {
+    if (!present.has(recordType)) {
       fail(
         "MISSING_TABLE",
         `${recordType}: no public relation; remove its manifest entries and field_policies rows if it was dropped`,
       );
+    }
+  }
 
-  for (const name of catalog.reserved_present ?? [])
+  for (const name of catalog.reserved_present ?? []) {
     fail(
       "RESERVED",
       `public.${name} exists but is reserved and must be absent`,
     );
+  }
 
   const actual = new Map(
     (catalog.columns ?? []).map((column) => [
@@ -376,22 +421,26 @@ export function catalogProblems(manifest, catalog) {
     ]),
   );
 
-  for (const [key, column] of actual)
-    if (!expected.has(key))
+  for (const [key, column] of actual) {
+    if (!expected.has(key)) {
       fail(
         "UNCLASSIFIED",
         `${key} (${column.type}): add its entry to ${MANIFEST_PATH} and its five field_policies rows in the migration that adds it`,
       );
+    }
+  }
 
   for (const [key, entry] of expected) {
     const column = actual.get(key);
 
     if (!column) {
-      if (present.has(entry.recordType))
+      if (present.has(entry.recordType)) {
         fail(
           "STALE",
           `${key}: the column does not exist; remove its manifest entry and its field_policies rows`,
         );
+      }
+
       continue;
     }
 
@@ -409,11 +458,12 @@ export function catalogProblems(manifest, catalog) {
       ...("default" in entry ? { default: column.default ?? null } : {}),
     };
 
-    if (!same(want, got))
+    if (!same(want, got)) {
       fail(
         "SHAPE",
         `${key}: manifest ${JSON.stringify(want)} but schema ${JSON.stringify(got)}; reclassify the column and update its entry`,
       );
+    }
   }
 
   const rowKey = (row) =>
@@ -432,12 +482,12 @@ export function catalogProblems(manifest, catalog) {
   for (const [key, row] of gotRows) {
     const want = wantRows.get(key);
 
-    if (!want)
+    if (!want) {
       fail(
         "ROW_UNEXPECTED",
         `${key} is in public.field_policies but not in the manifest`,
       );
-    else if (
+    } else if (
       !same(
         [row.visible, row.editable, row.exportable, row.sensitivity_category],
         [
@@ -447,44 +497,49 @@ export function catalogProblems(manifest, catalog) {
           want.sensitivity_category,
         ],
       )
-    )
+    ) {
       fail(
         "ROW_DRIFT",
         `${key}: database ${JSON.stringify([row.visible, row.editable, row.exportable, row.sensitivity_category])} but manifest ${JSON.stringify([want.visible, want.editable, want.exportable, want.sensitivity_category])}`,
       );
+    }
   }
 
-  for (const key of wantRows.keys())
-    if (!gotRows.has(key))
+  for (const key of wantRows.keys()) {
+    if (!gotRows.has(key)) {
       fail("ROW_MISSING", `${key} is not in public.field_policies`);
+    }
+  }
 
   const anonReadable = catalog.anon_readable;
 
-  if (!Array.isArray(anonReadable))
+  if (!Array.isArray(anonReadable)) {
     fail(
       "ANON_READ",
       `the catalog read gives no anon_readable list (${anonReadable === undefined ? "the field is missing" : JSON.stringify(anonReadable)}), so the gate cannot tell which columns anon may select; read the catalog with catalogSql`,
     );
+  }
 
   for (const column of Array.isArray(anonReadable) ? anonReadable : []) {
     const key = `${column.record_type}.${column.field_key}`;
     const entry = expected.get(key);
 
-    if (!entry)
+    if (!entry) {
       fail(
         "ANON_READ",
         `${key}: anon may select it, but ${MANIFEST_PATH} does not classify it; revoke the grant, or classify the column as ${JSON.stringify(ANON_PUBLIC_FLAGS)} on the public surface and add its five field_policies rows`,
       );
-    else if (!flagsOf(entry.public ?? "").visible)
+    } else if (!flagsOf(entry.public ?? "").visible) {
       fail(
         "ANON_READ",
         `${key}: anon may select it, but the manifest keeps it from the public surface (${JSON.stringify(entry.public)}); revoke the grant`,
       );
-    else if (entry.public !== ANON_PUBLIC_FLAGS)
+    } else if (entry.public !== ANON_PUBLIC_FLAGS) {
       fail(
         "ANON_READ",
         `${key}: anon may select it, so the public surface must show it and allow nothing more (${JSON.stringify(ANON_PUBLIC_FLAGS)}), but the manifest gives ${JSON.stringify(entry.public)}; revoke the grant, or reclassify the column`,
       );
+    }
   }
 
   return problems;
@@ -513,23 +568,29 @@ export function runFieldPolicyGate({
   const lines = [];
   const staticProblems = manifestProblems(manifest, { root });
 
-  if (staticProblems.length)
+  if (staticProblems.length) {
     return { ok: false, problems: staticProblems, lines };
+  }
+
   lines.push(
     `PASS: field-policy manifest: ${physicalTypes} physical types (${physical.length} columns), ${derivedTypes} derived types (${columns.length - physical.length} fields), five surfaces, same-name floors, processor locks, reserved receipts and pinned sources.`,
   );
 
-  if (!databaseUrl || !isLocalDatabaseUrl(databaseUrl))
+  if (!databaseUrl || !isLocalDatabaseUrl(databaseUrl)) {
     throw new Error(
       "DATABASE_URL must identify a disposable local database for field-policy verification.",
     );
+  }
 
   const problems = catalogProblems(
     manifest,
     readCatalog(manifest, { databaseUrl, psqlBin }),
   );
 
-  if (problems.length) return { ok: false, problems, lines };
+  if (problems.length) {
+    return { ok: false, problems, lines };
+  }
+
   lines.push(
     `PASS: the migrated columns of the ${physicalTypes} physical types equal the manifest's ${physical.length} physical columns; reserved and derived relations are absent.`,
     `PASS: all ${columns.length * SURFACES.length} public.field_policies rows equal the manifest's flags and categories.`,
@@ -539,7 +600,9 @@ export function runFieldPolicyGate({
 }
 
 const invokedDirectly = () => {
-  if (!process.argv[1]) return false;
+  if (!process.argv[1]) {
+    return false;
+  }
 
   try {
     return (
@@ -561,10 +624,15 @@ if (invokedDirectly()) {
     process.exit(1);
   }
 
-  for (const line of result.lines) console.log(line);
+  for (const line of result.lines) {
+    console.log(line);
+  }
 
   if (!result.ok) {
-    for (const problem of result.problems) console.error(problem);
+    for (const problem of result.problems) {
+      console.error(problem);
+    }
+
     console.error(
       `error: field-policy gate failed (${result.problems.length} problems). See docs/security/field-policies/README.md.`,
     );

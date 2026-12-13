@@ -233,7 +233,10 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
     cleanTarget();
     const reader = fakePg.roles.get(READER_ROLE);
 
-    if (!reader) throw new Error("fake catalog lost the reader role");
+    if (!reader) {
+      throw new Error("fake catalog lost the reader role");
+    }
+
     reader.rolsuper = true;
     const run = await goRun();
     expectRejected(run, IDENTITY_BLOCKER);
@@ -243,7 +246,10 @@ describe("issue #2067 addendum 4 — criterion 3: privileged connections are rej
     cleanTarget();
     const reader = fakePg.roles.get(READER_ROLE);
 
-    if (!reader) throw new Error("fake catalog lost the reader role");
+    if (!reader) {
+      throw new Error("fake catalog lost the reader role");
+    }
+
     reader.rolbypassrls = true;
     const run = await goRun();
     expectRejected(run, IDENTITY_BLOCKER);

@@ -56,8 +56,9 @@ describe("issue #2277 criterion 1: module exports", () => {
       (p) => `${p}ReleaseBlockers`,
     );
 
-    for (const name of fns)
+    for (const name of fns) {
       expect(typeof mod[name as "queryReleaseBlockers"], name).toBe("function");
+    }
   });
 });
 

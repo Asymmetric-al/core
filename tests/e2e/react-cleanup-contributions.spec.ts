@@ -47,8 +47,9 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(() => {
-  if (temporaryDirectory)
+  if (temporaryDirectory) {
     rmSync(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
 const id = "00000000-0000-4000-8000-0000000000aa";
@@ -77,7 +78,7 @@ const modes: Array<{
   })),
 ];
 
-for (const surface of ["Hub", "CRM"])
+for (const surface of ["Hub", "CRM"]) {
   for (const mode of modes) {
     const tag = `${surface}-${mode.width}-${mode.theme}-${mode.motion}-${mode.scenario}`;
     test(`synthetic gift operations preserve financial and focus behavior: ${tag}`, async ({
@@ -147,7 +148,7 @@ for (const surface of ["Hub", "CRM"])
           posts.push(body);
           actionSent = true;
 
-          if (mode.scenario === "failure")
+          if (mode.scenario === "failure") {
             return route.fulfill({
               status: posts.length === 1 ? 500 : 422,
               json: {
@@ -155,6 +156,7 @@ for (const surface of ["Hub", "CRM"])
                 requestId: "req-action-fixture",
               },
             });
+          }
 
           if (mode.scenario === "stale") {
             detail.revision = "2026-05-26T00:00:00.000Z#1";
@@ -185,25 +187,29 @@ for (const surface of ["Hub", "CRM"])
         }
 
         if (url.pathname.startsWith("/api/admin/contribution-operations/")) {
-          if (actionSent && mode.scenario === "failure")
+          if (actionSent && mode.scenario === "failure") {
             await rereadAfterFailure.promise;
+          }
 
-          if (actionSent && mode.scenario === "refresh-failure")
+          if (actionSent && mode.scenario === "refresh-failure") {
             return route.fulfill({
               status: 503,
               json: { error: "Synthetic refresh failure" },
             });
+          }
 
           return route.fulfill({
             json: { ...detailAnswer, contribution: detail },
           });
         }
 
-        if (url.pathname === "/react-cleanup-fixture")
+        if (url.pathname === "/react-cleanup-fixture") {
           return route.fulfill({
             contentType: "text/html",
             body: `<!doctype html><html lang="en" class="${mode.theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Core cleanup verification</title></head><body><div id="root"></div></body></html>`,
           });
+        }
+
         blocked.push(request.url());
 
         return route.abort();
@@ -311,13 +317,15 @@ for (const surface of ["Hub", "CRM"])
             dialog.getByText("Operation completed.", { exact: true }),
           ).toBeVisible();
 
-          if (mode.scenario === "refresh-failure")
+          if (mode.scenario === "refresh-failure") {
             await expect(
               dialog
                 .getByText(/refresh|reload/i)
                 .filter({ hasText: /fail|could not|unavailable/i })
                 .first(),
             ).toBeVisible();
+          }
+
           await dialog
             .getByRole("button", {
               name: "Close operation result",
@@ -331,8 +339,10 @@ for (const surface of ["Hub", "CRM"])
 
         await page.keyboard.press("Escape");
 
-        if (await page.getByRole("dialog").count())
+        if (await page.getByRole("dialog").count()) {
           await page.keyboard.press("Escape");
+        }
+
         await expect(opener).toBeFocused();
         expect(errors).toEqual([]);
         expect(blocked).toEqual([]);
@@ -360,6 +370,7 @@ for (const surface of ["Hub", "CRM"])
       }
     });
   }
+}
 
 test("posted approval shows the stored decision even when another approver won", async ({
   page,
@@ -369,11 +380,12 @@ test("posted approval shows the stored decision even when another approver won",
   await page.route("**/*", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
 
-    if (pathname === "/react-cleanup-fixture")
+    if (pathname === "/react-cleanup-fixture") {
       return route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
       });
+    }
 
     if (pathname === "/api/admin/contribution-operations/posted-changes") {
       if (route.request().method() === "PATCH") {
@@ -410,7 +422,7 @@ test("posted approval shows the stored decision even when another approver won",
       });
     }
 
-    if (pathname.startsWith("/api/admin/contribution-operations/"))
+    if (pathname.startsWith("/api/admin/contribution-operations/")) {
       return route.fulfill({
         json: {
           requestId: "req-posted-detail",
@@ -421,6 +433,7 @@ test("posted approval shows the stored decision even when another approver won",
           },
         },
       });
+    }
 
     return route.abort();
   });
@@ -448,11 +461,12 @@ test("applies the reviewed posted amount from the contribution detail", async ({
   await page.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
 
-    if (path === "/react-cleanup-fixture")
+    if (path === "/react-cleanup-fixture") {
       return route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
       });
+    }
 
     if (path === "/api/admin/contribution-operations/posted-changes") {
       if (route.request().method() === "POST") {
@@ -477,7 +491,7 @@ test("applies the reviewed posted amount from the contribution detail", async ({
       });
     }
 
-    if (path.startsWith("/api/admin/contribution-operations/"))
+    if (path.startsWith("/api/admin/contribution-operations/")) {
       return route.fulfill({
         json: {
           requestId: "req-posted-detail",
@@ -488,6 +502,7 @@ test("applies the reviewed posted amount from the contribution detail", async ({
           },
         },
       });
+    }
 
     return route.abort();
   });

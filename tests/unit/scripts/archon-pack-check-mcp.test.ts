@@ -91,10 +91,13 @@ const inputs: PassThrough[] = [];
 afterEach(() => {
   vi.useRealTimers();
 
-  for (const input of inputs.splice(0)) input.end();
+  for (const input of inputs.splice(0)) {
+    input.end();
+  }
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function defaultNodes(): Json {
@@ -150,7 +153,9 @@ function factory({
     executor: { docker: "/usr/bin/docker", image: IMAGE },
   };
 
-  if (limits) config.limits = limits;
+  if (limits) {
+    config.limits = limits;
+  }
 
   return {
     root,
@@ -170,11 +175,12 @@ function session(node = "build", runId = RUN_ID): Record<string, string> {
 function holdSlot(dir: string, owner?: string | Json) {
   mkdirSync(dir, { recursive: true });
 
-  if (owner !== undefined)
+  if (owner !== undefined) {
     writeFileSync(
       path.join(dir, "owner"),
       typeof owner === "string" ? owner : JSON.stringify(owner),
     );
+  }
 }
 
 function passing(overrides: Json = {}) {
@@ -750,7 +756,9 @@ describe("runCheck check slots", () => {
     const execute = passing();
 
     const clock = fastClock((count) => {
-      if (count === 3) rmSync(slot(0), { recursive: true, force: true });
+      if (count === 3) {
+        rmSync(slot(0), { recursive: true, force: true });
+      }
     });
 
     const result = await runCheck({
@@ -1332,7 +1340,9 @@ describe("serve", () => {
         buffer = buffer.slice(index + 1);
       }
 
-      if (waiting && responses.length >= waiting.count) waiting.resolve();
+      if (waiting && responses.length >= waiting.count) {
+        waiting.resolve();
+      }
     });
 
     return {
@@ -1347,8 +1357,11 @@ describe("serve", () => {
         return new Promise<Json[]>((resolve) => {
           const done = () => resolve(responses.slice());
 
-          if (responses.length >= count) done();
-          else waiting = { count, resolve: done };
+          if (responses.length >= count) {
+            done();
+          } else {
+            waiting = { count, resolve: done };
+          }
         });
       },
     };

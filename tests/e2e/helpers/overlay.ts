@@ -16,7 +16,10 @@ export async function waitForOverlayOpen(overlay: Locator) {
             animation.effect?.getComputedTiming().endTime !== Infinity,
         );
 
-      if (opening.length === 0) return;
+      if (opening.length === 0) {
+        return;
+      }
+
       await Promise.allSettled(opening.map((animation) => animation.finished));
     }
   });

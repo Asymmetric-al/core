@@ -27,7 +27,9 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     const body = await readJsonBody(request, saveSlaPolicySchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     try {
       const slaPolicy = await saveSupportSlaPolicy({ ...body.body, id });

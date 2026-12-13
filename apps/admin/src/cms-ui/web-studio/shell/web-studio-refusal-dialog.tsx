@@ -45,15 +45,21 @@ export function WebStudioRefusalDialog() {
   const refusal = useWebStudioRefusalNotice();
   const stale = useWebStudioStaleRefusal();
 
-  if (stale !== null) return <WebStudioStaleNotice refusal={stale} />;
+  if (stale !== null) {
+    return <WebStudioStaleNotice refusal={stale} />;
+  }
 
-  if (refusal === null) return null;
+  if (refusal === null) {
+    return null;
+  }
 
   return (
     <AlertDialog
       open
       onOpenChange={(open) => {
-        if (!open) dismissWebStudioRefusal();
+        if (!open) {
+          dismissWebStudioRefusal();
+        }
       }}
     >
       <AlertDialogContent>

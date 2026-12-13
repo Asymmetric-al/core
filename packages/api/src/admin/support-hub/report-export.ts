@@ -31,7 +31,9 @@ const VALID_SCOPE_KINDS = new Set<string>([
 ]);
 
 function isValidTimeZone(timeZone: string): boolean {
-  if (!timeZone || timeZone.length > 100) return false;
+  if (!timeZone || timeZone.length > 100) {
+    return false;
+  }
 
   try {
     new Intl.DateTimeFormat("en-US", { timeZone });

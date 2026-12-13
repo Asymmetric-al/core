@@ -30,13 +30,20 @@ async function blockedOrSettled(
   const end = Date.now() + ms;
 
   for (;;) {
-    if (settled) return false;
+    if (settled) {
+      return false;
+    }
+
     const r = await observer.query(BLOCKED, [waiter, holder]);
 
-    if (r.rows[0].blocked) return true;
+    if (r.rows[0].blocked) {
+      return true;
+    }
 
-    if (Date.now() > end)
+    if (Date.now() > end) {
       throw new Error(`backend ${waiter} neither finished nor waited`);
+    }
+
     await new Promise((resolve) => setTimeout(resolve, 25));
   }
 }
@@ -111,11 +118,12 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].id as string;
 
-      if (profile)
+      if (profile) {
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [tenant, profile, p],
         );
+      }
 
       return { party: p, worker: id };
     }
@@ -169,7 +177,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         const answer = await run(c);
 
-        if (answer.ok) await c.query("commit");
+        if (answer.ok) {
+          await c.query("commit");
+        }
 
         return answer;
       } finally {
@@ -307,11 +317,13 @@ describe.skipIf(!ADMIN_URL)(
           "missionaries",
           "parties",
           "legal_entities",
-        ])
+        ]) {
           await admin.query(
             `delete from public.${table} where tenant_id = $1`,
             [tenant],
           );
+        }
+
         await admin.query(
           "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
           [tenant, users],
@@ -602,7 +614,9 @@ describe.skipIf(!ADMIN_URL)(
       try {
         answer = await accept(c, link);
 
-        if (answer.ok) await c.query("commit");
+        if (answer.ok) {
+          await c.query("commit");
+        }
       } finally {
         await finish(c);
       }

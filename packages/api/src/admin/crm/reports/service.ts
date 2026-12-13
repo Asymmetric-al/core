@@ -142,7 +142,10 @@ export function giftDatePeriodFilter(
   dateFrom: string | null,
   dateTo: string | null,
 ): string | null {
-  if (!dateFrom && !dateTo) return null;
+  if (!dateFrom && !dateTo) {
+    return null;
+  }
+
   const giftTerms: string[] = [];
   const createdTerms: string[] = [];
 
@@ -275,8 +278,9 @@ async function loadReportLabels<T>(
   for (let start = 0; start < ids.length; start += CRM_LOOKUP_CHUNK_SIZE) {
     for (const [id, row] of await read(
       ids.slice(start, start + CRM_LOOKUP_CHUNK_SIZE),
-    ))
+    )) {
       labels.set(id, row);
+    }
   }
 
   return labels;
@@ -473,9 +477,14 @@ function aggregateGifts(input: {
   for (const gift of input.gifts) {
     if (input.getLineGroupId) {
       for (const line of gift.lines) {
-        if (line.amountCents <= 0) continue;
+        if (line.amountCents <= 0) {
+          continue;
+        }
 
-        if (input.includeLine && !input.includeLine(line)) continue;
+        if (input.includeLine && !input.includeLine(line)) {
+          continue;
+        }
+
         add(gift, input.getLineGroupId(line), line.amountCents, [
           line.currency,
         ]);
@@ -739,7 +748,10 @@ async function buildReport(
   const remainingLimit = Math.max(0, donationLimit - donations.length);
   const postedGifts = allPostedGifts.slice(0, remainingLimit);
 
-  for (const gift of postedGifts) giftSets?.posted.add(gift.id);
+  for (const gift of postedGifts) {
+    giftSets?.posted.add(gift.id);
+  }
+
   const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
   const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
 
@@ -767,13 +779,17 @@ async function buildReport(
     ids: string[],
     labels: ReadonlyMap<string, unknown>,
   ) {
-    if (ids.every((id) => labels.has(id))) return;
+    if (ids.every((id) => labels.has(id))) {
+      return;
+    }
 
-    if (anonymousDonors)
+    if (anonymousDonors) {
       throw new ApiHttpError(
         500,
         "A report reference could not be resolved for export.",
       );
+    }
+
     completeness.complete = false;
   }
 
@@ -878,7 +894,10 @@ async function buildReport(
     );
 
     visibleGifts = gifts.map((gift) => {
-      if (!gift.donorId) return gift;
+      if (!gift.donorId) {
+        return gift;
+      }
+
       const isPosted = postedGiftIdSet.has(gift.id);
 
       const isHidden = isPosted

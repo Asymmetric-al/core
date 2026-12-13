@@ -362,7 +362,9 @@ function createStub(state: StubState): AdminSupabaseClient {
         args,
       );
 
-      if (mail) return mail;
+      if (mail) {
+        return mail;
+      }
 
       if (name === "apply_contribution_adjustment_locked") {
         const key = args.p_idempotency_key;
@@ -1032,8 +1034,10 @@ describe("applyContributionCorrection", () => {
           name: string,
           args: Record<string, unknown>,
         ) => {
-          if (name !== "apply_contribution_adjustment_locked")
+          if (name !== "apply_contribution_adjustment_locked") {
             return previous(name as never, args as never);
+          }
+
           expect(args.p_expected_receipt_decision).toBe("replace_first");
           expect(args.p_correction_request_id).toBe("approval-id");
           state.stagedGift!.receipt_status = "sent";

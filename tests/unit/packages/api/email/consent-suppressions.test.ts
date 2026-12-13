@@ -191,8 +191,10 @@ describe("AL-2681 P3b-2a fix 4: a suppression read that answers no list refuses"
         email_suppressions: [],
       }).from(table);
 
-      if (table === "donors")
+      if (table === "donors") {
         return Object.assign(query, { ilike: () => query });
+      }
+
       const malformed = Promise.resolve({ data, error: null });
 
       return Object.assign(query, { then: malformed.then.bind(malformed) });

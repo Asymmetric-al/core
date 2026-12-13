@@ -52,8 +52,9 @@ function unwrap(node: ts.Expression): ts.Expression {
     ts.isSatisfiesExpression(current) ||
     ts.isTypeAssertionExpression(current) ||
     ts.isNonNullExpression(current)
-  )
+  ) {
     current = current.expression;
+  }
 
   return current;
 }
@@ -73,8 +74,10 @@ function parseModule(file: string, text: string): SourceModule {
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclarationList(node) && node.flags & ts.NodeFlags.Const) {
       for (const declaration of node.declarations) {
-        if (!ts.isIdentifier(declaration.name) || !declaration.initializer)
+        if (!ts.isIdentifier(declaration.name) || !declaration.initializer) {
           continue;
+        }
+
         const name = declaration.name.text;
         constants.set(
           name,
@@ -122,8 +125,9 @@ function resolveString(
   if (
     ts.isStringLiteral(expression) ||
     ts.isNoSubstitutionTemplateLiteral(expression)
-  )
+  ) {
     return expression.text;
+  }
 
   if (ts.isTemplateExpression(expression)) {
     let text = expression.head.text;
@@ -131,7 +135,10 @@ function resolveString(
     for (const span of expression.templateSpans) {
       const part = resolveString(span.expression, module, load, seen);
 
-      if (part === null) return null;
+      if (part === null) {
+        return null;
+      }
+
       text += part + span.literal.text;
     }
 
@@ -163,13 +170,19 @@ function resolveString(
       ? resolveString(expression.arguments[0], module, load, seen)
       : ",";
 
-    if (separator === null) return null;
+    if (separator === null) {
+      return null;
+    }
+
     const parts: string[] = [];
 
     for (const element of array.elements) {
       const part = resolveString(element, module, load, seen);
 
-      if (part === null) return null;
+      if (part === null) {
+        return null;
+      }
+
       parts.push(part);
     }
 
@@ -179,19 +192,33 @@ function resolveString(
   if (ts.isIdentifier(expression)) {
     const key = `${module.file}#${expression.text}`;
 
-    if (seen.has(key)) return null;
+    if (seen.has(key)) {
+      return null;
+    }
+
     seen.add(key);
     const initializer = module.constants.get(expression.text);
 
-    if (initializer) return resolveString(initializer, module, load, seen);
+    if (initializer) {
+      return resolveString(initializer, module, load, seen);
+    }
 
-    if (initializer === null) return null;
+    if (initializer === null) {
+      return null;
+    }
+
     const imported = module.imports.get(expression.text);
 
-    if (!imported) return null;
+    if (!imported) {
+      return null;
+    }
+
     const target = load(module.file, imported.specifier);
 
-    if (!target) return null;
+    if (!target) {
+      return null;
+    }
+
     const exported = target.constants.get(imported.name);
 
     return exported ? resolveString(exported, target, load, seen) : null;
@@ -226,17 +253,23 @@ function readChain(receiver: ts.Expression): Chain {
   ) {
     const method = current.expression.name.text;
 
-    if (method === "rpc") chain.rpc = true;
+    if (method === "rpc") {
+      chain.rpc = true;
+    }
 
-    if (WRITE_METHODS.has(method) && !chain.hasFrom) chain.returning = true;
+    if (WRITE_METHODS.has(method) && !chain.hasFrom) {
+      chain.returning = true;
+    }
 
     if (method === "from" && !chain.hasFrom) {
       chain.hasFrom = true;
       chain.table = current.arguments[0] ?? null;
     }
 
-    if (method === "schema" && chain.hasFrom)
+    if (method === "schema" && chain.hasFrom) {
       chain.schema = current.arguments[0] ?? null;
+    }
+
     current = unwrap(current.expression.expression);
   }
 
@@ -279,15 +312,20 @@ function sitesOfModule(module: SourceModule, load: ModuleLoader): SelectSite[] {
         const select = argument ? resolveString(argument, module, load) : "*";
         const reasons: string[] = [];
 
-        if (!chain.hasFrom)
+        if (!chain.hasFrom) {
           reasons.push("receiver is not a .from(...) chain in this expression");
-        else if (table === null)
+        } else if (table === null) {
           reasons.push("table name is not a static string");
+        }
 
-        if (chain.schema && schema === null)
+        if (chain.schema && schema === null) {
           reasons.push("schema name is not a static string");
+        }
 
-        if (select === null) reasons.push("select string is not static");
+        if (select === null) {
+          reasons.push("select string is not static");
+        }
+
         sites.push({
           file: module.file,
           line,
@@ -326,10 +364,14 @@ function listSources(directory: string): string[] {
     const full = path.join(directory, entry.name);
 
     if (entry.isDirectory()) {
-      if (entry.name === "node_modules" || entry.name === "__tests__") continue;
+      if (entry.name === "node_modules" || entry.name === "__tests__") {
+        continue;
+      }
+
       files.push(...listSources(full));
-    } else if (SOURCE_FILE.test(entry.name) && !SKIPPED_FILE.test(entry.name))
+    } else if (SOURCE_FILE.test(entry.name) && !SKIPPED_FILE.test(entry.name)) {
       files.push(full);
+    }
   }
 
   return files;
@@ -372,8 +414,9 @@ export function inventorySelects(input: {
     ];
 
     for (const candidate of candidates) {
-      if (existsSync(candidate) && statSync(candidate).isFile())
+      if (existsSync(candidate) && statSync(candidate).isFile()) {
         return loadAbsolute(candidate);
+      }
     }
 
     return null;
@@ -385,7 +428,9 @@ export function inventorySelects(input: {
     for (const file of listSources(path.resolve(input.repoRoot, root)).sort()) {
       const module = loadAbsolute(file);
 
-      if (module) sites.push(...sitesOfModule(module, load));
+      if (module) {
+        sites.push(...sitesOfModule(module, load));
+      }
     }
   }
 

@@ -33,7 +33,9 @@ function request(cookie?: string) {
     "content-type": "application/json",
   };
 
-  if (cookie) headers.cookie = cookie;
+  if (cookie) {
+    headers.cookie = cookie;
+  }
 
   return new Request("https://give.example.test/api/checkout/config", {
     method: "POST",

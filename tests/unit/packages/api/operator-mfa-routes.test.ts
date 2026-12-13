@@ -140,13 +140,17 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation(async () => ({ data: { user: h.user }, error: null }));
   h.rpc.mockReset().mockImplementation(async (fn: string) => {
-    if (fn === "caller_is_platform_operator")
+    if (fn === "caller_is_platform_operator") {
       return { data: h.operator, error: null };
+    }
 
-    if (fn === "platform_operator_session")
+    if (fn === "platform_operator_session") {
       return { data: { operator_id: OPERATOR.id }, error: null };
+    }
 
-    if (fn === "platform_eve_history") return { data: h.history, error: null };
+    if (fn === "platform_eve_history") {
+      return { data: h.history, error: null };
+    }
 
     return { data: null, error: { code: "42883" } };
   });
@@ -158,10 +162,11 @@ beforeEach(() => {
   h.forwarded.mockReset();
   logged = [];
 
-  for (const level of ["log", "info", "warn", "error", "debug"] as const)
+  for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     vi.spyOn(console, level).mockImplementation((...args) => {
       logged.push(args);
     });
+  }
 });
 
 afterEach(() => {
@@ -172,7 +177,9 @@ afterEach(() => {
 const neverLogged = (...secrets: string[]) => {
   const text = JSON.stringify(logged);
 
-  for (const secret of secrets) expect(text).not.toContain(secret);
+  for (const secret of secrets) {
+    expect(text).not.toContain(secret);
+  }
 };
 
 describe("AL-2671 N6 PR 1, invariant 4: the operator's second factor runs on the server (moved in fix round 1, R7: every request comes from the operations host, and the code check counts in the operator's own bucket)", () => {

@@ -134,10 +134,13 @@ const requests = [
 async function throughProxy(request: NextRequest): Promise<Response> {
   const response = await proxy(request);
 
-  if (response.headers.get("x-middleware-next") !== "1") return response;
+  if (response.headers.get("x-middleware-next") !== "1") {
+    return response;
+  }
 
-  if (request.nextUrl.pathname === "/api/auth/other-sessions")
+  if (request.nextUrl.pathname === "/api/auth/other-sessions") {
     return signOutOthers(request);
+  }
 
   return new Response("handler", { status: 299 });
 }

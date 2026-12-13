@@ -46,7 +46,9 @@ function menuShape(source: string) {
       if (name === "DropdownMenuLabel") {
         labels++;
 
-        if (!insideGroup) problems.push("label outside Group");
+        if (!insideGroup) {
+          problems.push("label outside Group");
+        }
       }
 
       insideGroup ||=
@@ -61,10 +63,13 @@ function menuShape(source: string) {
           .filter(ts.isJsxAttribute)
           .map((attribute) => attribute.name.getText(file));
 
-        if (attributes.includes("asChild")) problems.push("obsolete asChild");
+        if (attributes.includes("asChild")) {
+          problems.push("obsolete asChild");
+        }
 
-        if (!attributes.includes("render"))
+        if (!attributes.includes("render")) {
           problems.push("missing render composition");
+        }
       }
     }
 
@@ -86,8 +91,10 @@ async function originalExample() {
     await readFile(path.join(root, overlay), "utf8"),
   ) as { upstream: string; core: string }[];
 
-  for (const { upstream, core } of replacements)
+  for (const { upstream, core } of replacements) {
     source = source.replace(core, upstream);
+  }
+
   expect(hash(source)).toBe(originalHash);
 
   return source;

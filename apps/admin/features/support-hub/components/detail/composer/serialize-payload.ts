@@ -75,7 +75,10 @@ export function buildSignatureLine(agent: SupportAssignee): {
 } {
   const lines = [agent.name];
 
-  if (agent.title) lines.push(agent.title);
+  if (agent.title) {
+    lines.push(agent.title);
+  }
+
   lines.push(agent.email);
 
   return {
@@ -93,12 +96,16 @@ interface TiptapNode {
 }
 
 function parseDocument(raw: string): TiptapNode {
-  if (!raw) return { type: "doc", content: [] };
+  if (!raw) {
+    return { type: "doc", content: [] };
+  }
 
   try {
     const parsed = JSON.parse(raw) as TiptapNode;
 
-    if (parsed && typeof parsed === "object") return parsed;
+    if (parsed && typeof parsed === "object") {
+      return parsed;
+    }
   } catch {
     // Fall through — treat as plain text.
   }
@@ -110,11 +117,17 @@ function parseDocument(raw: string): TiptapNode {
 }
 
 function nodeToText(node: TiptapNode): string {
-  if (!node) return "";
+  if (!node) {
+    return "";
+  }
 
-  if (node.type === "text") return node.text ?? "";
+  if (node.type === "text") {
+    return node.text ?? "";
+  }
 
-  if (node.type === "hardBreak") return "\n";
+  if (node.type === "hardBreak") {
+    return "\n";
+  }
 
   if (node.type === "mention") {
     const label = (node.attrs?.label as string | undefined) ?? "";
@@ -147,20 +160,26 @@ function nodeToText(node: TiptapNode): string {
 }
 
 function nodeToHtml(node: TiptapNode): string {
-  if (!node) return "";
+  if (!node) {
+    return "";
+  }
 
   if (node.type === "text") {
     return wrapMarks(escapeHtml(node.text ?? ""), node.marks ?? []);
   }
 
-  if (node.type === "hardBreak") return "<br/>";
+  if (node.type === "hardBreak") {
+    return "<br/>";
+  }
 
   if (node.type === "mention") {
     const label = (node.attrs?.label as string | undefined) ?? "";
     const id = (node.attrs?.id as string | undefined) ?? "";
     const display = label.length > 0 ? label : id;
 
-    if (display.length === 0) return "";
+    if (display.length === 0) {
+      return "";
+    }
 
     return `<span class="support-mention" data-mention-id="${escapeAttr(id)}">@${escapeHtml(display)}</span>`;
   }

@@ -43,7 +43,9 @@ async function runStrategies(args: Record<string, unknown>) {
   for (const strategy of state.strategies) {
     const result = await strategy.authenticate(args as never);
 
-    if (result.user) return result;
+    if (result.user) {
+      return result;
+    }
   }
 
   return { user: null };
@@ -167,7 +169,9 @@ beforeEach(() => {
         }),
       },
       rpc: async (fn: string) => {
-        if (fn !== "current_user_assignments") throw new Error(fn);
+        if (fn !== "current_user_assignments") {
+          throw new Error(fn);
+        }
 
         return { data: state.rows, error: null };
       },

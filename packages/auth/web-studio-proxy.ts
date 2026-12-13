@@ -34,8 +34,12 @@ export async function refreshWebStudioApiSession(
   stripTrustedProxyHeaders(requestHeaders, { keepApiScopeClaims: true });
   requestHeaders.set(PATHNAME_HEADER, pathname);
 
-  if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
-  else requestHeaders.delete(ROLE_CLASS_HEADER);
+  if (roleClass) {
+    requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
+  } else {
+    requestHeaders.delete(ROLE_CLASS_HEADER);
+  }
+
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
 
@@ -43,11 +47,15 @@ export async function refreshWebStudioApiSession(
   const refreshHeaders = new Headers();
   const { url, key } = getSupabasePublicConfig();
 
-  if (!url || !key) return response;
+  if (!url || !key) {
+    return response;
+  }
 
   const policy = sessionCookiePolicyForRequest(request, { url });
 
-  if (!policy) return response;
+  if (!policy) {
+    return response;
+  }
 
   const session = sessionCookieClient(policy, {
     getAll() {
@@ -59,8 +67,12 @@ export async function refreshWebStudioApiSession(
       });
       const cookieHeader = request.headers.get("cookie");
 
-      if (cookieHeader === null) requestHeaders.delete("cookie");
-      else requestHeaders.set("cookie", cookieHeader);
+      if (cookieHeader === null) {
+        requestHeaders.delete("cookie");
+      } else {
+        requestHeaders.set("cookie", cookieHeader);
+      }
+
       const previousCookies = response.cookies.getAll();
       response = NextResponse.next({ request: { headers: requestHeaders } });
       previousCookies.forEach((cookie) => response.cookies.set(cookie));
@@ -98,9 +110,13 @@ export function webStudioChooserUrl(
 
   url.searchParams.set("next", next);
 
-  if (refused) url.searchParams.set(WEB_STUDIO_REFUSED_PARAM, "1");
+  if (refused) {
+    url.searchParams.set(WEB_STUDIO_REFUSED_PARAM, "1");
+  }
 
-  if (from) url.searchParams.set(WEB_STUDIO_FROM_PARAM, from);
+  if (from) {
+    url.searchParams.set(WEB_STUDIO_FROM_PARAM, from);
+  }
 
   return url;
 }
@@ -127,7 +143,10 @@ export function webStudioEntryRedirect(
     return null;
   }
 
-  if (decision.kind === "refuse") return null;
+  if (decision.kind === "refuse") {
+    return null;
+  }
+
   const tenantId = search.get(WEB_STUDIO_ENTRY_TENANT_PARAM) ?? "";
   const assignmentId = search.get(WEB_STUDIO_ENTRY_ASSIGNMENT_PARAM) ?? "";
   search.delete(WEB_STUDIO_ENTRY_TENANT_PARAM);
@@ -162,9 +181,14 @@ function nameEntryRedirect(
   decision: WebStudioDecision,
   search: URLSearchParams,
 ): URL | null {
-  if (!search.has(WEB_STUDIO_ENTRY_ROLE_PARAM)) return null;
+  if (!search.has(WEB_STUDIO_ENTRY_ROLE_PARAM)) {
+    return null;
+  }
 
-  if (decision.kind === "refuse") return null;
+  if (decision.kind === "refuse") {
+    return null;
+  }
+
   const roles = search.getAll(WEB_STUDIO_ENTRY_ROLE_PARAM);
   search.delete(WEB_STUDIO_ENTRY_ROLE_PARAM);
   const query = search.toString();

@@ -54,7 +54,10 @@ function root(input: EveStrictAutoMergeInput): string {
 function parseIssueNumber(headRef: string): number | undefined {
   const match = /^eve\/issue-(\d+)-[A-Za-z0-9._/-]+$/u.exec(headRef);
 
-  if (!match) return undefined;
+  if (!match) {
+    return undefined;
+  }
+
   const issueNumber = Number(match[1]);
 
   return Number.isSafeInteger(issueNumber) && issueNumber > 0
@@ -66,7 +69,9 @@ function bodyClosesIssue(
   body: string,
   issueNumber: number | undefined,
 ): boolean {
-  if (!issueNumber) return false;
+  if (!issueNumber) {
+    return false;
+  }
 
   return new RegExp(`Closes #${issueNumber}(?!\\d)`, "u").test(body);
 }
@@ -75,7 +80,9 @@ async function issueExists(
   input: EveStrictAutoMergeInput,
   issueNumber: number | undefined,
 ): Promise<boolean> {
-  if (!issueNumber) return false;
+  if (!issueNumber) {
+    return false;
+  }
 
   const issue = await eveGithubRequest<{ pull_request?: unknown }>({
     installationId: input.installationId,
@@ -106,7 +113,9 @@ async function changedPaths(input: EveStrictAutoMergeInput): Promise<{
     });
 
     for (const file of response.body) {
-      if (typeof file.filename === "string") paths.push(file.filename);
+      if (typeof file.filename === "string") {
+        paths.push(file.filename);
+      }
     }
 
     if (response.body.length < 100) {
@@ -213,7 +222,10 @@ async function observedChecks(
     const runs = response.body.check_runs ?? [];
 
     for (const run of runs) {
-      if (typeof run.name !== "string") continue;
+      if (typeof run.name !== "string") {
+        continue;
+      }
+
       checks.push({
         appId: run.app?.id,
         conclusion: run.conclusion,
@@ -222,7 +234,9 @@ async function observedChecks(
       });
     }
 
-    if (runs.length < 100) break;
+    if (runs.length < 100) {
+      break;
+    }
   }
 
   const statuses = await eveGithubRequest<{
@@ -234,7 +248,10 @@ async function observedChecks(
   });
 
   for (const status of statuses.body.statuses ?? []) {
-    if (typeof status.context !== "string") continue;
+    if (typeof status.context !== "string") {
+      continue;
+    }
+
     checks.push({ context: status.context, state: status.state });
   }
 
@@ -277,7 +294,9 @@ async function observedReviews(
       });
     }
 
-    if (response.body.length < 100) break;
+    if (response.body.length < 100) {
+      break;
+    }
   }
 
   return reviews;
@@ -355,9 +374,13 @@ export async function escalateEveStrictAutoMerge(input: {
       path: `${repositoryRoot}/issues/${input.evidence.pullRequestNumber}/comments?per_page=100&page=${page}`,
     });
 
-    if (comments.body.some((comment) => comment.body?.includes(marker))) return;
+    if (comments.body.some((comment) => comment.body?.includes(marker))) {
+      return;
+    }
 
-    if (comments.body.length < 100) break;
+    if (comments.body.length < 100) {
+      break;
+    }
   }
 
   const protectedPaths = input.evidence.protectedAreas

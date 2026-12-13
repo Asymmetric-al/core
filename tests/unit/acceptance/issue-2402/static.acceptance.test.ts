@@ -49,10 +49,12 @@ describe("#2402 static contract", () => {
     );
     expect(H.read(H.ROLLBACK), H.ROLLBACK).not.toBe("");
 
-    for (const path of [H.FORWARD, H.ROLLBACK])
+    for (const path of [H.FORWARD, H.ROLLBACK]) {
       expect(H.code(H.read(path)).trim()).toMatch(
         /SELECT\s+(?:pg_catalog\.)?pg_notify\('pgrst',\s*'reload schema'\);(?:\s*COMMIT;)?$/i,
       );
+    }
+
     expect(H.code(H.read(H.ROLLBACK))).not.toMatch(
       /GRANT\s+EXECUTE[^;]*\bTO\b[^;]*\b(?:anon|authenticated)\b/i,
     );
@@ -108,8 +110,9 @@ describe("#2402 static contract", () => {
     },
   );
   it("12: neither new migration touches current_user_memberships", () => {
-    for (const p of [H.FORWARD, H.ROLLBACK])
+    for (const p of [H.FORWARD, H.ROLLBACK]) {
       expect(H.code(H.read(p))).not.toMatch(/current_user_memberships/i);
+    }
   });
   it("13: session helper accepts bearer and cookie sessions", () => {
     const helper = H.read("packages/api/src/shared/request-session-client.ts");

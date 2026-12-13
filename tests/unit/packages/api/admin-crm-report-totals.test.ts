@@ -18,9 +18,13 @@ function splitTopLevel(expression: string): string[] {
   let current = "";
 
   for (const char of expression) {
-    if (char === "(") depth += 1;
+    if (char === "(") {
+      depth += 1;
+    }
 
-    if (char === ")") depth -= 1;
+    if (char === ")") {
+      depth -= 1;
+    }
 
     if (char === "," && depth === 0) {
       parts.push(current);
@@ -30,7 +34,9 @@ function splitTopLevel(expression: string): string[] {
     }
   }
 
-  if (current) parts.push(current);
+  if (current) {
+    parts.push(current);
+  }
 
   return parts;
 }
@@ -46,16 +52,28 @@ function matchesTerm(row: Row, term: string): boolean {
   const value = rest.join(".");
   const cell = row[column!];
 
-  if (op === "is") return value === "null" ? cell == null : false;
+  if (op === "is") {
+    return value === "null" ? cell == null : false;
+  }
 
-  if (cell == null) return false;
+  if (cell == null) {
+    return false;
+  }
+
   const text = String(cell);
 
-  if (op === "gte") return text >= value;
+  if (op === "gte") {
+    return text >= value;
+  }
 
-  if (op === "lte") return text <= value;
+  if (op === "lte") {
+    return text <= value;
+  }
 
-  if (op === "lt") return text < value;
+  if (op === "lt") {
+    return text < value;
+  }
+
   throw new Error("Unsupported filter term: " + term);
 }
 
@@ -84,8 +102,10 @@ class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 
   in(column: string, values: unknown[]) {
-    if (values.length > 150)
+    if (values.length > 150) {
       throw new Error("Report lookup exceeded its 150-ID budget");
+    }
+
     this.filters.push((row) => values.includes(row[column]));
 
     return this;
@@ -192,8 +212,9 @@ function createSupabaseFixture(tables: Record<string, Row[]>) {
         name !== "crm_missionary_labels" ||
         !args.p_ids ||
         args.p_ids.length > 150
-      )
+      ) {
         throw new Error("Unexpected worker label request");
+      }
 
       return Promise.resolve({
         error: null,

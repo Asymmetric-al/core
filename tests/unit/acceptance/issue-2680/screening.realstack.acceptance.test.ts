@@ -434,11 +434,12 @@ describe.skipIf(!ADMIN_URL)(
         [worker, id.TA, party],
       );
 
-      if (profileId)
+      if (profileId) {
         await db.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
           [id.TA, profileId, party],
         );
+      }
 
       return { party, worker, profileId };
     };
@@ -463,14 +464,19 @@ describe.skipIf(!ADMIN_URL)(
       const start = Date.now();
 
       while (Date.now() - start < ms) {
-        if (isDone()) return "done";
+        if (isDone()) {
+          return "done";
+        }
 
         const r = await db.query<{ n: number }>(
           "select cardinality(pg_catalog.pg_blocking_pids($1)) as n",
           [pid],
         );
 
-        if (Number(r.rows[0]?.n ?? 0) > 0) return "blocked";
+        if (Number(r.rows[0]?.n ?? 0) > 0) {
+          return "blocked";
+        }
+
         await sleep(25);
       }
 
@@ -725,7 +731,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(res.result.message).toMatch(/page summary/);
           expect(res.result.message).not.toMatch(/wren|calder/i);
 
-          if (res.pageDoc) expect(await statusOf(res.pageDoc)).toBeUndefined();
+          if (res.pageDoc) {
+            expect(await statusOf(res.pageDoc)).toBeUndefined();
+          }
         },
       );
     });

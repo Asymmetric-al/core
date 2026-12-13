@@ -126,8 +126,10 @@ test("sliders and choice controls retain state, names, values and indicator geom
         "[data-slot=radio-group-indicator] svg",
       );
 
-      if (!indicator)
+      if (!indicator) {
         throw new Error("Selected radio must render its indicator");
+      }
+
       const dot = indicator.getBoundingClientRect();
 
       return {

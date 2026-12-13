@@ -190,8 +190,9 @@ describe("Eve runtime admin session auth", () => {
         "sec-fetch-site": "same-origin",
       });
 
-      if (method === "POST")
+      if (method === "POST") {
         headers.set("content-type", "application/json; charset=utf-8");
+      }
 
       const request = new Request("https://admin.example.test/eve/v1/session", {
         method,

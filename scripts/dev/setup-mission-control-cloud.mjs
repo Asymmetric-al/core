@@ -72,7 +72,9 @@ function unquoteEnvValue(value) {
 function envLineValue(line) {
   const index = line.indexOf("=");
 
-  if (index < 0) return "";
+  if (index < 0) {
+    return "";
+  }
 
   return unquoteEnvValue(line.slice(index + 1));
 }

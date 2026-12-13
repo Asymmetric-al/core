@@ -115,8 +115,9 @@ describe("factory configuration", () => {
 describe("factory configuration file (owners and admission limit)", () => {
   const folders: string[] = [];
   afterEach(() => {
-    for (const folder of folders.splice(0))
+    for (const folder of folders.splice(0)) {
       rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   function configFile(content: unknown) {
@@ -175,7 +176,7 @@ describe("factory configuration file (owners and admission limit)", () => {
     expect(noLimit.capacity).toBeNull();
     expect(noLimit.reason).toMatch(/limits\.admittedIssues/);
 
-    for (const admittedIssues of [0, -1, 1.5, "2", null])
+    for (const admittedIssues of [0, -1, 1.5, "2", null]) {
       expect(
         (
           await readFactoryPolicy(
@@ -186,6 +187,7 @@ describe("factory configuration file (owners and admission limit)", () => {
           )
         ).capacity,
       ).toBeNull();
+    }
 
     for (const owners of [
       undefined,

@@ -42,11 +42,13 @@ function expectEveryPullRequestPushAndQueue(workflow: string) {
   ]);
   const pullRequest = (triggers.pull_request ?? {}) as Record<string, unknown>;
 
-  for (const filter of PULL_REQUEST_FILTERS)
+  for (const filter of PULL_REQUEST_FILTERS) {
     expect(
       pullRequest,
       `${workflow} pull_request.${filter}`,
     ).not.toHaveProperty(filter);
+  }
+
   expect(triggers.push, workflow).toEqual({ branches: ["develop"] });
   expect(triggers.merge_group, workflow).toEqual({
     types: ["checks_requested"],
@@ -104,8 +106,9 @@ describe("AL-2671 lane A3: the local-stack suites run and report on every pull r
     ]) {
       expect(job, id).toBeDefined();
 
-      for (const key of ["if", "needs", "continue-on-error", "name"])
+      for (const key of ["if", "needs", "continue-on-error", "name"]) {
         expect(job, `${id}.${key}`).not.toHaveProperty(key);
+      }
     }
   });
 

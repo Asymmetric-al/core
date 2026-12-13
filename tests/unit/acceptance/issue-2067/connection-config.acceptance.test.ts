@@ -567,7 +567,9 @@ describe("PR #2169 MINOR-4 (f) — PRIVILEGED_ROLES", () => {
 
           const reader = fakePg.roles.get(READER_ROLE);
 
-          if (reader) reader.memberOf = [...reader.memberOf, role];
+          if (reader) {
+            reader.memberOf = [...reader.memberOf, role];
+          }
         },
       );
 
@@ -764,7 +766,9 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
       await new Promise<number | null>((resolve) => child.on("close", resolve));
       expect(output).not.toMatch(/ENOTFOUND/);
 
-      if (accepted === 0) expect(output).toMatch(/::1|IPv6/i);
+      if (accepted === 0) {
+        expect(output).toMatch(/::1|IPv6/i);
+      }
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

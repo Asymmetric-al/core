@@ -69,12 +69,13 @@ function recordedQuery(calls: Call[], answer: (calls: Call[]) => unknown[]) {
     "not",
     "order",
     "limit",
-  ])
+  ]) {
     query[method] = (...args: unknown[]) => {
       calls.push([method, ...args]);
 
       return query;
     };
+  }
 
   const one = () =>
     Promise.resolve({ data: answer(calls)[0] ?? null, error: null });
@@ -116,16 +117,20 @@ function createScanClientMock(options: ScanClientOptions) {
 
       const all = [...options.rows, ...(options.inboundRows ?? [])];
 
-      if (id) return all.filter((row) => row.id === id);
+      if (id) {
+        return all.filter((row) => row.id === id);
+      }
 
       return asksInbound(seen) ? (options.inboundRows ?? []) : options.rows;
     });
   });
 
   const from = vi.fn((table: string) => {
-    if (table === "workflow_dispatch_requests") return { select };
+    if (table === "workflow_dispatch_requests") {
+      return { select };
+    }
 
-    if (table === "tenants" && options.tenantStatusFails)
+    if (table === "tenants" && options.tenantStatusFails) {
       return {
         select: () => ({
           eq: () => ({
@@ -137,15 +142,23 @@ function createScanClientMock(options: ScanClientOptions) {
           }),
         }),
       };
+    }
 
-    if (table !== "email_inbound_messages" && table !== "tenant_email_settings")
+    if (
+      table !== "email_inbound_messages" &&
+      table !== "tenant_email_settings"
+    ) {
       throw new Error(`unexpected table ${table}`);
+    }
 
-    if (table === "email_inbound_messages" && options.inboxReadFails)
+    if (table === "email_inbound_messages" && options.inboxReadFails) {
       throw new Error("inbox unavailable");
+    }
 
-    if (table === "tenant_email_settings" && options.settingsReadFails)
+    if (table === "tenant_email_settings" && options.settingsReadFails) {
       throw new Error("settings unavailable");
+    }
+
     const calls: Call[] = [];
     const previous = otherReads[table] ?? [];
     otherReads[table] = previous;
@@ -156,21 +169,25 @@ function createScanClientMock(options: ScanClientOptions) {
       if (
         table === "email_inbound_messages" &&
         String(seen[0]?.[1]).startsWith("id, tenant_id, resend_email_id")
-      )
+      ) {
         return options.inboxRows ?? [];
+      }
 
       if (
         table === "tenant_email_settings" &&
         (options.deferredOutcomeFails || options.deferredInboxes)
-      )
+      ) {
         return [TENANT_A, TENANT_B].map((tenantId) => ({
           id: tenantId,
           tenant_id: tenantId,
           connection_verified_at: "2026-06-11T00:00:00Z",
           resend_api_key_encrypted: "malformed-envelope",
         }));
+      }
 
-      if (seen[0]?.[1] !== "initial_dispatch_request_id") return [];
+      if (seen[0]?.[1] !== "initial_dispatch_request_id") {
+        return [];
+      }
 
       return (options.inboundRows ?? [])
         .filter(
@@ -236,8 +253,9 @@ function createScanClientMock(options: ScanClientOptions) {
         fn === "mark_tenant_email_settings_inbound_proven" &&
         options.deferredOutcomeRejects &&
         args.p_settings_id === TENANT_A
-      )
+      ) {
         return Promise.reject(new Error("connection reset"));
+      }
 
       if (
         (fn === "release_workflow_work_claim" && options.releaseFails) ||
@@ -245,17 +263,19 @@ function createScanClientMock(options: ScanClientOptions) {
           options.deferredOutcomeFails &&
           (args.p_settings_id === TENANT_A ||
             options.deferredOutcomeFails === "both"))
-      )
+      ) {
         return Promise.resolve({
           data: null,
           error: { message: "unavailable" },
         });
+      }
 
       if (
         fn === "mark_tenant_email_settings_inbound_proven" &&
         options.deferredOutcomeNotAwaited
-      )
+      ) {
         return Promise.resolve({ data: false, error: null });
+      }
 
       if (
         fn === "mark_tenant_email_settings_inbound_proven" &&
@@ -443,8 +463,10 @@ describe("dispatch recovery scan (#289)", () => {
       { operation: "release-claim", requestId: TENANT_B },
     ]);
 
-    for (const step of [decrypt, active, list, store, dispatch])
+    for (const step of [decrypt, active, list, store, dispatch]) {
       expect(step).toHaveBeenCalledTimes(2);
+    }
+
     expect(mock.recordedInboxOutcomes).toEqual([
       { settingsId: TENANT_B, outcome: "recovered" },
     ]);
@@ -547,8 +569,10 @@ describe("dispatch recovery scan (#289)", () => {
       ]),
     );
 
-    for (const step of [decrypt, active, list, store, dispatch])
+    for (const step of [decrypt, active, list, store, dispatch]) {
       expect(step).toHaveBeenCalledTimes(2);
+    }
+
     expect(mock.recordedInboxOutcomes).toEqual([
       { settingsId: TENANT_A, outcome: "incomplete" },
       { settingsId: TENANT_B, outcome: "incomplete" },
@@ -591,8 +615,10 @@ describe("dispatch recovery scan (#289)", () => {
       { operation: "dispatch-message", messageId: TENANT_B },
     ]);
 
-    for (const step of [decrypt, active, list, store, dispatch])
+    for (const step of [decrypt, active, list, store, dispatch]) {
       expect(step).toHaveBeenCalledTimes(2);
+    }
+
     expect(mock.recordedInboxOutcomes).toEqual([
       { settingsId: TENANT_A, outcome: "incomplete" },
       { settingsId: TENANT_B, outcome: "incomplete" },

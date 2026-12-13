@@ -136,8 +136,10 @@ describe("serialization of the validated supplied data graph", () => {
       '{"kind":"allowed","projection":{"address":[null,false,0,null,null]}}',
     );
 
-    if (result.kind !== "allowed")
+    if (result.kind !== "allowed") {
       throw new Error("Expected qualified plain data");
+    }
+
     const supplied = result.projection.address as unknown[];
     expect({
       length: supplied.length,

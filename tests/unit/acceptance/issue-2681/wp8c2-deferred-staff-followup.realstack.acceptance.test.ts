@@ -135,18 +135,20 @@ async function defer(
 
   expect(answer.outcome).toBe("deferred");
 
-  if (typeof answer.task_id !== "string" || !answer.task_id)
+  if (typeof answer.task_id !== "string" || !answer.task_id) {
     throw new Error("Missing task ID after payment deferral");
+  }
 
   return { id, kind, task: answer.task_id, objectId };
 }
 
 async function reduce(event: Awaited<ReturnType<typeof defer>>, last = false) {
-  if (last)
+  if (last) {
     await db.query(
       "update public.stripe_connect_events set process_attempts=max_attempts-1 where id=$1",
       [event.id],
     );
+  }
 
   const claim = await service(
     `select public.claim_deferred_${event.kind}($1) r`,
@@ -341,8 +343,9 @@ describe.skipIf(!ADMIN_URL)(
           summary: expect.stringMatching(/^confirmed refund/i),
         });
 
-        for (const row of items)
+        for (const row of items) {
           expect(row.summary).not.toMatch(/deadline|reserved/i);
+        }
       }));
 
     it("reconciles previous keys by task, leaving suppression and unrelated work intact", () =>
@@ -678,11 +681,13 @@ describe.skipIf(!ADMIN_URL)(
 
           const failed = await observe(true);
 
-          if (legacy)
+          if (legacy) {
             await db.query(
               "update public.stripe_connect_events set processing_outcome=processing_outcome-'reinstated_refund_ids' where id=$1",
               [failed],
             );
+          }
+
           await observe(false);
           expect(
             (
@@ -710,7 +715,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(items[0]!.summary).toMatch(/confirmed refund/i);
           expect(items[0]!.summary).not.toMatch(/reinstated/i);
 
-          if (!legacy)
+          if (!legacy) {
             expect(
               (
                 await db.query(
@@ -719,6 +724,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows,
             ).toEqual([{ credits: [] }]);
+          }
         }),
     );
 
@@ -736,7 +742,9 @@ describe.skipIf(!ADMIN_URL)(
               ? await defer(A, pi, "refund", "pending", undefined, 4000)
               : null;
 
-          if (pending) await reduce(pending);
+          if (pending) {
+            await reduce(pending);
+          }
 
           const first =
             origin === "refund"

@@ -80,12 +80,17 @@ async function renderChooser(address: URL) {
 
 async function followOutageRedirect(request: Promise<unknown>) {
   const redirect = await request.catch((error: unknown) => {
-    if (error instanceof Redirect) return error;
+    if (error instanceof Redirect) {
+      return error;
+    }
+
     throw error;
   });
 
-  if (!(redirect instanceof Redirect))
+  if (!(redirect instanceof Redirect)) {
     throw new Error("Expected an outage redirect");
+  }
+
   const address = new URL(redirect.target, "http://localhost:3030");
   expect(address.searchParams.get("next")).toBe(nextPage);
   expect(await renderChooser(address)).toContain(

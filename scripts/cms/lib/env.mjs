@@ -10,8 +10,10 @@ import { rootEnvPath } from "./paths.mjs";
 import { maskValue } from "./process.mjs";
 
 export function isLocalCmsVerificationTarget(apiUrl, databaseUrl) {
-  if (!isLoopbackDatabaseUrl(databaseUrl) || !URL.canParse(apiUrl))
+  if (!isLoopbackDatabaseUrl(databaseUrl) || !URL.canParse(apiUrl)) {
     return false;
+  }
+
   const url = new URL(apiUrl);
 
   return (

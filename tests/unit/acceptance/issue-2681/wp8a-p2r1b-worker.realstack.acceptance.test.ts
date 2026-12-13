@@ -168,7 +168,10 @@ describe.skipIf(!ADMIN_URL)(
     const sessions: pg.Client[] = [];
     beforeAll(() => db.connect());
     afterAll(async () => {
-      for (const s of sessions) await s.end().catch(() => {});
+      for (const s of sessions) {
+        await s.end().catch(() => {});
+      }
+
       await db.end();
     });
 
@@ -340,7 +343,10 @@ describe.skipIf(!ADMIN_URL)(
         const out = await fn();
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         return out;
@@ -497,7 +503,10 @@ describe.skipIf(!ADMIN_URL)(
           release();
           const first = await firstSettled;
 
-          if ("error" in first) throw first.error;
+          if ("error" in first) {
+            throw first.error;
+          }
+
           expect(first.value).toMatchObject({
             sent: true,
             attempt: 1,
@@ -572,7 +581,10 @@ describe.skipIf(!ADMIN_URL)(
         fake.release();
         const first = await settling;
 
-        if ("error" in first) throw first.error;
+        if ("error" in first) {
+          throw first.error;
+        }
+
         expect(first.value).toMatchObject({
           sent: true,
           attempt: 1,
@@ -883,10 +895,12 @@ describe.skipIf(!ADMIN_URL)(
           `whole: ${refusal(await attempt(db, caseInsert({ ...anchor, ...resolved })))}`,
         );
 
-        for (const [column, value] of Object.entries(resolved))
+        for (const [column, value] of Object.entries(resolved)) {
           got.push(
             `${column}: ${refusal(await attempt(db, caseInsert({ ...anchor, [column]: value })))}`,
           );
+        }
+
         expect(got).toEqual([
           "whole: 23514 payment_repair_case_created_resolved",
           ...Object.keys(resolved).map(

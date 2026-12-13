@@ -88,8 +88,18 @@ describe.skipIf(!ADMIN_URL)(
     async function tx(fn: () => Promise<void>) {
       id = fixtureIds();
 
-      for (const k of ["UD1", "ADM2", "OPR", "mD1", "mAdm2", "mOpr", "mDevFin"])
+      for (const k of [
+        "UD1",
+        "ADM2",
+        "OPR",
+        "mD1",
+        "mAdm2",
+        "mOpr",
+        "mDevFin",
+      ]) {
         id[k] = randomUUID();
+      }
+
       await db.query("begin");
 
       try {
@@ -1264,7 +1274,9 @@ describe.skipIf(!ADMIN_URL)(
 
         waiting = r.rows[0]?.wait_event_type === "Lock";
 
-        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 50));
+        if (!waiting) {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
       }
 
       expect(waiting).toBe(true);

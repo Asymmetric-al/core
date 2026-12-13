@@ -106,16 +106,21 @@ describe("#2407a criterion 15 [A] editor component", () => {
       .mockImplementation(async (input, init) => {
         const url = String(input instanceof Request ? input.url : input);
 
-        if (url.endsWith("/api/updates/media/start"))
+        if (url.endsWith("/api/updates/media/start")) {
           return Response.json(
             { assetId: ASSET, signedUrl: SIGNED },
             { status: 201 },
           );
+        }
 
-        if (url === SIGNED) return new Response(null, { status: 200 });
+        if (url === SIGNED) {
+          return new Response(null, { status: 200 });
+        }
 
-        if (url.endsWith("/api/updates/media/finalize"))
+        if (url.endsWith("/api/updates/media/finalize")) {
           return Response.json({ assetId: ASSET });
+        }
+
         throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
       });
 

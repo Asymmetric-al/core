@@ -56,7 +56,10 @@ type Warning = {
 } | null;
 
 function timeOf(value: string | null | undefined): number | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const time = Date.parse(value);
 
   return Number.isFinite(time) ? time : null;
@@ -71,13 +74,16 @@ function renewalOf(raw: string | null): Renewal | null {
   try {
     const value: unknown = JSON.parse(raw ?? "null");
 
-    if (typeof value === "number") return { at: value, deadlines: null };
+    if (typeof value === "number") {
+      return { at: value, deadlines: null };
+    }
 
     if (value && typeof value === "object" && "at" in value) {
       const told = "deadlines" in value ? value.deadlines : null;
 
-      if (typeof value.at === "number")
+      if (typeof value.at === "number") {
         return { at: value.at, deadlines: staffDeadlinesOf(told) };
+      }
     }
   } catch {}
 
@@ -86,10 +92,15 @@ function renewalOf(raw: string | null): Renewal | null {
 
 function stored(key: string, value?: string | null): string | null {
   try {
-    if (value === undefined) return window.localStorage.getItem(key);
+    if (value === undefined) {
+      return window.localStorage.getItem(key);
+    }
 
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, value);
+    if (value === null) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, value);
+    }
   } catch {}
 
   return null;
@@ -101,8 +112,9 @@ export function lastSentAt(now: number, own: number): number {
   for (const key of [STAFF_ACTIVITY_SENT_KEY, STAFF_ACTIVITY_SENDING_KEY]) {
     const at = renewalOf(stored(key))?.at;
 
-    if (at !== undefined && Number.isFinite(at) && at > last && at <= now)
+    if (at !== undefined && Number.isFinite(at) && at > last && at <= now) {
       last = at;
+    }
   }
 
   return last;
@@ -256,47 +268,71 @@ export function StaffIdleLimit({
     const wasConcealed = concealsPage(session.current);
     const concealed = signingOut.current || concealsPage(next);
 
-    if (concealed && !wasConcealed)
+    if (concealed && !wasConcealed) {
       returnFocus.current = warningOpen.current
         ? focusBeforeWarning.current
         : focusedElement();
+    }
+
     const marker = concealment.current;
     marker?.toggleAttribute(CONCEALED, concealed);
     marker?.toggleAttribute(ENDED, next === "ended");
 
-    if (marker && concealed) marker.textContent = "";
+    if (marker && concealed) {
+      marker.textContent = "";
+    }
 
-    if (wasConcealed && !concealed) setVerifiedReturns((count) => count + 1);
+    if (wasConcealed && !concealed) {
+      setVerifiedReturns((count) => count + 1);
+    }
 
-    if (next === "unavailable") setUnverified(true);
-    else if (next !== "checking") setUnverified(false);
+    if (next === "unavailable") {
+      setUnverified(true);
+    } else if (next !== "checking") {
+      setUnverified(false);
+    }
+
     session.current = next;
     setStatus(next);
   }, []);
 
   useEffect(() => {
-    if (!verifiedReturns || !isVerified(session.current)) return;
+    if (!verifiedReturns || !isVerified(session.current)) {
+      return;
+    }
+
     const target = returnFocus.current;
 
-    if (target?.isConnected) target.focus({ preventScroll: true });
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true });
+    }
 
-    if (concealment.current)
+    if (concealment.current) {
       concealment.current.textContent =
         "Session verified. You can continue working.";
+    }
   }, [verifiedReturns]);
 
   const showPageAfterEnd = useCallback(() => {
-    if (session.current !== "ended") return;
+    if (session.current !== "ended") {
+      return;
+    }
+
     concealment.current?.removeAttribute(CONCEALED);
     setShownAfterEnd(true);
   }, []);
 
   useEffect(() => {
-    if (!shownAfterEnd) return;
+    if (!shownAfterEnd) {
+      return;
+    }
+
     const target = returnFocus.current;
     returnFocus.current = null;
 
-    if (target?.isConnected) target.focus({ preventScroll: true });
+    if (target?.isConnected) {
+      target.focus({ preventScroll: true });
+    }
   }, [shownAfterEnd]);
   const ended = status === "ended";
 
@@ -313,14 +349,19 @@ export function StaffIdleLimit({
 
   const accept = useCallback(
     (next: StaffDeadlines | null, sent: Sent) => {
-      if (!next || Date.parse(next.checkedAt) < anchor.current.server) return;
+      if (!next || Date.parse(next.checkedAt) < anchor.current.server) {
+        return;
+      }
+
       anchor.current = anchorAt(next.checkedAt, sent);
 
       if (
         session.current !== "live" &&
         serverNow(anchor.current) < deadlineOf(next)
-      )
+      ) {
         transition("live");
+      }
+
       const earlier = currentRef.current;
 
       if (
@@ -357,7 +398,10 @@ export function StaffIdleLimit({
               : { accept: "application/json" },
         });
 
-        if (!response.ok && response.status !== 401) return null;
+        if (!response.ok && response.status !== 401) {
+          return null;
+        }
+
         const body = await response.json();
 
         if (
@@ -365,8 +409,9 @@ export function StaffIdleLimit({
           signal?.aborted ||
           session.current === "ended" ||
           session.current === "unrestricted"
-        )
+        ) {
           return null;
+        }
 
         if (response.status === 401) {
           if (body?.code === "SESSION_EXPIRED") {
@@ -402,30 +447,41 @@ export function StaffIdleLimit({
 
   const signal = useCallback(
     (force: boolean) => {
-      if (session.current !== "live") return Promise.resolve();
+      if (session.current !== "live") {
+        return Promise.resolve();
+      }
 
-      if (inFlight.current) return inFlight.current;
+      if (inFlight.current) {
+        return inFlight.current;
+      }
+
       const at = pageNow();
 
       if (
         !force &&
         at - lastSentAt(at, sentAt.current) < STAFF_ACTIVITY_EVERY_MS
-      )
+      ) {
         return Promise.resolve();
+      }
+
       const claim = String(at);
       stored(STAFF_ACTIVITY_SENDING_KEY, claim);
 
       const sending = ask("POST")
         .then((deadlines) => {
-          if (!deadlines) return;
+          if (!deadlines) {
+            return;
+          }
+
           sentAt.current = at;
           stored(STAFF_ACTIVITY_SENT_KEY, JSON.stringify({ at, deadlines }));
         })
         .finally(() => {
           inFlight.current = null;
 
-          if (stored(STAFF_ACTIVITY_SENDING_KEY) === claim)
+          if (stored(STAFF_ACTIVITY_SENDING_KEY) === claim) {
             stored(STAFF_ACTIVITY_SENDING_KEY, null);
+          }
         });
 
       inFlight.current = sending;
@@ -449,17 +505,22 @@ export function StaffIdleLimit({
         repeated ||
         warningOpen.current ||
         document.visibilityState !== "visible"
-      )
+      ) {
         return;
+      }
+
       void signal(false);
     };
 
-    for (const name of PERSON_INPUTS)
+    for (const name of PERSON_INPUTS) {
       window.addEventListener(name, onInput, { capture: true, passive: true });
+    }
 
     const onStorage = (event: StorageEvent) => {
-      if (event.key !== STAFF_ACTIVITY_SENT_KEY || session.current !== "live")
+      if (event.key !== STAFF_ACTIVITY_SENT_KEY || session.current !== "live") {
         return;
+      }
+
       const told = renewalOf(event.newValue);
 
       if (!told?.deadlines) {
@@ -474,8 +535,10 @@ export function StaffIdleLimit({
     window.addEventListener("storage", onStorage);
 
     return () => {
-      for (const name of PERSON_INPUTS)
+      for (const name of PERSON_INPUTS) {
         window.removeEventListener(name, onInput, { capture: true });
+      }
+
       window.removeEventListener("storage", onStorage);
     };
   }, [accept, ask, signal]);
@@ -496,8 +559,10 @@ export function StaffIdleLimit({
         verifying ||
         session.current === "ended" ||
         session.current === "unrestricted"
-      )
+      ) {
         return;
+      }
+
       window.clearTimeout(timer);
       const at = serverNow(anchor.current);
       setNow(at);
@@ -513,12 +578,16 @@ export function StaffIdleLimit({
             disposed ||
             session.current === "ended" ||
             session.current === "unrestricted"
-          )
+          ) {
             return;
+          }
+
           window.clearTimeout(timer);
           verifying = null;
 
-          if (currentRef.current !== current) return;
+          if (currentRef.current !== current) {
+            return;
+          }
 
           if (next && serverNow(anchor.current) < deadline) {
             evaluate();
@@ -554,8 +623,9 @@ export function StaffIdleLimit({
       if (!absolute && rereadFor !== deadline) {
         rereadFor = deadline;
         void ask("GET").then(() => {
-          if (rereadFor === deadline && currentRef.current === current)
+          if (rereadFor === deadline && currentRef.current === current) {
             evaluate();
+          }
         });
         timer = window.setTimeout(
           evaluate,
@@ -565,7 +635,10 @@ export function StaffIdleLimit({
         return;
       }
 
-      if (!warningOpen.current) focusBeforeWarning.current = focusedElement();
+      if (!warningOpen.current) {
+        focusBeforeWarning.current = focusedElement();
+      }
+
       setWarning((earlier) =>
         earlier?.endsAt === deadline
           ? earlier
@@ -581,11 +654,15 @@ export function StaffIdleLimit({
     evaluate();
 
     const onVisible = () => {
-      if (document.visibilityState === "visible") evaluate();
+      if (document.visibilityState === "visible") {
+        evaluate();
+      }
     };
 
     const onPageShow = (event: PageTransitionEvent) => {
-      if (event.persisted) evaluate();
+      if (event.persisted) {
+        evaluate();
+      }
     };
 
     window.addEventListener("pageshow", onPageShow);
@@ -602,7 +679,10 @@ export function StaffIdleLimit({
   }, [ask, current, transition]);
 
   const signOut = useCallback(() => {
-    if (signingOut.current || !shown) return;
+    if (signingOut.current || !shown) {
+      return;
+    }
+
     signingOut.current = true;
     setSignOutNotice({ warning: shown, message: null });
     concealment.current?.setAttribute(CONCEALED, "");
@@ -620,7 +700,9 @@ export function StaffIdleLimit({
     const finish = async () => {
       const result = await signOutOnServer();
 
-      if (!mounted.current || session.current === "ended") return;
+      if (!mounted.current || session.current === "ended") {
+        return;
+      }
 
       if (result.ok) {
         transition("ended");
@@ -640,12 +722,17 @@ export function StaffIdleLimit({
   }, [shown, transition]);
 
   const keep = useCallback(() => {
-    if (signingOut.current || !shown) return;
+    if (signingOut.current || !shown) {
+      return;
+    }
 
     if (shown.kind === "absolute") {
       acknowledged.current = shown.endsAt;
       stored(STAFF_ACKNOWLEDGED_KEY, String(shown.endsAt));
-    } else void signal(true);
+    } else {
+      void signal(true);
+    }
+
     setSignOutNotice(null);
     setWarning(null);
   }, [signal, shown]);
@@ -701,8 +788,10 @@ export function StaffIdleLimit({
         <AlertDialog open key="checking">
           <AlertDialogContent
             finalFocus={() => {
-              if (!isVerified(session.current))
+              if (!isVerified(session.current)) {
                 return session.current !== "ended";
+              }
+
               const target = returnFocus.current;
 
               return target?.isConnected ? target : false;
@@ -765,7 +854,9 @@ export function StaffIdleLimit({
       <AlertDialog
         open={shown !== null}
         onOpenChange={(open) => {
-          if (!open) keep();
+          if (!open) {
+            keep();
+          }
         }}
       >
         <AlertDialogContent

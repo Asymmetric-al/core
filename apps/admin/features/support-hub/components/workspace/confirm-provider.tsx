@@ -28,8 +28,10 @@ type Confirm = (options: ConfirmOptions) => Promise<boolean>;
 // Outside the provider (isolated component tests) fall back to the browser
 // prompt so callers keep one code path.
 const ConfirmContext = React.createContext<Confirm>(async (options) => {
-  if (typeof window === "undefined" || !window.confirm(options.title))
+  if (typeof window === "undefined" || !window.confirm(options.title)) {
     return false;
+  }
+
   await options.action?.();
 
   return true;
@@ -79,15 +81,23 @@ function followRemovedOpener({ opener, fallbacks }: FocusReturn) {
   };
 
   const onFocusIn = (event: FocusEvent) => {
-    if (event.target !== opener) stop();
+    if (event.target !== opener) {
+      stop();
+    }
   };
 
   const observer = new MutationObserver(() => {
-    if (opener?.isConnected) return;
+    if (opener?.isConnected) {
+      return;
+    }
+
     stop();
     const active = document.activeElement;
 
-    if (active && active !== document.body) return;
+    if (active && active !== document.body) {
+      return;
+    }
+
     const container = firstConnected(fallbacks);
 
     const target = container?.matches(TABBABLE)
@@ -117,7 +127,9 @@ function findOpener(click: MouseEvent | null): HTMLElement | null {
       "button, a[href], [tabindex]",
     );
 
-    if (clicked) return clicked;
+    if (clicked) {
+      return clicked;
+    }
   }
 
   const active = document.activeElement;
@@ -195,14 +207,19 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const settle = (value: boolean) => {
-    if (busy.current) return;
+    if (busy.current) {
+      return;
+    }
+
     focusReturn.current.confirmed = value;
     request?.resolve(value);
     setRequest(null);
   };
 
   const run = async () => {
-    if (busy.current || !request) return;
+    if (busy.current || !request) {
+      return;
+    }
 
     if (!request.action) {
       settle(true);
@@ -238,7 +255,9 @@ export function ConfirmProvider({ children }: { children: React.ReactNode }) {
       <AlertDialog
         open={request !== null}
         onOpenChange={(open) => {
-          if (!open) settle(false);
+          if (!open) {
+            settle(false);
+          }
         }}
       >
         <AlertDialogContent finalFocus={finalFocus}>

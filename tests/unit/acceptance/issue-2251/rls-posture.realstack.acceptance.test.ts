@@ -90,7 +90,10 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
     await db.query("begin");
 
     try {
-      if (seed) await fixture();
+      if (seed) {
+        await fixture();
+      }
+
       await fn();
     } finally {
       await db.query("rollback");
@@ -247,8 +250,9 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
         "crm_table_preference_audit_events",
       ];
 
-      for (const t of tables)
+      for (const t of tables) {
         await db.query(`alter table public.${t} owner to it_owner`);
+      }
 
       for (const t of tables) {
         const sel = await as(
@@ -303,7 +307,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
           ["anon", null],
           ["authenticated", CLAIMS_A],
           ["service_role", null],
-        ] as const)
+        ] as const) {
           for (const t of PARITY) {
             const r = await as(
               role,
@@ -314,6 +318,7 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
 
             out[`${role} ${t}`] = r.code ?? r.rows.map((x) => x.tid);
           }
+        }
 
         return out;
       };
@@ -331,8 +336,9 @@ describe.skipIf(!ADMIN_URL)("#2251 tenant table RLS posture (R)", () => {
       for (const t of PARITY) {
         await db.query(`alter table public.${t} no force row level security`);
 
-        if (RLS_OFF.includes(t))
+        if (RLS_OFF.includes(t)) {
           await db.query(`alter table public.${t} disable row level security`);
+        }
       }
 
       expect(after).toEqual(await read());

@@ -139,8 +139,9 @@ export function identityKeysFixture() {
       ![url, database].every((value) =>
         ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
       )
-    )
+    ) {
       throw Error("A disposable local Supabase stack is required");
+    }
 
     for (const who of PEOPLE) {
       const credentials = {
@@ -386,7 +387,7 @@ export function identityKeysFixture() {
     try {
       const db = state.db;
 
-      if (db)
+      if (db) {
         try {
           await db.query("begin");
 
@@ -410,8 +411,10 @@ export function identityKeysFixture() {
               "delete from public.legal_entities where tenant_id = any($1::uuid[])",
               "delete from authz.memberships where tenant_id = any($1::uuid[])",
               "delete from public.tenants where id = any($1::uuid[])",
-            ])
+            ]) {
               await db.query(sql, [[TA, TB]]);
+            }
+
             await db.query("commit");
           } catch (error) {
             await db.query("rollback");
@@ -420,14 +423,15 @@ export function identityKeysFixture() {
         } finally {
           await db.end();
         }
+      }
     } finally {
       const failures: string[] = [];
 
       for (const id of [
         ...WORKERS.map((w) => worker[w]),
         ...PEOPLE.map((who) => user[who]),
-      ])
-        if (id)
+      ]) {
+        if (id) {
           try {
             const deleted = await api(`auth/v1/admin/users/${id}`, {
               key: service,
@@ -435,10 +439,14 @@ export function identityKeysFixture() {
               method: "DELETE",
             });
 
-            if (!deleted.ok) failures.push(`${id}: ${deleted.status}`);
+            if (!deleted.ok) {
+              failures.push(`${id}: ${deleted.status}`);
+            }
           } catch (error) {
             failures.push(`${id}: ${String(error)}`);
           }
+        }
+      }
 
       expect(failures, "auth users the fixture could not delete").toEqual([]);
     }

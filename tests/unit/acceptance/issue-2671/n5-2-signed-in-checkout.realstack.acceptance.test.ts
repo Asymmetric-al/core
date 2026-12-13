@@ -70,8 +70,9 @@ async function ownedPerson(
 ) {
   const p = await person(db, side, options);
 
-  if ((options.worker || options.donorProfile) && p.party)
+  if ((options.worker || options.donorProfile) && p.party) {
     await backfilledLink(db, side, p.user, p.party);
+  }
 
   return p;
 }
@@ -89,13 +90,13 @@ async function linkDonorToLogin(
     await db.query("SELECT party_id FROM public.donors WHERE id = $1", [donor])
   ).rows[0].party_id as string;
 
-  if (how === "link")
+  if (how === "link") {
     await db.query(
       `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
        VALUES ($1, $2, $3, 'account_claim')`,
       [side.tenant, user, party],
     );
-  else if (how === "donorProfile") {
+  } else if (how === "donorProfile") {
     await db.query("UPDATE public.donors SET profile_id = $2 WHERE id = $1", [
       donor,
       user,
@@ -272,8 +273,10 @@ describe.skipIf(!ADMIN_URL)(
             w.siteB.host,
             "elsewhere.example.test",
             null,
-          ])
+          ]) {
             expect(await way(other), String(other)).toBe(w.siteA.host);
+          }
+
           expect(await way(alias, second.siteId)).toBe(second.host);
           expect(await way(alias, w.siteB.siteId)).toBeNull();
         }));
@@ -457,11 +460,13 @@ describe.skipIf(!ADMIN_URL)(
             ["checked_begin", fresh],
             ["check", fresh],
             ["begin", r],
-          ] as const)
+          ] as const) {
             expect(
               said(await step(db, { fund: w.A.fund }, name, req)),
               name,
             ).toBe("42501 donor_assignment_required");
+          }
+
           expect(await writes(db, [w.A.tenant])).toEqual(before);
 
           const h = await giver(db, [w.A]);
@@ -484,13 +489,14 @@ describe.skipIf(!ADMIN_URL)(
           for (const [name, req] of [
             ["checked_begin", checkedH],
             ["begin", begunH],
-          ] as const)
+          ] as const) {
             expect(
               said(await step(db, { fund: w.A.fund }, name, req)),
               `suspended ${name}`,
             ).toBe("55000 organization_inactive");
+          }
 
-          for (const name of STEPS)
+          for (const name of STEPS) {
             expect(
               said(
                 await step(db, { fund: w.A.fund }, name, {
@@ -501,6 +507,8 @@ describe.skipIf(!ADMIN_URL)(
               ),
               name,
             ).toBe("55000 organization_inactive");
+          }
+
           expect(await writes(db, [w.A.tenant])).toEqual(beforeSuspended);
         }));
 
@@ -596,7 +604,7 @@ describe.skipIf(!ADMIN_URL)(
             { missionary: randomUUID() },
             { fund: hidden },
             { fund: inactive },
-          ] as Anchor[])
+          ] as Anchor[]) {
             for (const name of [...STEPS, "guest_way"]) {
               const a = await step(db, anchor, name, {
                 giver: g,
@@ -608,6 +616,7 @@ describe.skipIf(!ADMIN_URL)(
                 "22023 target_not_found",
               );
             }
+          }
         }));
 
       it("only service_role may call the wrappers; nobody but service_role may call the guard command; an unknown step or no actor is 22023", () =>
@@ -837,7 +846,7 @@ describe.skipIf(!ADMIN_URL)(
           const g = await giver(db, [w.A], [], { confirmed: false });
           const before = await writes(db, [w.A.tenant]);
 
-          for (const name of STEPS)
+          for (const name of STEPS) {
             expect(
               said(
                 await step(db, { fund: w.A.fund }, name, {
@@ -849,6 +858,8 @@ describe.skipIf(!ADMIN_URL)(
               ),
               name,
             ).toBe("42501 donor_assignment_required");
+          }
+
           expect(await writes(db, [w.A.tenant])).toEqual(before);
         }));
 
@@ -869,8 +880,8 @@ describe.skipIf(!ADMIN_URL)(
             const g = await giver(db, [w.A], [], { email: shared });
             const before = await writes(db, [w.A.tenant]);
 
-            for (const contactEmail of [shared, uniqueEmail("typed")])
-              for (const name of STEPS)
+            for (const contactEmail of [shared, uniqueEmail("typed")]) {
+              for (const name of STEPS) {
                 expect(
                   said(
                     await step(db, { fund: w.A.fund }, name, {
@@ -882,6 +893,9 @@ describe.skipIf(!ADMIN_URL)(
                   ),
                   `${name} ${JSON.stringify(owned)}`,
                 ).toBe("42501 donor_assignment_required");
+              }
+            }
+
             expect(await writes(db, [w.A.tenant])).toEqual(before);
           }
         }));
@@ -902,7 +916,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(g.user).not.toBe(owner.user);
           const before = await writes(db, [w.A.tenant]);
 
-          for (const name of STEPS)
+          for (const name of STEPS) {
             expect(
               said(
                 await step(db, { fund: w.A.fund }, name, {
@@ -913,6 +927,8 @@ describe.skipIf(!ADMIN_URL)(
               ),
               name,
             ).toBe("42501 donor_assignment_required");
+          }
+
           expect(await writes(db, [w.A.tenant])).toEqual(before);
         }));
 
@@ -1505,7 +1521,7 @@ describe.skipIf(!ADMIN_URL)(
               [other, key, "begin"],
               [other, key, "limit"],
               [g, key, "guest_way"],
-            ] as const)
+            ] as const) {
               expect(
                 said(
                   await step(db, anchor, name, {
@@ -1517,6 +1533,7 @@ describe.skipIf(!ADMIN_URL)(
                 ),
                 `${change} ${name}`,
               ).toBe("22023 target_not_found");
+            }
           }
         }));
 
@@ -1580,7 +1597,7 @@ describe.skipIf(!ADMIN_URL)(
               [g, randomUUID(), anchor, "a new key"],
               [other, key, anchor, "another login's"],
               [g, key, { fund: otherFund! }, "at another fund"],
-            ] as const)
+            ] as const) {
               expect(
                 said(
                   await step(db, at, "config", {
@@ -1591,6 +1608,8 @@ describe.skipIf(!ADMIN_URL)(
                 ),
                 `${change} ${label}`,
               ).toBe("22023 target_not_found");
+            }
+
             expect(
               answer(
                 await step(db, anchor, "config", {
@@ -1647,7 +1666,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           const absent = randomUUID();
 
-          for (const name of ["limit", "check", "begin"])
+          for (const name of ["limit", "check", "begin"]) {
             expect(
               said(
                 await step(db, { fund: absent }, name, {
@@ -1658,6 +1677,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
               `absent ${name}`,
             ).toBe("22023 target_not_found");
+          }
 
           for (const change of [
             "UPDATE public.funds SET is_active = false WHERE id = $1",
@@ -1666,7 +1686,7 @@ describe.skipIf(!ADMIN_URL)(
             await role(db, null);
             await db.query(change, [fund]);
 
-            for (const name of ["limit", "check", "begin"])
+            for (const name of ["limit", "check", "begin"]) {
               expect(
                 said(
                   await step(db, { fund }, name, {
@@ -1677,6 +1697,7 @@ describe.skipIf(!ADMIN_URL)(
                 ),
                 `${change} ${name}`,
               ).toBe("22023 target_not_found");
+            }
           }
         }));
     });

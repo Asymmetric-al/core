@@ -680,7 +680,9 @@ export function EveLaunchReadinessPanel() {
   };
 
   const submitManifest = () => {
-    if (busy) return;
+    if (busy) {
+      return;
+    }
 
     if (manifestJson.trim().length === 0) {
       rejectManifest("Paste the signed-off launch evidence.");

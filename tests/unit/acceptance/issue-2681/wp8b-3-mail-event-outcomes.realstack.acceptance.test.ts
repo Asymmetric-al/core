@@ -220,8 +220,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
     const logs = await recordsOf(db, s.tenant),
       gift = await giftReceipt(db, s.gift);
 
-    for (const type of ["email.scheduled", "email.future_status"])
+    for (const type of ["email.scheduled", "email.future_status"]) {
       await apply(event(type, message, 2));
+    }
+
     expect(await recordsOf(db, s.tenant)).toEqual(logs);
     expect(await giftReceipt(db, s.gift)).toEqual(gift);
 
@@ -312,7 +314,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         event("email.bounced", message, 3),
       ];
 
-      for (const index of order) await apply(events[index]!);
+      for (const index of order) {
+        await apply(events[index]!);
+      }
+
       expect((await recordsOf(db, s.tenant))[0]?.status).toBe("bounced");
       expect
         .soft(await giftReceipt(db, s.gift), order.join(","))
@@ -336,8 +341,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
 
       for (const item of order === "failure-first"
         ? [failure, bounce]
-        : [bounce, failure])
+        : [bounce, failure]) {
         await apply(item);
+      }
+
       expect(await giftReceipt(db, s.gift)).toMatchObject({
         receipt_status: "failed",
         last_error_code: "email.failed",
@@ -436,8 +443,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           raw_event: { fixture: "second" },
         });
 
-      for (const item of order === "old-first" ? [old, fresh] : [fresh, old])
+      for (const item of order === "old-first" ? [old, fresh] : [fresh, old]) {
         await apply(item);
+      }
 
       const versions = async () =>
         (
@@ -485,12 +493,15 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       });
       const transport = provider();
 
-      if (path === "open") await send(s, transport);
-      else
+      if (path === "open") {
+        await send(s, transport);
+      } else {
         await db.query(
           "SELECT public.mail_delivery_repair_anchored($1,$2,'receipt',$2)",
           [s.tenant, s.gift],
         );
+      }
+
       expect(transport.calls).toHaveLength(0);
       expect(await giftReceipt(db, s.gift)).toEqual(before);
     },
@@ -503,8 +514,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
       const failure = event("email.failed", message, 1),
         proof = event("email.delivered", message, 1);
 
-      for (const e of failureFirst ? [failure, proof] : [proof, failure])
+      for (const e of failureFirst ? [failure, proof] : [proof, failure]) {
         await apply(e);
+      }
+
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({
         status: "sent",
         error_code: null,
@@ -777,7 +790,10 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           ])
         ).rows[0].blocked;
 
-        if (blocked) break;
+        if (blocked) {
+          break;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
 
@@ -1124,7 +1140,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
         "email.suppressed",
         "emaibounced",
         "other",
-      ])
+      ]) {
         for (const reason of ["550", "550 legacy detail"]) {
           await db.query(
             "UPDATE public.email_send_logs SET error_code=$2,error_message=$3 WHERE id=$1",
@@ -1155,6 +1171,7 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
             )
             .toBe(match.indexed);
         }
+      }
     } finally {
       await db.query("ROLLBACK");
     }
@@ -1238,7 +1255,9 @@ describe.skipIf(!ADMIN_URL)("mail event outcomes on PostgreSQL", () => {
           ])
         ).rows[0].blocked;
 
-        if (!waiting) await new Promise((resolve) => setTimeout(resolve, 20));
+        if (!waiting) {
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
       }
 
       expect(waiting).toBe(true);

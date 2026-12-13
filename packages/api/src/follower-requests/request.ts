@@ -53,12 +53,18 @@ function createDecisionHandler(operation: "update" | "delete") {
         )
         .maybeSingle();
 
-      if (error)
+      if (error) {
         throw toApiHttpError(error, "Failed to update follower request.");
+      }
 
-      if (!data) throw new ApiHttpError(404, "Request not found");
+      if (!data) {
+        throw new ApiHttpError(404, "Request not found");
+      }
 
-      if (operation === "delete") return NextResponse.json({ success: true });
+      if (operation === "delete") {
+        return NextResponse.json({ success: true });
+      }
+
       const joined = data as unknown as FollowerRequestRow;
 
       const row = {

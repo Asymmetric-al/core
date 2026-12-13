@@ -111,7 +111,10 @@ async function runPsqlFileWithDeadline(options: {
     });
 
     const timer = setTimeout(() => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
 
       if (child.pid !== undefined) {
@@ -132,7 +135,10 @@ async function runPsqlFileWithDeadline(options: {
     }, timeoutMs);
 
     child.on("error", (error) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       clearTimeout(timer);
       reject(
@@ -142,7 +148,10 @@ async function runPsqlFileWithDeadline(options: {
       );
     });
     child.on("close", (code, signal) => {
-      if (settled) return;
+      if (settled) {
+        return;
+      }
+
       settled = true;
       clearTimeout(timer);
       resolve({
@@ -228,8 +237,11 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("reset role");
         await db.query("select set_config('app.current_tenant_id', '', true)");
 
-        if (keep) await db.query("release savepoint n5_call");
-        else await db.query("rollback to savepoint n5_call");
+        if (keep) {
+          await db.query("release savepoint n5_call");
+        } else {
+          await db.query("rollback to savepoint n5_call");
+        }
 
         return {
           rows: result.rows as Record<string, unknown>[],
@@ -3175,7 +3187,9 @@ describe.skipIf(!ADMIN_URL)(
                 true,
               );
 
-              if (r.status !== 0) throw new Error(r.stderr);
+              if (r.status !== 0) {
+                throw new Error(r.stderr);
+              }
             });
             await recordCleanup("reapply 20261201040100", async () => {
               const r = await runPsqlFile(
@@ -3184,7 +3198,9 @@ describe.skipIf(!ADMIN_URL)(
                 true,
               );
 
-              if (r.status !== 0) throw new Error(r.stderr);
+              if (r.status !== 0) {
+                throw new Error(r.stderr);
+              }
             });
           }
 

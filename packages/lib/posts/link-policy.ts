@@ -28,17 +28,25 @@ function tryParseLinkHref(value: string): URL | null {
 }
 
 export function normalizePostLinkHref(value: string): string | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
 
   const mail = PLAIN_MAILTO.exec(value);
 
-  if (mail) return `mailto:${mail[1]}`;
+  if (mail) {
+    return `mailto:${mail[1]}`;
+  }
 
-  if (/^mailto:/i.test(value)) return null;
+  if (/^mailto:/i.test(value)) {
+    return null;
+  }
 
   const parsed = tryParseLinkHref(value);
 
-  if (!parsed) return null;
+  if (!parsed) {
+    return null;
+  }
 
   if (!ALLOWED_POST_LINK_PROTOCOLS.has(parsed.protocol.toLowerCase())) {
     return null;
@@ -126,7 +134,9 @@ export function mapPostImages<T>(
   node: T,
   source: (path: string) => string,
 ): T | RichTextRecord {
-  if (!isRichTextRecord(node) || !isRichTextList(node.content)) return node;
+  if (!isRichTextRecord(node) || !isRichTextList(node.content)) {
+    return node;
+  }
 
   return {
     ...node,
@@ -194,7 +204,9 @@ const legacyPostTags = [
 ];
 
 function legacyPostInput(content: string): string | DocumentFragment {
-  if (!/<[a-z][^\s/<>]*<[a-z]/i.test(content)) return content;
+  if (!/<[a-z][^\s/<>]*<[a-z]/i.test(content)) {
+    return content;
+  }
 
   const inert = DOMPurify.sanitize("", { RETURN_DOM_FRAGMENT: true });
   const template = inert.ownerDocument.createElement("template");
@@ -204,8 +216,10 @@ function legacyPostInput(content: string): string | DocumentFragment {
     const names = element.localName.split("<");
     const text = element.firstChild;
 
-    if (names.length < 2 || !names.every(Boolean) || text?.nodeType !== 3)
+    if (names.length < 2 || !names.every(Boolean) || text?.nodeType !== 3) {
       continue;
+    }
+
     const tail = text.nodeValue ?? "";
     const suffix = /[a-z][^<>"']*(?:(?:"[^"]*"|'[^']*')[^<>"']*)*>/iy;
     let matched = true;
@@ -217,7 +231,9 @@ function legacyPostInput(content: string): string | DocumentFragment {
       }
     }
 
-    if (matched) text.nodeValue = tail.slice(suffix.lastIndex);
+    if (matched) {
+      text.nodeValue = tail.slice(suffix.lastIndex);
+    }
   }
 
   return template.content;

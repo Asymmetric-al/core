@@ -35,7 +35,9 @@ export function LayoutToggle({ value, onValueChange }: LayoutToggleProps) {
       onValueChange={(values) => {
         const next = values[0];
 
-        if (next === "board" || next === "table") onValueChange(next);
+        if (next === "board" || next === "table") {
+          onValueChange(next);
+        }
       }}
       variant="outline"
       size="sm"

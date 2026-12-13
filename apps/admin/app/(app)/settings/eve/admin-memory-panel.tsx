@@ -173,9 +173,13 @@ function changeMemory(input: Mutation): Promise<ResponseBody> {
 }
 
 function memoryWrite(input: Mutation): EveAdminMemoryWrite {
-  if (input.method === "POST") return { action: "add" };
+  if (input.method === "POST") {
+    return { action: "add" };
+  }
 
-  if (input.method === "DELETE") return { action: "delete" };
+  if (input.method === "DELETE") {
+    return { action: "delete" };
+  }
 
   return input.body.action === "edit"
     ? { action: "edit", entryId: input.body.entryId }
@@ -255,7 +259,10 @@ function EntryEditor({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (pending) return;
+        if (pending) {
+          return;
+        }
+
         const missing = memoryFieldErrors(title, content);
 
         if (missing.title || missing.content) {
@@ -291,7 +298,9 @@ function EntryEditor({
             items={LABELS}
             value={category}
             onValueChange={(value) => {
-              if (value !== null) setCategory(value);
+              if (value !== null) {
+                setCategory(value);
+              }
             }}
           >
             <SelectControlLabel>Category</SelectControlLabel>
@@ -557,7 +566,10 @@ function MemoryProfileSection({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (busy) return;
+            if (busy) {
+              return;
+            }
+
             const missing = memoryFieldErrors(title, content);
 
             if (missing.title || missing.content) {
@@ -599,7 +611,9 @@ function MemoryProfileSection({
                 items={LABELS}
                 value={category}
                 onValueChange={(value) => {
-                  if (value !== null) setCategory(value);
+                  if (value !== null) {
+                    setCategory(value);
+                  }
                 }}
               >
                 <SelectControlLabel>Category</SelectControlLabel>
@@ -769,16 +783,23 @@ function MemoryEntriesSection({
 
     const deleteEntryId = deleteFocusRef.current;
 
-    if (!deleteEntryId) return;
+    if (!deleteEntryId) {
+      return;
+    }
 
     const deleted = query.data?.entries.find(
       (entry) => entry.id === deleteEntryId,
     );
 
-    if (deleted && !deleted.isDeleted) return;
+    if (deleted && !deleted.isDeleted) {
+      return;
+    }
+
     deleteFocusRef.current = undefined;
 
-    if (focusIsLost) deletedEntryFocusTarget(deleteEntryId)?.focus();
+    if (focusIsLost) {
+      deletedEntryFocusTarget(deleteEntryId)?.focus();
+    }
   }, [editingIntent, query.data]);
 
   return (

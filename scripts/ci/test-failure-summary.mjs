@@ -14,7 +14,10 @@ export function escapeSummaryText(value) {
 export function appendTestFailures(entries) {
   const file = process.env.GITHUB_STEP_SUMMARY;
 
-  if (!file || entries.length === 0) return;
+  if (!file || entries.length === 0) {
+    return;
+  }
+
   const escape = escapeSummaryText;
 
   const lines = [

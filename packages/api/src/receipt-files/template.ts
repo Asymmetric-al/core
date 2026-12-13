@@ -80,7 +80,9 @@ function escapeHtml(value: string) {
 function formatDate(value: string) {
   const parsed = new Date(value);
 
-  if (Number.isNaN(parsed.getTime())) return value;
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
 
   return new Intl.DateTimeFormat("en-US", {
     dateStyle: "long",
@@ -89,13 +91,17 @@ function formatDate(value: string) {
 }
 
 function addressText(address: Record<string, unknown> | null): string[] {
-  if (!address) return [];
+  if (!address) {
+    return [];
+  }
 
   const pick = (keys: ReadonlyArray<string>) => {
     for (const key of keys) {
       const value = address[key];
 
-      if (typeof value === "string" && value.trim()) return value.trim();
+      if (typeof value === "string" && value.trim()) {
+        return value.trim();
+      }
     }
 
     return null;
@@ -115,9 +121,13 @@ function addressText(address: Record<string, unknown> | null): string[] {
 export function receiptFileLineName(line: ReceiptFileLine): string {
   const name = line.name?.trim() ? line.name.trim() : null;
 
-  if (line.kind === "worker") return name ?? HIDDEN_WORKER_FUND_NAME;
+  if (line.kind === "worker") {
+    return name ?? HIDDEN_WORKER_FUND_NAME;
+  }
 
-  if (line.kind === "fee") return name ?? "Processing costs";
+  if (line.kind === "fee") {
+    return name ?? "Processing costs";
+  }
 
   return name ?? "General fund";
 }

@@ -34,18 +34,27 @@ export function workflowTriggers(workflow: string): Record<string, unknown> {
 export function pullRequestStarts(workflow: string, file: string): boolean {
   const triggers = workflowTriggers(workflow);
 
-  if (!("pull_request" in triggers)) return false;
+  if (!("pull_request" in triggers)) {
+    return false;
+  }
+
   const trigger = (triggers.pull_request ?? null) as PullRequestTrigger;
 
-  if (trigger?.["paths-ignore"]?.some((p) => matchesPathPattern(p, file)))
+  if (trigger?.["paths-ignore"]?.some((p) => matchesPathPattern(p, file))) {
     return false;
+  }
 
-  if (!trigger?.paths) return true;
+  if (!trigger?.paths) {
+    return true;
+  }
+
   let started = false;
 
   for (const pattern of trigger.paths) {
     if (pattern.startsWith("!")) {
-      if (matchesPathPattern(pattern.slice(1), file)) started = false;
+      if (matchesPathPattern(pattern.slice(1), file)) {
+        started = false;
+      }
     } else if (matchesPathPattern(pattern, file)) {
       started = true;
     }

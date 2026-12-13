@@ -146,13 +146,15 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
 
-  if (animationDescriptor)
+  if (animationDescriptor) {
     Object.defineProperty(
       Element.prototype,
       "getAnimations",
       animationDescriptor,
     );
-  else Reflect.deleteProperty(Element.prototype, "getAnimations");
+  } else {
+    Reflect.deleteProperty(Element.prototype, "getAnimations");
+  }
 });
 
 async function openHeader(name = "Person name") {

@@ -59,11 +59,14 @@ function matchingParen(text: string, open: number): number {
   let depth = 0;
 
   for (let i = open; i < text.length; i++) {
-    if (text[i] === "(") depth++;
-    else if (text[i] === ")") {
+    if (text[i] === "(") {
+      depth++;
+    } else if (text[i] === ")") {
       depth--;
 
-      if (depth === 0) return i;
+      if (depth === 0) {
+        return i;
+      }
     }
   }
 
@@ -76,9 +79,11 @@ function splitTopLevel(text: string): string[] {
   let start = 0;
 
   for (let i = 0; i < text.length; i++) {
-    if (text[i] === "(") depth++;
-    else if (text[i] === ")") depth--;
-    else if (text[i] === "," && depth === 0) {
+    if (text[i] === "(") {
+      depth++;
+    } else if (text[i] === ")") {
+      depth--;
+    } else if (text[i] === "," && depth === 0) {
       parts.push(text.slice(start, i));
       start = i + 1;
     }
@@ -98,16 +103,23 @@ function parseSelect(text: string): Item[] | null {
         part,
       );
 
-    if (!m) return null;
+    if (!m) {
+      return null;
+    }
+
     const rest = m[3]!.trim();
     let children: Item[] | null = null;
 
     if (rest) {
-      if (!rest.startsWith("(") || matchingParen(rest, 0) !== rest.length - 1)
+      if (!rest.startsWith("(") || matchingParen(rest, 0) !== rest.length - 1) {
         return null;
+      }
+
       children = parseSelect(rest.slice(1, -1));
 
-      if (!children) return null;
+      if (!children) {
+        return null;
+      }
     }
 
     items.push({ name: m[1]!, children });
@@ -120,19 +132,30 @@ function unwrap(expr: ts.Expression): ts.Expression {
   let cur = expr;
 
   for (;;) {
-    if (ts.isParenthesizedExpression(cur)) cur = cur.expression;
-    else if (ts.isAsExpression(cur)) cur = cur.expression;
-    else if (ts.isSatisfiesExpression(cur)) cur = cur.expression;
-    else if (ts.isNonNullExpression(cur)) cur = cur.expression;
-    else if (ts.isTypeAssertionExpression(cur)) cur = cur.expression;
-    else return cur;
+    if (ts.isParenthesizedExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isAsExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isSatisfiesExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isNonNullExpression(cur)) {
+      cur = cur.expression;
+    } else if (ts.isTypeAssertionExpression(cur)) {
+      cur = cur.expression;
+    } else {
+      return cur;
+    }
   }
 }
 
 function propertyName(name: ts.PropertyName | undefined): string | null {
-  if (!name) return null;
+  if (!name) {
+    return null;
+  }
 
-  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) return name.text;
+  if (ts.isIdentifier(name) || ts.isStringLiteral(name)) {
+    return name.text;
+  }
 
   return null;
 }
@@ -154,15 +177,17 @@ function factsOf(file: string, text: string): FileFacts {
       ts.isVariableDeclaration(node) &&
       ts.isIdentifier(node.name) &&
       node.initializer
-    )
+    ) {
       remember(node.name.text, node.initializer);
+    }
 
     if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
       ts.isIdentifier(node.left)
-    )
+    ) {
       remember(node.left.text, node.right);
+    }
 
     if (
       (ts.isStringLiteral(node) ||
@@ -171,8 +196,9 @@ function factsOf(file: string, text: string): FileFacts {
         ts.isTemplateMiddle(node) ||
         ts.isTemplateTail(node)) &&
       /(?<![A-Za-z0-9_])donors(?![A-Za-z0-9_])/.test(node.text)
-    )
+    ) {
       namesDonors = true;
+    }
 
     if (ts.isCallExpression(node)) {
       const callee = unwrap(node.expression);
@@ -195,8 +221,9 @@ function factsOf(file: string, text: string): FileFacts {
               ts.isShorthandPropertyAssignment(p)) &&
             propertyName(p.name) === "restrictedParty",
         )
-      )
+      ) {
         callsSeam = true;
+      }
     }
 
     ts.forEachChild(node, visit);
@@ -208,8 +235,10 @@ function factsOf(file: string, text: string): FileFacts {
     if (
       !ts.isImportDeclaration(node) ||
       !ts.isStringLiteral(node.moduleSpecifier)
-    )
+    ) {
       continue;
+    }
+
     const specifier = node.moduleSpecifier.text;
     const clause = node.importClause;
     const bindings = clause?.namedBindings;
@@ -222,18 +251,22 @@ function factsOf(file: string, text: string): FileFacts {
           (ts.isNamespaceImport(bindings) ||
             bindings.elements.some((el) => !el.isTypeOnly))));
 
-    if (specifier.startsWith(".") && importsValue)
+    if (specifier.startsWith(".") && importsValue) {
       relativeImports.push(specifier);
+    }
 
-    if (bindings && ts.isNamedImports(bindings))
-      for (const el of bindings.elements)
+    if (bindings && ts.isNamedImports(bindings)) {
+      for (const el of bindings.elements) {
         imports.set(el.name.text, {
           specifier,
           importedName: el.propertyName?.text ?? el.name.text,
         });
+      }
+    }
 
-    if (bindings && ts.isNamespaceImport(bindings))
+    if (bindings && ts.isNamespaceImport(bindings)) {
       namespaces.set(bindings.name.text, specifier);
+    }
   }
 
   return {
@@ -264,26 +297,31 @@ function resolveModule(
 ): string | null {
   const bases: string[] = [];
 
-  if (specifier.startsWith("."))
+  if (specifier.startsWith(".")) {
     bases.push(
       path.posix.normalize(
         path.posix.join(path.posix.dirname(from), specifier),
       ),
     );
-  else if (specifier.startsWith("@asym/")) {
+  } else if (specifier.startsWith("@asym/")) {
     const rest = specifier.slice("@asym/".length);
     const slash = rest.indexOf("/");
 
-    if (slash > 0)
+    if (slash > 0) {
       bases.push(
         `packages/${rest.slice(0, slash)}/src/${rest.slice(slash + 1)}`,
         `packages/${rest.slice(0, slash)}/${rest.slice(slash + 1)}`,
       );
+    }
   }
 
-  for (const base of bases)
-    for (const ext of RESOLVE_EXTS)
-      if (files.has(base + ext)) return base + ext;
+  for (const base of bases) {
+    for (const ext of RESOLVE_EXTS) {
+      if (files.has(base + ext)) {
+        return base + ext;
+      }
+    }
+  }
 
   return null;
 }
@@ -317,7 +355,10 @@ function withoutComments(sql: string): string {
     if (sql.startsWith("--", i)) {
       j = sql.indexOf("\n", i);
 
-      if (j === -1) j = sql.length;
+      if (j === -1) {
+        j = sql.length;
+      }
+
       out += blank(sql.slice(i, j));
     } else if (sql.startsWith("/*", i)) {
       let depth = 1;
@@ -336,11 +377,16 @@ function withoutComments(sql: string): string {
 
       out += blank(sql.slice(i, j));
     } else if (sql[i] === "'") {
-      while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'"))
+      while (j < sql.length && !(sql[j] === "'" && sql[j + 1] !== "'")) {
         j += sql[j] === "'" ? 2 : 1;
+      }
+
       j = Math.min(j + 1, sql.length);
       out += sql.slice(i, j);
-    } else out += sql[i];
+    } else {
+      out += sql[i];
+    }
+
     i = j;
   }
 
@@ -372,24 +418,34 @@ function donorTablesFrom(migrations: [string, string][]): Set<string> {
       const header = headers.filter((h) => h.index < reference.index).at(-1);
 
       if (header && !sql.slice(header.index, reference.index).includes(";")) {
-        if (isBareSchema(sql, header))
+        if (isBareSchema(sql, header)) {
           throw new Error(
             `a table header with no table name: ${file}:${lineOf(header.index)}`,
           );
+        }
+
         tables.add(header[1]!.toLowerCase());
-      } else unplaced.push(`${file}:${lineOf(reference.index)}`);
+      } else {
+        unplaced.push(`${file}:${lineOf(reference.index)}`);
+      }
     }
 
-    for (const rename of sql.matchAll(TABLE_RENAME))
+    for (const rename of sql.matchAll(TABLE_RENAME)) {
       renames.push([rename[1]!.toLowerCase(), rename[2]!.toLowerCase()]);
+    }
   }
 
-  if (unplaced.length)
+  if (unplaced.length) {
     throw new Error(
       `a reference to donors that no CREATE TABLE or ALTER TABLE statement holds: ${unplaced.join(", ")}`,
     );
+  }
 
-  for (const [from, to] of renames) if (tables.has(from)) tables.add(to);
+  for (const [from, to] of renames) {
+    if (tables.has(from)) {
+      tables.add(to);
+    }
+  }
 
   return tables;
 }
@@ -413,7 +469,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
   const files = new Set(sources.keys());
   const facts = new Map<string, FileFacts>();
 
-  for (const [file, text] of sources) facts.set(file, factsOf(file, text));
+  for (const [file, text] of sources) {
+    facts.set(file, factsOf(file, text));
+  }
 
   const resolveName = (
     file: string,
@@ -422,11 +480,17 @@ function scanSources(sources: Map<string, string>): Violation[] {
   ): string[] | null => {
     const key = `${file}#${name}`;
 
-    if (seen.has(key)) return null;
+    if (seen.has(key)) {
+      return null;
+    }
+
     const inner = new Set([...seen, key]);
     const fact = facts.get(file);
 
-    if (!fact) return null;
+    if (!fact) {
+      return null;
+    }
+
     const local = fact.values.get(name);
 
     if (local) {
@@ -435,7 +499,10 @@ function scanSources(sources: Map<string, string>): Violation[] {
       for (const value of local) {
         const resolved = resolveExpr(file, value, inner);
 
-        if (!resolved) return null;
+        if (!resolved) {
+          return null;
+        }
+
         out.push(...resolved);
       }
 
@@ -444,7 +511,10 @@ function scanSources(sources: Map<string, string>): Violation[] {
 
     const imported = fact.imports.get(name);
 
-    if (!imported) return null;
+    if (!imported) {
+      return null;
+    }
+
     const target = resolveModule(file, imported.specifier, files);
 
     return target ? resolveName(target, imported.importedName, inner) : null;
@@ -457,8 +527,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
   ): string[] | null => {
     const e = unwrap(expr);
 
-    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e))
+    if (ts.isStringLiteral(e) || ts.isNoSubstitutionTemplateLiteral(e)) {
       return [e.text];
+    }
 
     if (ts.isTemplateExpression(e)) {
       let out = [e.head.text];
@@ -466,12 +537,17 @@ function scanSources(sources: Map<string, string>): Violation[] {
       for (const span of e.templateSpans) {
         const parts = resolveExpr(file, span.expression, seen);
 
-        if (!parts) return null;
+        if (!parts) {
+          return null;
+        }
+
         out = out.flatMap((left) =>
           parts.map((part) => left + part + span.literal.text),
         );
 
-        if (out.length > MAX_VALUES) return null;
+        if (out.length > MAX_VALUES) {
+          return null;
+        }
       }
 
       return out;
@@ -491,12 +567,16 @@ function scanSources(sources: Map<string, string>): Violation[] {
       const a = resolveExpr(file, e.left, seen);
       const b = resolveExpr(file, e.right, seen);
 
-      if (!a || !b || a.length * b.length > MAX_VALUES) return null;
+      if (!a || !b || a.length * b.length > MAX_VALUES) {
+        return null;
+      }
 
       return a.flatMap((left) => b.map((right) => left + right));
     }
 
-    if (ts.isIdentifier(e)) return resolveName(file, e.text, seen);
+    if (ts.isIdentifier(e)) {
+      return resolveName(file, e.text, seen);
+    }
 
     return null;
   };
@@ -522,11 +602,15 @@ function scanSources(sources: Map<string, string>): Violation[] {
   const donorLists = (items: Item[], root: boolean): Item[][] => {
     const lists: Item[][] = root ? [items] : [];
 
-    for (const item of items)
+    for (const item of items) {
       if (item.children) {
-        if (DONOR_EMBED.test(item.name)) lists.push(item.children);
+        if (DONOR_EMBED.test(item.name)) {
+          lists.push(item.children);
+        }
+
         lists.push(...donorLists(item.children, false));
       }
+    }
 
     return lists;
   };
@@ -537,14 +621,20 @@ function scanSources(sources: Map<string, string>): Violation[] {
     while (ts.isCallExpression(cur)) {
       const callee = unwrap(cur.expression);
 
-      if (!ts.isPropertyAccessExpression(callee)) return null;
+      if (!ts.isPropertyAccessExpression(callee)) {
+        return null;
+      }
 
-      if (callee.name.text === "from")
+      if (callee.name.text === "from") {
         return cur.arguments[0]
           ? (resolveExpr(file, cur.arguments[0], new Set()) ?? ["?"])
           : ["?"];
+      }
 
-      if (callee.name.text === "rpc") return [RPC_ROOT];
+      if (callee.name.text === "rpc") {
+        return [RPC_ROOT];
+      }
+
       cur = unwrap(callee.expression);
     }
 
@@ -599,7 +689,10 @@ function scanSources(sources: Map<string, string>): Violation[] {
   const ownDonationsFields = (fact: FileFacts): Set<ts.Node> => {
     const cachedFields = schemaFields.get(fact.sf.fileName);
 
-    if (cachedFields) return cachedFields;
+    if (cachedFields) {
+      return cachedFields;
+    }
+
     const fields = new Set<ts.Node>();
 
     const declaredObject = (name: string) => {
@@ -625,7 +718,7 @@ function scanSources(sources: Map<string, string>): Violation[] {
           name === "createSchema" &&
           options &&
           ts.isObjectLiteralExpression(options)
-        )
+        ) {
           for (const property of options.properties) {
             if (
               !(
@@ -633,8 +726,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
                 ts.isPropertyAssignment(property)
               ) ||
               propertyName(property.name) !== "resolvers"
-            )
+            ) {
               continue;
+            }
 
             const value = ts.isShorthandPropertyAssignment(property)
               ? property.name
@@ -646,7 +740,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
                 ? value
                 : null;
 
-            if (!resolvers) continue;
+            if (!resolvers) {
+              continue;
+            }
 
             for (const [field, type] of OWN_DONATIONS) {
               const typeField = memberOf(resolvers, type);
@@ -661,9 +757,12 @@ function scanSources(sources: Map<string, string>): Violation[] {
                   ? memberOf(typeObject, field)
                   : null;
 
-              if (resolver) fields.add(resolver);
+              if (resolver) {
+                fields.add(resolver);
+              }
             }
           }
+        }
       }
 
       ts.forEachChild(node, visit);
@@ -685,8 +784,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
           ts.isMethodDeclaration(resolver)) &&
         propertyName(resolver.name)
       )
-    )
+    ) {
       resolver = resolver.parent;
+    }
 
     return !!resolver && ownDonationsFields(fact).has(resolver);
   };
@@ -701,8 +801,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
         propertyName(node.name) === "restrictedParty" &&
         !ts.isIdentifier(unwrap(node.initializer)) &&
         !ts.isPropertyAccessExpression(unwrap(node.initializer))
-      )
+      ) {
         report(file, node, "S3", node.getText(fact.sf));
+      }
 
       if (
         inRoots &&
@@ -715,8 +816,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
         const arg = node.arguments[0] && unwrap(node.arguments[0]);
 
         if (arg && isOwnSelect(file, fact, arg)) {
-          if (!inOwnDonationsResolver(fact, node))
+          if (!inOwnDonationsResolver(fact, node)) {
             report(file, callee.name, "S4", arg.getText(fact.sf));
+          }
         } else {
           const roots = rootOf(file, callee.expression) ?? [];
           const onDonors = roots.includes("donors");
@@ -737,36 +839,44 @@ function scanSources(sources: Map<string, string>): Violation[] {
               : [];
 
           if (!values) {
-            if (blind)
+            if (blind) {
               report(
                 file,
                 callee.name,
                 "S1",
                 `unresolvable: ${arg ? arg.getText(fact.sf) : "()"}`,
               );
-          } else
+            }
+          } else {
             for (const value of values) {
               const items = parseSelect(value);
 
               if (!items) {
-                if (blind)
+                if (blind) {
                   report(file, callee.name, "S1", `unparsable: ${value}`);
+                }
+
                 continue;
               }
 
               for (const list of donorLists(items, onDonors)) {
-                if (!needsFact(list)) continue;
+                if (!needsFact(list)) {
+                  continue;
+                }
+
                 readsDonors = true;
 
-                if (!namesFact(list))
+                if (!namesFact(list)) {
                   report(
                     file,
                     callee.name,
                     "S1",
                     value.replace(/\s+/g, " ").trim(),
                   );
+                }
               }
             }
+          }
         }
       }
 
@@ -775,7 +885,9 @@ function scanSources(sources: Map<string, string>): Violation[] {
 
     visit(fact.sf);
 
-    if (!readsDonors) continue;
+    if (!readsDonors) {
+      continue;
+    }
 
     const seamed =
       fact.callsSeam ||
@@ -785,13 +897,14 @@ function scanSources(sources: Map<string, string>): Violation[] {
         return target ? facts.get(target)?.callsSeam : false;
       });
 
-    if (!seamed)
+    if (!seamed) {
       report(
         file,
         fact.sf,
         "S2",
         `reads donors but neither it nor a relative value import calls ${SEAM} with restrictedParty`,
       );
+    }
   }
 
   return violations;
@@ -834,18 +947,24 @@ function readSources(
     } catch (error) {
       const code = (error as { code?: unknown }).code;
 
-      if (code !== "ENOENT") unreadable.push(`${file} (${String(code)})`);
+      if (code !== "ENOENT") {
+        unreadable.push(`${file} (${String(code)})`);
+      }
     }
   }
 
-  if (unreadable.length)
+  if (unreadable.length) {
     throw new Error(`the scan cannot read: ${unreadable.join(", ")}`);
+  }
 
   return sources;
 }
 
 function treeViolations(): Violation[] {
-  if (cached) return cached;
+  if (cached) {
+    return cached;
+  }
+
   cached = scanSources(
     readSources([...new Set(sourceFiles())].sort(), (file) =>
       readFileSync(file, "utf8"),
@@ -1231,8 +1350,9 @@ describe("AL-2678 WP5 part 2-r2s: a colleague reads a donor only with the restri
       "packages/api/src/follower-requests/index.ts",
       "packages/api/src/follower-requests/request.ts",
       "packages/api/src/missionaries/metrics.ts",
-    ])
+    ]) {
       expect(scanned.has(file), file).toBe(true);
+    }
   });
 });
 
@@ -1362,7 +1482,9 @@ const failingRead =
   (file: string): string => {
     const code = failures[file];
 
-    if (code) throw Object.assign(new Error(`${code}: ${file}`), { code });
+    if (code) {
+      throw Object.assign(new Error(`${code}: ${file}`), { code });
+    }
 
     return "export {};";
   };

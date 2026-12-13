@@ -148,7 +148,9 @@ describe("supported local font declarations", () => {
         });
         faceCount += family.weights.length;
 
-        if (options?.preload) preloadCount += 1;
+        if (options?.preload) {
+          preloadCount += 1;
+        }
       }
     }
 

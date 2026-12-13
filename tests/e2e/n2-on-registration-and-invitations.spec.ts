@@ -47,7 +47,10 @@ test.afterAll(() => {
       `DELETE FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = ${accountDigest(email)}`,
     );
 
-    if (!id) continue;
+    if (!id) {
+      continue;
+    }
+
     sql(`DELETE FROM private.login_link_epochs WHERE user_id = '${id}'`);
     sql(`DELETE FROM authz.memberships WHERE user_id = '${id}'`);
     sql(`DELETE FROM public.profiles WHERE id = '${id}'`);
@@ -206,7 +209,9 @@ test("registration on the organization's name takes the address alone, mails one
       (address) => address.pathname === "/auth/claim",
     );
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
   }
 });
 
@@ -245,7 +250,9 @@ test("a new person's invitation is mailed from the organization, never shown to 
     const replay = await (await fresh()).newPage();
     expect(await press(replay, link, path)).toBe(409);
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
   }
 });
 
@@ -291,7 +298,9 @@ test("an existing login's invitation asks that login to sign in first in the sam
       /^\/admin(\/|$)/,
     );
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
   }
 });
 
@@ -309,10 +318,11 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
       const url = new URL(request.url());
       hosts.add(url.host);
 
-      if (url.hostname !== NAME)
+      if (url.hostname !== NAME) {
         elsewhere.add(
           `${url.host} ${request.resourceType()} ${request.method()} ${url.pathname} ${request.isNavigationRequest()}`,
         );
+      }
     });
 
     return context;
@@ -406,6 +416,8 @@ test("change of sign-in e-mail on the organization's name: the settings ask for 
       "no page, redirect, mail link or Auth call leaves the organization's name; the only other request is the settings page's profile read through the Data API on the configured Supabase host (ADR 0019 decision 1)",
     ).toEqual([]);
   } finally {
-    for (const context of contexts) await context.close();
+    for (const context of contexts) {
+      await context.close();
+    }
   }
 });

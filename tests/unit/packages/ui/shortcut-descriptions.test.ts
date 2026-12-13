@@ -39,11 +39,17 @@ function calls(source: string) {
     for (; end < source.length; end++) {
       const char = source[end];
 
-      if (char === "(" || char === "{" || char === "[") depth++;
+      if (char === "(" || char === "{" || char === "[") {
+        depth++;
+      }
 
-      if (char === ")" || char === "}" || char === "]") depth--;
+      if (char === ")" || char === "}" || char === "]") {
+        depth--;
+      }
 
-      if (depth === 0) break;
+      if (depth === 0) {
+        break;
+      }
     }
 
     found.push(source.slice(from, end + 1));
@@ -73,10 +79,15 @@ function keyListenersIn(source: string) {
       let depth = 0;
 
       for (let at = open; at < source.length; at++) {
-        if (source[at] === "(") depth++;
+        if (source[at] === "(") {
+          depth++;
+        }
 
         if (source[at] === ")" && --depth === 0) {
-          if (!source.slice(open, at).includes("{")) end = at;
+          if (!source.slice(open, at).includes("{")) {
+            end = at;
+          }
+
           break;
         }
       }

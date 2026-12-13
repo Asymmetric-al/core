@@ -61,7 +61,9 @@ export function FilterRow({
   );
 
   const availableOperators = useMemo(() => {
-    if (!field) return [];
+    if (!field) {
+      return [];
+    }
 
     return field.operators ?? OPERATORS_BY_TYPE[field.type] ?? [];
   }, [field]);
@@ -110,7 +112,10 @@ export function FilterRow({
         items={[...fields.map((f) => ({ value: f.id, label: f.label }))]}
         value={condition.field}
         onValueChange={(newFieldId) => {
-          if (newFieldId === null) return;
+          if (newFieldId === null) {
+            return;
+          }
+
           handleFieldChange(newFieldId);
         }}
       >
@@ -135,7 +140,10 @@ export function FilterRow({
         ]}
         value={condition.operator}
         onValueChange={(newOperator) => {
-          if (newOperator === null) return;
+          if (newOperator === null) {
+            return;
+          }
+
           handleOperatorChange(newOperator);
         }}
       >

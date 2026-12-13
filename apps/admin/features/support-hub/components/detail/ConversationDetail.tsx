@@ -107,7 +107,9 @@ export function ConversationDetail({
     <Sheet
       open={conversationId !== null}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) {
+          onClose();
+        }
       }}
     >
       {/* The conversation header carries the close button; a second one

@@ -10,7 +10,9 @@ import { repositoryGitEnvironment } from "../../scripts/git/environment.mjs";
 const repositoryEnvironment = repositoryGitEnvironment(process.env);
 
 for (const name of Object.keys(process.env)) {
-  if (!Object.hasOwn(repositoryEnvironment, name)) delete process.env[name];
+  if (!Object.hasOwn(repositoryEnvironment, name)) {
+    delete process.env[name];
+  }
 }
 
 process.env.SKIP_ENV_VALIDATION ??= "1";

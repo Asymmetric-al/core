@@ -103,7 +103,9 @@ const order = () =>
     .map((item) => item.querySelector(":scope > span")?.textContent);
 
 const press = (fruit: string, ...keys: string[]) => {
-  for (const key of keys) fireEvent.keyDown(handle(fruit), { key });
+  for (const key of keys) {
+    fireEvent.keyDown(handle(fruit), { key });
+  }
 };
 
 const announced = () =>
@@ -300,7 +302,9 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
           onValueChange={(next, details) => {
             onValueChange(next, details);
 
-            if (accept) setValue(next);
+            if (accept) {
+              setValue(next);
+            }
           }}
         />
       );

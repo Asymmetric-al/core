@@ -102,7 +102,9 @@ function fakeSession() {
       let values: Row | null = null;
 
       const result = () => {
-        if (values) m.writes.push({ table, values });
+        if (values) {
+          m.writes.push({ table, values });
+        }
 
         return { data: values ? null : (m.rows[table] ?? null), error: null };
       };

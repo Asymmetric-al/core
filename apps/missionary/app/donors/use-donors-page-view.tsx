@@ -151,8 +151,9 @@ function useDonorsPageView(): DonorsPageViewModel {
   if (
     firstReadRefused &&
     (refusedAt === null || refusedAt < donorsQuery.dataUpdatedAt)
-  )
+  ) {
     setRefusedAt(donorsQuery.dataUpdatedAt);
+  }
 
   const notSetUp =
     (refusedAt !== null && donorsQuery.dataUpdatedAt <= refusedAt) ||
@@ -228,9 +229,13 @@ function useDonorsPageView(): DonorsPageViewModel {
   if (sessionsCheckedFor !== sessionDonorId) {
     setSessionsCheckedFor(sessionDonorId);
 
-    if (noteSession && !isOpenFor(noteSession.donorId)) setNoteSession(null);
+    if (noteSession && !isOpenFor(noteSession.donorId)) {
+      setNoteSession(null);
+    }
 
-    if (editDialogFor && !isOpenFor(editDialogFor)) setEditDialogFor(null);
+    if (editDialogFor && !isOpenFor(editDialogFor)) {
+      setEditDialogFor(null);
+    }
   }
 
   const activeNote =
@@ -263,7 +268,10 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const openNoteComposer = React.useCallback(
     (nextActivityType?: DonorActivityType) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) return;
+      if (!selectedDonor || selectedDonor.is_anonymous) {
+        return;
+      }
+
       const donorId = selectedDonor.id;
       setNoteSession((previous) => {
         const session = noteSessionFor(previous, donorId);
@@ -284,7 +292,10 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const setNoteInput = React.useCallback(
     (text: string) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) return;
+      if (!selectedDonor || selectedDonor.is_anonymous) {
+        return;
+      }
+
       const donorId = selectedDonor.id;
       setNoteSession((previous) => ({
         ...noteSessionFor(previous, donorId),
@@ -296,7 +307,10 @@ function useDonorsPageView(): DonorsPageViewModel {
 
   const setActivityType = React.useCallback(
     (activityType: DonorActivityType) => {
-      if (!selectedDonor || selectedDonor.is_anonymous) return;
+      if (!selectedDonor || selectedDonor.is_anonymous) {
+        return;
+      }
+
       const donorId = selectedDonor.id;
       setNoteSession((previous) => ({
         ...noteSessionFor(previous, donorId),
@@ -307,7 +321,10 @@ function useDonorsPageView(): DonorsPageViewModel {
   );
 
   const handleAddNote = React.useCallback(async () => {
-    if (!activeNote || !activeNote.text.trim()) return;
+    if (!activeNote || !activeNote.text.trim()) {
+      return;
+    }
+
     const { donorId, activityType, text } = activeNote;
 
     setIsSavingNote(true);
@@ -339,7 +356,10 @@ function useDonorsPageView(): DonorsPageViewModel {
   }, [activeNote, handleRefreshDonors, refusedNotSetUp]);
 
   const openEditDialog = React.useCallback(() => {
-    if (!selectedDonor || selectedDonor.is_anonymous) return;
+    if (!selectedDonor || selectedDonor.is_anonymous) {
+      return;
+    }
+
     setEditDialogFor(selectedDonor.id);
   }, [selectedDonor]);
 

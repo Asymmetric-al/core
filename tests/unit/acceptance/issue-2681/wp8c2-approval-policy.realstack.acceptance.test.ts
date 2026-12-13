@@ -119,7 +119,10 @@ describe.skipIf(!ADMIN_URL)(
         gift = await post(db, fx.A, admin);
         foreign = await post(db, fx.B, dualB);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
       } catch (e) {
         await db.query("ROLLBACK");
@@ -261,8 +264,9 @@ describe.skipIf(!ADMIN_URL)(
         answer(await policy(admin, "one_approver"));
         const r = answer(await request(admin));
 
-        for (const verdict of ["approve", "reject"])
+        for (const verdict of ["approve", "reject"]) {
           expect((await decision(admin, r.id, verdict)).code).toBe("42501");
+        }
       }));
     it("requires the refund capability in addition to request authority", () =>
       inTx(db, async () => {
@@ -608,7 +612,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(entries.rowCount).toBe(8);
 
-      for (const row of entries.rows)
+      for (const row of entries.rows) {
         expect(row).toMatchObject({
           owner: row.nspname === "public" ? "postgres" : "tenant_guard",
           definer: row.nspname === "tenant_guard",
@@ -616,6 +620,7 @@ describe.skipIf(!ADMIN_URL)(
           anonymous: false,
           service: false,
         });
+      }
     });
 
     it("refuses a viewer without the capabilities before looking up a record", () =>

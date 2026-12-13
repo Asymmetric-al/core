@@ -96,8 +96,10 @@ function finalizedOutcome(
   decisionRecorded = false,
   createdByHolder = false,
 ): ContributionRefundExecution {
-  if (!attempt.providerOutcome)
+  if (!attempt.providerOutcome) {
     throw new Error("Finalized refund has no provider outcome.");
+  }
+
   const auditEventId = attempt.recoveryContext?.executionAuditId;
 
   return {
@@ -126,8 +128,9 @@ export async function refundContributionThroughStripe(
     requestedAmount: input.amount,
   });
 
-  if (existing?.state === "claimed")
+  if (existing?.state === "claimed") {
     throw refundInProgress(existing.recoveryContext);
+  }
 
   if (existing?.state === "finalized" && !input.correctionRequestApproval) {
     return finalizedOutcome(existing);
@@ -189,7 +192,9 @@ export async function refundContributionThroughStripe(
     );
   }
 
-  if (!input.createStripe) refuseRefundWithoutConnectedAccount();
+  if (!input.createStripe) {
+    refuseRefundWithoutConnectedAccount();
+  }
 
   const claimed = await claimContributionRefundAttempt({
     supabaseAdmin: input.supabaseAdmin,
@@ -235,8 +240,9 @@ export async function refundContributionThroughStripe(
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
     }
 
-    if (finalized.attempt.recoveryContext?.executionAuditId)
+    if (finalized.attempt.recoveryContext?.executionAuditId) {
       return finalizedOutcome(finalized.attempt, decisionRecorded, true);
+    }
 
     return {
       ...providerOutcome,
@@ -271,8 +277,10 @@ export async function refundContributionThroughStripe(
   } catch (error) {
     await releaseUnaskedClaim();
 
-    if (describeStripeRefundError(error)?.ambiguous)
+    if (describeStripeRefundError(error)?.ambiguous) {
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
+    }
+
     throw error;
   }
 
@@ -312,7 +320,10 @@ export async function refundContributionThroughStripe(
       : null,
   });
 
-  if (!dispatch) throw refundInProgress();
+  if (!dispatch) {
+    throw refundInProgress();
+  }
+
   activeRefundAttempt = dispatch;
   let refundResult: Awaited<ReturnType<typeof submitRefundParameters>>;
 

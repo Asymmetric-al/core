@@ -99,9 +99,14 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       await db.query(`set local role ${role}`);
       const headers: Record<string, string> = {};
 
-      if (tenant) headers["x-asym-tenant"] = tenant;
+      if (tenant) {
+        headers["x-asym-tenant"] = tenant;
+      }
 
-      if (assignment) headers["x-asym-assignment"] = id[assignment]!;
+      if (assignment) {
+        headers["x-asym-assignment"] = id[assignment]!;
+      }
+
       await db.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', '', true), set_config('request.headers', $2, true)",
         [
@@ -254,8 +259,9 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     });
     const text = JSON.stringify(logs[0]);
 
-    for (const value of [title, body, label, "restricted", "donor_profile"])
+    for (const value of [title, body, label, "restricted", "donor_profile"]) {
       expect(text).not.toContain(value);
+    }
   });
 
   it("refuses a restricted note without the tenant-administrator flag in the database", async () => {
@@ -395,11 +401,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
       ["UDEV", "mDev", { body: "Another submission" }],
       ["UDEV", "mDev", { linkedId: "donor-1", linkedType: "donor_profile" }],
       ["UADM", "mAdm", {}],
-    ] as const)
+    ] as const) {
       expect(
         (await create(user, assignment, { key, ...note })).code,
         `${user} ${JSON.stringify(note)}`,
       ).toBe("23505");
+    }
+
     const rows = await written(key);
     expect(rows.notes).toHaveLength(1);
     expect(rows.logs).toHaveLength(1);
@@ -521,12 +529,13 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     expect((await ask("UDEV")).rows).toEqual([{ profile: id.UB }]);
     expect((await ask("UB")).rows).toEqual([{ profile: null }]);
 
-    for (const role of ["authenticated", "anon", "service_role"])
+    for (const role of ["authenticated", "anon", "service_role"]) {
       expect(
         (await act(role, "UDEV", null, "select private.caller_profile_id()"))
           .code,
         role,
       ).toBe("42501");
+    }
   });
 
   it("never takes a profile linked to another user as the caller's own (D-18, AL-2678: since W5-R3 a profile's user_id equals its id, so the legacy row is planted with that check lifted inside the test's rolled-back transaction)", async () => {
@@ -662,7 +671,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
     );
     const failures = await judge();
 
-    for (const kind of ["unregistered", "noCapability"])
+    for (const kind of ["unregistered", "noCapability"]) {
       expect(failures, kind).toContainEqual(
         expect.stringMatching(
           new RegExp(
@@ -670,6 +679,8 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
           ),
         ),
       );
+    }
+
     expect(failures).toContainEqual(
       expect.stringMatching(
         new RegExp(
@@ -814,7 +825,10 @@ describe.skipIf(!ADMIN_URL)(
           [twoPid],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") return true;
+        if (r.rows[0]?.wait_event_type === "Lock") {
+          return true;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 

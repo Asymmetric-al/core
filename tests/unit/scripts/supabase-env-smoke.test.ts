@@ -58,8 +58,10 @@ beforeEach(() => {
     "AUTH_SMOKE_PASSWORD",
     "DEMO_ADMIN_EMAIL",
     "DEMO_PASSWORD",
-  ])
+  ]) {
     vi.stubEnv(name, "");
+  }
+
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://supabase.example.com/");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", ANON_KEY);
   vi.spyOn(process, "exit").mockImplementation((code) => {
@@ -89,7 +91,10 @@ async function runSmoke(): Promise<number | undefined> {
 
     return undefined;
   } catch (e) {
-    if (e instanceof Exit) return e.code;
+    if (e instanceof Exit) {
+      return e.code;
+    }
+
     throw e;
   }
 }

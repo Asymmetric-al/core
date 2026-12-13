@@ -196,17 +196,25 @@ type BadgeTone = "destructive" | "secondary" | "success" | "warning";
 function runTone(
   run: Pick<EveGovernancePageData["recentRuns"][number], "decision" | "status">,
 ): BadgeTone {
-  if (run.status === "failed") return "destructive";
+  if (run.status === "failed") {
+    return "destructive";
+  }
 
-  if (run.decision === "blocked") return "warning";
+  if (run.decision === "blocked") {
+    return "warning";
+  }
 
   return run.status === "completed" ? "success" : "secondary";
 }
 
 function auditResultTone(result: string): BadgeTone {
-  if (result === "failed") return "destructive";
+  if (result === "failed") {
+    return "destructive";
+  }
 
-  if (result === "blocked") return "warning";
+  if (result === "blocked") {
+    return "warning";
+  }
 
   return result === "succeeded" ? "success" : "secondary";
 }

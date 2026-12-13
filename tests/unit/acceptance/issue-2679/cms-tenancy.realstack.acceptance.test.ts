@@ -424,7 +424,9 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(outcome.ok, collection).toBe(false);
 
-          if (!outcome.ok) expect(outcome.paths).toContain("tenant");
+          if (!outcome.ok) {
+            expect(outcome.paths).toContain("tenant");
+          }
         }
       });
 
@@ -468,8 +470,10 @@ describe.skipIf(!ADMIN_URL)(
 
             expect(refused.ok, collection).toBe(false);
 
-            if (!refused.ok)
+            if (!refused.ok) {
               expect(refused.paths, collection).toContain("tenant");
+            }
+
             expect(
               (await row(collection.replace("-", "_"), doc.id))?.tenant,
             ).toBe(A);
@@ -716,7 +720,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(drafted.ok).toBe(false);
 
-        if (!drafted.ok) expect(drafted.paths).toContain("site");
+        if (!drafted.ok) {
+          expect(drafted.paths).toContain("site");
+        }
+
         expect(await versionsOf(pageA.id)).toBe(before);
       });
     });
@@ -823,9 +830,14 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(outcome.ok).toBe(allowed);
 
-              if (allowed) return;
+              if (allowed) {
+                return;
+              }
 
-              if (!outcome.ok) expect(outcome.status).toBe(400);
+              if (!outcome.ok) {
+                expect(outcome.status).toBe(400);
+              }
+
               expect(await versionsOf(pageA.id)).toBe(before);
             },
           );
@@ -910,7 +922,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(outcome.ok).toBe(false);
 
-        if (!outcome.ok) expect(outcome.status).toBe(400);
+        if (!outcome.ok) {
+          expect(outcome.status).toBe(400);
+        }
       });
     });
 
@@ -992,8 +1006,9 @@ describe.skipIf(!ADMIN_URL)(
           const outcome = await save({ href });
           expect(outcome.ok).toBe(true);
 
-          if (outcome.ok)
+          if (outcome.ok) {
             s.created.push(["navigation", (outcome.value as Doc).id]);
+          }
         },
       );
 
@@ -1019,7 +1034,9 @@ describe.skipIf(!ADMIN_URL)(
         const kept = await save({ page: pageA.id });
         expect(kept.ok).toBe(true);
 
-        if (kept.ok) s.created.push(["navigation", (kept.value as Doc).id]);
+        if (kept.ok) {
+          s.created.push(["navigation", (kept.value as Doc).id]);
+        }
       });
     });
 
@@ -1155,11 +1172,16 @@ describe.skipIf(!ADMIN_URL)(
                   ),
                 );
 
-                if (outcome.ok)
+                if (outcome.ok) {
                   s.created.push(["pages", (outcome.value as Doc).id]);
+                }
+
                 expect(outcome.ok).toBe(false);
 
-                if (!outcome.ok) expect(outcome.status).toBe(400);
+                if (!outcome.ok) {
+                  expect(outcome.status).toBe(400);
+                }
+
                 expect(await slugCount(slug)).toBe(0);
 
                 return;
@@ -1182,7 +1204,10 @@ describe.skipIf(!ADMIN_URL)(
 
               expect(outcome.ok).toBe(false);
 
-              if (!outcome.ok) expect(outcome.status).toBe(400);
+              if (!outcome.ok) {
+                expect(outcome.status).toBe(400);
+              }
+
               expect(await versionsOf(target.id)).toBe(before);
               expect(await stored(target.id)).toEqual(rowBefore);
             },
@@ -1206,8 +1231,10 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
-        if (response.status === 201)
+        if (response.status === 201) {
           s.created.push(["pages", (response.json?.doc as Doc).id]);
+        }
+
         expect(response.status).toBe(400);
         expect(await slugCount(slug)).toBe(0);
       });
@@ -1285,7 +1312,10 @@ describe.skipIf(!ADMIN_URL)(
 
           expect(outcome.ok).toBe(false);
 
-          if (!outcome.ok) expect(outcome.paths).toContain("site");
+          if (!outcome.ok) {
+            expect(outcome.paths).toContain("site");
+          }
+
           expect(await versionsOf(target.id)).toBe(before);
           expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
         },
@@ -1345,7 +1375,10 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(outcome.ok).toBe(false);
 
-        if (!outcome.ok) expect(outcome.paths).toEqual(["site"]);
+        if (!outcome.ok) {
+          expect(outcome.paths).toEqual(["site"]);
+        }
+
         expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
       });
 
@@ -1610,7 +1643,9 @@ describe.skipIf(!ADMIN_URL)(
           await expectUnchanged(state);
           expect(outcome.ok).toBe(false);
 
-          if (!outcome.ok) expect(outcome.paths).toContain("_status");
+          if (!outcome.ok) {
+            expect(outcome.paths).toContain("_status");
+          }
         });
 
         it("guard: a plain ?draft=true save succeeds and adds a draft version beside the published snapshot", async () => {
@@ -1689,9 +1724,12 @@ describe.skipIf(!ADMIN_URL)(
           "fulfilled",
         ]);
 
-        for (const result of results)
-          if (result.status === "fulfilled")
+        for (const result of results) {
+          if (result.status === "fulfilled") {
             expect((result.value as Doc).id).toBe(siteId);
+          }
+        }
+
         expect(
           (
             await s.admin.query(
@@ -1953,11 +1991,12 @@ describe.skipIf(!ADMIN_URL)(
         }> = [];
 
         const spy = vi.spyOn(db, "find").mockImplementation(async (args) => {
-          if (args.collection === "payload-locked-documents")
+          if (args.collection === "payload-locked-documents") {
             lockReads.push({
               inTheTransaction: Boolean(args.req?.transactionID),
               aTransactionIsOpen: Object.keys(db.sessions).length > 0,
             });
+          }
 
           return find(args);
         });

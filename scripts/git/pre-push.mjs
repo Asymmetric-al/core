@@ -24,15 +24,19 @@ const PREFLIGHT = ["run", "ci:preflight"];
  * so a mistyped selector can never quietly weaken the gate.
  */
 export function selectPreflight({ updates, env = process.env }) {
-  if (updates.some((update) => targetsBranch(update)))
+  if (updates.some((update) => targetsBranch(update))) {
     return { ok: true, profile: "full", args: [...PREFLIGHT, "--", "--full"] };
+  }
+
   const requested = env[PRE_PUSH_PROFILE_ENV] ?? "";
 
-  if (requested === "full")
+  if (requested === "full") {
     return { ok: true, profile: "full", args: [...PREFLIGHT] };
+  }
 
-  if (requested === "" || requested === "fast")
+  if (requested === "" || requested === "fast") {
     return { ok: true, profile: "fast", args: [...PREFLIGHT, "--", "--fast"] };
+  }
 
   return {
     ok: false,

@@ -40,10 +40,15 @@ const UUID_TEXT =
   /^(\{)?([0-9a-f]{8})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{4})-?([0-9a-f]{12})(\})?$/i;
 
 export function uuidKey(value: unknown): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
+
   const match = UUID_TEXT.exec(value);
 
-  if (!match || Boolean(match[1]) !== Boolean(match[7])) return null;
+  if (!match || Boolean(match[1]) !== Boolean(match[7])) {
+    return null;
+  }
 
   return match.slice(2, 7).join("-").toLowerCase();
 }
@@ -62,13 +67,18 @@ export async function ensureSitePresentation(
 ): Promise<Record<string, unknown> & { id: string }> {
   const id = uuidKey(siteId);
 
-  if (id === null) throw new SitePresentationRefusal(null, "not-a-site");
+  if (id === null) {
+    throw new SitePresentationRefusal(null, "not-a-site");
+  }
+
   const site = await readSite(id);
 
   const tenant =
     site && uuidKey(site.id) === id ? uuidKey(site.tenantId) : null;
 
-  if (tenant === null) throw new SitePresentationRefusal(id, "not-a-site");
+  if (tenant === null) {
+    throw new SitePresentationRefusal(id, "not-a-site");
+  }
 
   if (actingTenantId !== undefined && uuidKey(actingTenantId) !== tenant) {
     throw new SitePresentationRefusal(id, "other-organization");

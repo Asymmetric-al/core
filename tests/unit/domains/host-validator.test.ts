@@ -33,7 +33,10 @@ function extractSeededReservedHostsFromMigration(): {
       sql,
     );
 
-  if (!blockMatch) return { suffixes: [], publicSuffixOnly: [] };
+  if (!blockMatch) {
+    return { suffixes: [], publicSuffixOnly: [] };
+  }
+
   const suffixes: string[] = [];
   const publicSuffixOnly: string[] = [];
 

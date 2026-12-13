@@ -40,8 +40,9 @@ function cleared(response: Response): Map<string, string> {
     const [pair, ...attributes] = line.split(";").map((part) => part.trim());
     const name = pair!.slice(0, pair!.indexOf("="));
 
-    if (attributes.some((a) => /^max-age=0$/i.test(a)))
+    if (attributes.some((a) => /^max-age=0$/i.test(a))) {
       out.set(name, attributes.join("; ").toLowerCase());
+    }
   }
 
   return out;

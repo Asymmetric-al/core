@@ -156,10 +156,12 @@ async function inWorld(run: (w: World) => Promise<void>) {
         "missionaries",
         "donors",
         "parties",
-      ])
+      ]) {
         await admin.query(`delete from public.${table} where tenant_id = $1`, [
           tenant,
         ]);
+      }
+
       await admin.query(
         "delete from authz.memberships where tenant_id = $1 or user_id = any($2::uuid[])",
         [tenant, users],
@@ -196,13 +198,14 @@ async function session(
     await c.query(`begin isolation level ${isolation}`);
     await c.query("set local lock_timeout = '20s'");
 
-    if (user && tenant)
+    if (user && tenant) {
       await c.query(
         `set local role authenticated;
          select set_config('request.jwt.claims', '${JSON.stringify({ sub: user, role: "authenticated" })}', true),
                 set_config('request.jwt.claim.sub', '', true),
                 set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
       );
+    }
 
     return open;
   } catch (error) {
@@ -435,11 +438,13 @@ describe.skipIf(!ADMIN_URL)(
           const claimed = await w.party("Claimable");
           const donor = await w.donor(claimed, { email: mail });
 
-          if (reverse)
+          if (reverse) {
             await w.admin.query(
               "insert into public.donor_merge_candidates (tenant_id,existing_donor_id,incoming_donor_id,confidence) values ($1,$2,$3,'possible')",
               [w.tenant, donor, own],
             );
+          }
+
           const t = await w.claim(user, donor, mail);
 
           for (let attempt = 0; attempt < 2; attempt++) {
@@ -495,7 +500,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(after.candidates).toEqual([]);
       }));
 
-    for (const order of ["A then B", "B then A"] as const)
+    for (const order of ["A then B", "B then A"] as const) {
       it(`(b, fix round F4 of 2859; D-18, AL-2678 WP5 claim A fix round) two logins tied to one Party with one donor, one by its sole worker row and one by an account link, claim at once, ${order}, the unlinked donor of another Party at the address they share: both refused, the second redemption waiting on the first, and one open candidate for the pair, that Party's donor and the claimed donor (D-18, AL-2678 WP5-Expand: the worker row's login is its account link to the Party, so both refusals are audited as caller_already_linked)`, () =>
         inWorld(async (w) => {
           const a = await w.login();
@@ -557,9 +562,12 @@ describe.skipIf(!ADMIN_URL)(
             await finish(first);
             await pending?.catch(() => undefined);
 
-            if (second) await finish(second);
+            if (second) {
+              await finish(second);
+            }
           }
         }));
+    }
 
     it("(a) a worker with no account link whose Party already carries a donor with no profile gets 42883 from either dropped legacy writer, and that donor stays the Party's only one (D-18, AL-2681 WP8b; at the base both gifts went to that donor) (D-18, AL-2678 WP5-Expand: 'with no account link' named the base's tie through missionaries.profile_id; a worker's login is now its account link, here the one WP8b's catch-up gave it)", () =>
       inWorld(async (w) => {
@@ -636,7 +644,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       }));
 
-    for (const level of ["repeatable read", "serializable"] as const)
+    for (const level of ["repeatable read", "serializable"] as const) {
       it(`(issue 2835, 28 November, item 1) the claim's redemption refuses ${level} with 25001 before it reads: no link, no membership, no refusal audited and the claim still pending (red: it links under a snapshot taken before its lock)`, () =>
         inWorld(async (w) => {
           const { user, mail } = await w.login();
@@ -677,6 +685,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].n,
           ).toBe(0);
         }));
+    }
 
     it("(issue 2835, 28 November, items 1 and 4) the claim's catalog comment gives its true order: READ COMMITTED only, the organization's row share-locked first, then the donor writer's lock before any other row lock, and when a refusal offers a pair to staff (red: the writer's lock before every row lock)", () =>
       inWorld(async (w) => {

@@ -17,8 +17,9 @@ const BASE = {
 async function loadWith(overrides: Record<string, string>) {
   vi.resetModules();
 
-  for (const [key, value] of Object.entries({ ...BASE, ...overrides }))
+  for (const [key, value] of Object.entries({ ...BASE, ...overrides })) {
     vi.stubEnv(key, value);
+  }
 
   return import("../../../../packages/env/src/schema");
 }
@@ -79,7 +80,9 @@ describe("where validation runs, PUBLIC_RELEASES_ENABLED reads as every other bo
     for (const app of ["admin", "donor", "missionary"]) {
       const env = buildEnv(`apps/${app}/turbo.json`);
 
-      if (env) expect(env[0], app).toBe("$TURBO_EXTENDS$");
+      if (env) {
+        expect(env[0], app).toBe("$TURBO_EXTENDS$");
+      }
     }
   });
 });

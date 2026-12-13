@@ -77,7 +77,9 @@ function organizationField(
 
   const collection = collections[collectionSlug];
 
-  if (!collection) return null;
+  if (!collection) {
+    return null;
+  }
 
   const names = new Set(
     collection.config.flattenedFields.map((field) => field.name),
@@ -98,7 +100,9 @@ async function documentsInOrganization(
   const tenantId = getTenantContext(req).tenantId;
   const field = organizationField(req, collectionSlug);
 
-  if (!req.user || !tenantId || !field || ids.length === 0) return new Set();
+  if (!req.user || !tenantId || !field || ids.length === 0) {
+    return new Set();
+  }
 
   const where: Where = {
     and: [{ id: { in: ids } }, { [field]: { equals: tenantId } }],
@@ -145,7 +149,9 @@ export async function canLockDocument(
  * `req.payload.db.create`.
  */
 export const lockAccessInOrganization: Access = async ({ req }) => {
-  if (!req.user) return false;
+  if (!req.user) {
+    return false;
+  }
 
   const { docs } = await req.payload.db.find({
     collection: LOCKED_DOCUMENTS_SLUG,
@@ -161,7 +167,10 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     const slug = row.document?.relationTo;
     const doc = idOf(row.document?.value);
 
-    if (!slug || !doc) continue;
+    if (!slug || !doc) {
+      continue;
+    }
+
     const entries = byCollection.get(slug) ?? [];
     entries.push({ lock: String(row.id), doc });
     byCollection.set(slug, entries);
@@ -177,7 +186,9 @@ export const lockAccessInOrganization: Access = async ({ req }) => {
     );
 
     for (const entry of entries) {
-      if (readable.has(entry.doc)) allowed.push(entry.lock);
+      if (readable.has(entry.doc)) {
+        allowed.push(entry.lock);
+      }
     }
   }
 
@@ -199,7 +210,9 @@ export const lockHeldByCaller: CollectionBeforeChangeHook = ({
   operation,
   req,
 }) => {
-  if (!req.user) return data;
+  if (!req.user) {
+    return data;
+  }
 
   const next: Record<string, unknown> = {
     ...data,
@@ -235,7 +248,9 @@ export function withOrganizationLocks<Args extends object, Result>(
   return async (args) => {
     const lock = args as FormStateLockArgs;
 
-    if (!lock.returnLockStatus && !lock.updateLastEdited) return handler(args);
+    if (!lock.returnLockStatus && !lock.updateLastEdited) {
+      return handler(args);
+    }
 
     const inOrganization =
       !lock.globalSlug &&
@@ -265,7 +280,10 @@ export function keepDocumentLocksInOrganization(
     (collection) => collection.slug === LOCKED_DOCUMENTS_SLUG,
   );
 
-  if (!locks) return config;
+  if (!locks) {
+    return config;
+  }
+
   locks.access = {
     ...locks.access,
     create: noLockCreate,

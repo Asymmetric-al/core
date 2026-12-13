@@ -94,8 +94,10 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
         .map((f) => `${MIG}/${f}`),
     ];
 
-    for (const path of files)
+    for (const path of files) {
       expect(psql(path), `replay stopped at ${path}`).toBe(0);
+    }
+
     await db.connect();
     await db.query("set lock_timeout = '10s'; set statement_timeout = '120s'");
     await db.query(`create schema if not exists supabase_migrations;
@@ -117,7 +119,9 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       await db?.end();
     } finally {
       try {
-        if (created) await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+        if (created) {
+          await admin.query(`DROP DATABASE ${name} WITH (FORCE)`);
+        }
       } finally {
         await admin?.end();
       }

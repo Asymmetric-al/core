@@ -153,7 +153,7 @@ describe.skipIf(!ADMIN_URL)(
           expectedParams(rows[3]!, 700, 700, 0),
         ]);
 
-        for (const r of rows)
+        for (const r of rows) {
           expect(r).toMatchObject({
             kind: "provider_request",
             tenant_id: fx.A.tenant,
@@ -173,6 +173,7 @@ describe.skipIf(!ADMIN_URL)(
             first_sent_at: null,
             outcome_unknown: false,
           });
+        }
       }));
 
     it("B2: each refusal of index section 5: not_found (another tenant, a legacy intake, none) 42501; not pending or a reference recorded 55000 intake_not_payable; a binding not active 55000 binding_inactive; no donor line or lines that do not sum 23514 intake_lines_incomplete; a second request 23505", () =>

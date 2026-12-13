@@ -182,7 +182,9 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
   const endSaveRefreshGuard = useCallback((refreshFailed?: boolean) => {
     setActiveSaves((count) => Math.max(0, count - 1));
 
-    if (refreshFailed !== undefined) setRefreshFailedAfterSave(refreshFailed);
+    if (refreshFailed !== undefined) {
+      setRefreshFailedAfterSave(refreshFailed);
+    }
   }, []);
 
   return (
@@ -202,7 +204,9 @@ function SettingsRetryProvider({ children }: { children: React.ReactNode }) {
 function useSettingsRetry(): SettingsRetryState {
   const state = useContext(SettingsRetryContext);
 
-  if (!state) throw new Error("Settings tabs need a SettingsRetryProvider.");
+  if (!state) {
+    throw new Error("Settings tabs need a SettingsRetryProvider.");
+  }
 
   return state;
 }
@@ -363,7 +367,10 @@ function DetailsCard({
   const saveDisabled = pending || !canWrite;
   // Each failed save sets a new error, so focus returns to the field at fault.
   useEffect(() => {
-    if (!nameError) return;
+    if (!nameError) {
+      return;
+    }
+
     (nameError.field === "firstName"
       ? firstNameRef
       : lastNameRef
@@ -380,8 +387,9 @@ function DetailsCard({
   // the form while the save runs and then returns to the button.
   useLayoutEffect(() => {
     if (saveDisabled) {
-      if (document.activeElement === saveRef.current)
+      if (document.activeElement === saveRef.current) {
         formRef.current?.focus({ preventScroll: true });
+      }
     } else if (document.activeElement === formRef.current) {
       saveRef.current?.focus();
     }
@@ -527,7 +535,9 @@ function ProfileTab() {
   useEffect(() => {
     const status = responseStatus(snapshot.error);
 
-    if (status === 401 || status === 403) revokeRead();
+    if (status === 401 || status === 403) {
+      revokeRead();
+    }
   }, [snapshot.error, revokeRead]);
   const baseline = buildProfileFormState({ ...snapshot.data?.profile });
   const form = { ...baseline, ...retained.value };
@@ -536,7 +546,9 @@ function ProfileTab() {
   const [nameError, setNameError] = useState<NameError | null>(null);
 
   const setField = (key: TextField, value: string) => {
-    if (key === "email" || !retained.canWrite) return;
+    if (key === "email" || !retained.canWrite) {
+      return;
+    }
 
     const current = retained.read() ?? {
       firstName: form.firstName,
@@ -556,34 +568,46 @@ function ProfileTab() {
     setSaveStatus("idle");
     setErrorMessage(null);
 
-    if (nameError?.field === key) setNameError(null);
+    if (nameError?.field === key) {
+      setNameError(null);
+    }
   };
 
   const handleSave = async () => {
-    if (!retained.canWrite || retained.isSaving || update.isPending) return;
+    if (!retained.canWrite || retained.isSaving || update.isPending) {
+      return;
+    }
+
     setErrorMessage(null);
     const savePatch = buildDonorProfileSettingsPatch(form, baseline);
 
     if (!savePatch.ok) {
       if (!form.firstName.trim()) {
         setNameError({ field: "firstName", message: savePatch.errorMessage });
-      } else setErrorMessage(savePatch.errorMessage);
+      } else {
+        setErrorMessage(savePatch.errorMessage);
+      }
 
       return;
     }
 
     setNameError(null);
 
-    if (!retained.read())
+    if (!retained.read()) {
       retained.update({
         firstName: form.firstName,
         lastName: form.lastName,
         phone: form.phone,
         avatarUrl: form.avatarUrl,
       });
+    }
+
     const save = retained.beginSave();
 
-    if (!save) return;
+    if (!save) {
+      return;
+    }
+
     beginSaveRefreshGuard();
 
     try {
@@ -602,17 +626,25 @@ function ProfileTab() {
       endSaveRefreshGuard();
       retained.finishSave(save, false);
 
-      if (!save.isCurrent()) return;
+      if (!save.isCurrent()) {
+        return;
+      }
+
       const status = responseStatus(error);
 
-      if (status === 401) retained.revokeRead();
+      if (status === 401) {
+        retained.revokeRead();
+      }
 
-      if (status === 403) retained.revokeWrite();
+      if (status === 403) {
+        retained.revokeWrite();
+      }
+
       setErrorMessage("Couldn’t save your changes. Try again.");
     }
   };
 
-  if (!retained.canRead)
+  if (!retained.canRead) {
     return (
       <Card>
         <CardContent>
@@ -620,18 +652,21 @@ function ProfileTab() {
         </CardContent>
       </Card>
     );
+  }
 
   // With nothing cached, a retry loads afresh; the error view stays so Try
   // again keeps focus. The form never starts from settings that did not load.
-  if (settingsLoading(snapshot) && !retry.retrying)
+  if (settingsLoading(snapshot) && !retry.retrying) {
     return <TabLoading label="Loading profile" />;
+  }
 
   if (
     !snapshot.data ||
     (snapshot.error && !keepFormOnRefreshError) ||
     retry.retrying
-  )
+  ) {
     return <TabError retry={retry} />;
+  }
 
   const initials =
     `${form.firstName[0] ?? ""}${form.lastName[0] ?? ""}`.toUpperCase() || "··";
@@ -731,8 +766,9 @@ function EmailPrivacyTab() {
     endSaveRefreshGuard,
   } = useSettingsRetry();
 
-  if (settingsLoading(snapshot) && !retry.retrying)
+  if (settingsLoading(snapshot) && !retry.retrying) {
     return <TabLoading label="Loading email settings" />;
+  }
 
   if (
     !snapshot.data ||
@@ -775,7 +811,9 @@ function EmailPrivacyTab() {
       } catch {
         endSaveRefreshGuard();
 
-        if (latest.current[key] === turn) setStatus("error");
+        if (latest.current[key] === turn) {
+          setStatus("error");
+        }
       } finally {
         if (latest.current[key] === turn) {
           setPending((current) => ({ ...current, [key]: undefined }));

@@ -379,17 +379,19 @@ describe.skipIf(!ADMIN_URL)(
           const A = await eveOrg(db, `Wave3 ${table} A`);
           const B = await eveOrg(db, `Wave3 ${table} B`);
 
-          if (table === "locations")
+          if (table === "locations") {
             await db.query(
               "INSERT INTO public.locations (tenant_id, title, lat, lng, status) VALUES ($1, 'Base', 1, 2, 'draft')",
               [A],
             );
+          }
 
-          if (table === "workflow_notification_policies")
+          if (table === "workflow_notification_policies") {
             await db.query(
               "INSERT INTO public.workflow_notification_policies (tenant_id) VALUES ($1)",
               [A],
             );
+          }
 
           if (table === "post_comments") {
             const author = await member(A, "staff", "development");
@@ -424,15 +426,17 @@ describe.skipIf(!ADMIN_URL)(
             ).toEqual([]);
           }
 
-          for (const role of ["donor", "missionary"] as const)
+          for (const role of ["donor", "missionary"] as const) {
             for (const [tenant, where] of [
               [A, "the organization"],
               [B, "another organization"],
-            ] as const)
+            ] as const) {
               expect(
                 await rowsFor(await member(tenant, role)),
                 `${role} of ${where}`,
               ).toEqual([]);
+            }
+          }
         }),
     );
 
@@ -885,11 +889,12 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].id as string;
 
-          if (linkTo)
+          if (linkTo) {
             await db.query(
               "INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via) VALUES ($1, $2, $3, 'profile_backfill')",
               [A, linkTo, party],
             );
+          }
 
           return (
             await db.query(
@@ -1551,10 +1556,12 @@ describe.skipIf(!ADMIN_URL)(
         const summaries =
           "SELECT subject_id FROM public.admin_workflow_run_summaries()";
 
-        for (const who of [staff, admin])
+        for (const who of [staff, admin]) {
           expect((await asCaller(db, who, summaries)).rows).toEqual([
             { subject_id: "w4" },
           ]);
+        }
+
         expectRefused(await asCaller(db, donor, summaries), "42501");
       }));
 
@@ -1598,10 +1605,12 @@ describe.skipIf(!ADMIN_URL)(
           answer.rows.map((row) => [row.user_id, row.avatar_url]),
         );
 
-        for (const { user, avatar } of authors)
+        for (const { user, avatar } of authors) {
           expect(byUser.get(user), avatar).toBe(
             custodyImagePath(avatar) ? null : avatar,
           );
+        }
+
         expect(
           avatars.filter((avatar) => custodyImagePath(avatar)),
         ).toHaveLength(4);
@@ -1947,8 +1956,10 @@ describe.skipIf(!ADMIN_URL)(
 
           await suspend(db, T);
 
-          for (const who of [staff, admin])
+          for (const who of [staff, admin]) {
             await readsNothing(asCaller(db, who, read));
+          }
+
           expectRefused(
             await asCaller(db, admin, upsert, [
               T,
@@ -2125,15 +2136,17 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.restore_email_template_version($1::uuid, $2::uuid, 1, $3, NULL, false)",
               [T, template.id, template.version],
             ],
-          ] as Array<[string, unknown[]]>)
+          ] as Array<[string, unknown[]]>) {
             expectRefused(await asCaller(db, admin, sql, params), "42501");
+          }
+
           expect(await state()).toEqual(before);
         }));
 
       for (const handler of [
         "email/test-send.ts",
         "email/template-test-send.ts",
-      ])
+      ]) {
         it(`${handler}: the caller holds no assignment, and the mail hub refuses to read the test sender for the suspended tenant's membership`, () =>
           inTx(db, async () => {
             const T = await eveOrg(db, `Wave3 suspended ${handler}`);
@@ -2168,6 +2181,7 @@ describe.skipIf(!ADMIN_URL)(
               "42501",
             );
           }));
+      }
 
       it("pdf-templates/store.ts: the template read returns nothing, and create, update and archive leave the templates as they were", () =>
         inTx(db, async () => {
@@ -2214,8 +2228,10 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.archive_pdf_template($1::uuid, $2::uuid)",
               [T, template],
             ],
-          ] as Array<[string, unknown[]]>)
+          ] as Array<[string, unknown[]]>) {
             expectRefused(await asCaller(db, admin, sql, params), "42501");
+          }
+
           expect(await state()).toEqual(before);
         }));
     });

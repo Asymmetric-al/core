@@ -73,14 +73,19 @@ function commentOnlyLines(text, comments) {
 
     residue += text.slice(cursor, starts[line] ?? text.length);
 
-    if (/^[\s{}]*$/.test(residue)) lines += 1;
+    if (/^[\s{}]*$/.test(residue)) {
+      lines += 1;
+    }
   }
 
   return lines;
 }
 
 export function measureComments(text, file) {
-  if (!mayHoldComments(text)) return { count: 0, lines: 0 };
+  if (!mayHoldComments(text)) {
+    return { count: 0, lines: 0 };
+  }
+
   const banned = bannedIn(parseSource(text, file), text, file);
 
   return { count: banned.length, lines: commentOnlyLines(text, banned) };
@@ -99,7 +104,10 @@ function measureTree(root) {
     try {
       text = readFileSync(path.join(root, file), "utf8");
     } catch (error) {
-      if (error.code === "ENOENT") continue;
+      if (error.code === "ENOENT") {
+        continue;
+      }
+
       throw error;
     }
 
@@ -119,7 +127,9 @@ export function compareToBaseline(counts, baseline) {
     const count = counts[file] ?? 0;
     const recorded = baseline[file] ?? 0;
 
-    if (count !== recorded) mismatches.push({ file, count, recorded });
+    if (count !== recorded) {
+      mismatches.push({ file, count, recorded });
+    }
   }
 
   return mismatches.sort((a, b) => (a.file < b.file ? -1 : 1));
@@ -204,7 +214,10 @@ function resolveBase(root, requested, pushedFrom) {
 }
 
 function countAt(root, commit, file) {
-  if (!inCommentBanScope(file)) return 0;
+  if (!inCommentBanScope(file)) {
+    return 0;
+  }
+
   const text = git(root, ["show", `${commit}:${file}`]);
 
   return measureComments(text, file).count;
@@ -220,14 +233,18 @@ function findGrowth(root, base, measured) {
   for (const change of changes) {
     const count = measured.get(change.file)?.count ?? 0;
 
-    if (change.status === "D" || count === 0) continue;
+    if (change.status === "D" || count === 0) {
+      continue;
+    }
 
     const before =
       change.status === "A"
         ? 0
         : countAt(root, base, change.from ?? change.file);
 
-    if (count > before) grown.push({ file: change.file, count, before });
+    if (count > before) {
+      grown.push({ file: change.file, count, before });
+    }
   }
 
   return grown.sort((a, b) => (a.file < b.file ? -1 : 1));
@@ -236,7 +253,9 @@ function findGrowth(root, base, measured) {
 function area(file) {
   const parts = file.split("/");
 
-  if (parts.length === 1) return "(root)";
+  if (parts.length === 1) {
+    return "(root)";
+  }
 
   return parts.length === 2 ? parts[0] : `${parts[0]}/${parts[1]}`;
 }
@@ -266,7 +285,9 @@ function report(measured, log) {
   const total = { files: 0, commented: 0, comments: 0, lines: 0 };
 
   for (const [, entry] of rows) {
-    for (const key of Object.keys(total)) total[key] += entry[key];
+    for (const key of Object.keys(total)) {
+      total[key] += entry[key];
+    }
   }
 
   const table = [
@@ -304,7 +325,10 @@ function readBaseline(root) {
       readFileSync(path.join(root, commentBaselineFile), "utf8"),
     );
   } catch (error) {
-    if (error.code === "ENOENT") return {};
+    if (error.code === "ENOENT") {
+      return {};
+    }
+
     throw new Error(`Cannot read ${commentBaselineFile}: ${error.message}`, {
       cause: error,
     });
@@ -330,7 +354,9 @@ export function runCommentRatchet({
     },
   });
 
-  if (values.write && values.report) throw new Error(USAGE);
+  if (values.write && values.report) {
+    throw new Error(USAGE);
+  }
 
   const measured = measureTree(root);
 

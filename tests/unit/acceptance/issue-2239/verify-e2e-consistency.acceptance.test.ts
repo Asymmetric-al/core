@@ -322,8 +322,12 @@ describe("#2239 item 2: impossible values are rejected", () => {
     (status, attemptStatus) => {
       const odd = tcase("expected", [attempt(attemptStatus)]);
 
-      if (status === "(missing)") delete (odd as { status?: unknown }).status;
-      else set(odd, "status", status);
+      if (status === "(missing)") {
+        delete (odd as { status?: unknown }).status;
+      } else {
+        set(odd, "status", status);
+      }
+
       const suites = passingSuites();
       suites[0]!.suites![0]!.suites![0]!.specs.push(spec(A, "odd", 20, odd));
       expectReportFailure(wrapper(report(suites, PASSING_STATS), 0));

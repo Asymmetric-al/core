@@ -194,11 +194,18 @@ describe("donor portal auth and ownership", () => {
 
     const supabase = {
       from: vi.fn((table: string) => {
-        if (table === "profiles") return profileQueries.shift();
+        if (table === "profiles") {
+          return profileQueries.shift();
+        }
 
-        if (table === "account_links") return linkLookup;
+        if (table === "account_links") {
+          return linkLookup;
+        }
 
-        if (table === "donors") return donorQueries.shift();
+        if (table === "donors") {
+          return donorQueries.shift();
+        }
+
         throw new Error(`Unexpected table ${table}`);
       }),
       rpc: vi.fn(async (fn: string) => {

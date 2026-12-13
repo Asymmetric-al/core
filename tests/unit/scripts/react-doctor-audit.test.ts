@@ -185,8 +185,9 @@ function sharedRepository() {
 }
 
 afterAll(() => {
-  if (readOnlyRepository)
+  if (readOnlyRepository) {
     rmSync(readOnlyRepository, { recursive: true, force: true });
+  }
 });
 
 const changedFiles = [
@@ -572,8 +573,10 @@ describe("React Doctor changed-file view", () => {
         .map((finding: { file: string }) => finding.file),
     ).toEqual(changedFiles);
 
-    for (const file of changedFiles)
+    for (const file of changedFiles) {
       expect(report.summary).toContain(`### \`${file}\``);
+    }
+
     expect(report.summary).toContain("| `apps/admin` | 8 |");
   });
 
@@ -797,8 +800,9 @@ describe("React Doctor audit run", () => {
       [`--output=${output}`],
       root,
       fakeScanner(findingsInEveryFixtureFile(), {}, (target) => {
-        if (target === "apps/donor")
+        if (target === "apps/donor") {
           write(root, "apps/admin/stable.tsx", "export const Stable = 2;\n");
+        }
       }),
     );
 

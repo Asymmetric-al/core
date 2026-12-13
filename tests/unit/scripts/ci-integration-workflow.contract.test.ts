@@ -106,7 +106,9 @@ function laterStepsThatNeedServers(
   return names.slice(names.indexOf(step) + 1).filter((name) => {
     const block = stepBlockOf(jobYaml, name);
 
-    if (ON_FAILURE_ONLY.test(block)) return false;
+    if (ON_FAILURE_ONLY.test(block)) {
+      return false;
+    }
 
     return references.some((reference) => block.includes(reference));
   });
@@ -143,8 +145,9 @@ function scriptArgs(step: W.WorkflowStep, script: string) {
   for (const line of (step.run ?? "").split("\n")) {
     const [runner, run, name, ...args] = line.trim().split(/\s+/);
 
-    if (runner === "bun" && run === "run" && name === script)
+    if (runner === "bun" && run === "run" && name === script) {
       return args[0] === "--" ? args.slice(1) : args;
+    }
   }
 
   return undefined;
@@ -517,7 +520,10 @@ describe("ci-integration workflow contract", () => {
     for (const [index, step] of steps.entries()) {
       const stepLimit = step["timeout-minutes"];
 
-      if (stepLimit === undefined) continue;
+      if (stepLimit === undefined) {
+        continue;
+      }
+
       const label = `test-e2e / ${step.name ?? "step " + (index + 1)} has a ${stepLimit}m step timeout and a ${jobLimit}m job timeout`;
       expect(stepLimit, label).toBeGreaterThan(0);
       expect(jobLimit, label).toBeGreaterThanOrEqual(2 * Number(stepLimit));

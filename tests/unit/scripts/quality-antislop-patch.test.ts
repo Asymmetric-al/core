@@ -105,7 +105,9 @@ function lint(
     { cwd: directory, encoding: "utf8", shell: false, timeout: 60_000 },
   );
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return { filename, result };
 }
@@ -159,7 +161,9 @@ describe("Ultracite anti-slop alias scopes", () => {
   });
 
   afterAll(() => {
-    if (directory) rmSync(directory, { recursive: true, force: true });
+    if (directory) {
+      rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it.each(scopeCases)(

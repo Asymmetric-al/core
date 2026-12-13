@@ -469,7 +469,10 @@ describe("release job: Vercel steps", () => {
           GITHUB_OUTPUT: outputFile,
         };
 
-        if (mode !== undefined) env.RELEASE_APPS_MODE = mode;
+        if (mode !== undefined) {
+          env.RELEASE_APPS_MODE = mode;
+        }
+
         await runCli(["plan"], env, (line: string) => logs.push(line), {
           request: request as unknown as typeof fetch,
           listChangedFiles: (commit: string) =>
@@ -613,7 +616,10 @@ describe("release job: Vercel steps", () => {
         VERCEL_TOKEN: "token-fixture",
       };
 
-      if (badRef !== undefined) env.RELEASE_SUPABASE_PROJECT_REF = badRef;
+      if (badRef !== undefined) {
+        env.RELEASE_SUPABASE_PROJECT_REF = badRef;
+      }
+
       await expect(runCli(["deploy"], env, silent)).rejects.toThrow(
         /RELEASE_SUPABASE_PROJECT_REF/,
       );
@@ -719,8 +725,9 @@ describe("AL-2671 release job: every route of a staged deployment is asked befor
         } as Response;
       }
 
-      if (url.pathname === "/api/posts" && url.host.endsWith(".vercel.app"))
+      if (url.pathname === "/api/posts" && url.host.endsWith(".vercel.app")) {
         return new Response(null, { status: posts });
+      }
 
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
         status: 401,
@@ -853,7 +860,9 @@ describe("AL-2671 route probe fix round: the release job", () => {
       const app = url.host.split(/[-.]/)[0]!;
 
       if (url.pathname.endsWith("/api/health/migrations")) {
-        if (!reached) return new Response("<html>401</html>", { status: 401 });
+        if (!reached) {
+          return new Response("<html>401</html>", { status: 401 });
+        }
 
         const body: Record<string, unknown> = healthy({
           release: {
@@ -864,7 +873,9 @@ describe("AL-2671 route probe fix round: the release job", () => {
           cmsPool,
         }).body;
 
-        if (cmsPool === null) delete body.cmsPool;
+        if (cmsPool === null) {
+          delete body.cmsPool;
+        }
 
         return { status: 200, json: async () => body } as Response;
       }
@@ -873,8 +884,9 @@ describe("AL-2671 route probe fix round: the release job", () => {
         url.pathname.endsWith("/api/posts") &&
         url.host.endsWith(".vercel.app") &&
         app === failing
-      )
+      ) {
         return new Response(null, { status });
+      }
 
       return new Response(null, { status: routeStatus });
     });
@@ -898,7 +910,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
       log: (line: string) => logs.push(line),
     });
 
-  for (const failing of ["donor", "missionary"])
+  for (const failing of ["donor", "missionary"]) {
     it(`stops before any promotion when the ${failing === "donor" ? "second" : "third"} app's probe fails (R6)`, async () => {
       const { call, calls } = fakeVercel();
       await expect(deploy(answers({ failing }), {}, [], call)).rejects.toThrow(
@@ -906,6 +918,7 @@ describe("AL-2671 route probe fix round: the release job", () => {
       );
       expect(calls.filter((c) => c.path.includes("/promote/"))).toEqual([]);
     });
+  }
 
   it("with the switch on, still asks, never says passed, and says the front answers before most handlers load (R2)", async () => {
     const { call, calls } = fakeVercel();
@@ -1032,8 +1045,10 @@ describe("AL-2671 route probe fix round: the release job", () => {
       "https://donor-dev.vercel.app/api/posts",
     ]);
 
-    for (const c of asked)
+    for (const c of asked) {
       expect(c.headers).toEqual({ "x-vercel-protection-bypass": "bypass" });
+    }
+
     expect(logs).toContain("donor: route probe passed (2 routes).");
   });
 
@@ -1112,12 +1127,13 @@ describe("AL-2671 route probe bot fixes: a probe that found no route has not pas
     return vi.fn(async (input: URL | string, _init?: RequestInit) => {
       const url = new URL(String(input));
 
-      if (url.pathname.endsWith("/api/health/migrations"))
+      if (url.pathname.endsWith("/api/health/migrations")) {
         return {
           status: 200,
           json: async () =>
             healthy({ release: { commit, deploymentId: "dpl_1" } }).body,
         } as Response;
+      }
 
       return new Response(null, { status: 401 });
     });

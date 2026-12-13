@@ -205,11 +205,17 @@ export async function extractFundId(routeContext?: {
 }
 
 export function mapRpcErrorStatus(code: string | undefined): number {
-  if (code === "42501") return 403;
+  if (code === "42501") {
+    return 403;
+  }
 
-  if (code === "P0002") return 404;
+  if (code === "P0002") {
+    return 404;
+  }
 
-  if (code === "22023" || code === "22P02") return 400;
+  if (code === "22023" || code === "22P02") {
+    return 400;
+  }
 
   if (
     code === "40001" ||

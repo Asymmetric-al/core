@@ -105,10 +105,15 @@ export async function loadActiveEveModelPolicyBinding(input: {
       { p_tenant_id: input.tenantId, p_limit: 1 },
     );
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
+
     const catalog = platformCatalogPoliciesSchema.safeParse(data);
 
-    if (!catalog.success) return null;
+    if (!catalog.success) {
+      return null;
+    }
 
     const candidate =
       catalog.data.active_policy !== undefined
@@ -126,7 +131,9 @@ export async function loadActiveEveModelPolicyBinding(input: {
 
     const parsed = activeModelPolicyBindingRowSchema.safeParse(active);
 
-    if (!parsed.success) return null;
+    if (!parsed.success) {
+      return null;
+    }
 
     return {
       revision: parsed.data.policy_hash,
@@ -145,10 +152,15 @@ export async function loadActiveEveModelPolicyBinding(input: {
     .eq("status", "active")
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
+
   const parsed = activeModelPolicyBindingRowSchema.safeParse(data);
 
-  if (!parsed.success) return null;
+  if (!parsed.success) {
+    return null;
+  }
 
   return {
     revision: parsed.data.policy_hash,
@@ -245,7 +257,9 @@ export async function hasEveLaunchPermission(input: {
 }): Promise<boolean> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve launch store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve launch store client is unavailable.");
+  }
 
   const { data, error } = await client
     .from("eve_launch_permission_grants")
@@ -256,7 +270,9 @@ export async function hasEveLaunchPermission(input: {
     .eq("is_active", true)
     .maybeSingle();
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return data !== null;
 }
@@ -275,7 +291,9 @@ export async function createEveLaunchManifestRecord(input: {
     },
   );
 
-  if (error) launchRefusal(error);
+  if (error) {
+    launchRefusal(error);
+  }
 
   return toManifest({ reviews: [], row: data });
 }
@@ -288,7 +306,9 @@ export async function loadEveLaunchManifest(input: {
 }): Promise<EveLaunchManifestRecord | null> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve launch store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve launch store client is unavailable.");
+  }
 
   const [{ data, error }, reviewResult] = await Promise.all([
     client
@@ -306,11 +326,17 @@ export async function loadEveLaunchManifest(input: {
       .eq("tenant_id", input.tenantId),
   ]);
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
-  if (reviewResult.error) throw new Error(reviewResult.error.message);
+  if (reviewResult.error) {
+    throw new Error(reviewResult.error.message);
+  }
 
-  if (!data) return null;
+  if (!data) {
+    return null;
+  }
 
   return withCurrentReadiness(
     toManifest({
@@ -329,7 +355,9 @@ export async function loadEveLaunchAdminView(input: {
 }): Promise<EveLaunchAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
 
-  if (!client) throw new Error("Eve launch store client is unavailable.");
+  if (!client) {
+    throw new Error("Eve launch store client is unavailable.");
+  }
 
   const [manifestResult, reviewResult, launchResult, canReview, canActivate] =
     await Promise.all([
@@ -372,11 +400,18 @@ export async function loadEveLaunchAdminView(input: {
       }),
     ]);
 
-  if (manifestResult.error) throw new Error(manifestResult.error.message);
+  if (manifestResult.error) {
+    throw new Error(manifestResult.error.message);
+  }
 
-  if (reviewResult.error) throw new Error(reviewResult.error.message);
+  if (reviewResult.error) {
+    throw new Error(reviewResult.error.message);
+  }
 
-  if (launchResult.error) throw new Error(launchResult.error.message);
+  if (launchResult.error) {
+    throw new Error(launchResult.error.message);
+  }
+
   const reviews = (reviewResult.data ?? []).map(toReview);
 
   return {
@@ -415,7 +450,10 @@ export async function expireEveLaunchCanaries(input: {
     p_limit: 100,
   });
 
-  if (listed.error) throw new Error(listed.error.message);
+  if (listed.error) {
+    throw new Error(listed.error.message);
+  }
+
   let expired = 0;
 
   for (const launch of dueCanarySchema.parse(listed.data ?? [])) {
@@ -423,17 +461,28 @@ export async function expireEveLaunchCanaries(input: {
       p_launch_id: launch.id,
     });
 
-    if (error) throw new Error(error.message);
+    if (error) {
+      throw new Error(error.message);
+    }
+
     const answer = canaryExpirySchema.parse(data);
 
-    if ("outcome" in answer) continue;
+    if ("outcome" in answer) {
+      continue;
+    }
 
-    if (answer.tenant_id !== launch.tenant_id || answer.launch_id !== launch.id)
+    if (
+      answer.tenant_id !== launch.tenant_id ||
+      answer.launch_id !== launch.id
+    ) {
       throw new Error(
         "The launch watchdog was answered for another organization than the launch it listed.",
       );
+    }
 
-    if (answer.expired) expired += 1;
+    if (answer.expired) {
+      expired += 1;
+    }
   }
 
   return expired;

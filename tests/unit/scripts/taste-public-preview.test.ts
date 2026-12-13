@@ -29,7 +29,7 @@ async function fixture() {
   roots.push(root);
   await mkdir(path.join(root, "scripts/lib"), { recursive: true });
 
-  for (const name of ["inspect", "scenes"])
+  for (const name of ["inspect", "scenes"]) {
     await cp(
       path.join(
         repo,
@@ -38,6 +38,7 @@ async function fixture() {
       ),
       path.join(root, "scripts", name + ".mjs"),
     );
+  }
 
   for (const relative of ["SKILL.md", "references/scenes.md"]) {
     const from = path.join(
@@ -57,8 +58,10 @@ async function fixture() {
 afterEach(async () => {
   vi.restoreAllMocks();
 
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
+
   vi.unstubAllGlobals();
 });
 
@@ -87,8 +90,9 @@ describe("Core taste browser boundaries", () => {
       [Infinity, "desktop"],
       [0, "../../outside"],
       [0, "/outside"],
-    ])
+    ]) {
       expect(() => sceneScreenshotName(index, label)).toThrow();
+    }
   });
   it("renders contact-sheet labels as literal text", async () => {
     const dom = new JSDOM("<!doctype html><body></body>");
@@ -227,8 +231,10 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     expect(report.findings).toEqual([]);
     expect(JSON.parse(result.stdout)).toEqual(report);
 
-    for (const image of [report.images[0].fold, ...report.images[0].pages])
+    for (const image of [report.images[0].fold, ...report.images[0].pages]) {
       expect(await readFile(image, "utf8")).toBe("synthetic screenshot");
+    }
+
     expect(
       JSON.parse(
         await readFile(path.join(root, "browser-events.json"), "utf8"),
@@ -250,10 +256,11 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       "scripts/inspect.mjs",
       "scripts/scenes.mjs",
       "scripts/lib/preview-boundary.mjs",
-    ])
+    ]) {
       expect(await readFile(path.join(root, file), "utf8")).toBe(
         await readFile(path.join(source, file), "utf8"),
       );
+    }
 
     for (const relative of ["SKILL.md", "references/scenes.md"]) {
       const document = await readFile(path.join(root, relative), "utf8");

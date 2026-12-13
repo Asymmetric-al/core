@@ -81,14 +81,19 @@ function dropFocusLikeABrowser() {
   const observer = new MutationObserver(() => {
     const focused = document.activeElement;
 
-    if (!(focused instanceof HTMLElement) || focused === document.body) return;
+    if (!(focused instanceof HTMLElement) || focused === document.body) {
+      return;
+    }
 
     const unfocusable =
       focused.matches(":disabled") ||
       (focused.getAttribute("contenteditable") === "false" &&
         !focused.hasAttribute("tabindex"));
 
-    if (!unfocusable) return;
+    if (!unfocusable) {
+      return;
+    }
+
     drops.push(
       focused.getAttribute("aria-label") ?? focused.textContent ?? "element",
     );
@@ -270,7 +275,10 @@ async function focusedEditorWith(name: string, html: string) {
   // Tiptap keeps its editor on the editor element for tests.
   const editor = (textbox as HTMLElement & { editor?: Editor }).editor;
 
-  if (!editor) throw new Error(`No editor behind ${name}`);
+  if (!editor) {
+    throw new Error(`No editor behind ${name}`);
+  }
+
   await act(async () => {
     editor.commands.setContent(html);
     editor.commands.focus("end");

@@ -218,14 +218,20 @@ function stubSession(
       then: async (resolve) => {
         const answer = answers[fn];
 
-        if (!answer) throw new Error(`unexpected rpc ${fn}`);
+        if (!answer) {
+          throw new Error(`unexpected rpc ${fn}`);
+        }
+
         const value = typeof answer === "function" ? answer(pages++) : answer;
         let data = value.data ?? null;
 
-        if (range && Array.isArray(data))
+        if (range && Array.isArray(data)) {
           data = data.slice(range[0], range[1] + 1);
+        }
 
-        if (Array.isArray(data)) data = data.slice(0, cap);
+        if (Array.isArray(data)) {
+          data = data.slice(0, cap);
+        }
 
         return resolve({
           data,
@@ -269,7 +275,9 @@ async function read(response: Response) {
     unknown
   >;
 
-  if (requestId !== undefined) expect(typeof requestId).toBe("string");
+  if (requestId !== undefined) {
+    expect(typeof requestId).toBe("string");
+  }
 
   return body;
 }
@@ -357,8 +365,10 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
     expect(body.workers.map((w) => w.assignmentId)).toEqual(ids);
     expect(rpc.orders.length).toBeGreaterThan(1);
 
-    for (const order of rpc.orders)
+    for (const order of rpc.orders) {
       expect(order).toEqual(["display_name", "assignment_id"]);
+    }
+
     expect(rpc.ranges[0]?.[0]).toBe(0);
     expect(rpc.ranges.map(([from]) => from)).toEqual([0, 2, 4, 5]);
   });
@@ -1139,8 +1149,9 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
 
       expect(h.auditLog).not.toHaveBeenCalled();
 
-      for (const spy of [consoleError, consoleLog, h.captureError])
+      for (const spy of [consoleError, consoleLog, h.captureError]) {
         expect(JSON.stringify(spy.mock.calls)).not.toContain(SECRET);
+      }
     } finally {
       consoleError.mockRestore();
       consoleLog.mockRestore();
@@ -1239,8 +1250,9 @@ describe("AL-2678 WP5 part 2-r2b1: the workers' routes (contract, error map, ali
         p_assignment_id: WORKER,
       });
 
-      for (const spy of [consoleError, h.captureError])
+      for (const spy of [consoleError, h.captureError]) {
         expect(JSON.stringify(spy.mock.calls)).not.toContain(SECRET);
+      }
     } finally {
       consoleError.mockRestore();
     }

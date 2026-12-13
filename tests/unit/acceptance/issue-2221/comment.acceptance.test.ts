@@ -286,12 +286,14 @@ describe("#2221 ruling 1: delete-then-create; never edit in place; never touch o
     expectModelled(out);
 
     for (const call of out.writes) {
-      if (call.method === "DELETE") expect(call.path).toBe(H.commentPath(108));
-      else
+      if (call.method === "DELETE") {
+        expect(call.path).toBe(H.commentPath(108));
+      } else {
         expect([call.method, call.path]).toEqual([
           "POST",
           H.issueCommentsPath(PR_A.number),
         ]);
+      }
     }
   });
 });

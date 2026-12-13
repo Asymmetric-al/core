@@ -65,7 +65,9 @@ test.afterAll(async () => {
 async function mount(page: Page) {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -326,7 +328,9 @@ test("an open multiple combobox follows the combobox pattern and keeps its selec
     ["ArrowUp", "Prayer request"],
     ["ArrowUp", "Billing"],
   ] as const) {
-    if (key) await page.keyboard.press(key);
+    if (key) {
+      await page.keyboard.press(key);
+    }
 
     if (name) {
       await expect(search).toHaveAttribute(

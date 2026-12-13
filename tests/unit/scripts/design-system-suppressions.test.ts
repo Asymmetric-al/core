@@ -132,7 +132,9 @@ function lint(
     timeout: 20_000,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status,
@@ -162,7 +164,9 @@ function baseline(root: string) {
     timeout: 20_000,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return result;
 }
@@ -175,8 +179,9 @@ function suppressionText(root: string) {
 }
 
 afterEach(() => {
-  for (const root of fixtures.splice(0))
+  for (const root of fixtures.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe("native design-system suppressions", () => {

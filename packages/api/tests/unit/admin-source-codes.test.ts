@@ -62,7 +62,9 @@ function makeFakeSession(options: {
       return builder;
     }),
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
-      if (options.rpcHandler) return options.rpcHandler(fn, args);
+      if (options.rpcHandler) {
+        return options.rpcHandler(fn, args);
+      }
 
       return { data: null, error: null };
     }),

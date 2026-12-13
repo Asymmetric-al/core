@@ -66,7 +66,9 @@ function payloadRouter(): RouterAdapterContextValue["router"] {
     </NextRouterAdapter>,
   );
 
-  if (!router) throw new Error("no router adapter");
+  if (!router) {
+    throw new Error("no router adapter");
+  }
 
   return router;
 }

@@ -75,7 +75,10 @@ function trackedStream(totalBytes: number, chunkBytes = MiB) {
   const stream = new ReadableStream<Uint8Array>(
     {
       pull(controller) {
-        if (remaining <= 0) return controller.close();
+        if (remaining <= 0) {
+          return controller.close();
+        }
+
         const size = Math.min(chunkBytes, remaining);
         remaining -= size;
         stats.pulled += size;
@@ -222,7 +225,9 @@ describe("#2308 upload body cap", () => {
 
       const headers: Record<string, string> = { "content-type": contentType };
 
-      if (withLength) headers["content-length"] = String(bytes.byteLength);
+      if (withLength) {
+        headers["content-length"] = String(bytes.byteLength);
+      }
 
       const response = await POST(upload(bytes, headers));
 

@@ -294,7 +294,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     });
 
     mocks.sessionRpc.mockImplementation(async (fn: string) => {
-      if (fn === "resolve_staff_media_access") return { data: [], error: null };
+      if (fn === "resolve_staff_media_access") {
+        return { data: [], error: null };
+      }
 
       if (fn === "resolve_signed_in_media_tenant") {
         return {
@@ -303,8 +305,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         };
       }
 
-      if (fn === "resolve_signed_in_media_access")
+      if (fn === "resolve_signed_in_media_access") {
         return { data: true, error: null };
+      }
 
       return { data: null, error: null };
     });
@@ -323,7 +326,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     mocks.readMediaVariant.mockClear();
     mocks.sessionRpc.mockImplementation(async (fn: string) => {
-      if (fn === "resolve_staff_media_access") return { data: [], error: null };
+      if (fn === "resolve_staff_media_access") {
+        return { data: [], error: null };
+      }
 
       if (fn === "resolve_signed_in_media_tenant") {
         return {
@@ -332,8 +337,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         };
       }
 
-      if (fn === "resolve_signed_in_media_access")
+      if (fn === "resolve_signed_in_media_access") {
         return { data: false, error: null };
+      }
 
       return { data: null, error: null };
     });
@@ -728,7 +734,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
         const entry = storedBlobs.get(key);
 
-        if (!entry) return { data: null, error: { message: "not found" } };
+        if (!entry) {
+          return { data: null, error: { message: "not found" } };
+        }
 
         return {
           data: new Blob([new Uint8Array(entry.bytes)], { type: entry.mime }),
@@ -750,7 +758,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       info: async (key: string) => {
         const entry = storedBlobs.get(key);
 
-        if (!entry) return { data: null, error: { message: "not found" } };
+        if (!entry) {
+          return { data: null, error: { message: "not found" } };
+        }
 
         return {
           data: { size: entry.bytes.byteLength, contentType: entry.mime },
@@ -992,7 +1002,9 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         const chain: Record<string, unknown> = {
           select: () => chain,
           eq: (col: string, val: string) => {
-            if (col === "tenant_id") tenantFilter = val;
+            if (col === "tenant_id") {
+              tenantFilter = val;
+            }
 
             return chain;
           },

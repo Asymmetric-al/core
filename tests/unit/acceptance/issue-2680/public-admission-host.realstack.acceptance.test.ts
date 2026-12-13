@@ -63,7 +63,10 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(names.rows).toHaveLength(2);
 
-      for (const row of names.rows) generations.set(row.host, row.generation);
+      for (const row of names.rows) {
+        generations.set(row.host, row.generation);
+      }
+
       await db.query(
         "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
         [id.TA, id.hosts.account],

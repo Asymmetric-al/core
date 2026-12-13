@@ -70,9 +70,11 @@ vi.mock("node:fs", async (original) => {
         ? state.files.get(String(file))
         : (actual.readFileSync as any)(file, ...args),
     writeFileSync: (file: any, data: any, ...args: any[]) => {
-      if (String(file).startsWith("/materials/"))
+      if (String(file).startsWith("/materials/")) {
         state.files.set(String(file), String(data));
-      else (actual.writeFileSync as any)(file, data, ...args);
+      } else {
+        (actual.writeFileSync as any)(file, data, ...args);
+      }
     },
   };
 });
@@ -272,12 +274,15 @@ async function runScript(script: "feedback-facts" | "readiness") {
   state.output = null;
 
   try {
-    if (script === "feedback-facts")
+    if (script === "feedback-facts") {
       await import("../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts");
-    else
+    } else {
       await import("../../../scripts/archon-factory/pack/deliver/scripts/readiness.ts");
+    }
   } catch (error) {
-    if (error !== EXIT) throw error;
+    if (error !== EXIT) {
+      throw error;
+    }
   }
 
   expect(state.output).not.toBeNull();
@@ -320,17 +325,19 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     async (refusal) => {
       authorizeMerge();
 
-      if (refusal === "throw")
+      if (refusal === "throw") {
         state.github.merge.mockRejectedValue(
           Object.assign(new Error("Protection refused merge"), {
             outcome: "refused",
           }),
         );
-      else
+      } else {
         state.github.merge.mockResolvedValue({
           merged: false,
           message: "Protection refused merge",
         });
+      }
+
       await runScript("feedback-facts");
       expect(await runScript("readiness")).toMatchObject({
         verdict: "BLOCKED",
@@ -768,8 +775,10 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     const output = await runScript("feedback-facts");
     expect(output.dispose).toBe("yes");
 
-    for (const live of threads)
+    for (const live of threads) {
       expect(output.samson_assignment).toContain(live.comments.nodes[1].body);
+    }
+
     expect(output.samson_assignment).not.toContain(
       "characters omitted; read the full file",
     );
@@ -794,8 +803,10 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         lastComment: "C51",
       };
 
-      if (scenario === "oversized")
+      if (scenario === "oversized") {
         documents.get("core/issues/7/feedback").value.dispositions = {};
+      }
+
       const output = await runScript("feedback-facts");
       expect(output).toMatchObject({ dispose: "no", samson_assignment: "" });
       expect(entries["feedback-facts"].blocked.code).toBe(
@@ -838,20 +849,29 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         lastComment: "C1",
       };
 
-      if (scenario === "same-revision") disposition.acceptanceRevision = AFTER;
+      if (scenario === "same-revision") {
+        disposition.acceptanceRevision = AFTER;
+      }
 
-      if (scenario === "stale-micaiah")
+      if (scenario === "stale-micaiah") {
         value.reviews.micaiah.acceptance = BEFORE;
+      }
 
-      if (scenario === "stale-luke") value.reviews.luke.acceptance = BEFORE;
+      if (scenario === "stale-luke") {
+        value.reviews.luke.acceptance = BEFORE;
+      }
 
-      if (scenario === "incomplete-final") value.final.taskStatus = "BLOCKED";
+      if (scenario === "incomplete-final") {
+        value.final.taskStatus = "BLOCKED";
+      }
 
-      if (scenario === "missing-original")
+      if (scenario === "missing-original") {
         delete disposition.acceptanceRevision;
+      }
 
-      if (scenario === "unchanged-implementation")
+      if (scenario === "unchanged-implementation") {
         disposition.action = "fix-implementation";
+      }
 
       if (scenario === "carried-implementation") {
         disposition.action = "fix-implementation";

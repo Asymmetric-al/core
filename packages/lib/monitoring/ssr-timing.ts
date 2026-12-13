@@ -47,7 +47,9 @@ export function getAverageSSRTime(route?: string) {
     ? metricsBuffer.filter((m) => m.route === route)
     : metricsBuffer;
 
-  if (filtered.length === 0) return 0;
+  if (filtered.length === 0) {
+    return 0;
+  }
 
   return filtered.reduce((sum, m) => sum + m.duration, 0) / filtered.length;
 }

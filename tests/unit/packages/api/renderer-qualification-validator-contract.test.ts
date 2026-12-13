@@ -66,8 +66,9 @@ function assistiveTechnologyTool(
     (candidate) => candidate.category === "assistive_technology",
   );
 
-  if (!tool)
+  if (!tool) {
     throw new Error("Fixture is missing the assistive-technology tool");
+  }
 
   return tool;
 }
@@ -121,7 +122,9 @@ describe("renderer qualification validator evidence contract", () => {
         const input = structuredClone(buildFixtureContestInput());
         const tool = mutableValidators(input)[0];
 
-        if (!tool) throw new Error("Fixture is missing validators");
+        if (!tool) {
+          throw new Error("Fixture is missing validators");
+        }
 
         if (invalidValue === undefined) {
           delete tool[field];
@@ -150,7 +153,10 @@ describe("renderer qualification validator evidence contract", () => {
     const floatingStacks =
       assistiveTechnologyTool(floating).assistive_technology_stacks;
 
-    if (!floatingStacks) throw new Error("Fixture is missing AT stacks");
+    if (!floatingStacks) {
+      throw new Error("Fixture is missing AT stacks");
+    }
+
     floatingStacks[1].viewer.version = "TBD-2026";
     expect(issueCodes(floating)).toContain(
       "assistive_technology_stack_invalid",
@@ -164,7 +170,10 @@ describe("renderer qualification validator evidence contract", () => {
     const duplicatedStacks =
       assistiveTechnologyTool(duplicated).assistive_technology_stacks;
 
-    if (!duplicatedStacks) throw new Error("Fixture is missing AT stacks");
+    if (!duplicatedStacks) {
+      throw new Error("Fixture is missing AT stacks");
+    }
+
     duplicatedStacks[1] = {
       ...structuredClone(duplicatedStacks[0]),
       stack_id: "secondary",
@@ -191,7 +200,10 @@ describe("renderer qualification validator evidence contract", () => {
     const deferredStacks =
       assistiveTechnologyTool(deferredName).assistive_technology_stacks;
 
-    if (!deferredStacks) throw new Error("Fixture is missing AT stacks");
+    if (!deferredStacks) {
+      throw new Error("Fixture is missing AT stacks");
+    }
+
     deferredStacks[1].viewer.name = "independently chosen viewer";
     expect(issueCodes(deferredName)).toContain(
       "assistive_technology_stack_invalid",
@@ -215,7 +227,10 @@ describe("renderer qualification validator evidence contract", () => {
     const divergentStacks =
       assistiveTechnologyTool(divergentTasks).assistive_technology_stacks;
 
-    if (!divergentStacks) throw new Error("Fixture is missing AT stacks");
+    if (!divergentStacks) {
+      throw new Error("Fixture is missing AT stacks");
+    }
+
     divergentStacks[1].task_protocol.digest = syntheticDigest(
       "different-secondary-task-protocol",
     );
@@ -237,7 +252,10 @@ describe("renderer qualification validator evidence contract", () => {
     const stacks =
       assistiveTechnologyTool(reordered).assistive_technology_stacks;
 
-    if (!stacks) throw new Error("Fixture is missing AT stacks");
+    if (!stacks) {
+      throw new Error("Fixture is missing AT stacks");
+    }
+
     const taskProtocol = stacks[0].task_protocol;
     stacks[1].task_protocol = {
       digest: taskProtocol.digest,
@@ -258,7 +276,10 @@ describe("renderer qualification validator evidence contract", () => {
     const changedExecutable = structuredClone(buildFixtureContestInput());
     const firstTool = mutableValidators(changedExecutable)[0];
 
-    if (!firstTool) throw new Error("Fixture is missing validators");
+    if (!firstTool) {
+      throw new Error("Fixture is missing validators");
+    }
+
     firstTool.executable_digest = syntheticDigest("different-validator-binary");
     expect(
       freezeRendererQualificationCharter(changedExecutable).manifest_digest,
@@ -267,7 +288,10 @@ describe("renderer qualification validator evidence contract", () => {
     const changedConfiguration = structuredClone(buildFixtureContestInput());
     const configuredTool = mutableValidators(changedConfiguration)[0];
 
-    if (!configuredTool) throw new Error("Fixture is missing validators");
+    if (!configuredTool) {
+      throw new Error("Fixture is missing validators");
+    }
+
     configuredTool.configuration_digest = syntheticDigest(
       "different-validator-configuration",
     );
@@ -281,7 +305,10 @@ describe("renderer qualification validator evidence contract", () => {
       changedSecondaryStack,
     ).assistive_technology_stacks;
 
-    if (!stacks) throw new Error("Fixture is missing AT stacks");
+    if (!stacks) {
+      throw new Error("Fixture is missing AT stacks");
+    }
+
     stacks[1].viewer.version = "140.0.1";
     expect(
       freezeRendererQualificationCharter(changedSecondaryStack).manifest_digest,
@@ -309,7 +336,10 @@ describe("renderer qualification validator evidence contract", () => {
       const rules = input.evidence_rules as EvidenceRulesWithWarningPolicy;
       const policy = rules.validator_warning_policy;
 
-      if (!policy) throw new Error("Fixture is missing the warning policy");
+      if (!policy) {
+        throw new Error("Fixture is missing the warning policy");
+      }
+
       policy[field] = false;
 
       expect(issueCodes(input)).toContain("protocol_fixed_field_changed");
@@ -324,7 +354,10 @@ describe("renderer qualification validator evidence contract", () => {
       policyException.evidence_rules as EvidenceRulesWithWarningPolicy
     ).validator_warning_policy;
 
-    if (!policy) throw new Error("Fixture is missing the warning policy");
+    if (!policy) {
+      throw new Error("Fixture is missing the warning policy");
+    }
+
     Object.assign(policy, {
       suppression_allowed_for: ["PAC", "veraPDF"],
     });

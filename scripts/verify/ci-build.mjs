@@ -178,7 +178,9 @@ export function getAppBuildStep(
   if (platform === "win32" || analyze) {
     const args = ["run", "--cwd", app.cwd, "build"];
 
-    if (analyze) args.push("--analyze");
+    if (analyze) {
+      args.push("--analyze");
+    }
 
     return createBuildStep(app.id, "bun", args, { strict });
   }
@@ -243,8 +245,9 @@ const FAILED_APPS_FILE = "ci-build-failed-apps";
 
 /** Where a failed app build is recorded: GitHub Actions only, never Vercel. */
 export function failedAppsRecordPath(env = process.env) {
-  if (env.GITHUB_ACTIONS !== "true" || env.VERCEL || !env.RUNNER_TEMP)
+  if (env.GITHUB_ACTIONS !== "true" || env.VERCEL || !env.RUNNER_TEMP) {
     return null;
+  }
 
   return path.join(env.RUNNER_TEMP, FAILED_APPS_FILE);
 }
@@ -252,7 +255,9 @@ export function failedAppsRecordPath(env = process.env) {
 function recordFailedApp(app, env = process.env) {
   const file = failedAppsRecordPath(env);
 
-  if (!file) return;
+  if (!file) {
+    return;
+  }
 
   try {
     appendFileSync(file, `${app.id}\n`);
@@ -270,30 +275,36 @@ export function planDebugPrerender({
 } = {}) {
   const file = failedAppsRecordPath(env);
 
-  if (!file)
+  if (!file) {
     return {
       steps: [],
       reason:
         "debug prerender rebuilds run only in GitHub Actions, never on Vercel",
     };
+  }
+
   let text;
 
   try {
     text = read(file);
   } catch (error) {
-    if (error?.code !== "ENOENT") throw error;
+    if (error?.code !== "ENOENT") {
+      throw error;
+    }
+
     text = "";
   }
 
   const ids = new Set(text.split(/\r?\n/).map((line) => line.trim()));
   const apps = NEXT_APPS.filter((app) => ids.has(app.id));
 
-  if (apps.length === 0)
+  if (apps.length === 0) {
     return {
       steps: [],
       reason:
         "no app build failed (the failure came earlier); nothing to rebuild",
     };
+  }
 
   return {
     steps: apps.map(getDebugPrerenderStep),
@@ -342,7 +353,9 @@ function isNextBuildRunning() {
     },
   );
 
-  if (result.status !== 0) return false;
+  if (result.status !== 0) {
+    return false;
+  }
 
   return result.stdout
     .split(/\r?\n/)
@@ -353,7 +366,10 @@ function waitForNextBuildsToExit() {
   const maxAttempts = 30;
 
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
-    if (!isNextBuildRunning()) return true;
+    if (!isNextBuildRunning()) {
+      return true;
+    }
+
     sleepSeconds(1);
   }
 
@@ -371,7 +387,9 @@ export function findStaleNextLockFiles(root = REPO_ROOT, apps = NEXT_APPS) {
   for (const app of apps) {
     const nextDir = path.join(root, app.nextDir);
 
-    if (!existsSync(nextDir)) continue;
+    if (!existsSync(nextDir)) {
+      continue;
+    }
 
     collectLockFiles(nextDir, lockFiles, path.join(nextDir, "dev"));
   }
@@ -386,7 +404,10 @@ function collectLockFiles(directory, lockFiles, devDirectory) {
     const entryPath = path.join(directory, entry.name);
 
     if (entry.isDirectory()) {
-      if (entryPath === devDirectory) continue;
+      if (entryPath === devDirectory) {
+        continue;
+      }
+
       collectLockFiles(entryPath, lockFiles, devDirectory);
     } else if (entry.isFile() && entry.name === "lock") {
       lockFiles.push(entryPath);
@@ -397,7 +418,9 @@ function collectLockFiles(directory, lockFiles, devDirectory) {
 function clearStaleNextLocks() {
   const lockFiles = findStaleNextLockFiles();
 
-  if (lockFiles.length === 0) return;
+  if (lockFiles.length === 0) {
+    return;
+  }
 
   if (isNextBuildRunning()) {
     console.log("Waiting for active Next build process to release locks...");
@@ -496,7 +519,9 @@ const isDirectExecution =
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
 if (isDirectExecution) {
-  if (process.argv.includes("--debug-prerender"))
+  if (process.argv.includes("--debug-prerender")) {
     process.exit(debugPrerender());
+  }
+
   main();
 }

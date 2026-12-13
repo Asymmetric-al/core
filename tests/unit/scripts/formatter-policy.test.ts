@@ -81,16 +81,20 @@ it("keeps protected bytes and ordering, but formats the currency mirror", async 
     const listed = run("--list-different");
     expect(listed.status, listed.stderr).toBe(1);
 
-    for (const file of protectedPaths)
+    for (const file of protectedPaths) {
       expect(listed.stdout.replaceAll("\\", "/")).not.toContain(file);
+    }
+
     expect(listed.stdout.replaceAll("\\", "/")).toContain(mirror);
     const written = run("--write");
     expect(written.status, written.stderr).toBe(0);
 
-    for (const file of protectedPaths)
+    for (const file of protectedPaths) {
       expect(await readFile(path.join(root, file), "utf8")).toBe(
         "const  value=1\r\n",
       );
+    }
+
     expect(await readFile(path.join(root, mirror), "utf8")).toBe(
       "const value = 1;\n",
     );

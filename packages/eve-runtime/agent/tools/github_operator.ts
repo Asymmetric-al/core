@@ -54,7 +54,9 @@ async function isAuthorizedGithubSender(
 ): Promise<boolean> {
   const id = /^github:(\d+)$/u.exec(principalId)?.[1];
 
-  if (!id) return false;
+  if (!id) {
+    return false;
+  }
 
   return authorizeEveGithubActor({
     actor: { id: Number(id), login, type: userType },

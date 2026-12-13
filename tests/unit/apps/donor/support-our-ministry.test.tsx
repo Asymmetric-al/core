@@ -92,7 +92,9 @@ afterEach(() => {
 async function renderSection(host = HOST) {
   const node = (await SupportOurMinistry({ host })) as ReactNode;
 
-  if (node === null) return null;
+  if (node === null) {
+    return null;
+  }
 
   return render(
     <DocumentPolicyBoundary pages={POLICY_PAGE_PATHS.donor}>
@@ -215,7 +217,9 @@ function sourceFiles(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = path.join(dir, name);
 
-    if (statSync(full).isDirectory()) return sourceFiles(full);
+    if (statSync(full).isDirectory()) {
+      return sourceFiles(full);
+    }
 
     return /\.(ts|tsx)$/.test(name) ? [full] : [];
   });
@@ -235,10 +239,11 @@ describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the 
 
     expect(calls.length).toBeGreaterThan(0);
 
-    for (const call of calls)
+    for (const call of calls) {
       expect(call).toMatch(
         /: \/checkout\?(fund_id|missionary_id)=\$\{encodeURIComponent\([\w.]+\.(id|fundId|workerId)\)\}$/,
       );
+    }
   });
 
   it("no public call to give names a fund in its address", () => {

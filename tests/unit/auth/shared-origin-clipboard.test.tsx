@@ -111,7 +111,10 @@ describe.each(["missionary", "donor"] as const)(
               /^asym_clipboard_reset=1; Path=\/; SameSite=lax$/i,
             );
             document.cookie = mark!;
-          } else expect(mark).toBeUndefined();
+          } else {
+            expect(mark).toBeUndefined();
+          }
+
           render(<PayloadClipboardGuard />);
           expect(localStorage.getItem("_payloadClipboard")).toBe(
             mode === "1" ? null : "first person's copied block",

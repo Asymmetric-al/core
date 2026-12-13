@@ -29,7 +29,9 @@ function readConfigSections(): Map<string, Map<string, string>> {
 
     const entry = line.match(/^([a-z_]+)\s*=\s*(.+)$/);
 
-    if (entry) current.set(entry[1]!, entry[2]!.trim());
+    if (entry) {
+      current.set(entry[1]!, entry[2]!.trim());
+    }
   }
 
   return sections;

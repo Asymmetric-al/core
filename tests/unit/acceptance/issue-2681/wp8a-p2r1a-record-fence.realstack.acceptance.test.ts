@@ -71,7 +71,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const got: string[] = [];
 
-        for (const who of ["service_role", "postgres"])
+        for (const who of ["service_role", "postgres"]) {
           for (const assignment of assignments) {
             await role(db, who === "postgres" ? null : who);
             got.push(
@@ -85,6 +85,7 @@ describe.skipIf(!ADMIN_URL)(
             );
             await role(db, null);
           }
+        }
 
         expect(got).toEqual(
           ["service_role", "postgres"].flatMap((who) =>
@@ -297,10 +298,11 @@ describe.skipIf(!ADMIN_URL)(
           "REVOKE INSERT (max_attempts) ON TABLE public.donation_saga_outbox FROM tenant_guard",
         );
 
-        for (const i of [linked, parked, dead, refused, waiting])
+        for (const i of [linked, parked, dead, refused, waiting]) {
           expect(await claim(db, i.operationId)).toMatchObject({
             outcome: "claimed",
           });
+        }
 
         const outcomes = [
           (

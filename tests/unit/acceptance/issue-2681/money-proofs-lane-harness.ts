@@ -78,14 +78,16 @@ export async function removeTenantsAndLogins(
 
       await db.query("SET LOCAL session_replication_role = replica");
 
-      for (const g of guards)
+      for (const g of guards) {
         await db.query(`ALTER TABLE ${g.tbl} DISABLE TRIGGER ${g.trigger}`);
+      }
 
-      for (const table of tables)
+      for (const table of tables) {
         await db.query(
           `DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`,
           [tenants],
         );
+      }
 
       if (
         (
@@ -93,26 +95,32 @@ export async function removeTenantsAndLogins(
             "SELECT to_regclass('storage.objects') IS NOT NULL AS present",
           )
         ).rows[0].present
-      )
+      ) {
         await db.query(
           "DELETE FROM storage.objects WHERE pg_catalog.split_part(name, '/', 1) = ANY($1::text[])",
           [tenants],
         );
+      }
+
       await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
         tenants,
       ]);
 
-      for (const g of guards)
+      for (const g of guards) {
         await db.query(
           `ALTER TABLE ${g.tbl} ENABLE ALWAYS TRIGGER ${g.trigger}`,
         );
+      }
+
       await db.query("SET LOCAL session_replication_role = origin");
     }
 
-    if (users.length > 0)
+    if (users.length > 0) {
       await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
         users,
       ]);
+    }
+
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");
@@ -134,7 +142,9 @@ export async function leftovers(
       )
     ).rows[0].n as number;
 
-    if (n > 0) counts[table] = n;
+    if (n > 0) {
+      counts[table] = n;
+    }
   }
 
   const objects = (
@@ -144,7 +154,9 @@ export async function leftovers(
     )
   ).rows[0].n as number;
 
-  if (objects > 0) counts["storage.objects"] = objects;
+  if (objects > 0) {
+    counts["storage.objects"] = objects;
+  }
 
   const logins = (
     await db.query(
@@ -153,7 +165,9 @@ export async function leftovers(
     )
   ).rows[0].n as number;
 
-  if (logins > 0) counts["auth.users"] = logins;
+  if (logins > 0) {
+    counts["auth.users"] = logins;
+  }
 
   return counts;
 }

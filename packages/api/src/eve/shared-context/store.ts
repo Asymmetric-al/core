@@ -143,7 +143,9 @@ function claimRpcPayload(claim: EveSharedContextClaim) {
 }
 
 function conflictRpcPayload(conflict: EveSharedContextConflict | undefined) {
-  if (!conflict) return null;
+  if (!conflict) {
+    return null;
+  }
 
   return {
     id: conflict.id,
@@ -161,7 +163,9 @@ async function loadResolutions(input: {
   client: AdminSupabaseClient | RequestSessionClient;
   tenantId: string;
 }): Promise<Map<string, EveSharedContextResolution>> {
-  if (input.conflictIds.length === 0) return new Map();
+  if (input.conflictIds.length === 0) {
+    return new Map();
+  }
 
   const { data, error } = await input.client
     .from("eve_shared_context_resolutions")
@@ -171,7 +175,9 @@ async function loadResolutions(input: {
     .eq("tenant_id", input.tenantId)
     .in("conflict_id", input.conflictIds);
 
-  if (error) throw new Error(error.message);
+  if (error) {
+    throw new Error(error.message);
+  }
 
   return new Map(
     (data ?? []).map((row) => {
@@ -196,9 +202,14 @@ function createSharedContextReader(
         .eq("id", conflictId)
         .maybeSingle();
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        throw new Error(error.message);
+      }
 
-      if (!data) return null;
+      if (!data) {
+        return null;
+      }
+
       const conflict = toConflict(data);
 
       const resolutions = await loadResolutions({
@@ -229,9 +240,14 @@ function createSharedContextReader(
           .order("created_at", { ascending: true }),
       ]);
 
-      if (claimsResult.error) throw new Error(claimsResult.error.message);
+      if (claimsResult.error) {
+        throw new Error(claimsResult.error.message);
+      }
 
-      if (conflictsResult.error) throw new Error(conflictsResult.error.message);
+      if (conflictsResult.error) {
+        throw new Error(conflictsResult.error.message);
+      }
+
       const conflicts = (conflictsResult.data ?? []).map(toConflict);
 
       const resolutions = await loadResolutions({
@@ -266,7 +282,9 @@ export function createEveSharedContextStore(
         },
       );
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        throw new Error(error.message);
+      }
     },
     async appendResolution(resolution) {
       const { error } = await supabaseAdmin.rpc(
@@ -286,7 +304,9 @@ export function createEveSharedContextStore(
         },
       );
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        throw new Error(error.message);
+      }
     },
   };
 }
@@ -307,7 +327,9 @@ export function createSessionEveSharedContextStore(
         },
       );
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        throw new Error(error.message);
+      }
     },
     async appendResolution(resolution) {
       const { error } = await commandClient(sessionClient).rpc(
@@ -328,7 +350,9 @@ export function createSessionEveSharedContextStore(
         },
       );
 
-      if (error) throw new Error(error.message);
+      if (error) {
+        throw new Error(error.message);
+      }
     },
   };
 }

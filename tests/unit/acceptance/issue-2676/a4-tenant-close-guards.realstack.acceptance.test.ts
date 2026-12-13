@@ -112,7 +112,10 @@ describe.skipIf(!ADMIN_URL)(
 
         await admin.query("commit");
 
-        for (const fx of fixtures) await removeTwoTenants(admin, fx);
+        for (const fx of fixtures) {
+          await removeTwoTenants(admin, fx);
+        }
+
         await admin.query("begin");
         await admin.query(
           "delete from authz.platform_operators where user_id = $1",
@@ -186,7 +189,10 @@ describe.skipIf(!ADMIN_URL)(
           [pid],
         );
 
-        if (r.rows[0]?.wait_event_type === "Lock") return true;
+        if (r.rows[0]?.wait_event_type === "Lock") {
+          return true;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 

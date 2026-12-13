@@ -49,8 +49,9 @@ function store(seed: Record<string, Doc>) {
       ) => {
         const doc = docs.get(name) ?? { revision: 0, value: null, lease: null };
 
-        if (doc.revision !== options.ifRevision)
+        if (doc.revision !== options.ifRevision) {
           throw new StateConflict("conflict", null);
+        }
 
         const lease =
           options.lease === "release" && doc.lease

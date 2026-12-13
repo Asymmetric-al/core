@@ -147,18 +147,26 @@ async function cleanupProofUsers(
 
   const missing = users.filter((user) => !user.id).map((user) => user.email);
 
-  if (missing.length)
+  if (missing.length) {
     await attempt(async () => {
-      for (const id of await steps.findIds(missing)) ids.add(id);
+      for (const id of await steps.findIds(missing)) {
+        ids.add(id);
+      }
     });
+  }
+
   await attempt(() => steps.removeOperators([...ids]));
   await attempt(() => steps.removeAudit([...ids]));
 
-  for (const id of ids) await attempt(() => steps.removeLogin(id));
+  for (const id of ids) {
+    await attempt(() => steps.removeLogin(id));
+  }
+
   await attempt(steps.close);
 
-  if (errors.length)
+  if (errors.length) {
     throw new AggregateError(errors, "the stack proof's cleanup failed");
+  }
 }
 
 it("recovers an unrecorded login and attempts every cleanup after a failed operator deletion", async () => {
@@ -330,10 +338,11 @@ describe.skipIf(!READY)(
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
             );
+          }
         },
         close: () => db.end(),
       }),
@@ -587,10 +596,11 @@ describe.skipIf(!READY)(
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
             );
+          }
         },
         close: () => db.end(),
       }),
@@ -861,10 +871,11 @@ describe.skipIf(!READY)(
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
 
-          if (removed.status !== 200)
+          if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} answered ${removed.status}`,
             );
+          }
         },
         close: () => db.end(),
       }),
@@ -880,8 +891,9 @@ describe.skipIf(!READY)(
       );
       expect(people.map((p) => p.id)).not.toContain(person.id);
 
-      for (const p of people)
+      for (const p of people) {
         expect(Object.keys(p).sort()).toEqual(["display_name", "email", "id"]);
+      }
     });
 
     it("gives the operator at aal2 the history with no organization, and only rows with none", async () => {
@@ -889,8 +901,9 @@ describe.skipIf(!READY)(
       expect(rows.status, JSON.stringify(rows.json)).toBe(200);
       expect(Array.isArray(rows.json)).toBe(true);
 
-      for (const row of rows.json as Array<Record<string, unknown>>)
+      for (const row of rows.json as Array<Record<string, unknown>>) {
         expect(row.tenant_id).toBeNull();
+      }
     });
 
     it("refuses both reads at aal1, to a person who is not an operator at aal2, and the picker for another organization or without the request's own", async () => {

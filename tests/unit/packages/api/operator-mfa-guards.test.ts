@@ -120,14 +120,19 @@ beforeEach(() => {
   h.take.mockReset().mockImplementation(async () => {
     await Promise.resolve();
 
-    if (h.lease) return null;
+    if (h.lease) {
+      return null;
+    }
+
     h.leases += 1;
     h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
 
     return h.lease;
   });
   h.release.mockReset().mockImplementation(async (_account, token) => {
-    if (h.lease === token) h.lease = null;
+    if (h.lease === token) {
+      h.lease = null;
+    }
   });
 });
 

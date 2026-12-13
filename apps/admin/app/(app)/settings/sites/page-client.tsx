@@ -195,7 +195,10 @@ function DonorAccountNameSection({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (inFlightRef.current) return;
+    if (inFlightRef.current) {
+      return;
+    }
+
     inFlightRef.current = true;
     const displayName = stripNameEdges(value);
     setDraft(displayName);
@@ -210,7 +213,9 @@ function DonorAccountNameSection({
     } catch (caught) {
       setError(caught);
 
-      if (isInvalidNameError(caught)) inputRef.current?.focus();
+      if (isInvalidNameError(caught)) {
+        inputRef.current?.focus();
+      }
     } finally {
       await onSettled();
 
@@ -288,7 +293,9 @@ function CreateSiteDialog({
   const invalid = isInvalidNameError(error);
 
   const handleOpenChange = (next: boolean) => {
-    if (!next && inFlightRef.current) return;
+    if (!next && inFlightRef.current) {
+      return;
+    }
 
     if (!next) {
       setName("");
@@ -301,7 +308,10 @@ function CreateSiteDialog({
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (inFlightRef.current) return;
+    if (inFlightRef.current) {
+      return;
+    }
+
     inFlightRef.current = true;
     const stripped = stripNameEdges(name);
     setName(stripped);
@@ -316,7 +326,9 @@ function CreateSiteDialog({
     } catch (caught) {
       setError(caught);
 
-      if (isInvalidNameError(caught)) inputRef.current?.focus();
+      if (isInvalidNameError(caught)) {
+        inputRef.current?.focus();
+      }
     } finally {
       await onSettled();
       inFlightRef.current = false;
@@ -402,13 +414,19 @@ function DeactivateSiteDialog({
   const [error, setError] = useState<unknown>(null);
 
   const handleOpenChange = (next: boolean) => {
-    if (next || inFlightRef.current) return;
+    if (next || inFlightRef.current) {
+      return;
+    }
+
     setError(null);
     onClose();
   };
 
   const handleDeactivate = async () => {
-    if (inFlightRef.current || !target) return;
+    if (inFlightRef.current || !target) {
+      return;
+    }
+
     inFlightRef.current = true;
     setError(null);
     setPending(true);
@@ -425,7 +443,9 @@ function DeactivateSiteDialog({
       inFlightRef.current = false;
       setPending(false);
 
-      if (changed) onClose();
+      if (changed) {
+        onClose();
+      }
     }
   };
 
@@ -485,7 +505,10 @@ function SitesSection({
   const lastTargetRef = useRef<string | null>(null);
 
   const handleReactivate = async (site: SiteSummary) => {
-    if (reactivateInFlightRef.current) return;
+    if (reactivateInFlightRef.current) {
+      return;
+    }
+
     reactivateInFlightRef.current = true;
     setReactivateError(null);
     setReactivating(site.id);
@@ -699,7 +722,9 @@ function DefaultPublicationReachSection() {
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (formDisabled) return;
+    if (formDisabled) {
+      return;
+    }
 
     if (effectiveReach !== "listed" && effectiveReach !== "link_only") {
       setSubmitError("Choose Listed or Link only before updating.");
@@ -843,7 +868,9 @@ function DefaultPublicationReachSection() {
                 onChange={(event) => {
                   setReason(event.target.value);
 
-                  if (reasonError) setReasonError(null);
+                  if (reasonError) {
+                    setReasonError(null);
+                  }
                 }}
               />
               <FieldDescription>
@@ -942,7 +969,9 @@ function SiteSettingsScreen({
 export default function SitesPage() {
   const { capabilities } = useMC();
 
-  if (!capabilities.includes("sites.manage")) return <SitesNoAccess />;
+  if (!capabilities.includes("sites.manage")) {
+    return <SitesNoAccess />;
+  }
 
   return (
     <SiteSettingsScreen

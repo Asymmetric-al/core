@@ -63,7 +63,9 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint read");
 
       try {
-        if (role) await db.query(`set local role ${role}`);
+        if (role) {
+          await db.query(`set local role ${role}`);
+        }
 
         return (await db.query<T>(sql, params)).rows;
       } finally {
@@ -96,11 +98,12 @@ describe.skipIf(!ADMIN_URL)(
     it("reads the same body to authenticated and service_role", async () => {
       const release = seeded.releases["/about-us"]!;
 
-      for (const role of ["authenticated", "service_role"])
+      for (const role of ["authenticated", "service_role"]) {
         expect(
           await body(id.hosts.a, "/about-us", release, role),
           role,
         ).toEqual([{ body: { marker: bodies[release]!.marker } }]);
+      }
     });
 
     it.each<[string, () => [string | null, string | null, string | null]]>([

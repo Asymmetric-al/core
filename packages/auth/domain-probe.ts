@@ -47,7 +47,10 @@ function toBase64Url(bytes: ArrayBuffer): string {
 }
 
 function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
-  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
+  if (!/^[A-Za-z0-9_-]{43}$/.test(text)) {
+    return null;
+  }
+
   const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
 
@@ -69,10 +72,15 @@ function hmacKey(secret: string) {
 }
 
 function normalizeHost(raw: string | null | undefined): string | null {
-  if (typeof raw !== "string") return null;
+  if (typeof raw !== "string") {
+    return null;
+  }
+
   const trimmed = raw.replace(/^[ \t]+|[ \t]+$/g, "");
 
-  if (!trimmed || /[\s\r\n]/.test(trimmed)) return null;
+  if (!trimmed || /[\s\r\n]/.test(trimmed)) {
+    return null;
+  }
 
   return trimmed.replace(/[A-Z]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) + 32),
@@ -178,12 +186,19 @@ export async function verifyDomainProbe(input: {
 }): Promise<VerifiedDomainProbe> {
   const host = normalizeHost(input.host);
 
-  if (!host || !input.header) return { ok: false };
+  if (!host || !input.header) {
+    return { ok: false };
+  }
 
-  if (!hasValidStampKey(input.keys.key)) return { ok: false };
+  if (!hasValidStampKey(input.keys.key)) {
+    return { ok: false };
+  }
+
   const parts = input.header.split(".");
 
-  if (parts.length !== 6) return { ok: false };
+  if (parts.length !== 6) {
+    return { ok: false };
+  }
 
   const [
     version = "",
@@ -194,15 +209,22 @@ export async function verifyDomainProbe(input: {
     sig = "",
   ] = parts;
 
-  if (version !== PROBE_VERSION) return { ok: false };
+  if (version !== PROBE_VERSION) {
+    return { ok: false };
+  }
 
-  if (headerTarget !== input.target) return { ok: false };
+  if (headerTarget !== input.target) {
+    return { ok: false };
+  }
 
   if (!/^\d{1,12}$/.test(issuedStr) || !/^\d{1,18}$/.test(genStr)) {
     return { ok: false };
   }
 
-  if (!NONCE_PATTERN.test(nonce)) return { ok: false };
+  if (!NONCE_PATTERN.test(nonce)) {
+    return { ok: false };
+  }
+
   const issuedAt = Number(issuedStr);
   const generation = Number(genStr);
 
@@ -218,7 +240,9 @@ export async function verifyDomainProbe(input: {
 
   const sigBytes = fromBase64Url(sig);
 
-  if (!sigBytes) return { ok: false };
+  if (!sigBytes) {
+    return { ok: false };
+  }
 
   const reqPayload = buildPayload(
     REQ_DOMAIN,

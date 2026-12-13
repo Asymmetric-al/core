@@ -113,7 +113,10 @@ export function claimDocumentReload(
     if (cause === "refused") {
       const marker = opaqueReloadAddressKey(href);
 
-      if (marker in claims) return false;
+      if (marker in claims) {
+        return false;
+      }
+
       window.sessionStorage.setItem(key, JSON.stringify({ [marker]: now }));
 
       return true;
@@ -121,7 +124,10 @@ export function claimDocumentReload(
 
     const newCrossing = loadedByReload() === false;
 
-    if (href in claims && !newCrossing) return false;
+    if (href in claims && !newCrossing) {
+      return false;
+    }
+
     claims[href] = now;
     window.sessionStorage.setItem(key, JSON.stringify(claims));
 
@@ -148,7 +154,9 @@ export function pruneRefusedDocumentReloadClaims(
     ? window.location.href
     : null,
 ): void {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined") {
+    return;
+  }
 
   try {
     const key = RELOAD_CLAIMS.refused;
@@ -186,9 +194,14 @@ let reloadBegun = false;
 export function requestDocumentReload(
   cause: DocumentReloadCause = "crossing",
 ): boolean {
-  if (reloadBegun) return true;
+  if (reloadBegun) {
+    return true;
+  }
 
-  if (!claimDocumentReload(cause)) return false;
+  if (!claimDocumentReload(cause)) {
+    return false;
+  }
+
   reloadBegun = true;
   reloadDocument();
 

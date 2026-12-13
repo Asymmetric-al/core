@@ -46,7 +46,9 @@ export default function YearOverYearChart({
   data: YearOverYearPoint[];
   currency: string;
 }) {
-  if (!moneyCurrency(currency)) return <p>{MONEY_UNAVAILABLE}</p>;
+  if (!moneyCurrency(currency)) {
+    return <p>{MONEY_UNAVAILABLE}</p>;
+  }
 
   return (
     <ChartContainer config={chartConfig} layout="fill" className="w-full">

@@ -11,10 +11,11 @@ if (
   !capability ||
   !["--check", "--write"].includes(mode) ||
   process.argv.length !== 4
-)
+) {
   throw new Error(
     "Usage: openspec-contract-view.mjs <capability|--batch> <--check|--write> (reads spec or JSON batch on stdin)",
   );
+}
 
 const content = readFileSync(0, "utf8");
 const write = mode === "--write";

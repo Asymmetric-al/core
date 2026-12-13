@@ -77,8 +77,9 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     for (const address of [
       "http://127.0.0.1:3005/api/auth/session",
       "http://127.0.0.1:3005/api/auth/session?profile=1",
-    ])
+    ]) {
       expect(matches(new URL(address)), address).toBe(true);
+    }
 
     for (const address of [
       "http://localhost:3005/api/auth/session",
@@ -88,8 +89,9 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       "http://127.0.0.1:3005/api/auth/session/other",
       "https://example.supabase.co/auth/v1/user",
       "https://example.supabase.co/rest/v1/profiles?user_id=eq.e2e-donor-user",
-    ])
+    ]) {
       expect(matches(new URL(address)), address).toBe(false);
+    }
   });
 
   it.each([
@@ -178,8 +180,10 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       headers: { "cache-control": "private, no-store" },
     });
 
-    for (const method of ["POST", "PATCH", "DELETE"])
+    for (const method of ["POST", "PATCH", "DELETE"]) {
       await ask(method, "http://127.0.0.1:3005/api/auth/session");
+    }
+
     expect(abort).toHaveBeenCalledTimes(3);
     expect(fulfill).toHaveBeenCalledTimes(2);
   });

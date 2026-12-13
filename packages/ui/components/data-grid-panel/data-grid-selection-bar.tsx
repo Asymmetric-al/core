@@ -54,9 +54,14 @@ function useSelectionBarFocusReturn() {
     return () => {
       const active = document.activeElement;
 
-      if (!bar || !active) return;
+      if (!bar || !active) {
+        return;
+      }
 
-      if (!bar.contains(active) && active !== lastInside.current) return;
+      if (!bar.contains(active) && active !== lastInside.current) {
+        return;
+      }
+
       const grid = bar.closest('[data-slot="data-grid-panel"]');
       const from = cameFrom.current;
 
@@ -68,17 +73,24 @@ function useSelectionBarFocusReturn() {
           ),
           from,
         ]) {
-          if (!target?.isConnected) continue;
+          if (!target?.isConnected) {
+            continue;
+          }
+
           target.focus();
 
-          if (document.activeElement === target) return;
+          if (document.activeElement === target) {
+            return;
+          }
         }
       };
 
       restore();
       // The same update can remove that element too: look again after it.
       queueMicrotask(() => {
-        if (document.activeElement === document.body) restore();
+        if (document.activeElement === document.body) {
+          restore();
+        }
       });
     };
   }, []);

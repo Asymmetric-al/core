@@ -272,7 +272,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("in one rolled-back transaction: a donor row and a worker row that name a login in profile_id with no account link to their Party make the preflight, and the migration's own transaction body, refuse with 55000 and both counts, changing nothing; once each login is linked to that Party it passes (review N2; other suites' leftover rows are set aside inside the transaction first)", () =>
       inTx(db, async () => {
-        for (const sql of SET_ASIDE_OTHER_SUITES_ROWS) await db.query(sql);
+        for (const sql of SET_ASIDE_OTHER_SUITES_ROWS) {
+          await db.query(sql);
+        }
+
         const id = fixtureIds();
         await db.query(fixtureSql(id));
         expect(await census()).toEqual([0, 0, 0]);
@@ -336,7 +339,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("in one rolled-back transaction: a worker's Party that two logins link makes the preflight refuse with 55000 and its count; with one link it passes, and a donor-only Party that two logins link passes (review N2; other suites' leftover rows are set aside inside the transaction first)", () =>
       inTx(db, async () => {
-        for (const sql of SET_ASIDE_OTHER_SUITES_ROWS) await db.query(sql);
+        for (const sql of SET_ASIDE_OTHER_SUITES_ROWS) {
+          await db.query(sql);
+        }
+
         const id = fixtureIds();
         await db.query(fixtureSql(id));
         expect(await outcome(LEGACY_LOGINS)).toEqual({

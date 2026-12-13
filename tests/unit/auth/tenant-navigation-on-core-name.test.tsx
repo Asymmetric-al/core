@@ -351,8 +351,9 @@ describe("each branch of the document's address prefix, a link's segment and a c
       return `load ${address}${options?.replace ? " replacing" : ""}`;
     }
 
-    if (loads.length === 0 && soft.length === 1)
+    if (loads.length === 0 && soft.length === 1) {
       return `soft ${soft[0]!.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
+    }
 
     return `loads ${loads.length}, soft ${soft.length}`;
   }

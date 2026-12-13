@@ -60,7 +60,9 @@ function resolveImageUploadChildren(
   children: React.ReactNode,
   props: ImageUploadChildProps,
 ): React.ReactNode {
-  if (!children) return null;
+  if (!children) {
+    return null;
+  }
 
   if (typeof children === "function") {
     return (children as ImageUploadChildrenRenderer)(props);
@@ -327,7 +329,9 @@ export function ImageUpload({
       e.stopPropagation();
       setIsDragging(false);
 
-      if (disabled || isUploading) return;
+      if (disabled || isUploading) {
+        return;
+      }
 
       const file = e.dataTransfer.files?.[0];
 
@@ -340,7 +344,10 @@ export function ImageUpload({
 
   const handleCropComplete = useCallback(
     async (croppedBlob: Blob) => {
-      if (uploadInProgressRef.current) return;
+      if (uploadInProgressRef.current) {
+        return;
+      }
+
       uploadInProgressRef.current = true;
 
       setIsCropperOpen(false);

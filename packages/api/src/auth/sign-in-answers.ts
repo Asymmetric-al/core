@@ -42,7 +42,10 @@ export function readPassword(value: unknown): string | null {
 }
 
 export function readEmail(value: unknown): string | null {
-  if (typeof value !== "string") return null;
+  if (typeof value !== "string") {
+    return null;
+  }
+
   const email = value.trim();
 
   return email && email.length <= SIGN_IN_EMAIL_MAX_LENGTH ? email : null;

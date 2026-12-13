@@ -47,7 +47,9 @@ function FailedRunsDetail({
   onToggleFailingOnly: () => void;
   summary: MissionControlAutomationSummary;
 }) {
-  if (summary.failedRuns24h === 0) return ACTIVITY_LOG_WINDOW;
+  if (summary.failedRuns24h === 0) {
+    return ACTIVITY_LOG_WINDOW;
+  }
 
   const { failingRules, note } = automationFailureAttribution(
     automationRules,
@@ -56,7 +58,9 @@ function FailedRunsDetail({
 
   const text = note ? `Last 24 hours. ${note}` : "Last 24 hours.";
 
-  if (failingRules.length === 0) return text;
+  if (failingRules.length === 0) {
+    return text;
+  }
 
   const showLabel =
     failingRules.length === 1
@@ -96,7 +100,9 @@ function AutomationStatsRow({
     );
   }
 
-  if (!summary) return null;
+  if (!summary) {
+    return null;
+  }
 
   return (
     <MetricGrid label="Automation summary">
@@ -200,7 +206,9 @@ export function AutomationsPageView({
     const next = !failingOnly;
     setFailingOnly(next);
 
-    if (next) focusRulesHeading();
+    if (next) {
+      focusRulesHeading();
+    }
   };
 
   const showAllRules = () => {
@@ -223,17 +231,24 @@ export function AutomationsPageView({
         };
 
         void Promise.resolve(onRetry()).then((result) => {
-          if (result?.isError) forget();
+          if (result?.isError) {
+            forget();
+          }
         }, forget);
       }
     : undefined;
 
   useEffect(() => {
-    if (isError || !focusAfterRetry.current) return;
+    if (isError || !focusAfterRetry.current) {
+      return;
+    }
+
     focusAfterRetry.current = false;
     const active = document.activeElement;
 
-    if (!active || active === document.body) focusRulesHeading();
+    if (!active || active === document.body) {
+      focusRulesHeading();
+    }
   }, [isError]);
 
   return (

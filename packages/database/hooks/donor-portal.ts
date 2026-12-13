@@ -359,7 +359,9 @@ export async function fetchDonorPortalSnapshot(
  * no account request for anonymous visitors.
  */
 export function knownDonorRecipient(missionaryId: string | null) {
-  if (!missionaryId) return null;
+  if (!missionaryId) {
+    return null;
+  }
 
   const snapshot = getQueryClient().getQueryData<DonorPortalSnapshot>(
     DONOR_PORTAL_QUERY_KEY,
@@ -393,7 +395,9 @@ export function useDonorPortalSnapshot() {
           DONOR_PORTAL_QUERY_KEY,
         );
 
-        if (current) return current;
+        if (current) {
+          return current;
+        }
       }
 
       return snapshot;
@@ -489,7 +493,10 @@ export async function openDonorBillingPortal(): Promise<DonorBillingPortalSessio
       response,
     );
   } catch (error) {
-    if (isBillingUnavailable(error)) return { status: "unavailable" };
+    if (isBillingUnavailable(error)) {
+      return { status: "unavailable" };
+    }
+
     throw error;
   }
 }
@@ -504,8 +511,10 @@ export async function fetchDonorWallet(): Promise<DonorWallet> {
   try {
     return await parseJsonResponse<DonorWallet>(response);
   } catch (error) {
-    if (isBillingUnavailable(error))
+    if (isBillingUnavailable(error)) {
       return { status: "unavailable", methods: [] };
+    }
+
     throw error;
   }
 }

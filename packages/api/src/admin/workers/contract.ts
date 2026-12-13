@@ -194,7 +194,9 @@ export const INVITE_PERMISSIONS_CHANGED_TEXT =
 export function inviteNotPermittedText(
   missing: readonly InviteCapability[],
 ): string {
-  if (missing.length === 0) return INVITE_PERMISSIONS_CHANGED_TEXT;
+  if (missing.length === 0) {
+    return INVITE_PERMISSIONS_CHANGED_TEXT;
+  }
 
   const labels = INVITE_CAPABILITIES.filter((capability) =>
     missing.includes(capability),
@@ -294,61 +296,84 @@ function refusalOf(error: RpcError): WorkerErrorCode | null {
   const code = typeof error.code === "string" ? error.code : null;
   const message = typeof error.message === "string" ? error.message : "";
 
-  if (code === "42501") return "NOT_PERMITTED";
+  if (code === "42501") {
+    return "NOT_PERMITTED";
+  }
 
-  if (code === "P0002")
+  if (code === "P0002") {
     return message === "No private identity for that worker"
       ? "NO_IDENTITY"
       : message === "No legal entity with that id in this organization"
         ? "LEGAL_ENTITY_NOT_FOUND"
         : "NOT_FOUND";
+  }
 
   if (code === "22023") {
-    if (message === "A reason is required") return "REASON_REQUIRED";
+    if (message === "A reason is required") {
+      return "REASON_REQUIRED";
+    }
 
-    if (message === "A display name is required")
+    if (message === "A display name is required") {
       return "DISPLAY_NAME_REQUIRED";
+    }
 
-    if (message === "A legal name is required") return "LEGAL_NAME_REQUIRED";
+    if (message === "A legal name is required") {
+      return "LEGAL_NAME_REQUIRED";
+    }
 
-    if (message === "Name the legal entity") return "LEGAL_ENTITY_REQUIRED";
+    if (message === "Name the legal entity") {
+      return "LEGAL_ENTITY_REQUIRED";
+    }
 
-    if (message === "This organization has no legal entity")
+    if (message === "This organization has no legal entity") {
       return "NO_LEGAL_ENTITY";
+    }
 
-    if (message === "A valid email address is required")
+    if (message === "A valid email address is required") {
       return "EMAIL_REQUIRED";
+    }
 
-    if (message === "Nothing to change") return "NOTHING_TO_CHANGE";
+    if (message === "Nothing to change") {
+      return "NOTHING_TO_CHANGE";
+    }
 
     if (
       message.startsWith("Lowering a level") ||
       message.startsWith("Raising a level") ||
       message === "The level changed since it was read"
-    )
+    ) {
       return "LEVEL_CHANGED";
+    }
 
     if (
       message === "Unknown security level" ||
       message.startsWith("Clearing do-not-publish")
-    )
+    ) {
       return "INVALID_CHANGE";
+    }
 
     return null;
   }
 
   if (code === "23514") {
-    if (message.endsWith("needs a public alias")) return "ALIAS_REQUIRED";
+    if (message.endsWith("needs a public alias")) {
+      return "ALIAS_REQUIRED";
+    }
 
-    if (message.endsWith("must differ from the legal name"))
+    if (message.endsWith("must differ from the legal name")) {
       return "ALIAS_IS_LEGAL_NAME";
+    }
 
     return null;
   }
 
-  if (code === "55006") return "HAS_LOGIN";
+  if (code === "55006") {
+    return "HAS_LOGIN";
+  }
 
-  if (code === "55P03" || code === "40001" || code === "40P01") return "RETRY";
+  if (code === "55P03" || code === "40001" || code === "40P01") {
+    return "RETRY";
+  }
 
   return null;
 }
@@ -360,10 +385,15 @@ export async function refusal(
 ): Promise<NextResponse> {
   const staffRefusal = databaseStaffRefusal(error);
 
-  if (staffRefusal) return staffRefusal;
+  if (staffRefusal) {
+    return staffRefusal;
+  }
+
   const known = refusalOf(error);
 
-  if (known) return workerError(known);
+  if (known) {
+    return workerError(known);
+  }
 
   return workersFailure(
     operation,
@@ -392,8 +422,9 @@ export async function readBody<T>(
 
   const parsed = schema.safeParse(raw);
 
-  if (!parsed.success)
+  if (!parsed.success) {
     return { ok: false, response: workerError("INVALID_INPUT") };
+  }
 
   return { ok: true, data: parsed.data };
 }
@@ -435,10 +466,11 @@ export function withWorkersWrite<Args extends unknown[]>(
       if (
         body?.code === "FRESH_PROOF_REQUIRED" &&
         response.headers.get("x-asym-fresh-proof") === "required"
-      )
+      ) {
         return response;
+      }
 
-      if (body?.code !== "NOT_PERMITTED")
+      if (body?.code !== "NOT_PERMITTED") {
         return NextResponse.json(
           {
             error: WORKER_ERRORS.NOT_PERMITTED.text,
@@ -449,6 +481,7 @@ export function withWorkersWrite<Args extends unknown[]>(
           } satisfies WorkerRefusal,
           { status: 403, headers: { "Cache-Control": NO_STORE } },
         );
+      }
     }
 
     response.headers.set("Cache-Control", NO_STORE);
@@ -522,10 +555,15 @@ async function readDirectory(
 
   const parsed = workerRowsSchema.safeParse(data);
 
-  if (!parsed.success) return { ok: false, error: null };
+  if (!parsed.success) {
+    return { ok: false, error: null };
+  }
+
   const ids = new Set(parsed.data.map((row) => row.assignment_id));
 
-  if (ids.size !== parsed.data.length) return { ok: false, error: null };
+  if (ids.size !== parsed.data.length) {
+    return { ok: false, error: null };
+  }
 
   return { ok: true, rows: parsed.data };
 }
@@ -535,16 +573,23 @@ export async function readWorkerRows(
   assignmentId: string | null,
   pageSize = READ_ALL_PAGE_SIZE,
 ): Promise<WorkerRowsRead> {
-  if (assignmentId === null) return readDirectory(client, pageSize);
+  if (assignmentId === null) {
+    return readDirectory(client, pageSize);
+  }
 
   const { data, error } = await client.rpc("worker_records", {
     p_assignment_id: assignmentId,
   });
 
-  if (error) return { ok: false, error };
+  if (error) {
+    return { ok: false, error };
+  }
+
   const parsed = workerRowsSchema.safeParse(data);
 
-  if (!parsed.success) return { ok: false, error: null };
+  if (!parsed.success) {
+    return { ok: false, error: null };
+  }
 
   return { ok: true, rows: parsed.data };
 }

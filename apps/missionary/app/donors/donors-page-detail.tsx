@@ -190,12 +190,18 @@ export function DonorsPageDetail() {
   }, []);
 
   React.useEffect(() => {
-    if (!isStacked || !selectedDonorId) return;
+    if (!isStacked || !selectedDonorId) {
+      return;
+    }
+
     detailRef.current?.scrollIntoView({ block: "start" });
     const backButton = backButtonNodeRef.current;
 
-    if (backButton) backButton.focus({ preventScroll: true });
-    else pendingBackFocusRef.current = true;
+    if (backButton) {
+      backButton.focus({ preventScroll: true });
+    } else {
+      pendingBackFocusRef.current = true;
+    }
   }, [isStacked, selectedDonorId]);
 
   const emailHref = selectedDonor
@@ -369,7 +375,9 @@ function DonorDetailTabRail({
       '[role="tab"][aria-selected="true"]',
     );
 
-    if (rail && tab) revealTabInRail(rail, tab);
+    if (rail && tab) {
+      revealTabInRail(rail, tab);
+    }
   }, [activeTab]);
 
   return (
@@ -727,7 +735,9 @@ function DonorDetailTags({
     ReturnType<typeof useDonorsPageViewFields>["donors"]["selected"]
   >;
 }) {
-  if (!selectedDonor.tags?.length) return null;
+  if (!selectedDonor.tags?.length) {
+    return null;
+  }
 
   return (
     <motion.div

@@ -349,8 +349,11 @@ describe("date-only gift dates west of UTC", () => {
     process.env.TZ = "America/Los_Angeles";
   });
   afterAll(() => {
-    if (originalTz === undefined) delete process.env.TZ;
-    else process.env.TZ = originalTz;
+    if (originalTz === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = originalTz;
+    }
   });
 
   it("reads a date-only last gift as that calendar day for the late check", () => {

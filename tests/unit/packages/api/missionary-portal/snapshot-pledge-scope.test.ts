@@ -18,26 +18,32 @@ function fakeDatabase(
       if (
         name === "missionary_own_workspace_record" ||
         name === "missionary_workspace_record"
-      )
+      ) {
         return this.from("missionaries").eq("tenant_id", TENANT);
+      }
 
-      if (name === "missionary_own_partners")
+      if (name === "missionary_own_partners") {
         return this.from("donors").eq("tenant_id", TENANT);
+      }
 
       if (
         name === "missionary_own_tasks" ||
         name === "missionary_workspace_tasks"
-      )
+      ) {
         return this.from("missionary_tasks").eq("tenant_id", TENANT);
+      }
 
       if (
         name === "missionary_posted_effective_lines" ||
         name === "posted_gift_effective_lines_for_tenant"
-      )
+      ) {
         return this.from("posted_gift_effective_lines");
+      }
 
-      if (name === "missionary_own_legacy_gifts")
+      if (name === "missionary_own_legacy_gifts") {
         return this.from("donations").eq("tenant_id", TENANT);
+      }
+
       throw Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
@@ -53,7 +59,9 @@ function fakeDatabase(
               const left = a[column] ?? null;
               const right = b[column] ?? null;
 
-              if (left === right) continue;
+              if (left === right) {
+                continue;
+              }
 
               const comparison =
                 left === null
@@ -281,10 +289,15 @@ describe("missionary portal committed support", () => {
         donor_pledges: pledges,
       },
       (table, rows) => {
-        if (table !== "donor_pledges" || pageCount++ !== 0) return;
+        if (table !== "donor_pledges" || pageCount++ !== 0) {
+          return;
+        }
+
         const firstRead = pledges.find((row) => row.id === rows[0].id);
 
-        if (firstRead) firstRead.status = "cancelled";
+        if (firstRead) {
+          firstRead.status = "cancelled";
+        }
       },
     );
 

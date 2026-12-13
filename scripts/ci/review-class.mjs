@@ -27,7 +27,9 @@ function workflowDependencies(base) {
     for (const word of words(source)) {
       tokens.add(word);
 
-      if (directory) tokens.add(path.join(directory, word));
+      if (directory) {
+        tokens.add(path.join(directory, word));
+      }
     }
   }
 
@@ -38,16 +40,23 @@ function workflowDependencies(base) {
       const manifest = JSON.parse(text("show", base + ":" + file));
 
       for (const [name, body] of Object.entries(manifest.scripts ?? {})) {
-        if (!scripts.has(name)) scripts.set(name, []);
+        if (!scripts.has(name)) {
+          scripts.set(name, []);
+        }
+
         scripts.get(name).push({ body, directory: path.dirname(file) });
       }
     }
   }
 
   for (const name of tokens) {
-    if (!scripts.has(name)) continue;
+    if (!scripts.has(name)) {
+      continue;
+    }
 
-    for (const { body, directory } of scripts.get(name)) add(body, directory);
+    for (const { body, directory } of scripts.get(name)) {
+      add(body, directory);
+    }
   }
 
   return (file) =>
@@ -73,10 +82,13 @@ function pngIllustration(id) {
 }
 
 function classify(file, modes, blobs, policy, dependency) {
-  if (file.startsWith(".github/workflows/"))
+  if (file.startsWith(".github/workflows/")) {
     return ["HIGH", "workflow definition"];
+  }
 
-  if (dependency(file)) return ["HIGH", "base workflow dependency"];
+  if (dependency(file)) {
+    return ["HIGH", "base workflow dependency"];
+  }
 
   const guarded = (value) =>
     policy.guardedTerms.some((term) =>
@@ -181,7 +193,11 @@ try {
 
   console.log(level);
 
-  if (!values["class-only"]) for (const reason of reasons) console.log(reason);
+  if (!values["class-only"]) {
+    for (const reason of reasons) {
+      console.log(reason);
+    }
+  }
 } catch {
   console.log("HIGH");
   console.error(

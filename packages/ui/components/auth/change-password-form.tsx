@@ -25,7 +25,9 @@ const FIELD_NAMES: Record<Field, string> = {
 function validate(values: Record<Field, string>): Errors {
   const errors: Errors = {};
 
-  if (!values.current) errors.current = "Enter your current password.";
+  if (!values.current) {
+    errors.current = "Enter your current password.";
+  }
 
   if (values.next.length < MIN_LENGTH) {
     errors.next = `Use at least ${MIN_LENGTH} characters.`;
@@ -75,17 +77,21 @@ async function changePasswordThroughCore(
       error?: unknown;
     }>(response);
 
-    if (ok && body?.ok === true) return { kind: "saved" };
+    if (ok && body?.ok === true) {
+      return { kind: "saved" };
+    }
 
     if (
       typeof body?.code !== "string" ||
       typeof body.error !== "string" ||
       !body.error.trim()
-    )
+    ) {
       return {
         kind: "form",
         message: status >= 400 && status < 500 ? NOT_CHANGED : SAVE_FALLBACK,
       };
+    }
+
     const field = FIELD_REFUSALS[body.code];
 
     return field
@@ -112,29 +118,40 @@ export function ChangePasswordForm({ className }: { className?: string }) {
   const focusField = (field: Field) => {
     const control = formRef.current?.elements.namedItem(FIELD_NAMES[field]);
 
-    if (control instanceof HTMLElement) control.focus();
+    if (control instanceof HTMLElement) {
+      control.focus();
+    }
   };
 
   const update = (field: Field, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
     setSaved(false);
 
-    if (errors[field]) setErrors((current) => ({ ...current, [field]: "" }));
+    if (errors[field]) {
+      setErrors((current) => ({ ...current, [field]: "" }));
+    }
   };
 
   // The submit button is disabled while saving, which would drop focus to
   // the page. Focus waits on the form instead and returns to the button.
   const submitRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
-    if (isSaving) return;
+    if (isSaving) {
+      return;
+    }
 
-    if (document.activeElement === formRef.current) submitRef.current?.focus();
+    if (document.activeElement === formRef.current) {
+      submitRef.current?.focus();
+    }
   }, [isSaving]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (isSaving) return;
+    if (isSaving) {
+      return;
+    }
+
     setFormError(null);
     setSaved(false);
 

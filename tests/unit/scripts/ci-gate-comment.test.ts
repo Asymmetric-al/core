@@ -73,7 +73,9 @@ const [step] = allSteps(job);
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true });
+  for (const root of roots.splice(0)) {
+    rmSync(root, { recursive: true });
+  }
 });
 
 function run(input: Partial<State>): State & { output: string } {

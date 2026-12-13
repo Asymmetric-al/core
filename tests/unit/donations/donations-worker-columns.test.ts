@@ -87,8 +87,9 @@ vi.mock(
         "vnd.pgrst.object",
       );
 
-      if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation)
+      if (url.pathname.endsWith("/rpc/donor_own_donations") && s.donation) {
         return Response.json([s.donation]);
+      }
 
       if (table === "field_policies") {
         const recordType = url.searchParams

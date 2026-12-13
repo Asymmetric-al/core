@@ -300,7 +300,7 @@ describe.skipIf(!ADMIN_URL)(
           [donor, NO_CAPABILITY],
           [missionary, NO_CAPABILITY],
           [staffBforgedA, NOT_LIVE],
-        ] as const)
+        ] as const) {
           for (const sql of [
             `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'restricted', 'A', null, 'r')`,
             `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'r')`,
@@ -310,6 +310,7 @@ describe.skipIf(!ADMIN_URL)(
             expect(refused.code, sql).toBe("42501");
             expect(refused.message, sql).toBe(message);
           }
+        }
 
         const audit = await db.query(
           "select action from public.audit_logs where tenant_id = $1 and resource_id = $2 order by created_at, action",
@@ -346,7 +347,7 @@ describe.skipIf(!ADMIN_URL)(
             sub: "US",
             headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mS },
           },
-        ])
+        ]) {
           for (const sql of [
             `select public.restrict_worker_publication('${id.TA}', '${id.pMA}', 'high_risk', 'Shepherd', true, 'r')`,
             `select public.lift_worker_restriction('${id.TA}', '${id.pMA}', 'standard', true, 'r')`,
@@ -358,6 +359,7 @@ describe.skipIf(!ADMIN_URL)(
               "request tenant scope is required and must match command tenant",
             );
           }
+        }
 
         const after = await db.query(
           "select id, security_level, public_alias, do_not_publish from public.parties where tenant_id = $1 order by id",
@@ -392,8 +394,10 @@ describe.skipIf(!ADMIN_URL)(
           try {
             await db.query(`set local role ${role}`);
 
-            if (role === "tenant_guard")
+            if (role === "tenant_guard") {
               await db.query(`select tenant_guard.enter('${id.TA}')`);
+            }
+
             await db.query(sql);
 
             return null;
@@ -414,7 +418,7 @@ describe.skipIf(!ADMIN_URL)(
               ["'  '", ALIAS_NEEDED],
               ["'legal name'", ALIAS_DIFFERS],
               ["' Legal Name '", ALIAS_DIFFERS],
-            ])
+            ]) {
               expect(
                 await attempt(
                   role,
@@ -424,6 +428,8 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe(
                 role === "service_role" ? SERVICE_DENIED : `23514 ${problem}`,
               );
+            }
+
             expect(
               await attempt(
                 role,
@@ -438,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
             `update public.parties set security_level = '${level}', public_alias = 'Shepherd' where id = '${id.pMA}'`,
           );
 
-          for (const role of ["postgres", "tenant_guard"])
+          for (const role of ["postgres", "tenant_guard"]) {
             expect(
               await attempt(
                 role,
@@ -446,6 +452,8 @@ describe.skipIf(!ADMIN_URL)(
               ),
               `${role} renames the legal name to the alias`,
             ).toBe(`23514 ${ALIAS_DIFFERS}`);
+          }
+
           expect(
             await attempt(
               "postgres",
@@ -612,16 +620,18 @@ describe.skipIf(!ADMIN_URL)(
           `select public.set_worker_identity('${id.TA}', '${id.pMA}', 'Legal', null, null, null, null, null, REASON)`,
           `select public.restrict_worker_publication('${id.TA}', '${id.pM2}', 'high_risk', null, null, REASON)`,
           `select public.lift_worker_restriction('${id.TA}', '${id.pM2}', 'standard', true, REASON)`,
-        ])
+        ]) {
           for (const reason of [
             "chr(9)",
             "chr(10)",
             "chr(9) || chr(10) || chr(160) || chr(8203)",
-          ])
+          ]) {
             expect(
               await refusal(sql.replace("REASON", reason)),
               `${sql.slice(14, 40)} with reason ${reason}`,
             ).toBe("22023 A reason is required");
+          }
+        }
 
         const samples = [
           ...sameName.map(([, s]) => s),
@@ -932,7 +942,9 @@ describe.skipIf(!ADMIN_URL)(
            from public.parties p join private.party_restricted r on r.party_id = p.id`,
       );
 
-      for (const row of seeded.rows) expect(row.n).not.toBe(row.legal_name);
+      for (const row of seeded.rows) {
+        expect(row.n).not.toBe(row.legal_name);
+      }
     });
 
     it("set_worker_identity on a worker restricted first keeps the level, its source, the alias and do-not-publish, still records the legal identity, and its audit row carries before and after (finding B1)", async () => {
@@ -1003,8 +1015,9 @@ describe.skipIf(!ADMIN_URL)(
           "Real Legal Name",
           "Closed Country",
           "Exact City",
-        ])
+        ]) {
           expect(row[0]!.text, text).not.toContain(text);
+        }
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -1050,17 +1063,20 @@ describe.skipIf(!ADMIN_URL)(
           "Real Country",
           "Precise Place",
           "Shown Name",
-        ])
+        ]) {
           expect(row[0]!.text, text).not.toContain(text);
+        }
 
         const others = await db.query(
           "select action, details::text as text from public.audit_logs where tenant_id = $1 and action like 'worker_%'",
           [id.TA],
         );
 
-        for (const other of others.rows)
-          for (const text of ["Legal Name", "Real Country", "Precise Place"])
+        for (const other of others.rows) {
+          for (const text of ["Legal Name", "Real Country", "Precise Place"]) {
             expect(other.text, `${other.action}: ${text}`).not.toContain(text);
+          }
+        }
       } finally {
         await db.query("rollback to savepoint s");
       }
@@ -1231,7 +1247,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(lock, name).toBeGreaterThan(-1);
         expect(lock, name).toBeLessThan(target);
 
-        if (!safety.includes(name)) continue;
+        if (!safety.includes(name)) {
+          continue;
+        }
 
         const scope = body.indexOf(
           "v_request_tenant_id := authz.request_tenant_id()",
@@ -1325,8 +1343,10 @@ describe.skipIf(!ADMIN_URL)(
           "delete from public.parties where tenant_id = $1",
           "delete from authz.memberships where tenant_id = $1",
           "delete from public.legal_entities where tenant_id = $1",
-        ])
+        ]) {
           await admin.query(sql, [f.tenant]);
+        }
+
         await admin.query("delete from auth.users where id = $1", [f.user]);
         await admin.query("delete from public.tenants where id = $1", [
           f.tenant,

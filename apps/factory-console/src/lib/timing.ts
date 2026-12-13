@@ -8,7 +8,10 @@ import { NODE_ROLES } from "./round";
 export type Span = { start: number; end: number };
 
 function time(value: string | null | undefined): number | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const parsed = Date.parse(value);
 
   return Number.isFinite(parsed) ? parsed : null;
@@ -31,8 +34,11 @@ export function union(spans: readonly Span[]): Span[] {
   for (const span of sorted) {
     const last = merged.at(-1);
 
-    if (last && span.start <= last.end) last.end = Math.max(last.end, span.end);
-    else merged.push(span);
+    if (last && span.start <= last.end) {
+      last.end = Math.max(last.end, span.end);
+    } else {
+      merged.push(span);
+    }
   }
 
   return merged;
@@ -56,10 +62,15 @@ export function intersect(
     const start = Math.max(a[i].start, b[j].start);
     const end = Math.min(a[i].end, b[j].end);
 
-    if (end > start) result.push({ start, end });
+    if (end > start) {
+      result.push({ start, end });
+    }
 
-    if (a[i].end < b[j].end) i += 1;
-    else j += 1;
+    if (a[i].end < b[j].end) {
+      i += 1;
+    } else {
+      j += 1;
+    }
   }
 
   return result;
@@ -73,15 +84,24 @@ export function subtract(base: readonly Span[], cut: readonly Span[]): Span[] {
     let start = span.start;
 
     for (const piece of cuts) {
-      if (piece.end <= start || piece.start >= span.end) continue;
+      if (piece.end <= start || piece.start >= span.end) {
+        continue;
+      }
 
-      if (piece.start > start) result.push({ start, end: piece.start });
+      if (piece.start > start) {
+        result.push({ start, end: piece.start });
+      }
+
       start = Math.max(start, piece.end);
 
-      if (start >= span.end) break;
+      if (start >= span.end) {
+        break;
+      }
     }
 
-    if (start < span.end) result.push({ start, end: span.end });
+    if (start < span.end) {
+      result.push({ start, end: span.end });
+    }
   }
 
   return result;
@@ -170,15 +190,26 @@ export function runIntervals(
   let last: string | null = null;
 
   const closeSuspensions = (stamp: string) => {
-    for (const wait of suspended.values()) wait.end = stamp;
+    for (const wait of suspended.values()) {
+      wait.end = stamp;
+    }
+
     suspended.clear();
   };
 
   const closeEverything = (stamp: string) => {
-    for (const attempt of open.values()) attempt.end = stamp;
+    for (const attempt of open.values()) {
+      attempt.end = stamp;
+    }
+
     open.clear();
 
-    for (const wait of waits) if (wait.end === null) wait.end = stamp;
+    for (const wait of waits) {
+      if (wait.end === null) {
+        wait.end = stamp;
+      }
+    }
+
     suspended.clear();
     failed = null;
   };
@@ -207,8 +238,11 @@ export function runIntervals(
     } else if (type === "workflow_unpaused") {
       closeSuspensions(stamp);
 
-      for (const wait of waits)
-        if (wait.end === null && wait.kind !== "failed") wait.end = stamp;
+      for (const wait of waits) {
+        if (wait.end === null && wait.kind !== "failed") {
+          wait.end = stamp;
+        }
+      }
     } else if (type === "workflow_failed") {
       for (const attempt of open.values()) {
         attempt.end = stamp;
@@ -285,7 +319,9 @@ export function runIntervals(
         .reverse()
         .find((entry) => entry.end === null && entry.kind === kind);
 
-      if (wait) wait.end = stamp;
+      if (wait) {
+        wait.end = stamp;
+      }
     }
 
     last = stamp;
@@ -294,19 +330,24 @@ export function runIntervals(
   const terminal = ["completed", "failed", "cancelled"].includes(run.status);
 
   if (terminal && run.completedAt) {
-    for (const attempt of open.values()) attempt.end = run.completedAt;
+    for (const attempt of open.values()) {
+      attempt.end = run.completedAt;
+    }
 
-    for (const wait of waits)
-      if (wait.end === null && !(run.status === "failed" && wait === failed))
+    for (const wait of waits) {
+      if (wait.end === null && !(run.status === "failed" && wait === failed)) {
         wait.end = run.completedAt;
+      }
+    }
   }
 
   if (
     run.status === "paused" &&
     last &&
     !waits.some((wait) => wait.end === null)
-  )
+  ) {
     waits.push({ kind: "paused", start: last, end: null });
+  }
 
   const truncated =
     attempts.length > RECORD_LIMIT ||
@@ -422,7 +463,10 @@ function roleTotals(attempts: { node: string; span: Span }[]): RoleTotal[] {
   const byRole = new Map<string, { spans: Span[]; attempts: number }>();
 
   for (const { node, span } of attempts) {
-    if (WAIT_NODES.has(node)) continue;
+    if (WAIT_NODES.has(node)) {
+      continue;
+    }
+
     const role = roleOf(node);
     const entry = byRole.get(role) ?? { spans: [], attempts: 0 };
     entry.spans.push(span);
@@ -491,13 +535,15 @@ function spansOf(trace: RoundTrace, now: number): RoundSpans {
         ];
   });
 
-  for (const attempt of attempts)
-    if (WAIT_NODES.has(attempt.node))
+  for (const attempt of attempts) {
+    if (WAIT_NODES.has(attempt.node)) {
       waits.push({
         kind: attempt.node,
         span: attempt.span,
         open: attempt.open,
       });
+    }
+  }
 
   const gaps = (trace.intervals?.gaps ?? []).flatMap((gap) => {
     const from = time(gap.start);
@@ -516,7 +562,10 @@ function listRounds(rounds: number[]) {
 }
 
 function attemptOf(entry: RoundSpans | undefined): IssueTiming["attempt"] {
-  if (!entry) return null;
+  if (!entry) {
+    return null;
+  }
+
   const { trace, span } = entry;
   const open = trace.endedAt === null;
   const waits = union(entry.waits.map((wait) => wait.span));
@@ -538,8 +587,9 @@ function attemptOf(entry: RoundSpans | undefined): IssueTiming["attempt"] {
 
     const openWait = entry.waits.find((wait) => wait.open);
 
-    if (!trace.intervals) state = "not observed";
-    else if (runningNodes.length) {
+    if (!trace.intervals) {
+      state = "not observed";
+    } else if (runningNodes.length) {
       state = "running";
       detail = [...new Set(runningNodes.map((node) => roleOf(node.node)))].join(
         " and ",
@@ -547,7 +597,9 @@ function attemptOf(entry: RoundSpans | undefined): IssueTiming["attempt"] {
     } else if (openWait) {
       state = "waiting";
       detail = openWait.kind;
-    } else state = "between steps";
+    } else {
+      state = "between steps";
+    }
   }
 
   return {
@@ -637,11 +689,17 @@ export function issueTiming({
   let githubWait = 0;
   let githubIncomplete = false;
   entries.forEach((entry, index) => {
-    if (index === 0 || entry.trace.route !== "feedback") return;
+    if (index === 0 || entry.trace.route !== "feedback") {
+      return;
+    }
+
     const previous = entries[index - 1];
 
-    if (!entry.span || !previous.span) githubIncomplete = true;
-    else githubWait += Math.max(0, entry.span.start - previous.span.end);
+    if (!entry.span || !previous.span) {
+      githubIncomplete = true;
+    } else {
+      githubWait += Math.max(0, entry.span.start - previous.span.end);
+    }
   });
 
   const current =
@@ -717,7 +775,9 @@ export function finishedAt(item: {
   history: readonly { outcome: string; at: string }[];
   updatedAt: string | null;
 }): string | null {
-  if (!TERMINAL.has(item.status)) return null;
+  if (!TERMINAL.has(item.status)) {
+    return null;
+  }
 
   const record = [...item.history]
     .reverse()

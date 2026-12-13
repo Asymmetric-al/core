@@ -52,7 +52,10 @@ export function evaluateEveModelPolicy(
 
   const subagentFallbacksExist = Object.values(policy.subagentOverrides).every(
     (override) => {
-      if (!override.fallbackProviderId) return true;
+      if (!override.fallbackProviderId) {
+        return true;
+      }
+
       const role = policy.roles[override.role];
 
       return role?.fallbacks.some(

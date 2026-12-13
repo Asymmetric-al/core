@@ -28,7 +28,10 @@ const legacyKey = (role: string) =>
   ].join(".");
 
 afterEach(() => {
-  for (const root of roots) rmSync(root, { recursive: true, force: true });
+  for (const root of roots) {
+    rmSync(root, { recursive: true, force: true });
+  }
+
   roots.clear();
 });
 
@@ -62,7 +65,9 @@ globalThis.fetch = async (url, options = {}) => {
 `,
   );
 
-  if (localEnv) writeFileSync(path.join(root, ".env.local"), localEnv);
+  if (localEnv) {
+    writeFileSync(path.join(root, ".env.local"), localEnv);
+  }
 
   const result = spawnSync(
     process.execPath,

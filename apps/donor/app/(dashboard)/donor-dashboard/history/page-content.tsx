@@ -178,12 +178,20 @@ export function monthlyGivingSeries(
   const totalsCents = Array.from({ length: 12 }, () => 0);
 
   for (const transaction of transactions) {
-    if (!isSettledGift(transaction.status)) continue;
+    if (!isSettledGift(transaction.status)) {
+      continue;
+    }
+
     const date = makeDisplayDate(transaction.date);
 
-    if (Number.isNaN(date.getTime())) continue;
+    if (Number.isNaN(date.getTime())) {
+      continue;
+    }
 
-    if (date.getFullYear().toString() !== year) continue;
+    if (date.getFullYear().toString() !== year) {
+      continue;
+    }
+
     const month = date.getMonth();
     totalsCents[month] =
       (totalsCents[month] ?? 0) + settledGiftCents(transaction);
@@ -199,11 +207,17 @@ export function monthlyGivingSeries(
 
 /** "to Jordan Hale", "to Jordan Hale and Field Team 1", "… and 2 others". */
 function recipientsPhrase(names: string[]) {
-  if (names.length === 0) return "";
+  if (names.length === 0) {
+    return "";
+  }
 
-  if (names.length === 1) return ` to ${names[0]}`;
+  if (names.length === 1) {
+    return ` to ${names[0]}`;
+  }
 
-  if (names.length === 2) return ` to ${names[0]} and ${names[1]}`;
+  if (names.length === 2) {
+    return ` to ${names[0]} and ${names[1]}`;
+  }
 
   return ` to ${names[0]} and ${names.length - 1} others`;
 }
@@ -218,7 +232,9 @@ export function yearSummary(
   const isCurrent = year === currentYear;
 
   if (paid.length === 0) {
-    if (transactions.length > 0) return `No paid gifts in ${year}.`;
+    if (transactions.length > 0) {
+      return `No paid gifts in ${year}.`;
+    }
 
     return isCurrent
       ? `You haven’t made a gift in ${year} yet.`
@@ -307,7 +323,9 @@ function YearSelect({
       items={years.map((year) => ({ value: year, label: year }))}
       value={value}
       onValueChange={(next) => {
-        if (next !== null) onChange(next);
+        if (next !== null) {
+          onChange(next);
+        }
       }}
     >
       <SelectTrigger aria-label="Year" className="w-full">
@@ -343,7 +361,9 @@ function YearSummaryCard({
   // The statement is an own-API download with the document's scope (WP2b).
   const { download, buttonProps: statementButtonProps } = useOwnApiDownload();
 
-  if (!transactions) return <HistorySummaryFrame year={year} />;
+  if (!transactions) {
+    return <HistorySummaryFrame year={year} />;
+  }
 
   const totals = giftCurrencyTotals(transactions);
 
@@ -424,7 +444,9 @@ function YearSummaryCard({
             }))}
             value={currency}
             onValueChange={(code) => {
-              if (code) setChosenCurrency(code);
+              if (code) {
+                setChosenCurrency(code);
+              }
             }}
           >
             <SelectTrigger aria-label="Chart currency">
@@ -660,8 +682,9 @@ function DonorHistoryView({ monthKey }: { monthKey: string }) {
     for (const gift of transactions) {
       loadedYears.push(makeDisplayDate(gift.date).getFullYear());
 
-      if (gift.statementYear !== undefined && gift.statementYear !== null)
+      if (gift.statementYear !== undefined && gift.statementYear !== null) {
         loadedYears.push(gift.statementYear);
+      }
     }
 
     return mergeHistoryYearOptions({

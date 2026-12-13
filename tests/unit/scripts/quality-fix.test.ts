@@ -65,7 +65,9 @@ function runFix(cwd: string, args: string[], directory = cwd) {
     },
   );
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return result;
 }

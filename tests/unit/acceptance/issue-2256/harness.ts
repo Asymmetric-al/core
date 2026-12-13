@@ -199,7 +199,10 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
 
     const chain = ends.length > 0 ? rest.slice(0, Math.min(...ends)) : rest;
 
-    if (FILTER.test(chain)) report(m.index!, m[0] + chain);
+    if (FILTER.test(chain)) {
+      report(m.index!, m[0] + chain);
+    }
+
     const before = text.slice(0, m.index!);
     const assigned = /(?:let|const|var)\s+(\w+)\s*=\s*[\w.\s]*$/.exec(before);
 
@@ -211,25 +214,30 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
         "g",
       );
 
-      for (const l of text.matchAll(later)) report(l.index!, l[0]);
+      for (const l of text.matchAll(later)) {
+        report(l.index!, l[0]);
+      }
     }
   }
 
   for (const m of text.matchAll(
     /\b\w*[Tt]enant\w*\(\s*[^,()]+,\s*["'`]profiles["'`]/g,
-  ))
+  )) {
     report(m.index!, m[0]);
+  }
 
   // A filter on profiles joined from another table.
   for (const m of text.matchAll(
     /\.(?:eq|neq|in|is|filter|not)\(\s*["'`]profiles\.(?:tenant_id|role)["'`]/g,
-  ))
+  )) {
     report(m.index!, m[0]);
+  }
 
   for (const m of text.matchAll(
     /\.or\(\s*(["'`])[^"'`]*\b(?:tenant_id|role)\.[^"'`]*\1\s*,\s*\{[^}]*\b(?:referencedTable|foreignTable)\s*:\s*["'`]profiles["'`]/g,
-  ))
+  )) {
     report(m.index!, m[0]);
+  }
 
   return hits;
 }

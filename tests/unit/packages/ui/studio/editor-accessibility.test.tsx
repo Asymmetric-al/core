@@ -29,7 +29,9 @@ async function renderEditor() {
   await waitFor(() => expect(reference?.editor).toBeDefined());
   const editor = reference?.editor;
 
-  if (!editor) throw new Error("Public editor did not become ready");
+  if (!editor) {
+    throw new Error("Public editor did not become ready");
+  }
 
   return editor;
 }

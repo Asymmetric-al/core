@@ -89,4 +89,6 @@ const invokedDirectly =
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-if (invokedDirectly) process.exit(main(process.argv.slice(2)));
+if (invokedDirectly) {
+  process.exit(main(process.argv.slice(2)));
+}

@@ -54,7 +54,9 @@ function unknownTitle(thing: string) {
     return "The attachment may have been recorded";
   }
 
-  if (thing.startsWith("check:")) return "The check may have been recorded";
+  if (thing.startsWith("check:")) {
+    return "The check may have been recorded";
+  }
 
   return "The first challenge may have been started";
 }
@@ -99,7 +101,9 @@ export function OperatorDomainsPanel() {
   ): Promise<OperatorDomains | null> {
     const trimmed = targetTenantId.trim();
 
-    if (!trimmed) return null;
+    if (!trimmed) {
+      return null;
+    }
 
     if (trimmed !== loadedTenantId) {
       setLoadedTenantId(null);
@@ -141,7 +145,9 @@ export function OperatorDomainsPanel() {
 
       return null;
     } finally {
-      if (load === lastLoad.current) setLoading(false);
+      if (load === lastLoad.current) {
+        setLoading(false);
+      }
     }
   }
 
@@ -157,7 +163,10 @@ export function OperatorDomainsPanel() {
     thing: string,
     send: (tenant: string) => Promise<ActOutcome>,
   ) {
-    if (!loadedTenantId || tenantId.trim() !== loadedTenantId) return;
+    if (!loadedTenantId || tenantId.trim() !== loadedTenantId) {
+      return;
+    }
+
     setActing(true);
     setError(null);
     setMessage(null);

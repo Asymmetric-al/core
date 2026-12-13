@@ -91,17 +91,22 @@ beforeEach(() => {
     const url = String(input);
     const method = init?.method ?? "GET";
 
-    if (url.startsWith("/api/posts?status=published"))
+    if (url.startsWith("/api/posts?status=published")) {
       return json(200, { posts: published });
+    }
 
-    if (url.startsWith("/api/posts?status=draft"))
+    if (url.startsWith("/api/posts?status=draft")) {
       return json(200, { posts: drafts });
+    }
 
-    if (url.startsWith("/api/follower-requests?"))
+    if (url.startsWith("/api/follower-requests?")) {
       return json(200, { requests: [] });
+    }
 
-    if (url.startsWith("/api/posts/") && method === "DELETE")
+    if (url.startsWith("/api/posts/") && method === "DELETE") {
       return deleteResponse();
+    }
+
     throw new Error(`unexpected ${method} ${url}`);
   });
 });

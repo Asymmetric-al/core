@@ -89,7 +89,10 @@ describe.skipIf(!ADMIN_URL)(
           [waiter, holder],
         );
 
-        if (rows[0]?.blocked) return true;
+        if (rows[0]?.blocked) {
+          return true;
+        }
+
         await sleep(100);
       }
 
@@ -326,10 +329,11 @@ describe.skipIf(!ADMIN_URL)(
           [theirs, "another address's invitation"],
           [missionary, "another role's invitation"],
           [newSelector(), "no invitation"],
-        ] as const)
+        ] as const) {
           expect((await f.issueInvitation(who, selector)).answer, why).toEqual({
             issued: false,
           });
+        }
       });
 
       it("no longer issues an invitation link through the older call, which names no invitation (item 42)", async () => {
@@ -626,12 +630,13 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(calls.rows).toHaveLength(9);
 
-        for (const row of calls.rows)
+        for (const row of calls.rows) {
           expect(row, row.signature).toMatchObject({
             anon: false,
             authenticated: false,
             service_role: true,
           });
+        }
 
         const helpers = await admin.query(
           `select p.oid::regprocedure::text as signature,
@@ -645,11 +650,12 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(helpers.rows).toHaveLength(5);
 
-        for (const row of helpers.rows)
+        for (const row of helpers.rows) {
           expect(row, row.signature).toMatchObject({
             service: false,
             guard: true,
           });
+        }
 
         const table = await admin.query(
           `select c.relrowsecurity as enabled, c.relforcerowsecurity as forced,

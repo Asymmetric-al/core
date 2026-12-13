@@ -68,7 +68,9 @@ const migrationText = () => readFileSync(MIGRATION, "utf8");
 const forwardBody = () => {
   const m = /^BEGIN;$([\s\S]*)^COMMIT;$/m.exec(migrationText());
 
-  if (!m) throw new Error(`${MIGRATION} has no BEGIN; ... COMMIT; body`);
+  if (!m) {
+    throw new Error(`${MIGRATION} has no BEGIN; ... COMMIT; body`);
+  }
 
   return m[1]!;
 };
@@ -78,7 +80,9 @@ const downStatements = () => {
   const start = lines.indexOf("--   BEGIN;");
   const end = lines.indexOf("--   COMMIT;", start);
 
-  if (start < 0 || end < 0) throw new Error("the header's Down is missing");
+  if (start < 0 || end < 0) {
+    throw new Error("the header's Down is missing");
+  }
 
   return lines
     .slice(start + 1, end)
@@ -137,8 +141,10 @@ describe("AL-2681 WP8a part 2, issue 2841: the migration's text (fix round)", ()
     expect(lock!.index).toBeLessThan(check);
     const guard = down.slice(check, down.indexOf("$$;", check));
 
-    for (const table of SEALED)
+    for (const table of SEALED) {
       expect(guard, table).toContain(`FROM public.${table}`);
+    }
+
     expect(down.indexOf("DROP TRIGGER")).toBeGreaterThan(check);
   });
 });
@@ -161,8 +167,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("BEGIN");
 
       try {
-        if (replica)
+        if (replica) {
           await db.query("SET LOCAL session_replication_role = replica");
+        }
+
         await role(db, who);
         await db.query(sql);
 
@@ -206,18 +214,25 @@ describe.skipIf(!ADMIN_URL)(
 
       const queued = await enqueue(db, fx.A, intake.donationId);
 
-      if (!queued.ok)
+      if (!queued.ok) {
         throw new Error(`enqueue refused: ${queued.code} ${queued.message}`);
+      }
+
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
       const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
       const applied = await work(db, event.id);
 
-      if (applied.outcome !== "applied")
+      if (applied.outcome !== "applied") {
         throw new Error(`apply answered ${JSON.stringify(applied)}`);
+      }
+
       await role(db, null);
 
-      for (const revoke of GUARD_TEST_REVOKES) await db.query(revoke);
+      for (const revoke of GUARD_TEST_REVOKES) {
+        await db.query(revoke);
+      }
+
       await db.query("COMMIT");
     }, BUILD_TIMEOUT);
 
@@ -575,12 +590,14 @@ describe.skipIf(!ADMIN_URL)(
 
         await db.query("CREATE TABLE public.acc2841_t2 (id integer)");
 
-        for (const [name, statement] of Object.entries(bodies))
+        for (const [name, statement] of Object.entries(bodies)) {
           await db.query(
             `CREATE FUNCTION private.${name}() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $f$ BEGIN ${statement} RETURN NEW; END $f$;
              REVOKE ALL ON FUNCTION private.${name}() FROM PUBLIC;
              CREATE TRIGGER ${name} BEFORE INSERT ON public.acc2841_t2 FOR EACH ROW EXECUTE FUNCTION private.${name}();`,
           );
+        }
+
         expect(
           await rows(
             "SELECT bool_or(has_function_privilege('service_role', p.oid, 'EXECUTE')) AS any FROM pg_proc p WHERE p.proname LIKE 'acc2841\\_%'",
@@ -693,7 +710,10 @@ describe.skipIf(!ADMIN_URL)(
           `${error.code} ${error.message}`,
       );
 
-      if (failure !== null) await db.query("ROLLBACK").catch(() => undefined);
+      if (failure !== null) {
+        await db.query("ROLLBACK").catch(() => undefined);
+      }
+
       applied = failure;
     }, BUILD_TIMEOUT);
 

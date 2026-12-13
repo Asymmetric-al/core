@@ -306,7 +306,10 @@ export async function resolveDonorPortalContext(
       DONOR_SELECT,
     );
   } catch (error) {
-    if (error instanceof ApiHttpError) throw error;
+    if (error instanceof ApiHttpError) {
+      throw error;
+    }
+
     throw new ApiHttpError(
       500,
       error instanceof Error && error.message
@@ -354,13 +357,20 @@ async function readGiftHistory(client: RequestSessionClient) {
 
       after = gift.gift_key;
 
-      if (gift.donation) donations.push(gift.donation);
+      if (gift.donation) {
+        donations.push(gift.donation);
+      }
 
-      for (const line of gift.posted_lines ?? []) postedGiftLines.push(line);
+      for (const line of gift.posted_lines ?? []) {
+        postedGiftLines.push(line);
+      }
+
       donationsComplete &&= gift.intakes_complete;
     }
 
-    if (result.data.length < pageSize) break;
+    if (result.data.length < pageSize) {
+      break;
+    }
   }
 
   donations.sort(
@@ -500,7 +510,10 @@ async function readGivingSnapshot(
   for (let attempt = 1; attempt < GIVING_SNAPSHOT_ATTEMPTS; attempt += 1) {
     const next = await readGivingSnapshotOnce(client);
 
-    if (next.key === previous.key) return next;
+    if (next.key === previous.key) {
+      return next;
+    }
+
     previous = next;
   }
 

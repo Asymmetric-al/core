@@ -17,8 +17,10 @@ import {
 const roots: string[] = [];
 
 afterEach(() => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
+
   vi.restoreAllMocks();
 });
 
@@ -147,7 +149,9 @@ function repository(overrides: Files = {}, removed: string[] = []) {
     ...overrides,
   };
 
-  for (const file of removed) delete files[file];
+  for (const file of removed) {
+    delete files[file];
+  }
 
   for (const [file, content] of Object.entries(files)) {
     const target = path.join(root, file);
@@ -945,8 +949,10 @@ describe("the diff under review comes from a flag, or from the environment CI se
 
     git("init", "--quiet", "--initial-branch=base");
 
-    for (const file of ["spec.md", "adr.md", "base-only.md"])
+    for (const file of ["spec.md", "adr.md", "base-only.md"]) {
       write(file, "one\n");
+    }
+
     git("add", "--all");
     git("commit", "--quiet", "--message=start");
     git("checkout", "--quiet", "-b", "side");

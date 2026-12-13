@@ -17,8 +17,11 @@ const original = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
 
 afterEach(() => {
   for (const key of KEYS) {
-    if (original[key] === undefined) delete process.env[key];
-    else process.env[key] = original[key];
+    if (original[key] === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = original[key];
+    }
   }
 
   vi.resetModules();
@@ -27,7 +30,10 @@ afterEach(() => {
 type Server = { command: string; env: Record<string, string | undefined> };
 
 async function serversFor(env: Partial<Record<(typeof KEYS)[number], string>>) {
-  for (const key of KEYS) delete process.env[key];
+  for (const key of KEYS) {
+    delete process.env[key];
+  }
+
   Object.assign(process.env, env);
   vi.resetModules();
   const config = (await import("../../playwright.config")).default;

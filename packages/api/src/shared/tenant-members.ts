@@ -113,7 +113,10 @@ export async function listTenantMembers(
 
     const page = data as MemberRow[];
 
-    if (page.length === 0) break;
+    if (page.length === 0) {
+      break;
+    }
+
     rows.push(...page);
     const last = page[page.length - 1]!.membership_id;
 
@@ -146,7 +149,9 @@ export async function tenantMemberProfileIds(
     ...new Set(profileIds.filter((id): id is string => Boolean(id))),
   ];
 
-  if (ids.length === 0) return [];
+  if (ids.length === 0) {
+    return [];
+  }
 
   const members = await listTenantMembers(client, tenantId, {
     profileIds: ids,

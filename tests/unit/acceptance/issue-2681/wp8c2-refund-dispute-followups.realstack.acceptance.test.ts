@@ -99,7 +99,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     const { pi } = await pay(db, intake);
     const stage = (await giftOf(db, intake.donationId))!.id;
 
-    if (autoPost)
+    if (autoPost) {
       outcomeOf(
         await asCaller(
           db,
@@ -108,6 +108,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           [A.tenant],
         ),
       );
+    }
 
     return {
       A,
@@ -653,11 +654,13 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             postedGiftLines: rows.flatMap((r) => r.posted_lines),
           });
 
-          for (const id of [f.id, legacy])
+          for (const id of [f.id, legacy]) {
             expect(result.donations.find((d) => d.id === id)).toMatchObject({
               fund: { name: expected },
               designation: { name: expected },
             });
+          }
+
           expect(JSON.stringify(rows)).not.toContain(
             "Former identifying fund label",
           );
@@ -1147,8 +1150,10 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           refunds: { data: refunds, has_more: false },
         });
 
-        for (const refund of refunds)
+        for (const refund of refunds) {
           await deliver(f, "refund.updated", refund);
+        }
+
         expect((await giftOf(db, f.id))?.status).not.toBe("posted");
         expect((await reduceQueued(last, "charge.refunded")).outcome).toBe(
           "applied",
@@ -1195,7 +1200,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           ).outcome,
         ).toBe("awaiting_staff_posting");
 
-        if (held)
+        if (held) {
           expect(
             (
               await replica(
@@ -1205,6 +1210,8 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
               )
             ).length,
           ).toBe(1);
+        }
+
         expect((await dispute(f, id, "prevented", 2500)).outcome).toBe(
           "applied",
         );
@@ -1276,7 +1283,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         const otherCash = mode.endsWith("with other cash");
 
-        if (otherCash)
+        if (otherCash) {
           await deliver(
             f,
             "refund.updated",
@@ -1287,6 +1294,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
             },
             1700000200,
           );
+        }
 
         const mixed =
           mode === "earlier failed" ||
@@ -1295,7 +1303,9 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
           mode === "unmatched total" ||
           otherCash;
 
-        if (mixed) await deliver(f, "refund.updated", prior, 1699999990);
+        if (mixed) {
+          await deliver(f, "refund.updated", prior, 1699999990);
+        }
 
         const complete =
           mode === "complete" ||
@@ -1311,7 +1321,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
                 ? [prior, base]
                 : [base];
 
-        if (otherCash)
+        if (otherCash) {
           expect(
             (
               await db.query(
@@ -1320,6 +1330,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
               )
             ).rows,
           ).toEqual([{ cents: 2500 }]);
+        }
 
         const readCash = async () =>
           (
@@ -1331,7 +1342,9 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
         const cashBefore = await readCash();
 
-        if (!otherCash) expect(cashBefore).toEqual([{ cents: 0 }]);
+        if (!otherCash) {
+          expect(cashBefore).toEqual([{ cents: 0 }]);
+        }
 
         const old = await deliver(
           f,

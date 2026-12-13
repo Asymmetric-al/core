@@ -40,7 +40,9 @@ function requestClient() {
   return {
     auth: { getUser: mocks.getUser },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+      if (table !== "profiles") {
+        throw new Error(`unexpected table ${table}`);
+      }
 
       return {
         select: (columns: string) => {
@@ -321,8 +323,9 @@ describe("getAuthContext: the one assignment of the surface's role class", () =>
       "contributions.manage_settings",
       "people.manage_members",
       "sites.manage",
-    ] as const)
+    ] as const) {
       expect(hasContextCapability(admin, capability), capability).toBe(true);
+    }
 
     rows(row(TA, "staff", "hr"));
     const staff = await getAuthContext();

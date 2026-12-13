@@ -37,16 +37,24 @@ export async function receiptFilePublication(
 ) {
   const parsed = references.safeParse(snapshot);
 
-  if (!parsed.success) return "withheld";
+  if (!parsed.success) {
+    return "withheld";
+  }
+
   const lines = parsed.data;
 
   const { data, error } = await client.storage
     .from(RECEIPT_FILE_BUCKET)
     .info(key);
 
-  if (error) return isNotStored(error) ? "missing" : "unavailable";
+  if (error) {
+    return isNotStored(error) ? "missing" : "unavailable";
+  }
 
-  if (!data) return "missing";
+  if (!data) {
+    return "missing";
+  }
+
   const printed = data.metadata?.receiptProjection;
 
   if (printed === undefined) {
@@ -72,11 +80,17 @@ export async function receiptFilePublication(
       .eq("tenant_id", tenantId)
       .in("id", fundIds);
 
-    if (error) throw new Error("Could not verify receipt fund ownership.");
+    if (error) {
+      throw new Error("Could not verify receipt fund ownership.");
+    }
 
-    for (const fund of data ?? []) owners.set(fund.id, fund.missionary_id);
+    for (const fund of data ?? []) {
+      owners.set(fund.id, fund.missionary_id);
+    }
 
-    if (owners.size !== fundIds.length) return "withheld";
+    if (owners.size !== fundIds.length) {
+      return "withheld";
+    }
   }
 
   const workers = lines.flatMap((line) => {
@@ -99,15 +113,18 @@ export async function receiptFilePublication(
     workers.map((worker) => [worker.line, name(worker.id)]),
   );
 
-  if (printed === expected) return "permitted";
+  if (printed === expected) {
+    return "permitted";
+  }
 
   if (
     typeof printed !== "string" ||
     !workers.some(
       ({ id, frozenLabel }) => frozenLabel && frozenLabel !== name(id),
     )
-  )
+  ) {
     return "withheld";
+  }
 
   const frozen = await client
     .from("gift_receipt_files")
@@ -116,8 +133,9 @@ export async function receiptFilePublication(
     .eq("storage_key", key)
     .maybeSingle();
 
-  if (frozen.error)
+  if (frozen.error) {
     throw new Error("Could not verify the frozen receipt projection.");
+  }
 
   return frozen.data?.receipt_file_frozen_projection === printed
     ? "permitted"

@@ -51,9 +51,13 @@ const menuBody = z.object({ items: z.array(z.unknown()) });
 function shownText(value: string | null, maxLength: number): string | null {
   const trimmed = value?.trim() ?? "";
 
-  if (trimmed === "") return null;
+  if (trimmed === "") {
+    return null;
+  }
 
-  if ([...trimmed].length > maxLength || UNSHOWABLE.test(trimmed)) return null;
+  if ([...trimmed].length > maxLength || UNSHOWABLE.test(trimmed)) {
+    return null;
+  }
 
   return trimmed;
 }
@@ -61,22 +65,33 @@ function shownText(value: string | null, maxLength: number): string | null {
 function menuOf(navigation: unknown): PublicSiteMenuItem[] {
   const body = menuBody.safeParse(navigation);
 
-  if (!body.success) return [];
+  if (!body.success) {
+    return [];
+  }
+
   const seen = new Set<string>();
   const menu: PublicSiteMenuItem[] = [];
 
   for (const raw of body.data.items) {
     const item = menuItem.safeParse(raw);
 
-    if (!item.success) continue;
+    if (!item.success) {
+      continue;
+    }
+
     const label = shownText(item.data.label, MAX_LABEL);
     const href = readPublicLinkAddress(item.data.href);
 
-    if (label === null || href === null || seen.has(href)) continue;
+    if (label === null || href === null || seen.has(href)) {
+      continue;
+    }
+
     seen.add(href);
     menu.push({ label, href });
 
-    if (menu.length === MAX_MENU_ITEMS) break;
+    if (menu.length === MAX_MENU_ITEMS) {
+      break;
+    }
   }
 
   return menu;
@@ -85,20 +100,30 @@ function menuOf(navigation: unknown): PublicSiteMenuItem[] {
 export async function readPublicSite(host: string): Promise<PublicSite | null> {
   const client = createAnonymousClient();
 
-  if (!client) return null;
+  if (!client) {
+    return null;
+  }
 
   try {
     const answer = await withinPublicReadDeadline((signal) =>
       client.rpc("read_public_site", { p_host: host }).abortSignal(signal),
     );
 
-    if (!answer) return null;
+    if (!answer) {
+      return null;
+    }
+
     const { data, error } = answer;
 
-    if (error || !Array.isArray(data) || data.length !== 1) return null;
+    if (error || !Array.isArray(data) || data.length !== 1) {
+      return null;
+    }
+
     const row = siteRow.safeParse(data[0]);
 
-    if (!row.success) return null;
+    if (!row.success) {
+      return null;
+    }
 
     return {
       name: shownText(row.data.name, NAME_MAX_CODE_POINTS),
@@ -119,19 +144,30 @@ export async function readOrganizationWebsiteHost(
   request: Request,
   auth: AuthenticatedContext,
 ): Promise<string | null> {
-  if (!requestCarriesSupabaseSession(request)) return null;
+  if (!requestCarriesSupabaseSession(request)) {
+    return null;
+  }
+
   const scope = requestScopeOf(auth);
 
-  if (!scope) return null;
+  if (!scope) {
+    return null;
+  }
 
   try {
     const client = await createRequestSessionClient(request, scope);
     const { data, error } = await client.rpc("organization_website_host");
 
-    if (error || !Array.isArray(data) || data.length !== 1) return null;
+    if (error || !Array.isArray(data) || data.length !== 1) {
+      return null;
+    }
+
     const rawHost = (data[0] as { host?: unknown } | undefined)?.host;
 
-    if (typeof rawHost !== "string") return null;
+    if (typeof rawHost !== "string") {
+      return null;
+    }
+
     const host = rawHost.trim().toLowerCase();
 
     return host.length <= 253 && CANONICAL_WEBSITE_HOST.test(host)
@@ -158,21 +194,28 @@ export async function readOrganizationGivingHost(
     readFunds?: (host: string) => Promise<readonly PublicOrganizationFund[]>;
   } = {},
 ): Promise<string | null> {
-  if (!(deps.isPublicReleasesOn ?? isPublicReleaseAdmissionOn)()) return null;
+  if (!(deps.isPublicReleasesOn ?? isPublicReleaseAdmissionOn)()) {
+    return null;
+  }
 
   const host = await (deps.readHost ?? readOrganizationWebsiteHost)(
     request,
     auth,
   );
 
-  if (!host) return null;
+  if (!host) {
+    return null;
+  }
 
   try {
     const admission = await (
       deps.admitHome ?? ((asked: string) => admitPublicRequest(asked, "/"))
     )(host);
 
-    if (admission.kind !== "admitted" || !admission.releaseId) return null;
+    if (admission.kind !== "admitted" || !admission.releaseId) {
+      return null;
+    }
+
     const funds = await (deps.readFunds ?? givableOrganizationFunds)(host);
 
     return funds.length > 0 ? host : null;

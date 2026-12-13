@@ -21,8 +21,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
       throw new Error(`Unexpected privileged table ${table}`);
     },
     rpc(fn: string, args: Record<string, unknown>) {
-      if (fn !== "record_export_audit")
+      if (fn !== "record_export_audit") {
         throw new Error(`Unexpected privileged call ${fn}`);
+      }
 
       return createClient(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -68,8 +69,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
+
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", anon);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", anon);
@@ -191,8 +194,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "delete from public.legal_entities where tenant_id = any($1::uuid[])",
           "delete from authz.memberships where tenant_id = any($1::uuid[])",
           "delete from public.tenants where id = any($1::uuid[])",
-        ])
+        ]) {
           await db.query(sql, [[TA, TB]]);
+        }
+
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -201,15 +206,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.end();
         const failures: string[] = [];
 
-        for (const who of PEOPLE)
+        for (const who of PEOPLE) {
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
               key: service!,
               method: "DELETE",
             });
 
-            if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
+            if (!deleted.ok) {
+              failures.push(`${who}: ${deleted.status}`);
+            }
           }
+        }
 
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
@@ -251,7 +259,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         pages.push(body);
         after = body.nextCursor;
 
-        if (!after) break;
+        if (!after) {
+          break;
+        }
       }
 
       return pages;
@@ -342,8 +352,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const capture = async (who: Person) => {
         const out: Record<string, Answer[]> = {};
 
-        for (const listing of listings)
+        for (const listing of listings) {
           out[listing] = await allPages(relationships, listing, who);
+        }
 
         return out;
       };

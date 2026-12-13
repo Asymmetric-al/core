@@ -147,7 +147,9 @@ function quietly(call: () => unknown): void {
   try {
     const out = call();
 
-    if (out instanceof Promise) void out.catch(() => undefined);
+    if (out instanceof Promise) {
+      void out.catch(() => undefined);
+    }
   } catch {
     return;
   }
@@ -160,8 +162,9 @@ async function invoke(call: () => Promise<RpcResponse>): Promise<RpcResponse> {
   try {
     const response: unknown = await call();
 
-    if (isRecord(response) && "data" in response && "error" in response)
+    if (isRecord(response) && "data" in response && "error" in response) {
       return response as RpcResponse;
+    }
 
     return {
       data: null,
@@ -188,33 +191,38 @@ function sendable(claimed: ClaimedOperation, operationId: string): boolean {
     claimed.operation_id !== operationId ||
     claimed.livemode !== false ||
     !CONNECTED_ACCOUNT.test(claimed.provider_account)
-  )
+  ) {
     return false;
+  }
+
   const request = claimed.request;
 
   if (
     claimed.request_kind === "refund" &&
     "metadata" in request &&
     "payment_intent" in request
-  )
+  ) {
     return (
       request.metadata.asym_operation === operationId &&
       claimed.idempotency_key ===
         `gift:${request.metadata.asym_intake}:refund:${operationId}`
     );
+  }
 
-  if (claimed.request_kind === "create_payment" && "currency" in request)
+  if (claimed.request_kind === "create_payment" && "currency" in request) {
     return (
       request.metadata.asym_operation === operationId &&
       claimed.idempotency_key ===
         `gift:${request.metadata.asym_intake}:create_payment`
     );
+  }
 
   if (
     claimed.request_kind === "cancel_payment" &&
     "cancellation_reason" in request
-  )
+  ) {
     return CANCEL_KEY.test(claimed.idempotency_key);
+  }
 
   return false;
 }
@@ -223,11 +231,13 @@ function resultOf(
   answer: PaymentProviderAnswer,
   attempt: number,
 ): ProviderResult {
-  if (answer.result === "succeeded")
+  if (answer.result === "succeeded") {
     return { result: "succeeded", provider_object_id: answer.providerObjectId };
+  }
 
-  if (answer.result === "refused")
+  if (answer.result === "refused") {
     return { result: "refused", error_code: answer.errorCode };
+  }
 
   return {
     result: answer.result,
@@ -244,8 +254,9 @@ export async function runProviderOperation({
   log,
   budgetMs,
 }: RunProviderOperationInput): Promise<ProviderOperationRun> {
-  if (typeof operationId !== "string" || !LOWER_UUID.test(operationId))
+  if (typeof operationId !== "string" || !LOWER_UUID.test(operationId)) {
     throw new TypeError("operationId must be a lower-case UUID.");
+  }
 
   const started = clock.monotonicMs();
 
@@ -258,13 +269,17 @@ export async function runProviderOperation({
 
   const body = claim.data;
 
-  if (claim.error !== null || !isRecord(body)) return { sent: false, claim };
+  if (claim.error !== null || !isRecord(body)) {
+    return { sent: false, claim };
+  }
 
   if (body.outcome === "refund_read") {
     const parsed = refundReadClaim.safeParse(body);
 
-    if (!parsed.success || parsed.data.operation_id !== operationId)
+    if (!parsed.success || parsed.data.operation_id !== operationId) {
       return { sent: false, claim };
+    }
+
     const { attempt, provider_account: account, payment_intent } = parsed.data;
 
     const timeoutMs = Math.floor(
@@ -306,7 +321,10 @@ export async function runProviderOperation({
     return { sent: false, claim, attempt, report };
   }
 
-  if (body.outcome !== "claimed") return { sent: false, claim };
+  if (body.outcome !== "claimed") {
+    return { sent: false, claim };
+  }
+
   const attempt = body.attempt;
 
   if (
@@ -314,8 +332,9 @@ export async function runProviderOperation({
     !Number.isSafeInteger(attempt) ||
     attempt < 1 ||
     body.operation_id !== operationId
-  )
+  ) {
     return { sent: false, claim };
+  }
 
   const finish = async (sent: boolean, answer: PaymentProviderAnswer) => {
     const report = await invoke(() =>
@@ -328,7 +347,7 @@ export async function runProviderOperation({
 
     const reportError = report.error;
 
-    if (reportError !== null && log !== undefined)
+    if (reportError !== null && log !== undefined) {
       quietly(() =>
         log({
           operationId,
@@ -340,17 +359,19 @@ export async function runProviderOperation({
           reportError,
         }),
       );
+    }
 
     return { sent, claim, attempt, answer, report };
   };
 
   const checked = claimedSchema.safeParse(body);
 
-  if (!checked.success || !sendable(checked.data, operationId))
+  if (!checked.success || !sendable(checked.data, operationId)) {
     return finish(false, {
       result: "not_performed",
       errorCode: "pre_send_refused",
     });
+  }
 
   const callerEnd =
     budgetMs === undefined
@@ -363,7 +384,9 @@ export async function runProviderOperation({
 
   const remaining = remainingMs();
 
-  if (!(remaining >= MIN_SEND_MS)) return finish(false, { ...BUDGET_SPENT });
+  if (!(remaining >= MIN_SEND_MS)) {
+    return finish(false, { ...BUDGET_SPENT });
+  }
 
   let answer: PaymentProviderAnswer;
 
@@ -382,11 +405,13 @@ export async function runProviderOperation({
     if ("cancellation_reason" in request) {
       given = await adapter.cancelPayment({ ...common, params: request });
     } else if ("payment_intent" in request) {
-      if (!adapter.refundPayment)
+      if (!adapter.refundPayment) {
         return finish(false, {
           result: "not_performed",
           errorCode: "refund_worker_unavailable",
         });
+      }
+
       given = await adapter.refundPayment({ ...common, params: request });
     } else {
       given = await adapter.createPayment({ ...common, params: request });

@@ -47,7 +47,10 @@ const TENANT_EXPR_2406: string | null = null;
 const revokesBackup = (sql: string) => {
   const revokes = statements(sql, /^REVOKE\b/i);
 
-  if (revokes.length !== 1) return false;
+  if (revokes.length !== 1) {
+    return false;
+  }
+
   const [s] = revokes as [string];
 
   const roles = (s.split(/\bFROM\b/i)[1] ?? "")
@@ -71,8 +74,9 @@ const setsLimits = (sql: string) => {
     !u ||
     !re(`WHERE\\s+id\\s*=\\s*'${H.BUCKET}'\\s*$`).test(u) ||
     /\bpublic\s*=/i.test(u)
-  )
+  ) {
     return false;
+  }
 
   const size =
     u.match(/file_size_limit\s*=\s*(\d+(?:\s*\*\s*\d+)*)/i)?.[1] ?? "";
@@ -125,7 +129,10 @@ function tenantExpr(sql: string) {
       sql,
     );
 
-  if (!m) return null;
+  if (!m) {
+    return null;
+  }
+
   const start = m.index + m[0].length;
   let i = start;
   let depth = 0;
@@ -135,7 +142,9 @@ function tenantExpr(sql: string) {
     i++;
   } while (depth > 0 && i < sql.length);
 
-  if (depth !== 0) return null;
+  if (depth !== 0) {
+    return null;
+  }
 
   return sql.slice(m.index, i);
 }
@@ -182,8 +191,10 @@ describe("#2407a static contract [A]", () => {
       /bucket_id\s+TEXT\s+PRIMARY\s+KEY/i,
       /file_size_limit\s+BIGINT/i,
       /allowed_mime_types\s+TEXT\s*\[\]/i,
-    ])
+    ]) {
       expect(table).toMatch(col);
+    }
+
     expect(recordsFirst(sql)).toBe(true);
     expect(
       recordsFirst(
@@ -265,12 +276,16 @@ describe("#2407a static contract [A]", () => {
     const sql = back();
     expect(sql, H.ROLLBACK).not.toBe("");
 
-    for (const name of H.NEW_POLICIES)
+    for (const name of H.NEW_POLICIES) {
       expect(drops(sql, name), name).toBe(true);
+    }
+
     const recreated = statements(sql, /^CREATE POLICY "/i);
 
-    for (const name of H.OLD_POLICIES)
+    for (const name of H.OLD_POLICIES) {
       expect(recreated).toContain(policy(H.code(H.read(H.INIT)), name));
+    }
+
     expect(sql).not.toContain(H.DELETE_POLICY);
     expect(restoresRecorded(sql)).toBe(true);
     expect(
@@ -291,7 +306,7 @@ describe("#2407a static contract [A]", () => {
     for (const col of [
       "file_size_limit BIGINT",
       "allowed_mime_types TEXT\\[\\]",
-    ])
+    ]) {
       expect(
         re(col).test(create ?? "") ||
           re(
@@ -299,6 +314,7 @@ describe("#2407a static contract [A]", () => {
           ).test(sql),
         col,
       ).toBe(true);
+    }
   });
   it("#2407a criterion 16: contract doc has N1-N3 and P4, the limits, the recorded-limits table, key layout, pre-deploy listing, deploy and rollback sections; runtime map has both upload-route rows", () => {
     const doc = H.read(H.DOC);
@@ -311,8 +327,10 @@ describe("#2407a static contract [A]", () => {
       ...H.TYPES,
       H.BACKUP,
       H.BUCKET,
-    ])
+    ]) {
       expect(doc).toContain(term);
+    }
+
     expect(doc).toMatch(
       /editor\/\{tenantId\}\/\{(userId|uid)\}\/\{uuid\}\.\{ext\}/,
     );
@@ -321,11 +339,13 @@ describe("#2407a static contract [A]", () => {
       /^#+ .*pre-deploy/im,
       /^#+ (?!.*pre-deploy).*deploy/im,
       /^#+ .*rollback/im,
-    ])
+    ]) {
       expect(doc).toMatch(heading);
+    }
+
     const rows = H.read(H.RUNTIME_MAP).split("\n");
 
-    for (const app of ["admin"])
+    for (const app of ["admin"]) {
       expect(
         rows.filter((row) =>
           re(
@@ -334,6 +354,7 @@ describe("#2407a static contract [A]", () => {
         ),
         `${app} row`,
       ).toHaveLength(1);
+    }
   });
   it("#2407a criteria 17/18 [B]: Builder's key and upload-handler modules, tests and package export exist; handler imports no service-role module", () => {
     for (const f of [
@@ -341,8 +362,10 @@ describe("#2407a static contract [A]", () => {
       "packages/api/src/upload/editor-image.ts",
       "tests/unit/packages/api/editor-images/key.test.ts",
       "tests/unit/packages/api/upload/editor-image.test.ts",
-    ])
+    ]) {
       expect(existsSync(f), f).toBe(true);
+    }
+
     expect(
       JSON.parse(H.read("packages/api/package.json")).exports[
         "./upload/editor-image"
@@ -379,10 +402,12 @@ describe("#2407a static contract [A]", () => {
       ? tenantExpr(H.code(H.read(`${H.MIG}/${MIG_2406}`)))
       : TENANT_EXPR_2406;
 
-    if (!expected)
+    if (!expected) {
       ctx.skip(
         "#2406 tenant expression not on base; re-point when #2406 merges",
       );
+    }
+
     const n1 = policy(fwd(), H.NEW_POLICIES[0]!) ?? "";
     expect(n1, "N1").not.toBe("");
     expect(n1).toContain(H.squash(expected!));

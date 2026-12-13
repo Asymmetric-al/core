@@ -148,7 +148,10 @@ export const GET = withOperation(
     if (error) {
       const staffRefusal = databaseStaffRefusal(error);
 
-      if (staffRefusal) return staffRefusal;
+      if (staffRefusal) {
+        return staffRefusal;
+      }
+
       const status = error.code === "42501" ? 403 : 500;
 
       return NextResponse.json(
@@ -205,11 +208,12 @@ export const POST = withOperation(
       );
     }
 
-    if (isOrganizationNameRequest(request))
+    if (isOrganizationNameRequest(request)) {
       return NextResponse.json(
         { error: "Open Members on Core to issue an invitation." },
         { status: 404, headers: INVITATION_RESPONSE_HEADERS },
       );
+    }
 
     const client = sessionClient as unknown as InvitationsRpcClient;
 
@@ -228,7 +232,9 @@ export const POST = withOperation(
     if (error || !data) {
       const staffRefusal = databaseStaffRefusal(error);
 
-      if (staffRefusal) return staffRefusal;
+      if (staffRefusal) {
+        return staffRefusal;
+      }
 
       const status =
         error?.code === "42501"
@@ -254,11 +260,13 @@ export const POST = withOperation(
       !result.success ||
       result.data.tenant_id !== ctx.tenantId ||
       result.data.role !== parsed.data.role
-    )
+    ) {
       return NextResponse.json(
         { error: "Invitation outcome unavailable." },
         { status: 503, headers: INVITATION_RESPONSE_HEADERS },
       );
+    }
+
     const entry = result.data;
 
     const invitation = {

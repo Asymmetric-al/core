@@ -116,7 +116,9 @@ function holdRefetches() {
 
   return (value: unknown) =>
     act(async () => {
-      for (const settle of settles.splice(0)) settle(value);
+      for (const settle of settles.splice(0)) {
+        settle(value);
+      }
     });
 }
 

@@ -168,7 +168,10 @@ export async function moveSupportConversation(
       .eq("id", conversation.assignee_agent_id)
       .maybeSingle();
 
-    if (agentError) return failure(input.conversationId, "move_failed");
+    if (agentError) {
+      return failure(input.conversationId, "move_failed");
+    }
+
     assigneeCleared = !agent || agent.is_active === false;
   }
 
@@ -502,7 +505,9 @@ export async function retryFailedBulkMove(
 
     // Merge: items moved earlier stay moved; retried items take new results.
     const mergedItems = previousItems.map((item) => {
-      if (item.status === "moved") return item;
+      if (item.status === "moved") {
+        return item;
+      }
 
       const retried = retryResult.items.find(
         (candidate) => candidate.conversationId === item.conversationId,

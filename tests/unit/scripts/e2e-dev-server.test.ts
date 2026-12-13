@@ -475,7 +475,9 @@ describe("e2e-dev-server.sh", () => {
     function scriptLogPath(app: string, source: string): string {
       const tmpDir = /^TMP_DIR="([^"]+)"$/m.exec(source)?.[1];
 
-      if (tmpDir === undefined) throw new Error("no TMP_DIR assignment");
+      if (tmpDir === undefined) {
+        throw new Error("no TMP_DIR assignment");
+      }
 
       if (!source.includes('local log="${TMP_DIR}/${APP}-dev.log"')) {
         throw new Error("start_app no longer writes ${TMP_DIR}/${APP}-dev.log");

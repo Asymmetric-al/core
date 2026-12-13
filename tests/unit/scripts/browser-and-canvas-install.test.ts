@@ -64,8 +64,9 @@ function fixture() {
 }
 
 afterEach(() => {
-  for (const path of scratch.splice(0))
+  for (const path of scratch.splice(0)) {
     rmSync(path, { recursive: true, force: true });
+  }
 });
 
 const installerJobs = [
@@ -127,11 +128,12 @@ function expectInstallCommands(installSteps: WorkflowStep[]) {
     verifyCommand,
   ]);
 
-  if (installSteps.length === 1)
+  if (installSteps.length === 1) {
     expect(
       [undefined, "bash", "sh"],
       "combined install shell must stop on failure",
     ).toContain(resolveRunSettings(installSteps[0]!).shell.value);
+  }
 }
 
 it.each([
@@ -183,8 +185,10 @@ it.each(installerJobs)(
 
     const installSteps = [install];
 
-    if (steps[index + 1]?.run === verifyCommand)
+    if (steps[index + 1]?.run === verifyCommand) {
       installSteps.push(steps[index + 1]!);
+    }
+
     expect(index).toBeGreaterThan(0);
     expect(stage).toBeDefined();
     expect(steps.indexOf(stage!)).toBeLessThan(index);

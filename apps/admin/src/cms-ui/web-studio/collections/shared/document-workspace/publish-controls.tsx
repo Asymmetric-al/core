@@ -147,7 +147,9 @@ export function DocumentPublishControls({
     event.preventDefault();
     event.stopPropagation();
 
-    if (busy || modified || missingTarget) return;
+    if (busy || modified || missingTarget) {
+      return;
+    }
 
     if (docKind === "page" && !reach) {
       setError("Choose a visibility reach before publishing.");
@@ -225,7 +227,10 @@ export function DocumentPublishControls({
     event.preventDefault();
     event.stopPropagation();
 
-    if (busy) return;
+    if (busy) {
+      return;
+    }
+
     const trimmed = reason.trim();
 
     if (!trimmed) {
@@ -263,7 +268,9 @@ export function DocumentPublishControls({
           await readErrorMessage(response, "Could not withdraw this document."),
         );
 
-        if (response.status === 409) onChanged();
+        if (response.status === 409) {
+          onChanged();
+        }
 
         return;
       }
@@ -285,9 +292,14 @@ export function DocumentPublishControls({
       <Dialog
         open={publishOpen}
         onOpenChange={(next) => {
-          if (busy) return;
+          if (busy) {
+            return;
+          }
 
-          if (!next) resetPublish();
+          if (!next) {
+            resetPublish();
+          }
+
           setPublishOpen(next);
         }}
       >
@@ -453,9 +465,14 @@ export function DocumentPublishControls({
         <Dialog
           open={withdrawOpen}
           onOpenChange={(next) => {
-            if (busy) return;
+            if (busy) {
+              return;
+            }
 
-            if (!next) resetWithdraw();
+            if (!next) {
+              resetWithdraw();
+            }
+
             setConfirmedReleaseId(next ? liveReleaseId : null);
             setWithdrawOpen(next);
           }}
@@ -493,7 +510,9 @@ export function DocumentPublishControls({
                   onChange={(event) => {
                     setReason(event.target.value);
 
-                    if (reasonError) setReasonError(null);
+                    if (reasonError) {
+                      setReasonError(null);
+                    }
                   }}
                 />
                 {reasonError ? (

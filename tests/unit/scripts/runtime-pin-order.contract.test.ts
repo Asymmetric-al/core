@@ -35,7 +35,10 @@ const isRuntimeGuard = (step: WorkflowStep) =>
   typeof step.run === "string" && step.run.trim() === RUNTIME_GUARD;
 
 function runsRepositoryCode(step: WorkflowStep): boolean {
-  if (typeof step.uses === "string") return step.uses.startsWith("./");
+  if (typeof step.uses === "string") {
+    return step.uses.startsWith("./");
+  }
+
   const run = typeof step.run === "string" ? step.run : "";
 
   return RUNTIME_COMMAND.test(run) || REPOSITORY_SCRIPT.test(run);
@@ -46,7 +49,9 @@ function lastIndex(
   test: (step: WorkflowStep) => boolean,
 ): number {
   for (let index = steps.length - 1; index >= 0; index -= 1) {
-    if (test(steps[index]!)) return index;
+    if (test(steps[index]!)) {
+      return index;
+    }
   }
 
   return -1;
@@ -63,7 +68,9 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
   const steps = allSteps(job);
   const cli = lastIndex(steps, isSupabaseCli);
 
-  if (cli < 0) return [];
+  if (cli < 0) {
+    return [];
+  }
 
   const problems: string[] = [];
   const bun = lastIndex(steps, isRepositoryBun);

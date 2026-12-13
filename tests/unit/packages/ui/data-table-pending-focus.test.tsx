@@ -103,8 +103,11 @@ function Harness({
       setPagination(updater);
 
       if (transition) {
-        if (delayPending) setTimeout(() => setPending(true), 0);
-        else setPending(true);
+        if (delayPending) {
+          setTimeout(() => setPending(true), 0);
+        } else {
+          setPending(true);
+        }
       }
     },
     onColumnFiltersChange: (updater) => {
@@ -112,8 +115,11 @@ function Harness({
       setColumnFilters(updater);
 
       if (transition) {
-        if (delayPending) setTimeout(() => setPending(true), 0);
-        else setPending(true);
+        if (delayPending) {
+          setTimeout(() => setPending(true), 0);
+        } else {
+          setPending(true);
+        }
       }
     },
     autoResetPageIndex: false,
@@ -166,8 +172,11 @@ function Harness({
               onAction();
 
               if (transition) {
-                if (delayedRefresh) setTimeout(() => setLoading(true), 0);
-                else setLoading(true);
+                if (delayedRefresh) {
+                  setTimeout(() => setLoading(true), 0);
+                } else {
+                  setLoading(true);
+                }
               }
             }}
           />
@@ -222,7 +231,9 @@ describe("table chrome pending focus ownership", () => {
         />,
       );
 
-      if (layout === "mobile search") click("Open search");
+      if (layout === "mobile search") {
+        click("Open search");
+      }
 
       const inputs = screen.getAllByRole("textbox", {
         name: "Search partners",
@@ -307,10 +318,12 @@ describe("table chrome pending focus ownership", () => {
       "Go to first page",
       "Go to previous page",
       "Go to last page",
-    ])
+    ]) {
       expect(
         screen.getByRole("button", { name }).hasAttribute("disabled"),
       ).toBe(true);
+    }
+
     fireEvent.click(next);
     expect(onAction).toHaveBeenCalledOnce();
     click("Finish");
@@ -319,8 +332,9 @@ describe("table chrome pending focus ownership", () => {
 
     for (const button of within(screen.getByTestId("chrome")).getAllByRole(
       "button",
-    ))
+    )) {
       expect(button.hasAttribute("disabled")).toBe(true);
+    }
   });
 
   it("does not retain a stale pagination initiator when a local table never becomes pending", async () => {
@@ -334,8 +348,9 @@ describe("table chrome pending focus ownership", () => {
 
     for (const button of within(screen.getByTestId("chrome")).getAllByRole(
       "button",
-    ))
+    )) {
       expect(button.hasAttribute("disabled")).toBe(true);
+    }
   });
 
   it("keeps the pagination initiator focusable when URL pending starts after the local click render", async () => {

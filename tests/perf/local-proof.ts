@@ -14,8 +14,10 @@ import {
 } from "../e2e/helpers/public-release";
 
 async function proveWithdrawal() {
-  if (!isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL))
+  if (!isLoopbackDatabaseUrl(process.env.PUBLIC_RELEASE_E2E_DB_URL)) {
     throw new Error("Use the local public release runner.");
+  }
+
   const world: ReleaseWorld = JSON.parse(readFileSync(0, "utf8"));
   assert.match(world.host, /^gg[0-9a-f]+-site-a\.localhost$/);
 

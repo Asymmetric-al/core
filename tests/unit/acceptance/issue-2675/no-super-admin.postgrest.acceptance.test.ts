@@ -58,11 +58,14 @@ describe.skipIf(!ready)(
 
     for (const k of "TA TB dDON dOther dB misMIS misOther gDON gOther gOtherMis gB aA aB tkA tkB fA fAfee fB nStd nRes nB pDON".split(
       " ",
-    ))
+    )) {
       id[k] = randomUUID();
+    }
 
-    for (const k of "agAdm agDev vWork vAdm vDev vB fpA fpB".split(" "))
+    for (const k of "agAdm agDev vWork vAdm vDev vB fpA fpB".split(" ")) {
       id[k] = `acc2675b-${k}-${id.TA!.slice(0, 8)}`;
+    }
+
     const user = {} as Record<Person, string>;
     const token = {} as Record<Person, string>;
     const seat = {} as Record<Person, string>;
@@ -125,8 +128,10 @@ describe.skipIf(!ready)(
         ![url!, database!].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
+
       await db.connect();
 
       for (const who of PEOPLE) {
@@ -185,7 +190,7 @@ describe.skipIf(!ready)(
           ["dDON", "TA", "DON"],
           ["dOther", "TA", null],
           ["dB", "TB", null],
-        ] as const)
+        ] as const) {
           await insertRow(db, "donors", {
             id: q(d),
             tenant_id: q(tenant),
@@ -193,17 +198,20 @@ describe.skipIf(!ready)(
             profile_id: profile ? u(profile) : "null",
             email: `'${d.toLowerCase()}-${id[d]}@example.org'`,
           });
+        }
 
         for (const [m, profile] of [
           ["misMIS", "MIS"],
           ["misOther", null],
-        ] as const)
+        ] as const) {
           await insertRow(db, "missionaries", {
             id: q(m),
             tenant_id: q("TA"),
             party_id: q(m),
             profile_id: profile ? u(profile) : "null",
           });
+        }
+
         await db.query(
           `insert into public.parties (id, tenant_id, display_name) values
              (${q("dDON")}, ${q("TA")}, 'acc2675b'), (${q("dOther")}, ${q("TA")}, 'acc2675b'),
@@ -219,75 +227,81 @@ describe.skipIf(!ready)(
           ["gOther", "TA", "dOther", "misMIS"],
           ["gOtherMis", "TA", "dOther", "misOther"],
           ["gB", "TB", "dB", "misMIS"],
-        ] as const)
+        ] as const) {
           await insertRow(db, "donations", {
             id: q(g),
             tenant_id: q(tenant),
             donor_id: q(donor),
             missionary_id: q(missionary),
           });
+        }
 
         for (const [k, tenant] of [
           ["aA", "TA"],
           ["aB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow(db, "audit_logs", {
             id: q(k),
             tenant_id: q(tenant),
             action: "'acc2675b.safety'",
             resource_type: "'acc2675b'",
           });
+        }
 
         for (const [k, tenant] of [
           ["tkA", "TA"],
           ["tkB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow(db, "support_tickets", {
             id: q(k),
             tenant_id: q(tenant),
             public_id: `'acc2675b-${id[k]}'`,
           });
+        }
 
         for (const [k, tenant] of [
           ["fpA", "TA"],
           ["fpB", "TB"],
-        ] as const)
+        ] as const) {
           await insertRow(db, "field_policies", {
             tenant_id: q(tenant),
             record_type: "'acc2675b'",
             field_key: q(k),
             surface: "'admin'",
           });
+        }
 
         for (const [k, tenant, purpose] of [
           ["fA", "TA", null],
           ["fAfee", "TA", "fee_cover"],
           ["fB", "TB", null],
-        ] as const)
+        ] as const) {
           await insertRow(db, "funds", {
             id: q(k),
             tenant_id: q(tenant),
             system_purpose: purpose ? `'${purpose}'` : "null",
             fund_kind: purpose ? "'system'" : "'other'",
           });
+        }
 
         for (const [k, who] of [
           ["agAdm", "ADM"],
           ["agDev", "DEV"],
-        ] as const)
+        ] as const) {
           await insertRow(db, "support_agents", {
             id: q(k),
             tenant_id: q("TA"),
             user_id: u(who),
             email: `'${k.toLowerCase()}@example.org'`,
           });
+        }
 
         for (const [k, tenant, scope, owner] of [
           ["vWork", "TA", "workspace", null],
           ["vAdm", "TA", "personal", "agAdm"],
           ["vDev", "TA", "personal", "agDev"],
           ["vB", "TB", "workspace", null],
-        ] as const)
+        ] as const) {
           await insertRow(db, "support_saved_views", {
             id: q(k),
             tenant_id: q(tenant),
@@ -295,17 +309,20 @@ describe.skipIf(!ready)(
             owner_agent_id: owner ? q(owner) : "null",
             slug: q(k),
           });
+        }
 
         for (const [k, tenant, visibility] of [
           ["nStd", "TA", "standard"],
           ["nRes", "TA", "restricted"],
           ["nB", "TB", "standard"],
-        ] as const)
+        ] as const) {
           await insertRow(db, "crm_notes", {
             id: q(k),
             tenant_id: q(tenant),
             visibility: `'${visibility}'`,
           });
+        }
+
         await insertRow(db, "donor_feed_preferences", {
           id: q("pDON"),
           tenant_id: q("TA"),
@@ -328,7 +345,7 @@ describe.skipIf(!ready)(
             logins: false,
           });
         } finally {
-          for (const who of PEOPLE)
+          for (const who of PEOPLE) {
             if (user[who]) {
               const removed = await api(`auth/v1/admin/users/${user[who]}`, {
                 key: service!,
@@ -340,6 +357,7 @@ describe.skipIf(!ready)(
                 `Auth teardown ${who}: ${removed.status}`,
               ).toBe(true);
             }
+          }
         }
       } finally {
         await db.end();
@@ -472,11 +490,13 @@ describe.skipIf(!ready)(
       };
 
       for (const [table, byPerson] of Object.entries(expected)) {
-        for (const [who, keys] of Object.entries(byPerson))
+        for (const [who, keys] of Object.entries(byPerson)) {
           expect(
             await reads(who as Person, under(who as Person), table),
             `${table}, ${who}`,
           ).toEqual(read(keys));
+        }
+
         expect(await reads("DON", {}, table), `${table}, no header`).toEqual(
           read([]),
         );

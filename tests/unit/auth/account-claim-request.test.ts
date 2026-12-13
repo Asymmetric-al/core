@@ -142,7 +142,9 @@ function ask(body: unknown = {}, headers: Record<string, string> = {}) {
 }
 
 async function settle() {
-  while (h.after.length) await h.after.shift()!();
+  while (h.after.length) {
+    await h.after.shift()!();
+  }
 }
 
 const callsOf = (name: string) => h.calls.filter((c) => c.name === name);
@@ -169,8 +171,10 @@ beforeEach(() => {
     h.deliver,
     h.getUser,
     h.answer,
-  ])
+  ]) {
     fn.mockReset();
+  }
+
   h.entry.mockResolvedValue({ siteId: SITE, tenantId: TENANT });
   h.sender.mockResolvedValue(SENDER);
   h.take.mockResolvedValue(true);
@@ -188,10 +192,11 @@ beforeEach(() => {
       : { data: [], error: null },
   );
 
-  for (const level of ["log", "info", "warn", "error"] as const)
+  for (const level of ["log", "info", "warn", "error"] as const) {
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
     });
+  }
 });
 
 afterEach(() => {
@@ -207,13 +212,17 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
         404,
       );
 
-      for (const role of ["staff", "missionary"])
+      for (const role of ["staff", "missionary"]) {
         expect((await ask({}, { "x-asym-role-class": role })).status).toBe(404);
+      }
     }
 
     await settle();
 
-    for (const fn of work()) expect(fn).not.toHaveBeenCalled();
+    for (const fn of work()) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+
     expect(h.calls).toEqual([]);
   });
 
@@ -244,7 +253,10 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     expect(await noSite.json()).toMatchObject({ code: "CLAIM_NO_SITE" });
     await settle();
 
-    for (const fn of work()) expect(fn).not.toHaveBeenCalled();
+    for (const fn of work()) {
+      expect(fn).not.toHaveBeenCalled();
+    }
+
     expect(h.calls).toEqual([]);
   });
 
@@ -275,11 +287,17 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
         headers: [...response.headers.entries()].sort(),
       });
 
-      for (const fn of work()) expect(fn).not.toHaveBeenCalled();
+      for (const fn of work()) {
+        expect(fn).not.toHaveBeenCalled();
+      }
+
       expect(callsOf("start_account_claim")).toEqual([]);
       await settle();
 
-      for (const fn of work()) fn.mockClear();
+      for (const fn of work()) {
+        fn.mockClear();
+      }
+
       h.calls.length = 0;
     }
 
@@ -331,8 +349,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
       "b2b2b2b2-0000-4000-8000-000000000002",
       "c3c3c3c3-0000-4000-8000-000000000003",
       "7b0e4c1a-9d2f-4e6b-8a3c-5f1d2e0b9a47",
-    ])
+    ]) {
       expect(everything).not.toContain(named);
+    }
   });
 
   it("limits, checks consent and takes the lease before the claim is opened, and opens nothing when any of them refuses", async () => {
@@ -430,7 +449,10 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     async (attempted) => {
       h.deliver.mockImplementationOnce(
         async (_request, _mail, _anchor, onProviderCall) => {
-          if (attempted) onProviderCall();
+          if (attempted) {
+            onProviderCall();
+          }
+
           throw new Error("mail unavailable");
         },
       );
@@ -446,7 +468,9 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     async (calledProvider) => {
       h.deliver.mockImplementationOnce(
         async (_request, _mail, _anchor, beforeCall) => {
-          if (calledProvider) beforeCall();
+          if (calledProvider) {
+            beforeCall();
+          }
 
           return { status: "unknown", called: true };
         },

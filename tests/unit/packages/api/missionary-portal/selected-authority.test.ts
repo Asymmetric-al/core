@@ -333,7 +333,9 @@ beforeEach(() => {
   fake.role = "missionary";
   fake.assigned = true;
   fake.from.mockImplementation((table: string) => {
-    if (table === "field_policies") return fieldPolicyQuery();
+    if (table === "field_policies") {
+      return fieldPolicyQuery();
+    }
 
     if (table === "donors") {
       const donors = query([
@@ -353,14 +355,21 @@ beforeEach(() => {
       return donors;
     }
 
-    if (table === "donor_pledges") return query([]);
+    if (table === "donor_pledges") {
+      return query([]);
+    }
 
-    if (table === "donor_avatar_uploads" || table === "donor_avatar_clears")
+    if (table === "donor_avatar_uploads" || table === "donor_avatar_clears") {
       return query(null);
+    }
 
-    if (table === "donations" || table === "posts") return query([]);
+    if (table === "donations" || table === "posts") {
+      return query([]);
+    }
 
-    if (table !== "profiles") throw Error("unscoped access");
+    if (table !== "profiles") {
+      throw Error("unscoped access");
+    }
 
     return query({ id, ...expectedProfile });
   });

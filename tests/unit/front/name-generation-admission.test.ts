@@ -95,7 +95,9 @@ function sessionClient() {
       },
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({
@@ -106,7 +108,10 @@ function sessionClient() {
       };
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       state.rowReads += 1;
 
       return { data: state.rows, error: null };
@@ -152,7 +157,10 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
-      if (fn !== "resolve_verified_host") throw new Error(fn);
+      if (fn !== "resolve_verified_host") {
+        throw new Error(fn);
+      }
+
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host);
 
@@ -268,7 +276,9 @@ function forwardedHeaders(response: Response): Headers {
   for (const name of names) {
     const value = forwarded(response, name);
 
-    if (value !== null) headers.set(name, value);
+    if (value !== null) {
+      headers.set(name, value);
+    }
   }
 
   return headers;

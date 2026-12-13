@@ -57,7 +57,9 @@ function Brand({
   shortName,
   homeHref,
 }: Pick<NavbarClientProps, "siteName" | "shortName" | "homeHref">) {
-  if (siteName === undefined) return null;
+  if (siteName === undefined) {
+    return null;
+  }
 
   const mark = (
     <>
@@ -127,7 +129,9 @@ function MenuBar({
     const desktop = window.matchMedia("(min-width: 768px)");
 
     const closeOnDesktop = () => {
-      if (desktop.matches && inTheBar) setIsMobileMenuOpen(false);
+      if (desktop.matches && inTheBar) {
+        setIsMobileMenuOpen(false);
+      }
     };
 
     desktop.addEventListener("change", closeOnDesktop);

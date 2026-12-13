@@ -27,21 +27,37 @@ function stripCrLf(value) {
 function isPlaceholder(value) {
   const v = stripCrLf(value);
 
-  if (!v) return true;
+  if (!v) {
+    return true;
+  }
 
-  if (v === "your-anon-key") return true;
+  if (v === "your-anon-key") {
+    return true;
+  }
 
-  if (v === "your_anon_key") return true;
+  if (v === "your_anon_key") {
+    return true;
+  }
 
-  if (v === "your-anon-key-here") return true;
+  if (v === "your-anon-key-here") {
+    return true;
+  }
 
-  if (v === "changeme") return true;
+  if (v === "changeme") {
+    return true;
+  }
 
-  if (v === "TODO") return true;
+  if (v === "TODO") {
+    return true;
+  }
 
-  if (v === "https://your-project.supabase.co") return true;
+  if (v === "https://your-project.supabase.co") {
+    return true;
+  }
 
-  if (v.includes("your-project.supabase.co")) return true;
+  if (v.includes("your-project.supabase.co")) {
+    return true;
+  }
 
   return false;
 }
@@ -63,14 +79,18 @@ function looksLikeUrl(value) {
 }
 
 function publicKeyType(value) {
-  if (/^sb_publishable_\S+$/.test(value)) return "publishable";
+  if (/^sb_publishable_\S+$/.test(value)) {
+    return "publishable";
+  }
 
   // This classification cannot authenticate a JWT. The Auth gateway validates
   // the actual API key below; decoding only rejects privileged public inputs.
   try {
     const parts = value.split(".");
 
-    if (parts.length !== 3) return null;
+    if (parts.length !== 3) {
+      return null;
+    }
 
     const claims = JSON.parse(
       Buffer.from(parts[1], "base64url").toString("utf8"),
@@ -85,10 +105,16 @@ function publicKeyType(value) {
 function parseEnvLine(line) {
   const trimmed = line.trim();
 
-  if (!trimmed || trimmed.startsWith("#")) return null;
+  if (!trimmed || trimmed.startsWith("#")) {
+    return null;
+  }
+
   const idx = trimmed.indexOf("=");
 
-  if (idx <= 0) return null;
+  if (idx <= 0) {
+    return null;
+  }
+
   const key = trimmed.slice(0, idx).trim();
   let value = trimmed.slice(idx + 1).trim();
 
@@ -109,14 +135,19 @@ async function loadDotEnvLocal() {
     for (const line of raw.split(/\r?\n/)) {
       const parsed = parseEnvLine(line);
 
-      if (!parsed) continue;
+      if (!parsed) {
+        continue;
+      }
 
       if (process.env[parsed.key] === undefined) {
         process.env[parsed.key] = parsed.value;
       }
     }
   } catch (error) {
-    if (error && error.code === "ENOENT") return;
+    if (error && error.code === "ENOENT") {
+      return;
+    }
+
     throw error;
   }
 }
@@ -150,7 +181,9 @@ for (const name of required) {
   }
 }
 
-if (hasFailure) process.exit(1);
+if (hasFailure) {
+  process.exit(1);
+}
 
 const supabaseUrl = stripCrLf(
   (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, ""),
@@ -184,7 +217,9 @@ if (!publicKeyType(supabaseAnonKey)) {
   );
 }
 
-if (hasFailure) process.exit(1);
+if (hasFailure) {
+  process.exit(1);
+}
 
 log("Checking Supabase Auth health...");
 
@@ -216,6 +251,8 @@ if (keyCode !== 200) {
   );
 }
 
-if (hasFailure) process.exit(1);
+if (hasFailure) {
+  process.exit(1);
+}
 
 log("Verification passed.");

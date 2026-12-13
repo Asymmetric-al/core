@@ -164,10 +164,14 @@ export async function deliverTestSend(input: {
 }) {
   const client = input.supabaseAdmin;
 
-  if (!client) return recordsUnavailable();
+  if (!client) {
+    return recordsUnavailable();
+  }
 
-  if (!isBareMailbox(input.toEmail))
+  if (!isBareMailbox(input.toEmail)) {
     return answerOf(unaddressableMail(), input.warnings);
+  }
+
   const request = crypto.randomUUID();
   const dependencies = defaultMailDependencies(client);
   let called = false;
@@ -180,7 +184,10 @@ export async function deliverTestSend(input: {
       tenantAdmin: true,
     });
 
-    if (!admin) return recordsUnavailable();
+    if (!admin) {
+      return recordsUnavailable();
+    }
+
     let settingsId = input.settingsId;
 
     if (settingsId === undefined) {
@@ -190,7 +197,10 @@ export async function deliverTestSend(input: {
         .eq("tenant_id", input.tenantId)
         .single();
 
-      if (error || typeof data?.id !== "string") return recordsUnavailable();
+      if (error || typeof data?.id !== "string") {
+        return recordsUnavailable();
+      }
+
       settingsId = data.id;
     }
 
@@ -201,10 +211,14 @@ export async function deliverTestSend(input: {
       p_request_id: request,
     });
 
-    if (prepared.error) throw new Error(prepared.error.message);
+    if (prepared.error) {
+      throw new Error(prepared.error.message);
+    }
 
-    if (!isRecord(prepared.data) || prepared.data.id !== request)
+    if (!isRecord(prepared.data) || prepared.data.id !== request) {
       return recordsUnavailable();
+    }
+
     outcome = await deliverMail(
       mailClient(client),
       {

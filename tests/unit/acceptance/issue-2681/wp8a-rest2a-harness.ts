@@ -237,7 +237,10 @@ export async function donorOfDesignation(db: pg.Client, r: GiftRequest) {
   const first = r.lines[0];
   const user = (r.actor as { user_id?: unknown } | null | undefined)?.user_id;
 
-  if (!first || typeof user !== "string" || !UUID.test(user)) return;
+  if (!first || typeof user !== "string" || !UUID.test(user)) {
+    return;
+  }
+
   await role(db, null);
   await db.query(
     `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
@@ -295,7 +298,9 @@ export async function begin(db: pg.Client, r: GiftRequest): Promise<Attempt> {
 }
 
 export function begun(a: Attempt) {
-  if (!a.ok) throw new Error(`begin_line_gift refused: ${a.code} ${a.message}`);
+  if (!a.ok) {
+    throw new Error(`begin_line_gift refused: ${a.code} ${a.message}`);
+  }
 
   return a.rows[0]!.r as {
     outcome: string;
@@ -435,7 +440,10 @@ export async function blockedBy(db: pg.Client, pid: number) {
     const blockers = (await db.query("SELECT pg_blocking_pids($1) AS b", [pid]))
       .rows[0].b as number[];
 
-    if (blockers.length > 0) return true;
+    if (blockers.length > 0) {
+      return true;
+    }
+
     await new Promise((r) => setTimeout(r, 50));
   }
 
@@ -485,7 +493,9 @@ export async function twoSessions<T>(
     );
     await db.query("ROLLBACK").catch(() => undefined);
 
-    if (fx) await removeRest2aTenants(db, fx);
+    if (fx) {
+      await removeRest2aTenants(db, fx);
+    }
   }
 }
 
@@ -505,10 +515,12 @@ export async function removeRest2aTenants(db: pg.Client, fx: Fixture) {
       "public.sites",
       "public.giving_source_codes",
       "private.intake_rate_attempts",
-    ])
+    ]) {
       await db.query(`DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`, [
         tenants,
       ]);
+    }
+
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK");

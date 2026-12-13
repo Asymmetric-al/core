@@ -180,7 +180,9 @@ const reuseExistingServer = shouldReuseExistingServer(process.env);
 const isRemoteBaseUrl = (() => {
   const envBase = resolveDonorBaseUrlEnv();
 
-  if (!envBase) return false;
+  if (!envBase) {
+    return false;
+  }
 
   try {
     const url = new URL(envBase);

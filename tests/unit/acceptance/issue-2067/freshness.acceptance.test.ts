@@ -71,7 +71,10 @@ async function approveAt(ageMs: number): Promise<unknown> {
 }
 
 function isStaleRejection(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
+  if (!error || typeof error !== "object") {
+    return false;
+  }
+
   const { code, message } = error as { code?: unknown; message?: unknown };
 
   return (

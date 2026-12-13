@@ -40,15 +40,18 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
   vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
 
   const rpc = h.rpc.mockImplementation(async (name: string) => {
-    if (name === "platform_operator_session")
+    if (name === "platform_operator_session") {
       return {
         data: admitted ? { operator_id: operatorId } : null,
         error: null,
       };
+    }
 
-    if (!valid) return { data: null, error: { code: "42501" } };
+    if (!valid) {
+      return { data: null, error: { code: "42501" } };
+    }
 
-    if (name === "operator_handoff_target")
+    if (name === "operator_handoff_target") {
       return {
         data: {
           surface: "staff",
@@ -58,6 +61,7 @@ function call(kind: string, admitted = true, valid = true, newLogin = false) {
         },
         error: null,
       };
+    }
 
     return {
       data: { host: "admin.core.org", expires_at: "2026-01-01T00:15:00Z" },

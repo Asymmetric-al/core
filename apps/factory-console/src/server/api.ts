@@ -68,8 +68,10 @@ const json = (value: unknown, status = 200) =>
   Response.json(value, { status, headers: { "Cache-Control": "no-store" } });
 
 async function body(request: Request) {
-  if (Number(request.headers.get("content-length") ?? 0) > 40_000)
+  if (Number(request.headers.get("content-length") ?? 0) > 40_000) {
     throw new BackendError("Request too large", 413);
+  }
+
   const text = await readLimited(request.body, 40_000);
 
   try {
@@ -102,8 +104,9 @@ export async function dispatch(
       if (path.length === 1 && head === "snapshot") {
         const offset = Number(url.searchParams.get("offset") ?? "0");
 
-        if (!Number.isInteger(offset) || offset < 0 || offset > 100_000)
+        if (!Number.isInteger(offset) || offset < 0 || offset > 100_000) {
           throw new BackendError("Invalid page offset", 400);
+        }
 
         return json(await factory.snapshot(offset));
       }
@@ -111,36 +114,45 @@ export async function dispatch(
       if (path.length === 2 && head === "issues") {
         const issue = Number(second);
 
-        if (!/^[1-9][0-9]{0,7}$/.test(second ?? ""))
+        if (!/^[1-9][0-9]{0,7}$/.test(second ?? "")) {
           throw new BackendError("Invalid issue number", 400);
+        }
 
         return json(await factory.issue(issue));
       }
 
-      if (path.length === 2 && head === "runs")
+      if (path.length === 2 && head === "runs") {
         return json(await factory.runDetail(second ?? ""));
+      }
 
-      if (path.length === 3 && head === "runs" && third === "artifacts")
+      if (path.length === 3 && head === "runs" && third === "artifacts") {
         return json(await factory.runArtifacts(second ?? ""));
+      }
 
-      if (path.length === 1 && head === "chat")
+      if (path.length === 1 && head === "chat") {
         return json(await factory.chat());
+      }
 
-      if (path.length === 2 && head === "chat")
+      if (path.length === 2 && head === "chat") {
         return json(await factory.conversation(second));
+      }
 
-      if (path.length === 1 && head === "ledger")
+      if (path.length === 1 && head === "ledger") {
         return json(
           await factory.ledger(
             ledgerQuery.parse(Object.fromEntries(url.searchParams)),
           ),
         );
+      }
 
-      if (path.length === 1 && head === "performance")
+      if (path.length === 1 && head === "performance") {
         return json(await factory.performance());
+      }
 
-      if (path.length === 2 && head === "analysis")
+      if (path.length === 2 && head === "analysis") {
         return json(await factory.report(second));
+      }
+
       throw new BackendError("Unavailable Console capability", 404);
     }
 
@@ -194,14 +206,17 @@ export async function dispatch(
 
     throw new BackendError("Method not allowed", 405);
   } catch (error) {
-    if (error instanceof BackendError)
+    if (error instanceof BackendError) {
       return json({ error: error.message }, error.status);
+    }
 
-    if (error instanceof StateUnavailable)
+    if (error instanceof StateUnavailable) {
       return json({ error: error.message }, 503);
+    }
 
-    if (error instanceof z.ZodError)
+    if (error instanceof z.ZodError) {
       return json({ error: "Invalid Console request" }, 400);
+    }
 
     return json(
       {

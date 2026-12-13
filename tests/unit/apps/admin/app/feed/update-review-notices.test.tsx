@@ -398,8 +398,10 @@ it.each([
     mount();
     await screen.findByText("Waiting update");
 
-    if (allPosts)
+    if (allPosts) {
       fireEvent.click(screen.getByRole("tab", { name: "All posts" }));
+    }
+
     fireEvent.click(await screen.findByRole("button", { name: trigger }));
     const dialog = await screen.findByRole("dialog");
     fireEvent.change(within(dialog).getByRole("textbox", { name: "Reason" }), {

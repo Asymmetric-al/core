@@ -41,8 +41,10 @@ async function inspectLocalSupabaseContainers(projectId) {
     "DOCKER_CONTEXT",
     "DOCKER_TLS_VERIFY",
     "DOCKER_CERT_PATH",
-  ])
+  ]) {
     delete env[key];
+  }
+
   const command = ["--host", endpoint];
 
   const result = await execFileAsync(
@@ -64,7 +66,9 @@ async function inspectLocalSupabaseContainers(projectId) {
     "Invalid local container discovery",
   );
 
-  if (!ids.length) return { endpoint, containers: [] };
+  if (!ids.length) {
+    return { endpoint, containers: [] };
+  }
 
   // Project only public ownership/binding fields. Never inspect Env or mounts.
   const format =
@@ -216,7 +220,10 @@ export function fixtureAuthUserCleanupOperations(authAdmin, users) {
             "Fixture identity unverified",
           );
 
-          if (ownership === "absent") return;
+          if (ownership === "absent") {
+            return;
+          }
+
           const result = await authAdmin.deleteUser(user.id);
           assert.ok(
             !result.error || missing(result),
@@ -267,8 +274,11 @@ export async function createTrackedFixtureRows(admin, journal, table, rows) {
     .from(table)
     .insert(entries.map((entry) => entry.row));
 
-  if (!result.error)
-    for (const entry of entries) entry.creationAcknowledged = true;
+  if (!result.error) {
+    for (const entry of entries) {
+      entry.creationAcknowledged = true;
+    }
+  }
 
   return result;
 }
@@ -332,7 +342,9 @@ export function fixtureTableCleanupOperations(admin, journal, table) {
               "Fixture table identity unverified",
             );
 
-            if (ownership === "absent") return;
+            if (ownership === "absent") {
+              return;
+            }
 
             const result = await admin
               .from(table)
@@ -418,7 +430,9 @@ const DOCKER_CLIENT_SETTINGS = [
 export function withoutDockerClientSettings(env = process.env) {
   const copy = { ...env };
 
-  for (const key of DOCKER_CLIENT_SETTINGS) delete copy[key];
+  for (const key of DOCKER_CLIENT_SETTINGS) {
+    delete copy[key];
+  }
 
   return copy;
 }

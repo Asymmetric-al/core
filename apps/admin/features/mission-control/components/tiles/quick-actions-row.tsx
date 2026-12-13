@@ -78,11 +78,15 @@ export function QuickActionsRow() {
         !tile ||
         tile.unavailableReason ||
         !isTileAllowed(tile, role, capabilities)
-      )
+      ) {
         return [];
+      }
+
       const action = tile.quickActions[actionIndex];
 
-      if (!action || (action.roles && !action.roles.includes(role))) return [];
+      if (!action || (action.roles && !action.roles.includes(role))) {
+        return [];
+      }
 
       return [{ ...action, tile }];
     })

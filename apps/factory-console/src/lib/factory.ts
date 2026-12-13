@@ -111,9 +111,13 @@ const allowProtectedSchema = z
     Object.fromEntries(
       Object.entries(entries).flatMap(
         ([issue, grant]): [string, ProtectedGrant][] => {
-          if (!/^[1-9][0-9]{0,7}$/.test(issue)) return [];
+          if (!/^[1-9][0-9]{0,7}$/.test(issue)) {
+            return [];
+          }
 
-          if (grant === true) return [[issue, true]];
+          if (grant === true) {
+            return [[issue, true]];
+          }
 
           if (
             Array.isArray(grant) &&
@@ -122,8 +126,9 @@ const allowProtectedSchema = z
             grant.every(
               (glob) => typeof glob === "string" && glob.length <= 200,
             )
-          )
+          ) {
             return [[issue, grant as string[]]];
+          }
 
           return [];
         },
@@ -728,11 +733,13 @@ export function describeAction(action: ControlAction): string {
         "release-merge": "Release the merge hold",
       }[action.action];
     case "issue":
-      if (action.action === "adopt-policy")
+      if (action.action === "adopt-policy") {
         return `Move issue #${action.issue} to the installed release`;
+      }
 
-      if (action.action === "recover-native")
+      if (action.action === "recover-native") {
         return `Clear the provider-fault hold on issue #${action.issue}`;
+      }
 
       return `${
         {

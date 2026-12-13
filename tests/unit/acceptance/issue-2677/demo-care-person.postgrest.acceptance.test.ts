@@ -39,12 +39,17 @@ function grantBlock() {
     (f) => /^\d{14}_/.test(f) && f.endsWith("_demo_member_care_assignment.sql"),
   );
 
-  if (!name) throw new Error("no demonstration Member Care grant migration");
+  if (!name) {
+    throw new Error("no demonstration Member Care grant migration");
+  }
+
   const sql = readFileSync(`supabase/migrations/${name}`, "utf8");
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
 
-  if (start < 0 || end <= start) throw new Error("no DO block in the grant");
+  if (start < 0 || end <= start) {
+    throw new Error("no DO block in the grant");
+  }
 
   return sql.slice(start, end);
 }
@@ -255,8 +260,10 @@ describe.skipIf(!url && process.env.DEMO_CARE_IT_REQUIRED !== "1")(
       if (
         typeof createdId !== "string" ||
         !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(createdId)
-      )
+      ) {
         throw new Error("the Auth admin API returned no user id");
+      }
+
       dualUserId = createdId;
       await db.query("delete from authz.memberships where user_id = $1", [
         dualUserId,

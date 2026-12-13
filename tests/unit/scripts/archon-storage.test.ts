@@ -73,7 +73,9 @@ function fixture() {
     const anchor = /^\/proc\/self\/fd\/(\d+)(?:\/|$)/.exec(filename);
     let parent = anchor ? descriptors.get(Number(anchor[1])) : root;
 
-    if (!parent) throw new Error("closed descriptor");
+    if (!parent) {
+      throw new Error("closed descriptor");
+    }
 
     const segments = filename
       .slice(anchor?.[0].length ?? 1)
@@ -85,8 +87,10 @@ function fixture() {
     for (const segment of segments) {
       const child = parent.children.get(segment);
 
-      if (!child || child.kind !== "directory")
+      if (!child || child.kind !== "directory") {
         throw new Error("missing directory");
+      }
+
       parent = child;
     }
 
@@ -97,7 +101,9 @@ function fixture() {
     lstat: vi.fn(async (filename: string) => {
       const node = locate(filename).node;
 
-      if (!node) throw new Error("missing entry");
+      if (!node) {
+        throw new Error("missing entry");
+      }
 
       return info(node);
     }),
@@ -109,14 +115,22 @@ function fixture() {
       let node = located.node;
 
       if (flags & LINUX.O_CREAT) {
-        if (node && flags & LINUX.O_EXCL) throw new Error("already exists");
+        if (node && flags & LINUX.O_EXCL) {
+          throw new Error("already exists");
+        }
 
-        if (!located.name) throw new Error("no filename");
+        if (!located.name) {
+          throw new Error("no filename");
+        }
+
         node = entry("file");
         located.parent.children.set(located.name, node);
       }
 
-      if (!node || node.kind === "symlink") throw new Error("unsafe entry");
+      if (!node || node.kind === "symlink") {
+        throw new Error("unsafe entry");
+      }
+
       const opened = node;
       const descriptor = nextDescriptor++;
       descriptors.set(descriptor, opened);
@@ -176,7 +190,10 @@ function fixture() {
     unlink: vi.fn(async (filename: string) => {
       const { parent, name } = locate(filename);
 
-      if (!name) throw new Error("no filename");
+      if (!name) {
+        throw new Error("no filename");
+      }
+
       events.push("unlink");
       parent.children.delete(name);
     }),
@@ -535,8 +552,11 @@ describe("factory storage guard", () => {
     async (segment) => {
       const current = fixture();
 
-      if (segment === "state") current.state.kind = "symlink";
-      else current.factory.kind = "symlink";
+      if (segment === "state") {
+        current.state.kind = "symlink";
+      } else {
+        current.factory.kind = "symlink";
+      }
 
       expect(await current.checkStorage(current.request)).toEqual({
         ok: false,
@@ -599,12 +619,15 @@ describe("factory storage guard", () => {
         ],
       });
 
-      if (process.platform === "linux") expect(result.ok).toBe(true);
-      else
+      if (process.platform === "linux") {
+        expect(result.ok).toBe(true);
+      } else {
         expect(result).toEqual({
           ok: false,
           code: "STORAGE_NOFOLLOW_UNAVAILABLE",
         });
+      }
+
       expect(readdirSync(directory)).toEqual([]);
     } finally {
       rmdirSync(directory);
@@ -676,8 +699,9 @@ describe("factory storage guard", () => {
     current.io.lstat.mockImplementation(async (filename) => {
       const before = await original(filename);
 
-      if (filename.endsWith("/state"))
+      if (filename.endsWith("/state")) {
         current.factory.children.set("state", current.entry("directory"));
+      }
 
       return before;
     });
@@ -696,8 +720,11 @@ describe("factory storage guard", () => {
     async (kind) => {
       const current = fixture();
 
-      if (kind === "absent") current.factory.children.delete("state");
-      else current.state.kind = "file";
+      if (kind === "absent") {
+        current.factory.children.delete("state");
+      } else {
+        current.state.kind = "file";
+      }
 
       expect(await current.checkStorage(current.request)).toEqual({
         ok: false,
@@ -718,28 +745,36 @@ describe("factory storage guard", () => {
       onOpen(current, (handle, filename, flags) => {
         const createdFile = Boolean(flags & LINUX.O_CREAT);
 
-        if (stage === "write" && createdFile)
+        if (stage === "write" && createdFile) {
           handle.write.mockRejectedValueOnce(new Error("ENOSPC secret"));
+        }
 
-        if (stage === "file-sync" && createdFile)
+        if (stage === "file-sync" && createdFile) {
           handle.sync.mockRejectedValueOnce(new Error("EIO secret"));
+        }
 
-        if (stage === "directory-sync" && filename.endsWith("/state"))
+        if (stage === "directory-sync" && filename.endsWith("/state")) {
           handle.sync.mockRejectedValueOnce(new Error("EROFS secret"));
+        }
 
         if (
           stage === "read" &&
           filename.includes(".archon-storage-") &&
           !createdFile
-        )
+        ) {
           handle.read.mockRejectedValueOnce(new Error("EIO secret"));
+        }
       });
 
       if (stage === "reopen") {
         const original = current.io.open.getMockImplementation()!;
         current.io.open.mockImplementation(async (filename, flags, mode) => {
-          if (filename.includes(".archon-storage-") && !(flags & LINUX.O_CREAT))
+          if (
+            filename.includes(".archon-storage-") &&
+            !(flags & LINUX.O_CREAT)
+          ) {
             throw new Error("reopen unavailable");
+          }
 
           return original(filename, flags, mode);
         });
@@ -782,11 +817,12 @@ describe("factory storage guard", () => {
     async (bytesWritten) => {
       const current = fixture();
       onOpen(current, (handle, _filename, flags) => {
-        if (flags & LINUX.O_CREAT)
+        if (flags & LINUX.O_CREAT) {
           handle.write.mockImplementationOnce(async (buffer) => ({
             bytesWritten,
             buffer,
           }));
+        }
       });
 
       expect(await current.checkStorage(current.request)).toEqual({
@@ -803,11 +839,12 @@ describe("factory storage guard", () => {
     async (bytesRead) => {
       const current = fixture();
       onOpen(current, (handle, filename, flags) => {
-        if (filename.includes(".archon-storage-") && !(flags & LINUX.O_CREAT))
+        if (filename.includes(".archon-storage-") && !(flags & LINUX.O_CREAT)) {
           handle.read.mockImplementationOnce(async (buffer) => ({
             bytesRead,
             buffer,
           }));
+        }
       });
 
       expect(await current.checkStorage(current.request)).toEqual({
@@ -823,15 +860,22 @@ describe("factory storage guard", () => {
     async (kind) => {
       const current = fixture();
       onOpen(current, (handle, filename, flags) => {
-        if (!filename.includes(".archon-storage-") || flags & LINUX.O_CREAT)
+        if (!filename.includes(".archon-storage-") || flags & LINUX.O_CREAT) {
           return;
+        }
+
         const original = handle.read.getMockImplementation()!;
         handle.read.mockImplementation(
           async (buffer, offset, length, position) => {
-            if (kind === "short") return { bytesRead: 0, buffer };
+            if (kind === "short") {
+              return { bytesRead: 0, buffer };
+            }
+
             const result = await original(buffer, offset, length, position);
 
-            if (result.bytesRead > 0) buffer[0] ^= 1;
+            if (result.bytesRead > 0) {
+              buffer[0] ^= 1;
+            }
 
             return result;
           },
@@ -878,7 +922,10 @@ describe("factory storage guard", () => {
         if (filename.includes(".archon-storage-") && !replacement) {
           replacement = current.entry(kind === "symlink" ? "symlink" : "file");
 
-          if (kind === "hardlink") replacement.nlink = 2n;
+          if (kind === "hardlink") {
+            replacement.nlink = 2n;
+          }
+
           current.state.children.set(filename.split("/").at(-1)!, replacement);
         }
 
@@ -915,10 +962,11 @@ describe("factory storage guard", () => {
   it("requires directory fsync after probe removal, not merely a successful unlink", async () => {
     const current = fixture();
     onOpen(current, (handle, filename) => {
-      if (filename.endsWith("/state"))
+      if (filename.endsWith("/state")) {
         handle.sync
           .mockResolvedValueOnce(undefined)
           .mockRejectedValueOnce(new Error("directory sync unsupported"));
+      }
     });
 
     expect(await current.checkStorage(current.request)).toEqual({
@@ -932,8 +980,9 @@ describe("factory storage guard", () => {
   it("does not return ready when descriptor closure is unconfirmed", async () => {
     const current = fixture();
     onOpen(current, (handle, filename) => {
-      if (filename.endsWith("/state"))
+      if (filename.endsWith("/state")) {
         handle.close.mockRejectedValueOnce(new Error("close unknown"));
+      }
     });
 
     expect(await current.checkStorage(current.request)).toEqual({
@@ -950,8 +999,9 @@ describe("factory storage guard", () => {
       path: "/factory/artifacts",
     });
     onOpen(current, (handle, filename) => {
-      if (filename.endsWith("/state"))
+      if (filename.endsWith("/state")) {
         handle.close.mockRejectedValueOnce(new Error("state close unknown"));
+      }
     });
 
     expect(await current.checkStorage(current.request)).toEqual({
@@ -1134,7 +1184,10 @@ describe("factory storage guard", () => {
   it("retains an unidentifiable created probe rather than guessing cleanup ownership", async () => {
     const current = fixture();
     onOpen(current, (handle, _filename, flags) => {
-      if (!(flags & LINUX.O_CREAT)) return;
+      if (!(flags & LINUX.O_CREAT)) {
+        return;
+      }
+
       const original = handle.stat.getMockImplementation()!;
       handle.stat.mockImplementationOnce(async () => ({
         ...(await original()),
@@ -1156,11 +1209,16 @@ describe("factory storage guard", () => {
     async (stage) => {
       const current = fixture();
       onOpen(current, (handle, filename, flags) => {
-        if (!filename.includes(".archon-storage-") || flags & LINUX.O_CREAT)
+        if (!filename.includes(".archon-storage-") || flags & LINUX.O_CREAT) {
           return;
+        }
+
         const original = handle.stat.getMockImplementation()!;
 
-        if (stage === "readback") handle.stat.mockImplementationOnce(original);
+        if (stage === "readback") {
+          handle.stat.mockImplementationOnce(original);
+        }
+
         handle.stat.mockImplementationOnce(async () => ({
           ...(await original()),
           ino: 999n,

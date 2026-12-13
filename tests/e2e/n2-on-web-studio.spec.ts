@@ -116,7 +116,9 @@ async function deletePageAfter(
     failure ??= error;
   }
 
-  if (failure !== null) throw failure;
+  if (failure !== null) {
+    throw failure;
+  }
 }
 
 async function deletePage(page: Page, id: string) {

@@ -30,14 +30,17 @@ beforeEach(() => {
       if (
         String(input).endsWith("/api/auth/password") &&
         init?.method === "POST"
-      )
+      ) {
         return passwordRoute(JSON.parse(String(init.body)));
+      }
 
       if (
         String(input).endsWith("/api/auth/recovery") &&
         init?.method === "POST"
-      )
+      ) {
         return recoveryRoute(JSON.parse(String(init.body)));
+      }
+
       throw new Error(`Unexpected request from the screen: ${String(input)}`);
     }),
   );

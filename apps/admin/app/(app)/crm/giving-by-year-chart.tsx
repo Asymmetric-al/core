@@ -167,7 +167,9 @@ export function GivingByYearChart({
 
   const giving = crmGivingByYear(detail, calendarStart(yearKey).getFullYear());
 
-  if (giving.kind === "none") return null;
+  if (giving.kind === "none") {
+    return null;
+  }
 
   const heading = (
     <h3 id={headingId} className="text-sm font-semibold text-foreground">

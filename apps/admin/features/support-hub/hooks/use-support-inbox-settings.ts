@@ -75,7 +75,9 @@ export function useSupportInboxSettings(
   );
 
   const data = React.useMemo<SupportInboxSettings | undefined>(() => {
-    if (!inboxId) return all[0];
+    if (!inboxId) {
+      return all[0];
+    }
 
     return all.find((row) => row.inboxId === inboxId);
   }, [all, inboxId]);

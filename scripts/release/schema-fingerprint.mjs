@@ -192,11 +192,15 @@ export function buildFingerprint(entries) {
 
   const duplicate = sorted.find(([key], i) => sorted[i - 1]?.[0] === key);
 
-  if (duplicate)
+  if (duplicate) {
     throw new Error(`Fingerprint key appears twice: ${duplicate[0]}`);
+  }
+
   const hash = createHash("sha256");
 
-  for (const [key, def] of sorted) hash.update(`${key}\t${def}\n`);
+  for (const [key, def] of sorted) {
+    hash.update(`${key}\t${def}\n`);
+  }
 
   return {
     version: FINGERPRINT_VERSION,
@@ -213,8 +217,9 @@ export function captureFingerprint({ databaseUrl, query = queryJson }) {
     label: "capture schema fingerprint",
   });
 
-  if (!Array.isArray(entries))
+  if (!Array.isArray(entries)) {
     throw new Error("The fingerprint query returned no list.");
+  }
 
   return buildFingerprint(entries);
 }
@@ -270,11 +275,13 @@ export function formatFingerprintDiff(
   diff,
   { expectedLabel, actualLabel, limit = 50 },
 ) {
-  if (diff.equal)
+  if (diff.equal) {
     return `Schema fingerprints match (${expectedLabel} = ${actualLabel}).`;
+  }
 
-  if (diff.versionMismatch)
+  if (diff.versionMismatch) {
     return "Schema fingerprints were made by different versions.";
+  }
 
   const lines = [
     `Schema fingerprints differ (${expectedLabel} vs ${actualLabel}):`,
@@ -285,12 +292,19 @@ export function formatFingerprintDiff(
     [`only in ${actualLabel}`, diff.unexpected],
     ["defined differently", diff.changed],
   ]) {
-    if (keys.length === 0) continue;
+    if (keys.length === 0) {
+      continue;
+    }
+
     lines.push(`- ${label} (${keys.length}):`);
 
-    for (const key of keys.slice(0, limit)) lines.push(`  - ${key}`);
+    for (const key of keys.slice(0, limit)) {
+      lines.push(`  - ${key}`);
+    }
 
-    if (keys.length > limit) lines.push(`  - ... ${keys.length - limit} more`);
+    if (keys.length > limit) {
+      lines.push(`  - ... ${keys.length - limit} more`);
+    }
   }
 
   return lines.join("\n");
@@ -299,8 +313,9 @@ export function formatFingerprintDiff(
 export function readFingerprint(file) {
   const parsed = JSON.parse(readFileSync(file, "utf8"));
 
-  if (!Array.isArray(parsed?.entries))
+  if (!Array.isArray(parsed?.entries)) {
     throw new Error(`${file} is not a fingerprint.`);
+  }
 
   return { ...buildFingerprint(parsed.entries), version: parsed.version };
 }
@@ -337,8 +352,9 @@ export function runCli(argv, { env = process.env, log = console.log } = {}) {
   if (command === "compare") {
     const [expectedFile, actualFile] = rest;
 
-    if (!expectedFile || !actualFile)
+    if (!expectedFile || !actualFile) {
       throw new Error("compare needs two fingerprint files.");
+    }
 
     const diff = diffFingerprints(
       readFingerprint(expectedFile),

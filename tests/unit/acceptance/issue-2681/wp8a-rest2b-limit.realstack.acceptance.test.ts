@@ -46,7 +46,9 @@ const CORE = "give.asymmetric.al";
 type Actor = { user_id: string; email: string; email_confirmed: boolean };
 
 const answerOf = (a: Awaited<ReturnType<typeof signedInStep>>) => {
-  if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+  if (!a.ok) {
+    throw new Error(`refused: ${a.code} ${a.message}`);
+  }
 
   return a.rows[0]!.r as Record<string, unknown> | null;
 };
@@ -177,17 +179,19 @@ describe.skipIf(!ADMIN_URL)(
           const { fx, hosts } = await world();
           const from = address();
 
-          for (let i = 0; i < 35; i += 1)
+          for (let i = 0; i < 35; i += 1) {
             expect(await paidGift(fx.A, hosts, from)).toEqual({
               admitted: true,
               retry_after_seconds: null,
             });
+          }
 
-          for (let i = 0; i < 30; i += 1)
+          for (let i = 0; i < 30; i += 1) {
             expect(
               (await attemptGift(db, { host: hosts.site, address: from }))
                 .admitted,
             ).toBe(true);
+          }
 
           const refused = await attemptGift(db, {
             host: hosts.site,
@@ -222,8 +226,10 @@ describe.skipIf(!ADMIN_URL)(
             ).admitted,
           ).toBe(true);
 
-          for (let i = 0; i < 29; i += 1)
+          for (let i = 0; i < 29; i += 1) {
             await attemptGift(db, { host: hosts.site, address: from });
+          }
+
           expect(
             (await attemptGift(db, { host: hosts.site, address: from }))
               .admitted,
@@ -345,11 +351,13 @@ describe.skipIf(!ADMIN_URL)(
           const actor = await giver(fx.A);
           const answers: unknown[] = [];
 
-          for (let i = 0; i < 7; i += 1)
+          for (let i = 0; i < 7; i += 1) {
             answers.push(
               (await signedInAttempt(fx.A, actor, `192.0.2.${10 + i}`))
                 ?.admitted,
             );
+          }
+
           expect(answers).toEqual([true, true, true, true, true, true, false]);
           expect(
             await signedInAttempt(fx.A, actor, "192.0.2.50"),
@@ -365,8 +373,10 @@ describe.skipIf(!ADMIN_URL)(
           const { fx, hosts } = await world();
           const actor = await giver(fx.A);
 
-          for (let i = 0; i < 6; i += 1)
+          for (let i = 0; i < 6; i += 1) {
             await signedInAttempt(fx.A, actor, `192.0.2.${120 + i}`);
+          }
+
           const from = address();
           const key = randomUUID();
           expect(
@@ -374,10 +384,12 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual({ admitted: true, retry_after_seconds: null });
           const before = await attemptRows(fx.A.tenant);
 
-          for (let i = 0; i < 3; i += 1)
+          for (let i = 0; i < 3; i += 1) {
             expect(await signedInAttempt(fx.A, actor, from, key)).toMatchObject(
               { admitted: false, bucket: "person" },
             );
+          }
+
           expect(await attemptRows(fx.A.tenant)).toBe(before);
         }));
     });
@@ -472,8 +484,10 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("BEGIN");
           await feeFund(db, fx.A);
 
-          for (let i = 0; i < 29; i += 1)
+          for (let i = 0; i < 29; i += 1) {
             await attemptGift(db, { host: hosts.site, address: from });
+          }
+
           await db.query("COMMIT");
           const pid2 = await pidOf(s2);
           await s1.query("BEGIN");
@@ -582,10 +596,12 @@ describe.skipIf(!ADMIN_URL)(
             );
           }
 
-          for (let i = 0; i < 3; i += 1)
+          for (let i = 0; i < 3; i += 1) {
             expect(
               (await signedIn(fx.A, actor, randomUUID(), (n += 1)))?.admitted,
             ).toBe(true);
+          }
+
           expect(
             await signedIn(fx.A, actor, randomUUID(), (n += 1)),
           ).toMatchObject({ admitted: false, bucket: "person" });
@@ -609,8 +625,10 @@ describe.skipIf(!ADMIN_URL)(
               });
               let n = 0;
 
-              for (const key of keys)
+              for (const key of keys) {
                 await signedIn(fx.A, actor, key, (n += 1));
+              }
+
               await db.query("COMMIT");
               const pid2 = await pidOf(s2);
               await s1.query("BEGIN");
@@ -674,8 +692,9 @@ describe.skipIf(!ADMIN_URL)(
             }
           });
         } finally {
-          if (user)
+          if (user) {
             await db.query("DELETE FROM auth.users WHERE id = $1", [user]);
+          }
         }
       });
     });

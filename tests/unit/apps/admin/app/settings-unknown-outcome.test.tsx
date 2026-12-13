@@ -87,7 +87,9 @@ function serving(path: string, replies: Record<string, Reply[]>) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
 
-      if (!url.endsWith(path)) return new Promise<Response>(() => {});
+      if (!url.endsWith(path)) {
+        return new Promise<Response>(() => {});
+      }
 
       const method =
         input instanceof Request ? input.method : (init?.method ?? "GET");
@@ -96,7 +98,9 @@ function serving(path: string, replies: Record<string, Reply[]>) {
       const queue = replies[method] ?? [];
       const reply = queue.length > 1 ? queue.shift() : queue[0];
 
-      if (!reply) return new Promise<Response>(() => {});
+      if (!reply) {
+        return new Promise<Response>(() => {});
+      }
 
       return answerWith(reply);
     }),
@@ -106,7 +110,10 @@ function serving(path: string, replies: Record<string, Reply[]>) {
 }
 
 function answerWith(reply: Reply): Promise<Response> {
-  if ("held" in reply) return reply.held.then((response) => response.clone());
+  if ("held" in reply) {
+    return reply.held.then((response) => response.clone());
+  }
+
   const status = reply.status ?? 200;
 
   return Promise.resolve(
@@ -421,10 +428,14 @@ function grantRoute(
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
 
-      if (!url.endsWith(path)) return new Promise<Response>(() => {});
+      if (!url.endsWith(path)) {
+        return new Promise<Response>(() => {});
+      }
 
-      if ((init?.method ?? "GET") === "GET")
+      if ((init?.method ?? "GET") === "GET") {
         return answerWith({ body: read(sent) });
+      }
+
       const body = JSON.parse(String(init?.body)) as Sent;
       sent.push(body);
 
@@ -793,7 +804,10 @@ describe("a grant asked for once is applied at most once: until a read shows it 
       await waitFor(() => expect(sent).toHaveLength(3));
       const identities = sent.map((body) => body.overrideId);
 
-      for (const identity of identities) expect(identity).toMatch(IDENTITY);
+      for (const identity of identities) {
+        expect(identity).toMatch(IDENTITY);
+      }
+
       expect(new Set(identities).size).toBe(3);
     });
 
@@ -1432,7 +1446,10 @@ describe("a retention write whose outcome is unknown is never offered again unti
         ...(answer === "throws" ? {} : { POST: [answer] }),
       });
 
-      if (answer === "throws") throwingOn("POST");
+      if (answer === "throws") {
+        throwingOn("POST");
+      }
+
       show(EveRetentionPanel);
       fireEvent.click(await screen.findByRole("button", { name: CLEAR }));
 

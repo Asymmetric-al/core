@@ -104,7 +104,9 @@ async function publishedParentIds({
   slug: WebStudioCollectionSlug;
   draftIds: Array<string | number>;
 }): Promise<Set<string> | null> {
-  if (draftIds.length === 0) return new Set();
+  if (draftIds.length === 0) {
+    return new Set();
+  }
 
   try {
     const versions = await payload.findVersions({
@@ -150,7 +152,9 @@ function documentStatus(
   changedIds: Set<string> | null,
 ): WebStudioDocumentStatus | null {
   if (doc._status === "draft") {
-    if (changedIds === null) return "unknown";
+    if (changedIds === null) {
+      return "unknown";
+    }
 
     return changedIds.has(String(doc.id)) ? "changed" : "draft";
   }
@@ -161,7 +165,9 @@ function documentStatus(
 function documentTitle(doc: Record<string, unknown>, field: string): string {
   const value = doc[field];
 
-  if (typeof value === "string" && value.trim().length > 0) return value;
+  if (typeof value === "string" && value.trim().length > 0) {
+    return value;
+  }
 
   return `Untitled (${String(doc.id)})`;
 }
@@ -207,7 +213,10 @@ async function loadRecent({
           : new Set<string>();
 
         return docs.flatMap((doc) => {
-          if (typeof doc.updatedAt !== "string") return [];
+          if (typeof doc.updatedAt !== "string") {
+            return [];
+          }
+
           const id = String(doc.id);
 
           return [

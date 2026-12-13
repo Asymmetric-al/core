@@ -129,7 +129,10 @@ export function PostComposerActions({
   const { formatTime } = useLocaleFormat();
 
   const runPostAction = async (status: PostStatus) => {
-    if (postActionDisabled || isSaving || pendingActionRef.current) return;
+    if (postActionDisabled || isSaving || pendingActionRef.current) {
+      return;
+    }
+
     pendingActionRef.current = status;
     setPendingAction(status);
 
@@ -381,7 +384,9 @@ function PostComposerCard({
           onValueChange={(next) => {
             const type = next[0];
 
-            if (type) vm.setPostType(type);
+            if (type) {
+              vm.setPostType(type);
+            }
           }}
           className="grid w-auto grid-cols-2 gap-2 sm:flex sm:flex-wrap"
         >
@@ -585,7 +590,10 @@ function useDeleteFocusReturn(vm: ReturnType<typeof useWorkerFeedPageView>) {
   const finalFocus = () => {
     const origin = originRef.current;
 
-    if (!origin) return composerHeadingRef.current;
+    if (!origin) {
+      return composerHeadingRef.current;
+    }
+
     const list = origin.status === "draft" ? vm.drafts : vm.posts;
 
     const panel =
@@ -629,7 +637,9 @@ function DeleteUpdateDialog({
     <AlertDialog
       open={pending !== null}
       onOpenChange={(open, details) => {
-        if (open) return;
+        if (open) {
+          return;
+        }
 
         if (vm.isDeleting) {
           details.cancel();
@@ -691,7 +701,9 @@ function DiscardWritingDialog({
     <AlertDialog
       open={vm.pendingEdit !== null}
       onOpenChange={(open) => {
-        if (!open) vm.cancelEditPost();
+        if (!open) {
+          vm.cancelEditPost();
+        }
       }}
     >
       <AlertDialogContent>

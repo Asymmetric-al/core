@@ -89,11 +89,17 @@ function DocumentIcon({ slug }: { slug: string }) {
 
 /** Same three states, words and colours as the collection lists. */
 function DocumentStatusBadge({ document }: { document: DashboardDocument }) {
-  if (document.isChanged) return <Badge variant="warning">Changed</Badge>;
+  if (document.isChanged) {
+    return <Badge variant="warning">Changed</Badge>;
+  }
 
-  if (document.isDraft) return <Badge variant="info">Draft</Badge>;
+  if (document.isDraft) {
+    return <Badge variant="info">Draft</Badge>;
+  }
 
-  if (document.statusLabel) return <Badge variant="success">Published</Badge>;
+  if (document.statusLabel) {
+    return <Badge variant="success">Published</Badge>;
+  }
 
   return null;
 }
@@ -205,7 +211,9 @@ function DocumentsPager({
   // A page past the end still shows the pager, so Previous stays reachable.
   const totalPages = Math.max(lastPage(totalDocs), page);
 
-  if (totalPages <= 1) return null;
+  if (totalPages <= 1) {
+    return null;
+  }
 
   return (
     <div className="flex items-center justify-end gap-1">
@@ -351,7 +359,10 @@ function TabBody({
     );
   }
 
-  if (!query.data) return <DocumentsSkeleton />;
+  if (!query.data) {
+    return <DocumentsSkeleton />;
+  }
+
   const { items, page, totalDocs } = query.data;
 
   // One short line: an empty personal list should not push Collections down.
@@ -494,20 +505,30 @@ export function YourDocuments({
   useLayoutEffect(() => {
     const lost = focused.current;
 
-    if (!lost || lost.element.isConnected) return;
+    if (!lost || lost.element.isConnected) {
+      return;
+    }
+
     focused.current = null;
     const { activeElement, body } = lost.element.ownerDocument;
 
-    if (activeElement && activeElement !== body) return;
+    if (activeElement && activeElement !== body) {
+      return;
+    }
 
     const panel =
       sectionRef.current?.querySelector<HTMLElement>('[role="tabpanel"]');
 
-    if (panel) focusAfterRemoval(panel, lost, shownPage);
+    if (panel) {
+      focusAfterRemoval(panel, lost, shownPage);
+    }
   });
 
   const unpin = async (document: DashboardDocument) => {
-    if (saving) return;
+    if (saving) {
+      return;
+    }
+
     setSaving(true);
     setSaveError(null);
     setStatus("");

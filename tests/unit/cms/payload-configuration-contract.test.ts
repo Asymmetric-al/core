@@ -49,7 +49,9 @@ describe.each(collectionContracts)(
         (entry) => entry.slug === slug,
       );
 
-      if (!collection) throw new Error(`Missing product collection: ${slug}`);
+      if (!collection) {
+        throw new Error(`Missing product collection: ${slug}`);
+      }
 
       expect(Boolean(collection.versions)).toBe(versioned);
     });
@@ -59,7 +61,9 @@ describe.each(collectionContracts)(
         (entry) => entry.slug === slug,
       );
 
-      if (!collection) throw new Error(`Missing product collection: ${slug}`);
+      if (!collection) {
+        throw new Error(`Missing product collection: ${slug}`);
+      }
 
       const authors = collection.fields.filter(
         (field) =>
@@ -123,7 +127,9 @@ describe("Web Studio display conventions", () => {
   it("keeps page-builder internals out of list columns and filters", () => {
     const pages = config.collections.find(({ slug }) => slug === "pages");
 
-    if (!pages) throw new Error("Missing pages collection");
+    if (!pages) {
+      throw new Error("Missing pages collection");
+    }
 
     for (const name of ["layout", "content", "legacyContentFallback"]) {
       const field = pages.fields.find(

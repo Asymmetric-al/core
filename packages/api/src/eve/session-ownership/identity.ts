@@ -90,19 +90,24 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
   async function verifySession(candidate: Request, token: string) {
     const auth = await getAuthContext(candidate, EVE_ADMIN_AUTH_OPTIONS);
 
-    if (!auth.isAuthenticated || !auth.userId || !auth.tenantId)
+    if (!auth.isAuthenticated || !auth.userId || !auth.tenantId) {
       return { auth };
+    }
+
     const state = await readBearerStaffSession(token, null, false);
 
-    if (state.state !== "active" || state.userId !== auth.userId)
+    if (state.state !== "active" || state.userId !== auth.userId) {
       return { auth: createUnauthenticatedContext() };
+    }
 
     return { auth, bearerRequest: candidate };
   }
 
   const bearer = getBearerToken(request);
 
-  if (bearer) return verifySession(request, bearer);
+  if (bearer) {
+    return verifySession(request, bearer);
+  }
 
   const cookieHeader = request.headers.get("cookie");
   const { url, key } = getSupabasePublicConfig();
@@ -230,7 +235,10 @@ export async function resolveAdminEveSessionIdentityWithClient(
 
   const resolved = createAdminEveSessionIdentity(auth);
 
-  if (!resolved.ok) return resolved;
+  if (!resolved.ok) {
+    return resolved;
+  }
+
   let sessionClient: RequestSessionClient | undefined;
 
   if (bearerRequest) {
@@ -263,7 +271,9 @@ export async function resolveAdminEveSessionIdentity(
     dependencies,
   );
 
-  if (!resolved.ok) return resolved;
+  if (!resolved.ok) {
+    return resolved;
+  }
 
   return { ok: true, identity: resolved.identity };
 }

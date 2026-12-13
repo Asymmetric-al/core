@@ -88,7 +88,10 @@ function decodedForms(pathname: string): string[] {
   for (let round = 0; round < NORMALIZE_ROUNDS; round += 1) {
     const next = decodedPath(current);
 
-    if (next === current) break;
+    if (next === current) {
+      break;
+    }
+
     forms.push(next);
     current = next;
   }
@@ -164,7 +167,9 @@ function addressEnd(
   for (const length of lengths) {
     const at = start + length;
 
-    if (at <= end && (at === end || text[at] === "/")) return at;
+    if (at <= end && (at === end || text[at] === "/")) {
+      return at;
+    }
   }
 
   return -1;
@@ -209,7 +214,9 @@ function strippedEnd(path: IndexedPath, end: number): number {
     at -= RSC_SUFFIX.length;
   }
 
-  for (const from of walked) path.stripped.set(from, at);
+  for (const from of walked) {
+    path.stripped.set(from, at);
+  }
 
   return at;
 }
@@ -280,13 +287,19 @@ function canonicalImages(
     for (let at = 0; at < piece.length; at += 1) {
       const unit = piece[at]!;
 
-      if (parameter && unit !== "/") continue;
+      if (parameter && unit !== "/") {
+        continue;
+      }
+
       parameter = false;
 
       if (unit === ";") {
         parameter = true;
       } else if (unit === "/") {
-        if (!slash) part += unit;
+        if (!slash) {
+          part += unit;
+        }
+
         slash = true;
       } else {
         part += unit >= "A" && unit <= "Z" ? unit.toLowerCase() : unit;
@@ -308,7 +321,9 @@ function changed(
   count: number,
 ): boolean {
   for (let index = 0; index < count; index += 1) {
-    if (before[index] !== after[index]) return true;
+    if (before[index] !== after[index]) {
+      return true;
+    }
   }
 
   return false;
@@ -375,7 +390,9 @@ function authorityAt(text: string): number {
   for (let index = 1; index < text.length; index += 1) {
     const unit = text[index]!;
 
-    if (unit === "\t" || unit === "\n" || unit === "\r") continue;
+    if (unit === "\t" || unit === "\n" || unit === "\r") {
+      continue;
+    }
 
     return unit === "/" || unit === "\\" ? index : -1;
   }
@@ -455,9 +472,13 @@ function addressSource(
   for (const kind of ["tenant", "subRole"] as const) {
     const at = addressEnd(text, start, end, ends[kind]);
 
-    if (at === -1) continue;
+    if (at === -1) {
+      continue;
+    }
 
-    if (at === end) return null;
+    if (at === end) {
+      return null;
+    }
 
     return {
       kind,

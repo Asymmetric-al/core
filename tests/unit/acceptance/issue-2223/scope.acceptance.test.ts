@@ -38,8 +38,9 @@ describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
   it("no workflow runs verify:e2e or the loop (not added to any gate)", () => {
     const dir = ".github/workflows";
 
-    for (const f of readdirSync(dir))
+    for (const f of readdirSync(dir)) {
       expect(read(path.join(dir, f)), f).not.toMatch(/verify[-:]e2e/);
+    }
   });
   it("playwright.config.ts keeps the report-dir rule, JSON reporter path and retries", () => {
     const cfg = read("playwright.config.ts");
@@ -67,7 +68,8 @@ describe("#2223 spec §2.4: getting-started.md documents the real default projec
       "mobile-chrome",
       "chromium-donor",
       "chromium-admin",
-    ])
+    ]) {
       expect(row).toContain(`\`${p}\``);
+    }
   });
 });

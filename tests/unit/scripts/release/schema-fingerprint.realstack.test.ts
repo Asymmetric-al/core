@@ -89,17 +89,23 @@ function replay(label: string, args: string[] = []) {
 let flagged = "";
 
 function flaggedReplay() {
-  if (!flagged) flagged = replay("fp_hosted", ["--hosted-defaults"]);
+  if (!flagged) {
+    flagged = replay("fp_hosted", ["--hosted-defaults"]);
+  }
 
   return flagged;
 }
 
 afterAll(() => {
-  for (const name of created) dropDatabase(name);
+  for (const name of created) {
+    dropDatabase(name);
+  }
 
   // The throwaway role of review L4's cases, once its databases are gone.
-  if (adminDatabaseUrl)
+  if (adminDatabaseUrl) {
     psql(adminDatabaseUrl, `DROP ROLE IF EXISTS ${FP_ROLE};`);
+  }
+
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -698,8 +704,10 @@ describe.skipIf(!adminDatabaseUrl)(
         psql(db.url, plant);
         const before = psql(db.url, POSTGRES_DEFAULTS_SQL);
 
-        if (_case === "an empty global tables ACL")
+        if (_case === "an empty global tables ACL") {
           expect(before).toContain("/r={}");
+        }
+
         expect(() =>
           restoreHostedDefaultPrivileges({
             settings: loopbackSettings(db.url),
@@ -795,7 +803,10 @@ describe.skipIf(!adminDatabaseUrl)(
 
         const settings = readReleaseSettings(env);
 
-        if (open) restoreHostedDefaultPrivileges({ settings, log: silent });
+        if (open) {
+          restoreHostedDefaultPrivileges({ settings, log: silent });
+        }
+
         expect(fixtures(url)).toBe("0|1|0");
         expect(readReleaseHealth({ databaseUrl: url })).toEqual({
           environment: "disposable",
@@ -812,8 +823,9 @@ describe.skipIf(!adminDatabaseUrl)(
           if (
             target.username !== "cms_owner" &&
             target.username !== "cms_runtime"
-          )
+          ) {
             return queryJson(request);
+          }
 
           return queryJson({
             ...request,
@@ -831,8 +843,9 @@ describe.skipIf(!adminDatabaseUrl)(
           args: string[],
           options: Parameters<typeof spawnSync>[2] & { input?: string },
         ) => {
-          if (command === "supabase" && args[0] === "--version")
+          if (command === "supabase" && args[0] === "--version") {
             return { status: 0, stdout: pinnedSupabaseCliVersion() };
+          }
 
           if (
             command === "bun" &&
@@ -863,8 +876,9 @@ describe.skipIf(!adminDatabaseUrl)(
             applyChain(url);
             installLedger(url);
 
-            if (seedEnabled)
+            if (seedEnabled) {
               psql(url, readFileSync("supabase/seed.sql", "utf8"));
+            }
 
             return { status: 0 };
           }

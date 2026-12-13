@@ -48,8 +48,9 @@ function run(root: string, script: string, args: string[] = []) {
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("skill publication entry safety", () => {
@@ -141,12 +142,14 @@ async function rename(from,to) {
 
       const linked = path.join(root, "unexpected-target");
 
-      if (kind === "live")
+      if (kind === "live") {
         await put(
           root,
           "unexpected-target/keep.txt",
           "do not follow or edit\n",
         );
+      }
+
       await symlink(linked, target, "dir");
 
       const result = run(root, "refresh-upstream-skills.mjs", [
@@ -169,10 +172,11 @@ async function rename(from,to) {
         ),
       ).toBe("original companion\n");
 
-      if (kind === "live")
+      if (kind === "live") {
         expect(await readFile(path.join(linked, "keep.txt"), "utf8")).toBe(
           "do not follow or edit\n",
         );
+      }
     },
   );
 

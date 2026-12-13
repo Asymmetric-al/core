@@ -24,8 +24,11 @@ describe("real Stripe.js module loader", () => {
       .querySelectorAll('script[src^="https://js.stripe.com/"]')
       .forEach((script) => script.remove());
 
-    if (initialStripe) Object.defineProperty(window, "Stripe", initialStripe);
-    else Reflect.deleteProperty(window, "Stripe");
+    if (initialStripe) {
+      Object.defineProperty(window, "Stripe", initialStripe);
+    } else {
+      Reflect.deleteProperty(window, "Stripe");
+    }
   });
 
   it.each(["@stripe/stripe-js", "@stripe/stripe-js/pure"])(

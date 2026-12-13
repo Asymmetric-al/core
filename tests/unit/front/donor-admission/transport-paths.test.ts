@@ -71,7 +71,9 @@ vi.mock("@supabase/ssr", () => ({
       },
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
 
       return { data: state.rows, error: null };
     },
@@ -88,7 +90,10 @@ vi.mock("@supabase/supabase-js", () => ({
 
     return {
       rpc: (fn: string, args: { p_host: string }) => {
-        if (fn !== "resolve_verified_host") throw new Error(fn);
+        if (fn !== "resolve_verified_host") {
+          throw new Error(fn);
+        }
+
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
 
@@ -174,8 +179,9 @@ describe("on: Next.js App Router transport paths", () => {
       "/about-us%2esegments/_tree.segment.rsc",
       "/about-us.segments/_tree%2esegment.rsc",
       "/about-us.segments/_tree.segment%2ersc",
-    ])
+    ]) {
       expect(normalizeDonorPath(path), path).toBeNull();
+    }
   });
 
   it("refuses account segment prefetch paths on site-a, second-a and home-a with 404, zero lookups and zero session reads", async () => {

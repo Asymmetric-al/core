@@ -43,7 +43,9 @@ const UNKNOWN_CODES = [
 function tableExponent(code: string): number {
   const entry = CURRENCY_METADATA[code];
 
-  if (entry === undefined) throw new Error(`no metadata for ${code}`);
+  if (entry === undefined) {
+    throw new Error(`no metadata for ${code}`);
+  }
 
   return entry.exponent;
 }
@@ -64,7 +66,9 @@ function outcomeOf(run: () => number): ObservedOutcome {
   try {
     return { units: run() };
   } catch (error) {
-    if (error instanceof MoneyError) return REFUSED;
+    if (error instanceof MoneyError) {
+      return REFUSED;
+    }
 
     return { crash: error instanceof Error ? error.name : "non-error throw" };
   }
@@ -749,11 +753,13 @@ function tryUnknownCurrency(
   observe(
     "currency",
     outcomeOf(() => {
-      if (call.entry === "parse")
+      if (call.entry === "parse") {
         return parseMoneyToMinorUnits(call.amount, code);
+      }
 
-      if (call.entry === "send")
+      if (call.entry === "send") {
         return toStripeMinorUnits(call.amount, code, call.operation);
+      }
 
       return fromStripeMinorUnits(call.amount, code, call.operation);
     }),
@@ -864,8 +870,9 @@ function checkParseChoices(
 ) {
   const actual = seenAt(trace, "parsed");
 
-  if (allowed.some((choice) => !differs("parsed", law, actual, choice)))
+  if (allowed.some((choice) => !differs("parsed", law, actual, choice))) {
     return pass;
+  }
 
   return violation("parsed", "parse result outside the allowed outcomes", law, {
     actual,
@@ -1058,7 +1065,9 @@ function tableRules(
 ): ProviderRules {
   const entry = CURRENCY_METADATA[code];
 
-  if (entry === undefined) throw new Error(`no metadata for ${code}`);
+  if (entry === undefined) {
+    throw new Error(`no metadata for ${code}`);
+  }
 
   return operation === "charge"
     ? {
@@ -1078,11 +1087,17 @@ function sameValueAt(
   fromExponent: number,
   toExponent: number,
 ): bigint | null {
-  if (!Number.isSafeInteger(units)) return null;
+  if (!Number.isSafeInteger(units)) {
+    return null;
+  }
+
   const numerator = BigInt(units) * 10n ** BigInt(toExponent);
   const denominator = 10n ** BigInt(fromExponent);
 
-  if (numerator % denominator !== 0n) return null;
+  if (numerator % denominator !== 0n) {
+    return null;
+  }
+
   const amount = numerator / denominator;
   const limit = BigInt(Number.MAX_SAFE_INTEGER);
 
@@ -1302,9 +1317,13 @@ const WIDER_UNIT_READ = "an amount read from the provider's smaller unit";
 function owedCanonicalAmount(plan: ProviderAmount): Outcome {
   const rules = tableRules(plan.code, plan.operation);
 
-  if (!Number.isSafeInteger(plan.units)) return REFUSED;
+  if (!Number.isSafeInteger(plan.units)) {
+    return REFUSED;
+  }
 
-  if (BigInt(plan.units) % BigInt(rules.multiple) !== 0n) return REFUSED;
+  if (BigInt(plan.units) % BigInt(rules.multiple) !== 0n) {
+    return REFUSED;
+  }
 
   return unitsOrRefusal(
     sameValueAt(plan.units, rules.provider, rules.canonical),
@@ -1470,11 +1489,12 @@ function runTableJourney(
 
       observe(`${code} sent`, sent);
 
-      if ("units" in sent)
+      if ("units" in sent) {
         observe(
           `${code} read`,
           outcomeOf(() => fromStripeMinorUnits(sent.units, code, operation)),
         );
+      }
     }
 
     observe(
@@ -1505,7 +1525,9 @@ function checkTableJourney(
       owed,
     );
 
-    if (difference) return difference;
+    if (difference) {
+      return difference;
+    }
   }
 
   return pass;

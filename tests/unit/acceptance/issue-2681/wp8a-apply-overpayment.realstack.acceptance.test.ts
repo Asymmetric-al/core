@@ -146,8 +146,9 @@ describe.skipIf(!ADMIN_URL)(
 
         expect(rows[0]?.status).toBe(path.match);
 
-        if (path.match === "retry_wait")
+        if (path.match === "retry_wait") {
           expectedAmount = Number(rows[0]?.amount);
+        }
       }
 
       const event = await storeEvent(db, side, {

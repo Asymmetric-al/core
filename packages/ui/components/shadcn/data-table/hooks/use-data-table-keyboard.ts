@@ -70,7 +70,9 @@ function isRowKey(event: React.KeyboardEvent) {
   const row = event.currentTarget;
   const target = event.target as Element | null;
 
-  if (target === row) return true;
+  if (target === row) {
+    return true;
+  }
 
   if (typeof target?.closest !== "function" || !row.contains(target)) {
     return false;
@@ -109,9 +111,13 @@ export function useDataTableKeyboard<TData extends RowData>(
   const columnCount = columns.length;
 
   const validatedFocusedRowIndex = useMemo(() => {
-    if (!enabled) return null;
+    if (!enabled) {
+      return null;
+    }
 
-    if (focusedRowIndexRaw === null) return null;
+    if (focusedRowIndexRaw === null) {
+      return null;
+    }
 
     if (focusedRowIndexRaw >= rowCount) {
       return rowCount > 0 ? rowCount - 1 : null;
@@ -134,11 +140,15 @@ export function useDataTableKeyboard<TData extends RowData>(
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent, rowIndex: number) => {
-      if (!enabled || !isRowKey(e)) return;
+      if (!enabled || !isRowKey(e)) {
+        return;
+      }
 
       const currentRow = rows[rowIndex];
 
-      if (!currentRow) return;
+      if (!currentRow) {
+        return;
+      }
 
       switch (e.key) {
         case "ArrowDown": {
@@ -317,7 +327,9 @@ export function useDataTableKeyboard<TData extends RowData>(
         setRowHasFocus(e.target === e.currentTarget);
       },
       onBlur: (e: React.FocusEvent) => {
-        if (e.target === e.currentTarget) setRowHasFocus(false);
+        if (e.target === e.currentTarget) {
+          setRowHasFocus(false);
+        }
       },
       ref: (el: HTMLElement | null) => {
         if (el) {

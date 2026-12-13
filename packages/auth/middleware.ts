@@ -158,8 +158,12 @@ function forwardedRequestHeaders(
 ) {
   const requestHeaders = new Headers(request.headers);
 
-  if (roleClass) requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
-  else requestHeaders.delete(ROLE_CLASS_HEADER);
+  if (roleClass) {
+    requestHeaders.set(ROLE_CLASS_HEADER, roleClass);
+  } else {
+    requestHeaders.delete(ROLE_CLASS_HEADER);
+  }
+
   stripTrustedProxyHeaders(requestHeaders, {
     keepApiScopeClaims: isApiRequest,
   });
@@ -167,8 +171,9 @@ function forwardedRequestHeaders(
   requestHeaders.delete(STAFF_DEADLINES_HEADER);
   setVerifiedNameHeaders(requestHeaders, name);
 
-  if (!name.nameTenantId && !isOrganizationNameRequest(request))
+  if (!name.nameTenantId && !isOrganizationNameRequest(request)) {
     setCoreNameHeader(requestHeaders);
+  }
 
   return requestHeaders;
 }
@@ -202,7 +207,9 @@ export async function anonymousPassThrough(
     ? admitPolicyReport(request)
     : await admitApiMutation(request, pathname, roleClass);
 
-  if (refusal) return refusal;
+  if (refusal) {
+    return refusal;
+  }
 
   return NextResponse.next({
     request: {
@@ -296,7 +303,9 @@ function withSessionFrom<T extends NextResponse>(
   for (const name of ["Cache-Control", "Expires", "Pragma"]) {
     const value = cookieSource.headers.get(name);
 
-    if (value !== null) response.headers.set(name, value);
+    if (value !== null) {
+      response.headers.set(name, value);
+    }
   }
 
   cookieSource.cookies.getAll().forEach((cookie) => {
@@ -316,7 +325,9 @@ function logMissingSupabaseConfig(
 ) {
   const missing: string[] = [];
 
-  if (!config.url) missing.push("NEXT_PUBLIC_SUPABASE_URL");
+  if (!config.url) {
+    missing.push("NEXT_PUBLIC_SUPABASE_URL");
+  }
 
   if (!config.key) {
     missing.push(
@@ -353,7 +364,10 @@ function withSearch(request: NextRequest, pathname: string) {
 }
 
 export function ownOriginUrl(request: NextRequest, path: string): URL | null {
-  if (!path.startsWith("/")) return null;
+  if (!path.startsWith("/")) {
+    return null;
+  }
+
   const url = appUrl(request, path);
 
   return url.origin === request.nextUrl.origin && !url.pathname.startsWith("//")
@@ -372,7 +386,10 @@ function chooserUrl(
 ) {
   const url = appUrl(request, CHOOSER_PATH);
 
-  if (tenantId) url.searchParams.set("tenant", tenantId);
+  if (tenantId) {
+    url.searchParams.set("tenant", tenantId);
+  }
+
   url.searchParams.set("next", next);
 
   return url;
@@ -452,7 +469,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     const refusal = await admitApiMutation(request, addressPathname, roleClass);
 
-    if (refusal) return refusal;
+    if (refusal) {
+      return refusal;
+    }
 
     if (
       tenantAddress &&
@@ -501,10 +520,16 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     const answersApi = isApi || (isEve && bearer !== null);
 
     const refuseBearer = async () => {
-      if (!bearer) return null;
+      if (!bearer) {
+        return null;
+      }
+
       const { state } = await readBearerStaffSession(bearer, null, activity);
 
-      if (state === "active" || state === "unrestricted") return null;
+      if (state === "active" || state === "unrestricted") {
+        return null;
+      }
+
       const status = state === "unavailable" ? 503 : 401;
 
       return NextResponse.json(
@@ -516,17 +541,23 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     if (!carriesSession) {
       const refused = await refuseBearer();
 
-      if (refused) return refused;
+      if (refused) {
+        return refused;
+      }
     }
 
     if (answersApi && !carriesSession) {
-      if (address) return new NextResponse(null, { status: 404 });
+      if (address) {
+        return new NextResponse(null, { status: 404 });
+      }
 
       return withPathHeader(request, pathname, roleClass, name);
     }
 
     if (isStudioApi && !carriesSession) {
-      if (address) return refusedAddress();
+      if (address) {
+        return refusedAddress();
+      }
 
       return refreshWebStudioApiSession(request, pathname, roleClass, name);
     }
@@ -540,7 +571,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
       return target ? NextResponse.redirect(target) : refusedAddress();
     }
 
-    if ((answersApi || isStudioApi) && address) return refusedAddress();
+    if ((answersApi || isStudioApi) && address) {
+      return refusedAddress();
+    }
 
     const config = getSupabasePublicConfig();
     const { url, key } = config;
@@ -584,7 +617,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     if (!url || !key) {
       const refused = await refuseBearer();
 
-      if (refused) return refused;
+      if (refused) {
+        return refused;
+      }
 
       if (options.rootRedirect && atRoot) {
         return rootRedirectResponse(
@@ -644,8 +679,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         });
         const cookieHeader = request.headers.get("cookie");
 
-        if (cookieHeader === null) requestHeaders.delete("cookie");
-        else requestHeaders.set("cookie", cookieHeader);
+        if (cookieHeader === null) {
+          requestHeaders.delete("cookie");
+        } else {
+          requestHeaders.set("cookie", cookieHeader);
+        }
+
         const previousCookies = supabaseResponse.cookies.getAll();
         supabaseResponse = NextResponse.next({
           request: { headers: requestHeaders },
@@ -659,8 +698,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             isCoreSessionHost(
               request.headers.get("host") ?? request.nextUrl.host,
             )
-          )
+          ) {
             supabaseResponse.cookies.set(name, value, options);
+          }
         });
         Object.entries(cacheHeaders).forEach(([name, value]) => {
           refreshHeaders.set(name, value);
@@ -682,8 +722,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
 
     await session.settle();
 
-    if (!user && carriesSession && providerDidNotAnswer(userError))
+    if (!user && carriesSession && providerDidNotAnswer(userError)) {
       return sessionUnavailable();
+    }
 
     if (user && carriesSession) {
       const limited: { deadlines?: string } = {};
@@ -694,16 +735,21 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         touch: activity && !getBearerToken(request),
         endSession: () => supabase.auth.signOut({ scope: "local" }),
         onActive: ({ deadlines }) => {
-          if (deadlines) limited.deadlines = JSON.stringify(deadlines);
+          if (deadlines) {
+            limited.deadlines = JSON.stringify(deadlines);
+          }
         },
       });
 
-      if (refusal && doorway && isStaffExpiryRedirect(refusal))
+      if (refusal && doorway && isStaffExpiryRedirect(refusal)) {
         return doorwayWithoutEndedSession(request, refusal, (bare) =>
           withPathHeader(bare, pathname, roleClass, name),
         );
+      }
 
-      if (refusal) return refusal;
+      if (refusal) {
+        return refusal;
+      }
 
       if (limited.deadlines && !isApi && !isStudioApi && !isEve) {
         requestHeaders.set(STAFF_DEADLINES_HEADER, limited.deadlines);
@@ -712,8 +758,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           request: { headers: requestHeaders },
         });
 
-        for (const kept of carried.cookies.getAll())
+        for (const kept of carried.cookies.getAll()) {
           supabaseResponse.cookies.set(kept);
+        }
+
         refreshHeaders.forEach((value, name) => {
           supabaseResponse.headers.set(name, value);
         });
@@ -723,12 +771,19 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     if (carriesSession) {
       const refused = await refuseBearer();
 
-      if (refused) return refused;
+      if (refused) {
+        return refused;
+      }
     }
 
-    if (doorway) return applyProtectedActionHeaders(supabaseResponse);
+    if (doorway) {
+      return applyProtectedActionHeaders(supabaseResponse);
+    }
 
-    if (answersApi || isStudioApi) return supabaseResponse;
+    if (answersApi || isStudioApi) {
+      return supabaseResponse;
+    }
+
     let userId = user?.id ?? null;
     let bypassSession: E2EAuthSession | null = null;
 
@@ -777,8 +832,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           pathname === "/donor-dashboard" ||
           pathname.startsWith("/donor-dashboard/")) &&
         (await isUnassignedGiver(supabase))
-      )
+      ) {
         return options.unassignedDonorRedirectTo;
+      }
 
       return unauthorizedRedirectTo;
     };
@@ -870,7 +926,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     }
 
     if (webStudio && userId && isProtectedPath && isWebStudioPath(pathname)) {
-      if (pathname === WEB_STUDIO_CHOOSER_PATH) return supabaseResponse;
+      if (pathname === WEB_STUDIO_CHOOSER_PATH) {
+        return supabaseResponse;
+      }
 
       const assignments = await readSurfaceAssignments(
         user?.id ?? null,
@@ -895,9 +953,13 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         nameTenantId,
       );
 
-      if (entry) return redirectWithCookies(entry, supabaseResponse);
+      if (entry) {
+        return redirectWithCookies(entry, supabaseResponse);
+      }
 
-      if (decision.kind === "allow") return supabaseResponse;
+      if (decision.kind === "allow") {
+        return supabaseResponse;
+      }
 
       if (decision.kind === "refuse" && assignments) {
         reportAccessDiagnostic("no_assignment");
@@ -971,7 +1033,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
           case "allow": {
             const target = ownOriginUrl(request, withSearch(request, pathname));
 
-            if (!target) return refusedAddress();
+            if (!target) {
+              return refusedAddress();
+            }
+
             requestHeaders.set(TENANT_HEADER, decision.assignment.tenantId);
             requestHeaders.set(
               ASSIGNMENT_HEADER,
@@ -1020,7 +1085,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
                 withSearch(request, pathname),
               );
 
-        if (!target) return refusedAddress();
+        if (!target) {
+          return refusedAddress();
+        }
 
         return redirectWithCookies(target, supabaseResponse);
       }
@@ -1049,7 +1116,9 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
             ),
           );
 
-          if (!target) return refusedAddress();
+          if (!target) {
+            return refusedAddress();
+          }
 
           return redirectWithCookies(target, supabaseResponse);
         }
@@ -1066,7 +1135,10 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         case "allow": {
           const target = ownOriginUrl(request, withSearch(request, pathname));
 
-          if (!target) return refusedAddress();
+          if (!target) {
+            return refusedAddress();
+          }
+
           requestHeaders.set(TENANT_HEADER, decision.assignment.tenantId);
           requestHeaders.set(
             ASSIGNMENT_HEADER,

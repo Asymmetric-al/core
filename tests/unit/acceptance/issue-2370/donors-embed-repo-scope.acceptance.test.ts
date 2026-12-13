@@ -73,7 +73,9 @@ const BASE: Record<string, string> = {
 function git(cwd: string, ...args: string[]) {
   const r = spawnSync("git", args, { cwd, encoding: "utf8" });
 
-  if (r.status !== 0) throw new Error(`git ${args[0]}: ${r.stderr}`);
+  if (r.status !== 0) {
+    throw new Error(`git ${args[0]}: ${r.stderr}`);
+  }
 
   return r.stdout;
 }
@@ -81,7 +83,9 @@ function git(cwd: string, ...args: string[]) {
 const roots: string[] = [];
 
 afterAll(() => {
-  for (const r of roots) rmSync(r, { recursive: true, force: true });
+  for (const r of roots) {
+    rmSync(r, { recursive: true, force: true });
+  }
 });
 
 function write(root: string, files: Record<string, string>) {

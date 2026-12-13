@@ -119,7 +119,9 @@ function tenantScopeForReads(): string {
 function assertWritableTenantScope(): void {
   const scope = getSupportHubRequestTenantId();
 
-  if (scope === undefined) return;
+  if (scope === undefined) {
+    return;
+  }
 
   if (scope !== SUPPORT_HUB_DEMO_TENANT_ID) {
     throw new Error("SUPPORT_HUB_TENANT_MISMATCH");
@@ -134,7 +136,9 @@ function findOrThrowTenantRow<T extends { id: string; tenantId: string }>(
   const scope = tenantScopeForReads();
   const row = rows.find((entry) => entry.id === id && entry.tenantId === scope);
 
-  if (!row) throw new Error(`Unknown ${label}: ${id}`);
+  if (!row) {
+    throw new Error(`Unknown ${label}: ${id}`);
+  }
 
   return row;
 }
@@ -155,7 +159,9 @@ function patchTenantById<T extends { id: string; tenantId: string }>(
 }
 
 function agentParticipant(agent: SupportAssignee | null): SupportParticipant {
-  if (!agent) return SYSTEM_PARTICIPANT;
+  if (!agent) {
+    return SYSTEM_PARTICIPANT;
+  }
 
   return {
     id: agent.id,
@@ -226,7 +232,9 @@ function findOrThrow<T extends { id: string }>(
 ): T {
   const row = rows.find((entry) => entry.id === id);
 
-  if (!row) throw new Error(`Unknown ${label}: ${id}`);
+  if (!row) {
+    throw new Error(`Unknown ${label}: ${id}`);
+  }
 
   return row;
 }
@@ -246,9 +254,13 @@ function matchesConversationFilter(
   conversation: SupportConversation,
   filter: SupportConversationFilter,
 ): boolean {
-  if (conversation.tenantId !== tenantScopeForReads()) return false;
+  if (conversation.tenantId !== tenantScopeForReads()) {
+    return false;
+  }
 
-  if (filter.inboxId && conversation.inboxId !== filter.inboxId) return false;
+  if (filter.inboxId && conversation.inboxId !== filter.inboxId) {
+    return false;
+  }
 
   if (
     filter.status &&
@@ -260,7 +272,9 @@ function matchesConversationFilter(
 
   if (filter.assigneeAgentId !== undefined) {
     if (filter.assigneeAgentId === null) {
-      if (conversation.assignee !== null) return false;
+      if (conversation.assignee !== null) {
+        return false;
+      }
     } else if (conversation.assignee?.id !== filter.assigneeAgentId) {
       return false;
     }
@@ -277,14 +291,18 @@ function matchesConversationFilter(
       .join(" ")
       .toLowerCase();
 
-    if (!haystack.includes(needle)) return false;
+    if (!haystack.includes(needle)) {
+      return false;
+    }
   }
 
   if (filter.labelSlugs && filter.labelSlugs.length > 0) {
     const slugs = new Set(conversation.labels.map((label) => label.slug));
 
     for (const required of filter.labelSlugs) {
-      if (!slugs.has(required)) return false;
+      if (!slugs.has(required)) {
+        return false;
+      }
     }
   }
 
@@ -294,7 +312,9 @@ function matchesConversationFilter(
 function findConversationOrThrow(id: string): SupportConversation {
   const conversation = findConversationInTenant(id);
 
-  if (!conversation) throw new Error(`Unknown conversation: ${id}`);
+  if (!conversation) {
+    throw new Error(`Unknown conversation: ${id}`);
+  }
 
   return conversation;
 }
@@ -314,7 +334,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       return row ? clone(row) : null;
     },
     async listMessages(conversationId) {
-      if (!findConversationInTenant(conversationId)) return [];
+      if (!findConversationInTenant(conversationId)) {
+        return [];
+      }
+
       const scope = tenantScopeForReads();
 
       return clone(
@@ -382,7 +405,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       assertWritableTenantScope();
       const conversation = findConversationOrThrow(input.conversationId);
 
-      if (conversation.status === "snoozed") conversation.status = "open";
+      if (conversation.status === "snoozed") {
+        conversation.status = "open";
+      }
+
       conversation.snoozedUntil = null;
       conversation.updatedAt = nowIso();
 
@@ -400,7 +426,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       const shouldHave =
         input.mode === "add" ? true : input.mode === "remove" ? false : !has;
 
-      if (shouldHave === has) return clone(conversation);
+      if (shouldHave === has) {
+        return clone(conversation);
+      }
 
       if (shouldHave) {
         conversation.labels = [...conversation.labels, clone(label)];
@@ -548,9 +576,14 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
 
       // Strip the deleted label from every conversation that still carries it.
       for (const conversation of store.conversations) {
-        if (conversation.tenantId !== scope) continue;
+        if (conversation.tenantId !== scope) {
+          continue;
+        }
 
-        if (!conversation.labels.some((label) => label.id === id)) continue;
+        if (!conversation.labels.some((label) => label.id === id)) {
+          continue;
+        }
+
         conversation.labels = conversation.labels.filter(
           (label) => label.id !== id,
         );
@@ -706,7 +739,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           view.scope === "personal",
       );
 
-      if (!row) return null;
+      if (!row) {
+        return null;
+      }
+
       row.name = input.name;
       row.slug = input.slug;
       row.ownerAgentId = ownerAgentId;
@@ -770,14 +806,18 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
   },
   agents: {
     async list() {
-      if (tenantScopeForReads() !== SUPPORT_HUB_DEMO_TENANT_ID) return [];
+      if (tenantScopeForReads() !== SUPPORT_HUB_DEMO_TENANT_ID) {
+        return [];
+      }
 
       return clone(store.agents);
     },
   },
   teams: {
     async list() {
-      if (tenantScopeForReads() !== SUPPORT_HUB_DEMO_TENANT_ID) return [];
+      if (tenantScopeForReads() !== SUPPORT_HUB_DEMO_TENANT_ID) {
+        return [];
+      }
 
       return clone(store.teams);
     },
@@ -898,7 +938,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         const scope = tenantScopeForReads();
 
         for (const policy of store.slaPolicies) {
-          if (policy.tenantId !== scope) continue;
+          if (policy.tenantId !== scope) {
+            continue;
+          }
 
           if (policy.id !== saved.id && policy.isDefault) {
             policy.isDefault = false;
@@ -915,7 +957,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       const stamp = nowIso();
 
       for (const policy of store.slaPolicies) {
-        if (policy.tenantId !== scope) continue;
+        if (policy.tenantId !== scope) {
+          continue;
+        }
+
         const shouldBeDefault = policy.id === id;
 
         if (policy.isDefault !== shouldBeDefault) {
@@ -969,7 +1014,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         const scope = tenantScopeForReads();
 
         for (const signature of store.signatures) {
-          if (signature.tenantId !== scope) continue;
+          if (signature.tenantId !== scope) {
+            continue;
+          }
 
           if (
             signature.id !== saved.id &&
@@ -992,13 +1039,21 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         (signature) => signature.id === id && signature.tenantId === scope,
       );
 
-      if (!target) throw new Error(`Unknown signature: ${id}`);
+      if (!target) {
+        throw new Error(`Unknown signature: ${id}`);
+      }
+
       const stamp = nowIso();
 
       for (const signature of store.signatures) {
-        if (signature.tenantId !== scope) continue;
+        if (signature.tenantId !== scope) {
+          continue;
+        }
 
-        if (signature.ownerAgentId !== target.ownerAgentId) continue;
+        if (signature.ownerAgentId !== target.ownerAgentId) {
+          continue;
+        }
+
         const shouldBeDefault = signature.id === id;
 
         if (signature.isDefault !== shouldBeDefault) {

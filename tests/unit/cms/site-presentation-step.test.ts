@@ -110,7 +110,9 @@ describe("AL-2679 WP6 rest: the one CMS step every Site creation path calls", ()
     expect(create).not.toHaveBeenCalled();
     expect(table.size).toBe(0);
 
-    if (siteId === "not-a-uuid") expect(readSite).not.toHaveBeenCalled();
+    if (siteId === "not-a-uuid") {
+      expect(readSite).not.toHaveBeenCalled();
+    }
   });
 
   it("refuses a Site of another organization than the one it acts for, and takes the acting tenant as a UUID", async () => {

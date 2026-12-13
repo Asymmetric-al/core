@@ -37,7 +37,9 @@ const states = {
 function workerLabel(revision: ModerationProfile): string {
   const staffName = revision.worker?.display_name?.trim();
 
-  if (staffName) return staffName;
+  if (staffName) {
+    return staffName;
+  }
 
   return `Worker ${revision.ministry_assignment_id.slice(0, 8)}`;
 }

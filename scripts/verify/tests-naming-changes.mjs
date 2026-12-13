@@ -115,7 +115,9 @@ function withLocalBin(env, root) {
 }
 
 function parseJson(text) {
-  if (typeof text !== "string") return null;
+  if (typeof text !== "string") {
+    return null;
+  }
 
   try {
     return JSON.parse(text);
@@ -147,9 +149,13 @@ export function readWorkspaces(tracked, read) {
 }
 
 function targetsOf(value) {
-  if (typeof value === "string") return [value];
+  if (typeof value === "string") {
+    return [value];
+  }
 
-  if (value === null || typeof value !== "object") return [];
+  if (value === null || typeof value !== "object") {
+    return [];
+  }
 
   return Object.values(value).flatMap(targetsOf);
 }
@@ -158,7 +164,10 @@ function capturedBy(target, inside) {
   const pattern = target.startsWith("./") ? target : `./${target}`;
   const star = pattern.indexOf("*");
 
-  if (star === -1) return pattern === inside ? "" : null;
+  if (star === -1) {
+    return pattern === inside ? "" : null;
+  }
+
   const head = pattern.slice(0, star);
   const tail = pattern.slice(star + 1);
 
@@ -186,7 +195,10 @@ function aliasesOf(file, workspaces) {
     .filter((candidate) => file.startsWith(`${candidate.dir}/`))
     .sort((a, b) => b.dir.length - a.dir.length)[0];
 
-  if (!workspace) return { dir: null, everywhere: [], inside: [] };
+  if (!workspace) {
+    return { dir: null, everywhere: [], inside: [] };
+  }
+
   const inside = `./${file.slice(workspace.dir.length + 1)}`;
   const everywhere = [`${workspace.name}/${keyOf(inside.slice(2))}`];
 
@@ -196,7 +208,9 @@ function aliasesOf(file, workspaces) {
       : (workspace.exports ?? {});
 
   for (const [key, value] of Object.entries(exported)) {
-    if (key !== "." && !key.startsWith("./")) continue;
+    if (key !== "." && !key.startsWith("./")) {
+      continue;
+    }
 
     for (const target of targetsOf(value)) {
       const captured = capturedBy(target, inside);
@@ -215,7 +229,9 @@ function aliasesOf(file, workspaces) {
     for (const target of Array.isArray(targets) ? targets : []) {
       const captured = capturedBy(String(target), inside);
 
-      if (captured !== null) within.push(alias.replace("*", keyOf(captured)));
+      if (captured !== null) {
+        within.push(alias.replace("*", keyOf(captured)));
+      }
     }
   }
 
@@ -229,13 +245,20 @@ function aliasesOf(file, workspaces) {
 function leadsToTheFile(before, above) {
   const lead = /[^\s"'`]*$/.exec(before)[0];
 
-  if (!lead.endsWith("/")) return true;
+  if (!lead.endsWith("/")) {
+    return true;
+  }
+
   const folders = lead.slice(0, -1).split("/").reverse();
 
   for (const [index, folder] of folders.entries()) {
-    if (index >= above.length) return true;
+    if (index >= above.length) {
+      return true;
+    }
 
-    if (folder === "") return false;
+    if (folder === "") {
+      return false;
+    }
 
     if (
       folder === "." ||
@@ -246,14 +269,19 @@ function leadsToTheFile(before, above) {
       return true;
     }
 
-    if (folder !== above[index]) return false;
+    if (folder !== above[index]) {
+      return false;
+    }
   }
 
   return true;
 }
 
 function reference(pattern, above) {
-  if (above.length === 0) return pattern;
+  if (above.length === 0) {
+    return pattern;
+  }
+
   const everywhere = new RegExp(pattern.source, "g");
 
   return {
@@ -263,7 +291,9 @@ function reference(pattern, above) {
       for (const match of text.matchAll(everywhere)) {
         const before = text.slice(Math.max(0, match.index - 300), match.index);
 
-        if (leadsToTheFile(before, above)) return true;
+        if (leadsToTheFile(before, above)) {
+          return true;
+        }
       }
 
       return false;
@@ -401,7 +431,9 @@ export function searchFor(
 }
 
 function scriptsOf(text) {
-  if (typeof text !== "string") return null;
+  if (typeof text !== "string") {
+    return null;
+  }
 
   try {
     const scripts = JSON.parse(text)?.scripts;
@@ -416,7 +448,9 @@ export function changedScriptNames(baseText, headText) {
   const base = scriptsOf(baseText);
   const head = scriptsOf(headText);
 
-  if (base === null || head === null) return [];
+  if (base === null || head === null) {
+    return [];
+  }
 
   return [...new Set([...Object.keys(base), ...Object.keys(head)])]
     .filter((name) => base[name] !== head[name])
@@ -453,7 +487,9 @@ export function findTests({
   const bodies = new Map();
 
   const bodyOf = (file) => {
-    if (!bodies.has(file)) bodies.set(file, read(file) ?? "");
+    if (!bodies.has(file)) {
+      bodies.set(file, read(file) ?? "");
+    }
 
     return bodies.get(file);
   };
@@ -472,10 +508,15 @@ export function findTests({
 
     const namers = new Set(search.guards);
 
-    if (known.has(file)) namers.add(file);
+    if (known.has(file)) {
+      namers.add(file);
+    }
 
     for (const test of testFiles) {
-      if (test === file) continue;
+      if (test === file) {
+        continue;
+      }
+
       const body = bodyOf(test);
 
       if (
@@ -489,10 +530,15 @@ export function findTests({
       }
     }
 
-    if (search.note) notes.push(search.note);
+    if (search.note) {
+      notes.push(search.note);
+    }
+
     counts.push([file, namers.size]);
 
-    for (const namer of namers) files.add(namer);
+    for (const namer of namers) {
+      files.add(namer);
+    }
   }
 
   return { files: [...files].sort(), counts, notes };
@@ -525,8 +571,9 @@ function parseArguments(argv) {
       break;
     }
 
-    if (argument === "--run") options.run = true;
-    else if (argument === "--base" && argv[index + 1]) {
+    if (argument === "--run") {
+      options.run = true;
+    } else if (argument === "--base" && argv[index + 1]) {
       options.base = argv[index + 1];
       index += 1;
     } else {
@@ -546,7 +593,10 @@ function main(argv) {
     encoding: "utf8",
   });
 
-  if (top.status !== 0) throw new Error("not inside a Git repository");
+  if (top.status !== 0) {
+    throw new Error("not inside a Git repository");
+  }
+
   const root = top.stdout.trim();
 
   const tryGit = (args) =>
@@ -646,7 +696,10 @@ function main(argv) {
     process.stderr.write(`  ${String(count).padStart(4)}  ${file}\n`);
   }
 
-  for (const note of found.notes) process.stderr.write(`note: ${note}\n`);
+  for (const note of found.notes) {
+    process.stderr.write(`note: ${note}\n`);
+  }
+
   const oracles = oracleCommand(found.files, root);
 
   if (oracles !== null) {
@@ -655,7 +708,9 @@ function main(argv) {
     );
   }
 
-  if (!options.run) return 0;
+  if (!options.run) {
+    return 0;
+  }
 
   const elsewhere = found.files.filter(
     (file) => !inRootVitest(file) && !isOracleFile(file),
@@ -689,7 +744,9 @@ function main(argv) {
       shell: command.shell,
     });
 
-    if (status === 0) status = result.status ?? 1;
+    if (status === 0) {
+      status = result.status ?? 1;
+    }
   }
 
   return status;

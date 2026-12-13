@@ -388,7 +388,10 @@ describe("missionary home", () => {
     mocks.auth.mockReturnValue({ profile: null, loading: true });
     show({});
 
-    for (const [id] of mocks.metrics.mock.calls) expect(id).toBe("");
+    for (const [id] of mocks.metrics.mock.calls) {
+      expect(id).toBe("");
+    }
+
     const card = screen.getByRole("region", { name: "Monthly support" });
     expect(within(card).queryByText("$125.00")).toBeNull();
   });

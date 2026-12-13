@@ -123,7 +123,9 @@ export function LabelForm({
       onSubmit={(event) => {
         event.preventDefault();
 
-        if (!saveLabel.isPending) void handleSave();
+        if (!saveLabel.isPending) {
+          void handleSave();
+        }
       }}
       className="flex flex-col gap-3"
     >
@@ -165,7 +167,9 @@ export function LabelForm({
               (option) => option === values[0],
             );
 
-            if (next) setTone(next);
+            if (next) {
+              setTone(next);
+            }
           }}
           spacing={2}
           size="sm"

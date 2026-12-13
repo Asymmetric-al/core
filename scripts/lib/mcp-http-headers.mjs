@@ -3,8 +3,9 @@ export function encodeMcpHeader(value) {
     /^[\t\x20-\x7e]*$/.test(value) &&
     value.trim() === value &&
     !(value.startsWith("=?base64?") && value.endsWith("?="))
-  )
+  ) {
     return value;
+  }
 
   return `=?base64?${Buffer.from(value, "utf8").toString("base64")}?=`;
 }
@@ -47,10 +48,13 @@ export function mcpToolHeaders(tool, args = {}) {
   while (pending.length) {
     const { schema, path, reachable, depth } = pending.pop();
 
-    if (!schema || typeof schema !== "object") continue;
+    if (!schema || typeof schema !== "object") {
+      continue;
+    }
 
-    if (++visited > 4096 || depth > 32)
+    if (++visited > 4096 || depth > 32) {
       throw new Error("Invalid MCP header annotations");
+    }
 
     if (Object.hasOwn(schema, "x-mcp-header")) {
       const name = schema["x-mcp-header"];
@@ -62,31 +66,37 @@ export function mcpToolHeaders(tool, args = {}) {
         !/^[!#$%&'*+.^_`|~0-9a-z-]+$/i.test(name) ||
         names.has(name.toLowerCase()) ||
         !["string", "integer", "boolean"].includes(schema.type)
-      )
+      ) {
         throw new Error("Invalid MCP header annotations");
+      }
+
       names.add(name.toLowerCase());
       annotations.push({ name, path, type: schema.type });
     }
 
     for (const [keyword, value] of Object.entries(schema)) {
-      if (!value || typeof value !== "object") continue;
+      if (!value || typeof value !== "object") {
+        continue;
+      }
 
       if (schemaMaps.has(keyword)) {
-        for (const [property, nested] of Object.entries(value))
+        for (const [property, nested] of Object.entries(value)) {
           pending.push({
             schema: nested,
             path: [...path, property],
             reachable: reachable && keyword === "properties",
             depth: depth + 1,
           });
+        }
       } else if (schemaArrays.has(keyword) && Array.isArray(value)) {
-        for (const nested of value)
+        for (const nested of value) {
           pending.push({
             schema: nested,
             path,
             reachable: false,
             depth: depth + 1,
           });
+        }
       } else if (schemaValues.has(keyword)) {
         pending.push({
           schema: value,
@@ -103,18 +113,23 @@ export function mcpToolHeaders(tool, args = {}) {
   for (const { name, path, type } of annotations) {
     let value = args;
 
-    for (const property of path)
+    for (const property of path) {
       value =
         value && typeof value === "object" && Object.hasOwn(value, property)
           ? value[property]
           : undefined;
+    }
 
-    if (value === undefined || value === null) continue;
+    if (value === undefined || value === null) {
+      continue;
+    }
 
     if (
       type === "integer" ? !Number.isSafeInteger(value) : typeof value !== type
-    )
+    ) {
       throw new Error("MCP header argument violates its schema");
+    }
+
     headers[`Mcp-Param-${name}`] = encodeMcpHeader(String(value));
   }
 

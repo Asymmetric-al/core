@@ -151,8 +151,9 @@ function watchHydrationErrors(page: Page) {
     }
   });
   page.on("pageerror", (error) => {
-    if (/hydration|did not match/i.test(error.message))
+    if (/hydration|did not match/i.test(error.message)) {
       errors.push(error.message);
+    }
   });
 
   return errors;
@@ -251,8 +252,12 @@ test("account links preserve invitation-only registration and reach password res
     await expectStandaloneAccountFrame(page);
   };
 
-  if (rigActive) await instant(page, openPasswordHelp);
-  else await openPasswordHelp();
+  if (rigActive) {
+    await instant(page, openPasswordHelp);
+  } else {
+    await openPasswordHelp();
+  }
+
   await expect(page).toHaveURL(/\/forgot-password$/);
   await expect(
     page.getByRole("heading", { name: "Reset your password" }),

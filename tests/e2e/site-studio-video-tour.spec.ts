@@ -11,7 +11,9 @@ async function isDemoAdminAvailable(
 ): Promise<boolean> {
   const availabilityRes = await request.get("/api/auth/demo-account");
 
-  if (!availabilityRes.ok()) return false;
+  if (!availabilityRes.ok()) {
+    return false;
+  }
 
   const payload = (await availabilityRes.json().catch(() => ({}))) as {
     availableRoles?: Partial<Record<"admin", boolean>>;
@@ -29,16 +31,22 @@ async function authenticateAsDemoAdmin(
     headers: { "Sec-Fetch-Site": "same-origin" },
   });
 
-  if (!signInResponse.ok()) return false;
+  if (!signInResponse.ok()) {
+    return false;
+  }
 
   const setCookieHeader = signInResponse.headers()["set-cookie"];
 
-  if (!setCookieHeader) return false;
+  if (!setCookieHeader) {
+    return false;
+  }
 
   const cookiePair = setCookieHeader.split(";")[0] || "";
   const equalsIndex = cookiePair.indexOf("=");
 
-  if (equalsIndex <= 0) return false;
+  if (equalsIndex <= 0) {
+    return false;
+  }
 
   const name = cookiePair.slice(0, equalsIndex).trim();
   const value = cookiePair.slice(equalsIndex + 1);
@@ -114,7 +122,10 @@ test.describe("@manual Site Studio CMS video tour", () => {
     for (const label of candidateLinks) {
       const link = page.getByRole("link", { name: new RegExp(label, "i") });
 
-      if ((await link.count()) === 0) continue;
+      if ((await link.count()) === 0) {
+        continue;
+      }
+
       await link.first().click();
       await page.waitForLoadState("networkidle");
       visitedCollections += 1;

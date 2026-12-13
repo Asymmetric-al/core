@@ -70,15 +70,18 @@ function ownedPath(relative) {
   if (
     path.isAbsolute(relative) ||
     relative.split("/").some((segment) => !segment || segment === "..")
-  )
+  ) {
     throw new Error("contract-path");
+  }
+
   let current = root;
 
   for (const segment of relative.split("/")) {
     current = path.join(current, segment);
 
-    if (lstatSync(current).isSymbolicLink())
+    if (lstatSync(current).isSymbolicLink()) {
       throw new Error("contract-symlink");
+    }
   }
 
   return current;
@@ -88,8 +91,9 @@ function ownedBytes(relative) {
   const filename = ownedPath(relative);
   const stat = lstatSync(filename);
 
-  if (!stat.isFile() || stat.size > 4 * 1024 * 1024)
+  if (!stat.isFile() || stat.size > 4 * 1024 * 1024) {
     throw new Error("proof-input-type-or-size");
+  }
 
   return readFileSync(filename, {
     flag: constants.O_RDONLY | constants.O_NOFOLLOW,
@@ -127,55 +131,63 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
     if (
       realpathSync(fileURLToPath(executedRunnerUrl)) !==
       path.join(root, executedCode[0])
-    )
+    ) {
       fail(
         "executed runner",
         executedCode[0],
         "proof-code-checkout-mismatch",
         "Execute runner, helper and validator code from the same committed checkout.",
       );
+    }
+
     let asserted;
 
     for (let i = 0; i < args.length; i++) {
-      if (args[i] === "--phase24-contract-check") continue;
+      if (args[i] === "--phase24-contract-check") {
+        continue;
+      }
 
       if (
         args[i] === "--candidate-sha" &&
         args[i + 1] &&
         asserted === undefined
-      )
+      ) {
         asserted = args[++i];
-      else
+      } else {
         fail(
           "CLI",
           args[i],
           "usage",
           "Use --phase24-contract-check [--candidate-sha <full-HEAD-SHA>].",
         );
+      }
     }
 
     const checkout = realpathSync(git(["rev-parse", "--show-toplevel"]).trim());
 
-    if (checkout !== root)
+    if (checkout !== root) {
       fail(
         "executed checkout",
         "checkout",
         "checkout-mismatch",
         "Run the checked-in proof runner from its own repository checkout.",
       );
+    }
+
     const sha = git(["rev-parse", "--verify", "HEAD"]).trim();
     manifest.candidateSha = sha;
 
     if (
       asserted !== undefined &&
       (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(asserted) || asserted !== sha)
-    )
+    ) {
       fail(
         "candidate SHA",
         asserted,
         "candidate-sha-mismatch",
         "Assert the actual full HEAD SHA of the checkout containing the executed runner.",
       );
+    }
 
     function cleanProof() {
       for (const file of executedCode) {
@@ -192,13 +204,14 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
 
         const tracked = git(["ls-files", "--", file]).trim();
 
-        if (tracked !== file)
+        if (tracked !== file) {
           fail(
             file,
             file,
             "untracked-proof-code",
             "Commit the executed proof code before binding evidence to HEAD.",
           );
+        }
       }
 
       let authorityPaths = [];
@@ -244,8 +257,10 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
             new RegExp(`^${base}/phase-24-.*\\.md$`).test(file) ||
             file === `${base}/phase-24-authority-contract.json`
           )
-        )
+        ) {
           continue;
+        }
+
         const [mode, type, object] = entry.slice(0, separator).split(" ");
         entries.set(file, { mode, type, object });
       }
@@ -260,11 +275,17 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
         ),
       ]);
 
-      for (const name of readdirSync(ownedPath(base)).sort())
-        if (/^phase-24-.*\.md$/.test(name)) required.add(`${base}/${name}`);
+      for (const name of readdirSync(ownedPath(base)).sort()) {
+        if (/^phase-24-.*\.md$/.test(name)) {
+          required.add(`${base}/${name}`);
+        }
+      }
 
-      for (const capability of readdirSync(ownedPath(`${change}/specs`)).sort())
+      for (const capability of readdirSync(
+        ownedPath(`${change}/specs`),
+      ).sort()) {
         required.add(`${change}/specs/${capability}/spec.md`);
+      }
 
       for (const file of [
         ...new Set([...required, ...entries.keys()]),
@@ -299,13 +320,14 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
             bytes: true,
           });
 
-          if (!ownedBytes(file).equals(committed))
+          if (!ownedBytes(file).equals(committed)) {
             fail(
               file,
               file,
               "proof-bytes-differ-from-head",
               "Commit or restore the actual bytes of this proof input/code to match the asserted HEAD; index suppression flags do not establish provenance.",
             );
+          }
         } catch {
           fail(
             file,
@@ -331,21 +353,23 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
         .filter(Boolean)
         .sort();
 
-      for (const file of dirty)
+      for (const file of dirty) {
         fail(
           file,
           file,
           "dirty-proof-input",
           "Commit or restore this tracked proof input/code before capturing candidate evidence.",
         );
+      }
 
-      if (git(["rev-parse", "--verify", "HEAD"]).trim() !== sha)
+      if (git(["rev-parse", "--verify", "HEAD"]).trim() !== sha) {
         fail(
           "candidate SHA",
           sha,
           "candidate-source-changed",
           "Retry from an unchanged committed candidate.",
         );
+      }
     }
 
     cleanProof();
@@ -357,9 +381,9 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
       const favorable = validatePhase24(root);
       manifest.inputIdentity = favorable.inputIdentity;
 
-      if (favorable.outcome !== "valid" || favorable.diagnostics.length)
+      if (favorable.outcome !== "valid" || favorable.diagnostics.length) {
         manifest.diagnostics.push(...favorable.diagnostics);
-      else {
+      } else {
         // Copy only repository-owned contract documents, never runtime data or environment files.
         const catalog = JSON.parse(
           ownedFile(`${base}/phase-24-authority-contract.json`),
@@ -374,17 +398,27 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
           ),
         ]);
 
-        for (const name of readdirSync(ownedPath(base)).sort())
-          if (/^phase-24-.*\.md$/.test(name)) files.add(`${base}/${name}`);
+        for (const name of readdirSync(ownedPath(base)).sort()) {
+          if (/^phase-24-.*\.md$/.test(name)) {
+            files.add(`${base}/${name}`);
+          }
+        }
 
         for (const capability of readdirSync(
           ownedPath(`${change}/specs`),
-        ).sort())
+        ).sort()) {
           files.add(`${change}/specs/${capability}/spec.md`);
+        }
+
         const temporaryBase = realpathSync(tmpdir());
 
-        if (temporaryBase === root || temporaryBase.startsWith(root + path.sep))
+        if (
+          temporaryBase === root ||
+          temporaryBase.startsWith(root + path.sep)
+        ) {
           throw new Error("scratch-inside-source");
+        }
+
         scratch = mkdtempSync(path.join(tmpdir(), "phase24-contract-proof-"));
 
         for (const file of [...files].sort()) {
@@ -400,7 +434,10 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
         const mutated = original
           .split("\n")
           .map((line) => {
-            if (!/^\|\s*US24-119\s*\|/.test(line)) return line;
+            if (!/^\|\s*US24-119\s*\|/.test(line)) {
+              return line;
+            }
+
             changedRows++;
             const cells = line.split("|");
             cells[6] = ` ${adverseScenario} `;
@@ -409,7 +446,7 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
           })
           .join("\n");
 
-        if (changedRows !== 1)
+        if (changedRows !== 1) {
           fail(
             "US24-119",
             "US24-119",
@@ -417,7 +454,7 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
             "Restore exactly one US24-119 matrix row.",
             matrix,
           );
-        else {
+        } else {
           writeFileSync(path.join(scratch, matrix), mutated);
 
           const adverse = validatePhase24(scratch),
@@ -440,7 +477,7 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
                 d.token === adverseScenario &&
                 d.code === "scenario-owner",
             )
-          )
+          ) {
             fail(
               "US24-119",
               adverseScenario,
@@ -448,8 +485,9 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
               "The isolated unresolved scenario must produce an owned failing diagnostic.",
               matrix,
             );
+          }
 
-          if (JSON.stringify(adverse) !== JSON.stringify(second))
+          if (JSON.stringify(adverse) !== JSON.stringify(second)) {
             fail(
               "retry",
               "US24-119",
@@ -457,8 +495,9 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
               "Repeat evaluation of identical adverse bytes must agree completely.",
               matrix,
             );
+          }
 
-          if (JSON.stringify(favorable) !== JSON.stringify(recovery))
+          if (JSON.stringify(favorable) !== JSON.stringify(recovery)) {
             fail(
               "recovery",
               matrix,
@@ -466,10 +505,11 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
               "Restoring original fixture bytes must restore the exact favorable result.",
               matrix,
             );
+          }
 
           if (
             JSON.stringify(validatePhase24(root)) !== JSON.stringify(favorable)
-          )
+          ) {
             fail(
               matrix,
               matrix,
@@ -477,9 +517,13 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
               "Retry after contract sources stop changing.",
               matrix,
             );
+          }
+
           cleanProof();
 
-          if (!manifest.diagnostics.length) manifest.outcome = "passed";
+          if (!manifest.diagnostics.length) {
+            manifest.outcome = "passed";
+          }
         }
       }
     }

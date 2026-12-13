@@ -82,8 +82,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "apps/donor/app/(public)/(solid)/checkout/**",
       "apps/donor/lib/route-policy.ts",
       "packages/api/src/donate/**",
-    ])
+    ]) {
       expect(localSupabaseStarts(path), path).toBe(true);
+    }
+
     expect(workflow).toContain("test-results/guest-giving/");
     expect(readFileSync("playwright.guest-giving.config.ts", "utf8")).toContain(
       'testMatch: ["**/guest-giving.spec.ts"]',
@@ -118,8 +120,10 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/donate/**",
       "packages/lib/cms/**",
       "packages/ui/components/public/**",
-    ])
+    ]) {
       expect(localSupabaseStarts(path), path).toBe(true);
+    }
+
     expect(workflow).toContain("test-results/public-release/");
     const config = readFileSync("playwright.public-release.config.ts", "utf8");
     expect(config).toContain(
@@ -132,8 +136,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "NEXT_PUBLIC_TURNSTILE_SITE_KEY: TURNSTILE_TEST_KEYS.site",
       "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: JOURNEY_PUBLISHABLE_KEY",
       'STRIPE_SECRET_KEY: ""',
-    ])
+    ]) {
       expect(config).toContain(opened);
+    }
   });
 
   it("requires the CRM caller-token suite on the seeded stack", () => {
@@ -284,8 +289,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/donations/**",
       "packages/database/hooks/donor-feed-posts.ts",
       "packages/api/src/admin/contribution-operations/**",
-    ])
+    ]) {
       expect(localSupabaseStarts(reader), reader).toBe(true);
+    }
   });
 
   it("requires the worker-name proof through PostgREST on the fingerprinted stack, with the identity-key suite's fixture (AL-2678 r2a)", () => {
@@ -301,8 +307,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     for (const file of [
       suite,
       "tests/unit/acceptance/issue-2678/identity-keys.postgrest-fixture.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("requires the supporter-name proof through PostgREST on the fingerprinted stack, started by every reader it drives (AL-2678 r2s)", () => {
@@ -321,8 +328,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/follower-requests/**",
       "packages/api/src/missionaries/**",
       "packages/api/src/donations/**",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("requires the assignment-key proof through PostgREST on the fingerprinted stack, started by the CRM readers and response types it drives (AL-2678 r3)", () => {
@@ -344,8 +352,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/admin/crm/**",
       "packages/database/types/crm-detail.ts",
       "packages/database/types/crm-grid.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("requires the missionary workspace's proof through PostgREST (AL-2678, WP5 rest part C)", () => {
@@ -366,8 +375,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     for (const file of [
       suite,
       "tests/unit/acceptance/issue-2678/workspace.postgrest-fixture.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("requires the worker-record proof through PostgREST (AL-2678 r2b1)", () => {
@@ -392,8 +402,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "apps/admin/app/(app)/workers/**",
       "apps/admin/features/mission-control/workers/**",
       "tests/e2e/auth-worker-record.spec.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("runs the workspace's not-set-up journey on every workspace page, started by the journey, the shared state and its code (AL-2678, WP5 rest part C)", () => {
@@ -404,8 +415,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "tests/e2e/auth-worker-not-set-up.spec.ts",
       "packages/missionary/components/worker-record-not-set-up.tsx",
       "packages/database/worker-record-state.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("runs the Add Partner journey through both of the Partners page's buttons with the auth round trips, started by the journey, the dialog, the command's route and the page (AL-2678 WP5 rest)", () => {
@@ -418,8 +430,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/missionary-portal/**",
       "apps/missionary/app/donors/**",
       "apps/missionary/app/api/missionary/donors/**",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("requires the own-donor proof through PostgREST (AL-2678 WP5 rest)", () => {
@@ -444,8 +457,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "packages/api/src/feed-preferences/**",
       "packages/api/src/reads/**",
       "packages/api/src/shared/queries.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("requires the paged-CRM proof through PostgREST (AL-2678 WP5 rest r6)", () => {
@@ -463,8 +477,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const suite =
       "tests/unit/acceptance/issue-2678/crm-pages.postgrest.acceptance.test.ts";
 
-    for (const file of [suite, "packages/api/src/admin/crm/**"])
+    for (const file of [suite, "packages/api/src/admin/crm/**"]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("requires the added partner's visibility through PostgREST (AL-2678 WP5 rest, fix round F7)", () => {
@@ -482,8 +497,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     const suite =
       "tests/unit/acceptance/issue-2678/added-partner-visibility.postgrest.acceptance.test.ts";
 
-    for (const file of [suite, "packages/api/src/missionary-portal/**"])
+    for (const file of [suite, "packages/api/src/missionary-portal/**"]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("requires the worker's stored gift through PostgREST on the core stack, started by its suite and the entry points it drives (AL-2678 WP5 rest 2a, fix round F1)", () => {
@@ -505,8 +521,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       suite,
       "packages/api/src/donate/**",
       "packages/api/src/donations/**",
-    ])
+    ]) {
       expect(localSupabaseStarts(file), file).toBe(true);
+    }
   });
 
   it("exercises the missionary handlers against the stack on the fingerprinted stack", () => {
@@ -537,14 +554,16 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
       "vitest.pin-workspace-packages.mts",
       "tests/unit/acceptance/issue-2675/missionary-handler-authority.postgrest.acceptance.test.ts",
       "tests/unit/workflows/local-supabase.test.ts",
-    ])
+    ]) {
       expect(localSupabaseStarts(path), path).toBe(true);
+    }
 
     const pullRequest = workflowTriggers(LOCAL_SUPABASE_WORKFLOW)
       .pull_request as { paths?: string[] } | null;
 
-    for (const glob of ["packages/api/src/shared/**", "packages/database/**"])
+    for (const glob of ["packages/api/src/shared/**", "packages/database/**"]) {
       expect(pullRequest?.paths ?? []).not.toContain(glob);
+    }
   });
 
   it("runs Member Care journeys in the real Auth job (D-18: WP4b part 1)", () => {

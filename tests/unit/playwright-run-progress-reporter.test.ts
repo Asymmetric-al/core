@@ -112,8 +112,12 @@ reporter: [
       interval: 25,
     });
 
-    if (process.platform === "win32") child.kill("SIGKILL");
-    else process.kill(-child.pid!, "SIGKILL");
+    if (process.platform === "win32") {
+      child.kill("SIGKILL");
+    } else {
+      process.kill(-child.pid!, "SIGKILL");
+    }
+
     await closed;
     expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
     const interrupted = JSON.parse(readFileSync(statusFile, "utf8"));
@@ -165,8 +169,11 @@ reporter: [
     ).toBe(1);
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
-      if (process.platform === "win32") child.kill("SIGKILL");
-      else process.kill(-child.pid!, "SIGKILL");
+      if (process.platform === "win32") {
+        child.kill("SIGKILL");
+      } else {
+        process.kill(-child.pid!, "SIGKILL");
+      }
     }
 
     rmSync(directory, { recursive: true, force: true });
@@ -290,8 +297,12 @@ it("survives HTML folder removal and a hard kill during report finalization with
     });
     expect(existsSync(report)).toBe(false);
 
-    if (process.platform === "win32") child.kill("SIGKILL");
-    else process.kill(-child.pid!, "SIGKILL");
+    if (process.platform === "win32") {
+      child.kill("SIGKILL");
+    } else {
+      process.kill(-child.pid!, "SIGKILL");
+    }
+
     await closed;
     expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
     const unfinished = JSON.parse(readFileSync(statusFile, "utf8"));
@@ -306,8 +317,11 @@ it("survives HTML folder removal and a hard kill during report finalization with
     expect(unfinished.finishedAt).toBeUndefined();
   } finally {
     if (child && child.exitCode === null && child.signalCode === null) {
-      if (process.platform === "win32") child.kill("SIGKILL");
-      else process.kill(-child.pid!, "SIGKILL");
+      if (process.platform === "win32") {
+        child.kill("SIGKILL");
+      } else {
+        process.kill(-child.pid!, "SIGKILL");
+      }
     }
 
     rmSync(directory, { recursive: true, force: true });

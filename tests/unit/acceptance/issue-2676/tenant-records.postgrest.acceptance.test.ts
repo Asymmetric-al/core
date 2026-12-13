@@ -48,8 +48,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
 
       const credentials = {
         email: `wp3-${tenant}@example.test`,
@@ -110,10 +111,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "public.funds",
               "public.legal_entities",
               "authz.memberships",
-            ])
+            ]) {
               await db.query(`delete from ${table} where tenant_id=$1`, [
                 tenant,
               ]);
+            }
+
             await db.query("delete from public.tenants where id=$1", [tenant]);
             await db.query("commit");
           } catch (error) {
@@ -124,7 +127,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
         }
       } finally {
-        if (user && service)
+        if (user && service) {
           expect(
             (
               await api(
@@ -136,6 +139,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               )
             ).ok,
           ).toBe(true);
+        }
       }
     });
 

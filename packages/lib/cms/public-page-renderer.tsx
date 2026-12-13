@@ -32,11 +32,16 @@ export function renderReleaseImage(
   image: ReleaseImage | null,
   slot: "banner" | "feature" | "photo",
 ) {
-  if (!image || !isReleaseAssetId(image.assetId)) return null;
+  if (!image || !isReleaseAssetId(image.assetId)) {
+    return null;
+  }
+
   const width = slot === "banner" ? 1600 : slot === "photo" ? 320 : 960;
   const src = custodyImagePath(`/api/media/${image.assetId}?variant=w${width}`);
 
-  if (!src) return null;
+  if (!src) {
+    return null;
+  }
 
   return (
     <Image

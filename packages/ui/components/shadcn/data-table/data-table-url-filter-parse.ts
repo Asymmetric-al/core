@@ -7,7 +7,10 @@ type UrlColumnFiltersParseResult =
 function isColumnFilterEntry(
   value: unknown,
 ): value is ColumnFiltersState[number] {
-  if (value === null || typeof value !== "object") return false;
+  if (value === null || typeof value !== "object") {
+    return false;
+  }
+
   const id = (value as { id?: unknown }).id;
 
   return typeof id === "string" && id.length > 0;

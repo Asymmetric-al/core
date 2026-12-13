@@ -109,8 +109,9 @@ for (const relative of [
   "packages/ui/components/shadcn/separator.tsx",
   "packages/ui/lib/utils.ts",
   "packages/ui/styles/globals.css",
-])
+]) {
   copy(relative);
+}
 
 function linkPackage(name: string, target: string) {
   const destination = path.join(fixture, "node_modules", name);
@@ -133,10 +134,12 @@ for (const name of [
     path.join(root, "packages/ui/node_modules", name),
   ].find(existsSync);
 
-  if (!candidate)
+  if (!candidate) {
     throw new Error(
       `Cannot construct the installed Core fixture: ${name} is missing`,
     );
+  }
+
   linkPackage(name, realpathSync(candidate));
 }
 

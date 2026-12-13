@@ -49,11 +49,17 @@ function baseDeriveFundType(fund: {
   end_date: string | null;
   goal_amount: number | null;
 }): "missionary" | "campaign" | "project" | "general" {
-  if (fund.missionary_id) return "missionary";
+  if (fund.missionary_id) {
+    return "missionary";
+  }
 
-  if (fund.start_date || fund.end_date) return "campaign";
+  if (fund.start_date || fund.end_date) {
+    return "campaign";
+  }
 
-  if ((fund.goal_amount ?? 0) > 0) return "project";
+  if ((fund.goal_amount ?? 0) > 0) {
+    return "project";
+  }
 
   return "general";
 }
@@ -814,7 +820,10 @@ describe.skipIf(!ADMIN_URL)(
       files: string[],
       singleTransaction = false,
     ) => {
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        return;
+      }
+
       const { connection, env } = psqlConnection(targetUrl);
 
       const args = [
@@ -1076,7 +1085,9 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-          if (rows.length === 1) acceptedBefore.push(fundId);
+          if (rows.length === 1) {
+            acceptedBefore.push(fundId);
+          }
         }
 
         expect(acceptedBefore).toHaveLength(10);
@@ -1129,7 +1140,9 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows;
 
-          if (rows.length === 1) acceptedAfter.push(fundId);
+          if (rows.length === 1) {
+            acceptedAfter.push(fundId);
+          }
         }
 
         expect(acceptedAfter).toEqual(acceptedBefore);
@@ -1432,7 +1445,10 @@ describe.skipIf(!ADMIN_URL)(
       files: string[],
       singleTransaction = false,
     ) => {
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        return;
+      }
+
       const { connection, env } = psqlConnection(targetUrl);
 
       const args = [
@@ -2204,7 +2220,10 @@ describe.skipIf(!ADMIN_URL)(
       files: string[],
       singleTransaction = false,
     ) => {
-      if (files.length === 0) return;
+      if (files.length === 0) {
+        return;
+      }
+
       const { connection, env } = psqlConnection(targetUrl);
 
       const args = [
@@ -2283,7 +2302,10 @@ describe.skipIf(!ADMIN_URL)(
       let startError: Error | null = null;
 
       const killByPid = () => {
-        if (closed) return;
+        if (closed) {
+          return;
+        }
+
         const pid = child.pid;
 
         if (pid) {
@@ -2340,7 +2362,10 @@ describe.skipIf(!ADMIN_URL)(
         getStartError: () => startError,
         isClosed: () => closed,
         terminate: async () => {
-          if (closed) return;
+          if (closed) {
+            return;
+          }
+
           killByPid();
           await done.catch(() => {});
         },

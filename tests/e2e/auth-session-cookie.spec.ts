@@ -84,7 +84,10 @@ test("signed in, no page script can read the session: the cookie is HttpOnly, Sa
 }, testInfo) => {
   const surface = surfaceOf(testInfo.project.name);
 
-  if (!surface || !env || !baseURL) return;
+  if (!surface || !env || !baseURL) {
+    return;
+  }
+
   const email = uniqueTestEmail(`n6-cookie-${surface.membership.role}`);
 
   const userId = await createConfirmedUser(env, {
@@ -160,7 +163,10 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
 }, testInfo) => {
   const surface = surfaceOf(testInfo.project.name);
 
-  if (!surface || !env || !baseURL) return;
+  if (!surface || !env || !baseURL) {
+    return;
+  }
+
   const email = uniqueTestEmail(`n6-tabs-${surface.membership.role}`);
 
   const userId = await createConfirmedUser(env, {
@@ -210,7 +216,9 @@ test("a sign-out in a second tab clears the tab signal, and both sign-in pages r
     await page
       .evaluate(() => window.dispatchEvent(new Event("focus")))
       .catch((error: Error) => {
-        if (!/Execution context was destroyed/.test(error.message)) throw error;
+        if (!/Execution context was destroyed/.test(error.message)) {
+          throw error;
+        }
       });
     const tabTimeout = { timeout: 10_000 };
 
@@ -247,7 +255,10 @@ test("asking for a recovery link writes no auth cookie at all: Core's route issu
 }, testInfo) => {
   const surface = surfaceOf(testInfo.project.name);
 
-  if (!surface || !env || !baseURL) return;
+  if (!surface || !env || !baseURL) {
+    return;
+  }
+
   const email = uniqueTestEmail(`n6-pkce-${surface.membership.role}`);
 
   const userId = await createConfirmedUser(env, {
@@ -289,7 +300,10 @@ test("Sign out other devices ends the other sessions through Core's route and ke
     "Mission Control's pages carry no Sign out other devices button.",
   );
 
-  if (!surface?.settings || !env || !baseURL) return;
+  if (!surface?.settings || !env || !baseURL) {
+    return;
+  }
+
   const email = uniqueTestEmail(`n6-others-${surface.membership.role}`);
 
   const userId = await createConfirmedUser(env, {
@@ -324,7 +338,9 @@ test("Sign out other devices ends the other sessions through Core's route and ke
     await page.reload();
     await expect(page).toHaveURL(new URL(surface.settings, baseURL).toString());
     await other.goto(surface.homePath).catch((error: Error) => {
-      if (!error.message.includes("net::ERR_ABORTED")) throw error;
+      if (!error.message.includes("net::ERR_ABORTED")) {
+        throw error;
+      }
     });
     await expect(other).toHaveURL(/\/login(?:\?|$)/);
   } finally {
@@ -343,7 +359,10 @@ test("a thirteen-hour session ends for staff and remains usable for a donor-only
     "The control in this case is donor-only.",
   );
 
-  if (!surface || !env || !baseURL) return;
+  if (!surface || !env || !baseURL) {
+    return;
+  }
+
   const email = uniqueTestEmail("n6-age-" + surface.membership.role);
 
   const user = await createConfirmedUser(env, {
@@ -376,7 +395,9 @@ test("a thirteen-hour session ends for staff and remains usable for a donor-only
       expect(
         cookies.some((c) => SESSION.test(c.name) || c.name === "asym-session"),
       ).toBe(false);
-    } else expect(res.status()).toBe(200);
+    } else {
+      expect(res.status()).toBe(200);
+    }
   } finally {
     await deleteUser(env, user);
   }
@@ -391,7 +412,10 @@ test("an unattended staff session expires on the next read of a page a tenant ad
     "Mission Control only.",
   );
 
-  if (!baseURL || !env) return;
+  if (!baseURL || !env) {
+    return;
+  }
+
   const email = uniqueTestEmail("idle-poll");
 
   const user = await createConfirmedUser(env, {

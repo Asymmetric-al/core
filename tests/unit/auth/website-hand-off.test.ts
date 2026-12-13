@@ -13,7 +13,9 @@ vi.mock("@asym/database/supabase/server", () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
 
-      if (fn !== "check_website_hand_off") throw new Error(fn);
+      if (fn !== "check_website_hand_off") {
+        throw new Error(fn);
+      }
 
       return state.answer(args as { p_site_id: string; p_host: null });
     },
@@ -31,7 +33,9 @@ const B_NAME = "www.other-mission.org";
 const RETURN = `https://${A_NAME}/about-us`;
 
 function bound(siteId: string, host: string | null) {
-  if (siteId !== SITE_A) return [];
+  if (siteId !== SITE_A) {
+    return [];
+  }
 
   return [{ tenant_id: TENANT_A, host_admitted: host === A_NAME }];
 }
@@ -53,7 +57,9 @@ function get(host: string, path: string, cookie?: string) {
 function handOffPath(site: string, ret: string, to?: string) {
   const params = new URLSearchParams({ site, return: ret });
 
-  if (to) params.set("to", to);
+  if (to) {
+    params.set("to", to);
+  }
 
   return `/auth/hand-off?${params.toString()}`;
 }
@@ -61,7 +67,9 @@ function handOffPath(site: string, ret: string, to?: string) {
 function entryCookie(response: Response): string | null {
   const header = response.headers.get("set-cookie");
 
-  if (!header) return null;
+  if (!header) {
+    return null;
+  }
 
   return header.startsWith(`${handOff.ENTRY_SITE_COOKIE}=`) ? header : null;
 }

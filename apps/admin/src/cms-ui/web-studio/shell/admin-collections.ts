@@ -12,7 +12,9 @@ export function canReadCollection(
 ): boolean {
   const read: unknown = permissions?.collections?.[slug]?.read;
 
-  if (read === true) return true;
+  if (read === true) {
+    return true;
+  }
 
   return Boolean(
     read &&
@@ -31,7 +33,9 @@ export function canCreateCollection(
 ): boolean {
   const create: unknown = permissions?.collections?.[slug]?.create;
 
-  if (create === true) return true;
+  if (create === true) {
+    return true;
+  }
 
   return Boolean(
     create &&
@@ -46,7 +50,9 @@ export function canUpdateCollection(
 ): boolean {
   const update: unknown = permissions?.collections?.[slug]?.update;
 
-  if (update === true) return true;
+  if (update === true) {
+    return true;
+  }
 
   return Boolean(
     update &&

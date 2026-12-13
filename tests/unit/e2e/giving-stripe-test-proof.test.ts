@@ -439,13 +439,14 @@ function harness(
             child.emit("close", 1, null);
           }
 
-          if (listenerPlan === "enoent")
+          if (listenerPlan === "enoent") {
             child.emit(
               "error",
               Object.assign(new Error("spawn stripe ENOENT"), {
                 code: "ENOENT",
               }),
             );
+          }
         });
 
         return child as unknown as ChildProcess;
@@ -456,19 +457,22 @@ function harness(
       const evidence = options.env?.GIVING_PROOF_EVIDENCE_DIR ?? "";
       raw.json = options.env?.PLAYWRIGHT_JSON_OUTPUT_NAME;
 
-      if (proofPlan === "pass")
+      if (proofPlan === "pass") {
         setTimeout(() => {
-          if (readback.db !== undefined)
+          if (readback.db !== undefined) {
             writeFileSync(
               path.join(evidence, "db-readback.json"),
               JSON.stringify(readback.db),
             );
+          }
 
-          if (raw.json)
+          if (raw.json) {
             writeFileSync(
               raw.json,
               JSON.stringify(readback.report ?? report()),
             );
+          }
+
           child.stdout.write(
             `payload secret ${String(options.env?.PAYLOAD_SECRET)}\nconfirmed ${CLIENT_SECRET.slice(0, 8)}`,
           );
@@ -481,6 +485,7 @@ function harness(
             }, 5);
           }, 2);
         }, 5);
+      }
 
       return child as unknown as ChildProcess;
     },
@@ -489,9 +494,14 @@ function harness(
   const intents = readback.intents ?? {};
 
   const fetch = vi.fn(async (url: string, init: RequestInit) => {
-    if (url.includes("/v2/core/accounts/")) return answer({ livemode: false });
+    if (url.includes("/v2/core/accounts/")) {
+      return answer({ livemode: false });
+    }
 
-    if (url.endsWith("/v1/account")) return answer({ id: "acct_1Platform" });
+    if (url.endsWith("/v1/account")) {
+      return answer({ id: "acct_1Platform" });
+    }
+
     const account = new Headers(init.headers).get("stripe-account") ?? "";
 
     return answer({ data: intents[account] ?? [], has_more: false });
@@ -696,8 +706,13 @@ describe("AL-2681 L3: the event listener is ready before the browser starts, and
     expect(h.children.proof?.kill).toHaveBeenCalled();
     expect(h.children.listener?.kill).toHaveBeenCalled();
 
-    for (const file of ["manifest.json", "stripe-listen.log", "playwright.log"])
+    for (const file of [
+      "manifest.json",
+      "stripe-listen.log",
+      "playwright.log",
+    ]) {
       expect(existsSync(path.join(h.runDir(), file)), file).toBe(true);
+    }
   });
 });
 
@@ -1291,8 +1306,9 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
       expect(second).not.toBe(first);
       expect(path.dirname(second)).toBe(path.dirname(first));
 
-      for (const dir of [first, second])
+      for (const dir of [first, second]) {
         expect(existsSync(path.join(dir, "screenshots")), dir).toBe(true);
+      }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -1505,8 +1521,9 @@ describe("AL-2674: the proof's own readback and report files are read with a sch
         "evidence.json is not the shape the proof reads (the whole file)",
       );
 
-      for (const message of [notJson, wrong])
+      for (const message of [notJson, wrong]) {
         expect(message).not.toContain(TEST_SECRET);
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

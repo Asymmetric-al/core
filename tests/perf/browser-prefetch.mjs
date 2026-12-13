@@ -72,8 +72,9 @@ export async function observeDirectoryPrefetch(
     sink.push(observation(req));
   });
   page.on("response", (res) => {
-    if (!res.ok() && res.status() !== 304)
+    if (!res.ok() && res.status() !== 304) {
       failed.push(observation(res.request()));
+    }
   });
   const response = await page.goto(new URL(path, site).href);
   assert.equal(response?.status(), 200);

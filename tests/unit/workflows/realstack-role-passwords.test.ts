@@ -48,10 +48,11 @@ describe("real-stack suites that set the CMS roles' cluster-wide passwords (AL-2
       const runs = vitestRuns.filter(({ line }) => names(line, suite));
       expect(runs.length, suite).toBeGreaterThan(0);
 
-      for (const { workflow, line } of runs)
+      for (const { workflow, line } of runs) {
         expect(line, `${workflow}: ${line.trim()}`).toContain(
           "--no-file-parallelism",
         );
+      }
     },
   );
 });

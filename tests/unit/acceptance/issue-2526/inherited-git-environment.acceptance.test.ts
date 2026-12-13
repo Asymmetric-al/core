@@ -73,8 +73,9 @@ function git(cwd: string, args: string[]) {
 function gitOk(cwd: string, args: string[]) {
   const r = git(cwd, args);
 
-  if (r.status !== 0)
+  if (r.status !== 0) {
     throw new Error(`fixture git ${args.join(" ")} failed: ${r.stderr}`);
+  }
 
   return r.stdout.trim();
 }
@@ -97,11 +98,13 @@ function buildOuter(): Outer {
   mkdirSync(outer);
   gitOk(outer, ["init", "-q"]);
 
-  for (let i = 0; i < TRACKED; i++)
+  for (let i = 0; i < TRACKED; i++) {
     writeFileSync(
       path.join(outer, `tracked-${String(i).padStart(2, "0")}.txt`),
       `tracked ${i}\n`,
     );
+  }
+
   gitOk(outer, ["add", "-A"]);
   gitOk(outer, ["commit", "-q", "-m", "acc2526 fixture"]);
   gitOk(outer, ["worktree", "add", "-q", "-b", "outer-wt", worktree]);
@@ -232,14 +235,18 @@ describe.each(SCENARIOS)(
       before = snapshot(o);
 
       // Preconditions: a real linked-worktree hook GIT_DIR on a healthy repo.
-      if (o.worktreeGitDir.endsWith(`${path.sep}.git`))
+      if (o.worktreeGitDir.endsWith(`${path.sep}.git`)) {
         throw new Error(`worktree GIT_DIR ends in /.git: ${o.worktreeGitDir}`);
+      }
 
-      if (before.bare !== "false" || before.mainStatus.status !== 0)
+      if (before.bare !== "false" || before.mainStatus.status !== 0) {
         throw new Error(`outer fixture unhealthy: ${JSON.stringify(before)}`);
+      }
 
-      if (before.index.split("\n").filter(Boolean).length !== TRACKED)
+      if (before.index.split("\n").filter(Boolean).length !== TRACKED) {
         throw new Error(`worktree index fixture: ${before.index}`);
+      }
+
       child = childVitest(
         HARNESS_PROBE,
         { ...baseEnv(), ...hostile(o) },
@@ -249,7 +256,9 @@ describe.each(SCENARIOS)(
     }, SETUP_TIMEOUT);
 
     afterAll(() => {
-      if (o) rmSync(o.base, { recursive: true, force: true });
+      if (o) {
+        rmSync(o.base, { recursive: true, force: true });
+      }
     });
 
     it("the child Vitest exits 0 and the harness probe passes", () => {
@@ -319,7 +328,9 @@ describe("#2526 unit suite launched with every checkout-local Git variable set",
   }, SETUP_TIMEOUT);
 
   afterAll(() => {
-    if (base) rmSync(base, { recursive: true, force: true });
+    if (base) {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 
   it("tests see none of them, while other GIT_* variables pass through", () => {

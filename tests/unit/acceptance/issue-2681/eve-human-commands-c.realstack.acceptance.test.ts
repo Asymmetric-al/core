@@ -141,7 +141,9 @@ describe.skipIf(!ADMIN_URL)(
       rows.map((row) => JSON.stringify(row)).sort();
 
     const answer = (a: Answer) => {
-      if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+      if (!a.ok) {
+        throw new Error(`refused: ${a.code} ${a.message}`);
+      }
 
       return a.rows[0]!.r as Record<string, unknown>;
     };
@@ -339,10 +341,11 @@ describe.skipIf(!ADMIN_URL)(
         [who.tenant, manifest, who.user, JSON.stringify(runtime)],
       );
 
-      if (!attested.ok)
+      if (!attested.ok) {
         throw new Error(
           `attestation refused: ${attested.code} ${attested.message}`,
         );
+      }
 
       return attested.rows[0]!.r as string;
     }
@@ -602,8 +605,10 @@ describe.skipIf(!ADMIN_URL)(
           expect(after.reviews).toHaveLength(2);
           expect(after.grants).toHaveLength(3);
 
-          for (const row of [...after.reviews, ...after.grants])
+          for (const row of [...after.reviews, ...after.grants]) {
             expect(row.tenant_id).toBe(A);
+          }
+
           expect(
             unordered(
               after.audit.map((e) => [
@@ -625,12 +630,14 @@ describe.skipIf(!ADMIN_URL)(
             ]),
           );
 
-          for (const e of after.audit)
+          for (const e of after.audit) {
             expect(e).toMatchObject({
               tenant_id: A,
               identity_mode: "admin",
               initiator_type: "authenticated_admin",
             });
+          }
+
           expect(await launchState(B)).toEqual(beforeB);
         }));
 
@@ -642,12 +649,14 @@ describe.skipIf(!ADMIN_URL)(
           const beforeA = await launchState(A);
           const beforeB = await launchState(B);
 
-          for (const aal of ["aal1", "aal2"])
+          for (const aal of ["aal1", "aal2"]) {
             expect(await emergencyOff(outsiderA, { aal })).toMatchObject({
               ok: false,
               code: "42501",
               message: expect.stringMatching(/^platform: /),
             });
+          }
+
           expect(await governance()).toEqual(before);
           expect(await launchState(A)).toEqual(beforeA);
           expect(await launchState(B)).toEqual(beforeB);
@@ -732,12 +741,14 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.set_eve_release_control('disable', $1::bigint, 'Release safety review') AS r",
               [before.version - 1],
             ),
-          ])
+          ]) {
             expect(stale).toMatchObject({
               ok: false,
               code: "40001",
               message: "stale_eve_governance_state",
             });
+          }
+
           expect(await governance()).toEqual(before);
           expect((await launchState(A)).audit).toEqual([]);
         }));
@@ -763,8 +774,10 @@ describe.skipIf(!ADMIN_URL)(
               target,
             ),
             await closeCanary(opA, inB.launch, "failed"),
-          ])
+          ]) {
             expect(missing).toMatchObject({ ok: false, code: "P0002" });
+          }
+
           expect(await launchState(A)).toEqual(beforeA);
           expect(await launchState(B)).toEqual(beforeB);
           expect(await governance()).toEqual(governed);
@@ -815,8 +828,10 @@ describe.skipIf(!ADMIN_URL)(
               "release.review",
               operatorElsewhere,
             ),
-          ])
+          ]) {
             expect(refused).toMatchObject({ ok: false, code: "42501" });
+          }
+
           expect(await launchState(A)).toEqual(beforeA);
           expect(await launchState(B)).toEqual(beforeB);
           expect(await governance()).toEqual(governed);
@@ -837,20 +852,28 @@ describe.skipIf(!ADMIN_URL)(
             const target = await readyGovernance();
             let who: Caller = adminA;
 
-            if (kind === "staff" || kind === "donor")
+            if (kind === "staff" || kind === "donor") {
               who = await caller(db, A, kind);
+            }
 
-            if (kind === "revoked") await revoke(db, adminA);
+            if (kind === "revoked") {
+              await revoke(db, adminA);
+            }
 
-            if (kind === "suspended") await suspend(db, A);
+            if (kind === "suspended") {
+              await suspend(db, A);
+            }
+
             const before = await launchState(A);
             const governed = await governance();
 
             for (const refused of [
               await createManifest(who, target),
               await emergencyOff(who),
-            ])
+            ]) {
               expect(refused).toMatchObject({ ok: false, code: "42501" });
+            }
+
             expect(await launchState(A)).toEqual(before);
             expect(await governance()).toEqual(governed);
           }),
@@ -870,9 +893,13 @@ describe.skipIf(!ADMIN_URL)(
           let who: Caller = opA;
           let options: Options = {};
 
-          if (kind === "not_operator") who = outsiderA;
+          if (kind === "not_operator") {
+            who = outsiderA;
+          }
 
-          if (kind === "aal1") options = { aal: "aal1" };
+          if (kind === "aal1") {
+            options = { aal: "aal1" };
+          }
 
           if (kind === "elsewhere") {
             who = opB;
@@ -902,14 +929,17 @@ describe.skipIf(!ADMIN_URL)(
             await activate(who, manifest, target, options),
           ];
 
-          if (kind !== "no_grant")
+          if (kind !== "no_grant") {
             refusals.push(
               await releaseControl(who, "disable", options),
               await grantPermission(who, opA.user, "release.review", options),
             );
+          }
 
-          for (const refused of refusals)
+          for (const refused of refusals) {
             expect(refused).toMatchObject({ ok: false, code: "42501" });
+          }
+
           expect(await launchState(A)).toEqual(before);
           expect(await governance()).toEqual(governed);
         }),
@@ -1019,7 +1049,7 @@ describe.skipIf(!ADMIN_URL)(
             incomplete,
             { ...document(target), note: "unknown key" },
             tokenSummary,
-          ])
+          ]) {
             expect(
               await createManifest(adminA, target, {
                 doc,
@@ -1030,6 +1060,8 @@ describe.skipIf(!ADMIN_URL)(
               code: "22023",
               message: "invalid_eve_launch_manifest",
             });
+          }
+
           expect(
             await createManifest(adminA, target, { hash: "a".repeat(64) }),
           ).toMatchObject({
@@ -1192,7 +1224,7 @@ describe.skipIf(!ADMIN_URL)(
             { attestation: stale },
             { attestation: others },
             { attestation: randomUUID() },
-          ] as ActivateOptions[])
+          ] as ActivateOptions[]) {
             expect(
               await activate(w.opA, manifest, target, options),
             ).toMatchObject({
@@ -1200,6 +1232,8 @@ describe.skipIf(!ADMIN_URL)(
               code: "55000",
               message: "eve_launch_target_mismatch",
             });
+          }
+
           expect(await governance()).toEqual(governed);
           expect((await launchState(w.A)).records).toEqual([]);
 
@@ -1283,7 +1317,9 @@ describe.skipIf(!ADMIN_URL)(
             } finally {
               await locker.end();
 
-              if (pending) await pending;
+              if (pending) {
+                await pending;
+              }
             }
 
             expect(await pending).toMatchObject({
@@ -1394,7 +1430,9 @@ describe.skipIf(!ADMIN_URL)(
             } finally {
               await locker.end();
 
-              if (pending) await pending;
+              if (pending) {
+                await pending;
+              }
             }
 
             expect(await pending).toMatchObject({
@@ -1503,8 +1541,10 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.grant_eve_launch_permission($1::uuid, 'release.review', true, $2) AS r",
               [opA2.user, `Reviewer ${compactToken()}`],
             ),
-          ])
+          ]) {
             expect(refused).toMatchObject({ ok: false, code: "22023" });
+          }
+
           expect(await launchState(A)).toEqual(before);
         }));
 
@@ -2068,20 +2108,27 @@ describe.skipIf(!ADMIN_URL)(
           let who: Caller = adminA;
           let options: Options = {};
 
-          if (kind === "staff" || kind === "donor")
+          if (kind === "staff" || kind === "donor") {
             who = await caller(db, A, kind);
+          }
 
-          if (kind !== "unpermitted") await permit(A, who);
+          if (kind !== "unpermitted") {
+            await permit(A, who);
+          }
 
-          if (kind === "revoked") await revoke(db, adminA);
+          if (kind === "revoked") {
+            await revoke(db, adminA);
+          }
 
-          if (kind === "elsewhere")
+          if (kind === "elsewhere") {
             options = {
               headers: {
                 "x-asym-tenant": B,
                 "x-asym-assignment": adminA.assignment!,
               },
             };
+          }
+
           const beforeA = await budgetState(A);
           const beforeB = await budgetState(B);
           expect(
@@ -2137,12 +2184,14 @@ describe.skipIf(!ADMIN_URL)(
               "Retry.",
             ),
             await rawGrant(adminA, theirs, "policy-tracer", past, "Retry."),
-          ])
+          ]) {
             expect(reused).toMatchObject({
               ok: false,
               code: "23505",
               message: "eve_budget_override_identity_reused",
             });
+          }
+
           expect(await budgetState(A)).toEqual(beforeA);
           expect(await budgetState(B)).toEqual(beforeB);
         }));
@@ -2345,13 +2394,14 @@ describe.skipIf(!ADMIN_URL)(
             `UPDATE public.eve_launch_permission_grants SET is_active = true WHERE tenant_id = '${B}'`,
             `UPDATE public.eve_launch_reviews SET decision = 'approved' WHERE tenant_id = '${B}'`,
             `DELETE FROM public.eve_launch_reviews WHERE tenant_id = '${B}'`,
-          ])
+          ]) {
             expect(
               await asRoleInTx(db, "service_role", sql),
               sql,
             ).toMatchObject({ ok: false, code: "42501" });
+          }
 
-          for (const table of LAUNCH_TABLES)
+          for (const table of LAUNCH_TABLES) {
             expect(
               await asRoleInTx(
                 db,
@@ -2360,6 +2410,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
               table,
             ).toMatchObject({ ok: true });
+          }
 
           for (const call of [
             `SELECT public.create_eve_launch_manifest('${randomUUID()}', '{}', '${"a".repeat(64)}')`,
@@ -2380,12 +2431,14 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT tenant_guard.engage_eve_emergency_off('${A}', 1, 'x')`,
             `SELECT platform.set_eve_release_control('${A}', 'disable', 1, 'x')`,
             `SELECT private.eve_release_stop('${A}', 'emergency_off', 1, 'x', 'x', NULL, 'admin', NULL)`,
-          ])
-            for (const roleName of ["service_role", "anon"] as const)
+          ]) {
+            for (const roleName of ["service_role", "anon"] as const) {
               expect(
                 await asRoleInTx(db, roleName, call),
                 `${roleName}: ${call}`,
               ).toMatchObject({ ok: false, code: "42501" });
+            }
+          }
         }));
 
       it("has lost the old launch functions and the old budget grant, and keeps only what the older build calls to stop Eve", async () => {
@@ -2409,15 +2462,17 @@ describe.skipIf(!ADMIN_URL)(
           "public.create_eve_budget_emergency_override(text, text, bigint, bigint, bigint, bigint, timestamptz, text, uuid, text, uuid, text, uuid, text, text)",
           "public.create_eve_launch_manifest(uuid, jsonb, jsonb, text)",
           "public.activate_eve_launch_manifest(uuid, text, text, text, text, text, bigint, text, text, bigint, text)",
-        ])
+        ]) {
           expect(await present(gone), gone).toBe(false);
+        }
 
         for (const kept of [
           "public.set_eve_release_safety_control(uuid, text, bigint, text, uuid, text, uuid, text, text, text)",
           "public.expire_eve_launch_canaries()",
           "public.assert_eve_launch_profile(uuid, uuid, text)",
-        ])
+        ]) {
           expect(await present(kept), kept).toBe(true);
+        }
       });
 
       const SERVICE_KEY_TABLE_PRIVILEGES = `

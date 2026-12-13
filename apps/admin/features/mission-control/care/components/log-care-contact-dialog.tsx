@@ -65,7 +65,10 @@ export function LogCareContactDialog({
           onSubmit={async (event) => {
             event.preventDefault();
 
-            if (!parsed.success || log.isPending) return;
+            if (!parsed.success || log.isPending) {
+              return;
+            }
+
             setError(null);
 
             try {

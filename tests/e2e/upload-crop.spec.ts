@@ -87,7 +87,9 @@ async function observeAvatar(page: Page) {
 async function getDemoAuthState(
   request: APIRequestContext,
 ): Promise<DemoAuthState> {
-  if (demoAuthState) return demoAuthState;
+  if (demoAuthState) {
+    return demoAuthState;
+  }
 
   const availabilityRes = await request.get("/api/auth/demo-account");
 

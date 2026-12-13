@@ -76,8 +76,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
 
       const credentials = {
         email: `wp3-sites-${tenant}@example.test`,
@@ -154,10 +155,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "public.site_domains",
               "public.sites",
               "authz.memberships",
-            ])
+            ]) {
               await db.query(`delete from ${table} where tenant_id=$1`, [
                 tenant,
               ]);
+            }
+
             await db.query("delete from public.tenants where id=$1", [tenant]);
             await db.query("commit");
           } catch (error) {
@@ -168,7 +171,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
         }
       } finally {
-        if (user && service)
+        if (user && service) {
           expect(
             (
               await api(
@@ -180,6 +183,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               )
             ).ok,
           ).toBe(true);
+        }
       }
     });
 
@@ -255,7 +259,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "site_domains",
         "donor_portal_hosts",
         "donor_account_brands",
-      ])
+      ]) {
         for (const [label, key, bearer] of [
           ["anon", anon!, anon!],
           ["administrator", anon!, token],
@@ -264,8 +268,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           if (
             label === "service_role" &&
             (table === "site_domains" || table === "sites")
-          )
+          ) {
             continue;
+          }
 
           const response = await api(
             `rest/v1/${table}?select=tenant_id&tenant_id=eq.${tenant}`,
@@ -277,6 +282,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           expect(response.status, `${label} ${table}`).not.toBe(200);
           expect(body.code, `${label} ${table}`).toBe("42501");
         }
+      }
     });
 
     it("lets service_role read only the generation and organization of a verified name, nothing else of it (AL-2671 N4 2a; base: every column refused, 42501)", async () => {
@@ -400,8 +406,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
+
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
@@ -433,7 +441,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     afterAll(async () => {
-      if (!db) return;
+      if (!db) {
+        return;
+      }
+
       await db.query("begin");
 
       try {
@@ -441,8 +452,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "public.donor_portal_hosts",
           "public.site_domains",
           "public.sites",
-        ])
+        ]) {
           await db.query(`delete from ${table} where tenant_id=$1`, [tenant]);
+        }
+
         await db.query("delete from public.tenants where id=$1", [tenant]);
         await db.query("commit");
       } catch (error) {
@@ -540,7 +553,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     });
 
     async function loadRoutes() {
-      if (routes) return routes;
+      if (routes) {
+        return routes;
+      }
+
       vi.doMock("@asym/auth/context", async (original) => ({
         ...(await original<Record<string, unknown>>()),
         getAuthContext: async () =>
@@ -620,8 +636,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ![url, database].every((value) =>
           ["localhost", "127.0.0.1", "[::1]"].includes(new URL(value).hostname),
         )
-      )
+      ) {
         throw Error("A disposable local Supabase stack is required");
+      }
 
       const authApi = (path: string, key: string, body: object) =>
         fetch(`${url}/auth/v1/${path}`, {
@@ -687,7 +704,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw error;
       }
 
-      for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
+      for (const key of ENV_KEYS) {
+        savedEnv[key] = process.env[key];
+      }
+
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
       delete process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
@@ -695,8 +715,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     afterAll(async () => {
       for (const key of ENV_KEYS) {
-        if (savedEnv[key] === undefined) delete process.env[key];
-        else process.env[key] = savedEnv[key];
+        if (savedEnv[key] === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = savedEnv[key];
+        }
       }
 
       unmock?.();
@@ -713,11 +736,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               "public.donor_portal_hosts",
               "public.sites",
               "authz.memberships",
-            ])
+            ]) {
               await db.query(
                 `delete from ${table} where tenant_id = any($1::uuid[])`,
                 [[tenant, other]],
               );
+            }
+
             await db.query(
               "delete from public.tenants where id = any($1::uuid[])",
               [[tenant, other]],
@@ -731,7 +756,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           }
         }
       } finally {
-        if (user && service)
+        if (user && service) {
           expect(
             (
               await fetch(`${url}/auth/v1/admin/users/${user}`, {
@@ -743,6 +768,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               })
             ).ok,
           ).toBe(true);
+        }
       }
     });
 

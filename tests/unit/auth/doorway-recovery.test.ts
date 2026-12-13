@@ -32,8 +32,11 @@ vi.mock("next/headers", () => ({
     set: (name: string, value: string, options?: Record<string, unknown>) => {
       h.sets.push({ name, value, options });
 
-      if (value) h.jar.set(name, value);
-      else h.jar.delete(name);
+      if (value) {
+        h.jar.set(name, value);
+      } else {
+        h.jar.delete(name);
+      }
     },
   }),
   headers: async () =>
@@ -140,28 +143,31 @@ function provider(
       if (url.endsWith("/auth/v1/user") && call.method === "GET") {
         userReads += 1;
 
-        if (userReads === options.userOutageOn)
+        if (userReads === options.userOutageOn) {
           return Response.json({ message: "down" }, { status: 503 });
+        }
 
         return Response.json(USER);
       }
 
       if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
-        if (options.saveRefusal)
+        if (options.saveRefusal) {
           return Response.json(
             { code: 422, error_code: options.saveRefusal, msg: "refused" },
             { status: 422 },
           );
+        }
 
         return Response.json(USER);
       }
 
-      if (url.includes("/auth/v1/logout"))
+      if (url.includes("/auth/v1/logout")) {
         return options.logoutFails
           ? Response.json({ message: "down" }, { status: 503 })
           : new Response(null, { status: 204 });
+      }
 
-      if (url.includes("grant_type=password"))
+      if (url.includes("grant_type=password")) {
         return options.signInFails
           ? Response.json({ message: "down" }, { status: 503 })
           : Response.json({
@@ -172,6 +178,7 @@ function provider(
               refresh_token: "fresh",
               user: USER,
             });
+      }
 
       return Response.json({}, { status: 404 });
     }),
@@ -253,8 +260,17 @@ beforeEach(() => {
   h.host = "localhost:3000";
   h.proto = "http";
 
-  for (const fn of [h.open, h.confirm, h.consume, h.advance, h.redeem, h.clear])
+  for (const fn of [
+    h.open,
+    h.confirm,
+    h.consume,
+    h.advance,
+    h.redeem,
+    h.clear,
+  ]) {
     fn.mockReset();
+  }
+
   h.confirm.mockResolvedValue(true);
   h.stash.mockResolvedValue(true);
   h.consume.mockResolvedValue(true);

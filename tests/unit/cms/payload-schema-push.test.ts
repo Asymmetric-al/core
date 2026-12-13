@@ -47,7 +47,9 @@ async function loadConfig(env: Record<string, string | undefined>) {
   vi.stubEnv("SUPABASE_DB_URL", undefined);
   vi.stubEnv("PAYLOAD_DISABLE_SCHEMA_PUSH", undefined);
 
-  for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+  for (const [key, value] of Object.entries(env)) {
+    vi.stubEnv(key, value);
+  }
 
   const { default: configured } =
     await import("../../../apps/admin/payload.config");

@@ -59,7 +59,10 @@ function unscopedWholeSuiteRuns(contents: string) {
     ) {
       fenced = fenced ? "" : marker;
 
-      if (!fenced) introduction = "";
+      if (!fenced) {
+        introduction = "";
+      }
+
       comment = "";
     } else if (fenced && (!line || line.startsWith("#"))) {
       comment = line && `${comment} ${line}`;
@@ -69,8 +72,10 @@ function unscopedWholeSuiteRuns(contents: string) {
       if (
         wholeRunCommand.test(line) &&
         !leftToCiOrAnUnsharedMachine.test(context)
-      )
+      ) {
         hits.push(index + 1);
+      }
+
       comment = "";
     } else if (line) {
       introduction = line;
@@ -93,8 +98,9 @@ function unscopedWholeSuiteRuns(contents: string) {
       if (
         (directed || fullProfileDirective.test(line)) &&
         !leftToCiOrAnUnsharedMachine.test(nearby)
-      )
+      ) {
         hits.push(index + 1);
+      }
     }
   }
 
@@ -112,7 +118,9 @@ function violations(contents: string) {
       preceding = "";
     }
 
-    if (!line.trim() || /^\s*```/.test(line)) continue;
+    if (!line.trim() || /^\s*```/.test(line)) {
+      continue;
+    }
 
     const directs =
       beforePr.test(line) || beforePr.test(heading) || beforePr.test(preceding);
@@ -122,7 +130,10 @@ function violations(contents: string) {
         line,
       );
 
-    if (directs && whole.test(line) && !exempt) hits.push(index + 1);
+    if (directs && whole.test(line) && !exempt) {
+      hits.push(index + 1);
+    }
+
     preceding = line;
   }
 

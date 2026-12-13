@@ -39,10 +39,13 @@ function fakeFetch(...replies: Reply[]) {
     calls.push({ url, init });
     const reply = replies[calls.length - 1];
 
-    if (reply === undefined)
+    if (reply === undefined) {
       throw new Error(`unexpected request ${calls.length}: ${url}`);
+    }
 
-    if (reply instanceof Error) throw reply;
+    if (reply instanceof Error) {
+      throw reply;
+    }
 
     return typeof reply === "function" ? reply() : reply;
   });

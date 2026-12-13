@@ -4,14 +4,20 @@ export function daysSince(
   value: string | null | undefined,
   now = new Date(),
 ): number | null {
-  if (!value) return null;
+  if (!value) {
+    return null;
+  }
+
   const parsed = parseISO(value);
 
   return isValid(parsed) ? differenceInCalendarDays(now, parsed) : null;
 }
 
 export function formatDate(value: string | Date | null): string {
-  if (!value) return "";
+  if (!value) {
+    return "";
+  }
+
   const parsed = typeof value === "string" ? parseISO(value) : value;
 
   return isValid(parsed) ? format(parsed, "MMM d, yyyy") : "";

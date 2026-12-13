@@ -23,9 +23,14 @@ export function DonorsPageContent() {
   const [loaded, setLoaded] = React.useState(false);
   const [inUse, setInUse] = React.useState(false);
 
-  if (!rendered && !status.notSetUp) setRendered(true);
+  if (!rendered && !status.notSetUp) {
+    setRendered(true);
+  }
 
-  if (!loaded && !status.notSetUp && !status.isLoading) setLoaded(true);
+  if (!loaded && !status.notSetUp && !status.isLoading) {
+    setLoaded(true);
+  }
+
   const replacesPage = status.notSetUp && (loaded || inUse);
 
   return (
@@ -44,7 +49,9 @@ export function DonorsPageContent() {
         <div
           hidden={status.notSetUp}
           onFocusCapture={() => {
-            if (!inUse) setInUse(true);
+            if (!inUse) {
+              setInUse(true);
+            }
           }}
         >
           <PausedOverlays value={status.notSetUp}>

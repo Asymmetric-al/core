@@ -43,19 +43,22 @@ async function snapshot(root: string, relative = ""): Promise<string[]> {
   })) {
     const child = path.posix.join(relative, entry.name);
 
-    if (entry.isDirectory()) entries.push(...(await snapshot(root, child)));
-    else
+    if (entry.isDirectory()) {
+      entries.push(...(await snapshot(root, child)));
+    } else {
       entries.push(
         child + "\n" + (await readFile(path.join(root, child), "utf8")),
       );
+    }
   }
 
   return entries.sort();
 }
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("Next.js fallback docs sync", () => {
@@ -358,7 +361,10 @@ describe("committed Next.js fallback", () => {
   // A worktree without dependencies has nothing to compare against. CI always
   // installs, so a missing install there must fail rather than skip the check.
   it("has an installed copy to compare against in CI", () => {
-    if (!process.env.CI) return;
+    if (!process.env.CI) {
+      return;
+    }
+
     expect(installed).not.toBeNull();
     expect(existsSync(installed!.docsRoot)).toBe(true);
   });

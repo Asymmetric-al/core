@@ -76,7 +76,9 @@ test.afterAll(async () => {
 async function mount(page: Page, { secondHost = false } = {}) {
   const errors: string[] = [];
   page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
+    if (message.type() === "error") {
+      errors.push(message.text());
+    }
   });
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.setContent(
@@ -84,10 +86,12 @@ async function mount(page: Page, { secondHost = false } = {}) {
   );
   await page.addStyleTag({ content: css });
 
-  if (secondHost)
+  if (secondHost) {
     await page.evaluate(() => {
       (window as unknown as { __secondHost: boolean }).__secondHost = true;
     });
+  }
+
   await page.addScriptTag({ content: javascript });
   await expect(page.locator("html")).toHaveAttribute("data-hydrated", "true");
 

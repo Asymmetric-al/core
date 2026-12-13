@@ -63,19 +63,22 @@ async function send(body: object, method: "POST" | "PATCH") {
 
   const data = await response.json().catch(() => null);
 
-  if (!response.ok && response.status >= 500)
+  if (!response.ok && response.status >= 500) {
     throw new IndeterminatePostedChange(
       (typeof data?.error === "string"
         ? data.error
         : "Could not save the request.") +
         " Could not confirm the result. Retry the same decision.",
     );
+  }
 
   if (response.status === 409) {
-    if (method === "PATCH")
+    if (method === "PATCH") {
       throw new PostedDecisionConflict(
         "The request changed. Review its current decision.",
       );
+    }
+
     throw new PostedRequestConflict(
       typeof data?.error === "string" && data.error.trim()
         ? data.error
@@ -83,22 +86,24 @@ async function send(body: object, method: "POST" | "PATCH") {
     );
   }
 
-  if (!response.ok)
+  if (!response.ok) {
     throw new Error(
       typeof data?.error === "string"
         ? data.error
         : "Could not save the request.",
     );
+  }
 
   const parsed =
     method === "PATCH"
       ? postedDecisionResult.safeParse(data)
       : postedExecutionResult.safeParse(data);
 
-  if (!parsed.success)
+  if (!parsed.success) {
     throw new IndeterminatePostedChange(
       "Could not confirm whether the request was saved. Retry this same decision.",
     );
+  }
 
   return parsed.data;
 }
@@ -197,7 +202,9 @@ function ChangeRow({
       send({ requestId: request.id, decision, reason, confirmed }, "PATCH"),
     onSuccess: onSaved,
     onError: (error) => {
-      if (error instanceof PostedDecisionConflict) onSaved();
+      if (error instanceof PostedDecisionConflict) {
+        onSaved();
+      }
     },
     onSettled: () => {
       sending.current = false;
@@ -205,7 +212,10 @@ function ChangeRow({
   });
 
   const submitDecision = (decision: "approve" | "reject") => {
-    if (sending.current) return;
+    if (sending.current) {
+      return;
+    }
+
     sending.current = true;
     decide.mutate(decision);
   };
@@ -352,17 +362,23 @@ function RequestForm({
   const confirmed =
     confirmation.checked && confirmation.revision === gift.revision;
 
-  if (confirmation.checked && !confirmed)
+  if (confirmation.checked && !confirmed) {
     setConfirmation({ checked: false, revision: undefined });
+  }
 
   const submit = () => {
-    if (sending.current || make.isPending) return;
+    if (sending.current || make.isPending) {
+      return;
+    }
+
     let body: Record<string, unknown>;
 
     if (retryBody) {
       body = retryBody;
     } else {
-      if (!valid || !confirmed || !validReason(reason)) return;
+      if (!valid || !confirmed || !validReason(reason)) {
+        return;
+      }
 
       if (key.current?.action !== action) {
         key.current = { action, value: crypto.randomUUID() };
@@ -385,7 +401,10 @@ function RequestForm({
     sending.current = true;
     make.mutate(body, {
       onSuccess: (_answer, submitted) => {
-        if (key.current?.value !== submitted.key) return;
+        if (key.current?.value !== submitted.key) {
+          return;
+        }
+
         key.current = null;
         setReason("");
         setValue("");
@@ -403,15 +422,19 @@ function RequestForm({
       sending.current ||
       make.isPending ||
       make.error instanceof IndeterminatePostedChange
-    )
+    ) {
       return;
+    }
+
     update();
     key.current = null;
     setConfirmation({ checked: false, revision: undefined });
     make.reset();
   };
 
-  if (choices.length === 0) return null;
+  if (choices.length === 0) {
+    return null;
+  }
 
   if (
     !retryBody &&
@@ -455,11 +478,12 @@ function RequestForm({
             value={action}
             items={Object.fromEntries(choices)}
             onValueChange={(next) => {
-              if (next)
+              if (next) {
                 edit(() => {
                   setAction(next);
                   setValue("");
                 });
+              }
             }}
           >
             <SelectTrigger id={id}>
@@ -555,12 +579,13 @@ function RequestForm({
           setReason={(v) => edit(() => setReason(v))}
           confirmed={confirmed}
           setConfirmed={(checked) => {
-            if (!retryBody)
+            if (!retryBody) {
               setConfirmation(
                 checked
                   ? { checked: true, revision: gift.revision }
                   : { checked: false, revision: undefined },
               );
+            }
           }}
         />
         <Button
@@ -626,9 +651,13 @@ export function PostedGiftApprovalPanel({
         { signal },
       );
 
-      if (response.status === 403 || response.status === 404) return null;
+      if (response.status === 403 || response.status === 404) {
+        return null;
+      }
 
-      if (!response.ok) throw new Error("Could not load gift requests.");
+      if (!response.ok) {
+        throw new Error("Could not load gift requests.");
+      }
 
       return postedChangesViewSchema.parse(await response.json());
     },
@@ -636,7 +665,9 @@ export function PostedGiftApprovalPanel({
 
   const gift = query.data;
 
-  if (gift === null) return null;
+  if (gift === null) {
+    return null;
+  }
 
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-3">

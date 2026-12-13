@@ -50,8 +50,9 @@ test.beforeAll(async () => {
 });
 
 test.afterAll(async () => {
-  if (temporaryDirectory)
+  if (temporaryDirectory) {
     await rm(temporaryDirectory, { recursive: true, force: true });
+  }
 });
 
 for (const theme of ["light", "dark"]) {
@@ -268,10 +269,12 @@ for (const theme of ["light", "dark"]) {
       await expect(search).toBeDisabled();
       await expect(refresh).toBeDisabled();
 
-      if (width < 640)
+      if (width < 640) {
         await expect(
           toolbar.getByRole("button", { name: "Close search", exact: true }),
         ).toBeDisabled();
+      }
+
       expect(errors).toEqual([]);
     });
   }

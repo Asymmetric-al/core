@@ -37,14 +37,20 @@ export async function listAdminCrmTagOptions(
     const rows = (data ?? []) as Array<{ tags: unknown }>;
 
     for (const row of rows) {
-      if (!Array.isArray(row.tags)) continue;
+      if (!Array.isArray(row.tags)) {
+        continue;
+      }
 
       for (const tag of row.tags) {
-        if (typeof tag === "string" && tag.trim() !== "") tags.add(tag);
+        if (typeof tag === "string" && tag.trim() !== "") {
+          tags.add(tag);
+        }
       }
     }
 
-    if (rows.length < CRM_TAG_SCAN_PAGE_SIZE) break;
+    if (rows.length < CRM_TAG_SCAN_PAGE_SIZE) {
+      break;
+    }
   }
 
   return [...tags].sort((a, b) => a.localeCompare(b));

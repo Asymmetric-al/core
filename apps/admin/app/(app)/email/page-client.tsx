@@ -198,7 +198,10 @@ export default function EmailStudio() {
       for (const thing of things) {
         const sent = sentDrafts.current.get(thing);
 
-        if (!sent) continue;
+        if (!sent) {
+          continue;
+        }
+
         sentDrafts.current.delete(thing);
         setDraftFound({
           draft: thing,
@@ -255,7 +258,10 @@ export default function EmailStudio() {
     setShowTemplatePicker,
     saveHeld,
     afterSaveError: (error, sent) => {
-      if (!sent.id) sentDrafts.current.set(saveTarget, sent);
+      if (!sent.id) {
+        sentDrafts.current.set(saveTarget, sent);
+      }
+
       templatesReread.afterWriteError(error, saveTarget);
     },
     startDraft: () => setDraft(newDraft()),
@@ -281,7 +287,10 @@ export default function EmailStudio() {
             onClick={() => {
               const stored = found.template;
 
-              if (!stored) return;
+              if (!stored) {
+                return;
+              }
+
               dispatch({ type: "set_show_save_dialog", open: false });
               discardGuard.requestAction(() => handleSelectTemplate(stored));
             }}
@@ -378,13 +387,19 @@ export default function EmailStudio() {
             return;
           }
 
-          if (!testSendHeld) setTestSendError(null);
+          if (!testSendHeld) {
+            setTestSendError(null);
+          }
+
           setShowTestSendDialog(true);
         }}
         onInsertMergeTag={(key) => editorRef.current?.insertMergeTag?.(key)}
         onSaveClick={handleSaveClick}
         onNewTemplate={() => {
-          if (saveInFlightRef.current || testSendInFlightRef.current) return;
+          if (saveInFlightRef.current || testSendInFlightRef.current) {
+            return;
+          }
+
           discardGuard.requestAction(handleNewTemplate);
         }}
         onLoadTemplate={() => {
@@ -508,7 +523,9 @@ export default function EmailStudio() {
         isError={templatesQuery.isError}
         onRetry={templatesReread.readAgain}
         onSelect={(template) => {
-          if (saveInFlightRef.current || testSendInFlightRef.current) return;
+          if (saveInFlightRef.current || testSendInFlightRef.current) {
+            return;
+          }
 
           if (
             template.builder === "react_email" &&
@@ -776,7 +793,9 @@ function useEmailStudioAuthoringActions({
           },
         );
 
-        if (error instanceof Error) afterSaveError(error, next);
+        if (error instanceof Error) {
+          afterSaveError(error, next);
+        }
       } finally {
         saveInFlightRef.current = false;
         dispatch({ type: "set_saving", saving: false });
@@ -834,7 +853,10 @@ function useEmailStudioAuthoringActions({
 
   const handleSelectTemplate = useCallback(
     (template: EmailTemplateListEntry) => {
-      if (saveInFlightRef.current || testSendInFlightRef.current) return;
+      if (saveInFlightRef.current || testSendInFlightRef.current) {
+        return;
+      }
+
       setShowTemplatePicker(false);
       setShowTestSendDialog(false);
       dispatch({ type: "set_show_save_dialog", open: false });
@@ -989,7 +1011,9 @@ function useEmailStudioTestDelivery({
           : "Could not queue the test email.",
       );
 
-      if (error instanceof Error) afterTestSendError(error);
+      if (error instanceof Error) {
+        afterTestSendError(error);
+      }
     } finally {
       testSendInFlightRef.current = false;
       setIsSendingTest(false);

@@ -77,7 +77,9 @@ const refundStatus: Record<
 };
 
 function money(amount: number | undefined, currency: string | undefined) {
-  if (amount === undefined || !currency) return null;
+  if (amount === undefined || !currency) {
+    return null;
+  }
 
   return isSupportedCurrency(currency)
     ? formatMoney(amount, currency, "en-US")
@@ -100,14 +102,17 @@ async function pageOf(
     cache: "no-store",
   });
 
-  if (!response.ok) throw new Error("Could not load parked payments.");
+  if (!response.ok) {
+    throw new Error("Could not load parked payments.");
+  }
 
   return response.json();
 }
 
 function allocations(rows: AllocationDraft[], item: ParkedProviderWorkItem) {
-  if (!item.collectedCurrency || item.collectedAmount === undefined)
+  if (!item.collectedCurrency || item.collectedAmount === undefined) {
     return null;
+  }
 
   try {
     const lines = rows.map((row) => ({
@@ -119,8 +124,9 @@ function allocations(rows: AllocationDraft[], item: ParkedProviderWorkItem) {
       rows.some((row) => !row.target) ||
       lines.some((row) => row.amount <= 0) ||
       lines.reduce((sum, line) => sum + line.amount, 0) !== item.collectedAmount
-    )
+    ) {
       return null;
+    }
 
     return lines;
   } catch {
@@ -180,8 +186,10 @@ function DecisionForm({
         if (
           response.status === 409 &&
           result?.code === "PARKED_GENERATION_CHANGED"
-        )
+        ) {
           stale();
+        }
+
         throw new Error(
           typeof result?.error === "string"
             ? result.error
@@ -203,8 +211,9 @@ function DecisionForm({
           confirmed &&
           reason.trim().length >= 3 &&
           lines !== null
-        )
+        ) {
           send.mutate();
+        }
       }}
     >
       <fieldset disabled={send.isPending} className="grid gap-3">
@@ -278,9 +287,13 @@ function ParkedItem({
   const actions: Action[] = item.kind === "event" ? ["retry"] : [];
 
   if (item.requestKind === "refund") {
-    if (item.refundCanRetry) actions.push("retry");
+    if (item.refundCanRetry) {
+      actions.push("retry");
+    }
 
-    if (item.refundCanAbandon) actions.push("abandon");
+    if (item.refundCanAbandon) {
+      actions.push("abandon");
+    }
   } else if (
     item.kind === "operation" &&
     item.requestKind === "cancel_payment" &&
@@ -425,7 +438,9 @@ export function ParkedWorkQueue() {
     );
     void client.invalidateQueries({ queryKey: key });
 
-    if (action === "adopt") void invalidateContributionOperationQueries(client);
+    if (action === "adopt") {
+      void invalidateContributionOperationQueries(client);
+    }
   };
 
   return (

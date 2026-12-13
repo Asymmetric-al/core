@@ -11,7 +11,9 @@ class Skipped extends Error {}
 function fakeTest() {
   return {
     skip: vi.fn((condition: boolean, description: string) => {
-      if (condition) throw new Skipped(description);
+      if (condition) {
+        throw new Skipped(description);
+      }
     }),
   };
 }

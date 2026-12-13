@@ -81,7 +81,9 @@ function json(body: unknown, status = 200) {
 function requirePublishingActor(req: PayloadRequest) {
   const actor = readPublishingActor(req);
 
-  if (!actor) throw new Forbidden(req.t);
+  if (!actor) {
+    throw new Forbidden(req.t);
+  }
 
   return actor;
 }
@@ -89,7 +91,10 @@ function requirePublishingActor(req: PayloadRequest) {
 async function openSession(req: PayloadRequest) {
   const session = await openCoreSession(req);
 
-  if (session) return session;
+  if (session) {
+    return session;
+  }
+
   markWebStudioRefusal(req, "no_session");
   throw new Forbidden(req.t);
 }
@@ -127,7 +132,9 @@ function mergeReferenceSources(
   const funds = new Map<string, string[]>();
 
   for (const map of [pageSources, navSources]) {
-    if (!map) continue;
+    if (!map) {
+      continue;
+    }
 
     for (const [id, labels] of map.workers.entries()) {
       workers.set(id, [...new Set([...(workers.get(id) ?? []), ...labels])]);
@@ -146,20 +153,27 @@ function prefixItemSource(
   detailText: unknown,
   sources?: ReferenceSourceMap,
 ): string {
-  if (!sources || typeof detailText !== "string") return message;
+  if (!sources || typeof detailText !== "string") {
+    return message;
+  }
 
   const match = /^(worker_id|fund_id)=([0-9a-f-]{36})$/i.exec(
     detailText.trim(),
   );
 
-  if (!match) return message;
+  if (!match) {
+    return message;
+  }
+
   const kind = match[1]?.toLowerCase();
   const id = match[2]?.toLowerCase() ?? "";
 
   const labels =
     kind === "worker_id" ? sources.workers.get(id) : sources.funds.get(id);
 
-  if (!labels || labels.length === 0) return message;
+  if (!labels || labels.length === 0) {
+    return message;
+  }
 
   return `${labels.join(", ")}: ${message}`;
 }
@@ -170,7 +184,10 @@ function mapRpcError(
 ): Response {
   const staffRefusal = databaseStaffRefusal(error);
 
-  if (staffRefusal) return staffRefusal;
+  if (staffRefusal) {
+    return staffRefusal;
+  }
+
   const baseMessage = error.message || "Request refused";
 
   const message = prefixItemSource(
@@ -179,7 +196,9 @@ function mapRpcError(
     sources,
   );
 
-  if (error.code === "42501") return json({ error: message }, 403);
+  if (error.code === "42501") {
+    return json({ error: message }, 403);
+  }
 
   if (
     error.code === "22023" ||
@@ -189,7 +208,9 @@ function mapRpcError(
     return json({ error: message }, 400);
   }
 
-  if (error.code === "P0002") return json({ error: message }, 404);
+  if (error.code === "P0002") {
+    return json({ error: message }, 404);
+  }
 
   if (
     error.code === "40001" ||
@@ -240,7 +261,10 @@ export const webStudioPublishEndpoint: Endpoint = {
     const actor = requirePublishingActor(req);
     const body = await readBody(req, publishBodySchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
+
     const { siteId, page, navigation, reach } = body.value;
     const locale = body.value.locale || "en";
 
@@ -509,7 +533,9 @@ export const webStudioWithdrawEndpoint: Endpoint = {
     const actor = requirePublishingActor(req);
     const body = await readBody(req, withdrawBodySchema);
 
-    if (!body.ok) return body.response;
+    if (!body.ok) {
+      return body.response;
+    }
 
     if (normalizesToNothing(body.value.reason)) {
       return json(

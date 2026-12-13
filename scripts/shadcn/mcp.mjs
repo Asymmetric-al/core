@@ -70,7 +70,9 @@ export function registryEnvironment({
   for (const [, name] of (components ?? "").matchAll(
     /\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g,
   )) {
-    if (!result[name] && fallback[name]) result[name] = fallback[name];
+    if (!result[name] && fallback[name]) {
+      result[name] = fallback[name];
+    }
   }
 
   return result;
@@ -112,5 +114,9 @@ function main() {
   child.on("exit", (code, signal) => process.exit(code ?? (signal ? 1 : 0)));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(process.argv[1]).href
+) {
   main();
+}

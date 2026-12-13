@@ -32,8 +32,9 @@ describe("isRefusalOf", () => {
       "permission denied for function is_super_admin",
       "permission denied for schema authz",
       "permission denied for sequence donors_id_seq",
-    ])
+    ]) {
       expect(isRefusalOf(denied(message), donors), message).toBe(false);
+    }
   });
 
   it("does not count other error codes", () => {

@@ -92,7 +92,9 @@ function donorRewriteFor(pathname: string): string | null {
       sensitive: false,
     });
 
-    if (match(pathname)) return rule.destination;
+    if (match(pathname)) {
+      return rule.destination;
+    }
   }
 
   return null;
@@ -309,7 +311,9 @@ const ROOT_METADATA_ROUTE =
 
 function appFilesAtTheRoot(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    if (!entry.isDirectory()) return [entry.name];
+    if (!entry.isDirectory()) {
+      return [entry.name];
+    }
 
     return entry.name.startsWith("(")
       ? appFilesAtTheRoot(path.join(dir, entry.name))

@@ -202,9 +202,12 @@ it.each(["denied", "network"] as const)(
       "waiting",
     );
     await act(async () => {
-      if (failure === "denied")
+      if (failure === "denied") {
         response.resolve(json({ error: "No task access" }, 403));
-      else response.reject(new Error("Network unavailable"));
+      } else {
+        response.reject(new Error("Network unavailable"));
+      }
+
       expect(await saved).toBe(false);
     });
     expect(result.current.tasks).toEqual(tasks);

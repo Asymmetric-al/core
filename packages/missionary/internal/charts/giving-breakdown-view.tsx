@@ -217,7 +217,10 @@ const MONTH_AND_YEAR = new Intl.DateTimeFormat("en-US", {
 function fullMonthName(month: string, year?: number) {
   const index = SHORT_MONTHS.indexOf(month);
 
-  if (index === -1) return year ? `${month} ${year}` : month;
+  if (index === -1) {
+    return year ? `${month} ${year}` : month;
+  }
+
   const date = new Date(year || 2000, index, 1);
 
   return (year ? MONTH_AND_YEAR : MONTH_NAME).format(date);
@@ -296,7 +299,9 @@ export default function GivingBreakdownView({
 }) {
   const reduceMotion = useReducedMotion();
 
-  if (!moneyCurrency(currency)) return <p>{MONEY_UNAVAILABLE}</p>;
+  if (!moneyCurrency(currency)) {
+    return <p>{MONEY_UNAVAILABLE}</p>;
+  }
 
   const canCompareCommitments =
     moneyCurrency(committedCurrency) === moneyCurrency(currency) &&
@@ -337,7 +342,9 @@ export default function GivingBreakdownView({
   const yearUnder = (index: number) => {
     const point = data[index];
 
-    if (!point?.year || (index !== 0 && point.month !== "Jan")) return null;
+    if (!point?.year || (index !== 0 && point.month !== "Jan")) {
+      return null;
+    }
 
     return `’${String(point.year).slice(2)}`;
   };

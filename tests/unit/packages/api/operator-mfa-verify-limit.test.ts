@@ -137,8 +137,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
   it("posting made-up factor ids never reaches the provider: each is refused 404 before any attempt (D-18, addendum 1, A1/A2: the handler reads the caller's own factors first)", async () => {
     const statuses: number[] = [];
 
-    for (let attempt = 0; attempt < 11; attempt += 1)
+    for (let attempt = 0; attempt < 11; attempt += 1) {
       statuses.push((await verify(`made-up-${attempt}`)).status);
+    }
+
     expect(statuses.every((status) => status === 404)).toBe(true);
     expect(h.take).not.toHaveBeenCalled();
     expect(h.challengeAndVerify).not.toHaveBeenCalled();
@@ -154,8 +156,10 @@ describe("AL-2671 N6 PR 1 fix round 1, R5: a refused second-factor attempt alway
     );
     const statuses: number[] = [];
 
-    for (let attempt = 0; attempt < 11; attempt += 1)
+    for (let attempt = 0; attempt < 11; attempt += 1) {
       statuses.push((await verify()).status);
+    }
+
     expect(statuses.slice(0, 10).every((status) => status === 200)).toBe(true);
     expect(statuses[10]).toBe(429);
     expect(h.settle).toHaveBeenCalledTimes(10);

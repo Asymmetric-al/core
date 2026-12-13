@@ -53,7 +53,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query(claimSql({ host, tenant: id.TA, site }));
 
-      for (const asset of Object.values(assets))
+      for (const asset of Object.values(assets)) {
         await db.query(
           `insert into public.media_assets
              (id, tenant_id, status, declared_byte_size, declared_mime_type, mime_type,
@@ -63,6 +63,7 @@ describe.skipIf(!ADMIN_URL)(
                    1000, 10, 10, $3)`,
           [asset, id.TA, id.UST],
         );
+      }
     }, 60_000);
 
     afterAll(async () => {

@@ -137,26 +137,31 @@ describe.skipIf(!ADMIN_URL)(
         ],
       ] as const;
 
-      for (const [text, values] of cleanup)
+      for (const [text, values] of cleanup) {
         await s?.admin.query(text, [...values]).catch(() => undefined);
+      }
 
-      for (const user of made.users)
+      for (const user of made.users) {
         await s?.admin
           .query("delete from auth.users where id = $1", [user])
           .catch(() => undefined);
+      }
 
-      for (const tenant of made.tenants)
+      for (const tenant of made.tenants) {
         await s?.admin
           .query("delete from public.tenants where id = $1", [tenant])
           .catch(() => undefined);
+      }
 
-      if (s)
+      if (s) {
         await setDisposableRolePassword({
           adminUrl: ADMIN_URL,
           client: s.admin,
           role: "cms_runtime",
           password: null,
         }).catch(() => undefined);
+      }
+
       vi.doUnmock("@asym/auth/context");
       vi.doUnmock("../../../../packages/api/src/shared/request-session-client");
       await s?.cleanup();
@@ -203,8 +208,10 @@ describe.skipIf(!ADMIN_URL)(
     function sessionClient() {
       return {
         async rpc(fn: string, args: Record<string, unknown>) {
-          if (!/^[a-z_][a-z0-9_]*$/.test(fn))
+          if (!/^[a-z_][a-z0-9_]*$/.test(fn)) {
             throw new Error(`refused rpc ${fn}`);
+          }
+
           const client = new pg.Client({ connectionString: ADMIN_URL });
           await client.connect();
 
@@ -334,7 +341,10 @@ describe.skipIf(!ADMIN_URL)(
       return (options) => {
         const value = queryJson(options);
 
-        if (!Array.isArray(value)) return value;
+        if (!Array.isArray(value)) {
+          return value;
+        }
+
         arrays += 1;
 
         const kept = value.filter(
@@ -343,7 +353,9 @@ describe.skipIf(!ADMIN_URL)(
             orgs.sites.includes(row.id),
         );
 
-        if (arrays === 1) between?.();
+        if (arrays === 1) {
+          between?.();
+        }
 
         return kept;
       };
@@ -724,13 +736,16 @@ describe.skipIf(!ADMIN_URL)(
         get(target, key) {
           const value = Reflect.get(target, key);
 
-          if (key !== "create" || typeof value !== "function")
+          if (key !== "create" || typeof value !== "function") {
             return typeof value === "function" ? value.bind(target) : value;
+          }
 
           return async (args: unknown) => {
             creates += 1;
 
-            if (creates > 1) throw new Error("the runner was stopped");
+            if (creates > 1) {
+              throw new Error("the runner was stopped");
+            }
 
             return value.call(target, args);
           };

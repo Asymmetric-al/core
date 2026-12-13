@@ -608,7 +608,9 @@ describe("AL-2676 WP3c item 7: member directory access and member management com
       expect(serializedDiagnostics).not.toContain(sentinelLink);
       expect(h.captureError).toHaveBeenCalledTimes(1);
     } finally {
-      for (const spy of consoleSpies) spy.mockRestore();
+      for (const spy of consoleSpies) {
+        spy.mockRestore();
+      }
     }
   });
 });

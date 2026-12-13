@@ -144,8 +144,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const got: string[] = [];
 
-        for (const b of breaches)
+        for (const b of breaches) {
           got.push(refusal(await tryReport(db, intake.operationId, 1, b)));
+        }
+
         expect(got).toEqual(breaches.map(() => "22023 bad_result"));
 
         for (const delay of [30, 3600]) {
@@ -401,13 +403,17 @@ describe.skipIf(!ADMIN_URL)(
 
         const got: string[] = [];
 
-        for (const breach of breaches)
+        for (const breach of breaches) {
           got.push(refusal(await tryReport(db, h.operationId, 1, breach)));
+        }
+
         expect(got).toEqual(breaches.map(() => "22023 bad_result"));
         const leases: string[] = [];
 
-        for (const lease of [4, 901, null])
+        for (const lease of [4, 901, null]) {
           leases.push(refusal(await tryClaim(db, h.operationId, lease)));
+        }
+
         expect(leases).toEqual([
           "22023 lease_out_of_range",
           "22023 lease_out_of_range",

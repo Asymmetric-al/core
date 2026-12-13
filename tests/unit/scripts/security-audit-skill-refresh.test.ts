@@ -78,7 +78,9 @@ async function fixture(
   await writeFile(path.join(source, "never-execute.cjs"), payload);
   await writeFile(path.join(skill, "validate-findings.test.cjs"), payload);
 
-  if (options.missing) await rm(path.join(skill, options.missing));
+  if (options.missing) {
+    await rm(path.join(skill, options.missing));
+  }
 
   if (options.linked) {
     await rm(path.join(skill, options.linked));

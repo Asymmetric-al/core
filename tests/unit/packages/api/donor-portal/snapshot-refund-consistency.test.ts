@@ -77,9 +77,14 @@ class FakeQuery implements PromiseLike<{ data: Row[]; error: null }> {
       });
     }
 
-    if (this.window) rows = rows.slice(this.window.from, this.window.to + 1);
+    if (this.window) {
+      rows = rows.slice(this.window.from, this.window.to + 1);
+    }
 
-    if (this.limitCount !== null) rows = rows.slice(0, this.limitCount);
+    if (this.limitCount !== null) {
+      rows = rows.slice(0, this.limitCount);
+    }
+
     const data = rows.map((row) => ({ ...row }));
     this.answered?.(this.columns);
 
@@ -200,7 +205,9 @@ function giftPageRows(
   function slot(key: string) {
     const existing = rows.get(key);
 
-    if (existing) return existing;
+    if (existing) {
+      return existing;
+    }
 
     const next = {
       gift_key: key,
@@ -333,7 +340,9 @@ function refundLandsAfterFirstPostedRead() {
           stagedByDonation,
         );
 
-        if (!committed) commitRefunds();
+        if (!committed) {
+          commitRefunds();
+        }
 
         return new FakeQuery(() => answer);
       }
@@ -433,7 +442,7 @@ function racingLedger(input: {
     gift,
     line,
     refund(cents, at) {
-      if (!input.legacy)
+      if (!input.legacy) {
         entries.push({
           id: `pge-${entries.length + 1}`,
           tenant_id: TENANT,
@@ -443,6 +452,8 @@ function racingLedger(input: {
               ? "refund_reversal"
               : "refund_reinstatement",
         });
+      }
+
       gift.refund_amount = cents;
       gift.refunded_at = at;
       line.effective_amount_cents = 10000 - cents;
@@ -457,7 +468,9 @@ function racingLedger(input: {
     },
   };
 
-  if (input.initiallyRefunded) ledger.refund(2000, "2026-12-07T10:00:00.000Z");
+  if (input.initiallyRefunded) {
+    ledger.refund(2000, "2026-12-07T10:00:00.000Z");
+  }
 
   const calls = {
     posted: 0,
@@ -640,12 +653,18 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
   it("never accepts two equal reads when the ledger moved between them (refund, reinstatement, second refund)", async () => {
     const { client } = racingLedger({
       afterPosted: (call, ledger) => {
-        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        if (call === 1) {
+          ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        }
 
-        if (call === 2) ledger.refund(2000, "2026-12-07T10:00:03.000Z");
+        if (call === 2) {
+          ledger.refund(2000, "2026-12-07T10:00:03.000Z");
+        }
       },
       afterRefundRead: (call, ledger) => {
-        if (call === 1) ledger.refund(0, null);
+        if (call === 1) {
+          ledger.refund(0, null);
+        }
       },
     });
 
@@ -662,10 +681,14 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     const { client } = racingLedger({
       initiallyRefunded: true,
       afterPosted(call, ledger) {
-        if (call <= 2) ledger.refund(0, null);
+        if (call <= 2) {
+          ledger.refund(0, null);
+        }
       },
       afterRefundRead(call, ledger) {
-        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:02.000Z");
+        if (call === 1) {
+          ledger.refund(2000, "2026-12-07T10:00:02.000Z");
+        }
       },
     });
 
@@ -683,7 +706,9 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
     const { client } = racingLedger({
       legacy: true,
       afterRecentRead(call, ledger) {
-        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        if (call === 1) {
+          ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        }
       },
     });
 
@@ -699,7 +724,9 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
   it("reads the lifetime total inside the same consistent read", async () => {
     const { client, calls } = racingLedger({
       afterLifetime: (call, ledger) => {
-        if (call === 1) ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        if (call === 1) {
+          ledger.refund(2000, "2026-12-07T10:00:01.000Z");
+        }
       },
     });
 
@@ -728,7 +755,9 @@ describe("donor portal snapshot: posted amounts and refunds from one consistent 
       giftDate: "2026-01-02",
       offPage: true,
       afterPosted: (call, ledger) => {
-        if (call === 1) ledger.refund(1000, "2026-12-07T10:00:01.000Z");
+        if (call === 1) {
+          ledger.refund(1000, "2026-12-07T10:00:01.000Z");
+        }
       },
     });
 

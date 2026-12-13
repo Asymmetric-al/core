@@ -186,7 +186,9 @@ describe("revealEmptyPlaceholders", () => {
       const root = globalsCss.match(/:root\s*\{([\s\S]*?)\n\}/);
       const value = root?.[1]?.match(/--muted-foreground:\s*([^;]+);/)?.[1];
 
-      if (!value) throw new Error("light --muted-foreground not found");
+      if (!value) {
+        throw new Error("light --muted-foreground not found");
+      }
 
       return value.trim();
     }
@@ -195,7 +197,10 @@ describe("revealEmptyPlaceholders", () => {
     function luminance(oklch: string): number {
       const parts = oklch.match(/oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)\)/);
 
-      if (!parts) throw new Error(`not an oklch colour: ${oklch}`);
+      if (!parts) {
+        throw new Error(`not an oklch colour: ${oklch}`);
+      }
+
       const [l, c, h] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
       const a = c * Math.cos((h * Math.PI) / 180);
       const b = c * Math.sin((h * Math.PI) / 180);

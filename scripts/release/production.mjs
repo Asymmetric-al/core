@@ -95,7 +95,9 @@ function assertCleanWorktree() {
 }
 
 function assertReleaseSourceBranch(branch) {
-  if (branch === TARGET_BRANCH || branch === DEVELOPMENT_BRANCH) return;
+  if (branch === TARGET_BRANCH || branch === DEVELOPMENT_BRANCH) {
+    return;
+  }
 
   throw new Error(
     `production release must run from ${DEVELOPMENT_BRANCH} or ${TARGET_BRANCH}; current branch is ${branch}`,
@@ -175,7 +177,9 @@ function assertCheckoutIsStill(commit) {
   const head = run("git", ["rev-parse", "HEAD"]);
   const changed = run("git", ["status", "--porcelain", "--untracked-files=no"]);
 
-  if (head === commit && changed.length === 0) return;
+  if (head === commit && changed.length === 0) {
+    return;
+  }
 
   const found =
     head === commit

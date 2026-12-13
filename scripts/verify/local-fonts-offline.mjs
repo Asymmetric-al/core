@@ -44,7 +44,10 @@ if (!process.argv.includes("--network-isolated")) {
     { stdio: "inherit" },
   );
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
+
   process.exit(result.status ?? 1);
 }
 
@@ -127,7 +130,9 @@ function build(directory) {
     maxBuffer: 5 * 1024 * 1024,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return { status: result.status, output: result.stdout + result.stderr };
 }
@@ -173,7 +178,9 @@ async function verifyBrowser(directory) {
     await expect
       .poll(
         async () => {
-          if (server.exitCode !== null) throw new Error(serverLog);
+          if (server.exitCode !== null) {
+            throw new Error(serverLog);
+          }
 
           try {
             return (await fetch(origin)).status;
@@ -203,10 +210,14 @@ async function verifyBrowser(directory) {
       errors.push(request.failure()?.errorText),
     );
     page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
+      if (message.type() === "error") {
+        errors.push(message.text());
+      }
     });
     page.on("response", (response) => {
-      if (response.url().includes(".woff2")) fontRequests.add(response.url());
+      if (response.url().includes(".woff2")) {
+        fontRequests.add(response.url());
+      }
     });
     assert.equal(
       (await page.goto(origin, { waitUntil: "networkidle" })).status(),

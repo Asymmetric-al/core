@@ -8,7 +8,9 @@ export function configuration(
   const required = (key: string) => {
     const value = env[key]?.trim();
 
-    if (!value) throw new Error(`Missing ${key}`);
+    if (!value) {
+      throw new Error(`Missing ${key}`);
+    }
 
     return value;
   };
@@ -34,11 +36,15 @@ export function configuration(
 
   const password = required("CONSOLE_PASSWORD");
 
-  if (password.length < 24)
+  if (password.length < 24) {
     throw new Error("CONSOLE_PASSWORD must contain at least 24 characters");
+  }
+
   const owner = required("CONSOLE_OWNER");
 
-  if (owner.includes(":")) throw new Error("Invalid owner alias");
+  if (owner.includes(":")) {
+    throw new Error("Invalid owner alias");
+  }
 
   return {
     origin: origin.origin,

@@ -34,7 +34,9 @@ export class EveSharedContextValidationError extends Error {
 }
 
 function containsForbiddenContent(value: unknown, key?: string): boolean {
-  if (key && FORBIDDEN_KEY_PATTERN.test(key)) return true;
+  if (key && FORBIDDEN_KEY_PATTERN.test(key)) {
+    return true;
+  }
 
   if (typeof value === "string") {
     return FORBIDDEN_VALUE_PATTERNS.some((pattern) => pattern.test(value));
@@ -127,7 +129,9 @@ export function prepareEveSharedContextClaim(input: {
     }
   }
 
-  if (claim.relationship !== "contradicts") return { claim };
+  if (claim.relationship !== "contradicts") {
+    return { claim };
+  }
 
   const risk = related.reduce(
     (current, candidate) => highestRisk(current, candidate.risk),

@@ -14,15 +14,18 @@ const MARKER_FUNCTION = "platform.environment_kind()";
  * none. Returns { ok: true } only for `disposable`.
  */
 export function assessEnvironmentMarker(kind) {
-  if (kind === DISPOSABLE) return { ok: true, kind };
+  if (kind === DISPOSABLE) {
+    return { ok: true, kind };
+  }
 
-  if (kind === null || kind === undefined || kind === "")
+  if (kind === null || kind === undefined || kind === "") {
     return {
       ok: false,
       kind: null,
       reason:
         "has no environment marker, so it counts as not disposable (plan 7.5)",
     };
+  }
 
   return {
     ok: false,
@@ -63,7 +66,9 @@ export function readEnvironmentMarker({
     psqlBin,
   );
 
-  if (present !== "t") return null;
+  if (present !== "t") {
+    return null;
+  }
 
   const kind = query(
     databaseUrl,
@@ -98,10 +103,11 @@ export function requireDisposableTarget({
 
   const verdict = assessEnvironmentMarker(kind);
 
-  if (!verdict.ok)
+  if (!verdict.ok) {
     throw new Error(
       `refusing to ${action} ${where}: it ${verdict.reason}${verdict.kind === null ? hint : ""}`,
     );
+  }
 
   return verdict;
 }
@@ -116,7 +122,9 @@ export function requireDisposableDatabase({
   action = "reset or reseed",
   psqlBin,
 }) {
-  if (!databaseUrl) throw new Error(`refusing to ${action}: no database URL`);
+  if (!databaseUrl) {
+    throw new Error(`refusing to ${action}: no database URL`);
+  }
 
   return requireDisposableTarget({
     where: describeDatabase(databaseUrl),

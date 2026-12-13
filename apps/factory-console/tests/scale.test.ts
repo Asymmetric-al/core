@@ -53,8 +53,9 @@ describe("bounded snapshot summaries", () => {
     state.set(name, { ...value, round: 40, history });
     const snapshot = await factory.snapshot();
 
-    if (snapshot.factory.state !== "available")
+    if (snapshot.factory.state !== "available") {
       throw new Error("expected factory state");
+    }
 
     const summary = snapshot.factory.data.issues.find(
       (issue) => issue.issue === 103,
@@ -79,12 +80,16 @@ describe("synthetic scale fixture", () => {
 
     for (const [name, value] of Object.entries(
       seedScale({ base: BASE, issues: 2000, history: 40 }),
-    ))
+    )) {
       state.set(name, value);
+    }
+
     const snapshot = await factory.snapshot();
 
-    if (snapshot.factory.state !== "available")
+    if (snapshot.factory.state !== "available") {
       throw new Error("expected factory state");
+    }
+
     expect(snapshot.factory.data.malformed).toEqual([]);
     expect(snapshot.factory.data.issues).toHaveLength(2000);
     expect(snapshot.factory.data.factory?.reason).toContain(SCALE_LABEL);
@@ -102,7 +107,10 @@ describe("synthetic scale fixture", () => {
 
     expect(history.total).toBeGreaterThan(2000 * 12);
 
-    if (history.view !== "history") throw new Error("expected history");
+    if (history.view !== "history") {
+      throw new Error("expected history");
+    }
+
     expect(history.events).toHaveLength(25);
     expect(history.malformed).toEqual([]);
     const performance = await factory.performance();

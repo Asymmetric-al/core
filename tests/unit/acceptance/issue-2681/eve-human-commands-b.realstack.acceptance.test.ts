@@ -130,7 +130,9 @@ describe.skipIf(!ADMIN_URL)(
       );
 
     const answer = (a: Answer) => {
-      if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+      if (!a.ok) {
+        throw new Error(`refused: ${a.code} ${a.message}`);
+      }
 
       return a.rows[0]!.r as Record<string, unknown>;
     };
@@ -351,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
             revoked.user,
             blank.user,
             randomUUID(),
-          ])
+          ]) {
             expect(
               await setRecipient(opA, profile, true, false),
               profile,
@@ -360,6 +362,8 @@ describe.skipIf(!ADMIN_URL)(
               code: "P0002",
               message: "missing_eve_notification_recipient",
             });
+          }
+
           expect(await notificationState(A)).toEqual(before);
         }));
 
@@ -471,11 +475,17 @@ describe.skipIf(!ADMIN_URL)(
             await revoke(db, who);
           }
 
-          if (kind === "suspended") await suspend(db, A);
+          if (kind === "suspended") {
+            await suspend(db, A);
+          }
 
-          if (kind === "not_operator") who = adminA;
+          if (kind === "not_operator") {
+            who = adminA;
+          }
 
-          if (kind === "aal1") options = { aal: "aal1" };
+          if (kind === "aal1") {
+            options = { aal: "aal1" };
+          }
 
           if (kind === "elsewhere") {
             who = opB;
@@ -492,8 +502,10 @@ describe.skipIf(!ADMIN_URL)(
           for (const refused of [
             await setChannel(who, "email", { enabled: true }, options),
             await setRecipient(who, adminA.user, true, false, options),
-          ])
+          ]) {
             expect(refused).toMatchObject({ ok: false, code: "42501" });
+          }
+
           expect(await notificationState(A)).toEqual(before);
         }),
       );
@@ -523,16 +535,17 @@ describe.skipIf(!ADMIN_URL)(
               "UPDATE public.eve_notification_recipient_configs SET enabled = false WHERE tenant_id = $1",
               [A],
             ],
-          ] as const)
+          ] as const) {
             expect(
               await asRoleInTx(db, "service_role", sql, [...params]),
               sql,
             ).toMatchObject({ ok: false, code: "42501" });
+          }
 
           for (const table of [
             "eve_notification_channel_configs",
             "eve_notification_recipient_configs",
-          ])
+          ]) {
             expect(
               await asRoleInTx(
                 db,
@@ -542,6 +555,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
               table,
             ).toMatchObject({ ok: true });
+          }
 
           for (const call of [
             `SELECT public.set_eve_notification_channel('email', true, NULL, NULL, NULL, '${randomUUID()}')`,
@@ -550,12 +564,14 @@ describe.skipIf(!ADMIN_URL)(
             `SELECT tenant_guard.set_eve_notification_recipient('${A}', '${adminA.user}', true, false, '${randomUUID()}')`,
             `SELECT private.eve_notification_recipient_eligible('${A}', '${adminA.user}')`,
             "SELECT private.eve_governance_version()",
-          ])
-            for (const roleName of ["service_role", "anon"] as const)
+          ]) {
+            for (const roleName of ["service_role", "anon"] as const) {
               expect(
                 await asRoleInTx(db, roleName, call),
                 `${roleName}: ${call}`,
               ).toMatchObject({ ok: false, code: "42501" });
+            }
+          }
         }));
 
       const SERVICE_KEY_TABLES = [
@@ -773,11 +789,13 @@ describe.skipIf(!ADMIN_URL)(
           for (const refused of [
             await abandon(opB, id),
             await complete(opB, id),
-          ])
+          ]) {
             expect(refused).toMatchObject({
               ok: false,
               message: "missing_eve_replay_artifact",
             });
+          }
+
           expect(await rowOf(db, "eve_replay_artifacts", id)).toEqual(
             registered,
           );
@@ -815,11 +833,13 @@ describe.skipIf(!ADMIN_URL)(
           for (const refused of [
             await complete(adminA, id),
             await abandon(adminA, id),
-          ])
+          ]) {
             expect(refused).toMatchObject({
               ok: false,
               message: "missing_eve_replay_artifact",
             });
+          }
+
           expect(await rowOf(db, "eve_replay_artifacts", id)).toEqual(
             abandoned,
           );

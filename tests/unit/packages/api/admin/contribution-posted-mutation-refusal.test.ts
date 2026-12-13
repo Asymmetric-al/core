@@ -967,13 +967,14 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
     const from = vi.mocked(client.from);
     const original = from.getMockImplementation()!;
     from.mockImplementation(((table: string) => {
-      if (table === "contribution_refund_attempts")
+      if (table === "contribution_refund_attempts") {
         return makeTableChain({
           data: [{ id: "live", state: "claimed" }],
           error: null,
         });
+      }
 
-      if (table === "contribution_operation_audit_events")
+      if (table === "contribution_operation_audit_events") {
         return makeTableChain({
           data: [
             {
@@ -989,6 +990,7 @@ describe("WP8b PR 2b R1: posted line-based gifts refuse refunds and corrections 
           ],
           error: null,
         });
+      }
 
       return original(table);
     }) as typeof client.from);

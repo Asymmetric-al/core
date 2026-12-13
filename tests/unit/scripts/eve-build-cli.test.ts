@@ -23,8 +23,9 @@ const require = createRequire(import.meta.url);
 const fixtures: string[] = [];
 
 afterEach(() => {
-  for (const directory of fixtures.splice(0))
+  for (const directory of fixtures.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
+  }
 });
 
 function runScript(
@@ -93,7 +94,9 @@ function runScript(
     timeout: 15_000,
   });
 
-  if (result.error) throw result.error;
+  if (result.error) {
+    throw result.error;
+  }
 
   return {
     status: result.status,
@@ -317,7 +320,9 @@ describe("named Eve build commands", () => {
           .split(/\r?\n/u)
           .findLast((entry) => entry.startsWith("CAPTURED:"));
 
-        if (!line) throw new Error(`Missing CAPTURED output: ${stdout}`);
+        if (!line) {
+          throw new Error(`Missing CAPTURED output: ${stdout}`);
+        }
 
         return JSON.parse(line.slice("CAPTURED:".length)) as {
           status: number;

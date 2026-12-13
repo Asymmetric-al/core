@@ -928,7 +928,9 @@ describe.skipIf(!ADMIN_URL)(
       "requires one addressable bare mailbox before preparing %s",
       (mode) =>
         tx(async (i) => {
-          if (mode === "email") await sender(i);
+          if (mode === "email") {
+            await sender(i);
+          }
 
           const prepareAddress = (email: string) =>
             runAs(db, "tenant_guard", i.adminA, queueSql, {
@@ -2695,7 +2697,10 @@ describe.skipIf(!ADMIN_URL)(
             [pid],
           );
 
-          if (res.rows[0]?.wait_event_type === "Lock") return;
+          if (res.rows[0]?.wait_event_type === "Lock") {
+            return;
+          }
+
           await new Promise((r) => setTimeout(r, 20));
         }
 

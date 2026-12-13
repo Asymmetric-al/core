@@ -35,7 +35,10 @@ function* walkTsconfigs(dir) {
     const p = join(dir, e.name);
 
     if (e.isDirectory()) {
-      if (skipDir.has(e.name)) continue;
+      if (skipDir.has(e.name)) {
+        continue;
+      }
+
       yield* walkTsconfigs(p);
     } else if (e.isFile() && /^tsconfig.*\.json$/i.test(e.name)) {
       yield p;
@@ -61,11 +64,16 @@ const findings = {
 for (const file of walkTsconfigs(root)) {
   const rel = relative(root, file).replaceAll("\\", "/");
 
-  if (rel.startsWith("vendor/")) continue;
+  if (rel.startsWith("vendor/")) {
+    continue;
+  }
 
   const j = readJson(file);
 
-  if (!j?.compilerOptions) continue;
+  if (!j?.compilerOptions) {
+    continue;
+  }
+
   const o = j.compilerOptions;
 
   if (o.baseUrl !== undefined) {
@@ -77,11 +85,13 @@ for (const file of walkTsconfigs(root)) {
   if (typeof mr === "string") {
     const m = mr.toLowerCase();
 
-    if (m === "node" || m === "node10")
+    if (m === "node" || m === "node10") {
       findings.moduleResolutionDeprecated.push(rel);
+    }
 
-    if (m === "nodenext" || m === "node16")
+    if (m === "nodenext" || m === "node16") {
       findings.moduleResolutionModern.push(rel);
+    }
   }
 }
 

@@ -64,7 +64,9 @@ function readJson(path: string): unknown {
 }
 
 function exportTarget(value: unknown): string | null {
-  if (typeof value === "string") return value;
+  if (typeof value === "string") {
+    return value;
+  }
 
   if (value && typeof value === "object") {
     const conditions = value as Record<string, unknown>;
@@ -72,7 +74,9 @@ function exportTarget(value: unknown): string | null {
     for (const key of ["import", "default", "require", "types"]) {
       const target = exportTarget(conditions[key]);
 
-      if (target) return target;
+      if (target) {
+        return target;
+      }
     }
   }
 
@@ -94,7 +98,10 @@ function workspacePackages(): Map<
       exports?: Record<string, unknown> | string;
     };
 
-    if (!json.name) continue;
+    if (!json.name) {
+      continue;
+    }
+
     const exports: PackageExports = new Map();
 
     if (typeof json.exports === "string") {
@@ -103,7 +110,9 @@ function workspacePackages(): Map<
       for (const [key, value] of Object.entries(json.exports)) {
         const target = exportTarget(value);
 
-        if (target) exports.set(key, target);
+        if (target) {
+          exports.set(key, target);
+        }
       }
     }
 
@@ -156,11 +165,15 @@ const UNRESOLVED = (specifier: string): Resolution => ({
 function resolvePath(base: string, specifier: string): Resolution {
   const file = resolveFile(base);
 
-  if (file) return { kind: "file", path: file };
+  if (file) {
+    return { kind: "file", path: file };
+  }
+
   const absolute = join(root, base);
 
-  if (ASSET_EXTENSIONS.test(base) && existsSync(absolute))
+  if (ASSET_EXTENSIONS.test(base) && existsSync(absolute)) {
     return { kind: "external" };
+  }
 
   return UNRESOLVED(specifier);
 }
@@ -185,12 +198,17 @@ function resolveWorkspaceSpecifier(specifier: string): Resolution {
   const subpath = "." + specifier.slice(name.length);
   const exact = workspace.exports.get(subpath);
 
-  if (exact) return resolvePath(join(workspace.dir, exact), specifier);
+  if (exact) {
+    return resolvePath(join(workspace.dir, exact), specifier);
+  }
 
   for (const [pattern, target] of workspace.exports) {
     const star = pattern.indexOf("*");
 
-    if (star < 0) continue;
+    if (star < 0) {
+      continue;
+    }
+
     const prefix = pattern.slice(0, star);
     const suffix = pattern.slice(star + 1);
 
@@ -216,11 +234,13 @@ function resolveWorkspaceSpecifier(specifier: string): Resolution {
  * `.`, `@/` and `@asym/` is a dependency, not followed.
  */
 function resolveImport(from: string, specifier: string): Resolution {
-  if (FORBIDDEN_SPECIFIERS.has(specifier))
+  if (FORBIDDEN_SPECIFIERS.has(specifier)) {
     return { kind: "forbidden", path: specifier };
+  }
 
-  if (specifier.startsWith("."))
+  if (specifier.startsWith(".")) {
     return resolvePath(join(dirname(from), specifier), specifier);
+  }
 
   if (specifier.startsWith("@/")) {
     const owner = from.match(/^(apps|packages)\/([^/]+)\//);
@@ -230,8 +250,9 @@ function resolveImport(from: string, specifier: string): Resolution {
       : UNRESOLVED(specifier);
   }
 
-  if (specifier.startsWith("@asym/"))
+  if (specifier.startsWith("@asym/")) {
     return resolveWorkspaceSpecifier(specifier);
+  }
 
   return { kind: "external" };
 }
@@ -253,7 +274,9 @@ function isUseClient(text: string, path: string): boolean {
       return false;
     }
 
-    if (statement.expression.text === "use client") return true;
+    if (statement.expression.text === "use client") {
+      return true;
+    }
   }
 
   return false;
@@ -295,7 +318,9 @@ function runtimeSpecifiers(path: string): string[] {
           clause.namedBindings.elements.length > 0 &&
           clause.namedBindings.elements.every((element) => element.isTypeOnly));
 
-      if (!typeOnly) specifiers.push(node.moduleSpecifier.text);
+      if (!typeOnly) {
+        specifiers.push(node.moduleSpecifier.text);
+      }
 
       return;
     }
@@ -312,7 +337,9 @@ function runtimeSpecifiers(path: string): string[] {
           node.exportClause.elements.length > 0 &&
           node.exportClause.elements.every((element) => element.isTypeOnly));
 
-      if (!typeOnly) specifiers.push(node.moduleSpecifier.text);
+      if (!typeOnly) {
+        specifiers.push(node.moduleSpecifier.text);
+      }
 
       return;
     }
@@ -388,7 +415,9 @@ function walkClientGraph(entries: string[]): ClientGraph {
       continue;
     }
 
-    if (!hasExtension(current)) continue;
+    if (!hasExtension(current)) {
+      continue;
+    }
 
     for (const specifier of runtimeSpecifiers(current)) {
       const target = resolveImport(current, specifier);
@@ -398,7 +427,10 @@ function walkClientGraph(entries: string[]): ClientGraph {
         continue;
       }
 
-      if (target.kind === "external" || parent.has(target.path)) continue;
+      if (target.kind === "external" || parent.has(target.path)) {
+        continue;
+      }
+
       parent.set(target.path, current);
       queue.push(target.path);
     }

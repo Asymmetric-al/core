@@ -38,7 +38,9 @@ function poisonedCeiling(patch: Record<string, unknown>, omit?: string) {
   const x = request();
   const ceiling = { ...x.auth.ceiling, ...patch } as Record<string, unknown>;
 
-  if (omit) delete ceiling[omit];
+  if (omit) {
+    delete ceiling[omit];
+  }
 
   return { ...x, auth: { ...x.auth, ceiling: ceiling as ProjectionCeiling } };
 }

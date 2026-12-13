@@ -74,8 +74,11 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  if (originalBypass === undefined) delete process.env.E2E_AUTH_BYPASS;
-  else process.env.E2E_AUTH_BYPASS = originalBypass;
+  if (originalBypass === undefined) {
+    delete process.env.E2E_AUTH_BYPASS;
+  } else {
+    process.env.E2E_AUTH_BYPASS = originalBypass;
+  }
 });
 
 function request() {

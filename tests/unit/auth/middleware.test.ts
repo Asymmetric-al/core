@@ -204,12 +204,13 @@ describe("createAuthMiddleware", () => {
         response.headers.get("x-middleware-request-x-asym-role-class"),
       ).toBe("donor");
 
-      if (pathname.startsWith("/api/"))
+      if (pathname.startsWith("/api/")) {
         expect(resolveUserRole).not.toHaveBeenCalled();
-      else
+      } else {
         expect(resolveUserRole).toHaveBeenCalledWith(
           expect.objectContaining({ roleClass: "donor" }),
         );
+      }
     },
   );
 

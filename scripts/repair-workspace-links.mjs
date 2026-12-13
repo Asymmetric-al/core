@@ -50,7 +50,9 @@ function discoverWorkspaceDirs(repoRoot, fileSystem) {
     if (glob.endsWith("/*")) {
       const parent = path.join(repoRoot, glob.slice(0, -2));
 
-      if (!fileSystem.existsSync(parent)) continue;
+      if (!fileSystem.existsSync(parent)) {
+        continue;
+      }
 
       for (const entry of fileSystem.readdirSync(parent)) {
         dirs.add(path.join(parent, entry));
@@ -80,7 +82,9 @@ function createBackupPath(linkPath, fileSystem) {
   for (let attempt = 0; attempt < MAX_BACKUP_PATH_ATTEMPTS; attempt += 1) {
     const backupPath = `${linkPath}.repair-backup-${process.pid}-${attempt}`;
 
-    if (!fileSystem.existsSync(backupPath)) return backupPath;
+    if (!fileSystem.existsSync(backupPath)) {
+      return backupPath;
+    }
   }
 
   throw new Error(
@@ -91,7 +95,9 @@ function createBackupPath(linkPath, fileSystem) {
 function findInterruptedRepairBackup(linkPath, fileSystem) {
   const parentDir = path.dirname(linkPath);
 
-  if (!fileSystem.existsSync(parentDir)) return null;
+  if (!fileSystem.existsSync(parentDir)) {
+    return null;
+  }
 
   const backupPrefix = `${path.basename(linkPath)}.repair-backup-`;
 
@@ -120,7 +126,9 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
   for (const dir of workspaceDirs) {
     const pkg = readPackageJson(dir, fileSystem);
 
-    if (pkg.name) packageDirByName.set(pkg.name, dir);
+    if (pkg.name) {
+      packageDirByName.set(pkg.name, dir);
+    }
   }
 
   const repaired = [];
@@ -142,7 +150,9 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
 
       const targetDir = packageDirByName.get(depName);
 
-      if (!targetDir) continue;
+      if (!targetDir) {
+        continue;
+      }
 
       const linkPath = path.join(consumerDir, "node_modules", depName);
 
@@ -176,7 +186,9 @@ export function repairWorkspaceLinks(repoRoot, fileSystem = fs) {
         }
       }
 
-      if (!needsRepair) continue;
+      if (!needsRepair) {
+        continue;
+      }
 
       const backupPath = createBackupPath(linkPath, fileSystem);
 

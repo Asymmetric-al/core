@@ -16,10 +16,16 @@ const SIGNED_OUT = { code: "SESSION_EXPIRED", error: "Sign in again." };
 function carriesNoSessionCookie(request: Request): boolean {
   const cookie = request.headers.get("cookie");
 
-  if (!cookie) return true;
+  if (!cookie) {
+    return true;
+  }
+
   const policy = sessionCookiePolicyForRequest(request);
 
-  if (!policy) return false;
+  if (!policy) {
+    return false;
+  }
+
   const names = [policy, preReleaseSessionPolicy(policy)];
 
   return !cookie.split(";").some((pair) => {
@@ -32,28 +38,33 @@ function carriesNoSessionCookie(request: Request): boolean {
 async function answerDeadlines(request: Request) {
   const refused = refuseUnlessCoreName(request);
 
-  if (refused) return refused;
+  if (refused) {
+    return refused;
+  }
 
   try {
     const bearer = getBearerToken(request);
 
-    if (!bearer && carriesNoSessionCookie(request))
+    if (!bearer && carriesNoSessionCookie(request)) {
       return noStoreJson(SIGNED_OUT, 401);
+    }
 
     const state = bearer
       ? await readBearerStaffSession(bearer, null, false)
       : await readStaffSession(await createClient(null), null, false);
 
-    if (state.state === "active" || state.state === "unrestricted")
+    if (state.state === "active" || state.state === "unrestricted") {
       return noStoreJson(
         (state.state === "active" && state.deadlines) || {
           idleEndsAt: null,
           endsAt: null,
         },
       );
+    }
 
-    if (state.state === "unavailable")
+    if (state.state === "unavailable") {
       return noStoreJson({ code: "SESSION_UNAVAILABLE" }, 503);
+    }
 
     return noStoreJson(SIGNED_OUT, 401);
   } catch {

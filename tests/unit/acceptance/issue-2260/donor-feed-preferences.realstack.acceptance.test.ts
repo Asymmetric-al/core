@@ -63,7 +63,10 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
   /** Tenants A/B; U1, U2 donors in A; U3 donor in B; S staff in A (no donor); one row per donor. */
   const id: Record<string, string> = {};
 
-  for (const k of "A B U1 U2 U3 S D1 D2 D3 P1 P2 P3".split(" ")) id[k] = u();
+  for (const k of "A B U1 U2 U3 S D1 D2 D3 P1 P2 P3".split(" ")) {
+    id[k] = u();
+  }
+
   const q = (s: string) => `'${id[s]}'`;
 
   const FIXTURE =
@@ -132,8 +135,9 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       await db.end();
     } finally {
       try {
-        if (created)
+        if (created) {
           await admin.query(`DROP DATABASE ${database} WITH (FORCE)`);
+        }
       } finally {
         await admin.end();
       }
@@ -292,12 +296,13 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       Object.entries(POLICIES).map(([n, c]) => [n, "{authenticated}", c]),
     );
 
-    for (const r of rows)
+    for (const r of rows) {
       for (const e of [r.qual, r.with_check].filter(Boolean)) {
         expect(e, r.policyname).toContain("authz.current_tenant_id()");
 
-        if (ownFile) expect(e, r.policyname).toContain("auth.uid()");
-        else {
+        if (ownFile) {
+          expect(e, r.policyname).toContain("auth.uid()");
+        } else {
           expect(e, r.policyname).toContain("account_links");
           expect(e, r.policyname).not.toContain("profile_id");
           expect(e, r.policyname).toContain(
@@ -305,6 +310,7 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
           );
         }
       }
+    }
 
     expect(
       rows.find((r) => r.cmd === "UPDATE")?.with_check,
@@ -336,8 +342,9 @@ describe.skipIf(!ADMIN_URL)("#2260 donor_feed_preferences own rows (R)", () => {
       ins("D1", "A"),
       upd("show_org_posts = false", "P1"),
       `delete from ${T} where id = ${q("P1")}`,
-    ])
+    ]) {
       expect((await as(anon, sql)).code, sql).toBe("42501");
+    }
   }
 
   it("1: U1 in tenant A reads exactly U1's row (D-18, AL-2678: the own row is the caller's account link to the donor's Party, so each fixture donor is linked as the migration backfills a donor that names a profile)", () =>

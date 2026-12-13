@@ -18,9 +18,13 @@ function splitTopLevel(expression: string): string[] {
   let current = "";
 
   for (const char of expression) {
-    if (char === "(") depth += 1;
+    if (char === "(") {
+      depth += 1;
+    }
 
-    if (char === ")") depth -= 1;
+    if (char === ")") {
+      depth -= 1;
+    }
 
     if (char === "," && depth === 0) {
       parts.push(current);
@@ -30,7 +34,9 @@ function splitTopLevel(expression: string): string[] {
     }
   }
 
-  if (current) parts.push(current);
+  if (current) {
+    parts.push(current);
+  }
 
   return parts;
 }
@@ -46,18 +52,32 @@ function matchesTerm(row: Row, term: string): boolean {
   const value = rest.join(".");
   const cell = row[column!];
 
-  if (op === "is") return value === "null" ? cell == null : false;
+  if (op === "is") {
+    return value === "null" ? cell == null : false;
+  }
 
-  if (cell == null) return false;
+  if (cell == null) {
+    return false;
+  }
+
   const text = String(cell);
 
-  if (op === "eq") return text === value;
+  if (op === "eq") {
+    return text === value;
+  }
 
-  if (op === "gte") return text >= value;
+  if (op === "gte") {
+    return text >= value;
+  }
 
-  if (op === "lte") return text <= value;
+  if (op === "lte") {
+    return text <= value;
+  }
 
-  if (op === "lt") return text < value;
+  if (op === "lt") {
+    return text < value;
+  }
+
   throw new Error("Unsupported filter term: " + term);
 }
 
@@ -96,7 +116,10 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
   }
 
   in(column: string, values: unknown[]) {
-    if (values.length > 150) throw new Error("Lookup exceeded 150 IDs");
+    if (values.length > 150) {
+      throw new Error("Lookup exceeded 150 IDs");
+    }
+
     this.filters.push((row) => values.includes(row[column]));
 
     return this;
@@ -161,7 +184,9 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
           const b = right[column];
 
           if (a == null || b == null) {
-            if (a == null && b == null) continue;
+            if (a == null && b == null) {
+              continue;
+            }
 
             return (a == null) === nullsFirst ? -1 : 1;
           }
@@ -171,7 +196,9 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
               ? a - b
               : String(a).localeCompare(String(b));
 
-          if (compared !== 0) return ascending ? compared : -compared;
+          if (compared !== 0) {
+            return ascending ? compared : -compared;
+          }
         }
 
         return 0;
@@ -182,7 +209,9 @@ export class QueryBuilder implements PromiseLike<{ data: Row[]; error: null }> {
       rows = rows.slice(this.rangeWindow.from, this.rangeWindow.to + 1);
     }
 
-    if (this.limitCount != null) rows = rows.slice(0, this.limitCount);
+    if (this.limitCount != null) {
+      rows = rows.slice(0, this.limitCount);
+    }
 
     return rows.slice(0, 1000);
   }

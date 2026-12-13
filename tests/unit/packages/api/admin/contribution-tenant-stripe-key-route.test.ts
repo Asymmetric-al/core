@@ -115,7 +115,9 @@ function tenantAdminAuthContext() {
 function makeSupabaseAdmin() {
   return {
     from: (table: string) => {
-      if (table !== "tenants") throw new Error(`unexpected table ${table}`);
+      if (table !== "tenants") {
+        throw new Error(`unexpected table ${table}`);
+      }
 
       return {
         select: () => ({

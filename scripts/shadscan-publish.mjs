@@ -49,10 +49,11 @@ export function validateSummary(summary) {
             ) ||
             !Array.isArray(app.failingRules))),
     )
-  )
+  ) {
     throw new Error(
       "The audit summary is missing, incomplete or out of range; no score will be published",
     );
+  }
 
   return summary;
 }
@@ -75,11 +76,15 @@ async function paginate(request, pathname) {
       `${pathname}${pathname.includes("?") ? "&" : "?"}per_page=100&page=${page}`,
     );
 
-    if (!Array.isArray(batch))
+    if (!Array.isArray(batch)) {
       throw new Error("GitHub returned an invalid reporting inventory");
+    }
+
     records.push(...batch);
 
-    if (batch.length < 100) return records;
+    if (batch.length < 100) {
+      return records;
+    }
   }
 
   throw new Error("GitHub reporting inventory exceeded its pagination bound");
@@ -91,10 +96,11 @@ async function publishBody(markdown, context, request) {
   if (
     !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repository) ||
     event.repository?.full_name !== repository
-  )
+  ) {
     throw new Error(
       "GitHub report target does not match the triggering repository",
     );
+  }
 
   const body = `${markdown}\n[Workflow run and raw report](${runUrl}).\n`.slice(
     0,
@@ -102,16 +108,19 @@ async function publishBody(markdown, context, request) {
   );
 
   if (eventName === "pull_request") {
-    if (event.pull_request?.head?.repo?.full_name !== repository)
+    if (event.pull_request?.head?.repo?.full_name !== repository) {
       return {
         published: false,
         reason:
           "Fork pull requests keep job-summary-only reporting: their token is read-only",
       };
+    }
+
     const number = event.pull_request.number;
 
-    if (!Number.isInteger(number) || number <= 0)
+    if (!Number.isInteger(number) || number <= 0) {
       throw new Error("Invalid pull request target");
+    }
 
     const comments = await paginate(
       request,
@@ -138,11 +147,12 @@ async function publishBody(markdown, context, request) {
     return { published: true, url: result.html_url };
   }
 
-  if (eventName !== "push" || ref !== "refs/heads/develop")
+  if (eventName !== "push" || ref !== "refs/heads/develop") {
     return {
       published: false,
       reason: "Only develop pushes update the tracked audit issue",
     };
+  }
 
   const issues = await paginate(
     request,
@@ -175,7 +185,10 @@ async function publishBody(markdown, context, request) {
   try {
     await request("GET", `/repos/${repository}/labels/shadscan`);
   } catch (error) {
-    if (error.status !== 404) throw error;
+    if (error.status !== 404) {
+      throw error;
+    }
+
     await request("POST", `/repos/${repository}/labels`, {
       name: "shadscan",
       description: "Shadscan UI audit",
@@ -224,8 +237,9 @@ export async function publishUnavailable(context, request, reason) {
 }
 
 async function githubRequest(method, pathname, body) {
-  if (!process.env.GH_TOKEN)
+  if (!process.env.GH_TOKEN) {
     throw new Error("GitHub reporting token is unavailable");
+  }
 
   const response = await fetch(`https://api.github.com${pathname}`, {
     method,
@@ -271,10 +285,12 @@ function workflowContext() {
 async function main() {
   const [mode, value, ...extra] = process.argv.slice(2);
 
-  if (!mode || extra.length)
+  if (!mode || extra.length) {
     throw new Error(
       "Usage: shadscan-publish.mjs report-directory | --unavailable [reason]",
     );
+  }
+
   const context = workflowContext();
   let markdown;
   let publish;
@@ -288,8 +304,9 @@ async function main() {
     markdown = renderUnavailable({ headSha: context.headSha, reason });
     publish = () => publishUnavailable(context, githubRequest, reason);
   } else {
-    if (value !== undefined)
+    if (value !== undefined) {
       throw new Error("Usage: shadscan-publish.mjs report-directory");
+    }
 
     const summary = validateSummary(
       JSON.parse(
@@ -301,8 +318,10 @@ async function main() {
     publish = () => publishSummary(summary, context, githubRequest);
   }
 
-  if (process.env.GITHUB_STEP_SUMMARY)
+  if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, markdown);
+  }
+
   const result = await publish();
   console.log(
     result.published

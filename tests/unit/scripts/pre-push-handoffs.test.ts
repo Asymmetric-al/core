@@ -42,15 +42,18 @@ function git(cwd: string, args: string[], env = process.env): string {
     env: isolatedEnv,
   });
 
-  if (result.status !== 0) throw new Error(result.stderr);
+  if (result.status !== 0) {
+    throw new Error(result.stderr);
+  }
 
   return result.stdout.trim();
 }
 
 describe("feature branch handoffs", () => {
   afterEach(() => {
-    for (const dir of created.splice(0))
+    for (const dir of created.splice(0)) {
       rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("requires full preflight for an authorized production-targeting push", () => {

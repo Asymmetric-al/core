@@ -122,8 +122,9 @@ describe("Core design-system lint", () => {
       "no-inline-styles",
       "no-unknown-classes",
       "require-static-classes",
-    ])
+    ]) {
       expect(config.rules[`shadcn/${name}`]?.[0]).toBe(2);
+    }
   });
 
   it("does not grant new shared feature files primitive authoring privileges", async () => {
@@ -159,8 +160,9 @@ describe("Core design-system lint", () => {
         "no-arbitrary-values",
         "no-inline-styles",
         "no-unknown-classes",
-      ])
+      ]) {
         expect(config.rules[`shadcn/${name}`][0]).toBe(2);
+      }
     }
   });
 

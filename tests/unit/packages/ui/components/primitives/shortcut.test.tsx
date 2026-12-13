@@ -53,7 +53,9 @@ const plain = (text: string | null | undefined) =>
 
 /** A real key press goes to the focused element, so focus first. */
 function press(target: Element | null, init: KeyboardEventInit) {
-  if (target instanceof HTMLElement) target.focus();
+  if (target instanceof HTMLElement) {
+    target.focus();
+  }
 
   const event = new KeyboardEvent("keydown", {
     bubbles: true,

@@ -86,7 +86,9 @@ function runDigestTest(env: Record<string, string>): Promise<ChildRun> {
   const childEnv: NodeJS.ProcessEnv = {};
 
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(VITEST|TINYPOOL)/.test(key)) childEnv[key] = value;
+    if (!/^(VITEST|TINYPOOL)/.test(key)) {
+      childEnv[key] = value;
+    }
   }
 
   Object.assign(childEnv, env, { CI: "1", FORCE_COLOR: "0", NO_COLOR: "1" });

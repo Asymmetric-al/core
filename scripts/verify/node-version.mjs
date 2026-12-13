@@ -7,8 +7,10 @@ const pinPath = new URL("../../.node-version", import.meta.url);
 export function validateNodeVersion(version, approved) {
   const minimum = /^(\d+)\.(\d+)\.(\d+)$/.exec(approved);
 
-  if (!minimum)
+  if (!minimum) {
     throw new Error("Invalid approved Node.js pin in .node-version");
+  }
+
   const current = /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version);
 
   const valid =

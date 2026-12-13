@@ -118,9 +118,13 @@ function headersFor(rules: Rule[], pathname: string): Record<string, string> {
       delimiter: "/",
     });
 
-    if (!pattern.test(pathname)) continue;
+    if (!pattern.test(pathname)) {
+      continue;
+    }
 
-    for (const { key, value } of rule.headers) sent[key.toLowerCase()] = value;
+    for (const { key, value } of rule.headers) {
+      sent[key.toLowerCase()] = value;
+    }
   }
 
   return sent;
@@ -143,7 +147,9 @@ beforeEach(() => {
   vi.stubEnv("VERCEL_ENV", "");
   vi.stubEnv("VERCEL_TARGET_ENV", "");
 
-  for (const [name, value] of Object.entries(ENV)) vi.stubEnv(name, value);
+  for (const [name, value] of Object.entries(ENV)) {
+    vi.stubEnv(name, value);
+  }
 });
 
 afterEach(() => {
@@ -413,7 +419,10 @@ describe.each(["off", "on"] as const)(
   "the browser's permissions, routing %s (AL-2671 N6 part 3b, fix round)",
   (mode) => {
     beforeEach(() => {
-      if (mode === "off") return;
+      if (mode === "off") {
+        return;
+      }
+
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("FRONT_ADMIN_ORIGIN", "https://admin.example.test");
       vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://missionary.example.test");

@@ -52,8 +52,9 @@ function unwrittenBatchFixture(operation: string, ageMinutes: number) {
     from(table: string) {
       return Object.assign(reads.from(table), {
         update(payload: Record<string, unknown>) {
-          if (table === "contribution_operation_batches")
+          if (table === "contribution_operation_batches") {
             batchUpdates.push(payload);
+          }
 
           const done = Object.assign(Promise.resolve({ error: null }), {
             eq: () => done,

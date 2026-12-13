@@ -55,8 +55,10 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
   const rpc = async (fn: string, args: Record<string, unknown>) => {
     const sql = WRAPPERS[fn];
 
-    if (!sql)
+    if (!sql) {
       return { data: null, error: { code: "XX000", message: `unwired ${fn}` } };
+    }
+
     const name = String(args.p_step);
     wire.calls.push(name);
     await role(db, null);
@@ -92,8 +94,10 @@ function onDatabase(db: pg.Client, who: { actor: GuestActor | null }) {
     sendFirst: async (operationId: string) => {
       counts.sendFirst += 1;
 
-      if (!sent.has(operationId))
+      if (!sent.has(operationId)) {
         sent.set(operationId, `pi_http${sent.size + 1}`);
+      }
+
       const paymentIntentId = sent.get(operationId)!;
       await role(db, null);
       await db.query(
@@ -387,10 +391,12 @@ describe.skipIf(!ADMIN_URL)(
             { fundId: hidden },
             { fundId: inactive },
             { missionaryId: randomUUID() },
-          ])
+          ]) {
             answers.push(
               await http.read({ targets: [target], surface: "donor_account" }),
             );
+          }
+
           expect(answers).toEqual(
             answers.map(() => ({
               status: 503,
@@ -420,8 +426,9 @@ describe.skipIf(!ADMIN_URL)(
         const who: { actor: GuestActor | null } = { actor: actorOf(g) };
         const http = onDatabase(db, who);
         http.wire.after = async (name, nth) => {
-          if (name === "check" && nth === 1)
+          if (name === "check" && nth === 1) {
             await revoke(db, g.assignments[w.A.tenant]!);
+          }
         };
 
         const before = await writes(db, [w.A.tenant]);

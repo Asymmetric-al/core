@@ -22,8 +22,9 @@ export function SupportSnoozeMenuRequestProvider({
     requestedId: string | null;
   }>({ selection: selectedConversationId, requestedId: null });
 
-  if (requestState.selection !== selectedConversationId)
+  if (requestState.selection !== selectedConversationId) {
     setRequestState({ selection: selectedConversationId, requestedId: null });
+  }
 
   const value: SnoozeMenuRequest = {
     requestedId:

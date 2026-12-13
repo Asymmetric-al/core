@@ -51,7 +51,10 @@ describe.skipIf(!ADMIN_URL)(
     const sessions: pg.Client[] = [];
     beforeAll(() => db.connect());
     afterAll(async () => {
-      for (const s of sessions) await s.end().catch(() => {});
+      for (const s of sessions) {
+        await s.end().catch(() => {});
+      }
+
       await db.end();
     });
 
@@ -87,7 +90,10 @@ describe.skipIf(!ADMIN_URL)(
           [waiter, holder],
         );
 
-        if (r.rows[0].blocked) return;
+        if (r.rows[0].blocked) {
+          return;
+        }
+
         await new Promise((done) => setTimeout(done, 25));
       }
 
@@ -108,14 +114,19 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       for (let i = 0; i < 400; i += 1) {
-        if (done) return;
+        if (done) {
+          return;
+        }
 
         const r = await db.query(
           "SELECT cardinality(pg_blocking_pids($1)) > 0 AS blocked",
           [waiter],
         );
 
-        if (r.rows[0].blocked) return;
+        if (r.rows[0].blocked) {
+          return;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 25));
       }
 
@@ -158,11 +169,17 @@ describe.skipIf(!ADMIN_URL)(
       try {
         await body(fx);
       } finally {
-        for (const s of sessions.splice(0)) await s.end().catch(() => {});
+        for (const s of sessions.splice(0)) {
+          await s.end().catch(() => {});
+        }
+
         await role(db, null);
         await db.query("ROLLBACK").catch(() => {});
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await removeTwoTenants(db, fx);
         await db.query(
           "DELETE FROM auth.users WHERE email LIKE 'rest1-%@example.test'",
@@ -177,7 +194,10 @@ describe.skipIf(!ADMIN_URL)(
         const value = await step();
         await role(db, null);
 
-        for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+        for (const statement of GUARD_TEST_REVOKES) {
+          await db.query(statement);
+        }
+
         await db.query("COMMIT");
 
         return value;
@@ -291,11 +311,12 @@ describe.skipIf(!ADMIN_URL)(
       return commit(async () => {
         const lines = [];
 
-        for (let i = 0; i < reasons; i += 1)
+        for (let i = 0; i < reasons; i += 1) {
           lines.push({
             missionary: await worker(db, fx.A, "restricted"),
             amount: 5000,
           });
+        }
 
         if (reasons > 1) {
           await role(db, null);

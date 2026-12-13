@@ -38,10 +38,11 @@ describe("response caching", () => {
       "/api/console/issues/2233",
       "/_next/data/x.json",
       "/_next/image",
-    ])
+    ]) {
       expect(await header(pathname, "Cache-Control"), pathname).toBe(
         "no-store",
       );
+    }
   });
 
   it("leaves hashed build assets to Next's own immutable caching", async () => {
@@ -49,8 +50,9 @@ describe("response caching", () => {
       "/_next/static/chunks/369-831b97ea4503fd41.js",
       "/_next/static/css/bbc47d5c80d08977.css",
       "/_next/static/media/8a1d8947e5852e30.p.woff2",
-    ])
+    ]) {
       expect(await header(pathname, "Cache-Control"), pathname).toBeUndefined();
+    }
   });
 
   it("keeps the security headers on every response", async () => {

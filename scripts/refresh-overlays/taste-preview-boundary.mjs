@@ -10,10 +10,11 @@ export function requirePreviewUrl(target) {
     );
   }
 
-  if (!["http:", "https:"].includes(url.protocol))
+  if (!["http:", "https:"].includes(url.protocol)) {
     throw new Error(
       "Browser inspection requires an explicit HTTP(S) dev-server URL.",
     );
+  }
 
   return url.href;
 }
@@ -24,8 +25,9 @@ export function sceneScreenshotName(sceneIndex, viewport) {
     sceneIndex < 0 ||
     sceneIndex > 1000000 ||
     !["desktop", "phone"].includes(viewport)
-  )
+  ) {
     throw new Error("Invalid scene screenshot identity");
+  }
 
   return `scene-${sceneIndex + 1}-${viewport}.jpg`;
 }

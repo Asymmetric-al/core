@@ -36,10 +36,13 @@ describe("PDF package dependency boundaries", () => {
     const selected = new Set<string>();
 
     for (const row of Object.values(parsed.config.packages)) {
-      if (!Array.isArray(row) || typeof row[0] !== "string") continue;
+      if (!Array.isArray(row) || typeof row[0] !== "string") {
+        continue;
+      }
 
-      if (row[0].startsWith("@tiptap/"))
+      if (row[0].startsWith("@tiptap/")) {
         selected.add(row[0].slice(row[0].lastIndexOf("@") + 1));
+      }
     }
 
     const ui = JSON.parse(

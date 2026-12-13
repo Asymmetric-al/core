@@ -89,8 +89,9 @@ describe("Core shared theme discovery", () => {
             prop.startsWith("--color-") &&
             value !== "initial" &&
             !prop.includes("*")
-          )
+          ) {
             expectedTokens.add(prop.slice("--color-".length));
+          }
         });
       },
     );

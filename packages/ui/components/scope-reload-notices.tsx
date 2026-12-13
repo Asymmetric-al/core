@@ -22,7 +22,9 @@ import { Button, ButtonLink } from "./shadcn/button";
 function ScopeReloadView({ stuck, reload, homeHref }: ScopeReloadViewProps) {
   const reloadButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (stuck) reloadButton.current?.focus();
+    if (stuck) {
+      reloadButton.current?.focus();
+    }
   }, [stuck]);
 
   return (

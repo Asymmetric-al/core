@@ -102,7 +102,10 @@ export function stubServer(
   const nextFault = async () => {
     const fault = faults.shift();
 
-    if (typeof fault !== "object") return fault;
+    if (typeof fault !== "object") {
+      return fault;
+    }
+
     await fault.wait;
 
     return fault.then;
@@ -140,32 +143,43 @@ export function stubServer(
         (typeof version !== "number" ||
           !Number.isInteger(version) ||
           version < 1))
-    )
+    ) {
       return refuse(400, "Invalid review");
+    }
 
     if (
       decision !== "approve" &&
       (reason === undefined || normalizesToNothing(reason))
-    )
+    ) {
       return refuse(400, "Give a reason.");
+    }
 
-    if (decision !== "withdraw" && version === undefined)
+    if (decision !== "withdraw" && version === undefined) {
       return refuse(400, "Reload the update before you review it.");
+    }
+
     const post = stored().find((item) => url.includes(`/${item.id}/review`));
 
-    if (!post) return refuse(403, "You can’t review this update.");
+    if (!post) {
+      return refuse(403, "You can’t review this update.");
+    }
 
-    if (decision === "approve" && post.review_state !== "submitted")
+    if (decision === "approve" && post.review_state !== "submitted") {
       return refuse(409, "Only a submitted update can be approved");
+    }
 
-    if (decision === "reject" && post.review_state !== "submitted")
+    if (decision === "reject" && post.review_state !== "submitted") {
       return refuse(409, "Only a submitted update can be rejected");
+    }
 
-    if (decision === "withdraw" && post.review_state === "withdrawn")
+    if (decision === "withdraw" && post.review_state === "withdrawn") {
       return refuse(409, "The update is already withdrawn");
+    }
 
-    if (decision !== "withdraw" && version !== post.content_version)
+    if (decision !== "withdraw" && version !== post.content_version) {
       return refuse(409, "The update changed since it was read");
+    }
+
     Object.assign(post, {
       review_state:
         decision === "approve"
@@ -186,32 +200,49 @@ export function stubServer(
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       sent.push({ url, method, body });
 
-      if (url.includes("/profile-revisions"))
+      if (url.includes("/profile-revisions")) {
         return answers.profileDecision?.() ?? refuse(404, "Revision not found");
+      }
 
       if (url.includes("/review")) {
-        if (answers.review) return answers.review();
+        if (answers.review) {
+          return answers.review();
+        }
+
         const fault = await nextFault();
 
-        if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+        if (fault === "fail") {
+          return refuse(500, NOTHING_CHANGED);
+        }
 
-        if (fault === "forbidden")
+        if (fault === "forbidden") {
           return refuse(403, "You can’t review this update.");
+        }
 
-        if (fault === "dropped") throw new TypeError("Failed to fetch");
+        if (fault === "dropped") {
+          throw new TypeError("Failed to fetch");
+        }
+
         const answer = decide(url, body);
 
-        if (answer !== "commit") return answer;
+        if (answer !== "commit") {
+          return answer;
+        }
 
-        if (fault === "lost") throw new TypeError("Failed to fetch");
+        if (fault === "lost") {
+          throw new TypeError("Failed to fetch");
+        }
 
         return Response.json({ success: true });
       }
 
-      if (answers.policy) return answers.policy();
+      if (answers.policy) {
+        return answers.policy();
+      }
 
-      if (!identity.capabilities.includes("safety.restrict_publication"))
+      if (!identity.capabilities.includes("safety.restrict_publication")) {
         return refuse(403, "Forbidden: requires safety.restrict_publication");
+      }
 
       const { ministryAssignmentId, path, mode, reason } = (body ?? {}) as {
         ministryAssignmentId?: unknown;
@@ -227,25 +258,35 @@ export function stubServer(
         (mode !== "review" && mode !== "automatic") ||
         typeof reason !== "string" ||
         reason.length > 500
-      )
+      ) {
         return refuse(400, "Invalid policy");
+      }
 
-      if (normalizesToNothing(reason)) return refuse(400, "Give a reason.");
+      if (normalizesToNothing(reason)) {
+        return refuse(400, "Give a reason.");
+      }
 
       if (
         !stored().some(
           (post) => post.ministry_assignment_id === ministryAssignmentId,
         )
-      )
+      ) {
         return refuse(
           403,
           "You can’t change this missionary’s publication policy.",
         );
+      }
+
       const fault = await nextFault();
 
-      if (fault === "fail") return refuse(500, NOTHING_CHANGED);
+      if (fault === "fail") {
+        return refuse(500, NOTHING_CHANGED);
+      }
 
-      if (fault === "dropped") throw new TypeError("Failed to fetch");
+      if (fault === "dropped") {
+        throw new TypeError("Failed to fetch");
+      }
+
       policies.set(`${ministryAssignmentId}:${path}`, {
         ministry_assignment_id: ministryAssignmentId,
         path,
@@ -253,38 +294,47 @@ export function stubServer(
         reason,
       });
 
-      if (fault === "lost") throw new TypeError("Failed to fetch");
+      if (fault === "lost") {
+        throw new TypeError("Failed to fetch");
+      }
 
       return Response.json({ success: true });
     }
 
-    if (reads.fail) return refuse(500, "Could not load moderation data.");
+    if (reads.fail) {
+      return refuse(500, "Could not load moderation data.");
+    }
 
-    if (url.includes("/profile-revisions"))
+    if (url.includes("/profile-revisions")) {
       return (
         answers.profiles?.() ?? Response.json({ revisions: [], hasMore: false })
       );
+    }
 
-    if (url.includes("comments"))
+    if (url.includes("comments")) {
       return Response.json({ comments: [], total: 0 });
+    }
 
-    if (url.includes("publication-policies") && answers.policies)
+    if (url.includes("publication-policies") && answers.policies) {
       return answers.policies();
+    }
 
-    if (url.includes("publication-policies"))
+    if (url.includes("publication-policies")) {
       return Response.json({ policies: [...policies.values()] });
+    }
 
     const waiting = stored().filter(
       (post) =>
         post.status === "published" && post.review_state === "submitted",
     );
 
-    if (url.includes("reviewState=submitted"))
+    if (url.includes("reviewState=submitted")) {
       return Response.json({
         posts: waiting,
         total: waiting.length,
         stats: { total: 3, flagged: 0, hidden: 0, waiting: waiting.length },
       });
+    }
 
     return Response.json({
       posts: stored(),

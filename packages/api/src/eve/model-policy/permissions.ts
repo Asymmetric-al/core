@@ -35,7 +35,9 @@ export async function assertEveModelPolicyPermission(input: {
   supabaseAdmin?: AdminSupabaseClient;
   target?: string;
 }): Promise<void> {
-  if (await canManageEveModelPolicy(input)) return;
+  if (await canManageEveModelPolicy(input)) {
+    return;
+  }
 
   await traceBlockedEveControlDecision({
     sessionClient: input.sessionClient,

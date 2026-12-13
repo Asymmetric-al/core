@@ -50,7 +50,9 @@ async function command(
 ): Promise<unknown> {
   const { data, error } = await commandClient(sessionClient).rpc(fn, args);
 
-  if (error) launchRefusal(error);
+  if (error) {
+    launchRefusal(error);
+  }
 
   return data;
 }
@@ -158,7 +160,9 @@ export async function activateEveLaunchManifest(input: {
     tenantId: input.auth.tenantId,
   });
 
-  if (!manifest) throw new ApiHttpError(404, "Launch manifest was not found.");
+  if (!manifest) {
+    throw new ApiHttpError(404, "Launch manifest was not found.");
+  }
 
   const evaluation = evaluateEveLaunchReadiness({
     document: manifest.document,

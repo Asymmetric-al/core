@@ -58,12 +58,16 @@ export const migrationBatch = () =>
 
 /** Non-test source files under principal/** (relative paths). */
 export function principalSources(dir = PRINCIPAL_DIR): string[] {
-  if (!existsSync(dir)) return [];
+  if (!existsSync(dir)) {
+    return [];
+  }
 
   return readdirSync(dir).flatMap((n) => {
     const p = `${dir}/${n}`;
 
-    if (statSync(p).isDirectory()) return principalSources(p);
+    if (statSync(p).isDirectory()) {
+      return principalSources(p);
+    }
 
     return /\.(ts|tsx|mts)$/.test(n) && !/\.(test|spec)\.tsx?$/.test(n)
       ? [p]

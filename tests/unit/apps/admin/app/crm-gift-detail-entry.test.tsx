@@ -83,7 +83,9 @@ function syncMockSearchFromRouterUrl(url: string) {
   const queryIndex = url.indexOf("?");
   mockSearch = queryIndex >= 0 ? url.slice(queryIndex + 1) : "";
 
-  for (const listener of routeListeners) listener();
+  for (const listener of routeListeners) {
+    listener();
+  }
 }
 
 vi.mock("next/navigation", async () => {

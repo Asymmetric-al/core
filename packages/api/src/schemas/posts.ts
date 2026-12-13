@@ -40,7 +40,10 @@ const postMediaSchema = z
       url: z.string().transform((url, context) => {
         const path = custodyImagePath(url);
 
-        if (path) return path;
+        if (path) {
+          return path;
+        }
+
         context.addIssue({
           code: "custom",
           message: "Media must be an image uploaded for this update",
@@ -56,7 +59,10 @@ const postMediaSchema = z
   .max(10);
 
 const optionalTitle = z.preprocess((value) => {
-  if (typeof value !== "string") return value;
+  if (typeof value !== "string") {
+    return value;
+  }
+
   const trimmed = value.trim();
 
   return trimmed.length > 0 ? trimmed : undefined;
@@ -82,7 +88,10 @@ export const postUpdateSchema = z
   .object({
     title: z
       .preprocess((value) => {
-        if (typeof value !== "string") return value;
+        if (typeof value !== "string") {
+          return value;
+        }
+
         const trimmed = value.trim();
 
         return trimmed.length > 0 ? trimmed : null;

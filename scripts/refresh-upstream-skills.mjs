@@ -1628,8 +1628,10 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     // inside the first example spec's fenced heading.
     const frontmatter = /^---\n[\s\S]*?\n---\n/.exec(content);
 
-    if (!frontmatter)
+    if (!frontmatter) {
       throw new Error(`OpenSpec skill requires frontmatter: ${skillName}`);
+    }
+
     const after = content.slice(frontmatter[0].length).trimStart();
     await writeFile(
       skillPath,
@@ -1828,7 +1830,10 @@ function findCompatibilitySearch(content, search, cursor) {
   if (typeof search === "string") {
     const index = content.indexOf(search, cursor);
 
-    if (index !== -1) return { index, length: search.length };
+    if (index !== -1) {
+      return { index, length: search.length };
+    }
+
     // Prettier can realign a table after a reviewed cell changes. Require the
     // same escaped source words while tolerating formatting whitespace.
     const match = whitespaceFlexiblePattern(search).exec(content.slice(cursor));
@@ -2028,7 +2033,10 @@ async function ensureOpenSpecWrapperPermission(skillName, targetRoot) {
 }
 
 async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
-  if (!openspecSkillNames.includes(skillName)) return;
+  if (!openspecSkillNames.includes(skillName)) {
+    return;
+  }
+
   const skillPath = path.join(targetRoot, "SKILL.md");
   let content = await readFile(skillPath, "utf8");
   content = content.replace(
@@ -2292,10 +2300,12 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
     /--store|openspec store list|run that command instead|install it with `openspec config profile`|offer to set it up with `openspec init`/.test(
       content,
     )
-  )
+  ) {
     throw new Error(
       `Unsupported OpenSpec routing in ${skillName}; reconcile Core's local-only workflow before refreshing.`,
     );
+  }
+
   // Make the upstream inline and fenced command examples runnable from Core.
   content = content.replace(
     /(^[ \t]*|`)openspec (?=(?:list|show|status|instructions|context|new|lifecycle|validate|schemas|archive|templates)\b)/gm,
@@ -2876,10 +2886,11 @@ async function listFilesRecursively(rootDir, currentDir = rootDir) {
       files.push(...(await listFilesRecursively(rootDir, absolutePath)));
     } else if (entry.isFile()) {
       files.push(absolutePath);
-    } else
+    } else {
       throw new UnsafeSkillSourceError(
         `Refusing non-regular skill entry: ${absolutePath}`,
       );
+    }
   }
 
   return files;
@@ -2920,7 +2931,9 @@ async function formatSkillTarget(targetRoot) {
     const content = await readFile(file, "utf8");
     const formatted = await formatSource(file, content, "managed");
 
-    if (formatted !== content) await writeFile(file, formatted, "utf8");
+    if (formatted !== content) {
+      await writeFile(file, formatted, "utf8");
+    }
   }
 }
 
@@ -3117,20 +3130,22 @@ async function prepareGithubSkillRefresh({
   assertPathInside(canonicalRoot, to, `${group.name} target`);
 
   if (!(await fileExists(upstreamSkillFile))) {
-    if (group.reviewedCommit)
+    if (group.reviewedCommit) {
       throw new Error(
         "Missing required reviewed upstream skill: " + upstreamSkillFile,
       );
+    }
 
     return null;
   }
 
   // `cp` copies a link as a link. A linked skill directory would make the
   // staging path a link, and every later write would follow it out of the tree.
-  if (!(await lstat(upstreamSkillDir)).isDirectory())
+  if (!(await lstat(upstreamSkillDir)).isDirectory()) {
     throw new Error(
       "Upstream skill source must be a real directory: " + upstreamSkillDir,
     );
+  }
 
   if (group.source === "cloudflare/security-audit-skill") {
     try {
@@ -3161,8 +3176,10 @@ async function prepareGithubSkillRefresh({
       group.defaultCoreOverlay &&
       (await fileExists(path.join(to, "SKILL.md"))) &&
       !existingOverlay
-    )
+    ) {
       throw new Error("Missing required Core overlay for " + skillName);
+    }
+
     const preservedCoreOverlay = existingOverlay ?? group.defaultCoreOverlay;
     await formatSkillTarget(staging);
     await restoreCoreOverlay(staging, preservedCoreOverlay, skillName);
@@ -3210,10 +3227,11 @@ async function assertRegularGitSources(cloneDir, commit, group) {
   for (const name of group.skillNames) {
     const skillPath = path.posix.join(group.sourceRoot, name);
 
-    if ((await pathEntry(path.join(cloneDir, skillPath)))?.isSymbolicLink())
+    if ((await pathEntry(path.join(cloneDir, skillPath)))?.isSymbolicLink()) {
       throw new UnsafeSkillSourceError(
         "Upstream skill source must be a real directory: " + skillPath,
       );
+    }
   }
 
   const parents = new Set();
@@ -3221,17 +3239,19 @@ async function assertRegularGitSources(cloneDir, commit, group) {
   for (const file of importedPaths) {
     const parts = file.split("/");
 
-    for (let length = 1; length < parts.length; length++)
+    for (let length = 1; length < parts.length; length++) {
       parents.add(parts.slice(0, length).join("/"));
+    }
   }
 
   for (const parent of parents) {
     const entry = await pathEntry(path.join(cloneDir, parent));
 
-    if (entry && !entry.isDirectory())
+    if (entry && !entry.isDirectory()) {
       throw new UnsafeSkillSourceError(
         `Upstream skill source must use regular directories: ${parent}`,
       );
+    }
   }
 
   const modes = runGit(
@@ -3253,10 +3273,11 @@ async function assertRegularGitSources(cloneDir, commit, group) {
     modes
       .split("\0")
       .some((mode) => mode && mode !== "100644" && mode !== "100755")
-  )
+  ) {
     throw new UnsafeSkillSourceError(
       "Upstream skill sources must contain only regular files",
     );
+  }
 }
 
 /**
@@ -3281,10 +3302,12 @@ async function refreshGithubGroup(group, lockfile) {
     // Maintainers can rerun this command to pull newer upstream content without
     // manually copy-pasting skill files from GitHub.
     if (group.reviewedCommit) {
-      if (!/^[a-f0-9]{40}$/u.test(group.reviewedCommit))
+      if (!/^[a-f0-9]{40}$/u.test(group.reviewedCommit)) {
         throw new Error(
           "Reviewed source commit must be a complete immutable SHA",
         );
+      }
+
       const hooks = path.join(tempRoot, "disabled-hooks");
       runGit(["init", "--quiet", cloneDir], "initialize reviewed source");
       runGit(
@@ -3326,8 +3349,10 @@ async function refreshGithubGroup(group, lockfile) {
       { capture: true },
     );
 
-    if (group.reviewedCommit && commitSha !== group.reviewedCommit)
+    if (group.reviewedCommit && commitSha !== group.reviewedCommit) {
       throw new Error("Reviewed source commit mismatch for " + group.name);
+    }
+
     await assertRegularGitSources(cloneDir, commitSha, group);
     const preparedRefreshes = [];
     const lockEntries = new Map();
@@ -3448,8 +3473,10 @@ async function refreshGithubGroups(groups, { focused }) {
         isIncompleteSkillRefreshRollbackError(error) ||
         error instanceof SourceFormatError ||
         error instanceof UnsafeSkillSourceError
-      )
+      ) {
         throw error;
+      }
+
       console.warn(
         `[warn] skipping ${group.name} (${group.skillNames.join(", ")}): ${error instanceof Error ? error.message : String(error)}`,
       );
@@ -3569,10 +3596,12 @@ async function prepareSkillRefresh({ skillName, from, preserve = [] }) {
     );
   }
 
-  if (!(await lstat(from)).isDirectory())
+  if (!(await lstat(from)).isDirectory()) {
     throw new UnsafeSkillSourceError(
       `Refusing non-directory skill source: ${from}`,
     );
+  }
+
   await listFilesRecursively(from);
   await assertRefreshSourceCompatibility(skillName, from);
 
@@ -3677,7 +3706,10 @@ async function commitFileUpdates(updates) {
       try {
         original = await readFile(targetPath);
       } catch (error) {
-        if (getErrorCode(error) !== "ENOENT") throw error;
+        if (getErrorCode(error) !== "ENOENT") {
+          throw error;
+        }
+
         originals.set(targetPath, null);
         continue;
       }
@@ -3698,8 +3730,11 @@ async function commitFileUpdates(updates) {
       const backup = originals.get(targetPath);
 
       try {
-        if (backup === null) await rm(targetPath, { force: true });
-        else await writeFileAtomically(targetPath, await readFile(backup));
+        if (backup === null) {
+          await rm(targetPath, { force: true });
+        } else {
+          await writeFileAtomically(targetPath, await readFile(backup));
+        }
       } catch (rollbackError) {
         rollbackErrors.push(
           new Error(
@@ -3722,7 +3757,9 @@ async function commitFileUpdates(updates) {
   } finally {
     if (!preserveBackups) {
       for (const backup of originals.values()) {
-        if (backup === null) continue;
+        if (backup === null) {
+          continue;
+        }
 
         try {
           await rm(backup, { force: true });
@@ -3741,7 +3778,10 @@ async function pathEntry(targetPath) {
   try {
     return await lstat(targetPath);
   } catch (error) {
-    if (getErrorCode(error) === "ENOENT") return null;
+    if (getErrorCode(error) === "ENOENT") {
+      return null;
+    }
+
     throw error;
   }
 }
@@ -3809,7 +3849,10 @@ async function swapPreparedRefresh(preparedRefresh) {
   const swappedRefresh = { ...preparedRefresh, backup, hasBackup };
 
   try {
-    if (hasBackup) await rm(to, { recursive: true, force: true });
+    if (hasBackup) {
+      await rm(to, { recursive: true, force: true });
+    }
+
     await moveDirectory(staging, to);
   } catch (error) {
     const destination = await pathEntry(to);

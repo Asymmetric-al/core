@@ -352,7 +352,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     await db.query("begin");
 
     try {
-      if (sql) await db.query(sql);
+      if (sql) {
+        await db.query(sql);
+      }
+
       const r = await queryTenantRlsCatalog(db);
 
       const snapshot = JSON.parse(
@@ -526,14 +529,17 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
           : json(ANON_DEFINER_ALLOWLIST_PATH),
       );
 
-      if (expected.length) expect(planted(r.failures)).toEqual(expected);
-      else
+      if (expected.length) {
+        expect(planted(r.failures)).toEqual(expected);
+      } else {
         expect(
           r.failures.map((f: Failure) => `${f.code} ${f.function ?? f.table}`),
         ).toEqual([
           "DEFINER_PUBLIC_EXECUTE public.handle_new_user()",
           "DEFINER_ANON_EXECUTE public.handle_new_user()",
         ]);
+      }
+
       expect(r.ok).toBe(false);
     },
   );

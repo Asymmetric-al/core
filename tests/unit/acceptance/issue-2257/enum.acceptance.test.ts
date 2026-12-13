@@ -57,8 +57,10 @@ describe("#2257 criteria 1, 7: party-values migration", () => {
       /pg_enum/,
       /ORDER BY[^;]*enumsortorder/i,
       /RAISE EXCEPTION/i,
-    ])
+    ]) {
       expect(block).toMatch(re);
+    }
+
     expect(block).toMatch(
       /enumlabel\s*::\s*text|CAST\([^)]*enumlabel\s+AS\s+text/i,
     );

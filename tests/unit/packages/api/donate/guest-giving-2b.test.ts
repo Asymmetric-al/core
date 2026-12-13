@@ -79,16 +79,18 @@ function intake(
     const fn = logical(asked, args);
     calls.push({ fn, args });
 
-    if (fn === "check_signed_in_repeat_gift")
+    if (fn === "check_signed_in_repeat_gift") {
       return { data: { state: "clear" }, error: null };
+    }
 
-    if (fn === "take_intake_attempt")
+    if (fn === "take_intake_attempt") {
       return (
         over.attempt ?? {
           data: { admitted: true, retry_after_seconds: null },
           error: null,
         }
       );
+    }
 
     return (
       over.begin ?? {

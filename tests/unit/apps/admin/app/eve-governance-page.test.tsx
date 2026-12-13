@@ -104,8 +104,9 @@ describe("Eve governance admin view", () => {
       view.getByRole("button", { name: "Updating… All automation" }),
     ).toBeTruthy();
 
-    for (const control of view.getAllByRole("button"))
+    for (const control of view.getAllByRole("button")) {
       expect(control).toHaveProperty("disabled", true);
+    }
   });
 
   it("makes disabled, emergency, and policy status visible", () => {

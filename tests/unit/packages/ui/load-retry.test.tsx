@@ -94,7 +94,9 @@ function failToLoad(page: ReactNode, { focus = true } = {}) {
   const view = render(page);
   const button = screen.getByRole("button", { name: "Try again" });
 
-  if (focus) act(() => button.focus());
+  if (focus) {
+    act(() => button.focus());
+  }
 
   return { view, button, alert: screen.getByRole("alert") };
 }

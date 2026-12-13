@@ -48,7 +48,9 @@ function ordered(rows: Row[], key: Key, descending: boolean) {
     .sort((a, b) => {
       const by = compare(key(a), key(b));
 
-      if (by !== 0) return descending ? -by : by;
+      if (by !== 0) {
+        return descending ? -by : by;
+      }
 
       return compare(String(a.id), String(b.id));
     })
@@ -67,7 +69,10 @@ describe.skipIf(!ADMIN_URL)(
     const PEOPLE = ["staff", "care", "admin", "other"] as const;
 
     async function tx<T>(fn: () => Promise<T>) {
-      for (const k of Object.keys(id)) delete id[k];
+      for (const k of Object.keys(id)) {
+        delete id[k];
+      }
+
       await db.query("begin");
 
       try {
@@ -408,11 +413,12 @@ describe.skipIf(!ADMIN_URL)(
             [key(worker), id.T, party],
           );
 
-          if (profile)
+          if (profile) {
             await db.query(
               "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
               [id.T, profile, party],
             );
+          }
         }
 
         await pledge({ id: key("known"), donor: jordan, amount: 1000 });
@@ -520,8 +526,10 @@ describe.skipIf(!ADMIN_URL)(
           ["paused", 99999, "monthly", "usd"],
           ["cancelled", 99999, "monthly", "usd"],
           [null, 99999, "monthly", "usd"],
-        ] as const)
+        ] as const) {
           await pledge({ status, amount, frequency, currency });
+        }
+
         const page = await relationships("staff");
         expect(page.report!.activeCommitments).toEqual({
           monthlyByCurrency: [
@@ -606,14 +614,17 @@ describe.skipIf(!ADMIN_URL)(
 
     it("pages exactly over tied sort keys in either direction and every sort field: disjoint, complete, in the order an independent comparator over the whole set gives, ending on the unique id; totalCount is the filtered set and the report the whole authorized set (fix round F11: compared in the order returned; red on a function that ignores the sort)", () =>
       tx(async () => {
-        for (let i = 0; i < 37; i += 1)
+        for (let i = 0; i < 37; i += 1) {
           await donor(`Tied ${i % 3}`, {
             status: i % 2 ? "active" : null,
             spouse: i % 5 === 0 ? "Spouse" : null,
           });
+        }
 
-        for (let i = 0; i < 11; i += 1)
+        for (let i = 0; i < 11; i += 1) {
           await pledge({ amount: i % 2 ? 500 : 900 });
+        }
+
         const whole = await relationships("staff", { limit: 100 });
         const everyId = whole.rows.map((row) => row.id).sort();
         expect(whole.totalCount).toBe(everyId.length);
@@ -626,7 +637,7 @@ describe.skipIf(!ADMIN_URL)(
           "domain",
           "status",
           "commitmentAmountCents",
-        ])
+        ]) {
           for (const descending of [false, true]) {
             const seen: unknown[] = [];
 
@@ -653,6 +664,7 @@ describe.skipIf(!ADMIN_URL)(
               ordered(whole.rows, RELATIONSHIP_KEYS[sort]!, descending),
             ]);
           }
+        }
 
         const people = await relationships("staff", {
           domains: ["people"],
@@ -668,7 +680,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const at = "2026-08-18T12:00:00Z";
 
-        for (let i = 0; i < 29; i += 1)
+        for (let i = 0; i < 29; i += 1) {
           await db.query(
             "insert into public.crm_notes (tenant_id, title, body, visibility, author_name, linked_record_label, created_at, updated_at) values ($1, $2, $3, $4, $5, $6, $7, $7)",
             [
@@ -681,6 +693,8 @@ describe.skipIf(!ADMIN_URL)(
               i < 20 ? at : `2026-08-${10 + (i % 5)}T00:00:00Z`,
             ],
           );
+        }
+
         await db.query(
           "insert into public.crm_notes (tenant_id, title, body, visibility) values ($1, 'Other tenant', 'Body', 'standard')",
           [id.U],
@@ -703,16 +717,18 @@ describe.skipIf(!ADMIN_URL)(
         expect((await notes("staff", { search: "note 1" })).totalCount).toBe(6);
         const everyId = staff.rows.map((row) => row.id).sort();
 
-        for (const sort of ["updatedAt", "createdAt", "title"])
+        for (const sort of ["updatedAt", "createdAt", "title"]) {
           for (const descending of [false, true]) {
             const seen: unknown[] = [];
 
-            for (let offset = 0; offset < staff.totalCount; offset += 5)
+            for (let offset = 0; offset < staff.totalCount; offset += 5) {
               seen.push(
                 ...(
                   await notes("staff", { sort, descending, offset, limit: 5 })
                 ).rows.map((row) => row.id),
               );
+            }
+
             expect([sort, descending, [...seen].sort()]).toEqual([
               sort,
               descending,
@@ -724,6 +740,7 @@ describe.skipIf(!ADMIN_URL)(
               ordered(staff.rows, NOTE_KEYS[sort]!, descending),
             ]);
           }
+        }
       }));
   },
 );

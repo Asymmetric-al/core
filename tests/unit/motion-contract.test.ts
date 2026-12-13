@@ -62,7 +62,9 @@ describe("motion contract", () => {
       for (const file of files) {
         const lines = readFileSync(file, "utf8").split("\n");
         lines.forEach((line, index) => {
-          if (isCommentLine(line)) return;
+          if (isCommentLine(line)) {
+            return;
+          }
 
           if (regex.test(line)) {
             offenders.push(
@@ -120,11 +122,17 @@ describe("motion contract", () => {
     const findings: string[] = [];
 
     for (const rel of listScanTargets()) {
-      if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) continue;
+      if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) {
+        continue;
+      }
+
       const raw = readFileSync(join(REPO_ROOT, rel), "utf8");
 
       for (const violation of scanMotionSource(rel, raw)) {
-        if (violation.kind !== "motion-layout-property") continue;
+        if (violation.kind !== "motion-layout-property") {
+          continue;
+        }
+
         findings.push(`${violation.file}:${violation.line}  ${violation.hint}`);
       }
     }

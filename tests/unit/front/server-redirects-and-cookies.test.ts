@@ -94,7 +94,9 @@ afterEach(() => {
 function form(fields: Record<string, string>) {
   const data = new FormData();
 
-  for (const [k, v] of Object.entries(fields)) data.set(k, v);
+  for (const [k, v] of Object.entries(fields)) {
+    data.set(k, v);
+  }
 
   return data;
 }
@@ -103,7 +105,10 @@ async function catchRedirect(fn: () => Promise<never>): Promise<string> {
   try {
     await fn();
   } catch (err) {
-    if (err instanceof RedirectThrown) return err.target;
+    if (err instanceof RedirectThrown) {
+      return err.target;
+    }
+
     throw err;
   }
 

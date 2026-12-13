@@ -62,7 +62,9 @@ export function ConversationSnoozeMenu({
       onOpenChange={(next) => {
         setOpen(next);
 
-        if (!next) request?.clear();
+        if (!next) {
+          request?.clear();
+        }
       }}
     >
       <DropdownMenuTrigger

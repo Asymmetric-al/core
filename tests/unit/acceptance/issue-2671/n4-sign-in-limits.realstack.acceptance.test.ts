@@ -168,8 +168,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const address = "198.51.100.77";
 
-        for (let i = 0; i < 30; i += 1)
+        for (let i = 0; i < 30; i += 1) {
           expect(await take(`person-${i}@example.test`, address)).toBe(true);
+        }
+
         expect(await take("fresh@example.test", address)).toBe(false);
         expect(await take("fresh@example.test", "203.0.113.8")).toBe(true);
         expect(await hits("address", address)).toBe(30);
@@ -179,11 +181,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const account = "target@example.test";
 
-        for (let i = 0; i < 10; i += 1)
+        for (let i = 0; i < 10; i += 1) {
           expect(await take(account, `198.51.100.${i}`)).toBe(true);
+        }
 
-        for (const address of ["198.51.100.1", "203.0.113.9"])
+        for (const address of ["198.51.100.1", "203.0.113.9"]) {
           expect(await take(account, address), address).toBe(false);
+        }
+
         expect(await take("other@example.test", "198.51.100.1")).toBe(true);
         expect(await hits("account", account)).toBe(10);
       }));
@@ -192,7 +197,10 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const account = "flaky@example.test";
 
-        for (let i = 0; i < 9; i += 1) await take(account, `198.51.101.${i}`);
+        for (let i = 0; i < 9; i += 1) {
+          await take(account, `198.51.101.${i}`);
+        }
+
         expect(await take(account, "198.51.101.50")).toBe(true);
         await release(account, "198.51.101.50", false);
         expect(await hits("account", account)).toBe(9);
@@ -203,12 +211,18 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const account = "recovers@example.test";
 
-        for (let i = 0; i < 9; i += 1) await take(account, `198.51.102.${i}`);
+        for (let i = 0; i < 9; i += 1) {
+          await take(account, `198.51.102.${i}`);
+        }
+
         expect(await take(account, "198.51.102.99")).toBe(true);
         await release(account, "198.51.102.99", true);
         expect(await hits("account", account)).toBe(0);
 
-        for (let i = 0; i < 10; i += 1) await take(account, `198.51.103.${i}`);
+        for (let i = 0; i < 10; i += 1) {
+          await take(account, `198.51.103.${i}`);
+        }
+
         expect(await take(account, "198.51.103.99")).toBe(false);
         await clear(account);
         expect(await take(account, "198.51.103.99")).toBe(true);
@@ -228,10 +242,12 @@ describe.skipIf(!ADMIN_URL)(
       deletingItsKeys(async (keep) => {
         const account = keep(unique("two-at-once"));
 
-        for (let i = 0; i < 9; i += 1)
+        for (let i = 0; i < 9; i += 1) {
           expect(
             await concurrentTakes(1, account, () => keep(uniqueAddress())),
           ).toBe(1);
+        }
+
         expect(
           await concurrentTakes(2, account, () => keep(uniqueAddress())),
         ).toBe(1);
@@ -324,7 +340,9 @@ describe.skipIf(!ADMIN_URL)(
       const client = new pg.Client({ connectionString: ADMIN_URL });
       await client.connect();
 
-      if (role) await client.query(`SET ROLE ${role}`);
+      if (role) {
+        await client.query(`SET ROLE ${role}`);
+      }
 
       return client;
     }
@@ -336,7 +354,10 @@ describe.skipIf(!ADMIN_URL)(
           [pid],
         );
 
-        if (rows[0]?.wait_event_type === "Lock") return;
+        if (rows[0]?.wait_event_type === "Lock") {
+          return;
+        }
+
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
 
@@ -362,11 +383,13 @@ describe.skipIf(!ADMIN_URL)(
         for (const [kind, key] of [
           ["address", address],
           ["account", account],
-        ] as const)
+        ] as const) {
           await db.query(
             "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, $3, 1)",
             [kind, digest(key), callerWindow],
           );
+        }
+
         await holder.query("BEGIN");
         await holder.query(
           "SELECT 1 FROM private.sign_in_windows WHERE kind = 'account' AND key_digest = $1 FOR UPDATE",
@@ -425,11 +448,12 @@ describe.skipIf(!ADMIN_URL)(
         for (const [kind, key] of [
           ["account", "old-a@example.test"],
           ["address", "198.51.104.1"],
-        ] as const)
+        ] as const) {
           await db.query(
             "INSERT INTO private.sign_in_windows (kind, key_digest, window_start, hits) VALUES ($1, $2, now() - interval '20 minutes', 3)",
             [kind, digest(key)],
           );
+        }
 
         const removed = await asService(
           async () =>
@@ -617,8 +641,10 @@ describe.skipIf(!ADMIN_URL)(
           in_flight: 9,
         });
 
-        for (const guess of guesses)
+        for (const guess of guesses) {
           await settle(account, guess.address, guess.window, "refused");
+        }
+
         expect(await counts("account", account)).toEqual({
           refused: 9,
           in_flight: 0,
@@ -637,8 +663,10 @@ describe.skipIf(!ADMIN_URL)(
           in_flight: 9,
         });
 
-        for (const guess of guesses)
+        for (const guess of guesses) {
           await settle(account, guess.address, guess.window, "refused");
+        }
+
         expect(await reserve(account, "198.51.107.100")).not.toBeNull();
         expect(await reserve(account, "198.51.107.101")).toBeNull();
       }));
@@ -752,11 +780,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(async () => {
         const account = "two-builds@example.test";
 
-        for (let i = 0; i < 5; i += 1)
+        for (let i = 0; i < 5; i += 1) {
           expect(await reserve(account, `198.51.110.${i}`)).not.toBeNull();
+        }
 
-        for (let i = 5; i < 10; i += 1)
+        for (let i = 5; i < 10; i += 1) {
           expect(await take(account, `198.51.110.${i}`)).toBe(true);
+        }
+
         expect(await take(account, "198.51.110.10")).toBe(false);
         expect(await reserve(account, "198.51.110.11")).toBeNull();
         expect(await counts("account", account)).toEqual({
@@ -896,8 +927,10 @@ describe.skipIf(!ADMIN_URL)(
     it("two bursts at once, then the owner's success and a recovery during a third burst, never put more than the account's limit with the provider (review of pull request 2875)", async () => {
       let run = await burstsAroundTheOwnersSuccess();
 
-      for (let again = 0; !run.oneWindow && again < 2; again += 1)
+      for (let again = 0; !run.oneWindow && again < 2; again += 1) {
         run = await burstsAroundTheOwnersSuccess();
+      }
+
       expect(run.oneWindow, "three runs each crossed a window's end").toBe(
         true,
       );

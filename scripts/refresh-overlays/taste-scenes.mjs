@@ -24,7 +24,10 @@ const args = process.argv.slice(2);
 const flag = (k, d) => {
   const i = args.indexOf("--" + k);
 
-  if (i === -1) return d;
+  if (i === -1) {
+    return d;
+  }
+
   const v = args[i + 1];
   args.splice(i, 2);
 
@@ -93,20 +96,24 @@ async function run(label, vp) {
   await sleep(500);
   const scenes = await page.eval(SCENES);
 
-  if (!scenes.length)
+  if (!scenes.length) {
     console.log(`${label}: no <section class="scene"> on the page`);
+  }
+
   const H = vp.height;
 
   for (const [sceneIndex, sc] of scenes.entries()) {
-    if (!sc.live && !sc.rest)
+    if (!sc.live && !sc.rest) {
       problems.push(
         `${label} ${sc.id}: never started (stage.js, the scene file or Stage.init() missing)`,
       );
+    }
 
-    if (label === "desktop" && sc.rest)
+    if (label === "desktop" && sc.rest) {
       problems.push(
         `${label} ${sc.id}: shows its finished composition instead of running (GSAP not loaded, or the scene threw)`,
       );
+    }
 
     const frames = [],
       labels = [];
@@ -206,7 +213,9 @@ try {
 if (problems.length) {
   console.log("\nPROBLEMS");
 
-  for (const p of problems) console.log("  " + p);
+  for (const p of problems) {
+    console.log("  " + p);
+  }
 }
 
 console.log(

@@ -1174,10 +1174,15 @@ export function stripComments(
       let j = i + 1;
 
       while (j < body.length) {
-        if (escapes && body[j] === "\\") j += 2;
-        else if (body[j] === ch && body[j + 1] === ch) j += 2;
-        else if (body[j] === ch) break;
-        else j += 1;
+        if (escapes && body[j] === "\\") {
+          j += 2;
+        } else if (body[j] === ch && body[j + 1] === ch) {
+          j += 2;
+        } else if (body[j] === ch) {
+          break;
+        } else {
+          j += 1;
+        }
       }
 
       out +=
@@ -1215,11 +1220,18 @@ function closingParenthesis(text, open) {
     if (ch === '"') {
       i = text.indexOf('"', i + 1);
 
-      while (i >= 0 && text[i + 1] === '"') i = text.indexOf('"', i + 2);
+      while (i >= 0 && text[i + 1] === '"') {
+        i = text.indexOf('"', i + 2);
+      }
 
-      if (i < 0) return -1;
-    } else if (ch === "(") depth += 1;
-    else if (ch === ")" && --depth === 0) return i;
+      if (i < 0) {
+        return -1;
+      }
+    } else if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")" && --depth === 0) {
+      return i;
+    }
   }
 
   return -1;
@@ -1238,12 +1250,19 @@ function outerBlockHasHandler(main) {
   )) {
     const w = word.toUpperCase().replace(/\s+/g, " ");
 
-    if (w === "BEGIN" || w === "CASE") open.push(w);
-    else if (w === "END IF" || w === "END LOOP") continue;
-    else if (w.startsWith("END")) {
-      if (!open.length) return false;
+    if (w === "BEGIN" || w === "CASE") {
+      open.push(w);
+    } else if (w === "END IF" || w === "END LOOP") {
+      continue;
+    } else if (w.startsWith("END")) {
+      if (!open.length) {
+        return false;
+      }
+
       open.pop();
-    } else if (!open.length) return true;
+    } else if (!open.length) {
+      return true;
+    }
   }
 
   return false;
@@ -1257,7 +1276,9 @@ function outerBlockHasHandler(main) {
  * function can catch the refusal. Both are PL/pgSQL.
  */
 export function laneCheckProblem({ schema, language, body }) {
-  if (language !== "plpgsql") return "is not PL/pgSQL";
+  if (language !== "plpgsql") {
+    return "is not PL/pgSQL";
+  }
 
   // Quoted identifiers are names, never keywords: blanked to an identifier of
   // the same length, a quoted "end", "case" or "begin ..." can neither hide
@@ -1268,27 +1289,36 @@ export function laneCheckProblem({ schema, language, body }) {
 
   const begin = text.search(/\bBEGIN\b/i);
 
-  if (begin < 0) return "has no BEGIN";
+  if (begin < 0) {
+    return "has no BEGIN";
+  }
+
   const declare = text.slice(0, begin);
   const main = text.slice(begin + "BEGIN".length);
 
-  if (schema === "platform")
+  if (schema === "platform") {
     return /^\s*DECLARE\b/i.test(declare) && OPERATOR_INITIALISER.test(declare)
       ? null
       : `does not initialise a variable from ${COMMAND_PREAMBLES.platform}) alone in its DECLARE section`;
+  }
+
   const first = HUMAN_FIRST_STATEMENT.exec(main);
 
-  if (!first)
+  if (!first) {
     return `does not call ${COMMAND_PREAMBLES.tenant_guard}...) as its first statement`;
+  }
+
   // The statement ends right after the call: `PERFORM ... WHERE false`, or a
   // call inside a larger expression, need not call it at all.
   const close = closingParenthesis(main, first.index + first[0].length - 1);
 
-  if (close < 0 || !/^\s*;/.test(main.slice(close + 1)))
+  if (close < 0 || !/^\s*;/.test(main.slice(close + 1))) {
     return `does not end its first statement right after the call to ${COMMAND_PREAMBLES.tenant_guard}...)`;
+  }
 
-  if (outerBlockHasHandler(main))
+  if (outerBlockHasHandler(main)) {
     return "has an EXCEPTION section that encloses the preamble";
+  }
 
   return null;
 }
@@ -1303,7 +1333,10 @@ function entryStatement(body) {
 
   const begin = /\bBEGIN\b/i.exec(masked);
 
-  if (!begin) return null;
+  if (!begin) {
+    return null;
+  }
+
   const start = begin.index + begin[0].length;
 
   return {
@@ -1323,8 +1356,9 @@ export function callsIntoCommandSchemas(body) {
     "gi",
   );
 
-  for (const [, schema, name] of text.matchAll(re))
+  for (const [, schema, name] of text.matchAll(re)) {
     calls.add(`${schema.toLowerCase()}.${name.toLowerCase()}`);
+  }
 
   return [...calls].sort();
 }
@@ -1357,7 +1391,9 @@ export function namesAuthSchema(body) {
  * (`tenant_guard, public`, `"Odd Name", public`, `""`), unquoted.
  */
 export function searchPathSchemas(searchPath) {
-  if (typeof searchPath !== "string") return [];
+  if (typeof searchPath !== "string") {
+    return [];
+  }
 
   return (searchPath.match(/(?:"(?:[^"]|"")*"|[^,"])+/g) ?? [])
     .map((part) => part.trim())
@@ -1369,16 +1405,21 @@ export function searchPathSchemas(searchPath) {
 
 /** Why a search path is not fixed, or null: unset; not empty in a command schema; naming "$user" elsewhere. */
 function searchPathProblem(schema, searchPath) {
-  if (typeof searchPath !== "string") return "unset";
+  if (typeof searchPath !== "string") {
+    return "unset";
+  }
 
-  if (COMMAND_SCHEMAS.includes(schema))
+  if (COMMAND_SCHEMAS.includes(schema)) {
     return searchPath === '""' ? null : `${searchPath}, not empty`;
+  }
 
   return searchPath.includes("$user") ? `${searchPath} names "$user"` : null;
 }
 
 function definerSearchPathProblem(searchPath) {
-  if (typeof searchPath !== "string") return "unset";
+  if (typeof searchPath !== "string") {
+    return "unset";
+  }
 
   return searchPath === '""' ? null : searchPath;
 }
@@ -1393,17 +1434,22 @@ const MIGRATION_VERSION_RE = /^\d{14}$/;
 export function catalogRuleHolds(rule, appliedThrough) {
   const since = CATALOG_RULES_SINCE[rule];
 
-  if (since === undefined) throw new Error(`unknown catalog rule ${rule}`);
+  if (since === undefined) {
+    throw new Error(`unknown catalog rule ${rule}`);
+  }
 
-  if (appliedThrough === undefined) return true;
+  if (appliedThrough === undefined) {
+    return true;
+  }
 
   if (
     typeof appliedThrough !== "string" ||
     !MIGRATION_VERSION_RE.test(appliedThrough)
-  )
+  ) {
     throw new Error(
       `appliedThrough must be a 14-digit migration version, not ${JSON.stringify(appliedThrough)}`,
     );
+  }
 
   return appliedThrough >= since;
 }
@@ -1433,10 +1479,15 @@ function walkExpression(text, visit) {
       continue;
     }
 
-    if (visit(i, depth) === false) return;
+    if (visit(i, depth) === false) {
+      return;
+    }
 
-    if (ch === "(") depth += 1;
-    else if (ch === ")") depth -= 1;
+    if (ch === "(") {
+      depth += 1;
+    } else if (ch === ")") {
+      depth -= 1;
+    }
   }
 }
 
@@ -1445,7 +1496,10 @@ export function stripParens(text) {
   let s = text.trim();
 
   for (;;) {
-    if (!s.startsWith("(") || !s.endsWith(")")) return s;
+    if (!s.startsWith("(") || !s.endsWith(")")) {
+      return s;
+    }
+
     let closesAtEnd = true;
     walkExpression(s, (i, depth) => {
       if (s[i] === ")" && depth === 1 && i < s.length - 1) {
@@ -1455,7 +1509,10 @@ export function stripParens(text) {
       }
     });
 
-    if (!closesAtEnd) return s;
+    if (!closesAtEnd) {
+      return s;
+    }
+
     s = s.slice(1, -1).trim();
   }
 }
@@ -1486,9 +1543,13 @@ const TYPED_LITERAL =
   /^'((?:[^']|'')*)'::(uuid|date|interval|time(?:stamp)?(?: with(?:out)? time zone)?|smallint|integer|bigint|numeric|real|double precision|bytea|character(?: varying)?|jsonb|inet|cidr|oid)$/i;
 
 function booleanLiteral(text) {
-  if (TRUE_LITERAL.test(text) || /^true::boolean$/i.test(text)) return true;
+  if (TRUE_LITERAL.test(text) || /^true::boolean$/i.test(text)) {
+    return true;
+  }
 
-  if (FALSE_LITERAL.test(text) || /^false::boolean$/i.test(text)) return false;
+  if (FALSE_LITERAL.test(text) || /^false::boolean$/i.test(text)) {
+    return false;
+  }
 
   return null;
 }
@@ -1504,16 +1565,24 @@ function literalEquality(left, right) {
   const leftText = TEXT_LITERAL.exec(left);
   const rightText = TEXT_LITERAL.exec(right);
 
-  if (leftText && rightText) return leftText[1] === rightText[1];
+  if (leftText && rightText) {
+    return leftText[1] === rightText[1];
+  }
+
   const leftNumber = DECIMAL_LITERAL.exec(left);
   const rightNumber = DECIMAL_LITERAL.exec(right);
 
-  if (leftNumber && rightNumber)
+  if (leftNumber && rightNumber) {
     return decimalValue(leftNumber) === decimalValue(rightNumber);
+  }
+
   const leftBool = booleanLiteral(left);
   const rightBool = booleanLiteral(right);
 
-  if (leftBool !== null && rightBool !== null) return leftBool === rightBool;
+  if (leftBool !== null && rightBool !== null) {
+    return leftBool === rightBool;
+  }
+
   const leftTyped = TYPED_LITERAL.exec(left);
   const rightTyped = TYPED_LITERAL.exec(right);
 
@@ -1522,8 +1591,9 @@ function literalEquality(left, right) {
     rightTyped &&
     leftTyped[2].toLowerCase() === rightTyped[2].toLowerCase() &&
     leftTyped[1] === rightTyped[1]
-  )
+  ) {
     return true;
+  }
 
   return null;
 }
@@ -1537,14 +1607,18 @@ export function constantBoolean(expr) {
 
   const literal = booleanLiteral(s);
 
-  if (literal !== null) return literal;
+  if (literal !== null) {
+    return literal;
+  }
 
   const ors = splitTopLevel(s, "OR");
 
   if (ors.length > 1) {
     const values = ors.map(constantBoolean);
 
-    if (values.includes(true)) return true;
+    if (values.includes(true)) {
+      return true;
+    }
 
     return values.every((v) => v === false) ? false : null;
   }
@@ -1554,7 +1628,9 @@ export function constantBoolean(expr) {
   if (ands.length > 1) {
     const values = ands.map(constantBoolean);
 
-    if (values.includes(false)) return false;
+    if (values.includes(false)) {
+      return false;
+    }
 
     return values.every((v) => v === true) ? true : null;
   }
@@ -1569,7 +1645,10 @@ export function constantBoolean(expr) {
 
   const sides = splitTopLevel(s, "=").map((side) => stripParens(side));
 
-  if (sides.length === 2) return literalEquality(sides[0], sides[1]);
+  if (sides.length === 2) {
+    return literalEquality(sides[0], sides[1]);
+  }
+
   const coalesce = /^COALESCE\s*(\([\s\S]*\))$/i.exec(s);
 
   if (coalesce && stripParens(coalesce[1]) !== coalesce[1]) {
@@ -1585,7 +1664,9 @@ export function constantBoolean(expr) {
     operands.push(args.slice(start));
 
     for (const operand of operands) {
-      if (/^NULL(?:::boolean)?$/i.test(stripParens(operand))) continue;
+      if (/^NULL(?:::boolean)?$/i.test(stripParens(operand))) {
+        continue;
+      }
 
       return constantBoolean(operand);
     }
@@ -1597,10 +1678,16 @@ export function constantBoolean(expr) {
 export function tenantBound(expr) {
   const s = stripParens(expr);
 
-  if (s === TENANT_CONDITION) return true;
+  if (s === TENANT_CONDITION) {
+    return true;
+  }
+
   const ors = splitTopLevel(s, "OR");
 
-  if (ors.length > 1) return ors.every(tenantBound);
+  if (ors.length > 1) {
+    return ors.every(tenantBound);
+  }
+
   const ands = splitTopLevel(s, "AND");
 
   return ands.length > 1 && ands.some(tenantBound);
@@ -1626,11 +1713,17 @@ export function perRowLookups(expr) {
   const CALL = /(?:authz|auth)\.([A-Za-z_][A-Za-z0-9_$]*)\s*\(/y;
   walkExpression(s, (i) => {
     // A call, not a type in a cast ('staff'::authz.membership_role).
-    if (/[A-Za-z0-9_$.":]/.test(s[i - 1] ?? "")) return;
+    if (/[A-Za-z0-9_$.":]/.test(s[i - 1] ?? "")) {
+      return;
+    }
+
     CALL.lastIndex = i;
     const m = CALL.exec(s);
 
-    if (!m) return;
+    if (!m) {
+      return;
+    }
+
     const open = i + m[0].length - 1;
     const name = m[1];
     let close = -1;
@@ -1654,7 +1747,9 @@ export function perRowLookups(expr) {
       .replace(/::[A-Za-z_][\w.]*(\[\])?/g, "")
       .replace(/\b(ARRAY|NULL|true|false)\b/g, "");
 
-    if (!wrapped || /[A-Za-z_]/.test(args)) found.push(call);
+    if (!wrapped || /[A-Za-z_]/.test(args)) {
+      found.push(call);
+    }
   });
 
   return found;
@@ -1671,10 +1766,13 @@ const SUBJECT_FROM_CLAIMS =
 function readsClaimBeyondSubject(text = "") {
   if (
     /auth\.jwt\s*\(|app_metadata|user_metadata|request_claims\s*\(/i.test(text)
-  )
+  ) {
     return true;
+  }
 
-  if (/request\.jwt\.claim\.(?!sub\b)[a-z_]/i.test(text)) return true;
+  if (/request\.jwt\.claim\.(?!sub\b)[a-z_]/i.test(text)) {
+    return true;
+  }
 
   return /request\.jwt\.claims\b/i.test(
     text.replace(SUBJECT_FROM_CLAIMS, (match, key) =>
@@ -1705,7 +1803,7 @@ const parallelOf = (callee) =>
 export function staffSessionMarkingProblems(reach) {
   const leaf = reach.find((f) => f.leaf);
 
-  if (!leaf)
+  if (!leaf) {
     return [
       {
         code: "STAFF_SESSION_LEAF_MISSING",
@@ -1713,31 +1811,39 @@ export function staffSessionMarkingProblems(reach) {
         detail: "the staff session leaf is missing",
       },
     ];
+  }
+
   const problems = [];
 
   for (const f of reach) {
-    for (const callee of f.calls)
-      if (VOLATILITY[f.volatility].rank < VOLATILITY[callee.volatility].rank)
+    for (const callee of f.calls) {
+      if (VOLATILITY[f.volatility].rank < VOLATILITY[callee.volatility].rank) {
         problems.push({
           code: "STAFF_SESSION_MARKED_STRICTER",
           function: f.function,
           detail: `marked ${VOLATILITY[f.volatility].name} but calls ${callee.function}, marked ${VOLATILITY[callee.volatility].name}`,
         });
+      }
+    }
 
-    for (const callee of f.calls)
-      if (PARALLEL[f.parallel].rank < PARALLEL[parallelOf(callee)].rank)
+    for (const callee of f.calls) {
+      if (PARALLEL[f.parallel].rank < PARALLEL[parallelOf(callee)].rank) {
         problems.push({
           code: "STAFF_SESSION_PARALLEL_SAFER",
           function: f.function,
           detail: `marked ${PARALLEL[f.parallel].name} but calls ${callee.function}, marked ${PARALLEL[callee.parallel].name}`,
         });
+      }
+    }
   }
 
   return problems;
 }
 
 function reviewedSessionReader(review, helpers, catalogCallers, failFn) {
-  if (review === undefined) return null;
+  if (review === undefined) {
+    return null;
+  }
 
   const entry =
     Array.isArray(review?.entries) && review.entries.length === 1
@@ -1822,7 +1928,10 @@ function reviewedSessionReader(review, helpers, catalogCallers, failFn) {
   for (const caller of [...(catalogCallers ?? []), ...helperCallers]) {
     const identity = JSON.stringify([caller.function, caller.bodySha256]);
 
-    if (checked.has(identity)) continue;
+    if (checked.has(identity)) {
+      continue;
+    }
+
     checked.add(identity);
     observed.add(caller.function);
 
@@ -1842,12 +1951,13 @@ function reviewedSessionReader(review, helpers, catalogCallers, failFn) {
   }
 
   for (const signature of expected.keys()) {
-    if (!observed.has(signature))
+    if (!observed.has(signature)) {
       failFn(
         "SESSION_CLAIM_CALLER_STALE",
         signature,
         "the reviewed function no longer calls the reader",
       );
+    }
   }
 
   return reader;
@@ -1866,9 +1976,13 @@ export function effectivePredicates(p) {
   const using = p.using ?? "true";
   const check = p.check ?? using;
 
-  if (p.cmd === "SELECT" || p.cmd === "DELETE") return [using];
+  if (p.cmd === "SELECT" || p.cmd === "DELETE") {
+    return [using];
+  }
 
-  if (p.cmd === "INSERT") return [check];
+  if (p.cmd === "INSERT") {
+    return [check];
+  }
 
   return using === check ? [using] : [using, check];
 }
@@ -1904,32 +2018,40 @@ function readPolicyExceptions(exceptions) {
   const malformed = (detail, table) =>
     failures.push({ code: "POLICY_EXCEPTIONS_MALFORMED", table, detail });
 
-  if (exceptions instanceof Error) malformed(exceptions.message);
-  else if (!Array.isArray(exceptions?.entries))
+  if (exceptions instanceof Error) {
+    malformed(exceptions.message);
+  } else if (!Array.isArray(exceptions?.entries)) {
     malformed("expected an object with an entries array");
-  else
+  } else {
     for (const [i, entry] of exceptions.entries.entries()) {
       const key = `${entry?.table}|${entry?.policy}`;
 
-      if (typeof entry?.table !== "string" || typeof entry?.policy !== "string")
+      if (
+        typeof entry?.table !== "string" ||
+        typeof entry?.policy !== "string"
+      ) {
         malformed(`entry ${i} has no table or policy`);
-      else if (listed.has(key)) malformed(`duplicate entry ${i}`, entry.table);
-      else if (typeof entry.reason !== "string" || !entry.reason.trim())
+      } else if (listed.has(key)) {
+        malformed(`duplicate entry ${i}`, entry.table);
+      } else if (typeof entry.reason !== "string" || !entry.reason.trim()) {
         malformed(`entry ${i} has no reason`, entry.table);
-      else if (!("using" in entry) || !("check" in entry))
+      } else if (!("using" in entry) || !("check" in entry)) {
         malformed(`entry ${i} has no using or check text`, entry.table);
-      else if (
+      } else if (
         typeof entry.cmd !== "string" ||
         !Array.isArray(entry.roles) ||
         !entry.roles.every((r) => typeof r === "string") ||
         typeof entry.permissive !== "boolean"
-      )
+      ) {
         malformed(
           `entry ${i} does not pin its command, roles and permissive flag`,
           entry.table,
         );
-      else listed.set(key, entry);
+      } else {
+        listed.set(key, entry);
+      }
     }
+  }
 
   return { listed, failures };
 }
@@ -1941,18 +2063,23 @@ function readExceptions(exceptions) {
   const malformed = (detail, table) =>
     failures.push({ code: "EXCEPTIONS_MALFORMED", table, detail });
 
-  if (exceptions instanceof Error) malformed(exceptions.message);
-  else if (!Array.isArray(exceptions?.entries))
+  if (exceptions instanceof Error) {
+    malformed(exceptions.message);
+  } else if (!Array.isArray(exceptions?.entries)) {
     malformed("expected an object with an entries array");
-  else
+  } else {
     for (const [i, entry] of exceptions.entries.entries()) {
       const table = entry?.table;
 
-      if (typeof table !== "string" || !table)
+      if (typeof table !== "string" || !table) {
         malformed(`entry ${i} has no table`);
-      else if (listed.has(table)) malformed(`duplicate entry ${i}`, table);
-      else listed.add(table);
+      } else if (listed.has(table)) {
+        malformed(`duplicate entry ${i}`, table);
+      } else {
+        listed.add(table);
+      }
     }
+  }
 
   return { listed, failures, usable: Array.isArray(exceptions?.entries) };
 }
@@ -1969,20 +2096,25 @@ function readAnonAllowlist(allowlist) {
   const malformed = (detail, fn) =>
     failures.push({ code: "ANON_ALLOWLIST_MALFORMED", function: fn, detail });
 
-  if (allowlist instanceof Error) malformed(allowlist.message);
-  else if (!Array.isArray(allowlist?.entries))
+  if (allowlist instanceof Error) {
+    malformed(allowlist.message);
+  } else if (!Array.isArray(allowlist?.entries)) {
     malformed("expected an object with an entries array");
-  else
+  } else {
     for (const [i, entry] of allowlist.entries.entries()) {
       const fn = entry?.function;
 
-      if (typeof fn !== "string" || !fn)
+      if (typeof fn !== "string" || !fn) {
         malformed(`entry ${i} has no function`);
-      else if (allowed.has(fn)) malformed(`duplicate entry ${i}`, fn);
-      else if (typeof entry.reason !== "string" || !entry.reason.trim())
+      } else if (allowed.has(fn)) {
+        malformed(`duplicate entry ${i}`, fn);
+      } else if (typeof entry.reason !== "string" || !entry.reason.trim()) {
         malformed(`entry ${i} has no reason`, fn);
-      else allowed.add(fn);
+      } else {
+        allowed.add(fn);
+      }
     }
+  }
 
   return { allowed, failures };
 }
@@ -1999,10 +2131,11 @@ function readServiceRoleExceptions(list) {
 
   const named = (value) => typeof value === "string" && value.trim() !== "";
 
-  if (list instanceof Error) malformed(list.message);
-  else if (!Array.isArray(list?.entries))
+  if (list instanceof Error) {
+    malformed(list.message);
+  } else if (!Array.isArray(list?.entries)) {
     malformed("expected an object with an entries array");
-  else
+  } else {
     for (const [i, entry] of list.entries.entries()) {
       if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
         malformed(`entry ${i} is not an object`);
@@ -2014,28 +2147,35 @@ function readServiceRoleExceptions(list) {
       const name = onSchema ? entry.schema : entry.relation;
       const key = onSchema ? `schema ${entry.schema}` : serviceRoleKey(entry);
 
-      if (onSchema === onRelation)
+      if (onSchema === onRelation) {
         malformed(
           `entry ${i} names neither or both of relation and schema`,
           name,
         );
-      else if (
+      } else if (
         onSchema
           ? entry.privilege !== "CREATE" || "column" in entry
           : !UNSAFE_TABLE_PRIVILEGES.includes(entry.privilege) ||
             !(entry.column === undefined || named(entry.column))
-      )
+      ) {
         malformed(
           `entry ${i} must name one of ${UNSAFE_TABLE_PRIVILEGES.join(", ")} on a relation (a column for REFERENCES only), or CREATE on a schema`,
           name,
         );
-      else if (entry.column !== undefined && entry.privilege !== "REFERENCES")
+      } else if (
+        entry.column !== undefined &&
+        entry.privilege !== "REFERENCES"
+      ) {
         malformed(`entry ${i} names a column for ${entry.privilege}`, name);
-      else if (!named(entry.reason) || !named(entry.reviewed_by))
+      } else if (!named(entry.reason) || !named(entry.reviewed_by)) {
         malformed(`entry ${i} has no reason or no reviewer`, name);
-      else if (listed.has(key)) malformed(`duplicate entry ${i}`, name);
-      else listed.set(key, name);
+      } else if (listed.has(key)) {
+        malformed(`duplicate entry ${i}`, name);
+      } else {
+        listed.set(key, name);
+      }
     }
+  }
 
   return { listed, failures };
 }
@@ -2098,47 +2238,56 @@ export function evaluateSameTenantKeys(snapshot, list) {
     !reasons ||
     typeof reasons !== "object" ||
     Array.isArray(reasons)
-  )
+  ) {
     invalid(
       file,
       list instanceof Error
         ? list.message
         : `${file} needs a reasons map and an entries list`,
     );
-  else {
+  } else {
     const used = new Set();
     const fields = ["child", "constraint", "column", "parent", "reason"];
     list.entries.forEach((entry, i) => {
-      if (!fields.every((k) => typeof entry?.[k] === "string" && entry[k]))
+      if (!fields.every((k) => typeof entry?.[k] === "string" && entry[k])) {
         return invalid(file, `entry ${i} needs ${fields.join(", ")}`);
+      }
+
       const key = `${entry.child}|${entry.constraint}`;
 
-      if (!Object.hasOwn(reasons, entry.reason))
+      if (!Object.hasOwn(reasons, entry.reason)) {
         return invalid(
           entry.child,
           `entry ${i} (${entry.constraint}) names no family in reasons: ${entry.reason}`,
         );
+      }
 
-      if (listed.has(key))
+      if (listed.has(key)) {
         return invalid(
           entry.child,
           `entry ${i} lists ${entry.constraint} twice`,
         );
+      }
+
       used.add(entry.reason);
       listed.set(key, entry);
     });
 
-    for (const [family, text] of Object.entries(reasons))
-      if (typeof text !== "string" || !text.trim())
+    for (const [family, text] of Object.entries(reasons)) {
+      if (typeof text !== "string" || !text.trim()) {
         invalid(file, `family ${family} has no reason`);
-      else if (!used.has(family))
+      } else if (!used.has(family)) {
         invalid(file, `family ${family} names no entry: remove it`);
+      }
+    }
   }
 
   const matched = new Set();
 
   for (const ref of classifyTenantReferences(snapshot.tenant_references)) {
-    if (ref.scoped || ref.covered) continue;
+    if (ref.scoped || ref.covered) {
+      continue;
+    }
 
     if (ref.hasTenant && !ref.validated) {
       fail(
@@ -2165,13 +2314,15 @@ export function evaluateSameTenantKeys(snapshot, list) {
     );
   }
 
-  for (const [key, entry] of listed)
-    if (!matched.has(key))
+  for (const [key, entry] of listed) {
+    if (!matched.has(key)) {
       fail(
         "SAME_TENANT_KEY_EXCEPTION_STALE",
         entry.child,
         `${entry.constraint} (${entry.column}) -> ${entry.parent} is gone, now carries tenant_id, is covered by a key that does, or no longer matches its entry: remove the entry from ${file}`,
       );
+    }
+  }
 
   for (const key of snapshot.set_null_keys ?? []) {
     const nulled = key.set_null_columns ?? key.columns.map((c) => c.name);
@@ -2180,12 +2331,13 @@ export function evaluateSameTenantKeys(snapshot, list) {
       .filter((c) => c.not_null && nulled.includes(c.name))
       .map((c) => c.name);
 
-    if (required.length)
+    if (required.length) {
       fail(
         "SET_NULL_KEY_NULLS_REQUIRED",
         key.table,
         `${key.constraint} is ON DELETE SET NULL on (${key.columns.map((c) => c.name).join(", ")}) and would null NOT NULL ${required.join(", ")}, so deleting its parent fails: write ON DELETE SET NULL (<nullable columns>)`,
       );
+    }
   }
 
   return failures;
@@ -2233,42 +2385,52 @@ export function evaluateTenantRlsCatalog(
       .map((item) => item.table),
   );
 
-  for (const name of missingKeys)
-    if (!keyExceptions.tables.includes(name))
+  for (const name of missingKeys) {
+    if (!keyExceptions.tables.includes(name)) {
       fail(
         "TENANT_KEY_MISSING",
         name,
         "tenant_id has no validated foreign key to public.tenants(id)",
       );
+    }
+  }
 
-  if (snapshot.payload_installed)
-    for (const name of keyExceptions.tables)
-      if (!missingKeys.has(name))
+  if (snapshot.payload_installed) {
+    for (const name of keyExceptions.tables) {
+      if (!missingKeys.has(name)) {
         fail(
           "TENANT_KEY_STALE_EXCEPTION",
           name,
           "remove the obsolete CMS tenant-key exception",
         );
+      }
+    }
+  }
 
-  if (sameTenantKeys)
+  if (sameTenantKeys) {
     failures.push(...evaluateSameTenantKeys(snapshot, sameTenantKeyExceptions));
+  }
 
-  for (const exposure of snapshot.receipt_reissue_exposures ?? [])
+  for (const exposure of snapshot.receipt_reissue_exposures ?? []) {
     fail("RECEIPT_REISSUE_EXPOSED", exposure.table, exposure.grantee);
+  }
 
-  for (const edge of snapshot.tenant_update_violations ?? [])
+  for (const edge of snapshot.tenant_update_violations ?? []) {
     fail(
       "TENANT_UPDATE_ACTION",
       edge.table,
       `${edge.constraint} must restrict tenant updates or use NO ACTION`,
     );
+  }
 
-  for (const edge of snapshot.tenant_delete_violations ?? [])
+  for (const edge of snapshot.tenant_delete_violations ?? []) {
     fail(
       "TENANT_DELETE_ACTION",
       edge.table,
       `${edge.constraint} must restrict tenant deletion`,
     );
+  }
+
   const retiredKnown = new Set(RETIRED_RLS_EXCEPTIONS.map((e) => e.table));
 
   const retiredOpen = new Set(
@@ -2280,30 +2442,34 @@ export function evaluateTenantRlsCatalog(
   const tenant = snapshot.tables.filter((t) => t.tenant);
 
   for (const t of tenant) {
-    if (!t.rls)
+    if (!t.rls) {
       fail("RLS_DISABLED", t.table, "row level security is not enabled");
+    }
 
-    if (!t.force)
+    if (!t.force) {
       fail("FORCE_MISSING", t.table, "row level security is not forced");
+    }
 
     if (
       Number(t.policies) === 0 &&
       usable &&
       !listed.has(t.table) &&
       !retiredOpen.has(t.table)
-    )
+    ) {
       fail(
         "NO_POLICY_UNLISTED",
         t.table,
         `no policy and not listed in ${TENANT_RLS_EXCEPTIONS_PATH}`,
       );
+    }
 
-    if (!t.owner_bypass)
+    if (!t.owner_bypass) {
       fail(
         "OWNER_NO_BYPASS",
         t.table,
         `owner ${t.owner} has neither rolsuper nor rolbypassrls`,
       );
+    }
   }
 
   let stale = 0;
@@ -2319,7 +2485,10 @@ export function evaluateTenantRlsCatalog(
           ? "STALE_HAS_POLICY"
           : null;
 
-    if (!code) continue;
+    if (!code) {
+      continue;
+    }
+
     stale += 1;
     fail(
       code,
@@ -2336,50 +2505,55 @@ export function evaluateTenantRlsCatalog(
     const guardInItsSchema =
       d.owner === COMMAND_OWNER && d.schema === COMMAND_OWNER;
 
-    if (!d.owner_bypass && !guardInItsSchema)
+    if (!d.owner_bypass && !guardInItsSchema) {
       failFn(
         "DEFINER_OWNER_NO_BYPASS",
         d.function,
         `SECURITY DEFINER owner ${d.owner} has neither rolsuper nor rolbypassrls`,
       );
+    }
 
-    if (d.schema === "platform" && d.owner !== PLATFORM_OWNER)
+    if (d.schema === "platform" && d.owner !== PLATFORM_OWNER) {
       failFn(
         "PLATFORM_DEFINER_OWNER",
         d.function,
         `a SECURITY DEFINER function in platform is owned by ${PLATFORM_OWNER}, not ${d.owner} (plan 7.2)`,
       );
+    }
 
     const pathProblem = emptyDefinerPath
       ? definerSearchPathProblem(d.search_path)
       : searchPathProblem(d.schema, d.search_path);
 
-    if (pathProblem === "unset")
+    if (pathProblem === "unset") {
       failFn(
         "DEFINER_SEARCH_PATH_UNSET",
         d.function,
         "SECURITY DEFINER function has no fixed search_path (SET search_path = '')",
       );
-    else if (pathProblem)
+    } else if (pathProblem) {
       failFn(
         "DEFINER_SEARCH_PATH_UNSAFE",
         d.function,
         `search_path ${pathProblem}: use SET search_path = ''${emptyDefinerPath ? "" : " (required in tenant_guard and platform)"}`,
       );
+    }
 
-    if (d.public_execute)
+    if (d.public_execute) {
       failFn(
         "DEFINER_PUBLIC_EXECUTE",
         d.function,
         "PUBLIC may execute a SECURITY DEFINER function: revoke it by name",
       );
+    }
 
-    if (d.anon_execute && !anon.allowed.has(d.function))
+    if (d.anon_execute && !anon.allowed.has(d.function)) {
       failFn(
         "DEFINER_ANON_EXECUTE",
         d.function,
         `anon may execute a SECURITY DEFINER function not listed in ${ANON_DEFINER_ALLOWLIST_PATH}`,
       );
+    }
   }
 
   for (const fn of anon.allowed) {
@@ -2394,16 +2568,20 @@ export function evaluateTenantRlsCatalog(
       continue;
     }
 
-    if (d.volatility === "v" || d.search_path !== '""')
+    if (d.volatility === "v" || d.search_path !== '""') {
       failFn(
         "ANON_ALLOWLISTED_UNSAFE",
         fn,
         "an anon-executable read function must be STABLE or IMMUTABLE with SET search_path = ''",
       );
+    }
   }
 
   const commands = (snapshot.commands ?? []).filter((c) => {
-    if (COMMAND_SCHEMAS.includes(c.schema)) return true;
+    if (COMMAND_SCHEMAS.includes(c.schema)) {
+      return true;
+    }
+
     failFn(
       "GUARD_OWNED_OUTSIDE_SCHEMA",
       c.function,
@@ -2437,26 +2615,29 @@ export function evaluateTenantRlsCatalog(
   );
 
   for (const c of commands) {
-    if (c.public_execute || c.anon)
+    if (c.public_execute || c.anon) {
       failFn(
         "COMMAND_PUBLIC_EXECUTE",
         c.function,
         `PUBLIC or anon may execute a function in the ${c.schema} schema`,
       );
+    }
 
-    if (c.authenticated && c.service_role)
+    if (c.authenticated && c.service_role) {
       failFn(
         "COMMAND_LANE_MIXED",
         c.function,
         "both authenticated (human lane) and service_role (worker lane) may execute it",
       );
+    }
 
-    if (namesAuthSchema(c.body))
+    if (namesAuthSchema(c.body)) {
       failFn(
         "COMMAND_READS_AUTH",
         c.function,
         `a function in the ${c.schema} schema names the auth schema, which the guard cannot be granted on Supabase's own image; read the caller with tenant_guard.caller_id() and the claims with tenant_guard.request_claims()`,
       );
+    }
 
     if (
       c.schema === "tenant_guard" &&
@@ -2465,14 +2646,17 @@ export function evaluateTenantRlsCatalog(
       (!c.definer ||
         c.owner !== COMMAND_OWNER ||
         !protectedEntry(c, entryStatement(c.body), outerBlockHasHandler))
-    )
+    ) {
       failFn(
         "COMMAND_HELPER_EXPOSED",
         c.function,
         "Service EXECUTE requires a guard-owned definer that enters its tenant before any other work",
       );
+    }
 
-    if (!c.authenticated) continue;
+    if (!c.authenticated) {
+      continue;
+    }
 
     if (c.schema === "tenant_guard") {
       const problem = !c.definer
@@ -2483,35 +2667,37 @@ export function evaluateTenantRlsCatalog(
             ? null
             : laneCheckProblem(c);
 
-      if (problem)
+      if (problem) {
         failFn(
           "COMMAND_HUMAN_NO_PREAMBLE",
           c.function,
           `a tenant_guard function authenticated may execute is a SECURITY DEFINER owned by ${COMMAND_OWNER} whose first statement calls ${COMMAND_PREAMBLES.tenant_guard}...); this one ${problem}`,
         );
-      else if (
+      } else if (
         !c.service_role &&
         !preMembership.allowed.has(c.function) &&
         !ownMinistry.allowed.has(c.function) &&
         !isAssignmentReader(c) &&
         !protectedEntry(c, entryStatement(c.body), outerBlockHasHandler)
-      )
+      ) {
         failFn(
           "COMMAND_CAPABILITY",
           c.function,
           "Open with a tenant argument and one literal code-registry capability; no declaration initializer may run first",
         );
+      }
     } else {
       const problem = c.definer
         ? laneCheckProblem(c)
         : "is not SECURITY DEFINER";
 
-      if (problem)
+      if (problem) {
         failFn(
           "PLATFORM_COMMAND_NO_OPERATOR_CHECK",
           c.function,
           `a platform function authenticated may execute is a SECURITY DEFINER whose DECLARE section initialises a variable from ${COMMAND_PREAMBLES.platform}); this one ${problem}`,
         );
+      }
     }
   }
 
@@ -2525,7 +2711,10 @@ export function evaluateTenantRlsCatalog(
   for (const c of commands) {
     const key = c.function.slice(0, c.function.indexOf("(")).toLowerCase();
 
-    if (c.authenticated) humanTargets.add(key);
+    if (c.authenticated) {
+      humanTargets.add(key);
+    }
+
     signedInTargets.set(
       key,
       (signedInTargets.get(key) ?? true) && Boolean(c.authenticated),
@@ -2541,60 +2730,72 @@ export function evaluateTenantRlsCatalog(
       COMMAND_SCHEMAS.includes(schema),
     );
 
-    if (onPath.length)
+    if (onPath.length) {
       failFn(
         "COMMAND_SCHEMA_ON_SEARCH_PATH",
         w.function,
         `its search path names ${onPath.join(", ")}: a function outside the command schemas calls into them by qualified name only, with SET search_path = ''`,
       );
+    }
 
     // A function whose text, comments removed, names a command schema is held
     // to the wrapper rules even when no call in it parses (dynamic SQL that
     // builds the call, a regproc): only the grant rule needs the targets.
-    if (!namesCommandSchema(w.body)) continue;
+    if (!namesCommandSchema(w.body)) {
+      continue;
+    }
+
     const targets = callsIntoCommandSchemas(w.body);
 
-    if (targets.length) wrappers += 1;
+    if (targets.length) {
+      wrappers += 1;
+    }
 
     const calls = targets.length
       ? `it calls ${targets.join(", ")}`
       : "it names a command schema in a call no scanner reads";
 
-    if (w.definer)
+    if (w.definer) {
       failFn(
         "WRAPPER_DEFINER",
         w.function,
         `${calls}: a function outside the command schemas that calls into them is SECURITY INVOKER`,
       );
+    }
 
-    if (searchPathProblem(w.schema, w.search_path))
+    if (searchPathProblem(w.schema, w.search_path)) {
       failFn(
         "WRAPPER_SEARCH_PATH",
         w.function,
         `${calls}: set a fixed search path that does not name "$user" (SET search_path = '')`,
       );
+    }
 
-    if (w.public_execute || w.anon)
+    if (w.public_execute || w.anon) {
       failFn(
         "WRAPPER_PUBLIC_EXECUTE",
         w.function,
         `${calls}: PUBLIC or anon may execute it`,
       );
+    }
+
     const workers = targets.filter((t) => signedInTargets.get(t) !== true);
 
-    if (w.service_role && targets.some((target) => humanTargets.has(target)))
+    if (w.service_role && targets.some((target) => humanTargets.has(target))) {
       failFn(
         "WRAPPER_GRANTS_HUMAN",
         w.function,
         "A wrapper calling a human entry point grants no EXECUTE to service_role",
       );
+    }
 
-    if (w.authenticated && workers.length)
+    if (w.authenticated && workers.length) {
       failFn(
         "WRAPPER_GRANTS_WORKER",
         w.function,
         `authenticated may execute it, but ${workers.join(", ")} is not a human entry point or a platform command`,
       );
+    }
 
     const guardWorkers = workers.filter((target) =>
       target.startsWith(`${COMMAND_OWNER}.`),
@@ -2608,12 +2809,13 @@ export function evaluateTenantRlsCatalog(
           stripComments,
           w.language,
         )
-      )
+      ) {
         failFn(
           "WORKER_WRAPPER_TENANT_ARGUMENT",
           w.function,
           "A service_role wrapper calling a tenant_guard worker entry point takes no tenant authority from a parameter (p_expected_tenant_id may only filter the stored tenant_id by equality) and passes, as the tenant, only a value it read from a stored row in one whole statement of one schema-qualified relation (SELECT <qualifier>.<column> INTO <variable> FROM <schema>.<relation> [[AS] <alias>] WHERE <predicate> [row lock], where the qualifier is the relation's alias, or its name when it has none, or that SELECT as a scalar subquery; no JOIN, comma source, set operation, subquery, ORDER BY or LIMIT), or from one reviewed lookup of WORKER_WRAPPER_ANCHOR_LOOKUPS called with one of its own non-tenant parameters (SELECT <alias>.<column> INTO <variable> FROM <schema>.<lookup>(<parameter>) [[AS] <alias>] [WHERE <predicate>]); anything the gate cannot verify fails",
         );
+      }
 
       for (const lookup of WORKER_WRAPPER_ANCHOR_LOOKUPS) {
         const called = workerWrapperCallsLookup(w.body, stripComments, lookup);
@@ -2621,12 +2823,13 @@ export function evaluateTenantRlsCatalog(
         if (
           called &&
           !anon.allowed.has(WORKER_WRAPPER_ANCHOR_SIGNATURES[lookup])
-        )
+        ) {
           failFn(
             "WORKER_WRAPPER_ANCHOR_LOOKUP_UNREVIEWED",
             w.function,
             `${lookup} anchors a wrapper's tenant only while ${ANON_DEFINER_ALLOWLIST_PATH} lists it, where the gate holds it to a STABLE SECURITY DEFINER with an empty search path (ruling W8-R41)`,
           );
+        }
 
         const overloads = (snapshot.anchor_functions ?? [])
           .filter(
@@ -2636,22 +2839,24 @@ export function evaluateTenantRlsCatalog(
           )
           .map((f) => f.function);
 
-        if (called && overloads.length > 0)
+        if (called && overloads.length > 0) {
           failFn(
             "WORKER_WRAPPER_ANCHOR_LOOKUP_OVERLOADED",
             w.function,
             `${lookup} anchors a wrapper's tenant only while ${WORKER_WRAPPER_ANCHOR_SIGNATURES[lookup]} is the one function of that name; another overload could take the call: ${overloads.join(", ")} (issue 2857 item 58)`,
           );
+        }
       }
 
       if (
         workerWrapperHasWrite(w.body, stripComments, w.language, w.search_path)
-      )
+      ) {
         failFn(
           "WORKER_WRAPPER_WRITES",
           w.function,
           "A service_role wrapper calling a tenant_guard worker entry point only reads and forwards: no write, dynamic SQL, transaction or session statement, and no call to a function other than a tenant_guard entry point, a pg_catalog-qualified read-only built-in, or one called unqualified under SET search_path = ''",
         );
+      }
     }
   }
 
@@ -2711,13 +2916,15 @@ export function evaluateTenantRlsCatalog(
     );
   }
 
-  for (const [key, name] of serviceRole.listed)
-    if (!excepted.has(key))
+  for (const [key, name] of serviceRole.listed) {
+    if (!excepted.has(key)) {
       fail(
         "SERVICE_ROLE_EXCEPTION_STALE",
         name,
         `stale exception: service_role no longer holds what ${key} names; remove it from SERVICE_ROLE_EXCEPTIONS (${CATALOG_GATE_PATH})`,
       );
+    }
+  }
 
   // AL-2675 (WP2b, second release; plan 12, WP2 exit): the tenant condition
   // on every signed-in policy of a tenant table, each lookup once for a
@@ -2769,7 +2976,9 @@ export function evaluateTenantRlsCatalog(
         String(fn ?? "").trim(),
       );
 
-    if (!match) return null;
+    if (!match) {
+      return null;
+    }
 
     const schema =
       match[1] !== undefined
@@ -2795,7 +3004,10 @@ export function evaluateTenantRlsCatalog(
 
     const name = typeof f.name === "string" && f.name ? f.name : parsed?.name;
 
-    if (!schema || !name) continue;
+    if (!schema || !name) {
+      continue;
+    }
+
     let byName = policyFnsBySchemaAndName.get(schema);
 
     if (!byName) {
@@ -2955,8 +3167,10 @@ export function evaluateTenantRlsCatalog(
   ]);
 
   const parseSearchPathSchemas = (sp) => {
-    if (sp === null || sp === undefined)
+    if (sp === null || sp === undefined) {
       return { schemas: null, dynamic: true };
+    }
+
     const schemas = [];
 
     for (const match of String(sp).matchAll(/"((?:[^"]|"")*)"|([^,\s"]+)/g)) {
@@ -2965,7 +3179,9 @@ export function evaluateTenantRlsCatalog(
           ? match[1].replaceAll('""', '"')
           : match[2].toLowerCase();
 
-      if (item) schemas.push(item);
+      if (item) {
+        schemas.push(item);
+      }
     }
 
     const dynamic = schemas.some((p) => {
@@ -2988,7 +3204,10 @@ export function evaluateTenantRlsCatalog(
           ? m[1].replaceAll('""', '"')
           : (m[2] ?? "").toLowerCase();
 
-      if (!name || POLICY_SQL_BUILTINS.has(name.toLowerCase())) continue;
+      if (!name || POLICY_SQL_BUILTINS.has(name.toLowerCase())) {
+        continue;
+      }
+
       const before = clean.slice(0, m.index).trimEnd();
 
       if (
@@ -2996,8 +3215,10 @@ export function evaluateTenantRlsCatalog(
         before.endsWith("::") ||
         before.endsWith(")") ||
         /(?:^|[^a-z0-9_$."])as$/i.test(before)
-      )
+      ) {
         continue;
+      }
+
       const close = closingParenthesis(clean, m.index + m[0].length - 1);
 
       if (
@@ -3006,8 +3227,10 @@ export function evaluateTenantRlsCatalog(
         /^\s+as\s+(?:(?:not\s+)?materialized\s+)?\(/i.test(
           clean.slice(close + 1),
         )
-      )
+      ) {
         continue;
+      }
+
       calls.add(name);
     }
 
@@ -3022,18 +3245,30 @@ export function evaluateTenantRlsCatalog(
     while (queue.length) {
       const fn = queue.shift();
 
-      if (visited.has(fn)) continue;
+      if (visited.has(fn)) {
+        continue;
+      }
+
       visited.add(fn);
       const body = cleanBodies.get(fn);
 
-      if (!body) continue;
+      if (!body) {
+        continue;
+      }
 
-      for (const { fn: callee, re } of calleeMatchers)
-        if (!visited.has(callee) && re.test(body)) queue.push(callee);
+      for (const { fn: callee, re } of calleeMatchers) {
+        if (!visited.has(callee) && re.test(body)) {
+          queue.push(callee);
+        }
+      }
+
       const sp = policyFnSearchPaths.get(fn);
       const parsedSp = parseSearchPathSchemas(sp);
 
-      if (parsedSp.schemas !== null && parsedSp.schemas.length === 0) continue;
+      if (parsedSp.schemas !== null && parsedSp.schemas.length === 0) {
+        continue;
+      }
+
       const unqual = extractUnqualifiedCalls(maskedBodies.get(fn) ?? body);
 
       for (const call of unqual) {
@@ -3045,19 +3280,26 @@ export function evaluateTenantRlsCatalog(
         let matched = false;
 
         for (const schema of parsedSp.schemas) {
-          if (schema === "pg_catalog") continue;
+          if (schema === "pg_catalog") {
+            continue;
+          }
+
           const targets = policyFnsBySchemaAndName.get(schema)?.get(call);
 
           if (targets?.length) {
             matched = true;
 
             for (const target of targets) {
-              if (!visited.has(target)) queue.push(target);
+              if (!visited.has(target)) {
+                queue.push(target);
+              }
             }
           }
         }
 
-        if (!matched) unresolved.push({ fn, call });
+        if (!matched) {
+          unresolved.push({ fn, call });
+        }
       }
     }
 
@@ -3073,7 +3315,10 @@ export function evaluateTenantRlsCatalog(
   const publicFunctions = new Map();
 
   for (const e of everyList) {
-    if (e.schema !== "public") continue;
+    if (e.schema !== "public") {
+      continue;
+    }
+
     const k = `${e.table}|${e.policy}`;
     const prev = publicFunctions.get(k) ?? [];
     publicFunctions.set(k, [...prev, ...(e.functions ?? [])]);
@@ -3099,12 +3344,13 @@ export function evaluateTenantRlsCatalog(
       (e) => e !== null && e !== undefined,
     );
 
-    if (exprs.some(readsTokenClaim))
+    if (exprs.some(readsTokenClaim)) {
       fail(
         "POLICY_READS_TOKEN_CLAIM",
         p.table,
         `policy "${p.policy}" reads the token's claims; the request's tenant comes from authz.current_tenant_id()`,
       );
+    }
 
     // Activation review Q7, as the coordinator widened it: no signed-in
     // write policy where no signed-in role holds the privilege its command
@@ -3112,21 +3358,24 @@ export function evaluateTenantRlsCatalog(
     // it names the day a grant came back, unreviewed. It holds on every
     // table in public, a tenant table or not, listed or not. A FOR ALL policy
     // also governs reads and is held to the rules below instead.
-    if (WRITE_COMMANDS.includes(p.cmd) && p.granted === false)
+    if (WRITE_COMMANDS.includes(p.cmd) && p.granted === false) {
       fail(
         "WRITE_POLICY_WITHOUT_GRANT",
         p.table,
         `policy "${p.policy}" (${p.cmd}) stands where no signed-in role it names holds ${p.cmd}: drop the policy, or grant the privilege and review the policy with it`,
       );
+    }
 
     // Council R3: a FOR ALL policy also writes; where no signed-in role holds
     // a write privilege only a plain deny may stand.
-    if (p.cmd === "ALL" && p.writable === false && !isPlainDeny(p))
+    if (p.cmd === "ALL" && p.writable === false && !isPlainDeny(p)) {
       fail(
         "WRITE_POLICY_WITHOUT_GRANT",
         p.table,
         `policy "${p.policy}" (ALL) is not a plain deny and no signed-in role it names holds INSERT, UPDATE or DELETE: make it a SELECT policy, or a deny`,
       );
+    }
+
     // A listed exception is pinned to its text, command, roles and kind on
     // any table in public, a tenant table or not (the post tables have no
     // tenant column). On a table that reaches its tenant through a parent,
@@ -3134,7 +3383,9 @@ export function evaluateTenantRlsCatalog(
     const listedEntry = policyExceptions.listed.get(key);
     const parentScoped = isParentScoped(p.table);
 
-    if (p.cmd === "SELECT" && keptReadSet.has(key)) seenKeptReads.add(key);
+    if (p.cmd === "SELECT" && keptReadSet.has(key)) {
+      seenKeptReads.add(key);
+    }
 
     const keptReached = KEPT_READS.includes(key)
       ? staffReadThrough(reachedFrom(publicFunctions.get(key)))
@@ -3158,29 +3409,39 @@ export function evaluateTenantRlsCatalog(
       );
     }
 
-    if (!tables.get(p.table)?.tenant && !listedEntry && !parentScoped) continue;
+    if (!tables.get(p.table)?.tenant && !listedEntry && !parentScoped) {
+      continue;
+    }
 
-    if (tables.get(p.table)?.tenant) tenantPolicies += 1;
+    if (tables.get(p.table)?.tenant) {
+      tenantPolicies += 1;
+    }
 
     const lookups = (e) => {
-      for (const call of perRowLookups(e))
+      for (const call of perRowLookups(e)) {
         fail(
           "POLICY_LOOKUP_PER_ROW",
           p.table,
           `policy "${p.policy}" calls ${call} once for every row: write it as a whole sub-select, (SELECT authz.f(...)), with no column of the row`,
         );
+      }
     };
 
     if (listedEntry) {
       seen.add(key);
 
-      if (!pinMatches(listedEntry, p))
+      if (!pinMatches(listedEntry, p)) {
         fail(
           "POLICY_EXCEPTION_CHANGED",
           p.table,
           `policy "${p.policy}" differs from its reviewed text, command, roles or kind in ${TENANT_POLICY_EXCEPTIONS_PATH}: review it again`,
         );
-      else for (const e of exprs) lookups(e);
+      } else {
+        for (const e of exprs) {
+          lookups(e);
+        }
+      }
+
       continue;
     }
 
@@ -3197,29 +3458,34 @@ export function evaluateTenantRlsCatalog(
       p.cmd === "SELECT" &&
       !STAFF_NARROWED_READS.includes(key) &&
       exprs.some((e) => BARE_STAFF_CHECK.test(e))
-    )
+    ) {
       fail(
         "STAFF_READ_ON_BARE_STAFF_CHECK",
         p.table,
         `policy "${p.policy}" admits staff through authz.assignment_is('staff'): a staff-wide read calls (SELECT ${STAFF_READ_HELPER}()); a read that narrows the staff it admits is named in STAFF_NARROWED_READS (${CATALOG_GATE_PATH}) after review`,
       );
+    }
 
     // Council R2: the effective predicate of each command, with a missing
     // USING as true and a missing WITH CHECK as the USING.
     for (const e of effectivePredicates(p)) {
-      if (stripParens(e) === "false") continue;
+      if (stripParens(e) === "false") {
+        continue;
+      }
 
-      if (!tenantBound(e))
+      if (!tenantBound(e)) {
         fail(
           "TENANT_CONDITION_MISSING",
           p.table,
           `policy "${p.policy}" (${p.cmd}) admits a row without ${TENANT_CONDITION}`,
         );
+      }
+
       lookups(e);
     }
   }
 
-  for (const key of keptReadList ?? [])
+  for (const key of keptReadList ?? []) {
     if (!seenKeptReads.has(key)) {
       const [table, policy] = key.split("|");
       fail(
@@ -3228,6 +3494,7 @@ export function evaluateTenantRlsCatalog(
         `no signed-in SELECT policy "${policy}" on this table: update STAFF_NARROWED_READS or OWN_ROW_READS in ${CATALOG_GATE_PATH}`,
       );
     }
+  }
 
   const tenantKeyTables = new Set(
     (snapshot.tenant_keys ?? []).map((item) => item.table),
@@ -3246,12 +3513,15 @@ export function evaluateTenantRlsCatalog(
     const text = [e.using, e.check].filter((x) => x != null).join("\n");
 
     if (coveredTable(e) && guardOrIsolation(e)) {
-      if (effectivePredicates(e).some((expr) => constantBoolean(expr) === true))
+      if (
+        effectivePredicates(e).some((expr) => constantBoolean(expr) === true)
+      ) {
         fail(
           "GUARD_POLICY_CONSTANT_TRUE",
           where,
           `policy "${e.policy}" (${e.cmd}) has a constant-true effective guard predicate: bind it to tenant_guard.current_tenant_id()`,
         );
+      }
     }
 
     const { reached, unresolved } = reachDetailsFrom(e.functions);
@@ -3260,7 +3530,10 @@ export function evaluateTenantRlsCatalog(
     for (const u of unresolved) {
       const uKey = `${u.fn}|${u.call}`;
 
-      if (seenUnresolved.has(uKey)) continue;
+      if (seenUnresolved.has(uKey)) {
+        continue;
+      }
+
       seenUnresolved.add(uKey);
       fail(
         "POLICY_FUNCTION_UNRESOLVED_CALL",
@@ -3273,26 +3546,29 @@ export function evaluateTenantRlsCatalog(
       namesSuperAdmin(cleanBodies.get(fn) ?? ""),
     );
 
-    if (namesSuperAdmin(text) || through.length)
+    if (namesSuperAdmin(text) || through.length) {
       fail(
         "POLICY_SUPER_ADMIN_BRANCH",
         where,
         `policy "${e.policy}" (${e.cmd}) names the super_admin role${through.length ? ` through ${through.map(policyFnLabel).join(", ")}` : ""}: no profile role grants a read; an operator reaches an organization's data only under a support grant (ADR-0228, plan 5.4)`,
       );
+    }
+
     const writeThrough = e.cmd !== "SELECT" ? staffReadThrough(reached) : [];
 
     if (
       e.cmd !== "SELECT" &&
       (STAFF_READ_CALL.test(stripComments(text)) || writeThrough.length > 0)
-    )
+    ) {
       fail(
         "STAFF_READ_HELPER_IN_WRITE",
         where,
         `policy "${e.policy}" (${e.cmd}) writes and calls ${STAFF_READ_HELPER}()${writeThrough.length ? ` through ${writeThrough.map(policyFnLabel).join(", ")}` : ""}, which only reads may call: a support grant is read-only (plan 5.4)`,
       );
+    }
   }
 
-  for (const key of policyExceptions.listed.keys())
+  for (const key of policyExceptions.listed.keys()) {
     if (!seen.has(key)) {
       const [table, policy] = key.split("|");
       fail(
@@ -3301,6 +3577,7 @@ export function evaluateTenantRlsCatalog(
         `no signed-in policy "${policy}" on this table: remove it from ${TENANT_POLICY_EXCEPTIONS_PATH}`,
       );
     }
+  }
 
   if (snapshot.tenant_helpers) {
     // Council R12 (a): every entry by its signature, so an overload cannot
@@ -3308,13 +3585,15 @@ export function evaluateTenantRlsCatalog(
     // reads the token's subject at most.
     const roots = snapshot.tenant_helpers.filter((h) => h.root !== false);
 
-    for (const name of TENANT_HELPERS)
-      if (!roots.some((h) => h.function.startsWith(`authz.${name}(`)))
+    for (const name of TENANT_HELPERS) {
+      if (!roots.some((h) => h.function.startsWith(`authz.${name}(`))) {
         failFn(
           "TENANT_HELPER_MISSING",
           `authz.${name}`,
           "the request-tenant helper is missing",
         );
+      }
+    }
 
     const sessionReader = reviewedSessionReader(
       sessionClaimReview,
@@ -3332,7 +3611,7 @@ export function evaluateTenantRlsCatalog(
           : h.root !== false
             ? readsTokenClaim(body)
             : readsClaimBeyondSubject(body)
-      )
+      ) {
         failFn(
           "TENANT_HELPER_READS_CLAIM",
           h.function,
@@ -3340,35 +3619,39 @@ export function evaluateTenantRlsCatalog(
             ? "the request's tenant comes from the x-asym-tenant header and a live membership, never the token's claims"
             : "a request-tenant helper calls this function, which reads the token beyond its subject",
         );
+      }
 
       // Fixcheck F4: the gate follows schema-qualified calls only. With an
       // empty search path, a call a helper makes without a schema resolves in
       // pg_catalog alone, so nothing it reaches goes unread.
-      if (h.root !== false && h.search_path !== '""')
+      if (h.root !== false && h.search_path !== '""') {
         failFn(
           "TENANT_HELPER_SEARCH_PATH",
           h.function,
           "a request-tenant helper sets an empty search path (SET search_path = ''), so a call without a schema cannot reach a function the gate does not read",
         );
+      }
 
       if (
         h.root === false &&
         typeof h.search_path === "string" &&
         h.search_path !== '""'
-      )
+      ) {
         failFn(
           "TENANT_HELPER_SEARCH_PATH",
           h.function,
           `a request-tenant helper reaches this function, which sets search_path ${h.search_path}: set none, or an empty one (SET search_path = '')`,
         );
+      }
     }
   }
 
-  if (snapshot.staff_session_reach)
+  if (snapshot.staff_session_reach) {
     failures.push(...staffSessionMarkingProblems(snapshot.staff_session_reach));
+  }
 
-  for (const t of snapshot.published ?? [])
-    if (tables.get(t)?.tenant || isParentScoped(t))
+  for (const t of snapshot.published ?? []) {
+    if (tables.get(t)?.tenant || isParentScoped(t)) {
       fail(
         "TENANT_TABLE_PUBLISHED",
         t,
@@ -3376,6 +3659,8 @@ export function evaluateTenantRlsCatalog(
           ? "a tenant table is in a publication: a subscription would need a read policy that ignores the active tenant (plan 5.2)"
           : "a table that reaches its tenant through a parent is in a publication: a subscription would need a read policy that ignores the active tenant (plan 5.2; council R3)",
       );
+    }
+  }
 
   const postedTablesList = Array.isArray(snapshot.posted_tables)
     ? snapshot.posted_tables
@@ -3426,13 +3711,21 @@ export function evaluateTenantRlsCatalog(
     const def = String(tr.definition ?? "");
     const out = [];
 
-    if (/\bDELETE\b/i.test(def)) out.push("DELETE");
+    if (/\bDELETE\b/i.test(def)) {
+      out.push("DELETE");
+    }
 
-    if (/\bINSERT\b/i.test(def)) out.push("INSERT");
+    if (/\bINSERT\b/i.test(def)) {
+      out.push("INSERT");
+    }
 
-    if (/\bTRUNCATE\b/i.test(def)) out.push("TRUNCATE");
+    if (/\bTRUNCATE\b/i.test(def)) {
+      out.push("TRUNCATE");
+    }
 
-    if (/\bUPDATE\b/i.test(def)) out.push("UPDATE");
+    if (/\bUPDATE\b/i.test(def)) {
+      out.push("UPDATE");
+    }
 
     return out.sort();
   };
@@ -3496,7 +3789,10 @@ export function evaluateTenantRlsCatalog(
   };
 
   for (const name of POSTED_IMMUTABLE_TABLES) {
-    if (!expectedPostedTables.has(name)) continue;
+    if (!expectedPostedTables.has(name)) {
+      continue;
+    }
+
     const matchedEntries = postedTablesByCanonical.get(name) ?? [];
 
     for (const entry of matchedEntries) {
@@ -3598,8 +3894,10 @@ export function evaluateTenantRlsCatalog(
         anon.allowed.has(d.function) ||
         unseen.delete(d.function) ||
         failing.has(d.function)
-      )
+      ) {
         continue;
+      }
+
       failFn(
         "DEFINER_AUTHENTICATED_UNREVIEWED",
         d.function,
@@ -3607,12 +3905,13 @@ export function evaluateTenantRlsCatalog(
       );
     }
 
-    for (const fn of unseen)
+    for (const fn of unseen) {
       failFn(
         "AUTHENTICATED_DEFINER_STALE",
         fn,
         `no SECURITY DEFINER function outside the command schemas that authenticated may execute has this signature: remove it from ${inventory}`,
       );
+    }
   }
 
   const counts = {
@@ -3684,74 +3983,90 @@ function assertSnapshotShape(snapshot) {
     "posted_mutation_grants",
   ];
 
-  if (!lists.every((k) => Array.isArray(snapshot?.[k])))
+  if (!lists.every((k) => Array.isArray(snapshot?.[k]))) {
     throw new Error(
       `tenant RLS catalog snapshot has no ${lists.join(", ")} lists`,
     );
+  }
 
   const incomplete = (kind, row) =>
     new Error(
       `tenant RLS catalog snapshot ${kind} row is incomplete: ${row?.function ?? row?.relation}`,
     );
 
-  for (const r of snapshot.tenant_references)
+  for (const r of snapshot.tenant_references) {
     if (
       ![r?.table, r?.constraint, r?.parent].every(isText) ||
       !Array.isArray(r.columns) ||
       !Array.isArray(r.pairs) ||
       !isBool(r.convalidated)
-    )
+    ) {
       throw incomplete("tenant reference", {
         relation: `${r?.table} ${r?.constraint}`,
       });
+    }
+  }
 
-  for (const d of snapshot.definers)
+  for (const d of snapshot.definers) {
     if (
       !isBool(d?.public_execute) ||
       !isBool(d?.anon_execute) ||
       !isBool(d?.authenticated_execute) ||
       !("search_path" in d)
-    )
+    ) {
       throw incomplete("definer", d);
+    }
+  }
+
   const lane = ["authenticated", "anon", "public_execute"];
 
-  for (const c of snapshot.commands)
+  for (const c of snapshot.commands) {
     if (
       ![...lane, "definer", "service_role"].every((k) => isBool(c?.[k])) ||
       !isText(c.language) ||
       !isText(c.body)
-    )
+    ) {
       throw incomplete("command", c);
+    }
+  }
 
-  for (const w of snapshot.wrappers)
+  for (const w of snapshot.wrappers) {
     if (
       ![...lane, "definer", "service_role"].every((k) => isBool(w?.[k])) ||
       !isText(w.body) ||
       !("search_path" in w)
-    )
+    ) {
       throw incomplete("wrapper", w);
+    }
+  }
 
-  for (const g of snapshot.grants)
+  for (const g of snapshot.grants) {
     if (
       ![g?.relation, g?.grantee, g?.privilege, g?.kind].every(isText) ||
       !(g.column === null || isText(g.column))
-    )
+    ) {
       throw incomplete("grant", g);
+    }
+  }
 
-  for (const g of snapshot.service_role_grants)
+  for (const g of snapshot.service_role_grants) {
     if (
       ![g?.relation, g?.privilege, g?.kind].every(isText) ||
       !(g.column === null || isText(g.column))
-    )
+    ) {
       throw incomplete("service_role grant", g);
+    }
+  }
 
-  if (!snapshot.service_role_schemas.every(isText))
+  if (!snapshot.service_role_schemas.every(isText)) {
     throw incomplete("service_role schema", {
       relation: "service_role_schemas",
     });
+  }
+
   const textOrNull = (v) => v === null || isText(v);
 
-  for (const p of snapshot.policies)
+  for (const p of snapshot.policies) {
     if (
       ![p?.table, p?.policy, p?.cmd].every(isText) ||
       !Array.isArray(p.roles) ||
@@ -3760,69 +4075,84 @@ function assertSnapshotShape(snapshot) {
       !isBool(p.granted) ||
       !isBool(p.permissive) ||
       !isBool(p.writable)
-    )
+    ) {
       throw incomplete("policy", { relation: `${p?.table} ${p?.policy}` });
+    }
+  }
 
-  for (const h of snapshot.tenant_helpers)
-    if (![h?.function, h?.body].every(isText) || !isBool(h.root))
+  for (const h of snapshot.tenant_helpers) {
+    if (![h?.function, h?.body].every(isText) || !isBool(h.root)) {
       throw incomplete("tenant helper", h);
+    }
+  }
 
   const marked = (m) =>
     m?.volatility in VOLATILITY &&
     m?.parallel in PARALLEL &&
     isText(m.function);
 
-  for (const f of snapshot.staff_session_reach)
+  for (const f of snapshot.staff_session_reach) {
     if (
       !marked(f) ||
       !isBool(f.leaf) ||
       !Array.isArray(f.calls) ||
       !f.calls.every(marked)
-    )
+    ) {
       throw incomplete("staff session reach", f);
+    }
+  }
 
-  if (!snapshot.published.every(isText))
+  if (!snapshot.published.every(isText)) {
     throw incomplete("publication", { relation: "published" });
+  }
 
-  for (const e of snapshot.every_policy)
+  for (const e of snapshot.every_policy) {
     if (
       ![e?.schema, e?.table, e?.policy, e?.cmd].every(isText) ||
       !textOrNull(e.using) ||
       !textOrNull(e.check) ||
       !Array.isArray(e.functions) ||
       !e.functions.every(isText)
-    )
+    ) {
       throw incomplete("policy of any schema", {
         relation: `${e?.schema}.${e?.table} ${e?.policy}`,
       });
+    }
+  }
 
-  for (const f of snapshot.policy_functions)
+  for (const f of snapshot.policy_functions) {
     if (
       ![f?.function, f?.body].every(isText) ||
       ("schema" in f && !isText(f.schema)) ||
       ("name" in f && !isText(f.name)) ||
       ("signature" in f && !isText(f.signature))
-    )
+    ) {
       throw incomplete("function a policy calls", f);
+    }
+  }
 
-  if (!snapshot.retired_rls_exceptions_open.every(isText))
+  if (!snapshot.retired_rls_exceptions_open.every(isText)) {
     throw incomplete("retired RLS exception", {
       relation: "retired_rls_exceptions_open",
     });
+  }
 
-  for (const pt of snapshot.posted_tables)
+  for (const pt of snapshot.posted_tables) {
     if (
       ![pt?.canonical, pt?.schema, pt?.table].every(isText) ||
       typeof pt?.oid !== "number"
-    )
+    ) {
       throw incomplete("posted table", { relation: pt?.canonical });
+    }
+  }
 
-  if (!snapshot.posted_immutability_expected.every(isText))
+  if (!snapshot.posted_immutability_expected.every(isText)) {
     throw incomplete("posted expected table", {
       relation: "posted_immutability_expected",
     });
+  }
 
-  for (const t of snapshot.posted_triggers)
+  for (const t of snapshot.posted_triggers) {
     if (
       ![
         t?.table,
@@ -3845,15 +4175,19 @@ function assertSnapshotShape(snapshot) {
       !isBool(t?.has_when) ||
       !isBool(t?.deferrable) ||
       !textOrNull(t?.function_search_path)
-    )
+    ) {
       throw incomplete("posted trigger", { relation: t?.table });
+    }
+  }
 
-  for (const g of snapshot.posted_mutation_grants)
+  for (const g of snapshot.posted_mutation_grants) {
     if (
       ![g?.table, g?.grantee, g?.privilege].every(isText) ||
       !(g.column === null || isText(g.column))
-    )
+    ) {
       throw incomplete("posted mutation grant", { relation: g?.table });
+    }
+  }
 }
 
 const POSTED_TABLE_PATTERN = POSTED_IMMUTABLE_TABLES.join("|");
@@ -3996,12 +4330,16 @@ function decodeUnicodeSql(sql) {
       let j = i + 1;
 
       while (j < sql.length) {
-        if (escapes && sql[j] === "\\") j += 2;
-        else if (sql[j] === ch && sql[j + 1] === ch) j += 2;
-        else if (sql[j] === ch) {
+        if (escapes && sql[j] === "\\") {
+          j += 2;
+        } else if (sql[j] === ch && sql[j + 1] === ch) {
+          j += 2;
+        } else if (sql[j] === ch) {
           j += 1;
           break;
-        } else j += 1;
+        } else {
+          j += 1;
+        }
       }
 
       out += sql.slice(i, j);
@@ -4080,7 +4418,10 @@ function splitSqlStatements(sql) {
     if (ch === ";") {
       const part = sql.slice(start, i).trim();
 
-      if (part) statements.push(part);
+      if (part) {
+        statements.push(part);
+      }
+
       start = i + 1;
     }
 
@@ -4089,7 +4430,9 @@ function splitSqlStatements(sql) {
 
   const tail = sql.slice(start).trim();
 
-  if (tail) statements.push(tail);
+  if (tail) {
+    statements.push(tail);
+  }
 
   return statements;
 }
@@ -4113,11 +4456,17 @@ export function evaluatePostedMigrationSources(files) {
       if (alterMatch) {
         const rest = blanked.slice(alterMatch.index + alterMatch[0].length);
 
-        if (ALTER_DISABLES_TRIGGER_RE.test(rest)) disablesTrigger = true;
+        if (ALTER_DISABLES_TRIGGER_RE.test(rest)) {
+          disablesTrigger = true;
+        }
 
-        if (ALTER_REWRITES_COLUMN_TYPE_RE.test(rest)) rewritesTable = true;
+        if (ALTER_REWRITES_COLUMN_TYPE_RE.test(rest)) {
+          rewritesTable = true;
+        }
 
-        if (ALTER_STRUCTURAL_EVASION_RE.test(rest)) altersStructure = true;
+        if (ALTER_STRUCTURAL_EVASION_RE.test(rest)) {
+          altersStructure = true;
+        }
       }
 
       const dropTableMatch = DROP_TABLE_STMT_RE.exec(blanked);
@@ -4382,10 +4731,12 @@ export function runTenantRlsCatalogGate({
   if (
     appliedThrough !== undefined &&
     !migrationNames.some((file) => file.startsWith(`${appliedThrough}_`))
-  )
+  ) {
     throw new Error(
       `appliedThrough ${appliedThrough} names no migration in supabase/migrations`,
     );
+  }
+
   const exceptions = readJson(root, TENANT_RLS_EXCEPTIONS_PATH);
   const anonAllowlist = readJson(root, ANON_DEFINER_ALLOWLIST_PATH);
   const policyExceptions = readJson(root, TENANT_POLICY_EXCEPTIONS_PATH);

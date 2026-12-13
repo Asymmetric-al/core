@@ -157,18 +157,23 @@ const ADMIN_GID = Number(
 );
 
 // --- Preflight: the actual target and pinned identities ----------------------
-if (process.getuid() !== 0) fail("run as root");
+if (process.getuid() !== 0) {
+  fail("run as root");
+}
 
-if (run("/usr/bin/hostname").trim() !== "core-dev")
+if (run("/usr/bin/hostname").trim() !== "core-dev") {
   fail("this is not core-dev");
+}
 
-if (run("/usr/bin/id", ["-u", "admin"]).trim() !== "1000")
+if (run("/usr/bin/id", ["-u", "admin"]).trim() !== "1000") {
   fail("admin is not uid 1000");
+}
 
 const stage = args.stage;
 
-if (!stage || !existsSync(posix.join(stage, "pack", "archon-plugin.json")))
+if (!stage || !existsSync(posix.join(stage, "pack", "archon-plugin.json"))) {
   fail("--stage must contain pack/");
+}
 
 const sourceArchon = pinnedSource({
   given: args.archon,
@@ -179,11 +184,13 @@ const sourceArchon = pinnedSource({
   pin: PIN.archon,
 });
 
-if (fileSha(sourceArchon) !== PIN.archon)
+if (fileSha(sourceArchon) !== PIN.archon) {
   fail(`Archon binary does not match the pinned v${ARCHON_VERSION} checksum`);
+}
 
-if (fileSha(CLAUDE) !== PIN.claude)
+if (fileSha(CLAUDE) !== PIN.claude) {
   fail("native Claude binary does not match the qualified 2.1.317 identity");
+}
 
 const imageId = String(
   spawnSync(
@@ -193,10 +200,11 @@ const imageId = String(
   ).stdout ?? "",
 ).trim();
 
-if (imageId !== PIN.checkImage)
+if (imageId !== PIN.checkImage) {
   fail(
     `check image ${IMAGE_TAG} is ${imageId || "missing"}, not the qualified ${PIN.checkImage}`,
   );
+}
 
 const pluginSource = pinnedSource({
   given: args.plugin,
@@ -207,11 +215,13 @@ const pluginSource = pinnedSource({
   pin: PIN.webhooks,
 });
 
-if (fileSha(pluginSource) !== PIN.webhooks)
+if (fileSha(pluginSource) !== PIN.webhooks) {
   fail("Standard Webhooks source plugin does not match its pinned build");
+}
 
-if (!existsSync("/usr/bin/timeout"))
+if (!existsSync("/usr/bin/timeout")) {
   fail("/usr/bin/timeout is required by the guard hook wrapper");
+}
 
 const releaseFile = posix.join(CONTROL, ".archon", "core-factory-release.json");
 let previous = null;
@@ -226,8 +236,9 @@ if (existsSync(releaseFile)) {
 
 const nodeVersion = run(NODE, ["--version"]).trim();
 
-if (nodeVersion !== PIN.nodeVersion)
+if (nodeVersion !== PIN.nodeVersion) {
   fail(`${NODE} is ${nodeVersion}, not ${PIN.nodeVersion}`);
+}
 
 const nodeSha = fileSha(NODE);
 
@@ -237,7 +248,9 @@ const nodeIdentity = pinnedIdentity({
   previous: previous?.node?.sha256,
 });
 
-if (!nodeIdentity.ok) fail(`Node ${NODE}: ${nodeIdentity.problem}`);
+if (!nodeIdentity.ok) {
+  fail(`Node ${NODE}: ${nodeIdentity.problem}`);
+}
 
 // --- Pack release identity and installed policy -------------------------------
 const packSource = posix.join(stage, "pack");
@@ -333,7 +346,10 @@ try {
     maxBuffer: 64 * 1024,
   });
 
-  if (status.status !== 0) fail("identity-auth-unavailable");
+  if (status.status !== 0) {
+    fail("identity-auth-unavailable");
+  }
+
   nativeIdentity = {
     ...serviceIdentity,
     accountDigest: nativeAccountDigest(
@@ -377,12 +393,15 @@ if (
 
   const refusal = liveWorkRefusal({ listing, factory });
 
-  if (refusal) fail(`installed policy would change: ${refusal}`);
+  if (refusal) {
+    fail(`installed policy would change: ${refusal}`);
+  }
 
-  for (const { issue, status } of retainedAssignments(listing))
+  for (const { issue, status } of retainedAssignments(listing)) {
     log(
       `issue ${issue} (${status}) stays on the previous release until: control.mjs issue ${issue} adopt-policy`,
     );
+  }
 }
 
 // --- Engine server and web UI, verified by the pinned launcher -----------------
@@ -400,10 +419,11 @@ const download = asAdmin([sourceArchon, "serve", "--download-only"], {
   cwd: verifyHome,
 });
 
-if (download.status !== 0)
+if (download.status !== 0) {
   fail(
     `launcher-verified download of the engine server and web UI failed: ${tail(download)}`,
   );
+}
 
 const enginePieces = [
   `server/${ARCHON_VERSION}`,
@@ -418,7 +438,9 @@ const enginePieces = [
     installed: existsSync(target) ? treeDigest(target) : null,
   });
 
-  if (decision.action === "refuse") fail(`${target}: ${decision.problem}`);
+  if (decision.action === "refuse") {
+    fail(`${target}: ${decision.problem}`);
+  }
 
   return { piece, fresh, target, verified, action: decision.action };
 });
@@ -432,7 +454,9 @@ const pluginPlan = PLUGINS.map((plugin) => {
   if (existsSync(pluginPaths(HOME, plugin).binary)) {
     const problem = pluginProblem(readPlugin(HOME, plugin), plugin);
 
-    if (problem) fail(`installed ${plugin.name} plugin: ${problem}`);
+    if (problem) {
+      fail(`installed ${plugin.name} plugin: ${problem}`);
+    }
 
     return { plugin, action: "keep" };
   }
@@ -442,11 +466,15 @@ const pluginPlan = PLUGINS.map((plugin) => {
     cwd: verifyHome,
   });
 
-  if (added.status !== 0)
+  if (added.status !== 0) {
     fail(`could not add the ${plugin.name} plugin: ${tail(added)}`);
+  }
+
   const problem = pluginProblem(readPlugin(verifyHome, plugin), plugin);
 
-  if (problem) fail(`the added ${plugin.name} plugin: ${problem}`);
+  if (problem) {
+    fail(`the added ${plugin.name} plugin: ${problem}`);
+  }
 
   return { plugin, action: "install" };
 });
@@ -464,10 +492,11 @@ const alive = (pid) => {
 
 const legacySlots = legacyCheckSlots(posix.join(ROOT, "locks"), { alive });
 
-if (legacySlots.live.length)
+if (legacySlots.live.length) {
   fail(
     `old-format check slots are held by running processes (${legacySlots.live.map((slot) => `${slot.dir}: pid ${slot.pid}`).join(", ")}); let those checks finish or stop them first`,
   );
+}
 
 // --- Layout --------------------------------------------------------------------
 for (const dir of [
@@ -486,12 +515,15 @@ if (!existsSync(ARCHON) || fileSha(ARCHON) !== PIN.archon) {
   const staged = `${ARCHON}.partial`;
   copyFileSync(sourceArchon, staged);
 
-  if (fileSha(staged) !== PIN.archon)
+  if (fileSha(staged) !== PIN.archon) {
     fail("the copied Archon binary does not match the pinned checksum");
+  }
+
   renameSync(staged, ARCHON);
 
-  if (fileSha(ARCHON) !== PIN.archon)
+  if (fileSha(ARCHON) !== PIN.archon) {
     fail("the installed Archon binary does not match the pinned checksum");
+  }
 }
 
 own(ARCHON, ROOT_ID, ROOT_ID, 0o755);
@@ -514,8 +546,9 @@ writeFileSync(
   ) + "\n",
 );
 
-if (treeDigest(posix.join(release, "pack")) !== policyRevision)
+if (treeDigest(posix.join(release, "pack")) !== policyRevision) {
   fail("the copied pack release does not match the staged pack");
+}
 
 const lockDown = (dir) => {
   for (const name of readdirSync(dir)) {
@@ -525,7 +558,9 @@ const lockDown = (dir) => {
     if (stat.isDirectory()) {
       own(full, ROOT_ID, ROOT_ID, 0o755);
       lockDown(full);
-    } else own(full, ROOT_ID, ROOT_ID, 0o644);
+    } else {
+      own(full, ROOT_ID, ROOT_ID, 0o644);
+    }
   }
 };
 
@@ -541,21 +576,25 @@ writeFileSync(claudeLauncher, launcherText);
 
 own(claudeLauncher, ROOT_ID, ROOT_ID, 0o755);
 
-if (fileSha(claudeLauncher) !== launcherIdentity.sha256)
+if (fileSha(claudeLauncher) !== launcherIdentity.sha256) {
   fail("the installed native launcher does not match its verified bytes");
+}
 
 mkdirSync(`${OPT}/plugins`, { recursive: true });
 
 own(`${OPT}/plugins`, ROOT_ID, ROOT_ID, 0o755);
 
-if (pluginSource !== PLUGIN) copyFileSync(pluginSource, PLUGIN);
+if (pluginSource !== PLUGIN) {
+  copyFileSync(pluginSource, PLUGIN);
+}
 
 own(PLUGIN, ROOT_ID, ROOT_ID, 0o644);
 
-if (fileSha(PLUGIN) !== PIN.webhooks)
+if (fileSha(PLUGIN) !== PIN.webhooks) {
   fail(
     "the installed Standard Webhooks plugin does not match its pinned build",
   );
+}
 
 mkdirSync(ROOT, { recursive: true });
 
@@ -587,8 +626,9 @@ for (const dir of [
   );
 }
 
-for (const dir of legacySlots.remove)
+for (const dir of legacySlots.remove) {
   rmSync(dir, { recursive: true, force: true });
+}
 
 // --- Trusted control folder (root-owned, admin-readable) ---------------------
 mkdirSync(CONTROL, { recursive: true });
@@ -622,8 +662,11 @@ const lockControl = (dir) => {
   for (const name of readdirSync(dir)) {
     const full = posix.join(dir, name);
 
-    if (statSync(full).isDirectory()) lockControl(full);
-    else own(full, ROOT_ID, ADMIN_GID, 0o640);
+    if (statSync(full).isDirectory()) {
+      lockControl(full);
+    } else {
+      own(full, ROOT_ID, ADMIN_GID, 0o640);
+    }
   }
 };
 
@@ -635,8 +678,9 @@ const writeControl = (relative, content) => {
   own(full, ROOT_ID, ADMIN_GID, 0o640);
 };
 
-for (const [relative, content] of Object.entries(roleFiles))
+for (const [relative, content] of Object.entries(roleFiles)) {
   writeControl(relative, content);
+}
 
 writeControl(
   "core-factory.json",
@@ -644,21 +688,26 @@ writeControl(
 );
 
 // --- ARCHON_HOME from verified pieces ------------------------------------------
-for (const piece of enginePieces)
+for (const piece of enginePieces) {
   if (piece.action === "install") {
     mkdirSync(posix.dirname(piece.target), { recursive: true });
     cpSync(piece.fresh, piece.target, { recursive: true });
 
-    if (treeDigest(piece.target) !== piece.verified)
+    if (treeDigest(piece.target) !== piece.verified) {
       fail(
         `${piece.target} does not match the verified download after copying`,
       );
+    }
   }
+}
 
 writeFileSync(posix.join(HOME, "config.yaml"), archonHomeText);
 
 for (const { plugin, action } of pluginPlan) {
-  if (action !== "install") continue;
+  if (action !== "install") {
+    continue;
+  }
+
   const from = pluginPaths(verifyHome, plugin);
   const to = pluginPaths(HOME, plugin);
   mkdirSync(posix.dirname(to.binary), { recursive: true });
@@ -669,7 +718,9 @@ for (const { plugin, action } of pluginPlan) {
   chmodSync(to.binary, 0o755);
   const problem = pluginProblem(readPlugin(HOME, plugin), plugin);
 
-  if (problem) fail(`the ${plugin.name} plugin after copying: ${problem}`);
+  if (problem) {
+    fail(`the ${plugin.name} plugin after copying: ${problem}`);
+  }
 }
 
 run("/usr/bin/chown", ["-R", "admin:admin", HOME]);
@@ -689,8 +740,9 @@ if (
     managed: managedPolicyFiles(),
     archonHome: readFileSync(posix.join(HOME, "config.yaml"), "utf8"),
   }) !== roleSettingsDigest
-)
+) {
   fail("the installed settings do not match what was verified");
+}
 
 // --- Register the control folder and read the run-as identity ----------------
 const probe = asAdmin([ARCHON, "project", "list", "--json"]);
@@ -707,7 +759,9 @@ if (!registered) {
     { env: { CORE_FACTORY_CONFIG: `${CONTROL}/core-factory.json` } },
   );
 
-  if (reg.status !== 0) fail(`folder registration probe failed: ${tail(reg)}`);
+  if (reg.status !== 0) {
+    fail(`folder registration probe failed: ${tail(reg)}`);
+  }
 }
 
 const whoami = asAdmin([ARCHON, "trigger", "whoami", "--json"]);
@@ -723,12 +777,13 @@ try {
 // engine commits each signed receipt and starts the run under its own host.
 const secretFile = `${ROOT}/credentials/webhook.env`;
 
-if (!existsSync(secretFile))
+if (!existsSync(secretFile)) {
   writeFileSync(
     secretFile,
     `CORE_FACTORY_SIGNING_SECRET=whsec_${randomBytes(32).toString("base64")}\n`,
     { mode: 0o600 },
   );
+}
 
 own(secretFile, ADMIN, ADMIN_GID, 0o600);
 
@@ -788,10 +843,11 @@ if (factoryDoc.status === 0 && JSON.parse(factoryDoc.stdout).value === null) {
     { input: JSON.stringify(value) },
   );
 
-  if (put.status !== 0)
+  if (put.status !== 0) {
     fail(
       `could not initialize core/factory: ${String(put.stderr).slice(-300)}`,
     );
+  }
 }
 
 // --- Release record: written only after every piece was verified -------------
@@ -995,10 +1051,11 @@ writeControl(
   ) + "\n",
 );
 
-for (const check of diagnostics.checks)
+for (const check of diagnostics.checks) {
   log(
     `diagnostic ${check.name}: ${check.ok ? "ok" : check.required ? "FAILED" : "not ok (advisory)"}`,
   );
+}
 
 log(
   `installed release ${release}; control ${CONTROL}; engine unit core-archon.service on 127.0.0.1:${PORT}`,

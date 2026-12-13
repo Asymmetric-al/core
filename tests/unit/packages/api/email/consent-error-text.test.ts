@@ -43,8 +43,9 @@ function failingAt(failing: Read) {
           table === failing ? result : { data: null, error: null },
       };
 
-      for (const method of ["select", "eq", "ilike", "in", "limit"])
+      for (const method of ["select", "eq", "ilike", "in", "limit"]) {
         chain[method] = () => chain;
+      }
 
       return chain;
     },

@@ -291,7 +291,7 @@ describe.each([false, true])(
 
       expect(touches()).toEqual([renews]);
 
-      if (!renews)
+      if (!renews) {
         expect(
           session.rpc.mock.calls.filter(
             ([name]) => name === "check_staff_session",
@@ -299,6 +299,7 @@ describe.each([false, true])(
         ).toEqual([
           ["check_staff_session", { p_tenant_id: null, p_touch: false }],
         ]);
+      }
     });
   },
 );
@@ -382,7 +383,9 @@ describe("a request the activity handler does not answer renews nothing", () => 
       expect(response.status).toBe(404);
       expect(touches()).not.toContain(true);
 
-      for (const [, , touch] of bearer.mock.calls) expect(touch).toBe(false);
+      for (const [, , touch] of bearer.mock.calls) {
+        expect(touch).toBe(false);
+      }
     },
   );
 
@@ -403,7 +406,9 @@ describe("a request the activity handler does not answer renews nothing", () => 
       );
       expect(touches()).not.toContain(true);
 
-      for (const [, , touch] of bearer.mock.calls) expect(touch).toBe(false);
+      for (const [, , touch] of bearer.mock.calls) {
+        expect(touch).toBe(false);
+      }
     },
   );
 });

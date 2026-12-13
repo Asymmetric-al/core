@@ -61,7 +61,9 @@ describe("#2251 In 1: the migration, by exact file name", () => {
     expect(down).toMatch(/DISABLE\s+ROW\s+LEVEL\s+SECURITY/i);
     expect(down).toMatch(/crm_notes/);
 
-    for (const t of RLS_OFF) expect(down, t).toContain(t);
+    for (const t of RLS_OFF) {
+      expect(down, t).toContain(t);
+    }
   });
 
   it("ENABLEs and FORCEs RLS from a catalog loop keyed on tenant_id, with pre- and postconditions", () => {
@@ -77,8 +79,10 @@ describe("#2251 In 1: the migration, by exact file name", () => {
       "rolsuper",
       "prosecdef",
       "relforcerowsecurity",
-    ])
+    ]) {
       expect(body, k).toContain(k);
+    }
+
     expect(
       body.match(/RAISE\s+EXCEPTION/gi)?.length ?? 0,
     ).toBeGreaterThanOrEqual(2);
@@ -102,17 +106,19 @@ describe("#2251 In 1: the migration, by exact file name", () => {
       /\brow_security\b/i,
       /\bNO\s+FORCE\b/i,
       /\bDISABLE\s+ROW\s+LEVEL\b/i,
-    ])
+    ]) {
       expect(body, String(re)).not.toMatch(re);
+    }
   });
 
   it("no later forward migration un-forces or disables RLS (rollback_* excluded)", () => {
     const later = forward().filter((f) => f > FILE);
 
-    for (const f of later)
+    for (const f of later) {
       expect(code(read(`${MIG}/${f}`)), f).not.toMatch(
         /\b(NO\s+FORCE|DISABLE)\s+ROW\s+LEVEL\s+SECURITY\b/i,
       );
+    }
   });
 });
 
@@ -132,8 +138,9 @@ describe("#2251 In 2: docs/security/rls-deny-by-default-exceptions.json", () => 
 
     expect(lines.length).toBe(exceptions().length);
 
-    for (const l of lines)
+    for (const l of lines) {
       expect(() => JSON.parse(l.trim().replace(/,$/, "")), l).not.toThrow();
+    }
   });
 
   it("entries are sorted by table, unique, exactly shaped, with a named, dated reviewer", () => {
@@ -168,9 +175,11 @@ describe("#2251 In 2: docs/security/rls-deny-by-default-exceptions.json", () => 
     const e = exceptions().filter((x) => x.outcome === "service_role_needed");
     expect(e.length).toBeGreaterThan(0);
 
-    for (const x of e)
-      for (const p of x.code_paths)
+    for (const x of e) {
+      for (const p of x.code_paths) {
         expect(existsSync(codePathFile(p)), `${x.table}: ${p}`).toBe(true);
+      }
+    }
   });
 
   // AL-2674 (D09), AL-2677 (WP4a-2a), and AL-2681 (WP8a-1, D-18) move tables with policies out of S/D into F.
@@ -182,17 +191,25 @@ describe("#2251 In 2: docs/security/rls-deny-by-default-exceptions.json", () => 
       const x = by.get(t);
       const got = new Set((x?.code_paths ?? []).map(codePathFile));
 
-      if (x?.outcome !== "service_role_needed")
+      if (x?.outcome !== "service_role_needed") {
         wrong.push(`${t}: not service_role_needed`);
-      else if (!files.some((f) => got.has(`packages/api/src/${f}`)))
+      } else if (!files.some((f) => got.has(`packages/api/src/${f}`))) {
         wrong.push(`${t}: no §3 code path (${files.join(", ")})`);
+      }
     }
 
-    for (const t of D)
-      if (by.get(t)?.outcome !== "deny_by_default")
+    for (const t of D) {
+      if (by.get(t)?.outcome !== "deny_by_default") {
         wrong.push(`${t}: not deny_by_default`);
+      }
+    }
 
-    for (const t of F) if (by.has(t)) wrong.push(`${t}: F table listed`);
+    for (const t of F) {
+      if (by.has(t)) {
+        wrong.push(`${t}: F table listed`);
+      }
+    }
+
     expect(wrong).toEqual([]);
   });
 });
@@ -217,8 +234,10 @@ describe("#2251 In 3 / criterion 7: the doc section", () => {
       "B3",
       "B4",
       "Samson",
-    ])
+    ]) {
       expect(section, k).toContain(k);
+    }
+
     expect(section).toMatch(/SECURITY DEFINER|DEFINER/);
   });
 });

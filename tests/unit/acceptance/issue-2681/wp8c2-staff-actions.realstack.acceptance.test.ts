@@ -173,8 +173,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       );
       expect((await refund(f.admin, f.gift, 5000, key)).code).toBe("23505");
 
-      for (const amount of [5000, 7000])
+      for (const amount of [5000, 7000]) {
         expect((await refund(f.other, f.gift, amount)).code).toBe("22023");
+      }
+
       expect((await refund(f.foreign, f.gift, 1)).ok).toBe(false);
       expect(
         (
@@ -442,8 +444,9 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
 
         await requireRevisionAwareReservation();
 
-        if (change === "fund correction") await transferFirstLine(f);
-        else {
+        if (change === "fund correction") {
+          await transferFirstLine(f);
+        } else {
           const other = await requestChange(f, "refund", { amountCents: 2000 });
           expect((await decideChange(f, other)).rows[0]?.r.status).toBe(
             "approved",
@@ -2501,16 +2504,18 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       if (stage !== "received") {
         const lease = await committed(() => claimEvent(db, event));
 
-        if (stage === "failed")
+        if (stage === "failed") {
           await committed(() =>
             machine(
               "select public.record_provider_event_failure($1,$2,'apply_failed','interrupted',true,60) r",
               [event, lease.attempt],
             ),
           );
+        }
 
-        if (stage === "deferred")
+        if (stage === "deferred") {
           await deferRefund(event, Number(lease.attempt));
+        }
       }
 
       expect(
@@ -2611,15 +2616,19 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(await booked(f)).toEqual(once);
       }
 
-      if (order === "failure first")
+      if (order === "failure first") {
         expect(await reduceRefund(failure)).toBe("applied");
+      }
+
       const outcome = await reduceRefund(replacement);
 
-      if (order !== "failure first")
+      if (order !== "failure first") {
         expect(await reduceRefund(failure)).toBe("applied");
+      }
 
-      if (order !== "older booked")
+      if (order !== "older booked") {
         expect(await reduceRefund(old)).toBe("applied");
+      }
 
       if (outcome === "waiting_for_evidence") {
         expect(await refundRoom(f)).toBe(3000);
@@ -2731,7 +2740,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         expect(result.outcome).toBe("applied");
       };
 
-      if (absent) await settle(a, "succeeded");
+      if (absent) {
+        await settle(a, "succeeded");
+      }
+
       await settle(b, "succeeded");
       await deferRefund(duplicate);
       expect(await reduceRefund(duplicate)).toBe(
@@ -2839,7 +2851,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       const failed = { ...a, status };
       await apply("refund.created", a, 20);
 
-      if (terminal) await apply("refund.failed", failed, terminal);
+      if (terminal) {
+        await apply("refund.failed", failed, terminal);
+      }
+
       const short = page([c, failed]);
       const event = await store("charge.refunded", short, 50);
       await deferRefund(event);
@@ -2949,11 +2964,17 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         provider_object_id: null,
       });
 
-      if (pending) await refuseWithoutWork(f, room + 1);
+      if (pending) {
+        await refuseWithoutWork(f, room + 1);
+      }
+
       const fake = createStripeProviderFake();
       const items = [failed, b];
 
-      if (pending) items.push({ ...member(4000, 5, op), status: "pending" });
+      if (pending) {
+        items.push({ ...member(4000, 5, op), status: "pending" });
+      }
+
       fake.script(refundPage(items));
       await committed(() => runWorker(db, op, fake));
       expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
@@ -2979,13 +3000,16 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         facts: [10000, 10000 - b.amount],
       });
 
-      if (outcome === "successful send") await checkLimit(f, 6000, 6001);
-      else {
-        if (pending)
+      if (outcome === "successful send") {
+        await checkLimit(f, 6000, 6001);
+      } else {
+        if (pending) {
           expect(await evidence(op)).toMatchObject({
             state: "held",
             status: "linked",
           });
+        }
+
         await checkLimit(f, 4000, 4001);
       }
     },
@@ -3282,7 +3306,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         fake.script(refundPage([c, b]));
         await committed(() => runWorker(db, op, fake));
         expect(fake.requests().map((r) => r.method)).toEqual(["GET"]);
-      } else primary = await apply("refund.created", b, 10);
+      } else {
+        primary = await apply("refund.created", b, 10);
+      }
+
       expect(await evidence(op)).toMatchObject({
         state: "confirmed",
         status: "linked",
@@ -3512,16 +3539,19 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         { status: "pending" },
         { status: "requires_action" },
         { metadata: { asym_operation: randomUUID() } },
-      ])
+      ]) {
         await save({ ...ref, ...change });
+      }
 
       for (const change of [
         { id: "evt_other" },
         { account: f.B.account },
         { livemode: true },
         { type: "charge.refunded" },
-      ])
+      ]) {
         await save(ref, change);
+      }
+
       const ignored = await save(ref);
       await db.query(
         "update public.stripe_connect_events set processing_status='ignored' where id=$1",
@@ -3537,7 +3567,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         { amount_refunded: "7000" },
         { amount_refunded: 10001 },
         { livemode: true },
-      ])
+      ]) {
         await save(
           {
             id: "ch_bad",
@@ -3550,6 +3580,8 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
           {},
           "charge.refunded",
         );
+      }
+
       expect(await refundRoom(f)).toBe(10000);
       await save(ref);
       expect(await refundRoom(f)).toBe(7000);
@@ -4178,8 +4210,10 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       "select to_regprocedure('private.reviewed_open_dispute_events(uuid,uuid)') is not null as present",
     );
 
-    if (!installed.rows[0].present)
+    if (!installed.rows[0].present) {
       return ctx.skip("Requires the reviewed-dispute migration");
+    }
+
     await inTx(db, async () => {
       const f = await fixture();
       expect((await setPolicy(f.admin, "one_approver")).ok).toBe(true);

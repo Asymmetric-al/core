@@ -146,11 +146,13 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
         [first, tenant, second, foreign, other],
       );
 
-      if (table === "missionaries")
+      if (table === "missionaries") {
         await db.query(
           "insert into public.parties(id,tenant_id,display_name) values ($1,$2,'Fixture')",
           [target, tenant],
         );
+      }
+
       await db.query(
         `insert into public.${table}(id,tenant_id,legal_entity_id${table === "funds" ? ",name" : ",party_id"}) values ($1,$2,$3${table === "funds" ? ",'Target'" : ",$1"})`,
         [target, tenant, first],
@@ -248,11 +250,12 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           [gift, tenant],
         );
 
-        if (source === "staged_gift_allocations")
+        if (source === "staged_gift_allocations") {
           await db.query(
             `insert into public.staged_gifts(id,tenant_id,donation_id,amount) values ($1,$2,$3,100)`,
             [staged, tenant, gift],
           );
+        }
 
         const extras: Record<string, [string, string[]]> = {
           donations: ["", []],
@@ -614,11 +617,13 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
          insert into ${schema}.missionaries values ('${missionaryA}','${a}'),('${missionaryB}','${b}')`,
       );
 
-      for (const gift of gifts)
+      for (const gift of gifts) {
         await db.query(
           `insert into ${schema}.${gift}(tenant_id,fund_id,missionary_id) values ($1,$2,$3)`,
           [a, fundA, missionaryA],
         );
+      }
+
       await db.query(preflight);
       expect((await results(operatorQuery)).map((r) => r.rowCount)).toEqual([
         0, 0,
@@ -631,11 +636,13 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
          insert into ${schema}.missionaries values ('${randomUUID()}',null)`,
       );
 
-      for (const gift of gifts)
+      for (const gift of gifts) {
         await db.query(
           `insert into ${schema}.${gift}(tenant_id,fund_id,missionary_id) values ($1,$2,null),($1,null,$3)`,
           [a, fundB, missionaryB],
         );
+      }
+
       await db.query(
         `insert into ${schema}.donations(tenant_id,fund_id) values (null,$1)`,
         [fundA],

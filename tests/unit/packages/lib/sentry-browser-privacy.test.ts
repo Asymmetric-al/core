@@ -60,7 +60,9 @@ vi.mock("@sentry/nextjs", () => ({
     browserSentry.captureRouterTransitionStart(href, navigationType);
   },
   init: (options?: Parameters<typeof browserSentry.init>[0]) => {
-    if (!spyState.interceptInitWithSpy) return browserSentry.init(options);
+    if (!spyState.interceptInitWithSpy) {
+      return browserSentry.init(options);
+    }
 
     return browserSentry.init({
       ...options,

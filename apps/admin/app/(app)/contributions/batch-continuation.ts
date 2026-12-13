@@ -132,7 +132,10 @@ export async function readContributionBatchResponse(
   if (!response.ok) {
     const refusal = routeRefusal(response, body);
 
-    if (refusal === null) throw new UnknownOutcomeError(unknownMessage);
+    if (refusal === null) {
+      throw new UnknownOutcomeError(unknownMessage);
+    }
+
     throw new Error(refusal);
   }
 

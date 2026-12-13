@@ -101,7 +101,9 @@ function reissueDown() {
 
   const body = /^-- BEGIN;\n([\s\S]+?)^-- COMMIT;$/m.exec(text);
 
-  if (!body) throw new Error("Missing receipt reissue Down");
+  if (!body) {
+    throw new Error("Missing receipt reissue Down");
+  }
 
   return body[1]!.replace(/^-- /gm, "");
 }
@@ -330,7 +332,9 @@ describe.skipIf(!ADMIN_URL)(
       ) {
         const rows = await claim(25, tenant);
 
-        if (rows.length) return rows;
+        if (rows.length) {
+          return rows;
+        }
       }
 
       throw new Error("The tenant's current receipt file was never claimed");
@@ -1342,17 +1346,20 @@ describe.skipIf(!ADMIN_URL)(
                 signature,
               ])
             ).rows[0].oid
-          )
+          ) {
             await catalog.query(
               "ALTER FUNCTION " +
                 signature +
                 " RENAME TO test_previous_financial_claim",
             );
+          }
 
-          if (variant === "changed")
+          if (variant === "changed") {
             await catalog.query(
               "CREATE FUNCTION private.posted_receipt_claim_current(uuid,uuid) RETURNS boolean LANGUAGE sql AS 'SELECT false'",
             );
+          }
+
           expect(() => replay.apply(file)).toThrow(
             /WP8c Piece 7a.*posted_receipt_claim_current/,
           );
@@ -1548,8 +1555,10 @@ describe.skipIf(!ADMIN_URL)(
           [fact!.id, before[1]?.id ?? null],
         );
 
-        for (let page = 0; page < 3; page++)
+        for (let page = 0; page < 3; page++) {
           await db.query("SELECT private.scan_receipt_reissue_rollout(1)");
+        }
+
         expect(
           (
             await db.query(
@@ -1564,8 +1573,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n;
 
-        for (let page = 0; page <= Math.ceil(due / 25); page++)
+        for (let page = 0; page <= Math.ceil(due / 25); page++) {
           await db.query("SELECT private.process_receipt_reissues(25)");
+        }
+
         const facts = await factsOf(gift);
         expect(facts.map((v) => v.facts_version)).toEqual([1, 2]);
 

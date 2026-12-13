@@ -51,8 +51,10 @@ async function measure(headCount: number) {
           error instanceof pg.DatabaseError &&
           error.code === "57014" &&
           error.message === "canceling statement due to statement timeout"
-        )
+        ) {
           return Infinity;
+        }
+
         throw error;
       }
 

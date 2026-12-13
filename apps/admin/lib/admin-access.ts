@@ -37,7 +37,9 @@ const adminShellTenantResponseSchema = z.array(adminShellTenantRowSchema);
 function isHermeticPlaceholderSupabaseUrl(
   supabaseUrl: string | undefined,
 ): boolean {
-  if (!supabaseUrl) return false;
+  if (!supabaseUrl) {
+    return false;
+  }
 
   try {
     return (
@@ -66,7 +68,9 @@ function isAuthoritativeAccessError(error: {
   status?: number | null;
   message?: string | null;
 }): boolean {
-  if (error.status === 401 || error.status === 403) return true;
+  if (error.status === 401 || error.status === 403) {
+    return true;
+  }
 
   if (
     error.code === "42501" ||

@@ -295,10 +295,13 @@ describe.skipIf(!ADMIN_URL)(
         entries: Record<string, unknown>[];
       };
 
-      if (variant === "dup") doc.entries.push(doc.entries[0]!);
+      if (variant === "dup") {
+        doc.entries.push(doc.entries[0]!);
+      }
 
-      if (variant === "notable")
+      if (variant === "notable") {
         doc.entries.push({ outcome: "deny_by_default", reason: "x" });
+      }
 
       const text =
         variant === null ? null : variant === "{" ? "{" : JSON.stringify(doc);

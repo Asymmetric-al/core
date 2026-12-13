@@ -71,9 +71,13 @@ vi.mock(
     >()),
     createRequestSessionClient: async () => ({
       from: (table: string) => {
-        if (table === "field_policies") return profileFieldPoliciesQuery();
+        if (table === "field_policies") {
+          return profileFieldPoliciesQuery();
+        }
 
-        if (table !== "profiles") throw new Error(`Unexpected table: ${table}`);
+        if (table !== "profiles") {
+          throw new Error(`Unexpected table: ${table}`);
+        }
 
         return {
           select: (columns: string) => {

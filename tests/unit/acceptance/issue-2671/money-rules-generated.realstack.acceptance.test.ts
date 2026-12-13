@@ -40,8 +40,9 @@ it("reads a bigint amount in cents and rejects a missing or null line amount", (
     { ...line, amount: 10300 },
   ]);
 
-  for (const invalid of [line, { ...line, amount: null }])
+  for (const invalid of [line, { ...line, amount: null }]) {
     expect(() => storedLines([invalid])).toThrow();
+  }
 });
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -92,8 +93,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const atCommit = created ? await commitChecks() : null;
 
-        if (atCommit !== null)
+        if (atCommit !== null) {
           await db.query("ROLLBACK TO SAVEPOINT money_gift");
+        }
+
         const after = await footprint();
 
         return {
@@ -127,18 +130,21 @@ describe.skipIf(!ADMIN_URL)(
 
         gifts = [];
 
-        for (const c of cases)
+        for (const c of cases) {
           gifts.push({ c, owed: planGift(c), seen: await give(c) });
+        }
       }, 120_000);
 
       it("intake accepts exactly the gifts with positive lines for one legal entity, a permitted fee and an amount within the policy bounds (plan 221, 426)", () => {
         expect(gifts.length).toBe(GIFT_RUNS + CONSTRUCTED_GIFTS);
 
-        for (const { c, owed, seen } of gifts)
+        for (const { c, owed, seen } of gifts) {
           expect(
             seen.accepted,
             `${c.label}: the plan ${owed.accept ? "accepts" : `refuses (${owed.broken.join("; ")})`}, the database ${seen.accepted ? "accepted" : `refused (${seen.refusal})`}: ${show(c)}`,
           ).toBe(owed.accept);
+        }
+
         const accepted = gifts.filter((g) => g.owed.accept);
         expect(
           accepted.length,
@@ -149,11 +155,12 @@ describe.skipIf(!ADMIN_URL)(
           "the campaign reaches refused gifts",
         ).toBeGreaterThan(100);
 
-        for (const caller of ["guest", "signed_in"] as const)
+        for (const caller of ["guest", "signed_in"] as const) {
           expect(
             accepted.filter((g) => g.c.caller === caller).length,
             `the campaign reaches accepted gifts from the ${caller} caller`,
           ).toBeGreaterThan(30);
+        }
       });
 
       it("the donor's lines and any fee line on the same legal entity's reserved fund sum exactly to the charge in cents (plan 221, 426, 1165 and donation-lifecycle 70–71)", () => {
@@ -229,11 +236,12 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        for (const { c, owed, seen } of judged)
+        for (const { c, owed, seen } of judged) {
           expect(
             seen.accepted,
             `${c.label}: fee ${c.fee} on lines of ${total(c.lines.map((l) => l.amount))} (largest ${largestFee(total(c.lines.map((l) => l.amount)))}); the database ${seen.accepted ? "accepted" : `refused (${seen.refusal})`}`,
           ).toBe(owed.accept);
+        }
 
         for (const caller of ["guest", "signed_in"] as const) {
           const mine = judged.filter((g) => g.c.caller === caller);
@@ -257,13 +265,16 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(1);
         }
 
-        for (const { c, owed } of gifts.filter((g) => g.c.feeKind === "quoted"))
+        for (const { c, owed } of gifts.filter(
+          (g) => g.c.feeKind === "quoted",
+        )) {
           expect(
             owed.broken,
             `${c.label}: the card quote ${c.fee} is within five percent of the lines plus 100 cents`,
           ).not.toContain(
             "the fee cover is negative or above five percent of the donor's lines plus 100 cents",
           );
+        }
       });
 
       it("intake refuses a gift spanning two legal entities with the reason the donor server uses for its single-entity notice (plan 221, 750, 1173)", () => {
@@ -271,7 +282,7 @@ describe.skipIf(!ADMIN_URL)(
           g.owed.broken.includes("the lines name two legal entities"),
         );
 
-        for (const caller of ["guest", "signed_in"] as const)
+        for (const caller of ["guest", "signed_in"] as const) {
           expect(
             spanning.filter(
               (g) =>
@@ -280,16 +291,19 @@ describe.skipIf(!ADMIN_URL)(
             ).length,
             `${caller}: a gift whose only fault is its two legal entities is reached`,
           ).toBeGreaterThan(5);
+        }
 
-        for (const { c, seen } of spanning)
+        for (const { c, seen } of spanning) {
           expect(seen.accepted, `${c.label}: ${show(c)}`).toBe(false);
+        }
 
         for (const { c, seen } of spanning.filter((g) =>
           only(g.owed, "the lines name two legal entities"),
-        ))
+        )) {
           expect(seen.refusal, `${c.label}: ${show(c)}`).toBe(
             "22023 lines_span_entities",
           );
+        }
       });
 
       it("retains generated fee cover even when it takes a charge across a limit", () => {
@@ -335,12 +349,13 @@ describe.skipIf(!ADMIN_URL)(
             `${c.label}: charged ${total(c.lines.map((l) => l.amount)) + c.fee}; the database ${seen.accepted ? "accepted" : `refused (${seen.refusal})`}`,
           ).toBe(owed.accept);
 
-          if (!owed.accept)
+          if (!owed.accept) {
             expect(seen.refusal, c.label).toBe("22023 amount_out_of_range");
+          }
         }
 
-        for (const caller of ["guest", "signed_in"] as const)
-          for (const edge of EDGES)
+        for (const caller of ["guest", "signed_in"] as const) {
+          for (const edge of EDGES) {
             expect(
               judged.filter(
                 (g) =>
@@ -349,6 +364,8 @@ describe.skipIf(!ADMIN_URL)(
               ).length,
               `${caller}: an amount charged of ${edge} is reached`,
             ).toBeGreaterThan(0);
+          }
+        }
 
         for (const caller of ["guest", "signed_in"] as const) {
           for (const [designation, fee, expectedCharge] of [

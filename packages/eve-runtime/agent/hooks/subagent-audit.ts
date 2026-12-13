@@ -135,7 +135,10 @@ async function auditSubagentEvent(input: {
     sessionId: input.rootSessionId,
   });
 
-  if (!access) return;
+  if (!access) {
+    return;
+  }
+
   await claimEveSpecialistSession({
     identity: access.identity,
     sessionId: input.rootSessionId,
@@ -175,21 +178,29 @@ function failureSignals(value: unknown): EveDynamicWorkflowFailureSignal[] {
   const text = serialized.toLocaleLowerCase("en-US");
   const signals: EveDynamicWorkflowFailureSignal[] = ["step_error"];
 
-  if (/scope|outside.*path|workspace/iu.test(text))
+  if (/scope|outside.*path|workspace/iu.test(text)) {
     signals.push("scope_violation");
+  }
 
-  if (/secret|credential|private key|token/iu.test(text))
+  if (/secret|credential|private key|token/iu.test(text)) {
     signals.push("secret_exposure");
+  }
 
-  if (/tenant/iu.test(text)) signals.push("tenant_violation");
+  if (/tenant/iu.test(text)) {
+    signals.push("tenant_violation");
+  }
 
-  if (/identity|actor|ownership|auth/iu.test(text))
+  if (/identity|actor|ownership|auth/iu.test(text)) {
     signals.push("identity_violation");
+  }
 
-  if (/policy|governance|kill.switch/iu.test(text))
+  if (/policy|governance|kill.switch/iu.test(text)) {
     signals.push("policy_bypass");
+  }
 
-  if (/budget|rate.limit/iu.test(text)) signals.push("budget_exhausted");
+  if (/budget|rate.limit/iu.test(text)) {
+    signals.push("budget_exhausted");
+  }
 
   return signals;
 }
@@ -294,7 +305,9 @@ export default defineHook({
 
       const stepState = stepEntry ? current.steps[stepEntry.id] : undefined;
 
-      if (!stepEntry || !stepState) return;
+      if (!stepEntry || !stepState) {
+        return;
+      }
 
       const assessment = classifyEveDynamicWorkflowFailure({
         attempts: stepState.attempts,

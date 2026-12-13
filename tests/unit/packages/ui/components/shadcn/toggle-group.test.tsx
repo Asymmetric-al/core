@@ -210,7 +210,9 @@ describe("ToggleGroup", () => {
         const [view, setView] = React.useState(["board"]);
         const listRef = React.useRef<HTMLButtonElement>(null);
         React.useEffect(() => {
-          if (view[0] === "list") listRef.current?.focus();
+          if (view[0] === "list") {
+            listRef.current?.focus();
+          }
         }, [view]);
 
         return (

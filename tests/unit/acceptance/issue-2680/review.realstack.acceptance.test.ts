@@ -205,21 +205,24 @@ describe.skipIf(!ADMIN_URL)(
           revokedAsDonor,
         ]);
 
-        for (const [label, caller] of callers)
+        for (const [label, caller] of callers) {
           for (const sql of commands) {
             const r = await act(caller, sql);
             expect(r.code, `${label}: ${sql}: ${r.message}`).toBe("42501");
 
-            if (openingPasses.has(caller))
+            if (openingPasses.has(caller)) {
               expect(r.message, label).toBe(NO_AUTHORITY);
+            }
           }
+        }
 
-        for (const role of ["anon", "service_role"])
+        for (const role of ["anon", "service_role"]) {
           for (const sql of commands) {
             const r = await queryAs(role, {}, sql);
             expect(r.code, `${role}: ${sql}`).toBe("42501");
             expect(r.message).toMatch(/^permission denied for function /);
           }
+        }
 
         for (const sql of commands.slice(1)) {
           const r = await act(secondMissionary, sql);
@@ -239,8 +242,10 @@ describe.skipIf(!ADMIN_URL)(
         });
         await anonRefused(post);
 
-        for (const caller of [follower, nonFollower, secondMissionary])
+        for (const caller of [follower, nonFollower, secondMissionary]) {
           expect(await sees(caller, post)).toBe(false);
+        }
+
         expect(await sees(missionary, post)).toBe(true);
         expect(await sees(reviewer, post)).toBe(true);
         expect(await sees(revokedAsDonor, post)).toBe(false);
@@ -254,8 +259,10 @@ describe.skipIf(!ADMIN_URL)(
         });
         await anonRefused(post);
 
-        for (const caller of [follower, nonFollower, secondMissionary])
+        for (const caller of [follower, nonFollower, secondMissionary]) {
           expect(await sees(caller, post)).toBe(true);
+        }
+
         expect(await audits(post)).toEqual([
           {
             action: "ministry_update.approved",
@@ -323,7 +330,9 @@ describe.skipIf(!ADMIN_URL)(
           await anonRefused(post);
           const seen: boolean[] = [];
 
-          for (const caller of feeds) seen.push(await sees(caller, post));
+          for (const caller of feeds) {
+            seen.push(await sees(caller, post));
+          }
 
           return seen;
         };
@@ -453,8 +462,9 @@ describe.skipIf(!ADMIN_URL)(
         expect(await policies(admin)).toEqual([{ mode: "review" }]);
         expect(await policies(reviewer)).toEqual([{ mode: "review" }]);
 
-        for (const caller of [follower, missionary, staffBnamingA])
+        for (const caller of [follower, missionary, staffBnamingA]) {
           expect(await policies(caller)).toEqual([]);
+        }
       }));
 
     it("M's partners-only update is refused to a non-following donor, anon, another missionary and B, served to a follower and to staff; a pending or removed follow is refused next request", () =>
@@ -473,8 +483,10 @@ describe.skipIf(!ADMIN_URL)(
           secondMissionary,
           followerInB,
           revokedAsDonor,
-        ])
+        ]) {
           expect(await sees(caller, post)).toBe(false);
+        }
+
         await db.query(
           "update public.follows set status = 'pending' where id = $1",
           [id.fA],
@@ -600,7 +612,7 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         const post = await submit(missionary, id.TA, "Direct write");
 
-        for (const caller of [missionary, reviewer, admin])
+        for (const caller of [missionary, reviewer, admin]) {
           for (const sql of [
             `update public.posts set review_state = 'approved' where id = ${lit(post)}`,
             `insert into public.posts (tenant_id, title, content, review_state) values (${lit(id.TA)}, 'x', 'x', 'approved')`,
@@ -609,6 +621,7 @@ describe.skipIf(!ADMIN_URL)(
             const r = await act(caller, sql);
             expect(r.code, sql).toBe("42501");
           }
+        }
 
         expect((await state(post)).review_state).toBe("submitted");
       }));
@@ -654,7 +667,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await decide(reviewer, "approve", post)).code).toBe(null);
         const pending = await submit(missionary, id.TA, "Pending reactions");
 
-        for (const target of [post, pending])
+        for (const target of [post, pending]) {
           for (const sql of [
             `select public.atomic_like_post(${lit(target)}, ${lit(id.UDA)}, ${lit(id.TA)})`,
             `select public.atomic_pray_for_post(${lit(target)}, ${lit(id.UDA)}, ${lit(id.TA)})`,
@@ -663,6 +676,7 @@ describe.skipIf(!ADMIN_URL)(
           ]) {
             await db.query(sql);
           }
+        }
 
         const tables = [
           "post_likes",

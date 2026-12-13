@@ -19,7 +19,9 @@ const PUBLIC_CATCH_ALL = "[[...cmsSlug]]";
 function routeSegments(dir: string, segments: string[] = []): string[][] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     if (entry.isDirectory()) {
-      if (entry.name.startsWith("_")) return [];
+      if (entry.name.startsWith("_")) {
+        return [];
+      }
 
       const next = entry.name.startsWith("(")
         ? segments

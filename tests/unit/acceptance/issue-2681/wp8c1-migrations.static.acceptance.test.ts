@@ -21,7 +21,10 @@ const section = (sql: string, name: string) => {
   const text = header(sql);
   const start = text.indexOf(`-- ${name}`);
 
-  if (start < 0) return "";
+  if (start < 0) {
+    return "";
+  }
+
   const next = text.slice(start + 3).search(/\n-- (Locks|Recovery|Down)\b/);
 
   return next < 0 ? text.slice(start) : text.slice(start, start + 3 + next);
@@ -65,8 +68,10 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
       "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; SET LOCAL ROLE tenant_guard;",
       "RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
       "COMMIT;",
-    ])
+    ]) {
       expect(down).toContain(line);
+    }
+
     expect(down).toMatch(
       /provenance = 'reconciliation'[\s\S]*RAISE EXCEPTION 'reconciliation_cases_exist'/,
     );
@@ -95,8 +100,13 @@ describe("AL-2681 WP8c fix round R2: both migrations carry what a release needs 
     );
     const down = section(DECLINE, "Down");
 
-    for (const line of ["BEGIN;", "SET LOCAL lock_timeout = '5s';", "COMMIT;"])
+    for (const line of [
+      "BEGIN;",
+      "SET LOCAL lock_timeout = '5s';",
+      "COMMIT;",
+    ]) {
       expect(down).toContain(line);
+    }
   });
 });
 
@@ -139,7 +149,8 @@ describe("AL-2681 PR 2901 review, outcome 2: the comparison window's migration c
       "GRANT CREATE ON SCHEMA tenant_guard TO tenant_guard; SET LOCAL ROLE tenant_guard;",
       "RESET ROLE; REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;",
       "COMMIT;",
-    ])
+    ]) {
       expect(down).toContain(line);
+    }
   });
 });

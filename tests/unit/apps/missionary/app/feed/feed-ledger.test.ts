@@ -59,8 +59,10 @@ describe("WP7 1e fix round F7: the ledger's gone ids and the draft moves stay bo
   it("rememberGone keeps an id once and only the latest ids up to the limit", () => {
     let gone: readonly string[] = [];
 
-    for (let index = 0; index < LEDGER_GONE_LIMIT + 5; index += 1)
+    for (let index = 0; index < LEDGER_GONE_LIMIT + 5; index += 1) {
       gone = rememberGone(gone, `gone-${index}`);
+    }
+
     gone = rememberGone(gone, `gone-${LEDGER_GONE_LIMIT + 4}`);
     expect(gone).toHaveLength(LEDGER_GONE_LIMIT);
     expect(gone[0]).toBe("gone-5");

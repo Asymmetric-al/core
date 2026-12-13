@@ -62,8 +62,9 @@ const syntheticAuth = () => ({
 const temporaryRoots: string[] = [];
 
 afterEach(() => {
-  for (const root of temporaryRoots.splice(0))
+  for (const root of temporaryRoots.splice(0)) {
     rmSync(root, { recursive: true, force: true });
+  }
 });
 
 function runFixture() {
@@ -651,10 +652,13 @@ function identityFixture() {
   }));
 
   const readFile = (file: string) => {
-    if (file.endsWith("/core-factory-release.json"))
+    if (file.endsWith("/core-factory-release.json")) {
       return JSON.stringify(release);
+    }
 
-    if (!files.has(file)) throw new Error("fixture-file-missing");
+    if (!files.has(file)) {
+      throw new Error("fixture-file-missing");
+    }
 
     return files.get(file)!;
   };

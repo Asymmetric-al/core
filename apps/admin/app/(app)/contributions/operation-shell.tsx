@@ -1420,15 +1420,21 @@ function resolveRequirementHint({
   confirmOutstanding: boolean;
   otherError: boolean;
 }): string | null {
-  if (otherError) return null;
+  if (otherError) {
+    return null;
+  }
 
   if (reasonOutstanding && confirmOutstanding) {
     return "Add a reason and confirm the change to submit.";
   }
 
-  if (reasonOutstanding) return "Add a reason to submit.";
+  if (reasonOutstanding) {
+    return "Add a reason to submit.";
+  }
 
-  if (confirmOutstanding) return "Confirm the change to submit.";
+  if (confirmOutstanding) {
+    return "Confirm the change to submit.";
+  }
 
   return null;
 }
@@ -1726,7 +1732,10 @@ function ContributionOperationDialog({
 
                 // Enter in the amount field submits even while Reload
                 // replaces the submit; a stale draft is never resent.
-                if (needsStaleDraftRecovery || detailQuery.isPending) return;
+                if (needsStaleDraftRecovery || detailQuery.isPending) {
+                  return;
+                }
+
                 void handleSubmit();
               }}
             >
@@ -2163,7 +2172,9 @@ function useContributionOperationSession({
       return;
     }
 
-    if (!keepDraft) resetDraftState();
+    if (!keepDraft) {
+      resetDraftState();
+    }
   };
 
   return {

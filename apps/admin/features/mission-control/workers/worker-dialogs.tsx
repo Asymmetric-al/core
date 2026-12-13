@@ -129,14 +129,19 @@ function useFieldErrors() {
     );
     const first = problems[0];
 
-    if (first) document.getElementById(first.focus)?.focus();
+    if (first) {
+      document.getElementById(first.focus)?.focus();
+    }
 
     return problems.length === 0;
   };
 
   const clear = (field: FieldName) =>
     setErrors((current) => {
-      if (!(field in current)) return current;
+      if (!(field in current)) {
+        return current;
+      }
+
       const next = { ...current };
       delete next[field];
 
@@ -172,7 +177,10 @@ function useLatchedSubmit(
   const [error, setError] = useState<string | null>(null);
 
   const run = async (action: () => Promise<void>) => {
-    if (inFlightRef.current) return;
+    if (inFlightRef.current) {
+      return;
+    }
+
     inFlightRef.current = true;
     setPending(true);
     setError(null);
@@ -339,7 +347,10 @@ function ActionDialog({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next && pending) return;
+        if (!next && pending) {
+          return;
+        }
+
         onOpenChange(next);
       }}
     >
@@ -363,7 +374,9 @@ function ActionDialog({
           onSubmit={(event) => {
             event.preventDefault();
 
-            if (!pending && !held) onSubmit();
+            if (!pending && !held) {
+              onSubmit();
+            }
           }}
         >
           {children}
@@ -483,7 +496,9 @@ function LevelChoice({
         onValueChange={(next) => {
           const level = SECURITY_LEVELS.find((candidate) => candidate === next);
 
-          if (level) onChange(level);
+          if (level) {
+            onChange(level);
+          }
         }}
       >
         {levels.map((level) => (
@@ -528,8 +543,12 @@ export function ConfirmLevelDialog({
       open={dialog.open}
       onOpenChange={dialog.openChange}
       onSubmit={() => {
-        if (!dialog.fields.check(reasonProblem(dialog.reason, `${id}-reason`)))
+        if (
+          !dialog.fields.check(reasonProblem(dialog.reason, `${id}-reason`))
+        ) {
           return;
+        }
+
         void dialog.send({
           kind: "confirm",
           body: { level: worker.securityLevel, reason: dialog.reason },
@@ -616,7 +635,10 @@ export function RestrictDialog({
           ...reasonProblem(dialog.reason, `${id}-reason`),
         ];
 
-        if (!dialog.fields.check(problems)) return;
+        if (!dialog.fields.check(problems)) {
+          return;
+        }
+
         void dialog.send({
           kind: "restrict",
           body: {
@@ -763,7 +785,10 @@ export function LiftDialog({
           ...reasonProblem(dialog.reason, `${id}-reason`),
         ];
 
-        if (!dialog.fields.check(problems)) return;
+        if (!dialog.fields.check(problems)) {
+          return;
+        }
+
         void dialog.send({
           kind: "lift",
           body: {
@@ -865,9 +890,14 @@ export function RevealDialog({ worker }: { worker: Worker }) {
         ) : undefined
       }
       onSubmit={() => {
-        if (identity !== null) return;
+        if (identity !== null) {
+          return;
+        }
 
-        if (!fields.check(reasonProblem(reason, `${id}-reason`))) return;
+        if (!fields.check(reasonProblem(reason, `${id}-reason`))) {
+          return;
+        }
+
         void latch.run(async () => {
           const revealed = await revealWorkerIdentity(
             worker.assignmentId,
@@ -947,7 +977,9 @@ function EntityChoice({
         onValueChange={(next) => {
           const entity = entities.find((candidate) => candidate.id === next);
 
-          if (entity) onChange(entity.id);
+          if (entity) {
+            onChange(entity.id);
+          }
         }}
       >
         {entities.map((entity) => (
@@ -1026,7 +1058,10 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
 
   const focusAfterPending = useRef<string | null>(null);
   useEffect(() => {
-    if (latch.pending || !focusAfterPending.current) return;
+    if (latch.pending || !focusAfterPending.current) {
+      return;
+    }
+
     document.getElementById(focusAfterPending.current)?.focus();
     focusAfterPending.current = null;
   }, [latch.pending]);
@@ -1044,7 +1079,9 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
     (key: keyof typeof NEW_WORKER, field?: FieldName) => (value: string) => {
       setForm((current) => ({ ...current, [key]: value }));
 
-      if (field) fields.clear(field);
+      if (field) {
+        fields.clear(field);
+      }
     };
 
   const needsAlias =
@@ -1062,7 +1099,10 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
       heldTitle="Worker may have been added"
       open={open}
       onOpenChange={(next) => {
-        if (!next) reset();
+        if (!next) {
+          reset();
+        }
+
         setOpen(next);
       }}
       onSubmit={() => {
@@ -1124,7 +1164,9 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
           ...reasonProblem(reason, `${id}-reason`),
         ];
 
-        if (!fields.check(problems)) return;
+        if (!fields.check(problems)) {
+          return;
+        }
 
         const body: CreateWorkerBody = {
           displayName: form.displayName,
@@ -1392,7 +1434,9 @@ export function InviteDialog({ worker }: { worker: Worker }) {
         ) : undefined
       }
       onSubmit={() => {
-        if (created) return;
+        if (created) {
+          return;
+        }
 
         const problems: Problem[] = [
           ...(EMAIL_PATTERN.test(email.trim())
@@ -1407,7 +1451,10 @@ export function InviteDialog({ worker }: { worker: Worker }) {
           ...reasonProblem(reason, `${id}-reason`),
         ];
 
-        if (!fields.check(problems)) return;
+        if (!fields.check(problems)) {
+          return;
+        }
+
         void latch.run(async () => {
           setCreated(await invite.mutateAsync({ email: email.trim(), reason }));
         });

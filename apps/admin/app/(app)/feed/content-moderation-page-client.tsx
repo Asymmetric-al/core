@@ -119,17 +119,23 @@ function staffLabel(value: string | null | undefined, fallback: string) {
 function bodyText(content: string) {
   const parsed = parseContent(content);
 
-  if (typeof parsed === "string")
+  if (typeof parsed === "string") {
     return extractPlainText(
       parsed.replace(/<\/(?:p|div|li|h[1-6])>|<br\s*\/?>/gi, " "),
     );
+  }
 
   function words(
     node: Exclude<ReturnType<typeof parseContent>, string>,
   ): string {
-    if (node.type === "text") return node.text ?? "";
+    if (node.type === "text") {
+      return node.text ?? "";
+    }
 
-    if (node.type === "hardBreak") return "\n";
+    if (node.type === "hardBreak") {
+      return "\n";
+    }
+
     const text = (node.content ?? []).map(words).join("");
 
     return (
@@ -465,22 +471,35 @@ export default function ContentModerationPage() {
 
     return {
       dialogVisibility: (id: string, visible: boolean) => {
-        if (visible) dialogs.add(id);
-        else if (dialogs.delete(id) && dialogs.size === 0) {
-          for (const [key, text] of pending) announce(key, text);
+        if (visible) {
+          dialogs.add(id);
+        } else if (dialogs.delete(id) && dialogs.size === 0) {
+          for (const [key, text] of pending) {
+            announce(key, text);
+          }
+
           pending.clear();
           defer();
         }
       },
       announce: (key: string, text: string) => {
-        if (dialogs.size === 0) return announce(key, text);
+        if (dialogs.size === 0) {
+          return announce(key, text);
+        }
+
         pending.set(key, text);
         defer();
       },
       settle: (key: string) => {
-        if (pending.delete(key)) defer();
+        if (pending.delete(key)) {
+          defer();
+        }
+
         setNotices((current) => {
-          if (!current.has(key)) return current;
+          if (!current.has(key)) {
+            return current;
+          }
+
           const next = new Map(current);
           next.delete(key);
 
@@ -494,7 +513,10 @@ export default function ContentModerationPage() {
         return {
           latest: () => sent.get(key) === turn,
           report: () => {
-            if ((reported.get(key) ?? 0) >= turn) return false;
+            if ((reported.get(key) ?? 0) >= turn) {
+              return false;
+            }
+
             reported.set(key, turn);
 
             return true;
@@ -506,9 +528,11 @@ export default function ContentModerationPage() {
 
   const shown = new Map(notices);
 
-  for (const [key, write] of Object.entries(decisions.holds))
-    if (!shown.has(key) && !deferred.has(key))
+  for (const [key, write] of Object.entries(decisions.holds)) {
+    if (!shown.has(key) && !deferred.has(key)) {
       shown.set(key, { text: write.message, times: 0 });
+    }
+  }
 
   return (
     <ModerationNotice

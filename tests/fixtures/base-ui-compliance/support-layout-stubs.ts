@@ -103,7 +103,9 @@ export function useRunSupportMacro() {
     mutateAsync({ macroId }: { macroId: string }) {
       const result = document.getElementById("support-layout-result");
 
-      if (result) result.textContent = "Ran " + macroId;
+      if (result) {
+        result.textContent = "Ran " + macroId;
+      }
 
       return Promise.resolve({ outcomes: [] });
     },
@@ -119,7 +121,9 @@ export function useAssignSupportConversation() {
     mutate({ assigneeAgentId }: { assigneeAgentId: string | null }) {
       const result = document.getElementById("support-layout-result");
 
-      if (result) result.textContent = "Assigned " + assigneeAgentId;
+      if (result) {
+        result.textContent = "Assigned " + assigneeAgentId;
+      }
     },
     heldFor() {
       return false;
@@ -127,7 +131,9 @@ export function useAssignSupportConversation() {
     readAgain() {
       const result = document.getElementById("support-layout-result");
 
-      if (result) result.textContent = "Read again requested";
+      if (result) {
+        result.textContent = "Read again requested";
+      }
     },
   };
 }
@@ -138,7 +144,9 @@ export function useApplyRoundRobinAssignment() {
     mutateAsync() {
       const result = document.getElementById("support-layout-result");
 
-      if (result) result.textContent = "Round-robin requested";
+      if (result) {
+        result.textContent = "Round-robin requested";
+      }
 
       return Promise.resolve(null);
     },

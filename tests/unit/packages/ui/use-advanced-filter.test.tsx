@@ -43,7 +43,9 @@ describe("useAdvancedFilter", () => {
     const [condition] = result.current.filter.conditions;
     expect(condition).toBeDefined();
 
-    if (!condition) throw new Error("condition missing");
+    if (!condition) {
+      throw new Error("condition missing");
+    }
 
     act(() => {
       result.current.updateCondition(condition.id, { value: "Ada" });

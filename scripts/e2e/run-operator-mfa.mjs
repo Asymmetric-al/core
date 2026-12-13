@@ -56,7 +56,9 @@ export function operatorMfaEnvFromStatus(output) {
   for (const line of String(output).split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
 
-    if (match) reported[match[1]] = match[2];
+    if (match) {
+      reported[match[1]] = match[2];
+    }
   }
 
   const missing = Object.keys(STATUS_NAMES).filter((name) => !reported[name]);
@@ -143,4 +145,6 @@ const invokedDirectly =
   process.argv[1] &&
   path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 
-if (invokedDirectly) process.exit(runOperatorMfa(process.argv.slice(2)));
+if (invokedDirectly) {
+  process.exit(runOperatorMfa(process.argv.slice(2)));
+}

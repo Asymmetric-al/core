@@ -226,7 +226,9 @@ export function validateEveDynamicWorkflowPlan(input: {
       );
     }
 
-    if (scan.requiresApproval) protectedPaths.add(path);
+    if (scan.requiresApproval) {
+      protectedPaths.add(path);
+    }
   }
 
   for (const step of plan.steps) {
@@ -253,7 +255,9 @@ export function validateEveDynamicWorkflowPlan(input: {
         );
       }
 
-      if (scan.requiresApproval) protectedPaths.add(path);
+      if (scan.requiresApproval) {
+        protectedPaths.add(path);
+      }
     }
   }
 

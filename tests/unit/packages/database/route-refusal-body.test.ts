@@ -27,11 +27,12 @@ describe("pull request 2884 F9: one named runtime schema for a route's refusal b
       { code: "WORKER_RECORD_NOT_SET_UP" },
       { error: "", code: "WORKER_RECORD_NOT_SET_UP" },
       { error: 7, code: "WORKER_RECORD_NOT_SET_UP" },
-    ])
+    ]) {
       expect(await readRouteRefusal(answer(body), "fallback")).toEqual({
         error: "fallback",
         code: "WORKER_RECORD_NOT_SET_UP",
       });
+    }
   });
 
   it("gives no code where the code is not text, and the fallback where the body is not JSON or not an object", async () => {
@@ -39,11 +40,12 @@ describe("pull request 2884 F9: one named runtime schema for a route's refusal b
       await readRouteRefusal(answer({ error: "Refused", code: 5 }), "fallback"),
     ).toEqual({ error: "Refused", code: undefined });
 
-    for (const body of ["not json", "null", "[1]", '"text"'])
+    for (const body of ["not json", "null", "[1]", '"text"']) {
       expect(await readRouteRefusal(answer(body), "fallback")).toEqual({
         error: "fallback",
         code: undefined,
       });
+    }
   });
 
   it("is a schema, so a body is checked before it is used", () => {

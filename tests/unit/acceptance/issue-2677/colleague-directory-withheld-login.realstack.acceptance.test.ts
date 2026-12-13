@@ -277,11 +277,12 @@ describe.skipIf(!ADMIN_URL)(
         }
       }
 
-      for (const caller of callers)
+      for (const caller of callers) {
         await db.query(
           "INSERT INTO authz.memberships (id, user_id, tenant_id, role, is_active) VALUES ($1, $2, $3, 'missionary', true)",
           [caller.assignmentId, caller.userId, caller.tenantId],
         );
+      }
 
       const publishability = await db.query<{
         id: string;

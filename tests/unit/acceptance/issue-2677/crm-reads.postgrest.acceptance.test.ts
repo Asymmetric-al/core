@@ -36,8 +36,9 @@ vi.mock("@asym/database/supabase/admin", () => ({
       throw new Error(`Unexpected privileged table ${table}`);
     },
     rpc(fn: string, args: Record<string, unknown>) {
-      if (fn !== "record_export_audit")
+      if (fn !== "record_export_audit") {
         throw new Error(`Unexpected privileged call ${fn}`);
+      }
 
       return createClient(url!, process.env.CRM_READ_IT_AUDIT_KEY!, {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -100,10 +101,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         !local(database) ||
         !key ||
         !process.env.CRM_READ_IT_AUDIT_KEY
-      )
+      ) {
         throw new Error(
           "CRM acceptance requires the disposable local stack, database and public key",
         );
+      }
+
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", url!);
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", key);
       db = new pg.Client({ connectionString: database });
@@ -243,10 +246,15 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           password: "demo-password",
         });
 
-        if (error || !data.session) throw new Error("Fixture sign-in failed");
+        if (error || !data.session) {
+          throw new Error("Fixture sign-in failed");
+        }
+
         const assignments = await client.rpc("current_user_assignments");
 
-        if (assignments.error) throw assignments.error;
+        if (assignments.error) {
+          throw assignments.error;
+        }
 
         const assignment = assignments.data.find(
           (row: { tenant_id: string; role: string }) =>
@@ -291,11 +299,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
       if (db) {
         const failedTables: string[] = [];
 
-        if (provedSession)
+        if (provedSession) {
           await db.query(
             "delete from auth.sessions where id=$1 and user_id=$2",
             [provedSession, dualUser],
           );
+        }
 
         const trackedDeletes: readonly [string, string, unknown[]][] = [
           ["public.donation_crm_links", "id=any($1::uuid[])", [syncIds]],
@@ -641,8 +650,10 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           error_message: null,
         });
 
-        for (const value of [title, body, "restricted"])
+        for (const value of [title, body, "restricted"]) {
           expect(JSON.stringify(logs)).not.toContain(value);
+        }
+
         expect(getAdminClient).not.toHaveBeenCalled();
       });
 
@@ -803,9 +814,14 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             tenant,
           );
 
-          if (operation === "preferences") return preferences(req);
+          if (operation === "preferences") {
+            return preferences(req);
+          }
 
-          if (operation === "views") return views(req);
+          if (operation === "views") {
+            return views(req);
+          }
+
           const headers = new Headers(req.headers);
           headers.set("content-type", "application/json");
 
@@ -837,7 +853,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
 
         const res = await invoke(dual, tenantA);
 
-        if (operation === "default pre-check")
+        if (operation === "default pre-check") {
           auditIds.push(
             ...(
               await db.query(
@@ -846,10 +862,12 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
               )
             ).rows.map((row) => row.id),
           );
+        }
+
         expect(res.status).toBe(200);
         const body = await res.json();
 
-        if (operation === "preferences")
+        if (operation === "preferences") {
           expect(body).toMatchObject({
             user: {
               settings: { columns: { designation: true, statusLine: false } },
@@ -859,14 +877,18 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             },
             canManageTenantDefaults: true,
           });
+        }
 
-        if (operation === "views")
+        if (operation === "views") {
           expect(body.views.map((view: { id: string }) => view.id)).toEqual([
             viewIds[0],
           ]);
+        }
 
-        if (operation === "default pre-check")
+        if (operation === "default pre-check") {
           expect(body.tenantDefault.settings.columns.statusLine).toBe(true);
+        }
+
         expect(getAdminClient).not.toHaveBeenCalled();
       },
     );
@@ -1271,7 +1293,9 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
             [tenant],
           );
 
-          if (policy.rowCount) addedPolicies.push(tenant);
+          if (policy.rowCount) {
+            addedPolicies.push(tenant);
+          }
         }
 
         await db.query(
@@ -1564,11 +1588,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           )
         ).rows.map((row) => row.party_id as string);
 
-        for (const table of ["donors", "funds", "missionaries"])
+        for (const table of ["donors", "funds", "missionaries"]) {
           await db.query(
             `delete from public.${table} where id=any($1::uuid[])`,
             [ids],
           );
+        }
+
         await db.query(
           "delete from public.account_links where tenant_id=$1 and party_id=any($2::uuid[])",
           [tenantA, ids],

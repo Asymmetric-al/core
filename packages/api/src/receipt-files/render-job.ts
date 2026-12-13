@@ -51,7 +51,9 @@ export function receiptFileRenderingOn(
 
   const runtime = options.runtime ?? resolvePdfStudioDocRaptorRuntime();
 
-  if (!runtime.configured) return false;
+  if (!runtime.configured) {
+    return false;
+  }
 
   try {
     assertProductionReceiptRenderMode(runtime.mode ?? null);
@@ -146,7 +148,9 @@ export async function resolveProductionReceiptRenderer(
 
   const client = await (options.getClient ?? getPdfStudioDocRaptorClient)();
 
-  if (!client) return null;
+  if (!client) {
+    return null;
+  }
 
   return {
     async render({ html, title, fileId, tenantId }) {
@@ -207,7 +211,10 @@ async function makeFile(
   if (!parsed.success) {
     const identity = claimIdentitySchema.safeParse(value);
 
-    if (!identity.success) return "skipped";
+    if (!identity.success) {
+      return "skipped";
+    }
+
     await giveBack(
       client,
       { id: identity.data.id, claimToken: identity.data.claim_token },
@@ -327,7 +334,10 @@ export async function runReceiptFileJob(input: {
 
     const rows = Array.isArray(claim.rows) ? claim.rows : [];
 
-    if (rows.length === 0) break;
+    if (rows.length === 0) {
+      break;
+    }
+
     result.claimed += rows.length;
 
     for (const value of rows) {

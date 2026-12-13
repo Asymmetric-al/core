@@ -137,9 +137,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         "sec-fetch-site": "same-origin",
       };
 
-      if (opts.tenantId) headers["x-asym-tenant"] = opts.tenantId;
+      if (opts.tenantId) {
+        headers["x-asym-tenant"] = opts.tenantId;
+      }
 
-      if (opts.assignmentId) headers["x-asym-assignment"] = opts.assignmentId;
+      if (opts.assignmentId) {
+        headers["x-asym-assignment"] = opts.assignmentId;
+      }
 
       if (opts.contentType !== undefined && opts.contentType !== null) {
         headers["content-type"] = opts.contentType;

@@ -228,12 +228,16 @@ describe("CRM records workspace", () => {
     route.push.mockImplementation((url: string) => {
       route.search = url.split("?")[1] ?? "";
 
-      for (const listener of route.listeners) listener();
+      for (const listener of route.listeners) {
+        listener();
+      }
     });
     route.replace.mockImplementation((url: string) => {
       route.search = url.split("?")[1] ?? "";
 
-      for (const listener of route.listeners) listener();
+      for (const listener of route.listeners) {
+        listener();
+      }
     });
     grid.hook.mockReturnValue(gridState());
     detail.hook.mockReturnValue({ data: undefined, dataUpdatedAt: 0 });
@@ -1097,7 +1101,9 @@ describe("CRM records workspace", () => {
         .mockImplementation((_data, _unused, url) => {
           route.search = String(url ?? "").split("?")[1] ?? "";
 
-          for (const listener of route.listeners) listener();
+          for (const listener of route.listeners) {
+            listener();
+          }
         });
     }
 
@@ -1186,7 +1192,9 @@ describe("CRM records workspace", () => {
       act(() => {
         route.search = "q=back&sort=lastGiftAt&dir=asc&view=board";
 
-        for (const listener of route.listeners) listener();
+        for (const listener of route.listeners) {
+          listener();
+        }
       });
 
       await waitFor(() =>
@@ -1289,7 +1297,9 @@ describe("CRM records workspace", () => {
     act(() => {
       route.search = "donor=record-02";
 
-      for (const listener of route.listeners) listener();
+      for (const listener of route.listeners) {
+        listener();
+      }
     });
     const reopened = screen.getByRole("dialog", { name: "Donor details" });
     expect(reopened.dataset.open).toBe("true");

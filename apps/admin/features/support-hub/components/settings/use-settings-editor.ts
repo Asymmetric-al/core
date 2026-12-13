@@ -35,7 +35,9 @@ export function useSettingsEditor<T>() {
    * first.
    */
   const requestClose = React.useCallback(() => {
-    if (guard.current.isSaving) return;
+    if (guard.current.isSaving) {
+      return;
+    }
 
     if (guard.current.hasChanges) {
       setConfirmingDiscard(true);

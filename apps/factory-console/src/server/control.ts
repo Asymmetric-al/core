@@ -38,8 +38,9 @@ function lastJsonLine(stdout: string): Record<string, unknown> | null {
     try {
       const parsed = JSON.parse(lines[index]) as unknown;
 
-      if (parsed && typeof parsed === "object" && !Array.isArray(parsed))
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
         return parsed as Record<string, unknown>;
+      }
     } catch {}
   }
 
@@ -192,7 +193,9 @@ function refusal(
   code: string | null,
   json: Record<string, unknown>,
 ): Interpretation | null {
-  if (!code || code === "error" || !REFUSAL_CODE.test(code)) return null;
+  if (!code || code === "error" || !REFUSAL_CODE.test(code)) {
+    return null;
+  }
 
   return {
     ...base,
@@ -208,7 +211,9 @@ const ENDED_RUNS = new Set(["completed", "cancelled"]);
 const CONTAINER_ID = /^[a-f0-9]{6,64}$/;
 
 function containerList(value: unknown) {
-  if (!Array.isArray(value)) return null;
+  if (!Array.isArray(value)) {
+    return null;
+  }
 
   return {
     count: value.length,
@@ -226,41 +231,52 @@ function containerList(value: unknown) {
  * error itself is process output and never forwarded.
  */
 function containerFacts(value: unknown) {
-  if (!value || typeof value !== "object")
+  if (!value || typeof value !== "object") {
     return { text: null, remaining: undefined };
+  }
+
   const record = value as Record<string, unknown>;
   const removed = containerList(record.removed)?.count ?? 0;
   const remaining = containerList(record.remaining);
   const parts: string[] = [];
 
-  if (removed)
+  if (removed) {
     parts.push(
       `Removed ${removed} executor container${removed === 1 ? "" : "s"}.`,
     );
+  }
 
-  if (remaining === null)
+  if (remaining === null) {
     parts.push(
       "The run's executor containers could not be listed, so whether any remain is unknown.",
     );
-  else if (remaining.count)
+  } else if (remaining.count) {
     parts.push(
       `${remaining.count} executor container${remaining.count === 1 ? " remains" : "s remain"}${remaining.shown.length ? `: ${remaining.shown.join(", ")}` : ""}.`,
     );
-  else parts.push("No executor containers remain.");
+  } else {
+    parts.push("No executor containers remain.");
+  }
 
   return { text: parts.join(" "), remaining: remaining?.count ?? null };
 }
 
 /** cancel-run holds the run's issue first so the round is not requeued. */
 function heldFact(value: unknown) {
-  if (!value || typeof value !== "object") return null;
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+
   const { issue, ok, code } = value as Record<string, unknown>;
 
-  if (typeof issue !== "number" || !Number.isSafeInteger(issue) || issue <= 0)
+  if (typeof issue !== "number" || !Number.isSafeInteger(issue) || issue <= 0) {
     return null;
+  }
 
-  if (ok === true)
+  if (ok === true) {
     return `Issue #${issue} is held, so the cancelled round is not started again. Native, identity and cleanup safety holds still apply.`;
+  }
+
   const reason = str(code, 80);
 
   return `Issue #${issue} was not held${reason ? ` (${reason})` : ""}; check its control before another round starts.`;
@@ -288,7 +304,7 @@ function cancelInterpretation(
   const ended = observed !== null && ENDED_RUNS.has(observed);
   const accepted = `The engine accepted cancellation (HTTP ${status ?? "?"}); the run is now ${observed ?? "not yet observed"}.${tail}`;
 
-  if (json.ok)
+  if (json.ok) {
     return ended
       ? {
           ...base,
@@ -296,43 +312,53 @@ function cancelInterpretation(
           message: `The engine reports the run as ${observed}.${tail}`,
         }
       : { ...base, outcome: "requested", message: accepted };
+  }
+
   const refused = refusal(base, code, json);
 
-  if (refused) return refused;
+  if (refused) {
+    return refused;
+  }
 
-  if (status === null)
+  if (status === null) {
     return {
       ...base,
       code,
       outcome: "unknown",
       message: `${str(json.message, 400) ?? "The control failed"}. ${UNKNOWN}`,
     };
+  }
 
-  if (status < 200 || status > 299)
+  if (status < 200 || status > 299) {
     return {
       ...base,
       outcome: "refused",
       message: `The engine refused cancellation (HTTP ${status})${detail ? `: ${detail}` : ""}. The run is ${observed ?? "not observed"}.${tail}`,
     };
+  }
 
-  if (!ended) return { ...base, outcome: "requested", message: accepted };
+  if (!ended) {
+    return { ...base, outcome: "requested", message: accepted };
+  }
 
   const retry =
     " Retry with the same request id to list and remove them again.";
 
-  if (containers.remaining === null)
+  if (containers.remaining === null) {
     return {
       ...base,
       outcome: "unknown",
       message: `The engine reports the run as ${observed}.${tail}${retry}`,
     };
+  }
 
-  if (containers.remaining)
+  if (containers.remaining) {
     return {
       ...base,
       outcome: "incomplete",
       message: `The engine reports the run as ${observed}.${tail}${retry}`,
     };
+  }
 
   return {
     ...base,
@@ -348,35 +374,41 @@ export function interpret(
 ): Interpretation {
   const base = { code: null, revision: null, runId: null };
 
-  if (run.timedOut)
+  if (run.timedOut) {
     return {
       ...base,
       outcome: "unknown",
       message: `The control did not answer in time. ${UNKNOWN}`,
     };
+  }
 
-  if (run.overflow)
+  if (run.overflow) {
     return {
       ...base,
       outcome: "unknown",
       message: `The control output exceeded the Console limit. ${UNKNOWN}`,
     };
+  }
 
-  if (run.started === false)
+  if (run.started === false) {
     return {
       ...base,
       outcome: "failed",
       message:
         "The control runner could not be started. Nothing was sent to the factory.",
     };
+  }
+
   const json = run.json;
 
-  if (!json || typeof json.ok !== "boolean")
+  if (!json || typeof json.ok !== "boolean") {
     return {
       ...base,
       outcome: "unknown",
       message: `The control produced no readable result (exit ${run.exit ?? "none"}). ${UNKNOWN}`,
     };
+  }
+
   const code = str(json.code, 80);
 
   const revision = Number.isSafeInteger(json.revision)
@@ -385,7 +417,9 @@ export function interpret(
 
   const runId = str(json.runId, 200);
 
-  if (kind === "cancel-run") return cancelInterpretation(json, base, code);
+  if (kind === "cancel-run") {
+    return cancelInterpretation(json, base, code);
+  }
 
   if (kind === "ask" || kind === "analyze") {
     const outcome = str(json.outcome, 40);
@@ -395,15 +429,16 @@ export function interpret(
       ? (json.status as number)
       : null;
 
-    if (json.ok)
+    if (json.ok) {
       return {
         ...base,
         runId,
         outcome: "started",
         message: `The engine accepted the start${receipt ? ` (receipt ${receipt})` : ""}. The result is recorded when the run finishes.`,
       };
+    }
 
-    if (outcome === "conflict")
+    if (outcome === "conflict") {
       return {
         ...base,
         code: "conflict",
@@ -411,34 +446,41 @@ export function interpret(
         message:
           "This request id was already used with different input. Nothing new was started.",
       };
+    }
 
-    if (outcome === "unknown")
+    if (outcome === "unknown") {
       return {
         ...base,
         outcome: "unknown",
         message: `The engine did not answer the start. ${UNKNOWN}`,
       };
+    }
+
     const refused = refusal(base, code, json);
 
-    if (refused) return refused;
+    if (refused) {
+      return refused;
+    }
 
-    if (outcome === "refused" || status !== null)
+    if (outcome === "refused" || status !== null) {
       return {
         ...base,
         outcome: "refused",
         message: `The engine refused the start (HTTP ${status ?? "?"})${str(json.detail, 300) ? `: ${str(json.detail, 300)}` : ""}.`,
       };
+    }
   }
 
-  if (json.ok && json.noop)
+  if (json.ok && json.noop) {
     return {
       ...base,
       outcome: "already-applied",
       message:
         "Already applied: the target document already records this request id.",
     };
+  }
 
-  if (json.ok)
+  if (json.ok) {
     return {
       ...base,
       revision,
@@ -446,9 +488,13 @@ export function interpret(
       message:
         revision !== null ? `Recorded at revision ${revision}.` : "Recorded.",
     };
+  }
+
   const refused = refusal(base, code, json);
 
-  if (refused) return refused;
+  if (refused) {
+    return refused;
+  }
 
   return {
     ...base,
@@ -494,10 +540,16 @@ export function requestIds(secret: string) {
       return `${body}-${sign(body)}`;
     },
     verify(id: unknown): id is string {
-      if (typeof id !== "string") return false;
+      if (typeof id !== "string") {
+        return false;
+      }
+
       const match = MINTED.exec(id);
 
-      if (!match) return false;
+      if (!match) {
+        return false;
+      }
+
       const expected = Buffer.from(sign(match[1]));
       const supplied = Buffer.from(match[2]);
 

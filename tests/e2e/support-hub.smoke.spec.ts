@@ -79,8 +79,9 @@ test.describe("Support Hub smoke", () => {
     await ensureAdminDemo(page);
     const [conversation] = SUPPORT_CONVERSATIONS_FIXTURE;
 
-    if (!conversation)
+    if (!conversation) {
       throw new Error("Support Hub needs a conversation fixture.");
+    }
 
     const access = { agentId: null, canManageAll: true };
 

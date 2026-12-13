@@ -222,7 +222,10 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
         "utf8",
       );
 
-      for (const rule of failing) expect(markdown).toContain(rule);
+      for (const rule of failing) {
+        expect(markdown).toContain(rule);
+      }
+
       expect(markdown).not.toMatch(/floor|classification/i);
     });
 
@@ -344,8 +347,9 @@ process.stdout.write("not json");`,
     const names: string[] = JSON.parse(readFileSync(seen, "utf8"));
     expect(names).toContain("CI");
 
-    for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "NODE_OPTIONS"])
+    for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "NODE_OPTIONS"]) {
       expect(names).not.toContain(name);
+    }
   });
 });
 

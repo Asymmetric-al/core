@@ -16,8 +16,12 @@ describe("the release job's psql connection", () => {
     (mode) => {
       const address = new URL(hosted);
 
-      if (mode === null) address.searchParams.delete("sslmode");
-      else address.searchParams.set("sslmode", mode);
+      if (mode === null) {
+        address.searchParams.delete("sslmode");
+      } else {
+        address.searchParams.set("sslmode", mode);
+      }
+
       expect(() =>
         connectionEnvironment(address.href, { PGSSLMODE: "verify-full" }),
       ).toThrow(/must set sslmode=verify-full/);

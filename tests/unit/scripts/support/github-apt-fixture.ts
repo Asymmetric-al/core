@@ -108,7 +108,9 @@ export function readScript(relativePath: string): string {
 const fixtureRoots: string[] = [];
 
 export function lockHolderRunning(pid: number | undefined) {
-  if (pid === undefined) return false;
+  if (pid === undefined) {
+    return false;
+  }
 
   try {
     process.kill(pid, 0);
@@ -120,15 +122,19 @@ export function lockHolderRunning(pid: number | undefined) {
 }
 
 export function endLockHolder(pid: number | undefined) {
-  if (lockHolderRunning(pid)) process.kill(pid!, "SIGKILL");
+  if (lockHolderRunning(pid)) {
+    process.kill(pid!, "SIGKILL");
+  }
 }
 
 afterEach(() => {
   for (const root of fixtureRoots.splice(0)) {
     const holder = path.join(root, "state", "holder");
 
-    if (existsSync(holder))
+    if (existsSync(holder)) {
       endLockHolder(Number.parseInt(readFileSync(holder, "utf8"), 10));
+    }
+
     rmSync(root, { recursive: true, force: true });
   }
 });

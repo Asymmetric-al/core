@@ -127,12 +127,16 @@ const TX_LINE = (w: string) => new RegExp(`^\\s*${w}\\s*;\\s*$`, "gim");
 export function body(file: string) {
   const src = read(file);
 
-  if (!src) throw new Error(`${file} must exist (spec §2)`);
+  if (!src) {
+    throw new Error(`${file} must exist (spec §2)`);
+  }
 
   for (const w of ["BEGIN", "COMMIT"]) {
     const n = (code(src).match(TX_LINE(w)) ?? []).length;
 
-    if (n !== 1) throw new Error(`${file}: ${w}; appears ${n} times, want 1`);
+    if (n !== 1) {
+      throw new Error(`${file}: ${w}; appears ${n} times, want 1`);
+    }
   }
 
   const m = /^\s*BEGIN\s*;\s*$([\s\S]*)^\s*COMMIT\s*;\s*$/im.exec(src);
@@ -190,42 +194,56 @@ export function evaluate(rows: FkRow[]): string[] {
       continue;
     }
 
-    if (!r.validated) out.push(`${name}: NOT VALID`);
+    if (!r.validated) {
+      out.push(`${name}: NOT VALID`);
+    }
 
-    if (r.cols.length !== 2 || r.cols[0] !== "tenant_id")
+    if (r.cols.length !== 2 || r.cols[0] !== "tenant_id") {
       out.push(`${name}: not composite on (tenant_id, x)`);
+    }
 
-    if (r.refTable !== "donors" || r.refCols.join() !== "tenant_id,id")
+    if (r.refTable !== "donors" || r.refCols.join() !== "tenant_id,id") {
       out.push(`${name}: does not reference donors(tenant_id, id)`);
+    }
+
     const col = r.cols[1] ?? "?";
     const rule = `CHECK (((${col} IS NULL) OR (tenant_id IS NOT NULL)))`;
 
-    if (!r.tenantNotNull && !r.checks.includes(rule))
+    if (!r.tenantNotNull && !r.checks.includes(rule)) {
       out.push(`${name}: not tenant-complete (tenant_id nullable, no ${rule})`);
+    }
   }
 
   const spine = new Set(SPINE.map(([, n]) => n));
   const intoDonors = rows.filter((r) => r.refTable === "donors");
 
   for (const r of intoDonors) {
-    if (spine.has(r.name)) continue;
+    if (spine.has(r.name)) {
+      continue;
+    }
+
     const listed = FOLLOW_UPS.includes(r.name);
 
-    if (isComposite(r) && listed)
+    if (isComposite(r) && listed) {
       out.push(`${r.name}: stale entry: remove it from the follow-up list`);
-    else if (!isComposite(r) && !listed)
+    } else if (!isComposite(r) && !listed) {
       out.push(`${r.name}: new single-column donor reference`);
+    }
   }
 
-  for (const f of FOLLOW_UPS)
-    if (!intoDonors.some((r) => r.name === f))
+  for (const f of FOLLOW_UPS) {
+    if (!intoDonors.some((r) => r.name === f)) {
       out.push(`${f}: stale entry: remove it from the follow-up list`);
+    }
+  }
+
   const dd = intoDonors.filter((r) => r.table === "donations");
 
-  if (dd.length !== 1)
+  if (dd.length !== 1) {
     out.push(
       `donations has ${dd.length} FKs to donors (${dd.map((r) => r.name).join(", ")}): ambiguous embed (PGRST201)`,
     );
+  }
 
   return out;
 }

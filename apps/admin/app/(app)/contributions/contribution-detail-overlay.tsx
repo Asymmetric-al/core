@@ -92,17 +92,25 @@ function paymentMethodFromDetail(
 ): Contribution["paymentMethod"] {
   const method = detail.payment.method.toLowerCase();
 
-  if (method.includes("card")) return "Credit Card";
+  if (method.includes("card")) {
+    return "Credit Card";
+  }
 
   if (method.includes("bank") || method.includes("ach")) {
     return "Bank Transfer";
   }
 
-  if (method.includes("check")) return "Check";
+  if (method.includes("check")) {
+    return "Check";
+  }
 
-  if (method.includes("cash")) return "Cash";
+  if (method.includes("cash")) {
+    return "Cash";
+  }
 
-  if (method.includes("paypal")) return "PayPal";
+  if (method.includes("paypal")) {
+    return "PayPal";
+  }
 
   return "Other";
 }
@@ -313,8 +321,12 @@ function useContributionDetailOverlayActions({
     async onSuccess(answer) {
       const result = answer.result.receiptOutcome;
 
-      if (result?.reason) toast.info(result.reason);
-      else toast.success("Receipt send recorded.");
+      if (result?.reason) {
+        toast.info(result.reason);
+      } else {
+        toast.success("Receipt send recorded.");
+      }
+
       await invalidateContributionOperationQueries(queryClient);
       onActionSuccess?.();
     },

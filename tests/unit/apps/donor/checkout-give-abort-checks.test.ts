@@ -27,20 +27,27 @@ function arrowBody(name: string): ts.Block {
       node.initializer &&
       ts.isArrowFunction(node.initializer) &&
       ts.isBlock(node.initializer.body)
-    )
+    ) {
       found = node.initializer.body;
+    }
+
     ts.forEachChild(node, visit);
   };
 
   visit(source);
 
-  if (!found) throw new Error(`${name} not found`);
+  if (!found) {
+    throw new Error(`${name} not found`);
+  }
 
   return found;
 }
 
 function isGoneCheck(statement: ts.Statement | undefined): boolean {
-  if (!statement || !ts.isIfStatement(statement)) return false;
+  if (!statement || !ts.isIfStatement(statement)) {
+    return false;
+  }
+
   const test = statement.expression;
   const then = statement.thenStatement;
 
@@ -66,8 +73,10 @@ function awaitsWithoutCheck(body: ts.Block): string[] {
     if (ts.isAwaitExpression(node)) {
       let statement: ts.Node = node;
 
-      while (statement.parent && !ts.isBlock(statement.parent))
+      while (statement.parent && !ts.isBlock(statement.parent)) {
         statement = statement.parent;
+      }
+
       const block = statement.parent as ts.Block;
       const index = block.statements.indexOf(statement as ts.Statement);
       const next = block.statements[index + 1];

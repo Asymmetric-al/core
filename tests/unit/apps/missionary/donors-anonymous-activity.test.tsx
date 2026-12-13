@@ -270,11 +270,13 @@ describe("AL-2678 WP5 part 2-r2s, ruling Q2: no control logs activity on an anon
       "Note",
     ]);
 
-    for (const kind of kinds)
+    for (const kind of kinds) {
       expect(
         kind.hasAttribute("disabled") ||
           kind.getAttribute("aria-disabled") === "true",
       ).toBe(true);
+    }
+
     expectFocusableWithReason(post);
   });
 

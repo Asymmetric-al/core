@@ -389,7 +389,9 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.rows[0].party_tenant).toBe(id.TA);
           expect(typeof r.rows[0].party_id).toBe("string");
 
-          if (expectedParty) expect(r.rows[0].party_id).toBe(expectedParty);
+          if (expectedParty) {
+            expect(r.rows[0].party_id).toBe(expectedParty);
+          }
         };
 
         const partner = await keep(

@@ -25,12 +25,15 @@ it("persists both website generations when one registration is unavailable", asy
       row.host,
       Date.parse(row.observed_at),
       async (url) => {
-        if (url.includes("iana.org/rdap"))
+        if (url.includes("iana.org/rdap")) {
           return Response.json({
             services: [[["org"], ["https://registry.fixture/"]]],
           });
+        }
 
-        if (row.generation === "1") return new Response(null, { status: 404 });
+        if (row.generation === "1") {
+          return new Response(null, { status: 404 });
+        }
 
         return Response.json({
           objectClassName: "domain",

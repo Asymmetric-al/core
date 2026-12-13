@@ -95,13 +95,14 @@ it("shows only eligible directory options for this parked collection", async () 
   vi.mocked(ownApiFetch).mockImplementation(async (url) => {
     const path = new URL(String(url), "http://localhost");
 
-    if (path.pathname === "/api/admin/funds")
+    if (path.pathname === "/api/admin/funds") {
       return Response.json({
         funds: [
           { id: "ok", name: "Field education" },
           { id: "closed", name: "Closed fund" },
         ],
       });
+    }
 
     if (path.searchParams.has("target")) {
       expect(Object.fromEntries(path.searchParams)).toMatchObject({
@@ -135,7 +136,9 @@ it.each(["generation drift", "already decided", "evidence refusal"])(
 
     vi.mocked(ownApiFetch).mockImplementation(async (_url, opts) => {
       if (opts?.method === "POST") {
-        if (stale) generation = 2;
+        if (stale) {
+          generation = 2;
+        }
 
         return Response.json(
           stale

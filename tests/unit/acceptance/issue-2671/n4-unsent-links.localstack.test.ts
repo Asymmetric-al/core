@@ -44,8 +44,11 @@ vi.mock("next/headers", () => ({
     get: (name: string) =>
       h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
     set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) h.jar.delete(name);
-      else h.jar.set(name, value);
+      if (!value || options?.maxAge === 0) {
+        h.jar.delete(name);
+      } else {
+        h.jar.set(name, value);
+      }
     },
   }),
 }));
@@ -106,8 +109,9 @@ vi.mock(
         mail: unknown,
         anchor: unknown,
       ) => {
-        if (h.withdraw.has(request.recipient.email))
+        if (h.withdraw.has(request.recipient.email)) {
           await h.suppress(request.tenantId, request.recipient.email);
+        }
 
         return actual.deliverAuthMail(request, mail, anchor);
       },
@@ -205,7 +209,9 @@ describe.skipIf(!READY)(
 
       const id = rows[0]?.id as string | undefined;
 
-      if (id && !f.users.includes(id)) f.users.push(id);
+      if (id && !f.users.includes(id)) {
+        f.users.push(id);
+      }
     }
 
     async function staffMember(email: string) {
@@ -262,7 +268,9 @@ describe.skipIf(!READY)(
 
         expect(answer.status, await answer.clone().text()).toBe(200);
 
-        while (h.tasks.length) await h.tasks.shift()!();
+        while (h.tasks.length) {
+          await h.tasks.shift()!();
+        }
       } finally {
         vi.stubEnv("CORE_APP_BASE_PATH", "");
       }
@@ -326,8 +334,10 @@ describe.skipIf(!READY)(
       async recovery(email) {
         const site = f.sites[f.tenantA];
 
-        if (!site)
+        if (!site) {
           throw new Error("the fixture holds no Site for organization A");
+        }
+
         const address = visitor();
         f.trackWindowKey(accountKey(email));
         f.trackWindowKey(address);
@@ -368,7 +378,10 @@ describe.skipIf(!READY)(
         expect(response.status).toBe(200);
         const body = await response.json();
 
-        while (h.tasks.length) await h.tasks.shift()!();
+        while (h.tasks.length) {
+          await h.tasks.shift()!();
+        }
+
         await trackLogin(email);
 
         return body;
@@ -412,7 +425,9 @@ describe.skipIf(!READY)(
       async (kind) => {
         const email = `n4-unsent-${kind}-${randomUUID()}@example.test`;
 
-        if (kind === "recovery") await staffMember(email);
+        if (kind === "recovery") {
+          await staffMember(email);
+        }
 
         h.withdraw.add(email);
 
@@ -468,11 +483,12 @@ describe.skipIf(!READY)(
       for (const [kind, email] of [
         ["address_change_current", first.email],
         ["address_change_new", newEmail],
-      ] as const)
+      ] as const) {
         expect(
           (await records(kind, email)).map((record) => record.status),
           kind,
         ).toEqual(["replaced"]);
+      }
 
       await askToChange(second, newEmail);
       const mailed = mailedSelectors(newEmail);

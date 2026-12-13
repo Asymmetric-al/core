@@ -17,7 +17,9 @@ function headerBetween(first: string, last: string) {
   const start = lines.indexOf(first);
   const end = lines.indexOf(last);
 
-  if (start < 0 || end < start) throw new Error(`no ${first} in ${FILE}`);
+  if (start < 0 || end < start) {
+    throw new Error(`no ${first} in ${FILE}`);
+  }
 
   return lines
     .slice(start + 1, end)

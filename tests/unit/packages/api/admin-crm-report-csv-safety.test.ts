@@ -133,8 +133,10 @@ describe("serializeAdminCrmReportCsv — export hardening", () => {
       "source",
       "gift_count",
       "status",
-    ])
+    ]) {
       expect(csv).not.toContain(hidden);
+    }
+
     const report = buildReportResponse(params, rows);
     // Fix check G3: a group of another tenant fails the export, not the row.
     expect(() => serializeAdminCrmReportCsv(report, "tenant-b")).toThrow(

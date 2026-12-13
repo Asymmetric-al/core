@@ -80,11 +80,16 @@ export function sanitizeRichTextHtml(
   content: string | null | undefined,
   options?: SanitizeRichTextHtmlOptions,
 ): string {
-  if (!content) return "";
+  if (!content) {
+    return "";
+  }
+
   const careOnly = options?.imagePolicy === "care";
 
   DOMPurify.addHook("uponSanitizeAttribute", (node, data) => {
-    if (data.attrName !== "src" && data.attrName !== "href") return;
+    if (data.attrName !== "src" && data.attrName !== "href") {
+      return;
+    }
 
     if (node.nodeName.toLowerCase() === "img" && data.attrName === "src") {
       if (careOnly) {

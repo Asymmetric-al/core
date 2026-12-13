@@ -1006,8 +1006,11 @@ function withProcessEnv<T>(overrides: Record<string, string>, fn: () => T): T {
     return fn();
   } finally {
     for (const [key, value] of Object.entries(previous)) {
-      if (value === undefined) delete process.env[key];
-      else process.env[key] = value;
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
     }
   }
 }
@@ -2407,8 +2410,9 @@ describe("repair 6: pinned reject/gate if, whole-object functions, second value 
             scenario.label,
           ).toBe(scenario.fork);
 
-          if (scenario.fork)
+          if (scenario.fork) {
             expect(evaluateIfCondition(job.if, ctx), scenario.label).toBe(true);
+          }
         }
       }
 
@@ -3825,7 +3829,8 @@ describe("AL-2671: a fork-reachable job holds the workflow token only as the pin
         ),
     ],
   ])("rejects %s", (_, edit) => {
-    for (const problems of problemsAfter(edit(source(CI_INTEGRATION))))
+    for (const problems of problemsAfter(edit(source(CI_INTEGRATION)))) {
       expect(problems).toContain(SECRET_FINDING);
+    }
   });
 });

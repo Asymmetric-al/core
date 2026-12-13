@@ -455,12 +455,14 @@ describe("Eve final launch readiness", () => {
       const result = eveLaunchManifestDocumentSchema.safeParse(document);
       expect(result.success).toBe(false);
 
-      if (!result.success)
+      if (!result.success) {
         expect(result.error.issues.map((issue) => issue.path)).toContainEqual([
           "runbooks",
           0,
           "path",
         ]);
+      }
+
       const projected = eveLaunchStoredManifestDocumentSchema.parse(document);
       expect(projected.runbooks[0]?.path).toBe("withheld");
       expect(eveLaunchManifestDocumentSchema.safeParse(projected).success).toBe(

@@ -128,10 +128,12 @@ describe.skipIf(!ADMIN_URL)(
 
         for (const sql of [
           "INSERT INTO public.donations (tenant_id, amount, currency, status, fund_id) VALUES ($1, 2500, 'usd', 'completed', $2)",
-        ])
+        ]) {
           retired.push(
             refusal(await attempt(db, sql, [fx.A.tenant, project.id])),
           );
+        }
+
         await role(db, null);
 
         const donation = await one(

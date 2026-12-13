@@ -53,8 +53,10 @@ describe("edge membership read stays inside the Data API", () => {
       "packages/auth/resolve-user-role.ts",
       "packages/auth/context.ts",
       "apps/admin/src/cms/auth/supabase-strategy.ts",
-    ])
+    ]) {
       expect(read(file), file).toMatch(/createRpcAssignmentReader\(/);
+    }
+
     expect(read("packages/auth/principal/reader.ts")).toMatch(
       /\.rpc\("current_user_assignments"\)/,
     );

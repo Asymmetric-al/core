@@ -581,7 +581,9 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const navigate = (url: string) => {
       mockSearch = url.split("?")[1] ?? "";
 
-      for (const listener of routeListeners) listener();
+      for (const listener of routeListeners) {
+        listener();
+      }
     };
 
     routerPushMock.mockImplementation(navigate);

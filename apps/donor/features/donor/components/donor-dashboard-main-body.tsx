@@ -70,8 +70,9 @@ function organizationGivingHref(
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
-  )
+  ) {
     return null;
+  }
 
   return `https://${normalized}/#support-our-ministry`;
 }
@@ -87,15 +88,21 @@ function whenFrom(date: string, today: Date) {
   const day = dateOnly(date);
   const diff = Math.round((day.getTime() - today.getTime()) / 86_400_000);
 
-  if (diff === 0) return "today";
+  if (diff === 0) {
+    return "today";
+  }
 
-  if (diff === 1) return "tomorrow";
+  if (diff === 1) {
+    return "tomorrow";
+  }
 
   return `on ${LONG_DAY.format(day)}`;
 }
 
 function givenTotals(year: ReturnType<typeof givenThisYear>) {
-  if (year.totals.length === 0) return formatGiftMoney(0);
+  if (year.totals.length === 0) {
+    return formatGiftMoney(0);
+  }
 
   return year.totals.map(({ currency, paidUnits }) => (
     <span key={currency} className="block">
@@ -374,7 +381,9 @@ function RecentUpdatesCard({
 function NeedsAttention({ alerts }: { alerts: OverviewAlert[] }) {
   const titleId = React.useId();
 
-  if (alerts.length === 0) return null;
+  if (alerts.length === 0) {
+    return null;
+  }
 
   return (
     <section aria-labelledby={titleId} className="flex flex-col gap-3">

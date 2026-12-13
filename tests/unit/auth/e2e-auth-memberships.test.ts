@@ -37,8 +37,11 @@ beforeEach(() => {
 afterEach(() => {
   process.env.NEXT_PUBLIC_SUPABASE_URL = originalUrl;
 
-  if (originalSecret === undefined) delete process.env.E2E_AUTH_SECRET;
-  else process.env.E2E_AUTH_SECRET = originalSecret;
+  if (originalSecret === undefined) {
+    delete process.env.E2E_AUTH_SECRET;
+  } else {
+    process.env.E2E_AUTH_SECRET = originalSecret;
+  }
 });
 
 describe("E2E bypass sessions with several memberships (AL-2675)", () => {

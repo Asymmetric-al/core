@@ -61,7 +61,9 @@ function cookieRequest(path: string, fields: Record<string, string>) {
   const form = new FormData();
   form.set("file", webp());
 
-  for (const [name, value] of Object.entries(fields)) form.set(name, value);
+  for (const [name, value] of Object.entries(fields)) {
+    form.set(name, value);
+  }
 
   return new Request(`http://localhost:3000${path}`, {
     method: "POST",

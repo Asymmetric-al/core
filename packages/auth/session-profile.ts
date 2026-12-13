@@ -21,10 +21,15 @@ export type SessionProfile = Pick<
 >;
 
 export function sessionUserOf(user: unknown): SessionUser | null {
-  if (user === null || typeof user !== "object") return null;
+  if (user === null || typeof user !== "object") {
+    return null;
+  }
+
   const record = user as Record<string, unknown>;
 
-  if (typeof record.id !== "string" || !record.id) return null;
+  if (typeof record.id !== "string" || !record.id) {
+    return null;
+  }
 
   return {
     id: record.id,
@@ -33,7 +38,10 @@ export function sessionUserOf(user: unknown): SessionUser | null {
 }
 
 export function sessionProfileOf(row: unknown): SessionProfile | null {
-  if (row === null || typeof row !== "object") return null;
+  if (row === null || typeof row !== "object") {
+    return null;
+  }
+
   const record = row as Record<string, unknown>;
 
   return Object.fromEntries(

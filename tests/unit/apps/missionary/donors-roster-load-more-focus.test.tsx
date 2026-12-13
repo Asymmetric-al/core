@@ -281,7 +281,10 @@ it.each([
       scrollBox = scrollBox.parentElement;
     }
 
-    if (!scrollBox) throw new Error("The table has no scroll box");
+    if (!scrollBox) {
+      throw new Error("The table has no scroll box");
+    }
+
     // Tabbing down to Load more scrolls the box to the bottom: 50 rows of
     // 88px under a 640px window.
     Object.defineProperty(scrollBox, "scrollTop", {

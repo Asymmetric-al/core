@@ -90,7 +90,9 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
     if (error || !data) {
       const staffRefusal = databaseStaffRefusal(error);
 
-      if (staffRefusal) return staffRefusal;
+      if (staffRefusal) {
+        return staffRefusal;
+      }
 
       if (error?.code === "42501") {
         return NextResponse.json(

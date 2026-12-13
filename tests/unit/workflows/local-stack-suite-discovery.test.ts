@@ -249,11 +249,13 @@ it.each([
       expect(calls).toEqual([[first, second], [later]]);
       expect(status).toBe(expectedStatus);
 
-      if (secondFilePasses) expect(error).not.toHaveBeenCalled();
-      else
+      if (secondFilePasses) {
+        expect(error).not.toHaveBeenCalled();
+      } else {
         expect(error).toHaveBeenCalledWith(
           `No passing cases reported for ${second}`,
         );
+      }
     } finally {
       error.mockRestore();
     }

@@ -94,15 +94,22 @@ export function scrubInviteFragmentsDeep<T>(
   depth = 0,
   seen = new WeakSet<object>(),
 ): T {
-  if (depth > 16 || value === null || value === undefined) return value;
+  if (depth > 16 || value === null || value === undefined) {
+    return value;
+  }
 
   if (typeof value === "string") {
     return scrubClientSecrets(scrubInviteFragmentFromUrl(value)) as T;
   }
 
-  if (typeof value !== "object") return value;
+  if (typeof value !== "object") {
+    return value;
+  }
 
-  if (seen.has(value)) return value;
+  if (seen.has(value)) {
+    return value;
+  }
+
   seen.add(value);
 
   if (Array.isArray(value)) {
@@ -142,7 +149,9 @@ function getBrowserWindow(): BrowserWindowLike | undefined {
 }
 
 export function clearPendingInviteFragment(nextHref?: string): void {
-  if (!pendingInviteFragment) return;
+  if (!pendingInviteFragment) {
+    return;
+  }
 
   if (!nextHref) {
     pendingInviteFragment = null;
@@ -169,7 +178,10 @@ export function clearPendingInviteFragment(nextHref?: string): void {
 export function captureAndStripInviteFragment(): string | null {
   const win = getBrowserWindow();
 
-  if (!win) return null;
+  if (!win) {
+    return null;
+  }
+
   const { pathname, search, hash } = win.location;
   const normalizedPathname = normalizedAppPathname(pathname);
 
@@ -199,11 +211,16 @@ export function captureAndStripInviteFragment(): string | null {
 }
 
 export function consumeInviteFragment(pathname: string): string | null {
-  if (!pendingInviteFragment) return null;
+  if (!pendingInviteFragment) {
+    return null;
+  }
+
   const current = pendingInviteFragment;
   pendingInviteFragment = null;
 
-  if (current.pathname !== normalizedAppPathname(pathname)) return null;
+  if (current.pathname !== normalizedAppPathname(pathname)) {
+    return null;
+  }
 
   return current.verifier;
 }
@@ -268,7 +285,10 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 ): (href: string) => void {
   const win = (globalThis as { window?: ReplayWindowLike }).window;
 
-  if (!win) return () => undefined;
+  if (!win) {
+    return () => undefined;
+  }
+
   const { install, sessionSampleRate, random = Math.random } = options;
   let installed = false;
   let halting = false;
@@ -277,7 +297,9 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   let operatorAreaShown = false;
 
   const replayOff = (pathname: string): boolean => {
-    if (isOperatorArea(pathname)) operatorAreaShown = true;
+    if (isOperatorArea(pathname)) {
+      operatorAreaShown = true;
+    }
 
     return operatorAreaShown || isSignInScreen(pathname);
   };
@@ -288,7 +310,10 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   const guardContainer = () => {
     const container = getContainer();
 
-    if (!container || guardedReplayContainers.has(container)) return;
+    if (!container || guardedReplayContainers.has(container)) {
+      return;
+    }
+
     guardedReplayContainers.add(container);
     const originalStartRecording = container.startRecording;
 
@@ -313,7 +338,9 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     halting = true;
     guardContainer();
 
-    if (!installed) return;
+    if (!installed) {
+      return;
+    }
 
     if (replay.getRecordingMode() === undefined) {
       getContainer()?.stopRecording?.();
@@ -324,7 +351,9 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
     const stopped = Promise.allSettled([replay.stop({ flush: false })]);
     stopping = stopped;
     void stopped.then(() => {
-      if (stopping === stopped) stopping = null;
+      if (stopping === stopped) {
+        stopping = null;
+      }
 
       if (halting || isSignInScreen(win.location.pathname)) {
         getContainer()?.stopRecording?.();
@@ -337,7 +366,9 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   };
 
   const resume = (): void => {
-    if (replayOff(win.location.pathname)) return halt();
+    if (replayOff(win.location.pathname)) {
+      return halt();
+    }
 
     if (stopping) {
       void stopping.then(resume);
@@ -357,16 +388,26 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 
     guardContainer();
 
-    if (replay.getRecordingMode() !== undefined) return;
+    if (replay.getRecordingMode() !== undefined) {
+      return;
+    }
 
-    if (random() < sessionSampleRate) replay.start();
-    else replay.startBuffering();
+    if (random() < sessionSampleRate) {
+      replay.start();
+    } else {
+      replay.startBuffering();
+    }
   };
 
   const committed = () => {
-    if (replayOff(win.location.pathname)) return halt();
+    if (replayOff(win.location.pathname)) {
+      return halt();
+    }
 
-    if (checkQueued) return;
+    if (checkQueued) {
+      return;
+    }
+
     checkQueued = true;
     win.setTimeout(() => {
       checkQueued = false;
@@ -396,7 +437,9 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   resume();
 
   return (href) => {
-    if (leadsToReplayOff(href)) halt();
+    if (leadsToReplayOff(href)) {
+      halt();
+    }
   };
 }
 

@@ -90,7 +90,9 @@ describe("#2308 C14 key and extension helpers (B)", () => {
   });
 
   it("accepts only the four image types", () => {
-    for (const type of TYPES) expect(isProfileImageType(type)).toBe(true);
+    for (const type of TYPES) {
+      expect(isProfileImageType(type)).toBe(true);
+    }
 
     for (const type of [
       "",

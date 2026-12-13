@@ -37,8 +37,11 @@ vi.mock("next/headers", () => ({
     get: (name: string) =>
       h.jar.has(name) ? { name, value: h.jar.get(name)! } : undefined,
     set: (name: string, value: string, options?: { maxAge?: number }) => {
-      if (!value || options?.maxAge === 0) h.jar.delete(name);
-      else h.jar.set(name, value);
+      if (!value || options?.maxAge === 0) {
+        h.jar.delete(name);
+      } else {
+        h.jar.set(name, value);
+      }
     },
   }),
   headers: async () => new Headers(),
@@ -180,7 +183,9 @@ describe.skipIf(!READY)(
 
       const row = rows[0];
 
-      if (row && !f.users.includes(row.id)) f.users.push(row.id);
+      if (row && !f.users.includes(row.id)) {
+        f.users.push(row.id);
+      }
 
       return row ?? null;
     }
@@ -270,8 +275,10 @@ describe.skipIf(!READY)(
         .map((mail) => {
           const found = /open this link: (\S+)/.exec(mail.text);
 
-          if (!found)
+          if (!found) {
             return { selector: "", verifier: "", subject: mail.subject };
+          }
+
           const url = new URL(found[1]!);
 
           return {
@@ -293,9 +300,11 @@ describe.skipIf(!READY)(
           !value ||
           /max-age=0/i.test(line) ||
           /expires=thu, 01 jan 1970/i.test(line)
-        )
+        ) {
           who.cookies.delete(name);
-        else who.cookies.set(name, value);
+        } else {
+          who.cookies.set(name, value);
+        }
       }
     }
 
@@ -309,7 +318,7 @@ describe.skipIf(!READY)(
       fields: Record<string, string>,
       base: string,
     ) {
-      if (!who.cookies.has(csrfCookie))
+      if (!who.cookies.has(csrfCookie)) {
         keep(
           who,
           await doorwayGet(
@@ -319,6 +328,8 @@ describe.skipIf(!READY)(
             route(link),
           ),
         );
+      }
+
       h.jar = who.jar;
 
       const response = await doorwayPost(
@@ -393,7 +404,10 @@ describe.skipIf(!READY)(
 
       expect(answer.status, await answer.clone().text()).toBe(200);
 
-      while (h.tasks.length) await h.tasks.shift()!();
+      while (h.tasks.length) {
+        await h.tasks.shift()!();
+      }
+
       const [toCurrent] = mailed(person.email);
       const [toNew] = mailed(newEmail);
       expect(toCurrent?.selector, "a link to the current address").toBeTruthy();
@@ -443,7 +457,10 @@ describe.skipIf(!READY)(
       h.sent.length = 0;
       expect((await register(request)).status).toBe(200);
 
-      while (h.tasks.length) await h.tasks.shift()!();
+      while (h.tasks.length) {
+        await h.tasks.shift()!();
+      }
+
       const [link] = mailed(email);
       expect(link?.selector).toBeTruthy();
       const before = await login(email);
@@ -541,7 +558,10 @@ describe.skipIf(!READY)(
       expect(await signsIn(person.email, person.password)).toBe(false);
       expect((await f.press(earlier, f.landing())).status).toBe("refused");
 
-      while (h.tasks.length) await h.tasks.shift()!();
+      while (h.tasks.length) {
+        await h.tasks.shift()!();
+      }
+
       const notice = h.sent.filter((mail) => mail.to === person.email);
       expect(notice.map((mail) => mail.subject)).toContain(
         "Your sign-in e-mail was changed",

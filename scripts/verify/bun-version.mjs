@@ -175,9 +175,13 @@ function parseWorkflowYaml(source) {
       },
     );
 
-    if (result.error) continue;
+    if (result.error) {
+      continue;
+    }
 
-    if (result.status !== 0) continue;
+    if (result.status !== 0) {
+      continue;
+    }
 
     return JSON.parse(result.stdout);
   }
@@ -190,7 +194,9 @@ function isMapping(value) {
 }
 
 function readWorkflowEnv(env, label, expected, errors) {
-  if (env == null) return {};
+  if (env == null) {
+    return {};
+  }
 
   if (!isMapping(env)) {
     errors.push(`${label} env must be a static mapping`);
@@ -210,7 +216,9 @@ function readWorkflowEnv(env, label, expected, errors) {
 export function collectGitHubWorkflowBunPinDrift(root, expected) {
   const workflowDir = path.join(root, ".github", "workflows");
 
-  if (!existsSync(workflowDir)) return [];
+  if (!existsSync(workflowDir)) {
+    return [];
+  }
 
   const errors = [];
 
@@ -250,7 +258,9 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 
       const jobEnv = readWorkflowEnv(job.env, jobLabel, expected, errors);
 
-      if (job.steps == null) continue;
+      if (job.steps == null) {
+        continue;
+      }
 
       if (!Array.isArray(job.steps)) {
         errors.push(`${jobLabel} steps must be an array`);
@@ -270,8 +280,9 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
         if (
           typeof step.uses !== "string" ||
           !/^oven-sh\/setup-bun@/i.test(step.uses)
-        )
+        ) {
           continue;
+        }
 
         const version = step.with?.["bun-version"];
 

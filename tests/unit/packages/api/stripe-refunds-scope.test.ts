@@ -95,8 +95,9 @@ function donationsDb(rows: Row[] = ROWS) {
 
   const client = {
     from(table: string) {
-      if (table !== "donations")
+      if (table !== "donations") {
         throw new Error(`The refund write must not touch ${table}`);
+      }
 
       return {
         select: () => {
@@ -115,7 +116,7 @@ function donationsDb(rows: Row[] = ROWS) {
                 Object.entries(filters).every(([c, v]) => row[c] === v),
               );
 
-              if (hits.length > 1)
+              if (hits.length > 1) {
                 return {
                   data: null,
                   error: {
@@ -123,6 +124,7 @@ function donationsDb(rows: Row[] = ROWS) {
                     message: "JSON object requested, multiple rows returned",
                   },
                 };
+              }
 
               return { data: hits[0] ?? null, error: null };
             },

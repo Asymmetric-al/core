@@ -35,10 +35,16 @@ function matchSource(
     const rest = REST_PARAM.exec(part);
 
     if (rest) {
-      if (index !== pattern.length - 1) return null;
+      if (index !== pattern.length - 1) {
+        return null;
+      }
+
       const remainder = path.slice(index);
 
-      if (remainder.at(-1) === "") return null;
+      if (remainder.at(-1) === "") {
+        return null;
+      }
+
       params[rest[1]!] = remainder.join("/");
 
       return params;
@@ -46,11 +52,17 @@ function matchSource(
 
     const segment = path[index];
 
-    if (segment === undefined) return null;
+    if (segment === undefined) {
+      return null;
+    }
+
     const patterned = PATTERN_PARAM.exec(part);
 
     if (patterned) {
-      if (!new RegExp(`^(?:${patterned[2]})$`, "i").test(segment)) return null;
+      if (!new RegExp(`^(?:${patterned[2]})$`, "i").test(segment)) {
+        return null;
+      }
+
       params[patterned[1]!] = segment;
       continue;
     }
@@ -58,12 +70,17 @@ function matchSource(
     const named = NAMED_PARAM.exec(part);
 
     if (named) {
-      if (segment === "") return null;
+      if (segment === "") {
+        return null;
+      }
+
       params[named[1]!] = segment;
       continue;
     }
 
-    if (asciiLower(segment) !== asciiLower(part)) return null;
+    if (asciiLower(segment) !== asciiLower(part)) {
+      return null;
+    }
   }
 
   return path.length === pattern.length ? params : null;
@@ -81,7 +98,10 @@ function compileDestination(
     if (rest) {
       const value = params[rest[1]!] ?? "";
 
-      if (value !== "") parts.push(value);
+      if (value !== "") {
+        parts.push(value);
+      }
+
       continue;
     }
 

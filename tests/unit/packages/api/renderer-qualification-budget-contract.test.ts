@@ -211,7 +211,10 @@ describe("renderer qualification budget contract", () => {
 
     const missingField = buildFixtureContestInput();
     missingField.budgets = missingField.budgets.map((budget) => {
-      if (budget.metric !== "batch_completion_minutes") return budget;
+      if (budget.metric !== "batch_completion_minutes") {
+        return budget;
+      }
+
       const { basis: _basis, ...withoutBasis } = budget;
 
       return withoutBasis as typeof budget;

@@ -64,7 +64,9 @@ export async function loadLineBasedGiftLines(
 ): Promise<Map<string, LineBasedGiftLine[]>> {
   const byIntake = new Map<string, LineBasedGiftLine[]>();
 
-  if (donationIds.length === 0) return byIntake;
+  if (donationIds.length === 0) {
+    return byIntake;
+  }
 
   for (let from = 0; ; from += GIFT_LINES_PAGE) {
     const { data, error } = await (client as RpcClient)
@@ -76,7 +78,10 @@ export async function loadLineBasedGiftLines(
       .order("line_number")
       .range(from, from + GIFT_LINES_PAGE - 1);
 
-    if (error) throw new Error(error.message || "Unable to load gift lines");
+    if (error) {
+      throw new Error(error.message || "Unable to load gift lines");
+    }
+
     const rows = (Array.isArray(data) ? data : []) as LineBasedGiftLine[];
 
     for (const row of rows) {
@@ -85,7 +90,9 @@ export async function loadLineBasedGiftLines(
       byIntake.set(row.donation_id, lines);
     }
 
-    if (rows.length < GIFT_LINES_PAGE) return byIntake;
+    if (rows.length < GIFT_LINES_PAGE) {
+      return byIntake;
+    }
   }
 }
 
@@ -175,15 +182,25 @@ function postedFilterArgs(
 ): Record<string, unknown> {
   const args: Record<string, unknown> = {};
 
-  if (filter.donorId) args.p_donor_id = filter.donorId;
+  if (filter.donorId) {
+    args.p_donor_id = filter.donorId;
+  }
 
-  if (filter.fundId) args.p_fund_id = filter.fundId;
+  if (filter.fundId) {
+    args.p_fund_id = filter.fundId;
+  }
 
-  if (filter.missionaryId) args.p_missionary_id = filter.missionaryId;
+  if (filter.missionaryId) {
+    args.p_missionary_id = filter.missionaryId;
+  }
 
-  if (filter.dateFrom) args.p_date_from = filter.dateFrom;
+  if (filter.dateFrom) {
+    args.p_date_from = filter.dateFrom;
+  }
 
-  if (filter.dateTo) args.p_date_to = filter.dateTo;
+  if (filter.dateTo) {
+    args.p_date_to = filter.dateTo;
+  }
 
   return args;
 }
@@ -229,7 +246,10 @@ export async function loadPostedEffectiveLinesForStaff(
       rows.push(mapStaffPostedLine(row));
     }
 
-    if (page.length < POSTED_LINES_PAGE) return rows;
+    if (page.length < POSTED_LINES_PAGE) {
+      return rows;
+    }
+
     from += page.length;
   }
 }
@@ -267,7 +287,10 @@ export async function loadPostedEffectiveLinesForMissionary(
       });
     }
 
-    if (page.length < POSTED_LINES_PAGE) return rows;
+    if (page.length < POSTED_LINES_PAGE) {
+      return rows;
+    }
+
     from += page.length;
   }
 }
@@ -307,7 +330,10 @@ export async function loadPostedEffectiveLinesForTenant(
       });
     }
 
-    if (page.length < POSTED_LINES_PAGE) return rows;
+    if (page.length < POSTED_LINES_PAGE) {
+      return rows;
+    }
+
     from += page.length;
   }
 }
@@ -328,7 +354,9 @@ export async function loadPostedGiftAnonymityForStaff(
   const uniqueIds = Array.from(new Set(postedGiftIds.filter(Boolean)));
   const result = new Map<string, boolean>();
 
-  if (uniqueIds.length === 0) return result;
+  if (uniqueIds.length === 0) {
+    return result;
+  }
 
   for (
     let start = 0;
@@ -400,7 +428,9 @@ export async function loadOpenAttributionHeldDonationIds(
 ): Promise<Set<string>> {
   const held = new Set<string>();
 
-  if (donationIds.length === 0) return held;
+  if (donationIds.length === 0) {
+    return held;
+  }
 
   const { data, error } = await (client as AttributionHoldQueryClient)
     .from("staged_gift_holds")
@@ -445,7 +475,9 @@ export async function loadGiftHolds(
     .eq("staged_gift_id", stagedGiftId)
     .order("created_at", { ascending: true });
 
-  if (error) throw new Error(error.message || "Unable to load gift holds");
+  if (error) {
+    throw new Error(error.message || "Unable to load gift holds");
+  }
 
   return ((Array.isArray(data) ? data : []) as Record<string, unknown>[]).map(
     (row) => ({

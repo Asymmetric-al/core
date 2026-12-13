@@ -82,8 +82,9 @@ function store() {
           lease: null,
         };
 
-        if (previous.revision !== options.ifRevision)
+        if (previous.revision !== options.ifRevision) {
           throw new StateConflict("Concurrent revision", null);
+        }
 
         const document = {
           name,
@@ -225,8 +226,10 @@ async function resumeFeedback(
     await releaseInactiveReservations(state.archon, { issues: [12] }),
   ).toMatchObject({ written: true, released: ["lockfile", "migrations"] });
 
-  if (competingHolder)
+  if (competingHolder) {
     await reserveAreas(state.archon, { issue: 13, areas: ["lockfile"] });
+  }
+
   await state.apply(
     planControl(await state.archon.get("core/issues/12"), {
       action,
@@ -290,7 +293,9 @@ describe("reservation ownership across lifecycle and after-scope", () => {
 
       await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts").catch(
         (error) => {
-          if (error !== EXIT) throw error;
+          if (error !== EXIT) {
+            throw error;
+          }
         },
       );
 
@@ -828,7 +833,9 @@ describe("fresh ownership-aware reservation release", () => {
     );
     const originalGet = state.archon.get.getMockImplementation()!;
     state.archon.get.mockImplementation(async (name) => {
-      if (name === "core/issues/12") throw new Error("Holder read unavailable");
+      if (name === "core/issues/12") {
+        throw new Error("Holder read unavailable");
+      }
 
       return originalGet(name);
     });

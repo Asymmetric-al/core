@@ -19,7 +19,9 @@ describe("Wave 3 test cleanup", () => {
       removeUser: async (user) => {
         steps.push(user);
 
-        if (user === "first") throw new Error("fixture failure");
+        if (user === "first") {
+          throw new Error("fixture failure");
+        }
 
         return new Response(null, { status: user === "second" ? 503 : 204 });
       },

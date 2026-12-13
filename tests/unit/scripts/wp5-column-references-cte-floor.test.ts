@@ -656,7 +656,7 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
     };
 
     it(`binds the physical write target independently of a CTE named ${table.name} for ${column}`, () => {
-      for (const w of WRAPPERS)
+      for (const w of WRAPPERS) {
         for (const columns of [CATALOG, null]) {
           const prefix = `WITH ${table.name} AS (SELECT id FROM ${table.qualified})`;
 
@@ -689,10 +689,11 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
             }
           }
         }
+      }
     });
 
     it(`treats SQL comments as whitespace without moving the ${table.name}.${column} reader`, () => {
-      for (const w of WRAPPERS)
+      for (const w of WRAPPERS) {
         for (const columns of [CATALOG, null]) {
           for (const gap of [
             "-- source\n",
@@ -710,10 +711,11 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
             }
           }
         }
+      }
     });
 
     it(`resolves correlated ${table.name}.${column} separately in both set operands`, () => {
-      for (const w of WRAPPERS)
+      for (const w of WRAPPERS) {
         for (const columns of [CATALOG, null]) {
           for (const operator of [
             "UNION ALL",
@@ -737,6 +739,7 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
             }
           }
         }
+      }
     });
   }
 });
@@ -791,7 +794,9 @@ const verdicts = (cases: readonly Case[]) => {
 
     const right = each.owners.length === 0 ? found.length === 0 : reported;
 
-    if (!right) wrong.push(`${each.label}: ${found.join(", ") || "none"}`);
+    if (!right) {
+      wrong.push(`${each.label}: ${found.join(", ") || "none"}`);
+    }
   }
 
   return wrong;

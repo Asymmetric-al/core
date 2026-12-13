@@ -148,8 +148,10 @@ describe.skipIf(!ADMIN_URL)(
         [assets.update, id.TA],
         [assets.foreignPhoto, id.TB],
         [assets.unused, id.TA],
-      ] as const)
+      ] as const) {
         await insertAsset(asset, tenant);
+      }
+
       await releaseUse(id.TA, assets.about, pages["/about-us"]!);
       await releaseUse(id.TA, assets.a3, pages["a3 /a3-page"]!);
       await releaseUse(id.TB, assets.b, pages["b /b-only"]!);
@@ -217,7 +219,9 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint read");
 
       try {
-        if (role) await db.query(`set local role ${role}`);
+        if (role) {
+          await db.query(`set local role ${role}`);
+        }
 
         return (await db.query<T>(sql, params)).rows;
       } finally {
@@ -291,18 +295,20 @@ describe.skipIf(!ADMIN_URL)(
           id.hosts.a.toUpperCase(),
           `${id.hosts.a}.`,
           `${id.hosts.a}:443`,
-        ])
+        ]) {
           expect(await admitted(host, assets.about), host).toEqual([id.TA]);
+        }
       });
 
       it("answers anon, authenticated and service_role alike", async () => {
-        for (const role of ["anon", "authenticated", "service_role"])
+        for (const role of ["anon", "authenticated", "service_role"]) {
           expect(
             (await admit(id.hosts.a, assets.photo, role)).map(
               (row) => row.tenant_id,
             ),
             role,
           ).toEqual([id.TA]);
+        }
       });
     });
 
@@ -311,8 +317,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(await admitted(id.hosts.a, assets.unused)).toEqual([]);
         expect(await admitted(id.hosts.a, randomUUID())).toEqual([]);
 
-        for (const host of [id.hosts.unknown, id.hosts.ready, id.hosts.account])
+        for (const host of [
+          id.hosts.unknown,
+          id.hosts.ready,
+          id.hosts.account,
+        ]) {
           expect(await admitted(host, assets.about), host).toEqual([]);
+        }
+
         expect(await admit(null, assets.about)).toEqual([]);
         expect(await admit(id.hosts.a, null)).toEqual([]);
         expect(await admit("x".repeat(400), assets.about)).toEqual([]);
@@ -355,8 +367,9 @@ describe.skipIf(!ADMIN_URL)(
               [[assets.about, assets.photo, assets.update], status],
             );
 
-            for (const asset of [assets.about, assets.photo, assets.update])
+            for (const asset of [assets.about, assets.photo, assets.update]) {
               expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+            }
           });
         },
       );
@@ -412,8 +425,9 @@ describe.skipIf(!ADMIN_URL)(
               id.parties.ok,
             ]);
 
-            for (const asset of [assets.photo, assets.update])
+            for (const asset of [assets.photo, assets.update]) {
               expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+            }
           });
         },
       );
@@ -437,8 +451,9 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ).toHaveLength(1);
 
-          for (const asset of [assets.photo, assets.update])
+          for (const asset of [assets.photo, assets.update]) {
             expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+          }
         });
       });
 
@@ -446,8 +461,10 @@ describe.skipIf(!ADMIN_URL)(
         await within(async () => {
           await withdrawHead(id.sites.a, "/w-ok");
 
-          for (const asset of [assets.photo, assets.update])
+          for (const asset of [assets.photo, assets.update]) {
             expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+          }
+
           expect(await admitted(id.hosts.a, assets.about)).toEqual([id.TA]);
         });
       });
@@ -459,8 +476,10 @@ describe.skipIf(!ADMIN_URL)(
             [id.sites.a],
           );
 
-          for (const asset of [assets.about, assets.photo, assets.update])
+          for (const asset of [assets.about, assets.photo, assets.update]) {
             expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+          }
+
           expect(await admitted(id.hosts.a3, assets.a3)).toEqual([id.TA]);
         });
         await within(async () => {
@@ -469,8 +488,10 @@ describe.skipIf(!ADMIN_URL)(
             [id.TA],
           );
 
-          for (const asset of [assets.about, assets.a3, assets.photo])
+          for (const asset of [assets.about, assets.a3, assets.photo]) {
             expect(await admitted(id.hosts.a, asset), asset).toEqual([]);
+          }
+
           expect(await admitted(id.hosts.a3, assets.a3)).toEqual([]);
         });
       });

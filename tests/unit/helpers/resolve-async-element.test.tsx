@@ -25,11 +25,17 @@ async function Refuses(): Promise<never> {
 }
 
 function textOf(node: ReactNode): string {
-  if (Array.isArray(node)) return node.map(textOf).join("");
+  if (Array.isArray(node)) {
+    return node.map(textOf).join("");
+  }
 
-  if (typeof node === "string" || typeof node === "number") return `${node}`;
+  if (typeof node === "string" || typeof node === "number") {
+    return `${node}`;
+  }
 
-  if (!isValidElement<{ children?: ReactNode }>(node)) return "";
+  if (!isValidElement<{ children?: ReactNode }>(node)) {
+    return "";
+  }
 
   return textOf(node.props.children);
 }

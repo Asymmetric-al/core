@@ -100,11 +100,13 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("begin");
       seeded = await seedAdmission(db, id);
 
-      for (const key of WORKER_KEYS)
+      for (const key of WORKER_KEYS) {
         await db.query(
           "update public.parties set display_name = $2, public_alias = $3 where id = $1",
           [id.parties[key], `Legal ${key}`, `Alias ${key}`],
         );
+      }
+
       await db.query(
         `insert into public.parties (id, tenant_id, display_name, public_alias, security_level, security_level_source, do_not_publish)
          values ($1, $2, 'Legal sensitive', 'Alias sensitive', 'sensitive', 'manual', false)`,
@@ -244,8 +246,10 @@ describe.skipIf(!ADMIN_URL)(
         },
       };
 
-      for (const [key, page] of Object.entries(extra))
+      for (const [key, page] of Object.entries(extra)) {
         pages[key] = await insertRelease(db, id, page);
+      }
+
       Object.assign(pages, seeded.releases);
 
       await db.query("savepoint seed");
@@ -256,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
         ["restricted", id.workers.restricted],
         ["highRisk", id.workers.highRisk],
         ["sensitive", sensitive.worker],
-      ] as const)
+      ] as const) {
         await db.query(
           `insert into public.ministry_profile_revisions
              (tenant_id, ministry_assignment_id, author_user_id, story, tagline, display_name, review_state)
@@ -270,6 +274,7 @@ describe.skipIf(!ADMIN_URL)(
             `Profile name of ${key}`,
           ],
         );
+      }
 
       const post = (
         postId: string,
@@ -347,7 +352,9 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("savepoint read");
 
       try {
-        if (role) await db.query(`set local role ${role}`);
+        if (role) {
+          await db.query(`set local role ${role}`);
+        }
 
         return (await db.query<T>(sql, params)).rows;
       } finally {
@@ -417,8 +424,9 @@ describe.skipIf(!ADMIN_URL)(
       it("reads the same frame to authenticated and service_role", async () => {
         const anon = await worker(...onA("/w-ok"));
 
-        for (const role of ["authenticated", "service_role"])
+        for (const role of ["authenticated", "service_role"]) {
           expect(await worker(...onA("/w-ok"), role), role).toEqual(anon);
+        }
       });
 
       it("never reads a partners-only, draft, unapproved or withheld update, another worker's, or one of the same worker ID in another organization", async () => {
@@ -531,8 +539,9 @@ describe.skipIf(!ADMIN_URL)(
           "/w-highrisk-listed",
           "/w-dnp",
           "/w-unreviewed",
-        ])
+        ]) {
           expect(await worker(...onA(path)), path).toEqual([]);
+        }
       });
 
       it("a worker whose Party row is missing, written past the foreign key, reads nothing on either frame", async () => {
@@ -636,11 +645,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("a project page, a standard page and a refused page read no worker frame", async () => {
-        for (const path of ["/p-open", "/about-us", "/", "/withdrawn"])
+        for (const path of ["/p-open", "/about-us", "/", "/withdrawn"]) {
           expect(
             await worker(id.hosts.a, path, pages[path] ?? randomUUID()),
             path,
           ).toEqual([]);
+        }
       });
     });
 
@@ -779,8 +789,9 @@ describe.skipIf(!ADMIN_URL)(
           "/p-highrisk-listed",
           "/p-dnp",
           "/p-unreviewed",
-        ])
+        ]) {
           expect(await project(...onA(path)), path).toEqual([]);
+        }
       });
 
       it("an inactive project fund that is not the organization's own keeps admission's rule and reads its frame, while checkout takes no gift to it", async () => {
@@ -817,11 +828,12 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       it("a worker page, a standard page and a refused page read no project frame", async () => {
-        for (const path of ["/w-ok", "/about-us", "/", "/p-closed"])
+        for (const path of ["/w-ok", "/about-us", "/", "/p-closed"]) {
           expect(
             await project(id.hosts.a, path, pages[path] ?? randomUUID()),
             path,
           ).toEqual([]);
+        }
       });
     });
 
@@ -848,8 +860,10 @@ describe.skipIf(!ADMIN_URL)(
             [id.hosts.a, path, null],
             [null, path, release],
             [id.hosts.a, null, release],
-          ] as const)
+          ] as const) {
             expect(await frame(...args), JSON.stringify(args)).toEqual([]);
+          }
+
           await within(async () => {
             await db.query(
               `update public.site_release_heads
@@ -954,11 +968,13 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("savepoint legal");
         await db.query("set local session_replication_role = replica");
 
-        for (const key of ["restricted", "highRisk"] as const)
+        for (const key of ["restricted", "highRisk"] as const) {
           await db.query(
             "insert into private.party_restricted (party_id, tenant_id, legal_name) values ($1, $2, $3)",
             [id.parties[key], id.TA, `Legal name of ${key}`],
           );
+        }
+
         await db.query("set local session_replication_role = origin");
 
         try {
@@ -1108,7 +1124,7 @@ describe.skipIf(!ADMIN_URL)(
           ["public_worker_frames.name", "contact"],
           ["public_worker_frames.updates", "public"],
           ["public_project_frames.name", "contact"],
-        ])
+        ]) {
           expect(flags(key), key).toEqual({
             mission_control: `--- ${category}`,
             donor: `--- ${category}`,
@@ -1116,6 +1132,7 @@ describe.skipIf(!ADMIN_URL)(
             public: `v-- ${category}`,
             export: `--- ${category}`,
           });
+        }
       });
     });
   },

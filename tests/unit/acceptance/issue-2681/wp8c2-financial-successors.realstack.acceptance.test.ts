@@ -79,7 +79,7 @@ async function gift(db: pg.Client, side: Side, imported = false) {
     );
   }
 
-  if (!imported)
+  if (!imported) {
     await db.query(
       `insert into public.gift_receipt_facts
     (tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,fact_reason,donor_legal_name,
@@ -89,6 +89,8 @@ async function gift(db: pg.Client, side: Side, imported = false) {
       jsonb_build_array(jsonb_build_object('line_number',1,'amount_cents',1000,'fund_id',$5::uuid,'is_fee_cover',false,'label','Initial label')))`,
       [side.tenant, id, side.entity, donor, side.fund],
     );
+  }
+
   await db.query("set constraints all immediate");
 
   return { id, donor, line };
@@ -245,7 +247,10 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
       ).toMatchObject({ ok: false, code: "40001" });
       expect(await priorFacts()).toEqual(issued);
 
-      if (issuedFile) expect(await file()).toEqual(issuedFile);
+      if (issuedFile) {
+        expect(await file()).toEqual(issuedFile);
+      }
+
       expect(
         (
           await db.query(
@@ -704,8 +709,9 @@ describe.skipIf(!ADMIN_URL)("posted gift financial successors", () => {
     });
     const postedId = posted.rows[0]?.id;
 
-    if (typeof postedId !== "string")
+    if (typeof postedId !== "string") {
       throw new Error("Posting returned no gift ID");
+    }
 
     return { A, actor, beneficiary, intake, stage, postedId };
   }

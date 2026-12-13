@@ -144,7 +144,9 @@ export function LabelsSettingsPanel() {
       <Dialog
         open={editor.open}
         onOpenChange={(open) => {
-          if (!open) editor.requestClose();
+          if (!open) {
+            editor.requestClose();
+          }
         }}
         disablePointerDismissal
       >

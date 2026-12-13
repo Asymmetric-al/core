@@ -51,7 +51,9 @@ function resultColumns(
 ): Array<{ name: string; type: string }> | null {
   const clause = returnsClause.trim().toLowerCase();
 
-  if (/^setof\b/.test(clause)) return null;
+  if (/^setof\b/.test(clause)) {
+    return null;
+  }
 
   const table =
     /^table\s*\(([\s\S]*?)\)\s*(language|stable|immutable|volatile|security|set|strict|parallel|cost|leakproof|called|returns|$)/.exec(
@@ -75,7 +77,9 @@ function resultColumns(
 }
 
 function argumentList(args: string): Array<{ name: string; type: string }> {
-  if (!args.trim()) return [];
+  if (!args.trim()) {
+    return [];
+  }
 
   return args.split(",").map((arg) => {
     const parts = arg
@@ -233,16 +237,25 @@ describe("issue #2067 addendum 4 — criterion 4: no schema exposure and no secr
       try {
         const stat = statSync(full);
 
-        if (!stat.isFile()) continue;
+        if (!stat.isFile()) {
+          continue;
+        }
+
         size = stat.size;
       } catch {
         continue;
       }
 
-      if (size > 2 * 1024 * 1024) continue;
+      if (size > 2 * 1024 * 1024) {
+        continue;
+      }
+
       const text = readFileSync(full, "utf8");
 
-      if (!text.includes("document_cutover_reader")) continue;
+      if (!text.includes("document_cutover_reader")) {
+        continue;
+      }
+
       text.split("\n").forEach((line, index) => {
         if (passwordLiteral.test(line) || inlineUriPassword.test(line)) {
           hits.push(`${file}:${index + 1}`);
@@ -423,10 +436,14 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
         // IN SCHEMA` is not matched by this regex.
         const scope = functionsCovered(statement, "revoke");
 
-        if (scope === "all") return;
+        if (scope === "all") {
+          return;
+        }
 
         for (const name of scope) {
-          if (index > (created.get(name) ?? Infinity)) covered.add(name);
+          if (index > (created.get(name) ?? Infinity)) {
+            covered.add(name);
+          }
         }
       });
       const names = migrationFunctions().map(({ name }) => name);
@@ -545,11 +562,17 @@ describe("issue #2067 addendum 4 — criterion 5: the migration is locked down (
     const executable = new Set<string>();
 
     for (const statement of toReader) {
-      if (!/^grant\s+execute\s/.test(statement)) continue;
+      if (!/^grant\s+execute\s/.test(statement)) {
+        continue;
+      }
+
       const scope = functionsCovered(statement, "grant");
 
-      if (scope === "all") names.forEach((name) => executable.add(name));
-      else scope.forEach((name) => executable.add(name));
+      if (scope === "all") {
+        names.forEach((name) => executable.add(name));
+      } else {
+        scope.forEach((name) => executable.add(name));
+      }
     }
 
     expect(names.filter((name) => !executable.has(name))).toEqual([]);
@@ -645,7 +668,10 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
           continue;
         }
 
-        if (!name.endsWith(".sql")) continue;
+        if (!name.endsWith(".sql")) {
+          continue;
+        }
+
         const sql = stripComments(readFileSync(full, "utf8"));
 
         if (

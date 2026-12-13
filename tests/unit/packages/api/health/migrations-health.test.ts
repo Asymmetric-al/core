@@ -340,14 +340,23 @@ describe("migration health route", () => {
       expect(withoutId.status).toBe(200);
       expect(withoutId.body.release.deploymentId).toBeNull();
     } finally {
-      if (prevId === undefined) delete process.env.VERCEL_DEPLOYMENT_ID;
-      else process.env.VERCEL_DEPLOYMENT_ID = prevId;
+      if (prevId === undefined) {
+        delete process.env.VERCEL_DEPLOYMENT_ID;
+      } else {
+        process.env.VERCEL_DEPLOYMENT_ID = prevId;
+      }
 
-      if (prevSha === undefined) delete process.env.VERCEL_GIT_COMMIT_SHA;
-      else process.env.VERCEL_GIT_COMMIT_SHA = prevSha;
+      if (prevSha === undefined) {
+        delete process.env.VERCEL_GIT_COMMIT_SHA;
+      } else {
+        process.env.VERCEL_GIT_COMMIT_SHA = prevSha;
+      }
 
-      if (prevEnv === undefined) delete process.env.VERCEL_ENV;
-      else process.env.VERCEL_ENV = prevEnv;
+      if (prevEnv === undefined) {
+        delete process.env.VERCEL_ENV;
+      } else {
+        process.env.VERCEL_ENV = prevEnv;
+      }
     }
   });
 

@@ -42,8 +42,9 @@ const source = [
 ].join("\n");
 
 afterEach(async () => {
-  for (const root of roots.splice(0))
+  for (const root of roots.splice(0)) {
     await rm(root, { recursive: true, force: true });
+  }
 });
 
 describe("skill scanner example syntax", () => {
@@ -66,12 +67,14 @@ describe("skill scanner example syntax", () => {
       );
 
       // Both CLIs import their shared helpers from scripts/lib.
-      if (existsSync(path.join(repo, "scripts/lib")))
+      if (existsSync(path.join(repo, "scripts/lib"))) {
         await cp(
           path.join(repo, "scripts/lib"),
           path.join(root, "scripts/lib"),
           { recursive: true },
         );
+      }
+
       const canonical = path.join(root, "docs/ai/skills/npm-deps-cleanup");
       const ecosystem = path.join(root, ".agents/skills/npm-deps-cleanup");
       await mkdir(canonical, { recursive: true });

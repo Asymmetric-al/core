@@ -61,12 +61,13 @@ function save(kind: "tags" | "profile" | "activity", answer: unknown) {
     donorId: "donor-1",
   };
 
-  if (kind === "activity")
+  if (kind === "activity") {
     return recordMissionaryDonorActivity({
       ...input,
       activityType: "note",
       note: "A note",
     });
+  }
 
   return kind === "tags"
     ? updateMissionaryDonor({ ...input, patch: { tags: [] } })

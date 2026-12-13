@@ -46,7 +46,10 @@ function pruneExpiredSessions(now: number): void {
   while (boundAdminSessions.size > MAX_BOUND_SESSIONS) {
     const oldest = boundAdminSessions.keys().next().value;
 
-    if (!oldest) break;
+    if (!oldest) {
+      break;
+    }
+
     boundAdminSessions.delete(oldest);
   }
 }
@@ -90,10 +93,15 @@ export function getAdminSnapshotClient(
     userId: string;
   },
 ): RequestSessionClient | undefined {
-  if (!snapshot) return undefined;
+  if (!snapshot) {
+    return undefined;
+  }
+
   const entry = boundAdminSnapshots.get(snapshot);
 
-  if (!entry) return undefined;
+  if (!entry) {
+    return undefined;
+  }
 
   if (entry.expiresAt <= Date.now()) {
     boundAdminSnapshots.delete(snapshot);
@@ -137,7 +145,9 @@ export function getAdminSessionClient(input: {
 }): RequestSessionClient | undefined {
   const entry = boundAdminSessions.get(input.sessionId);
 
-  if (!entry) return undefined;
+  if (!entry) {
+    return undefined;
+  }
 
   if (entry.expiresAt <= Date.now()) {
     boundAdminSessions.delete(input.sessionId);

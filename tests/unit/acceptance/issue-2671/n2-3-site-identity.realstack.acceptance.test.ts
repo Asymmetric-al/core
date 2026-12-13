@@ -31,7 +31,9 @@ function readPgError(err: unknown): {
   message?: string;
   hint?: string;
 } {
-  if (typeof err !== "object" || err === null) return {};
+  if (typeof err !== "object" || err === null) {
+    return {};
+  }
 
   const record: Record<string, unknown> = Object.fromEntries(
     Object.entries(err),
@@ -39,12 +41,19 @@ function readPgError(err: unknown): {
 
   const out: { code?: string; message?: string; hint?: string } = {};
 
-  if (typeof record.code === "string") out.code = record.code;
+  if (typeof record.code === "string") {
+    out.code = record.code;
+  }
 
-  if (typeof record.message === "string") out.message = record.message;
-  else if (err instanceof Error) out.message = err.message;
+  if (typeof record.message === "string") {
+    out.message = record.message;
+  } else if (err instanceof Error) {
+    out.message = err.message;
+  }
 
-  if (typeof record.hint === "string") out.hint = record.hint;
+  if (typeof record.hint === "string") {
+    out.hint = record.hint;
+  }
 
   return out;
 }
@@ -62,7 +71,10 @@ async function waitForLockWait(
       [pid],
     );
 
-    if (res.rows[0]?.waiting) return;
+    if (res.rows[0]?.waiting) {
+      return;
+    }
+
     await new Promise((r) => setTimeout(r, 15));
   }
 

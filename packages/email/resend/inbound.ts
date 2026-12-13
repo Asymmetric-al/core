@@ -10,8 +10,9 @@ import type { ListReceivingEmail } from "resend";
 // Provider IDs are opaque single path segments. Reject encoded separators,
 // dot segments, backslashes and whitespace before constructing SDK requests.
 function invalidEmailId(emailId: string) {
-  if (typeof emailId === "string" && /^[A-Za-z0-9_-]+$/u.test(emailId))
+  if (typeof emailId === "string" && /^[A-Za-z0-9_-]+$/u.test(emailId)) {
     return undefined;
+  }
 
   return {
     success: false as const,
@@ -28,7 +29,9 @@ export async function listReceivedEmails(
     apiKey,
   ).emails.receiving.list({ limit });
 
-  if (response.error) throw new Error("Received mail could not be listed");
+  if (response.error) {
+    throw new Error("Received mail could not be listed");
+  }
 
   return response.data.data;
 }
@@ -39,7 +42,10 @@ export async function getReceivedEmail(
 ): Promise<ResendInboundResult<ResendReceivedEmail>> {
   const invalid = invalidEmailId(emailId);
 
-  if (invalid) return invalid;
+  if (invalid) {
+    return invalid;
+  }
+
   const resend = createResendClientInstance(apiKey);
   const response = await resend.emails.receiving.get(emailId);
 
@@ -67,7 +73,10 @@ export async function listReceivedEmailAttachments(
 ): Promise<ResendInboundResult<ResendReceivedAttachment[]>> {
   const invalid = invalidEmailId(emailId);
 
-  if (invalid) return invalid;
+  if (invalid) {
+    return invalid;
+  }
+
   const resend = createResendClientInstance(apiKey);
   const response = await resend.emails.receiving.attachments.list({ emailId });
 

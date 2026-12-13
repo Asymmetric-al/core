@@ -69,11 +69,13 @@ function storeWith(refuse: (write: number) => boolean) {
     setItem: (k: string, v: string) => {
       writes += 1;
 
-      if (refuse(writes))
+      if (refuse(writes)) {
         throw new DOMException(
           "The quota has been exceeded.",
           "QuotaExceededError",
         );
+      }
+
       base.setItem(k, v);
     },
     get length() {
@@ -87,14 +89,19 @@ function laggingTabs(lag: number) {
   const caches: Array<Map<string, string>> = [];
 
   const deliver = (from: Map<string, string>, k: string) => {
-    for (const other of caches)
-      if (other !== from)
+    for (const other of caches) {
+      if (other !== from) {
         setTimeout(() => {
           const now = truth.get(k);
 
-          if (now === undefined) other.delete(k);
-          else other.set(k, now);
+          if (now === undefined) {
+            other.delete(k);
+          } else {
+            other.set(k, now);
+          }
         }, lag);
+      }
+    }
   };
 
   return () => {
@@ -129,7 +136,10 @@ function lockManager(): GiftLocks & { held: Set<string> } {
     held,
     async request(name, options, callback) {
       if (held.has(name)) {
-        if (options.ifAvailable) return callback(null);
+        if (options.ifAvailable) {
+          return callback(null);
+        }
+
         await new Promise<void>((resolve) => {
           waiting.set(name, [...(waiting.get(name) ?? []), resolve]);
         });
@@ -368,10 +378,11 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
       inputs({ contact: { email: "gail@example.test", firstName: "Gale" } }),
       inputs({ mode: "signed_in" }),
       inputs({ sourceSiteId: SITE }),
-    ])
+    ]) {
       expect((await giftKeyFor(changed, shared, 1_000, next)).key).not.toBe(
         base,
       );
+    }
   });
 
   it("the shared store keeps one key for each gift: a second gift does not take the first's key, and the first gift's key comes back", async () => {
@@ -424,8 +435,10 @@ describe("AL-2681 PR 2b, the inventory ruling 6 and fix round X4: one key for ea
       ).key,
     ).toBe(other);
 
-    for (const [name, value] of shared.store)
+    for (const [name, value] of shared.store) {
       expect(`${name} ${value}`).not.toMatch(/@|Gail|Guest|example/);
+    }
+
     rememberPayment(tab, {
       key: first,
       clientSecret: "pi_1_secret_x",
@@ -447,11 +460,12 @@ describe("AL-2681 part C item 51: a gift's key is kept until its outcome is know
     const next = () => `key-${(n += 1)}`;
     const first = (await giftKeyFor(inputs(), shared, 1_000, next)).key;
 
-    for (const later of [31 * 60 * 1000, 6 * HOUR, 3 * 24 * HOUR])
+    for (const later of [31 * 60 * 1000, 6 * HOUR, 3 * 24 * HOUR]) {
       expect(await giftKeyFor(inputs(), shared, 1_000 + later, next)).toEqual({
         key: first,
         reused: true,
       });
+    }
   });
 
   it("two tabs that read the store before either writes, each making another gift's key: both keys are kept", async () => {
@@ -492,7 +506,9 @@ describe("AL-2681 part C item 52: a key is marked once a payment was handed out 
     const tabB = createGiftBook({ locks, events: null, settleMs: 0 });
     const first = await tabA.claim(inputs(), shared, { newKey: () => "k1" });
 
-    if (first.state !== "held") throw new Error(first.state);
+    if (first.state !== "held") {
+      throw new Error(first.state);
+    }
 
     const other = await tabA.claim(
       inputs({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
@@ -500,7 +516,10 @@ describe("AL-2681 part C item 52: a key is marked once a payment was handed out 
       { newKey: () => "k2" },
     );
 
-    if (other.state !== "held") throw new Error(other.state);
+    if (other.state !== "held") {
+      throw new Error(other.state);
+    }
+
     expect(tabB.mayHavePayment(shared, "k1")).toBe(false);
     expect(await tabA.markHandedOut(shared, "k1")).toBe(true);
     expect(tabB.mayHavePayment(shared, "k1")).toBe(true);
@@ -784,8 +803,9 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     const shared = {
       ...base,
       getItem: (k: string) => {
-        if (k === blocked)
+        if (k === blocked) {
           throw new DOMException("The read was refused.", "SecurityError");
+        }
 
         return base.getItem(k);
       },
@@ -807,7 +827,10 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
     const tab = book(locks, page, 60_000);
     const pending = tab.claim(inputs(), memory(), { newKey: () => "k1" });
 
-    while (locks.held.size === 0) await settled(1);
+    while (locks.held.size === 0) {
+      await settled(1);
+    }
+
     page.dispatchEvent(new Event("pagehide"));
     await settled(0);
     expect(locks.held.size).toBe(0);
@@ -827,7 +850,10 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
       signal: gone.signal,
     });
 
-    while (locks.held.size === 0) await settled(1);
+    while (locks.held.size === 0) {
+      await settled(1);
+    }
+
     gone.abort();
     await settled(0);
     expect(locks.held.size).toBe(0);
@@ -1387,10 +1413,11 @@ describe("AL-2681 bounded addition R1: with this gift's key held and no payment 
       { status: 400, error: "contact_required" },
       { status: 400, error: "invalid_request" },
       { status: 400, error: "amount_out_of_range" },
-    ])
+    ]) {
       expect(intakeRefusalWords(refusal, true), refusal.error).toBe(
         UNCONFIRMED_ONLY,
       );
+    }
   });
 });
 
@@ -1560,7 +1587,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
     for (let i = 0; i < shared.length; i += 1) {
       const k = shared.key(i);
 
-      if (k)
+      if (k) {
         rawEntries.push(
           JSON.parse(shared.getItem(k)!) as {
             key: string;
@@ -1568,6 +1595,7 @@ describe("AL-2671 N6 part 3f: checkout-gift-key tags signed-in keys with the ses
             owner?: string;
           },
         );
+      }
     }
 
     expect(rawEntries.find((e) => e.key === "key-a")?.owner).toBe("sig-a");

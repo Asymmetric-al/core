@@ -364,8 +364,10 @@ describe.skipIf(!ADMIN_URL)("parked payment decisions on PostgreSQL", () => {
           findings: [finding],
         });
 
-        if (secondCapture)
+        if (secondCapture) {
           expect((await deliver(paymentIntent())).caseId).toBe(first.caseId);
+        }
+
         expect(
           (
             await decide(

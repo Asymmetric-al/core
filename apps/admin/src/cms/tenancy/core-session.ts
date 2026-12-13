@@ -32,7 +32,9 @@ type Dependencies = {
 };
 
 function parseCookieHeader(header: string | null | undefined) {
-  if (!header) return [];
+  if (!header) {
+    return [];
+  }
 
   return header
     .split(";")
@@ -62,10 +64,15 @@ export async function openCoreSession(
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 
-  if (!actor || !url || !anonKey) return null;
+  if (!actor || !url || !anonKey) {
+    return null;
+  }
+
   const cookies = parseCookieHeader(req.headers?.get("cookie"));
 
-  if (cookies.length === 0 || !req.headers) return null;
+  if (cookies.length === 0 || !req.headers) {
+    return null;
+  }
 
   const policy = sessionCookiePolicyForHeaders(
     req.headers,
@@ -73,7 +80,9 @@ export async function openCoreSession(
     { url },
   );
 
-  if (!policy) return null;
+  if (!policy) {
+    return null;
+  }
 
   const client = (dependencies.createClient ?? createServerClient)(
     url,
@@ -91,7 +100,9 @@ export async function openCoreSession(
 
   const { data } = await client.auth.getSession();
 
-  if (data.session?.user?.id !== actor.userId) return null;
+  if (data.session?.user?.id !== actor.userId) {
+    return null;
+  }
 
   return { client, tenantId: actor.tenantId };
 }
@@ -123,9 +134,14 @@ export async function readMediaCustody(
     .eq("tenant_id", session.tenantId)
     .maybeSingle();
 
-  if (error) return { kind: "unreadable" };
+  if (error) {
+    return { kind: "unreadable" };
+  }
 
-  if (!data) return { kind: "missing" };
+  if (!data) {
+    return { kind: "missing" };
+  }
+
   const row = data as Partial<MediaCustody>;
 
   if (
@@ -173,13 +189,18 @@ export async function readMissionary(
     },
   );
 
-  if (error) throw new Error("Core could not check the missionary.");
+  if (error) {
+    throw new Error("Core could not check the missionary.");
+  }
 
   const row = ((data ?? []) as MissionarySubjectRow[]).find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
 
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
+
   const name = row.public_name?.trim() ?? "";
 
   return {
@@ -217,13 +238,17 @@ export async function readFund(
     p_fund_id: target,
   });
 
-  if (error) throw new Error("Core could not check the fund.");
+  if (error) {
+    throw new Error("Core could not check the fund.");
+  }
 
   const row = ((data ?? []) as FundSubjectRow[]).find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
 
-  if (!row) return null;
+  if (!row) {
+    return null;
+  }
 
   return {
     id: row.id.toLowerCase(),
@@ -258,7 +283,9 @@ export async function readPublishHosts(
       const normalized =
         typeof row?.host === "string" ? normalizeCoreHost(row.host) : null;
 
-      if (normalized) hosts.add(normalized);
+      if (normalized) {
+        hosts.add(normalized);
+      }
     }
   }
 

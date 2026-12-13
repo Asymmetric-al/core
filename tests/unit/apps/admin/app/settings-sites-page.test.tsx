@@ -104,7 +104,9 @@ function respond(reply: Reply) {
     ok: reply.status >= 200 && reply.status < 300,
     status: reply.status,
     json: async () => {
-      if (reply.body === NOT_JSON) throw new SyntaxError("Unexpected token <");
+      if (reply.body === NOT_JSON) {
+        throw new SyntaxError("Unexpected token <");
+      }
 
       return reply.body;
     },
@@ -161,7 +163,9 @@ beforeEach(() => {
         if (next) {
           const reply = await next;
 
-          if (reply.status === 200) server.lastRead = reply;
+          if (reply.status === 200) {
+            server.lastRead = reply;
+          }
 
           return respond(reply);
         }

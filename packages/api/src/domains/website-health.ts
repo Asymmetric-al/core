@@ -60,13 +60,15 @@ async function inspectCertificate(host: string, address: string) {
         const problem = tls.checkServerIdentity(host, cert);
         const expiry = Date.parse(cert.valid_to);
 
-        if (!socket.authorized || problem || !Number.isFinite(expiry))
+        if (!socket.authorized || problem || !Number.isFinite(expiry)) {
           reject(new Error("Certificate does not verify for the website"));
-        else
+        } else {
           resolve({
             subject: cert.subjectaltname || String(cert.subject?.CN ?? ""),
             expiresAt: new Date(expiry).toISOString(),
           });
+        }
+
         socket.destroy();
       });
       socket.once("error", reject);
@@ -91,7 +93,10 @@ export function websitePorts(): CutoverPorts {
     ...dns,
     certificate: inspectCertificate,
     probe(input) {
-      if (!input.address) return transport.probeRefusal(input);
+      if (!input.address) {
+        return transport.probeRefusal(input);
+      }
+
       const address = input.address;
 
       const pinned = createDefaultProbeTransportPort({
@@ -148,10 +153,12 @@ export async function inspectCutover(
 ) {
   const parsed = validateDomainHostForOnboarding(input.host);
 
-  if (!parsed.ok || !isPublicIpAddress(input.address))
+  if (!parsed.ok || !isPublicIpAddress(input.address)) {
     throw new Error(
       "Supply an organization website hostname and a public destination IP.",
     );
+  }
+
   const { host } = parsed;
 
   const [records, certificate, health] = await Promise.all([

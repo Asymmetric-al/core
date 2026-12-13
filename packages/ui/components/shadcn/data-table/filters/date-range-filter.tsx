@@ -42,7 +42,9 @@ export function DateRangeFilter({
   const [selectedPreset, setSelectedPreset] = useState<string | null>(null);
 
   const dateRange: DateRange | undefined = useMemo(() => {
-    if (!value?.from) return undefined;
+    if (!value?.from) {
+      return undefined;
+    }
 
     return {
       from: value.from,
@@ -51,9 +53,13 @@ export function DateRangeFilter({
   }, [value]);
 
   const displayValue = useMemo(() => {
-    if (!value?.from) return null;
+    if (!value?.from) {
+      return null;
+    }
 
-    if (!value.to) return format(value.from, "MMM d, yyyy");
+    if (!value.to) {
+      return format(value.from, "MMM d, yyyy");
+    }
 
     if (value.from.getTime() === value.to.getTime()) {
       return format(value.from, "MMM d, yyyy");
@@ -176,7 +182,9 @@ export function QuickDateFilter({
   className,
 }: QuickDateFilterProps) {
   const selectedPreset = useMemo(() => {
-    if (!value?.from || !value?.to) return "";
+    if (!value?.from || !value?.to) {
+      return "";
+    }
 
     for (const preset of presets) {
       const range = preset.getValue();
@@ -218,7 +226,10 @@ export function QuickDateFilter({
       ]}
       value={selectedPreset}
       onValueChange={(presetId) => {
-        if (presetId === null) return;
+        if (presetId === null) {
+          return;
+        }
+
         handleChange(presetId);
       }}
     >

@@ -40,10 +40,15 @@ const FAILED_TEXT = "The history could not be loaded.";
 type View = { kind: "loading" } | PlatformHistory;
 
 function loadedAnnouncement(view: View): string {
-  if (view.kind !== "rows") return "";
+  if (view.kind !== "rows") {
+    return "";
+  }
+
   const count = view.rows.length;
 
-  if (count === 0) return "History loaded: no changes.";
+  if (count === 0) {
+    return "History loaded: no changes.";
+  }
 
   return `History loaded: ${count} ${count === 1 ? "change" : "changes"}.`;
 }
@@ -136,7 +141,9 @@ export function PlatformHistoryPanel() {
     reads.current += 1;
     const turn = reads.current;
     void readPlatformHistory().then((nextView) => {
-      if (turn === reads.current) setView(nextView);
+      if (turn === reads.current) {
+        setView(nextView);
+      }
     });
   }, []);
 

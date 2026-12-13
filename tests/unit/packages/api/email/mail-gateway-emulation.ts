@@ -49,9 +49,14 @@ async function writeGift(
 ) {
   const gift = world.gift(row.tenant_id, row.staged_gift_id);
 
-  if (!gift) return false;
+  if (!gift) {
+    return false;
+  }
 
-  if (unlessSent && gift.receipt_status === "sent") return false;
+  if (unlessSent && gift.receipt_status === "sent") {
+    return false;
+  }
+
   await world.gate?.("staged_gifts", "update", fields);
   world.ops?.push("update staged_gifts");
   Object.assign(gift, fields, {
@@ -92,14 +97,17 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
     typeof consent !== "object" ||
     consent === null ||
     typeof consent.allowed !== "boolean"
-  )
+  ) {
     return refuse("22023", "mail_request_invalid");
+  }
 
-  if (r.source_id !== args.p_source_id)
+  if (r.source_id !== args.p_source_id) {
     return refuse("42501", "mail_anchor_not_found");
+  }
 
-  if (r.staged_gift_id && !world.gift(tenant, r.staged_gift_id))
+  if (r.staged_gift_id && !world.gift(tenant, r.staged_gift_id)) {
     return refuse("42501", "mail_gift_not_found");
+  }
 
   const same = (l: Row) =>
     l.tenant_id === tenant &&
@@ -113,13 +121,17 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
   if (resendOf) {
     const prior = world.logs.find((l) => same(l) && l.id === resendOf);
 
-    if (!prior) return refuse("42501", "mail_resend_of_not_found");
+    if (!prior) {
+      return refuse("42501", "mail_resend_of_not_found");
+    }
 
-    if (OPEN.has(String(prior.status)))
+    if (OPEN.has(String(prior.status))) {
       return {
         data: answerOf(prior, { created: false, repaired: false }),
         error: null,
       };
+    }
+
     key = `${key}/resend/${String(prior.id)}`;
   } else if (r.follow_up === true) {
     const tips = world.logs.filter(
@@ -136,14 +148,18 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
     }
   }
 
-  if (key.length > 256) return refuse("22023", "mail_key_too_long");
+  if (key.length > 256) {
+    return refuse("22023", "mail_key_too_long");
+  }
 
   const existing = world.logs.find(
     (l) => l.tenant_id === tenant && l.idempotency_key === key,
   );
 
   if (existing) {
-    if (!same(existing)) return refuse("23505", "mail_key_conflict");
+    if (!same(existing)) {
+      return refuse("23505", "mail_key_conflict");
+    }
 
     return repairAnswer(world, existing);
   }
@@ -201,7 +217,9 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
   );
 
   if (raced) {
-    if (!same(raced)) return refuse("23505", "mail_key_conflict");
+    if (!same(raced)) {
+      return refuse("23505", "mail_key_conflict");
+    }
 
     return repairAnswer(world, raced);
   }
@@ -210,7 +228,7 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
   world.ops?.push("insert email_send_logs");
   world.logs.push(row);
 
-  if (status === "suppressed" && row.staged_gift_id)
+  if (status === "suppressed" && row.staged_gift_id) {
     await writeGift(
       world,
       row,
@@ -222,6 +240,7 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
       },
       true,
     );
+  }
 
   return {
     data: answerOf(row, { created: true, repaired: false }),
@@ -255,11 +274,16 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
     consent !== undefined &&
     consent !== null &&
     (typeof consent !== "object" || typeof consent.allowed !== "boolean")
-  )
+  ) {
     return refuse("22023", "mail_request_invalid");
+  }
+
   const row = recordOf(world, args);
 
-  if (!row) return refuse("42501", "mail_record_not_found");
+  if (!row) {
+    return refuse("42501", "mail_record_not_found");
+  }
+
   const now = (world.now?.() ?? new Date()).getTime();
 
   const claimable =
@@ -279,7 +303,10 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
     error: null,
   });
 
-  if (!claimable) return unclaimed();
+  if (!claimable) {
+    return unclaimed();
+  }
+
   const repeat = row.status === "submitting";
 
   const refunded =
@@ -327,7 +354,7 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
       consent: { ...consent, at_open: row.consent },
     });
 
-    if (!repeat && row.staged_gift_id)
+    if (!repeat && row.staged_gift_id) {
       await writeGift(
         world,
         row,
@@ -339,6 +366,8 @@ async function claim(world: MailWorld, args: Row): Promise<Answer> {
         },
         true,
       );
+    }
+
     const answer = unclaimed();
 
     return { ...answer, data: { ...answer.data, refused: true } };
@@ -371,11 +400,16 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
     !["sent", "failed", "uncertain", "unknown", "preflight_failed"].includes(
       String(outcome),
     )
-  )
+  ) {
     return refuse("22023", "mail_outcome_invalid");
+  }
+
   const row = recordOf(world, args);
 
-  if (!row) return refuse("42501", "mail_record_not_found");
+  if (!row) {
+    return refuse("42501", "mail_record_not_found");
+  }
+
   const now = (world.now?.() ?? new Date()).toISOString();
 
   const own =
@@ -416,7 +450,9 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
         error_message: null,
       });
 
-      if (row.staged_gift_id) await writeGift(world, row, sentGift(row), false);
+      if (row.staged_gift_id) {
+        await writeGift(world, row, sentGift(row), false);
+      }
     }
   } else if (outcome === "failed") {
     if (own) {
@@ -426,7 +462,7 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
         error_message: args.p_error_message ?? null,
       });
 
-      if (row.staged_gift_id)
+      if (row.staged_gift_id) {
         await writeGift(
           world,
           row,
@@ -438,6 +474,7 @@ async function settle(world: MailWorld, args: Row): Promise<Answer> {
           },
           true,
         );
+      }
     }
   } else if (own) {
     await writeLog(world, row, {
@@ -470,7 +507,9 @@ async function repair(world: MailWorld, args: Row): Promise<Answer> {
 
   const row = sent.at(-1);
 
-  if (!row) return { data: { repaired: false, id: null }, error: null };
+  if (!row) {
+    return { data: { repaired: false, id: null }, error: null };
+  }
 
   const repaired = row.staged_gift_id
     ? await writeGift(world, row, sentGift(row), true)

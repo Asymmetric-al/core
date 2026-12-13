@@ -20,10 +20,11 @@ export function buildPostgresUpgradeProbe() {
     "utf8",
   );
 
-  if (probe.split(marker).length !== 2)
+  if (probe.split(marker).length !== 2) {
     throw new Error(
       "Postgres readiness probe requires exactly one query marker",
     );
+  }
 
   return probe.replace(
     marker,

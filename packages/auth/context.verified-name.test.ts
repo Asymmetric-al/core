@@ -71,7 +71,9 @@ function client() {
       getUser: async () => ({ data: { user: mocks.user }, error: null }),
     },
     from: (table: string) => {
-      if (table !== "profiles") throw new Error(table);
+      if (table !== "profiles") {
+        throw new Error(table);
+      }
 
       return {
         select: () => ({
@@ -82,7 +84,10 @@ function client() {
       };
     },
     rpc: async (fn: string) => {
-      if (fn !== "current_user_assignments") throw new Error(fn);
+      if (fn !== "current_user_assignments") {
+        throw new Error(fn);
+      }
+
       mocks.rpcCalls += 1;
 
       return { data: mocks.rows, error: null };
@@ -584,8 +589,10 @@ describe.each([
           mocks.rows = rows;
           const claims: Record<string, string> = { ...headers };
 
-          if ("x-asym-assignment" in claims)
+          if ("x-asym-assignment" in claims) {
             claims["x-asym-assignment"] = P_DEV_B.id;
+          }
+
           const without = await getAuthContext(apiRequest(claims));
 
           const withName = await getAuthContext(

@@ -23,15 +23,21 @@ test.skip(!proofReady(), "run through `bun run test:e2e:n2-on`");
 function watchAddresses(page: Page): string[] {
   const seen: string[] = [];
   page.on("framenavigated", (frame) => {
-    if (frame === page.mainFrame()) seen.push(frame.url());
+    if (frame === page.mainFrame()) {
+      seen.push(frame.url());
+    }
   });
   page.on("request", (request) => {
-    if (request.isNavigationRequest()) seen.push(request.url());
+    if (request.isNavigationRequest()) {
+      seen.push(request.url());
+    }
   });
   page.on("response", (response) => {
     const location = response.headers()["location"];
 
-    if (location) seen.push(new URL(location, response.url()).href);
+    if (location) {
+      seen.push(new URL(location, response.url()).href);
+    }
   });
 
   return seen;

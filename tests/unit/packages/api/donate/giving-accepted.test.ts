@@ -131,7 +131,9 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     const signals: AbortSignal[] = [];
     const s = deps();
     s.rpc.mockImplementation((_fn, _args, signal) => {
-      if (signal) signals.push(signal);
+      if (signal) {
+        signals.push(signal);
+      }
 
       return new Promise<never>(() => undefined);
     });

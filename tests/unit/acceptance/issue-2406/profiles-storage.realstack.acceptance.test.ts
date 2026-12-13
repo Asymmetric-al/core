@@ -28,15 +28,18 @@ async function inserts(s: H.Stack, allow: Case[], deny: Case[]) {
   for (const [label, role, actor, name] of allow) {
     const r = await s.insert(role, actor, name, label.includes("RETURNING"));
 
-    if (r.code || r.count !== 1) issues.push(`allow ${label}: ${r.code}`);
+    if (r.code || r.count !== 1) {
+      issues.push(`allow ${label}: ${r.code}`);
+    }
   }
 
   for (const [label, role, actor, name] of deny) {
     const before = await s.objects();
     const r = await s.insert(role, actor, name);
 
-    if (r.code !== "42501" || (await s.objects()) !== before)
+    if (r.code !== "42501" || (await s.objects()) !== before) {
       issues.push(`deny ${label}: ${r.code ?? "allowed"}`);
+    }
   }
 
   return issues;
@@ -167,16 +170,18 @@ async function zUpdate(s: H.Stack) {
   const to = `${s.path("avatars", H.DEMO, "Z")}/moved.webp`;
   const r = await s.update("Z", legacy, { name: to });
 
-  if (r.code !== "42501")
+  if (r.code !== "42501") {
     issues.push(`Z legacy into demo: ${r.code ?? "allowed"}`);
+  }
 
   const [kept] = await s.rows(
     "select count(*)::int as n from storage.objects where bucket_id='profiles' and name=$1 and owner=$2",
     [legacy, s.ids.Z],
   );
 
-  if (kept!.n !== 1 || (await s.objects()) !== 6)
+  if (kept!.n !== 1 || (await s.objects()) !== 6) {
     issues.push("Z legacy changed");
+  }
 
   return issues;
 }
@@ -188,27 +193,36 @@ async function updates(s: H.Stack) {
   const legacy = `avatars/${s.ids.U}-123.webp`;
   const own = await s.update("U", seed, {});
 
-  if (own.code || own.count !== 1 || own.rows[0]?.name !== seed)
+  if (own.code || own.count !== 1 || own.rows[0]?.name !== seed) {
     issues.push(`owner in-folder update: ${own.code ?? own.count}`);
+  }
 
   for (const [label, to] of [
     ["rename outside folder", `${s.path("avatars", "T", "X")}/moved.webp`],
     ["rename to legacy", `avatars/${s.ids.U}-999.webp`],
-  ] as const)
-    if ((await s.update("U", seed, { name: to })).code !== "42501")
+  ] as const) {
+    if ((await s.update("U", seed, { name: to })).code !== "42501") {
       issues.push(label);
+    }
+  }
+
   const other = await s.update("X", seed, {});
 
-  if (other.code || other.count !== 0) issues.push("non-owner update");
+  if (other.code || other.count !== 0) {
+    issues.push("non-owner update");
+  }
 
-  if ((await s.update("U", legacy, {})).code !== "42501")
+  if ((await s.update("U", legacy, {})).code !== "42501") {
     issues.push("legacy in-place update");
+  }
 
   const moved = await s.update("U", legacy, {
     name: `${s.path("avatars", "T", "U")}/moved.webp`,
   });
 
-  if (moved.code || moved.count !== 1) issues.push("legacy move into folder");
+  if (moved.code || moved.count !== 1) {
+    issues.push("legacy move into folder");
+  }
 
   return issues;
 }
@@ -218,26 +232,36 @@ async function reads(s: H.Stack) {
   const issues: string[] = [];
   const anon = await s.list("anon", null);
 
-  if (anon.code || anon.count !== 0)
+  if (anon.code || anon.count !== 0) {
     issues.push(`anon sees ${anon.count} rows`);
+  }
+
   const seed = `${s.path("avatars", "T", "U")}/seed.webp`;
   const legacy = `avatars/${s.ids.U}-123.webp`;
   const mine = await s.list("authenticated", "U");
 
-  if (mine.rows.some((r) => r.owner !== s.ids.U))
+  if (mine.rows.some((r) => r.owner !== s.ids.U)) {
     issues.push("U sees others' rows");
+  }
+
   const names = mine.rows.map((r) => String(r.name)).sort();
 
-  if (mine.code || names.join() !== [legacy, seed].sort().join())
+  if (mine.code || names.join() !== [legacy, seed].sort().join()) {
     issues.push("U does not see exactly own rows");
+  }
+
   const foreign = await s.remove("X", seed);
 
-  if (foreign.code || foreign.count !== 0) issues.push("non-owner delete");
+  if (foreign.code || foreign.count !== 0) {
+    issues.push("non-owner delete");
+  }
 
   for (const name of [legacy, seed]) {
     const r = await s.remove("U", name);
 
-    if (r.code || r.count !== 1) issues.push(`owner delete ${name}`);
+    if (r.code || r.count !== 1) {
+      issues.push(`owner delete ${name}`);
+    }
   }
 
   return issues;
@@ -256,7 +280,9 @@ function criteria(hosted: boolean) {
       await s.open();
     }, 300_000);
     afterAll(async () => {
-      if (s) await s.close();
+      if (s) {
+        await s.close();
+      }
     });
 
     const check = (name: string, fn: () => Promise<void>) =>
@@ -376,7 +402,9 @@ function criteria(hosted: boolean) {
       },
     );
 
-    if (hosted) return;
+    if (hosted) {
+      return;
+    }
 
     // Probes: swap in a known mutant and show the criterion check flags it.
     const tenantOf = `(select coalesce(p.tenant_id::text, case when p.role = 'super_admin' then '${H.DEMO}' end)
@@ -443,8 +471,11 @@ function criteria(hosted: boolean) {
           [...deny4(s), ...deny5(s)],
         );
 
-        if (issue) expect(found).toContain(issue);
-        else expect(found).toEqual([]);
+        if (issue) {
+          expect(found).toContain(issue);
+        } else {
+          expect(found).toEqual([]);
+        }
       });
     });
     it("#2406 mutant probes: M5 UPDATE WITH CHECK without folder, M14 SELECT without owner / public read kept", () => {

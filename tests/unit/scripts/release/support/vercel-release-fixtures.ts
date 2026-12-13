@@ -61,7 +61,10 @@ export interface RecordedVercelCall {
 export function isCreateDeploymentBody(
   body: unknown,
 ): body is VercelCreateDeploymentBody {
-  if (typeof body !== "object" || body === null) return false;
+  if (typeof body !== "object" || body === null) {
+    return false;
+  }
+
   const candidate = body as Record<string, unknown>;
   const gitSource = candidate.gitSource as Record<string, unknown> | undefined;
 
@@ -139,14 +142,19 @@ export function fakeVercel({
       const promoteId = /\/promote\/(dpl_\w+)\?/.exec(pathname)?.[1];
 
       if (promoteId) {
-        if (!deployments.has(promoteId))
+        if (!deployments.has(promoteId)) {
           throw new Error("promotion was not staged by this run");
+        }
+
         const answer = promoteAnswers[promoteId];
 
-        if (answer === "transport") throw new Error("private transport detail");
+        if (answer === "transport") {
+          throw new Error("private transport detail");
+        }
 
-        if (typeof answer === "number")
+        if (typeof answer === "number") {
           return new Response("private provider detail", { status: answer });
+        }
 
         return {};
       }

@@ -57,7 +57,10 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(() => db.connect());
     afterAll(async () => {
-      for (const client of sessions) await client.end().catch(() => {});
+      for (const client of sessions) {
+        await client.end().catch(() => {});
+      }
+
       await db.end();
     });
 
@@ -224,11 +227,13 @@ describe.skipIf(!ADMIN_URL)(
           ])
         ).rows[0].present as boolean;
 
-      if (await present("public.stripe_connect_events"))
+      if (await present("public.stripe_connect_events")) {
         await db.query(
           "DELETE FROM public.stripe_connect_events WHERE id = ANY($1::uuid[])",
           [created.tenantlessConnectEvents],
         );
+      }
+
       await db.query("SET session_replication_role = replica");
 
       try {
@@ -240,12 +245,15 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SET session_replication_role = origin");
       }
 
-      for (const table of byTenant)
-        if (await present(table))
+      for (const table of byTenant) {
+        if (await present(table)) {
           await db.query(
             `DELETE FROM ${table} WHERE tenant_id = ANY($1::uuid[])`,
             [tenants],
           );
+        }
+      }
+
       await db.query("DELETE FROM public.tenants WHERE id = ANY($1::uuid[])", [
         tenants,
       ]);
@@ -390,8 +398,9 @@ describe.skipIf(!ADMIN_URL)(
         )
       )[0];
 
-      if (!opts.tenantId)
+      if (!opts.tenantId) {
         created.tenantlessConnectEvents.push(row.id as string);
+      }
 
       return { id: row.id as string, stripeEventId: id };
     }
@@ -464,7 +473,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0];
 
-        if (row?.expired) return;
+        if (row?.expired) {
+          return;
+        }
+
         await sleep(100);
       }
 
@@ -573,13 +585,14 @@ describe.skipIf(!ADMIN_URL)(
           );
           const tenants = new Set(entities.map((e) => e.tenant));
 
-          for (const tenant of tenants)
+          for (const tenant of tenants) {
             await db.query(
               `INSERT INTO ${schema}.tenants(id, name) VALUES ($1, $2)`,
               [tenant, tenantName[tenant] ?? "Other"],
             );
+          }
 
-          for (const e of entities)
+          for (const e of entities) {
             await db.query(
               `INSERT INTO ${schema}.legal_entities(id, tenant_id, name, created_at) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3, COALESCE($4::timestamptz, now()))`,
               [
@@ -589,11 +602,13 @@ describe.skipIf(!ADMIN_URL)(
                 e.created ?? null,
               ],
             );
+          }
 
-          for (let i = 0; i < bindings; i += 1)
+          for (let i = 0; i < bindings; i += 1) {
             await db.query(
               `INSERT INTO ${schema}.payment_account_bindings DEFAULT VALUES`,
             );
+          }
 
           return await db.query(preflight).then(
             () => null,

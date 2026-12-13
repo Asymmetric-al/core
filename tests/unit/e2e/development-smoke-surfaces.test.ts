@@ -48,8 +48,11 @@ vi.mock("@playwright/test", () => {
           actual as { getAttribute(name: string): string | null }
         ).getAttribute(name);
 
-        if (typeof expected === "string") expect(value).toBe(expected);
-        else expect(value).toMatch(expected);
+        if (typeof expected === "string") {
+          expect(value).toBe(expected);
+        } else {
+          expect(value).toMatch(expected);
+        }
       },
       toEqual: (expected: unknown) => {
         expect(actual).toEqual(expected);
@@ -141,7 +144,9 @@ function fixturePage(
     click: async () => {
       const element = elements[0];
 
-      if (!element) throw new Error("Cannot click a missing element");
+      if (!element) {
+        throw new Error("Cannot click a missing element");
+      }
 
       if (element instanceof HTMLAnchorElement) {
         await page.goto(element.getAttribute("href") ?? "/");
@@ -160,7 +165,9 @@ function fixturePage(
     locator: (selector: string) =>
       locator([...document.querySelectorAll(selector)]),
     on: (event: string, listener: (response: unknown) => void) => {
-      if (event === "response") responses.push(listener);
+      if (event === "response") {
+        responses.push(listener);
+      }
     },
     // A tenant address that names another host is refused, unless a case
     // says otherwise.
@@ -213,7 +220,9 @@ function flowFor(surface: "donor" | "missionary" | "admin") {
   const prefix = surface === "admin" ? "profile dropdown" : surface;
   const match = [...smoke.flows].find(([title]) => title.startsWith(prefix));
 
-  if (!match) throw new Error("Missing " + surface + " smoke flow");
+  if (!match) {
+    throw new Error("Missing " + surface + " smoke flow");
+  }
 
   return match[1];
 }

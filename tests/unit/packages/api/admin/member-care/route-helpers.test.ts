@@ -20,7 +20,10 @@ describe("member care route helpers", () => {
     const result = await readJsonBody(request);
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("Expected invalid JSON failure");
+    if (result.ok) {
+      throw new Error("Expected invalid JSON failure");
+    }
+
     expect(result.response.status).toBe(400);
   });
 
@@ -36,7 +39,10 @@ describe("member care route helpers", () => {
     const result = await readJsonBody(request);
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("Expected object payload failure");
+    if (result.ok) {
+      throw new Error("Expected object payload failure");
+    }
+
     expect(result.response.status).toBe(400);
   });
 
@@ -52,7 +58,10 @@ describe("member care route helpers", () => {
     const result = await readJsonBody(request);
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("Expected 415 failure");
+    if (result.ok) {
+      throw new Error("Expected 415 failure");
+    }
+
     expect(result.response.status).toBe(415);
   });
 
@@ -68,7 +77,10 @@ describe("member care route helpers", () => {
     const result = await readJsonBody(request, manualAttentionSchema);
     expect(result.ok).toBe(false);
 
-    if (result.ok) throw new Error("Expected schema validation failure");
+    if (result.ok) {
+      throw new Error("Expected schema validation failure");
+    }
+
     expect(result.response.status).toBe(422);
   });
 

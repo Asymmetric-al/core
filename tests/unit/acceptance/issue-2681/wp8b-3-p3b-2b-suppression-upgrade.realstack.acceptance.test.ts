@@ -16,7 +16,9 @@ const expand = "20261218010000_wp8b_3_p3b_2b_event_path.sql";
 let replay: Awaited<ReturnType<typeof openMailReplay>>;
 
 beforeAll(async () => {
-  if (ADMIN_URL) replay = await openMailReplay(ADMIN_URL, expand);
+  if (ADMIN_URL) {
+    replay = await openMailReplay(ADMIN_URL, expand);
+  }
 }, 240_000);
 
 afterAll(async () => {

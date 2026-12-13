@@ -96,7 +96,9 @@ function utility(
 ) {
   for (const variant of variants) {
     for (const cls of classes) {
-      if (!cls.startsWith(variant)) continue;
+      if (!cls.startsWith(variant)) {
+        continue;
+      }
 
       const match = new RegExp(`^${property}-([a-z-]+)(?:/(\\d+))?$`).exec(
         cls.slice(variant.length),

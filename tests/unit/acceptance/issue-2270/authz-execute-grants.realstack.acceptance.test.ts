@@ -119,13 +119,15 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
     await db.query("begin");
 
     try {
-      if (restore)
+      if (restore) {
         await db.query(`create function authz.is_super_admin() returns boolean
             language sql stable parallel safe security definer set search_path = public
             as $f$ select exists (select 1 from public.profiles p where p.user_id = auth.uid() and p.role = 'super_admin') $f$;
           alter function authz.is_super_admin() owner to postgres;
           revoke all on function authz.is_super_admin() from public;
           grant execute on function authz.is_super_admin() to authenticated, service_role;`);
+      }
+
       await db.query(
         `insert into public.tenants (id, name, slug) values ($1, 'acc2270 A', 'acc2270-' || $1), ($2, 'acc2270 B', 'acc2270-' || $2);
          insert into auth.users (id) values ($3);
@@ -195,15 +197,19 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
   async function hosted(reapply = true) {
     const body = reapply ? migrationBody() : "";
 
-    for (const f of FN)
+    for (const f of FN) {
       await db.query(
         `grant execute on function ${f.startsWith("authz.") ? f : `public.${f}`} to public, anon, service_role`,
       );
+    }
 
-    for (const t of LIVE_CRM_TABLES)
+    for (const t of LIVE_CRM_TABLES) {
       await db.query(`grant select on public.${t} to anon`);
+    }
 
-    if (reapply) await db.query(body);
+    if (reapply) {
+      await db.query(body);
+    }
   }
 
   async function acl() {
@@ -284,39 +290,47 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
       await expectExact();
     }));
 
-  for (const sim of [false, true])
+  for (const sim of [false, true]) {
     it(`C3: ${sim ? "hosted simulation" : "plain DB"}: anon (with and without sub) and service_role get 42501 on current_user_memberships`, () =>
       tx(async () => {
-        if (sim) await hosted();
+        if (sim) {
+          await hosted();
+        }
 
         for (const [role, sub] of [
           ["anon", null],
           ["anon", U],
           ["service_role", null],
           ["service_role", U],
-        ] as const)
+        ] as const) {
           expect(
             (await as(role, sub, `select * from ${CUM}`)).code,
             `${role} sub=${sub ?? "none"}`,
           ).toBe("42501");
+        }
       }));
+  }
 
   it("C4: hosted simulation + GRANT USAGE ON SCHEMA authz TO anon: each DEFINER helper raises 42501 for anon", () =>
     tx(async () => {
       await hosted();
       await db.query("grant usage on schema authz to anon");
 
-      for (const sub of [null, U])
-        for (const h of HELPERS)
+      for (const sub of [null, U]) {
+        for (const h of HELPERS) {
           expect((await as("anon", sub, `select ${h}`)).code, `anon ${h}`).toBe(
             "42501",
           );
+        }
+      }
     }));
 
-  for (const sim of [false, true])
+  for (const sim of [false, true]) {
     it(`C5: ${sim ? "hosted simulation" : "plain DB"}: an authenticated staff member keeps their memberships and CRM reads`, () =>
       tx(async () => {
-        if (sim) await hosted();
+        if (sim) {
+          await hosted();
+        }
 
         const own = await as(
           "authenticated",
@@ -336,16 +350,18 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
           await as("authenticated", U, `select * from ${CUM}`, [TB]),
         ).toEqual({ code: null, rows: [] });
 
-        for (const h of HELPERS.slice(1))
+        for (const h of HELPERS.slice(1)) {
           expect(await as("authenticated", U, `select ${h} ok`)).toEqual({
             code: null,
             rows: [{ ok: true }],
           });
+        }
+
         expect(
           await as("authenticated", U, "select authz.is_super_admin() ok"),
         ).toEqual({ code: null, rows: [{ ok: false }] });
 
-        for (const t of LIVE_CRM_TABLES)
+        for (const t of LIVE_CRM_TABLES) {
           expect(
             await as(
               "authenticated",
@@ -357,18 +373,22 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
             code: null,
             rows: [{ n: t === "crm_command_logs" ? 1 : 0 }],
           });
+        }
       }));
+  }
 
   it("C8: hosted simulation: anon counts 0 rows on the CRM tables that stand, without error", () =>
     tx(async () => {
       await hosted();
 
-      for (const sub of [null, U])
-        for (const t of LIVE_CRM_TABLES)
+      for (const sub of [null, U]) {
+        for (const t of LIVE_CRM_TABLES) {
           expect(
             await as("anon", sub, `select count(*)::int n from public.${t}`),
             `anon ${t}`,
           ).toEqual({ code: null, rows: [{ n: 0 }] });
+        }
+      }
     }));
 
   // Amended by AL-2675 (WP2b, second release; record D-18): the three
@@ -399,8 +419,9 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
         ["crm_record_links", "INSERT"],
         ["crm_record_links", "UPDATE"],
       ])
-        // On the table or on any column of it: a column grant is a write
-        // grant too (review of pull request 2737, thread 4641188091).
+      // On the table or on any column of it: a column grant is a write
+      // grant too (review of pull request 2737, thread 4641188091).
+      {
         expect(
           (
             await db.query(
@@ -410,6 +431,7 @@ describe.skipIf(!ADMIN_URL)("#2270 authz EXECUTE grants (R)", () => {
           ).rows[0].ok,
           `${t} ${privilege}`,
         ).toBe(false);
+      }
 
       for (const [t, c] of STANDING) {
         const p = await db.query(

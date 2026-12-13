@@ -82,10 +82,12 @@ it.each([
       hint === "PARKED_GENERATION_CHANGED" ? hint : undefined,
     );
 
-    if (hint === "PARKED_BINDING_INACTIVE")
+    if (hint === "PARKED_BINDING_INACTIVE") {
       expect(answer.error).toBe(
         "The original payment account cannot retry this operation in its current state.",
       );
+    }
+
     expect(JSON.stringify(answer)).not.toContain(message);
   },
 );

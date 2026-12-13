@@ -49,7 +49,10 @@ export function DataGridSortSelect({
 }) {
   const showsCards = useDataGridPanelShowsCards();
 
-  if (whenCards && !showsCards) return null;
+  if (whenCards && !showsCards) {
+    return null;
+  }
+
   const value = dataGridSortValue(sorting, fallback);
   const extraLabel = options[value] ? null : extraOptions[value];
   const items = extraLabel ? { [value]: extraLabel, ...options } : options;
@@ -59,10 +62,15 @@ export function DataGridSortSelect({
       items={items}
       value={value}
       onValueChange={(next) => {
-        if (typeof next !== "string") return;
+        if (typeof next !== "string") {
+          return;
+        }
+
         const [id, direction] = next.split(":");
 
-        if (id) onSortingChange([{ id, desc: direction === "desc" }]);
+        if (id) {
+          onSortingChange([{ id, desc: direction === "desc" }]);
+        }
       }}
     >
       <SelectTrigger size="sm" aria-label={label}>

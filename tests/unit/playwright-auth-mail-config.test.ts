@@ -41,7 +41,9 @@ function server(app: string, loaded: typeof config = config): Server {
   const servers = serversOf(loaded);
   const found = servers.find((s) => s.command.includes(`apps/${app} `));
 
-  if (!found) throw new Error(`no web server for ${app}`);
+  if (!found) {
+    throw new Error(`no web server for ${app}`);
+  }
 
   return found;
 }
@@ -58,13 +60,16 @@ function uploadedPaths(): string[] {
 
     for (const job of Object.values(document.jobs ?? {})) {
       for (const step of job.steps ?? []) {
-        if (!String(step.uses ?? "").startsWith("actions/upload-artifact"))
+        if (!String(step.uses ?? "").startsWith("actions/upload-artifact")) {
           continue;
+        }
 
         for (const line of String(step.with?.path ?? "").split(/\r?\n/)) {
           const entry = line.trim();
 
-          if (entry && !entry.startsWith("!")) uploads.push(entry);
+          if (entry && !entry.startsWith("!")) {
+            uploads.push(entry);
+          }
         }
       }
     }
@@ -217,7 +222,10 @@ describe("AL-2675 WP2c part 2a, T7: the operator area journey", () => {
     expect(uploads).toContain("test-results/auth-mail/");
 
     for (const entry of uploads) {
-      if (entry.startsWith("${{ runner.temp }}/")) continue;
+      if (entry.startsWith("${{ runner.temp }}/")) {
+        continue;
+      }
+
       const prefix = entry.replace(/[*?[{$].*$/, "");
       expect(prefix, entry).not.toBe("");
       expect(log.startsWith(prefix), entry).toBe(false);

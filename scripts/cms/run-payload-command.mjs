@@ -151,16 +151,19 @@ if (isMigrationWrite || !localDatabase) {
       environment: env,
     });
 
-    if (command === "migrate") assertNoPayloadDevMigrationMarker();
+    if (command === "migrate") {
+      assertNoPayloadDevMigrationMarker();
+    }
 
     // Plan 7.5: rolling migrations back or resetting them runs only on a
     // database marked disposable. The marker is read without the cms_owner
     // session role, which cannot read `platform` (council round 2, A7c).
-    if (isMigrationWrite && command !== "migrate")
+    if (isMigrationWrite && command !== "migrate") {
       requireDisposableDatabase({
         databaseUrl: markerUrl,
         action: `run payload ${command} on`,
       });
+    }
   } catch (cause) {
     console.error(
       cause instanceof Error

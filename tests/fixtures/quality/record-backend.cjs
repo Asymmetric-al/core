@@ -19,6 +19,8 @@ const result = spawnSync(backend, process.argv.slice(2), {
   shell: false,
 });
 
-if (result.error) throw result.error;
+if (result.error) {
+  throw result.error;
+}
 
 process.exitCode = result.status ?? 2;

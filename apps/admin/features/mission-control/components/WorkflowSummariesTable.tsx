@@ -137,9 +137,13 @@ export function isUrgentWorkflowRun(
 }
 
 function matchesStatus(run: WorkflowSummaryRow, filter: StatusFilter) {
-  if (filter === "all") return true;
+  if (filter === "all") {
+    return true;
+  }
 
-  if (filter === "urgent") return isUrgentWorkflowRun(run);
+  if (filter === "urgent") {
+    return isUrgentWorkflowRun(run);
+  }
 
   return (STATE_BUCKETS[filter] as readonly string[]).includes(run.state);
 }
@@ -199,7 +203,10 @@ const RECORD_LABELS: Record<string, string> = {
 function recordLabel(subjectType: string) {
   const known = RECORD_LABELS[subjectType];
 
-  if (known) return known;
+  if (known) {
+    return known;
+  }
+
   const words = subjectType.replaceAll("_", " ");
 
   return words.charAt(0).toUpperCase() + words.slice(1);
@@ -272,7 +279,9 @@ export function shortWorkflowRecordId(id: string): string {
 function WorkflowRecordId({ id }: { id: string }) {
   const short = shortWorkflowRecordId(id);
 
-  if (short === id) return <span className="font-mono">{id}</span>;
+  if (short === id) {
+    return <span className="font-mono">{id}</span>;
+  }
 
   const copy = () => {
     const written =

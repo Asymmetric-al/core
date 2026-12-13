@@ -49,7 +49,9 @@ import type { ComponentProps, MouseEvent, ReactNode } from "react";
 function documentPrefixOf(pathname: string): string | null {
   const address = parseTenantAddress(pathname);
 
-  if (address) return address.prefix;
+  if (address) {
+    return address.prefix;
+  }
 
   return isServeUnderPathsEnabled() ? nameAddressSegmentOf(pathname) : null;
 }
@@ -62,18 +64,24 @@ const NAME_EMPTY_PREFIX_SEGMENT: DocumentSegment = {
 function loadedSegment(): string | null | undefined {
   const pathname = loadedPathname();
 
-  if (pathname === undefined) return undefined;
+  if (pathname === undefined) {
+    return undefined;
+  }
 
   return documentPrefixOf(pathname);
 }
 
 function loadedPathname(): string | undefined {
-  if (typeof window === "undefined") return undefined;
+  if (typeof window === "undefined") {
+    return undefined;
+  }
 
   try {
     const [entry] = performance.getEntriesByType("navigation");
 
-    if (!entry) return undefined;
+    if (!entry) {
+      return undefined;
+    }
 
     return appPathname(new URL(entry.name).pathname);
   } catch {
@@ -82,7 +90,9 @@ function loadedPathname(): string | undefined {
 }
 
 function addressPathname(): string | undefined {
-  if (typeof window === "undefined") return undefined;
+  if (typeof window === "undefined") {
+    return undefined;
+  }
 
   return appPathname(window.location.pathname);
 }
@@ -94,18 +104,27 @@ type SegmentBoundary = {
 const SegmentContext = createContext<SegmentBoundary | null>(null);
 
 function tenantSegmentOf(pathname: string): string | null {
-  if (isWebStudioPagePath(pathname)) return WEB_STUDIO_SEGMENT.name;
+  if (isWebStudioPagePath(pathname)) {
+    return WEB_STUDIO_SEGMENT.name;
+  }
+
   const address = parseTenantAddress(pathname);
 
-  if (address) return address.prefix;
+  if (address) {
+    return address.prefix;
+  }
 
-  if (isServeUnderPathsEnabled()) return nameAddressSegmentOf(pathname);
+  if (isServeUnderPathsEnabled()) {
+    return nameAddressSegmentOf(pathname);
+  }
 
   return isOutsideTenantSegment(pathname) ? null : "unprefixed";
 }
 
 function addressSegmentOf(pathname: string): string | null {
-  if (isWebStudioPagePath(pathname)) return WEB_STUDIO_SEGMENT.name;
+  if (isWebStudioPagePath(pathname)) {
+    return WEB_STUDIO_SEGMENT.name;
+  }
 
   return documentPrefixOf(pathname);
 }
@@ -156,7 +175,9 @@ function SegmentCrossingWatcher({
     documentSegment !== undefined && addressSegment !== documentSegment;
 
   useEffect(() => {
-    if (crossed) onCrossed(true);
+    if (crossed) {
+      onCrossed(true);
+    }
   }, [crossed, onCrossed]);
 
   return null;
@@ -257,7 +278,9 @@ function PolicyPageWatcher({
   const page = policyPageOf(pages, usePathname() ?? "/");
   const crossed = documentPage !== undefined && page !== documentPage;
   useEffect(() => {
-    if (crossed) onCrossed(true);
+    if (crossed) {
+      onCrossed(true);
+    }
   }, [crossed, onCrossed]);
 
   return null;
@@ -272,8 +295,9 @@ function useCrossesSegment(): (href: string) => boolean {
 
   return useCallback(
     (href: string) => {
-      if (!segment || !href.startsWith("/") || href.startsWith("//"))
+      if (!segment || !href.startsWith("/") || href.startsWith("//")) {
         return false;
+      }
 
       return segment.crosses(href.split(/[?#]/)[0] || "/");
     },
@@ -337,7 +361,9 @@ export function TenantDocument({
     throw new TenantScopeMismatchError(addressPrefix, scope.addressPrefix);
   }
 
-  if (reload) return <ScopeReloadNotice requestReload={false} />;
+  if (reload) {
+    return <ScopeReloadNotice requestReload={false} />;
+  }
 
   return (
     <DocumentScopeProvider
@@ -361,14 +387,20 @@ function neverFixedScope(): boolean {
 }
 
 function isAtLoadedAddress(addressPrefix: string | null): boolean {
-  if (typeof window === "undefined") return true;
+  if (typeof window === "undefined") {
+    return true;
+  }
+
   const loaded = loadedSegment();
 
   return loaded !== undefined && loaded === addressPrefix;
 }
 
 function loadedElsewhere(prefix: string): boolean {
-  if (typeof window === "undefined") return false;
+  if (typeof window === "undefined") {
+    return false;
+  }
+
   const loaded = loadedSegment();
 
   return loaded !== undefined && loaded !== prefix;
@@ -394,7 +426,9 @@ function withEntryQuery(
   if (typeof query === "string") {
     const params = new URLSearchParams(query);
 
-    for (const [name, value] of Object.entries(entry)) params.set(name, value);
+    for (const [name, value] of Object.entries(entry)) {
+      params.set(name, value);
+    }
 
     return params.toString();
   }
@@ -413,7 +447,9 @@ function prefixLinkHref(
   toHref: (href: string) => string,
   scope: DocumentScope | null,
 ): LinkHref {
-  if (typeof href === "string") return toHref(href);
+  if (typeof href === "string") {
+    return toHref(href);
+  }
 
   if (href instanceof URL) {
     throw new TypeError(
@@ -421,7 +457,9 @@ function prefixLinkHref(
     );
   }
 
-  if (typeof href.pathname !== "string") return href;
+  if (typeof href.pathname !== "string") {
+    return href;
+  }
 
   const pathname = withTenantAddress(
     scope?.addressPrefix ?? null,
@@ -436,12 +474,16 @@ function prefixLinkHref(
       ? webStudioEntryQuery(scope)
       : null;
 
-  if (!entry) return { ...href, pathname };
+  if (!entry) {
+    return { ...href, pathname };
+  }
 
   if (typeof href.search === "string") {
     const search = new URLSearchParams(href.search);
 
-    for (const [name, value] of Object.entries(entry)) search.set(name, value);
+    for (const [name, value] of Object.entries(entry)) {
+      search.set(name, value);
+    }
 
     return { ...href, pathname, search: `?${search.toString()}` };
   }
@@ -450,7 +492,9 @@ function prefixLinkHref(
 }
 
 function linkPathname(href: LinkHref): string | null {
-  if (typeof href === "string") return href;
+  if (typeof href === "string") {
+    return href;
+  }
 
   return typeof href.pathname === "string" ? href.pathname : null;
 }
@@ -458,7 +502,9 @@ function linkPathname(href: LinkHref): string | null {
 function anchorAddress(anchor: HTMLAnchorElement): string | null {
   const url = new URL(anchor.href);
 
-  if (url.origin !== window.location.origin) return null;
+  if (url.origin !== window.location.origin) {
+    return null;
+  }
 
   return `${url.pathname}${url.search}${url.hash}`;
 }
@@ -505,7 +551,10 @@ export function TenantLink({
 
         const address = anchorAddress(event.currentTarget);
 
-        if (address === null) return;
+        if (address === null) {
+          return;
+        }
+
         event.preventDefault();
         loadCrossing(address, replace === true);
       }}
@@ -529,22 +578,32 @@ export function useTenantRouter(): AppRouter {
       push: (href, ...options) => {
         const target = toHref(href);
 
-        if (crosses(target)) loadCrossing(withAppBasePath(target), false);
-        else router.push(target, ...options);
+        if (crosses(target)) {
+          loadCrossing(withAppBasePath(target), false);
+        } else {
+          router.push(target, ...options);
+        }
       },
       replace: (href, ...options) => {
         const target = toHref(href);
 
-        if (crosses(target)) loadCrossing(withAppBasePath(target), true);
-        else router.replace(target, ...options);
+        if (crosses(target)) {
+          loadCrossing(withAppBasePath(target), true);
+        } else {
+          router.replace(target, ...options);
+        }
       },
       prefetch: (href, ...options) => {
         const target = toHref(href);
 
-        if (!crosses(target)) router.prefetch(target, ...options);
+        if (!crosses(target)) {
+          router.prefetch(target, ...options);
+        }
       },
       refresh: () => {
-        if (!crossingLoadBegun) router.refresh();
+        if (!crossingLoadBegun) {
+          router.refresh();
+        }
       },
     }),
     [router, toHref, crosses],

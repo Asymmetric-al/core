@@ -43,7 +43,9 @@ describe("support-hub adapter — reads", () => {
     const target = conversations[0];
     expect(target).toBeDefined();
 
-    if (!target) return;
+    if (!target) {
+      return;
+    }
 
     const messages = await inMemorySupportHubAdapter.conversations.listMessages(
       target.id,
@@ -59,7 +61,9 @@ describe("support-hub adapter — mutations", () => {
       {},
     );
 
-    if (!conversation) throw new Error("seed missing");
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
 
     const assigned = await inMemorySupportHubAdapter.conversations.assign({
       conversationId: conversation.id,
@@ -81,7 +85,9 @@ describe("support-hub adapter — mutations", () => {
       {},
     );
 
-    if (!conversation) throw new Error("seed missing");
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
 
     const resolved = await inMemorySupportHubAdapter.conversations.setStatus({
       conversationId: conversation.id,
@@ -98,7 +104,9 @@ describe("support-hub adapter — mutations", () => {
       {},
     );
 
-    if (!conversation) throw new Error("seed missing");
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
 
     const target = await inMemorySupportHubAdapter.conversations.toggleLabel({
       conversationId: conversation.id,
@@ -126,7 +134,9 @@ describe("support-hub adapter — mutations", () => {
       {},
     );
 
-    if (!conversation) throw new Error("seed missing");
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
 
     const message = await inMemorySupportHubAdapter.messages.addPrivateNote({
       conversationId: conversation.id,
@@ -143,7 +153,9 @@ describe("support-hub adapter — mutations", () => {
       {},
     );
 
-    if (!conversation) throw new Error("seed missing");
+    if (!conversation) {
+      throw new Error("seed missing");
+    }
 
     const reply = await inMemorySupportHubAdapter.messages.sendReply({
       conversationId: conversation.id,

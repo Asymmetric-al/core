@@ -48,22 +48,30 @@ export function connectionEnvironment(databaseUrl, base = process.env) {
   // libpq reads it, through the same map as the CMS runner.
   const problem = databaseUrlProblem(databaseUrl, { forPsql: true });
 
-  if (problem !== null)
+  if (problem !== null) {
     throw new Error(`The database connection is refused: ${problem}.`);
+  }
+
   // Review M3: the shared allow-list, not a deny-list; then the address's
   // own parts and query replace even the kept ones, so this builder keeps no
   // ambient PG* setting at all.
   const env = keptAmbientLibpqEnv(base);
   delete env.DATABASE_URL;
 
-  for (const key of Object.keys(URL_FIELDS)) delete env[key];
+  for (const key of Object.keys(URL_FIELDS)) {
+    delete env[key];
+  }
 
-  for (const key of Object.values(DATABASE_URL_QUERY_ENV)) delete env[key];
+  for (const key of Object.values(DATABASE_URL_QUERY_ENV)) {
+    delete env[key];
+  }
 
   for (const [key, read] of Object.entries(URL_FIELDS)) {
     const value = read(url);
 
-    if (value) env[key] = value;
+    if (value) {
+      env[key] = value;
+    }
   }
 
   for (const [key, value] of libpqQueryEntries(databaseUrl)) {
@@ -82,7 +90,9 @@ export function connectionEnvironment(databaseUrl, base = process.env) {
 }
 
 function queryFailureCode(result) {
-  if (result.status === 2) return "08006";
+  if (result.status === 2) {
+    return "08006";
+  }
 
   const diagnostic =
     /^psql:<stdin>:\d+: (?:ERROR|FATAL|PANIC):\s+([A-Z0-9]{5}): ([^\r\n]*)/m.exec(
@@ -92,8 +102,9 @@ function queryFailureCode(result) {
   if (
     diagnostic?.[1] === "57014" &&
     diagnostic[2] === "canceling statement due to statement timeout"
-  )
+  ) {
     return "ETIMEDOUT";
+  }
 
   return diagnostic?.[1] ?? result.error?.code;
 }
@@ -134,7 +145,9 @@ export function runPsql({
     }
   }
 
-  for (const [key, value] of Object.entries(variables)) env[key] = value;
+  for (const [key, value] of Object.entries(variables)) {
+    env[key] = value;
+  }
 
   const result = run(
     psqlBin,

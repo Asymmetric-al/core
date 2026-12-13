@@ -199,9 +199,11 @@ export function resetLocalSupabase() {
     getSupabaseStatusEnv()?.DB_URL,
   ]);
 
-  for (const databaseUrl of targets)
-    if (databaseUrl)
+  for (const databaseUrl of targets) {
+    if (databaseUrl) {
       requireDisposableDatabase({ databaseUrl, action: "reset" });
+    }
+  }
 
   const stagedMigrationFiles = getTimestampedMigrationFiles().filter(
     (fileName) => fileName !== baseMigrationFile,

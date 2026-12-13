@@ -78,7 +78,9 @@ import {
 function baseSource(relativePath: string): string {
   const shown = git(["show", `${SPEC_BASE_SHA}:${relativePath}`]);
 
-  if (shown.status !== 0) throw new Error(`git show failed: ${relativePath}`);
+  if (shown.status !== 0) {
+    throw new Error(`git show failed: ${relativePath}`);
+  }
 
   return shown.stdout;
 }
@@ -95,7 +97,9 @@ function baseGivingBlock(): string {
   const start = source.indexOf(`"${PURPOSE_ID}": {`);
   const end = source.indexOf('  "tribute.notification@1": {', start);
 
-  if (start < 0 || end < 0) throw new Error("giving entry not found at base");
+  if (start < 0 || end < 0) {
+    throw new Error("giving entry not found at base");
+  }
 
   return source.slice(start, end);
 }
@@ -106,7 +110,9 @@ function arrayLiterals(block: string, name: string): string[] {
     block,
   );
 
-  if (!match) throw new Error(`${name} array not found`);
+  if (!match) {
+    throw new Error(`${name} array not found`);
+  }
 
   return [...(match[1] as string).matchAll(/"([^"]+)"/g)].map(
     (m) => m[1] as string,

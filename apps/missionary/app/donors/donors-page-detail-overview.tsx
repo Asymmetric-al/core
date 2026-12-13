@@ -100,8 +100,9 @@ export function DonorsPageDetailOverview() {
             onValueChange={(value) => {
               const next = value[0];
 
-              if (next === "call" || next === "meeting" || next === "note")
+              if (next === "call" || next === "meeting" || next === "note") {
                 noteComposer.setActivityType(next);
+              }
             }}
             size="sm"
             variant="outline"

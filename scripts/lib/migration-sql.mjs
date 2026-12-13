@@ -17,7 +17,11 @@ const ISSUE_KEY_RE = /\bissue=AL-\d+\b/;
 function countNewlines(text, from, to) {
   let count = 0;
 
-  for (let k = from; k < to; k += 1) if (text[k] === "\n") count += 1;
+  for (let k = from; k < to; k += 1) {
+    if (text[k] === "\n") {
+      count += 1;
+    }
+  }
 
   return count;
 }
@@ -53,7 +57,10 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
           depth -= 1;
           i += 2;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
@@ -92,7 +99,10 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
 
       while (i < n) {
         if (escapes && sql[i] === "\\") {
-          if (sql[i + 1] === "\n") out += "\n";
+          if (sql[i + 1] === "\n") {
+            out += "\n";
+          }
+
           i += 2;
         } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;
@@ -100,7 +110,10 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
           i += 1;
           break;
         } else {
-          if (sql[i] === "\n") out += "\n";
+          if (sql[i] === "\n") {
+            out += "\n";
+          }
+
           i += 1;
         }
       }
@@ -112,7 +125,10 @@ export function stripCommentsAndLiteralsFromSql(sql, dollarBodies) {
     if (WORD_START_RE.test(ch)) {
       const start = i++;
 
-      while (i < n && WORD_PART_RE.test(sql[i])) i += 1;
+      while (i < n && WORD_PART_RE.test(sql[i])) {
+        i += 1;
+      }
+
       out += sql.slice(start, i);
       continue;
     }
@@ -170,7 +186,10 @@ export function splitStatementsWithLines(text) {
     ) {
       const begin = i;
 
-      while (i + 1 < text.length && WORD_PART_RE.test(text[i + 1])) i += 1;
+      while (i + 1 < text.length && WORD_PART_RE.test(text[i + 1])) {
+        i += 1;
+      }
+
       const word = text.slice(begin, i + 1).toUpperCase();
 
       if (
@@ -180,7 +199,9 @@ export function splitStatementsWithLines(text) {
       ) {
         const atomic = /^\s+ATOMIC(?![\w$])/i.exec(text.slice(i + 1));
 
-        if (atomic) atomicStatement = i + 1 + atomic[0].length;
+        if (atomic) {
+          atomicStatement = i + 1 + atomic[0].length;
+        }
       } else if (
         atomicStatement !== null &&
         word === "END" &&
@@ -223,9 +244,14 @@ export function leadingCommentLines(sql) {
   for (const rawLine of sql.split(/\r?\n/)) {
     const line = rawLine.trim();
 
-    if (line === "") continue;
+    if (line === "") {
+      continue;
+    }
 
-    if (!line.startsWith("--")) break;
+    if (!line.startsWith("--")) {
+      break;
+    }
+
     comments.push(line);
   }
 
