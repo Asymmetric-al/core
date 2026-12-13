@@ -36,12 +36,12 @@ export function oracleEnvironment(env, explore) {
 
 export function parseRunArguments(argv) {
   const separator = argv.indexOf("--");
-  const own = separator < 0 ? argv : argv.slice(0, separator);
+  const own = separator === -1 ? argv : argv.slice(0, separator);
 
   return {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
     explore: own.includes("--explore"),
-    passthrough: separator < 0 ? [] : argv.slice(separator + 1),
+    passthrough: separator === -1 ? [] : argv.slice(separator + 1),
   };
 }
 

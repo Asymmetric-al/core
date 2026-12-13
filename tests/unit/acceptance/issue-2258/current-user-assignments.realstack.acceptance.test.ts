@@ -258,7 +258,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       "GRANT EXECUTE ON FUNCTION public.current_user_assignments() TO authenticated;";
 
     const end = text.indexOf(endMarker, start);
-    expect(start >= 0 && end > start).toBe(true);
+    expect(start !== -1 && end > start).toBe(true);
     // A migration replay, on this file's private database (#2400's guard).
     await db.query(H.read(path).slice(start, end + endMarker.length));
   }

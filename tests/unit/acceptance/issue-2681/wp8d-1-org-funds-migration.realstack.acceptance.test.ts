@@ -858,7 +858,7 @@ describe.skipIf(!ADMIN_URL)(
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
 
-      if (foundationIdx < 0) {
+      if (foundationIdx === -1) {
         runBatch(targetUrl, files);
 
         return;
@@ -1484,7 +1484,7 @@ describe.skipIf(!ADMIN_URL)(
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
 
-      if (foundationIdx < 0) {
+      if (foundationIdx === -1) {
         runBatch(targetUrl, files);
 
         return;
@@ -2260,7 +2260,7 @@ describe.skipIf(!ADMIN_URL)(
         f.endsWith("/20260214090000_foundation_1_schema.sql"),
       );
 
-      if (foundationIdx < 0) {
+      if (foundationIdx === -1) {
         runBatch(targetUrl, files);
 
         return;

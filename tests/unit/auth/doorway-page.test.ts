@@ -154,7 +154,7 @@ describe("AL-2671 N4 2c item zero: the link page's contrast and focus", () => {
   const rule = (css: string, selector: string) => {
     const start = css.indexOf(`${selector}{`);
 
-    if (start < 0) {
+    if (start === -1) {
       return "";
     }
 

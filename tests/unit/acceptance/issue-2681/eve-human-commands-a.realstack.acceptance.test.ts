@@ -51,7 +51,7 @@ function mappingText(file: string) {
 
   const end = text.indexOf("\n$$;\n", start);
 
-  if (start < 0 || end < 0) {
+  if (start === -1 || end === -1) {
     throw new Error(`${file} replaces no capability mapping`);
   }
 

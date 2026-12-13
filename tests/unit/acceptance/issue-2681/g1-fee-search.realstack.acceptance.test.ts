@@ -26,7 +26,7 @@ function previousDefinition(file: string, name: string, delimiter: string) {
   const start = sql.indexOf(`CREATE OR REPLACE FUNCTION ${name}(`);
   const end = sql.indexOf(`${delimiter};`, start);
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw Error(`Missing prior definition of ${name}`);
   }
 

@@ -148,7 +148,7 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
 
         const rowIndex = rows.findIndex((row) => row.id === viewId);
 
-        if (rowIndex < 0) {
+        if (rowIndex === -1) {
           return {
             data: { deleted: false, reason: "view_not_found" },
             error: null,

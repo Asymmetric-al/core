@@ -97,7 +97,7 @@ function baseGivingBlock(): string {
   const start = source.indexOf(`"${PURPOSE_ID}": {`);
   const end = source.indexOf('  "tribute.notification@1": {', start);
 
-  if (start < 0 || end < 0) {
+  if (start === -1 || end === -1) {
     throw new Error("giving entry not found at base");
   }
 

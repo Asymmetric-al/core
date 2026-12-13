@@ -24,18 +24,18 @@ export function checkoutOptions(
   const lines = workflow.replaceAll("\r\n", "\n").split("\n");
   const start = lines.findIndex((line) => line === `  ${job}:`);
 
-  if (start < 0) {
+  if (start === -1) {
     throw new Error(`no job ${job}`);
   }
 
   const end = lines.findIndex((line, i) => i > start && /^ {0,2}\S/.test(line));
-  const body = lines.slice(start + 1, end < 0 ? undefined : end);
+  const body = lines.slice(start + 1, end === -1 ? undefined : end);
 
   const at = body.findIndex((line) =>
     /^\s*- uses: actions\/checkout@/.test(line),
   );
 
-  if (at < 0) {
+  if (at === -1) {
     throw new Error(`job ${job} has no actions/checkout step`);
   }
 

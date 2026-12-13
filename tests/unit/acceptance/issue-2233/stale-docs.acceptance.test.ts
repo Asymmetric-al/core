@@ -54,13 +54,13 @@ const GATES_HEADING = "## What Each Gate Covers";
 const gatesSection = (() => {
   const start = guide.indexOf(GATES_HEADING);
 
-  if (start < 0) {
+  if (start === -1) {
     return "";
   }
 
   const next = guide.indexOf("\n## ", start + GATES_HEADING.length);
 
-  return guide.slice(start, next < 0 ? undefined : next);
+  return guide.slice(start, next === -1 ? undefined : next);
 })();
 
 /** Sub-bullet lines (`  - ...`) under the top-level `- \`gate\` covers:` bullet. */
@@ -68,7 +68,7 @@ const subBullets = (gate: string): string[] => {
   const lines = gatesSection.split("\n");
   const at = lines.findIndex((l) => l.trim() === `- \`${gate}\` covers:`);
 
-  if (at < 0) {
+  if (at === -1) {
     return [];
   }
 

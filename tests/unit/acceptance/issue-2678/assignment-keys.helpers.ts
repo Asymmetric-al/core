@@ -83,7 +83,7 @@ export function downSql(file: string) {
   const start = text.indexOf("-- Down begins\n");
   const end = text.indexOf("-- Down ends\n");
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error(`${file} has no Down block`);
   }
 
@@ -107,7 +107,7 @@ export function checkSql(file: string) {
   const start = text.indexOf("-- Check begins\n");
   const end = text.indexOf("-- Check ends\n");
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error(`${file} has no Check block`);
   }
 

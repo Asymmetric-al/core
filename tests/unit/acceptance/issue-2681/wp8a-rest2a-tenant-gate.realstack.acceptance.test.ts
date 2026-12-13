@@ -28,7 +28,7 @@ function gateStatements() {
   const start = text.indexOf("-- gate: begin");
   const end = text.indexOf("-- gate: end");
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error("the migration marks no gate");
   }
 

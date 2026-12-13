@@ -299,7 +299,7 @@ function jobSteps(job: string) {
   );
 
   return lines
-    .slice(start + 1, end < 0 ? undefined : end)
+    .slice(start + 1, end === -1 ? undefined : end)
     .join("\n")
     .split(/^      - /m)
     .slice(1);
@@ -703,7 +703,7 @@ describe("fast profile stages scoped to their inputs", () => {
         (line, index) => index > start && /^  \S[^:]*:\s*$/.test(line),
       );
 
-      return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
+      return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
     };
 
     // The jobs ci-gate (the check develop requires) waits for.

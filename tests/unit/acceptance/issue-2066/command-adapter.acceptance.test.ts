@@ -49,7 +49,9 @@ const VALID_APPROVAL_ARGS = [
 function withoutFlag(args: string[], flag: string): string[] {
   const index = args.indexOf(flag);
 
-  return index < 0 ? args : [...args.slice(0, index), ...args.slice(index + 2)];
+  return index === -1
+    ? args
+    : [...args.slice(0, index), ...args.slice(index + 2)];
 }
 
 /**

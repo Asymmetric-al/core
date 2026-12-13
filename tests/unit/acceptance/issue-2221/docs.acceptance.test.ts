@@ -15,14 +15,14 @@ const lines = () => H.text(H.DOC).split("\n");
 function section(re: RegExp, level: number, within = lines()): string[] {
   const start = within.findIndex((l) => re.test(l));
 
-  if (start < 0) {
+  if (start === -1) {
     return [];
   }
 
   const stop = new RegExp(`^#{1,${level}} `);
   const end = within.findIndex((l, i) => i > start && stop.test(l));
 
-  return within.slice(start, end < 0 ? within.length : end);
+  return within.slice(start, end === -1 ? within.length : end);
 }
 
 const HEADING = /^### `?ci-gate-comment`?\s*$/;
@@ -142,7 +142,7 @@ describe("#2221 criterion 12 negatives: overview table and ci-gate bullet unchan
         (l.trim() === "" || !l.includes("|") || /^\s*#{1,6}\s/.test(l)),
     );
 
-    const table = all.slice(start, end < 0 ? undefined : end);
+    const table = all.slice(start, end === -1 ? undefined : end);
 
     for (const row of [
       /^\|?\s*Fast checks\s*\|/,

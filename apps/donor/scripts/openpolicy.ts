@@ -323,7 +323,7 @@ export async function generateOpenPolicyArtifacts({
 function readArgValue(args: string[], ...names: string[]): string | undefined {
   const index = args.findIndex((arg) => names.includes(arg));
 
-  return index >= 0 ? args[index + 1] : undefined;
+  return index !== -1 ? args[index + 1] : undefined;
 }
 
 function parseFormats(args: string[]): OutputFormat[] {

@@ -381,7 +381,7 @@ function previewBody(output, component, root) {
   const startOffset = text.indexOf(start);
   const endOffset = text.indexOf(PREVIEW_END, startOffset);
   requireCondition(
-    startOffset >= 0 && endOffset >= 0,
+    startOffset !== -1 && endOffset !== -1,
     `Incomplete ${component} preview coverage`,
   );
 

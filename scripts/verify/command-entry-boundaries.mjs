@@ -436,11 +436,11 @@ function splitTopLevelArgs(text) {
 
     if (ch === "'" || ch === '"') {
       const close = text.indexOf(ch, i + 1);
-      i = close < 0 ? text.length : close;
+      i = close === -1 ? text.length : close;
 
       while (text[i + 1] === ch) {
         const next = text.indexOf(ch, i + 2);
-        i = next < 0 ? text.length : next;
+        i = next === -1 ? text.length : next;
       }
 
       continue;
@@ -478,14 +478,14 @@ function unquoteIdentifier(raw) {
 export function parseWrapperParameters(signature) {
   const open = signature.indexOf("(");
   const close = signature.lastIndexOf(")");
-  const head = open < 0 ? signature : signature.slice(0, open);
+  const head = open === -1 ? signature : signature.slice(0, open);
   const dot = head.lastIndexOf(".");
 
   const wrapperShortName = unquoteIdentifier(
-    dot < 0 ? head : head.slice(dot + 1),
+    dot === -1 ? head : head.slice(dot + 1),
   );
 
-  if (open < 0 || close <= open) {
+  if (open === -1 || close <= open) {
     return { namedParams: new Set(), paramCount: 0, wrapperShortName };
   }
 
@@ -543,11 +543,11 @@ function firstCallArgument(text, openIndex) {
 
     if (ch === "'" || ch === '"') {
       const close = text.indexOf(ch, i + 1);
-      i = close < 0 ? text.length : close;
+      i = close === -1 ? text.length : close;
 
       while (text[i + 1] === ch) {
         const next = text.indexOf(ch, i + 2);
-        i = next < 0 ? text.length : next;
+        i = next === -1 ? text.length : next;
       }
 
       continue;

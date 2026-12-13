@@ -32,7 +32,7 @@ export function getEveSessionIdFromRoute(request: Request): string | null {
   const sessionIndex = segments.findIndex((segment) => segment === "session");
 
   const candidate =
-    sessionIndex >= 0 && segments.length > sessionIndex + 1
+    sessionIndex !== -1 && segments.length > sessionIndex + 1
       ? segments[sessionIndex + 1]
       : null;
 

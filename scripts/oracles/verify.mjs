@@ -358,7 +358,7 @@ export async function main(
   const baseIndex = argv.indexOf("--changed-since");
 
   const base =
-    (baseIndex >= 0 ? argv[baseIndex + 1] : undefined) ||
+    (baseIndex !== -1 ? argv[baseIndex + 1] : undefined) ||
     env[REVIEW_BASE_VARIABLE];
 
   const notes = await changedSourceNotes(root, base ? changed(root, base) : []);

@@ -80,12 +80,12 @@ function hostnameOf(host: string): string {
   if (lower.startsWith("[")) {
     const end = lower.indexOf("]");
 
-    return end < 0 ? lower : lower.slice(0, end + 1);
+    return end === -1 ? lower : lower.slice(0, end + 1);
   }
 
   const colon = lower.indexOf(":");
 
-  return colon < 0 ? lower : lower.slice(0, colon);
+  return colon === -1 ? lower : lower.slice(0, colon);
 }
 
 export function isLoopbackHost(host: string): boolean {

@@ -510,10 +510,10 @@ export function collectTenantGuardOwnershipTimeline(
             (entry) => entry.name === name,
           );
 
-          if (index >= 0 && /^ROLLBACK/i.test(savepoint[1])) {
+          if (index !== -1 && /^ROLLBACK/i.test(savepoint[1])) {
             restore(savepoints[index].state);
             savepoints.length = index + 1;
-          } else if (index >= 0) {
+          } else if (index !== -1) {
             savepoints.length = index;
           }
         }

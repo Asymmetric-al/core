@@ -22,7 +22,7 @@ const DEFAULT_ENV = {
 function getCommandParts(args = process.argv.slice(2)) {
   const separatorIndex = args.indexOf("--");
 
-  if (separatorIndex >= 0) {
+  if (separatorIndex !== -1) {
     return args.slice(separatorIndex + 1);
   }
 
@@ -35,7 +35,7 @@ export function getWrapperOptions(args = process.argv.slice(2)) {
   const separatorIndex = args.indexOf("--");
   const options = { stopApps: [], memoryReport: false };
 
-  if (separatorIndex < 0) {
+  if (separatorIndex === -1) {
     return options;
   }
 

@@ -20,7 +20,7 @@ const section = (doc: string, heading: RegExp) => {
   const lines = doc.split("\n");
   const at = lines.findIndex((l) => heading.test(l));
 
-  if (at < 0) {
+  if (at === -1) {
     return "";
   }
 
@@ -30,7 +30,7 @@ const section = (doc: string, heading: RegExp) => {
     (l, i) => i > at && (/^#+ /.exec(l)?.[0].trim().length ?? 99) <= level,
   );
 
-  return flat(lines.slice(at, end < 0 ? undefined : end).join("\n"));
+  return flat(lines.slice(at, end === -1 ? undefined : end).join("\n"));
 };
 
 describe("#2153 OQ-5: CODEOWNERS comments point to #2156", () => {

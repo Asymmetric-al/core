@@ -81,7 +81,7 @@ const routeListeners = new Set<() => void>();
 
 function syncMockSearchFromRouterUrl(url: string) {
   const queryIndex = url.indexOf("?");
-  mockSearch = queryIndex >= 0 ? url.slice(queryIndex + 1) : "";
+  mockSearch = queryIndex !== -1 ? url.slice(queryIndex + 1) : "";
 
   for (const listener of routeListeners) {
     listener();

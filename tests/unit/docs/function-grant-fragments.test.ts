@@ -67,13 +67,17 @@ function standingRecords(text: string) {
   const heading = lines.findIndex((line) => /^## Contract\s*$/.test(line));
   const section = lines.slice(heading + 1);
   const nextHeading = section.findIndex((line) => /^#{1,2}\s/.test(line));
-  const contract = section.slice(0, nextHeading < 0 ? undefined : nextHeading);
+
+  const contract = section.slice(
+    0,
+    nextHeading === -1 ? undefined : nextHeading,
+  );
 
   const table = contract.findIndex(
     (line) => cells(line).join("|") === header.join("|"),
   );
 
-  if (heading < 0 || table < 0) {
+  if (heading === -1 || table === -1) {
     throw new Error("Missing Contract grants table");
   }
 
@@ -113,7 +117,7 @@ function problems(
   );
 
   const heading = lines
-    .slice(0, table < 0 ? undefined : table)
+    .slice(0, table === -1 ? undefined : table)
     .find((line) => /^##\s+\S/.test(line));
 
   if (
@@ -125,7 +129,7 @@ function problems(
     result.push("missing section heading");
   }
 
-  if (table < 0) {
+  if (table === -1) {
     return [...result, "missing three-column grants table"];
   }
 

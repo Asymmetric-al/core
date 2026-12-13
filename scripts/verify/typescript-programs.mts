@@ -567,7 +567,7 @@ export function rollUp(entries: readonly FileEntry[]): Scope[] {
       const rest = entry.file.slice(prefix.length);
       const slash = rest.indexOf("/");
 
-      if (slash >= 0) {
+      if (slash !== -1) {
         append(children, prefix + rest.slice(0, slash), entry);
       } else if (current && signature(entry) === signature(current)) {
         current.files += 1;

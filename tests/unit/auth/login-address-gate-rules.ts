@@ -618,7 +618,7 @@ function exportTargets(exports: unknown, subpath: string): string[] {
   return Object.keys(map).flatMap((key) => {
     const star = key.indexOf("*");
 
-    if (star < 0) {
+    if (star === -1) {
       return [];
     }
 

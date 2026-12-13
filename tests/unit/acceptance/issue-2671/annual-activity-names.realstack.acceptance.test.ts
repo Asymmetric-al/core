@@ -40,7 +40,7 @@ function block(name: "Check" | "Down", file = MIGRATION) {
   const start = lines.indexOf(`-- ${name} begins`);
   const end = lines.indexOf(`-- ${name} ends`);
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error(`${file} has no ${name} block`);
   }
 

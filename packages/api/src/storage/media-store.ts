@@ -86,7 +86,7 @@ async function withMediaTransformSlot<T>(
         waiter.cancelled = true;
         const idx = mediaTransformWaiters.indexOf(waiter);
 
-        if (idx >= 0) {
+        if (idx !== -1) {
           mediaTransformWaiters.splice(idx, 1);
         }
 

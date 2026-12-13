@@ -19,7 +19,7 @@ function checkBlockOf(text: string) {
   const start = lines.indexOf("-- Check begins");
   const end = lines.indexOf("-- Check ends");
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error("missing Check block in migration header");
   }
 

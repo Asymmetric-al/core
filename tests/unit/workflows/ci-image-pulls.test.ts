@@ -217,15 +217,15 @@ function registryLoginProblems(job: Job, script: string): string[] {
     ),
   );
 
-  if (config < 0) {
+  if (config === -1) {
     problems.push("no throwaway DOCKER_CONFIG");
   }
 
-  if (trap < 0) {
+  if (trap === -1) {
     problems.push("no logout on every exit");
   }
 
-  if (login < 0) {
+  if (login === -1) {
     problems.push("no login with the token on standard input");
   }
 
@@ -237,7 +237,7 @@ function registryLoginProblems(job: Job, script: string): string[] {
     /^\/usr\/bin\/docker pull "\$POSTGREST_IMAGE"$/.test(line),
   );
 
-  if (pull < 0) {
+  if (pull === -1) {
     problems.push("no pull of the PostgREST image");
   } else if (pull < login) {
     problems.push("the image is pulled before the login");

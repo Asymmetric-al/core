@@ -44,7 +44,7 @@ function extractDownSql(filePath: string) {
       index > start && /^--\s*(?:--\s*)?Down\s+ends\b/i.test(line.trimStart()),
   );
 
-  if (start < 0 || end < 0) {
+  if (start === -1 || end === -1) {
     throw new Error(`Could not locate Down block in ${filePath}`);
   }
 
@@ -72,7 +72,7 @@ function extractUpBodySql(filePath: string) {
     }
   }
 
-  if (beginIndex < 0 || commitIndex < 0) {
+  if (beginIndex === -1 || commitIndex < 0) {
     throw new Error(`Could not locate BEGIN/COMMIT body in ${filePath}`);
   }
 

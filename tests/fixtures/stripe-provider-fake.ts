@@ -341,8 +341,8 @@ export function decodeForm(raw: string): Record<string, unknown> {
     }
 
     const at = pair.indexOf("=");
-    const name = decodePart(at < 0 ? pair : pair.slice(0, at));
-    const value = at < 0 ? "" : decodePart(pair.slice(at + 1));
+    const name = decodePart(at === -1 ? pair : pair.slice(0, at));
+    const value = at === -1 ? "" : decodePart(pair.slice(at + 1));
     const path = [name.replace(/\[.*$/, "")];
 
     for (const m of name.matchAll(/\[([^\]]*)\]/g)) {

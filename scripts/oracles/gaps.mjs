@@ -325,14 +325,14 @@ export function planGapRun(root, workspace) {
 
 export function parseGapArguments(argv) {
   const separator = argv.indexOf("--");
-  const own = separator < 0 ? argv : argv.slice(0, separator);
-  const passed = separator < 0 ? [] : argv.slice(separator + 1);
+  const own = separator === -1 ? argv : argv.slice(0, separator);
+  const passed = separator === -1 ? [] : argv.slice(separator + 1);
   const onlyIndex = passed.indexOf("--only");
 
   return {
     workspaces: own.filter((argument) => !argument.startsWith("-")),
     only:
-      onlyIndex >= 0 && passed[onlyIndex + 1]
+      onlyIndex !== -1 && passed[onlyIndex + 1]
         ? passed[onlyIndex + 1].split(",")
         : [],
   };

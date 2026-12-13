@@ -474,7 +474,7 @@ function latestApplyFunction() {
 
     const start = sql.indexOf(head);
 
-    if (start >= 0) {
+    if (start !== -1) {
       return sql.slice(start, sql.indexOf("$$;", start));
     }
   }

@@ -412,7 +412,7 @@ export function tamperOneByte(serialized: string): string {
   const marker = `"ownerRole": "`;
   const index = serialized.indexOf(marker);
 
-  if (index < 0) {
+  if (index === -1) {
     throw new Error("ownerRole not found in serialized proof");
   }
 

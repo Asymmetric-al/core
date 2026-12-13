@@ -218,10 +218,9 @@ describe("#2303 criterion 7: the suspension mapping is documented", () => {
     expect(start, "## Resolver contract").toBeGreaterThan(-1);
     const end = md.indexOf("\n## ", start + 1);
 
-    const section = flat(md.slice(start, end < 0 ? undefined : end)).replaceAll(
-      "`",
-      "",
-    );
+    const section = flat(
+      md.slice(start, end === -1 ? undefined : end),
+    ).replaceAll("`", "");
 
     expect(section).toContain(FROZEN_SENTENCE);
 

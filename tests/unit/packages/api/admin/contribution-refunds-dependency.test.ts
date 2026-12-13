@@ -433,7 +433,7 @@ function createSupabaseStub(options: SupabaseStubOptions): {
             row.updated_at === args.p_expected_updated_at,
         );
 
-        if (idx >= 0) {
+        if (idx !== -1) {
           refundAttempts.splice(idx, 1);
 
           return { data: true, error: null };
@@ -1912,7 +1912,7 @@ describe("contribution refundContribution dependency", () => {
               row.state === "claimed",
           );
 
-          if (idx >= 0) {
+          if (idx !== -1) {
             stub.refundAttempts.splice(idx, 1);
 
             return { data: true, error: null };

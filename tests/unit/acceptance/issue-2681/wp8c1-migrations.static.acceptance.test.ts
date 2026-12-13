@@ -21,7 +21,7 @@ const section = (sql: string, name: string) => {
   const text = header(sql);
   const start = text.indexOf(`-- ${name}`);
 
-  if (start < 0) {
+  if (start === -1) {
     return "";
   }
 

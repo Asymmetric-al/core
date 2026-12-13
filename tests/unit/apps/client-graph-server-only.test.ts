@@ -205,7 +205,7 @@ function resolveWorkspaceSpecifier(specifier: string): Resolution {
   for (const [pattern, target] of workspace.exports) {
     const star = pattern.indexOf("*");
 
-    if (star < 0) {
+    if (star === -1) {
       continue;
     }
 

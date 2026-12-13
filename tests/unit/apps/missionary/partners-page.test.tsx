@@ -374,7 +374,7 @@ describe("partner open on a phone", () => {
 
         const index = TABS.indexOf(this.textContent ?? "");
 
-        if (this.getAttribute("role") === "tab" && viewport && index >= 0) {
+        if (this.getAttribute("role") === "tab" && viewport && index !== -1) {
           const offset = WIDTHS.slice(0, index).reduce((a, b) => a + b, 0);
 
           return new DOMRect(

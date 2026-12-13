@@ -24,7 +24,7 @@ function downOf(text: string) {
   const start = lines.indexOf("-- Down begins");
   const end = lines.indexOf("-- Down ends");
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error("the header has no Down block");
   }
 

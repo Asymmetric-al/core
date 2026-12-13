@@ -94,7 +94,7 @@ function replaceable(object, names) {
       (property) => valueOf(property, name) !== undefined,
     );
 
-    return set >= 0 && set < lastSpread;
+    return set !== -1 && set < lastSpread;
   });
 }
 

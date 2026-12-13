@@ -94,7 +94,7 @@ function splitArgs(args) {
     const name = eq > 0 ? arg.slice(0, eq) : arg;
     let value = eq > 0 ? arg.slice(eq + 1) : true;
 
-    if (eq < 0 && VALUE_FLAGS.has(name)) {
+    if (eq === -1 && VALUE_FLAGS.has(name)) {
       value = args[i + 1];
       i += 1;
     }
@@ -188,7 +188,7 @@ export function parseQueryRows(output) {
   let rows;
 
   try {
-    rows = start < 0 ? null : JSON.parse(output.slice(start, end + 1));
+    rows = start === -1 ? null : JSON.parse(output.slice(start, end + 1));
   } catch {
     rows = null;
   }

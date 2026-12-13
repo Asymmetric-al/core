@@ -33,7 +33,7 @@ function base32(secret: string): Buffer {
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
 
-    if (index < 0) {
+    if (index === -1) {
       throw new Error("the TOTP secret is not base32");
     }
 

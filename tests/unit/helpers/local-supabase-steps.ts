@@ -57,7 +57,7 @@ export function expectedCondition(step: WorkflowStep): string | undefined {
 export function stepsAfterTheStack(steps: readonly WorkflowStep[]) {
   const stack = steps.findIndex((step) => step.id === "stack");
 
-  return stack < 0 ? [] : steps.slice(stack + 1);
+  return stack === -1 ? [] : steps.slice(stack + 1);
 }
 
 export function stepsWithTheWrongCondition(

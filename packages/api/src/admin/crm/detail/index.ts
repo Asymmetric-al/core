@@ -11,7 +11,7 @@ function getRecordIdFromPath(request: Request) {
   const pathname = new URL(request.url).pathname;
   const segments = pathname.split("/").filter(Boolean);
   const recordsIndex = segments.indexOf("records");
-  const recordId = recordsIndex >= 0 ? segments[recordsIndex + 1] : null;
+  const recordId = recordsIndex !== -1 ? segments[recordsIndex + 1] : null;
 
   if (!recordId) {
     throw new ApiHttpError(400, "Missing CRM record id.");

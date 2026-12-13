@@ -47,7 +47,7 @@ function grantBlock() {
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
 
-  if (start < 0 || end <= start) {
+  if (start === -1 || end <= start) {
     throw new Error("no DO block in the grant");
   }
 

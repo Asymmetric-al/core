@@ -34,7 +34,7 @@ const bullet = (text: string, anchor: string) => {
     (l, j) => j > i && (/^(- |#)/.test(l) || l === ""),
   );
 
-  return lines.slice(i, end < 0 ? undefined : end).join("\n");
+  return lines.slice(i, end === -1 ? undefined : end).join("\n");
 };
 
 describe("#2257 criterion 10: ADR-0001 Phase 9 re-confirm", () => {

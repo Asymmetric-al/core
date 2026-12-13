@@ -521,7 +521,7 @@ function sqlLexemeAt(text, i, limit = text.length) {
 
     const contentStart = i + tag.length;
     const close = text.indexOf(tag, contentStart);
-    const closed = close >= 0 && close + tag.length <= limit;
+    const closed = close !== -1 && close + tag.length <= limit;
 
     return {
       closed,

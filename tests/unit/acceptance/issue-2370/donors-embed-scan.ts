@@ -79,7 +79,7 @@ export function parseGrepRecords(out: string): Hit[] {
 
   while (at < out.length) {
     const fileEnd = out.indexOf("\0", at);
-    const lineEnd = fileEnd < 0 ? -1 : out.indexOf("\0", fileEnd + 1);
+    const lineEnd = fileEnd === -1 ? -1 : out.indexOf("\0", fileEnd + 1);
     const textEnd = lineEnd < 0 ? -1 : out.indexOf("\n", lineEnd + 1);
     const file = out.slice(at, fileEnd);
     const line = out.slice(fileEnd + 1, lineEnd);

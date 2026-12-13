@@ -34,7 +34,7 @@ function latestDefinition(dir = MIGRATIONS): string {
   const start = text.search(DEFINES);
   const end = text.indexOf("$fn$;", start);
 
-  if (end < 0) {
+  if (end === -1) {
     throw new Error(
       `${owner} defines normalize_safety_text with no closing $fn$;`,
     );

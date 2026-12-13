@@ -186,7 +186,7 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
           line.startsWith("|") && cells(line)[0] === row.upstreamCells[0],
       );
 
-      if (index < 0) {
+      if (index === -1) {
         throw new Error(`Reviewed table row missing: ${skillName}`);
       }
 

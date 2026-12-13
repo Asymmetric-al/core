@@ -388,5 +388,7 @@ export const asserted = (steps: Step[], re: RegExp, m = /./) =>
 export function block(src: string, title: string) {
   const start = src.indexOf(`test("${title}"`);
 
-  return start < 0 ? "" : src.slice(start, src.indexOf("\n  });\n", start) + 6);
+  return start === -1
+    ? ""
+    : src.slice(start, src.indexOf("\n  });\n", start) + 6);
 }

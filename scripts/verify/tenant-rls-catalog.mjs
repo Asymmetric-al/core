@@ -1127,7 +1127,7 @@ export function stripComments(
 
     if (two === "--") {
       const end = body.indexOf("\n", i);
-      i = end < 0 ? body.length : end;
+      i = end === -1 ? body.length : end;
       continue;
     }
 
@@ -1153,7 +1153,7 @@ export function stripComments(
 
     if (dollar) {
       const close = body.indexOf(dollar[0], i + dollar[0].length);
-      const end = close < 0 ? body.length : close + dollar[0].length;
+      const end = close === -1 ? body.length : close + dollar[0].length;
       out += blankStrings
         ? "''".padEnd(preserveWidth ? end - i : 2)
         : body.slice(i, end);
@@ -1464,12 +1464,12 @@ function walkExpression(text, visit) {
 
     if (ch === "'" || ch === '"') {
       const close = text.indexOf(ch, i + 1);
-      i = close < 0 ? text.length : close;
+      i = close === -1 ? text.length : close;
 
       // A doubled quote inside a literal continues it.
       while (text[i + 1] === ch) {
         const next = text.indexOf(ch, i + 2);
-        i = next < 0 ? text.length : next;
+        i = next === -1 ? text.length : next;
       }
 
       continue;
@@ -4279,7 +4279,7 @@ function decodeUnicodeSql(sql) {
 
     if (dollar) {
       const close = sql.indexOf(dollar[0], i + dollar[0].length);
-      const end = close < 0 ? sql.length : close + dollar[0].length;
+      const end = close === -1 ? sql.length : close + dollar[0].length;
       out += sql.slice(i, end);
       i = end;
       continue;

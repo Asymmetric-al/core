@@ -915,7 +915,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
         "DROP FUNCTION IF EXISTS public.current_user_assignments();",
       );
 
-      return start >= 0 && end > start ? text.slice(start, end) : "";
+      return start !== -1 && end > start ? text.slice(start, end) : "";
     })();
 
     it("gives each legacy profile its membership, takes member care away from every staff row and flags admins", () =>

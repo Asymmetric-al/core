@@ -80,7 +80,7 @@ const downStatements = () => {
   const start = lines.indexOf("--   BEGIN;");
   const end = lines.indexOf("--   COMMIT;", start);
 
-  if (start < 0 || end < 0) {
+  if (start === -1 || end === -1) {
     throw new Error("the header's Down is missing");
   }
 

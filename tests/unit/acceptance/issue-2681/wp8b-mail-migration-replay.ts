@@ -25,7 +25,7 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
   const stop =
     stopBefore === undefined ? files.length : files.indexOf(stopBefore);
 
-  if (foundation < 0 || stop <= foundation) {
+  if (foundation === -1 || stop <= foundation) {
     throw new Error("Missing mail migration replay boundary");
   }
 

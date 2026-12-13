@@ -13,7 +13,7 @@ const body = SQL.slice(SQL.indexOf("\nBEGIN;\n"));
 const section = (name: string) => {
   const start = header.indexOf(`-- ${name}`);
 
-  if (start < 0) {
+  if (start === -1) {
     return "";
   }
 

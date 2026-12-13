@@ -201,7 +201,7 @@ function queryBlock(lines: string[]) {
   const a = lines.findIndex((l) => l.includes("SELECT d.id AS donation_id"));
   const b = lines.findIndex((l, i) => i >= a && /ORDER BY d\.id;\s*$/.test(l));
 
-  if (a < 0 || b < 0) {
+  if (a === -1 || b === -1) {
     return "";
   }
 
@@ -216,14 +216,14 @@ describe("#2252 C7: docs/security/tenant-guard.md `## Composite tenant FKs`", ()
     const doc = read(DOC);
     const i = doc.split("\n").findIndex((l) => l.trim() === SECTION);
 
-    if (i < 0) {
+    if (i === -1) {
       return "";
     }
 
     const rest = doc.split("\n").slice(i + 1);
     const end = rest.findIndex((l) => /^## /.test(l));
 
-    return rest.slice(0, end < 0 ? undefined : end).join("\n");
+    return rest.slice(0, end === -1 ? undefined : end).join("\n");
   };
 
   it(`has the section, naming the 7 spine FKs and the 8 follow-ups; ${AL2678_D18}; ${AL2681_WP8B}; ${AL2671_BATCH_KEYS}`, () => {

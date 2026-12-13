@@ -133,7 +133,7 @@ export function runUnitTests(
 
   const explicit = new Set(
     args
-      .slice(0, boundary < 0 ? args.length : boundary)
+      .slice(0, boundary === -1 ? args.length : boundary)
       .map(defaultOptionName)
       .filter(Boolean),
   );

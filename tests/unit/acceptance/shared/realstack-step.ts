@@ -48,7 +48,7 @@ function globSegment(segment: string): RegExp | undefined {
     } else if (c === "[") {
       const close = segment.indexOf("]", i + 2);
 
-      if (close < 0) {
+      if (close === -1) {
         return undefined;
       }
 
@@ -228,7 +228,7 @@ export function realstackStepProblems(
 
   const migrated = steps.findIndex((s) => s.name === "Apply migrations");
 
-  if (migrated < 0) {
+  if (migrated === -1) {
     problems.push("migrate has no 'Apply migrations' step");
   } else {
     const migrateStep = steps[migrated]!;

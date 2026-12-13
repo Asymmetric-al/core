@@ -151,7 +151,7 @@ export function body(p: string): string {
   const trimmed = lines.map((l) => l.trim());
   const b = trimmed.indexOf("BEGIN;");
   const c = trimmed.lastIndexOf("COMMIT;");
-  expect(b >= 0 && c > b, `${p}: BEGIN; ... COMMIT; lines`).toBe(true);
+  expect(b !== -1 && c > b, `${p}: BEGIN; ... COMMIT; lines`).toBe(true);
 
   return lines.slice(b + 1, c).join("\n");
 }

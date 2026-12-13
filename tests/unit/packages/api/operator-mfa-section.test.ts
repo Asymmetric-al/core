@@ -33,7 +33,7 @@ async function pass(method: string, factorId?: string) {
       (gate.factorId === undefined || gate.factorId === factorId),
   );
 
-  if (index < 0) {
+  if (index === -1) {
     return;
   }
 

@@ -903,7 +903,7 @@ describe("release state convergence", () => {
           (app, i) => url.host === `${app}-${i + 1}.vercel.app`,
         );
 
-        if (staged >= 0) {
+        if (staged !== -1) {
           return answer(`dpl_${staged + 1}`);
         }
 

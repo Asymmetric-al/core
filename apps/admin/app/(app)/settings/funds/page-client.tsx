@@ -619,7 +619,7 @@ function useShortcuts(funds: readonly OrganizationFund[], onSettled: Settle) {
     const from = pinnedIds.indexOf(fundId);
     const to = from + offset;
 
-    if (from < 0 || to < 0 || to >= pinnedIds.length) {
+    if (from === -1 || to < 0 || to >= pinnedIds.length) {
       return;
     }
 

@@ -44,7 +44,7 @@ export function migrationBody(file: string) {
 export function postAssert(file: string, tag: string) {
   const start = read(file).indexOf(`DO $$\n-- post-assert: ${tag}\n`);
 
-  if (start < 0) {
+  if (start === -1) {
     throw new Error(`${file} has no post-assert "${tag}"`);
   }
 

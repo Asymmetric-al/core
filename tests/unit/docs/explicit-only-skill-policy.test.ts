@@ -37,7 +37,7 @@ function hasNativeFalsePolicy(metadata: string): boolean {
   const lines = metadata.split(/\r?\n/);
   const start = lines.findIndex((line) => /^policy:[ \t]*(?:#.*)?$/.test(line));
 
-  if (start < 0) {
+  if (start === -1) {
     return false;
   }
 

@@ -406,7 +406,7 @@ function localStates(plan: ContextPlan): string[] {
     ...(plan.entries.some((entry) => entry.subject.startsWith("member:"))
       ? [MEMBER_ROW]
       : []),
-    ...(named > 0 && rowIndex >= 0 ? [ADMINISTRATION_BESIDE_ROW] : []),
+    ...(named > 0 && rowIndex !== -1 ? [ADMINISTRATION_BESIDE_ROW] : []),
     ...(named > 1 ? [SAME_GRANT_TWICE] : []),
     ...(rowIndex > 0 ? [ROW_AFTER_GRANT] : []),
   ];

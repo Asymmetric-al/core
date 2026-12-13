@@ -80,7 +80,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const start = text.indexOf("-- payload digests: begin\n");
         const end = text.indexOf("-- payload digests: end\n");
-        expect(start >= 0 && end > start).toBe(true);
+        expect(start !== -1 && end > start).toBe(true);
         const key = randomUUID();
 
         const first = await attempt(
@@ -187,7 +187,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const start = text.indexOf("-- preferred contact: begin\n");
         const end = text.indexOf("-- preferred contact: end\n");
-        expect(start >= 0 && end > start).toBe(true);
+        expect(start !== -1 && end > start).toBe(true);
         const added = [];
 
         for (const phone of ["+1 555 0100", null, "+1 555 0102"]) {

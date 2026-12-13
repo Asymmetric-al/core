@@ -114,7 +114,7 @@ function runtimeOrderProblems(job: WorkflowJob): string[] {
     (step, index) => index < guard && runsRepositoryCode(step),
   );
 
-  if (early >= 0) {
+  if (early !== -1) {
     problems.push(
       `${stepLabel(steps, early)} runs repository code before the runtime guard`,
     );

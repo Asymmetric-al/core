@@ -116,7 +116,7 @@ function downSql(file: string) {
   const lines = readFileSync(file, "utf-8").split(/\r?\n/);
   const start = lines.findIndex((line) => line.startsWith("-- Down "));
 
-  if (start < 0) {
+  if (start === -1) {
     throw new Error(`${file} has no Down`);
   }
 

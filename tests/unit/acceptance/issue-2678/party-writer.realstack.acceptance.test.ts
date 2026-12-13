@@ -50,7 +50,7 @@ function catchUp() {
   const start = text.indexOf("-- catch-up: begin\n");
   const end = text.indexOf("-- catch-up: end\n");
 
-  if (start < 0 || end < start) {
+  if (start === -1 || end < start) {
     throw new Error("the migration has no catch-up between its markers");
   }
 

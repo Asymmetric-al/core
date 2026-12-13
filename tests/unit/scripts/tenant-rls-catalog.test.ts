@@ -3029,7 +3029,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
     const start = opening.index + opening[0].length;
     const end = definition.indexOf(tag, start);
 
-    if (end < 0) {
+    if (end === -1) {
       throw new Error(`no closing ${tag} in ${name}`);
     }
 

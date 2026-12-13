@@ -63,7 +63,7 @@ function readRollbackBodySql(): string {
   const beginIdx = raw.indexOf("\nBEGIN;\n");
   const commitIdx = raw.lastIndexOf("\nCOMMIT;");
 
-  if (beginIdx < 0 || commitIdx < 0) {
+  if (beginIdx === -1 || commitIdx === -1) {
     throw new Error(`Missing BEGIN/COMMIT transaction in ${ROLLBACK_FILE_REL}`);
   }
 

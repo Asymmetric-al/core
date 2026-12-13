@@ -2838,11 +2838,6 @@
     "count": 1
   },
   {
-    "rule": "unicorn/consistent-existence-index-check",
-    "task": "RS-unicorn",
-    "count": 54
-  },
-  {
     "rule": "unicorn/custom-error-definition",
     "task": "RS-unicorn",
     "count": 35
