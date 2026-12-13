@@ -8,7 +8,7 @@ const batchKeysRollback = readFileSync(
   "utf8",
 );
 
-const K1_FOREIGN_KEYS = [
+const BATCH_TENANT_KEYS_FOREIGN_KEYS = [
   {
     name: "contribution_operation_batch_items_batch_id_fkey",
     child: "public.contribution_operation_batch_items",
@@ -71,7 +71,7 @@ const K1_FOREIGN_KEYS = [
   },
 ] as const;
 
-const K1_UNIQUE_CONSTRAINTS = [
+const BATCH_TENANT_KEYS_UNIQUE_CONSTRAINTS = [
   "staged_gifts_tenant_id_id_key",
   "contribution_operation_batches_tenant_id_id_key",
   "contribution_operation_audit_events_tenant_id_id_key",
@@ -91,13 +91,13 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
     const sqlBlocks = [
       ...preflightSection.matchAll(/```sql\r?\n([\s\S]*?)```/g),
     ].map((match) => match[1] ?? "");
-    const k1Block = sqlBlocks.find((block) =>
+    const batchKeysBlock = sqlBlocks.find((block) =>
       block.includes("follower_requests_donor_id_fkey"),
     );
-    expect(k1Block).toBeDefined();
+    expect(batchKeysBlock).toBeDefined();
 
-    const normalizedSql = (k1Block ?? "").replace(/\s+/g, " ");
-    for (const fk of K1_FOREIGN_KEYS) {
+    const normalizedSql = (batchKeysBlock ?? "").replace(/\s+/g, " ");
+    for (const fk of BATCH_TENANT_KEYS_FOREIGN_KEYS) {
       expect(normalizedSql, fk.name).toContain(`'${fk.name}'`);
       expect(normalizedSql, `${fk.name} child`).toContain(fk.child);
       expect(normalizedSql, `${fk.name} column`).toContain(`c.${fk.column}`);
@@ -121,10 +121,10 @@ describe("AL-2671 batch tenant key and donor key release guide", () => {
     expect(recoverySection).toContain("already associated with a constraint");
     expect(recoverySection).toContain("migration repair --status applied");
 
-    for (const uniqueName of K1_UNIQUE_CONSTRAINTS) {
+    for (const uniqueName of BATCH_TENANT_KEYS_UNIQUE_CONSTRAINTS) {
       expect(recoverySection, uniqueName).toContain(uniqueName);
     }
-    for (const fk of K1_FOREIGN_KEYS) {
+    for (const fk of BATCH_TENANT_KEYS_FOREIGN_KEYS) {
       expect(recoverySection, fk.name).toContain(fk.name);
     }
     expect(recoverySection).toContain("donors_tenant_id_party_id_key");
