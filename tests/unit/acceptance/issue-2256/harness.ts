@@ -243,7 +243,7 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
 }
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>

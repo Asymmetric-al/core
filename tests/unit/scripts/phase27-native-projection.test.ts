@@ -18,7 +18,7 @@ it.each([
         `docs/prds/sitestacker-parity/phase-${phase}-${capability}/tools/render-spec.mjs`,
         "--check",
       ],
-      { encoding: "utf8", timeout: 30_000, windowsHide: true },
+      { encoding: "utf-8", timeout: 30_000, windowsHide: true },
     );
 
     expect(readFileSync(projection)).toEqual(before);

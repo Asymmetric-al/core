@@ -58,7 +58,7 @@ export function encryptResendApiKey(plainApiKey: string): string {
   });
 
   const encrypted = Buffer.concat([
-    cipher.update(plainApiKey, "utf8"),
+    cipher.update(plainApiKey, "utf-8"),
     cipher.final(),
   ]);
 
@@ -133,7 +133,7 @@ function decryptWith(key: Buffer, parts: StoredParts): string | null {
     return Buffer.concat([
       decipher.update(parts.payload),
       decipher.final(),
-    ]).toString("utf8");
+    ]).toString("utf-8");
   } catch {
     return null;
   }

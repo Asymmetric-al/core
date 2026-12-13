@@ -51,7 +51,7 @@ async function restoredSkill(name: string) {
 }
 
 const metadata = (root: string) =>
-  readFile(path.join(root, "agents/openai.yaml"), "utf8");
+  readFile(path.join(root, "agents/openai.yaml"), "utf-8");
 
 async function skillTree(frontmatter: string, openaiYaml?: string) {
   await mkdir(path.join(repo, ".tmp"), { recursive: true });
@@ -92,7 +92,7 @@ describe("explicit-only policy after an upstream refresh", () => {
 
     await applyManagedSkillCompatibility("animate", root);
 
-    expect(await readFile(path.join(root, "SKILL.md"), "utf8")).toContain(
+    expect(await readFile(path.join(root, "SKILL.md"), "utf-8")).toContain(
       "disable-model-invocation: true",
     );
     expect(await metadata(root)).toBe(NATIVE_EXPLICIT_POLICY);
@@ -111,7 +111,7 @@ describe("explicit-only policy after an upstream refresh", () => {
     expect(await metadata(root)).toBe(
       await readFile(
         path.join(repo, "docs/ai/skills/better-ui/agents/openai.yaml"),
-        "utf8",
+        "utf-8",
       ).then((text) => text.replaceAll("\r\n", "\n")),
     );
   });
@@ -127,7 +127,7 @@ describe("explicit-only policy after an upstream refresh", () => {
     expect(first).toBe(
       await readFile(
         path.join(repo, "docs/ai/skills/animate/agents/openai.yaml"),
-        "utf8",
+        "utf-8",
       ).then((text) => text.replaceAll("\r\n", "\n")),
     );
   });
@@ -137,7 +137,7 @@ describe("explicit-only policy after an upstream refresh", () => {
 
     await applyManagedSkillCompatibility("tdd", root);
 
-    expect(await readFile(path.join(root, "SKILL.md"), "utf8")).not.toContain(
+    expect(await readFile(path.join(root, "SKILL.md"), "utf-8")).not.toContain(
       "disable-model-invocation: true",
     );
     await expect(metadata(root)).rejects.toMatchObject({ code: "ENOENT" });
@@ -263,7 +263,9 @@ describe("native policy derived from the final frontmatter", () => {
       await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(
         /must be a regular/i,
       );
-      expect(await readFile(outsideFile, "utf8")).toBe("owner: someone-else\n");
+      expect(await readFile(outsideFile, "utf-8")).toBe(
+        "owner: someone-else\n",
+      );
     },
   );
 
@@ -547,13 +549,13 @@ describe("staged skill entrypoint", () => {
     await expect(assertRegularSkillEntrypoint(root)).rejects.toThrow(
       /must be a regular file/i,
     );
-    expect(await readFile(outsideFile, "utf8")).toBe("owner: someone-else\n");
+    expect(await readFile(outsideFile, "utf-8")).toBe("owner: someone-else\n");
   });
 
   it("checks the GitHub staging copy before any transform touches it", async () => {
     const source = await readFile(
       path.join(repo, "scripts/refresh-upstream-skills.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     const start = source.indexOf("async function prepareGithubSkillRefresh(");

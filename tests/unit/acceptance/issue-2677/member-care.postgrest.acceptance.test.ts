@@ -669,7 +669,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     it("serves all 9 Member Care handlers on caller token with zero service-key use, zero cache directive, exact item-6 contracts, and zero audit or log leaks (D-18, AL-2678 WP5 rest part B: a worker with no profile is named by its Party's display name, no longer Name not set)", async () => {
       const readsSource = readFileSync(
         "packages/api/src/reads/member-care.ts",
-        "utf8",
+        "utf-8",
       );
 
       expect(readsSource).not.toContain('"use cache"');
@@ -1926,7 +1926,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       ];
 
       for (const [filePath, exportLine] of expected) {
-        expect(readFileSync(filePath, "utf8").trim()).toBe(exportLine);
+        expect(readFileSync(filePath, "utf-8").trim()).toBe(exportLine);
       }
     });
   },

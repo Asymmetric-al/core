@@ -41,15 +41,15 @@ function eventBlock(workflow: string, eventName: string): string {
 
 describe("CI pull_request branch filter", () => {
   it("runs the single Shadscan scan in the reusable reporter without a second PR trigger", () => {
-    const reporter = readFileSync(".github/workflows/shadscan.yml", "utf8");
+    const reporter = readFileSync(".github/workflows/shadscan.yml", "utf-8");
     expect(eventBlock(reporter, "workflow_call").trim()).toBe("workflow_call:");
     expect(onBlock(reporter)).not.toContain("pull_request:");
-    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    const ci = readFileSync(".github/workflows/ci.yml", "utf-8");
     expect(ci).toContain("uses: ./.github/workflows/shadscan.yml");
   });
   it("runs PRs against every base branch, including automation stacks", () => {
     for (const workflowPath of WORKFLOW_PATHS) {
-      const workflow = readFileSync(workflowPath, "utf8");
+      const workflow = readFileSync(workflowPath, "utf-8");
       const pullRequest = eventBlock(workflow, "pull_request");
 
       expect(pullRequest.trim(), workflowPath).toBe("pull_request:");
@@ -58,7 +58,7 @@ describe("CI pull_request branch filter", () => {
 
   it("does not run full CI on every cursor/* push without a pull request", () => {
     for (const workflowPath of WORKFLOW_PATHS) {
-      const workflow = readFileSync(workflowPath, "utf8");
+      const workflow = readFileSync(workflowPath, "utf-8");
       const push = eventBlock(workflow, "push");
 
       expect(push, workflowPath).toContain("develop");

@@ -42,7 +42,7 @@ const sample = (source: string) =>
   writeFileSync(join(repo, "sample.js"), source);
 
 const git = (args: string[], input?: string) =>
-  execFileSync("git", args, { cwd: repo, encoding: "utf8", input });
+  execFileSync("git", args, { cwd: repo, encoding: "utf-8", input });
 
 beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "quality-launcher-"));
@@ -336,10 +336,10 @@ it("applies a safe fix only when --fix is requested", { timeout }, () => {
   const original = "export function test(value) { return { value: value }; }\n";
   sample(original);
   expect(run("sample.js").status).toBe(1);
-  expect(readFileSync(join(repo, "sample.js"), "utf8")).toBe(original);
+  expect(readFileSync(join(repo, "sample.js"), "utf-8")).toBe(original);
   const result = run("--fix", "sample.js");
   expect(result.status, result.output).toBe(0);
-  expect(readFileSync(join(repo, "sample.js"), "utf8")).toBe(
+  expect(readFileSync(join(repo, "sample.js"), "utf-8")).toBe(
     original.replace("value: value", "value"),
   );
 });
@@ -458,7 +458,7 @@ it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   try {
     const result = spawnSync(process.execPath, [script, "--format", "json"], {
       cwd: repo,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...process.env, CORE_LINT_PARALLEL: "1" },
       shell: false,
       stdio: ["ignore", output, "pipe"],
@@ -471,7 +471,7 @@ it("classifies a JSON report larger than 64 MiB", { timeout }, () => {
   }
 
   expect(statSync(report).size).toBeGreaterThan(64 * 1024 * 1024);
-  const parsed: unknown = JSON.parse(readFileSync(report, "utf8"));
+  const parsed: unknown = JSON.parse(readFileSync(report, "utf-8"));
   expect(parsed).toHaveProperty("diagnostics.length", 240_000);
 });
 
@@ -747,7 +747,7 @@ it(
       writeFileSync(file, original);
       const result = run("--fix", "selected");
       expect(result.status, result.output).toBe(0);
-      expect(readFileSync(file, "utf8")).toBe(
+      expect(readFileSync(file, "utf-8")).toBe(
         original.replace("value: value", "value"),
       );
     } finally {

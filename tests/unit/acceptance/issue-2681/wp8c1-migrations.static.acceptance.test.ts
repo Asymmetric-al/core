@@ -6,12 +6,12 @@ const M = "supabase/migrations/";
 
 const COMPARISON = readFileSync(
   `${M}20261201000000_wp8c1_payment_comparison_and_drift.sql`,
-  "utf8",
+  "utf-8",
 );
 
 const DECLINE = readFileSync(
   `${M}20261201000100_wp8c1_fourth_decline.sql`,
-  "utf8",
+  "utf-8",
 );
 
 const header = (sql: string) => sql.slice(0, sql.indexOf("\nBEGIN;\n"));
@@ -118,7 +118,7 @@ describe("AL-2681 PR 2901 review, outcome 2: the comparison window's migration c
 
     expect(names).toHaveLength(1);
 
-    return readFileSync(`${M}${names[0]}`, "utf8");
+    return readFileSync(`${M}${names[0]}`, "utf-8");
   };
 
   it("takes ACCESS EXCLUSIVE on payment_provider_accounts before any other statement, once, and says so", () => {

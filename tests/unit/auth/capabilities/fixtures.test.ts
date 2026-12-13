@@ -20,7 +20,7 @@ function taggedErrors() {
   return readdirSync(DIR)
     .filter((file) => file.endsWith(".ts"))
     .flatMap((file) =>
-      readFileSync(join(DIR, file), "utf8")
+      readFileSync(join(DIR, file), "utf-8")
         .split(/\r?\n/)
         .flatMap((line, index) => {
           const match = TAG.exec(line);
@@ -85,7 +85,7 @@ describe("capability registry tsc poison fixtures", () => {
         "-p",
         DIR,
       ],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     );
 
     const output = `${result.stdout}${result.stderr}`;

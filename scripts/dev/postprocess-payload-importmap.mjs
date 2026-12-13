@@ -48,7 +48,7 @@ function ensureTypedExport(content) {
 }
 
 async function prepareFile(importMapPath) {
-  const current = await readFile(importMapPath, "utf8");
+  const current = await readFile(importMapPath, "utf-8");
   const normalized = current.replaceAll("\r\n", "\n");
 
   const body = normalized.startsWith(`${lintHeader}\n`)
@@ -77,7 +77,7 @@ async function run() {
     paths.map(prepareFile),
   )) {
     if (formatted !== current) {
-      await writeFile(importMapPath, formatted, "utf8");
+      await writeFile(importMapPath, formatted, "utf-8");
       console.log(`Post-processed Payload import map at ${importMapPath}`);
     } else {
       console.log(

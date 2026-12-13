@@ -542,7 +542,7 @@ describe.each(["off", "on"] as const)(
 describe("what the list replaced", () => {
   it("rebuilds an app when the list changes", () => {
     const turbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
+      readFileSync(path.join(process.cwd(), "turbo.json"), "utf-8"),
     ) as { tasks: { build: { inputs: string[] } } };
 
     expect(turbo.tasks.build.inputs).toContain(
@@ -554,7 +554,7 @@ describe("what the list replaced", () => {
     for (const app of ["admin", "donor", "missionary"]) {
       const layout = readFileSync(
         path.join(process.cwd(), `apps/${app}/app/layout.tsx`),
-        "utf8",
+        "utf-8",
       );
 
       expect(layout).not.toMatch(/rel="(?:preconnect|dns-prefetch)"/);

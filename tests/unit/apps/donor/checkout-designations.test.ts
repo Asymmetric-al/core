@@ -53,13 +53,13 @@ describe("AL-2681 part C item 49: a link on the public site never names a fund t
   it("no page or component emits the general alias, and none names a fund that does not exist", () => {
     const files = execFileSync("git", ["ls-files", "apps", "packages"], {
       cwd: ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
     })
       .split("\n")
       .filter((file) => /\.(tsx?|jsx?|mdx?)$/.test(file));
 
     const offenders = files.filter((file) => {
-      const text = readFileSync(path.join(ROOT, file), "utf8");
+      const text = readFileSync(path.join(ROOT, file), "utf-8");
 
       return (
         /fund=general/.test(text) ||

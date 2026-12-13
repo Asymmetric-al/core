@@ -16,7 +16,7 @@ const shadcnBarrelPath = fileURLToPath(
 
 describe("packages/ui data grid exports", () => {
   it("exposes the shared data-grid entrypoints from package exports", () => {
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8")) as {
       exports?: Record<string, string>;
     };
 
@@ -29,7 +29,7 @@ describe("packages/ui data grid exports", () => {
   });
 
   it("re-exports DataGrid from the shared shadcn barrel", () => {
-    const source = readFileSync(shadcnBarrelPath, "utf8");
+    const source = readFileSync(shadcnBarrelPath, "utf-8");
 
     expect(source).toMatch(/export\s+\*\s+from\s+["']\.\/data-grid["'];/);
   });

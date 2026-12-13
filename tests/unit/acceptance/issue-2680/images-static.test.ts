@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-const read = (path: string) => readFileSync(path, "utf8");
+const read = (path: string) => readFileSync(path, "utf-8");
 
 const runtimeRows = (app: string, path: string) =>
   read("docs/guides/architecture/runtime-map.md")

@@ -252,7 +252,7 @@ function captureCli(args) {
 
   const result = spawnSync(command, [...prefix, ...args], {
     env: process.env,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: useShell,
   });
 

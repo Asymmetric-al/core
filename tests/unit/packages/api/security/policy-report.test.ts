@@ -323,7 +323,7 @@ describe("the policy report route answers with no body and writes one bounded li
   it("stores nothing: the handler reads no database, no session and no other service", () => {
     const source = readFileSync(
       path.join(ROOT, "packages/api/src/security/policy-report.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map(

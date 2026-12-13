@@ -70,7 +70,7 @@ export default {
         {
           cwd: directory,
           env: { ...process.env, CI: "1" },
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 15_000,
         },
       );
@@ -83,11 +83,11 @@ export default {
           existsSync(sentinel),
           `${project} deleted ${stage} evidence`,
         ).toBe(true);
-        expect(readFileSync(sentinel, "utf8")).toBe(stage);
+        expect(readFileSync(sentinel, "utf-8")).toBe(stage);
       }
 
       const capture: string = JSON.parse(
-        readFileSync(path.join(directory, `${project}.json`), "utf8"),
+        readFileSync(path.join(directory, `${project}.json`), "utf-8"),
       );
 
       expect(path.relative(results, capture).split(path.sep)[0]).toBe(project);

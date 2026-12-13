@@ -90,7 +90,7 @@ function forwardMigrations() {
     .sort()
     .map((filename) => ({
       filename,
-      sql: readFileSync(new URL(filename, migrationsDir), "utf8"),
+      sql: readFileSync(new URL(filename, migrationsDir), "utf-8"),
     }));
 }
 

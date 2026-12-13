@@ -158,7 +158,7 @@ export function acceptanceProblems({ status, signal, error, report, summary }) {
 
 function readReport(reportFile) {
   try {
-    return JSON.parse(readFileSync(reportFile, "utf8"));
+    return JSON.parse(readFileSync(reportFile, "utf-8"));
   } catch {
     return null;
   }

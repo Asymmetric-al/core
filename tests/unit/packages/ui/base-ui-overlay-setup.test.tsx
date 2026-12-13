@@ -49,7 +49,7 @@ import {
 const read = (path: string) =>
   readFileSync(
     resolve(fileURLToPath(new NodeURL("../../../../", import.meta.url)), path),
-    "utf8",
+    "utf-8",
   );
 
 afterEach(cleanup);

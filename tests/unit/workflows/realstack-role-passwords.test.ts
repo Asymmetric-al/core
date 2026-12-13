@@ -9,7 +9,7 @@ const SETS_CMS_ROLE_PASSWORDS =
 const suites = readdirSync("tests", { recursive: true })
   .map((entry) => path.posix.join("tests", String(entry).replaceAll("\\", "/")))
   .filter((file) => /\.realstack(?:\.acceptance)?\.test\.ts$/.test(file))
-  .filter((file) => SETS_CMS_ROLE_PASSWORDS.test(readFileSync(file, "utf8")))
+  .filter((file) => SETS_CMS_ROLE_PASSWORDS.test(readFileSync(file, "utf-8")))
   .sort();
 
 const globToRegExp = (glob: string) =>
@@ -20,7 +20,7 @@ const globToRegExp = (glob: string) =>
 const vitestRuns = readdirSync(".github/workflows")
   .filter((name) => name.endsWith(".yml"))
   .flatMap((name) =>
-    readFileSync(path.join(".github/workflows", name), "utf8")
+    readFileSync(path.join(".github/workflows", name), "utf-8")
       .split("\n")
       .filter((line) => /\bvitest run\b/.test(line))
       .map((line) => ({ workflow: name, line })),

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const ls = (dirs: string[], cwd = process.cwd()) =>
   spawnSync("git", ["ls-files", "-z", "-co", "--exclude-standard", ...dirs], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 1 << 28,
   })
     .stdout.split("\0")
@@ -195,7 +195,7 @@ describe("AL-2676 WP3c F5: every change_membership_role caller passes p_expected
     const offending: Record<string, number> = {};
 
     for (const f of files) {
-      const source = readFileSync(f, "utf8");
+      const source = readFileSync(f, "utf-8");
 
       if (RPC_CALL.test(source)) {
         foundCallers.push(f);

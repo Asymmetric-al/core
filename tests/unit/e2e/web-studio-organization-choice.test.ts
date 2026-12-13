@@ -491,7 +491,7 @@ const ORGANIZATION_OPTION =
 
 function e2eSources() {
   return execFileSync("git", ["ls-files", "-z", "--", "tests/e2e/*.ts"], {
-    encoding: "utf8",
+    encoding: "utf-8",
   })
     .split("\0")
     .filter(Boolean);
@@ -551,7 +551,7 @@ describe("the Web Studio chooser in browser specs", () => {
         continue;
       }
 
-      for (const line of chooserClicks(readFileSync(file, "utf8"))) {
+      for (const line of chooserClicks(readFileSync(file, "utf-8"))) {
         offenders.push(`${file}:${line}`);
       }
     }
@@ -563,7 +563,7 @@ describe("the Web Studio chooser in browser specs", () => {
     const offenders: string[] = [];
 
     for (const file of e2eSources()) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
 
       for (const match of source.matchAll(
         /\b(?:chooseOrganization|chooseNamedOrganization|switchOrganization)\(/g,

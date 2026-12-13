@@ -43,7 +43,7 @@ function grantBlock() {
     throw new Error("no demonstration Member Care grant migration");
   }
 
-  const sql = readFileSync(`supabase/migrations/${name}`, "utf8");
+  const sql = readFileSync(`supabase/migrations/${name}`, "utf-8");
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
 

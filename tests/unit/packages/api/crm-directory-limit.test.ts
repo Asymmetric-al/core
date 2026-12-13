@@ -17,7 +17,7 @@ it.each([
 ])("%s enforces the application's lookup chunk size", (rpc, parameter) => {
   expect(migration).toHaveLength(1);
 
-  const sql = readFileSync(join(migrations, migration[0]!), "utf8")
+  const sql = readFileSync(join(migrations, migration[0]!), "utf-8")
     .replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ")
     .toLowerCase();
 

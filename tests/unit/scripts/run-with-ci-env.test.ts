@@ -184,7 +184,7 @@ describe("run-with-ci-env sets E2E_AUTH_TENANT_ID beside E2E_AUTH_BYPASS (AL-267
       ],
       {
         cwd: path.resolve(import.meta.dirname, "../../.."),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           PATH: process.env.PATH ?? "",
           ASYM_USE_CI_ENV_DEFAULTS: "1",
@@ -291,7 +291,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
       ],
       {
         cwd: repoRoot,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           PATH: process.env.PATH ?? "",
           ASYM_USE_CI_ENV_DEFAULTS: "1",
@@ -305,7 +305,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
     const started = spawnSync(
       "bash",
       ["-c", "setsid sleep 300 >/dev/null 2>&1 < /dev/null & echo $!"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     );
 
     return Number(started.stdout.trim());
@@ -363,7 +363,7 @@ describe("run-with-ci-env options for one browser step (AL-2680)", () => {
             false,
           );
           expect(
-            readFileSync(path.join(runnerTemp, `${app}-dev.log`), "utf8"),
+            readFileSync(path.join(runnerTemp, `${app}-dev.log`), "utf-8"),
           ).toBe(`${app}\n`);
         }
       } finally {

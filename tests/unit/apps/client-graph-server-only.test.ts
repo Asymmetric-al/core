@@ -60,7 +60,7 @@ const FORBIDDEN_SPECIFIERS = new Set(["next/headers", "server-only"]);
 type PackageExports = Map<string, string>;
 
 function readJson(path: string): unknown {
-  return JSON.parse(readFileSync(path, "utf8"));
+  return JSON.parse(readFileSync(path, "utf-8"));
 }
 
 function exportTarget(value: unknown): string | null {
@@ -290,7 +290,7 @@ function scriptKind(path: string) {
 
 /** Module specifiers a file imports at run time (type-only imports are erased). */
 function runtimeSpecifiers(path: string): string[] {
-  const text = readFileSync(join(root, path), "utf8");
+  const text = readFileSync(join(root, path), "utf-8");
 
   const source = createSourceFile(
     path,
@@ -382,7 +382,9 @@ function clientEntries(): string[] {
     }),
   )
     .map((path) => path.replaceAll("\\", "/"))
-    .filter((path) => isUseClient(readFileSync(join(root, path), "utf8"), path))
+    .filter((path) =>
+      isUseClient(readFileSync(join(root, path), "utf-8"), path),
+    )
     .sort();
 }
 

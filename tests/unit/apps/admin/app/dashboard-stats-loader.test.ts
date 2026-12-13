@@ -45,7 +45,7 @@ describe("apps/admin/app/(app)/dashboard-stats-loader", () => {
   it("loads only dashboard figures, without an unused missionary lookup", () => {
     const page = readFileSync(
       new URL("../../../../../apps/admin/app/(app)/page.tsx", import.meta.url),
-      "utf8",
+      "utf-8",
     );
 
     expect(page).not.toContain("loadDashboardMissionaryId");

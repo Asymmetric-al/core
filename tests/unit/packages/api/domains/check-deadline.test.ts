@@ -80,7 +80,7 @@ const domain = domainRecordSchema.parse({
   claim_attempt_id: "00000000-0000-4000-8000-00000000d0d1",
   claim_challenge_record_name: `_asym-verify.${HOST}`,
   claim_challenge_sha256: createHash("sha256")
-    .update(CONTROL_TOKEN, "utf8")
+    .update(CONTROL_TOKEN, "utf-8")
     .digest("hex"),
 });
 

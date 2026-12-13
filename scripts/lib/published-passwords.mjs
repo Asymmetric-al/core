@@ -17,7 +17,7 @@ export const SEED_PATH = "supabase/seed.sql";
 
 /** Every password literal the seed hashes with crypt(), unescaped. */
 export function publishedLoginPasswords(root = repoRoot) {
-  const seed = readFileSync(path.join(root, SEED_PATH), "utf8");
+  const seed = readFileSync(path.join(root, SEED_PATH), "utf-8");
   const passwords = new Set();
 
   for (const [, literal] of seed.matchAll(/\bcrypt\(\s*'((?:[^']|'')*)'/g)) {

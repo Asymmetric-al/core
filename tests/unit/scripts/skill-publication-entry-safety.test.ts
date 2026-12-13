@@ -43,7 +43,7 @@ async function put(root: string, file: string, text: string) {
 function run(root: string, script: string, args: string[] = []) {
   return spawnSync(process.execPath, [`scripts/${script}`, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 }
 
@@ -69,7 +69,7 @@ describe("skill publication entry safety", () => {
       "complete original companion\n",
     );
     const script = path.join(root, "scripts/sync-agent-skills.mjs");
-    let source = await readFile(script, "utf8");
+    let source = await readFile(script, "utf-8");
     expect(source).toContain("  rename,\n");
     source = source.replace("  rename,\n", "  rename as realRename,\n");
     source += `
@@ -92,7 +92,7 @@ async function rename(from,to) {
     expect(
       await readFile(
         path.join(root, ".cursor/skills/ecosystem/concurrent.txt"),
-        "utf8",
+        "utf-8",
       ),
     ).toBe("competing entry");
 
@@ -104,13 +104,13 @@ async function rename(from,to) {
     expect(
       await readFile(
         path.join(root, ".cursor/skills", backup!, "SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).toBe("# Original ecosystem\n");
     expect(
       await readFile(
         path.join(root, ".cursor/skills", backup!, "recovery.txt"),
-        "utf8",
+        "utf-8",
       ),
     ).toBe("complete original companion\n");
   });
@@ -162,18 +162,18 @@ async function rename(from,to) {
       expect(
         await readFile(
           path.join(root, "docs/ai/skills/supabase/SKILL.md"),
-          "utf8",
+          "utf-8",
         ),
       ).toBe("# Original first skill\n");
       expect(
         await readFile(
           path.join(root, "docs/ai/skills/supabase/keep.txt"),
-          "utf8",
+          "utf-8",
         ),
       ).toBe("original companion\n");
 
       if (kind === "live") {
-        expect(await readFile(path.join(linked, "keep.txt"), "utf8")).toBe(
+        expect(await readFile(path.join(linked, "keep.txt"), "utf-8")).toBe(
           "do not follow or edit\n",
         );
       }
@@ -195,7 +195,7 @@ async function rename(from,to) {
       }
 
       const script = path.join(root, "scripts/refresh-upstream-skills.mjs");
-      let source = await readFile(script, "utf8");
+      let source = await readFile(script, "utf-8");
       expect(source).toContain("  rename,\n");
       source = source.replace(
         "  rename,\n",
@@ -233,7 +233,7 @@ async function rename(from,to) {
       expect(
         await readFile(
           path.join(path.dirname(destination), backup!, "SKILL.md"),
-          "utf8",
+          "utf-8",
         ),
       ).toBe("# Original supabase\n");
     },

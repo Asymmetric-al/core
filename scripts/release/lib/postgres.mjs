@@ -162,7 +162,7 @@ export function runPsql({
       "-f",
       "-",
     ],
-    { input: sql, env, encoding: "utf8", shell: false, maxBuffer: 64 << 20 },
+    { input: sql, env, encoding: "utf-8", shell: false, maxBuffer: 64 << 20 },
   );
 
   if (sqlStateErrors && (result.error || result.status !== 0)) {

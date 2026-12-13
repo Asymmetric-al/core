@@ -61,7 +61,7 @@ describe("pull request 2884 F9: one named runtime schema for a route's refusal b
       "packages/missionary/components/add-partner-api.ts",
       "packages/missionary/components/task-api.ts",
     ]) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       expect(text, file).toMatch(/\breadRouteRefusal\(/);
       expect(text, file).not.toMatch(/code\?: unknown/);
     }

@@ -1703,7 +1703,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(profile.rows).toEqual([]);
 
           const defines = (file: string) =>
-            readFileSync(`supabase/migrations/${file}`, "utf8").includes(
+            readFileSync(`supabase/migrations/${file}`, "utf-8").includes(
               "FUNCTION public.post_comment_authors",
             );
 
@@ -2097,7 +2097,7 @@ describe.skipIf(!ADMIN_URL)(
               JSON.parse(
                 readFileSync(
                   "docs/security/tenant-policy-exceptions.json",
-                  "utf8",
+                  "utf-8",
                 ),
               ) as { entries: { table: string; roles: string[] }[] }
             ).entries
@@ -2705,7 +2705,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("the rollback", () => {
       const file = readFileSync(
         "supabase/migrations/rollback_20261119135300_request_tenant_policies.sql",
-        "utf8",
+        "utf-8",
       );
 
       const body = file.slice(
@@ -2923,7 +2923,7 @@ describe.skipIf(!ADMIN_URL)(
     // transaction that is rolled back.
     describe("the catalog gate", () => {
       const json = (file: string) =>
-        JSON.parse(readFileSync(file, "utf8")) as unknown;
+        JSON.parse(readFileSync(file, "utf-8")) as unknown;
 
       async function judge(sql: string) {
         await db.query("begin");

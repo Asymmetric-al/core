@@ -74,7 +74,7 @@ function run(
       : ["scripts/" + script],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...isolatedEnvironment, ...environment },
     },
   );
@@ -102,7 +102,7 @@ describe.skipIf(process.platform === "win32")(
         expect(result.stderr).toContain(
           "Reviewed support file must remain executable",
         );
-        expect(await readFile(sentinel, "utf8")).toBe(
+        expect(await readFile(sentinel, "utf-8")).toBe(
           "Keep existing runtime bytes.\n",
         );
         expect((await stat(launcher)).mode & 0o777).toBe(mode);
@@ -151,7 +151,7 @@ describe.skipIf(process.platform === "win32")(
             "-b",
             "main",
           ],
-          { cwd: root, encoding: "utf8", env: isolatedEnvironment },
+          { cwd: root, encoding: "utf-8", env: isolatedEnvironment },
         );
 
         expect(initialized.status, initialized.stderr).toBe(0);

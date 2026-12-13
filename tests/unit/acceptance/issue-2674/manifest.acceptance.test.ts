@@ -707,7 +707,7 @@ describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
 
 describe("AL-2674 manifest: documentation", () => {
   it("the README describes the manifest as the classification of record and how to add and drop a column", () => {
-    const readme = readFileSync(path.join(H.ROOT, H.FP, "README.md"), "utf8");
+    const readme = readFileSync(path.join(H.ROOT, H.FP, "README.md"), "utf-8");
 
     for (const term of [
       "manifest.json",

@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260501001500_support_hub_foundation.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("support hub foundation migration", () => {

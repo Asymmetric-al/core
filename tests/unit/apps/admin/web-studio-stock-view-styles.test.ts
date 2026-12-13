@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
 const SHELL = "apps/admin/src/cms-ui/web-studio/shell";
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 /** CSS with each whitespace run as one space, so wrapped selectors match. */
 const flat = (css: string) => css.replace(/\s+/g, " ");

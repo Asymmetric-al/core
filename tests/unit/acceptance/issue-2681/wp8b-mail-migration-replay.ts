@@ -44,7 +44,7 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
     const result = spawnSync(
       process.env.PSQL_BIN || "psql",
       [connection, "-Xq", "-v", "ON_ERROR_STOP=1", ...args],
-      { encoding: "utf8", env },
+      { encoding: "utf-8", env },
     );
 
     if (result.error) {

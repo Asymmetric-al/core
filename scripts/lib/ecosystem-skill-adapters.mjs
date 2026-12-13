@@ -14,7 +14,7 @@ async function optionalJson(file) {
       );
     }
 
-    return JSON.parse(await readFile(file, "utf8"));
+    return JSON.parse(await readFile(file, "utf-8"));
   } catch (error) {
     if (error?.code === "ENOENT") {
       return null;
@@ -256,7 +256,7 @@ export async function restoreReviewedEcosystemSkills(repoRoot) {
 
   for (const item of planned.values()) {
     if (item.content !== item.original) {
-      await writeFile(item.file, item.content, "utf8");
+      await writeFile(item.file, item.content, "utf-8");
     }
   }
 }

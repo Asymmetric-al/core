@@ -474,7 +474,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
 
   it("invalidates classless-owner proof when its own implementation gains styling", async () => {
     const file = path.join(fixture, "packages/ui/components/shadcn/dialog.tsx");
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
 
     const probe =
       'import { DialogTrigger } from "@asym/ui/components/shadcn/dialog"; export const Probe=()=> <DialogTrigger render={<button className="p-8"/>}/>;';
@@ -511,7 +511,7 @@ describe("Core component resolution through actual ESLint configurations", () =>
 
   it("does not infer classless ownership through an unknown higher-order component", async () => {
     const file = path.join(fixture, "packages/ui/components/shadcn/dialog.tsx");
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
 
     try {
       writeFileSync(

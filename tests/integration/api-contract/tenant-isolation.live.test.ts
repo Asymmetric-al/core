@@ -162,7 +162,7 @@ const describeError = (error: PostgrestError) =>
 
 describeLive("tenant isolation through the Data API", (stack) => {
   const settings = readApiSettings(
-    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf8"),
+    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf-8"),
   );
 
   let db: pg.Client;

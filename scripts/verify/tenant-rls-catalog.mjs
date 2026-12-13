@@ -3944,7 +3944,7 @@ export const formatTenantRlsCatalogSummary = ({ counts: c }) =>
 
 function readJson(root, relativePath) {
   try {
-    return JSON.parse(readFileSync(path.join(root, relativePath), "utf8"));
+    return JSON.parse(readFileSync(path.join(root, relativePath), "utf-8"));
   } catch (error) {
     return new Error(`${relativePath}: ${error.message}`);
   }
@@ -4778,7 +4778,7 @@ export function runTenantRlsCatalogGate({
   if (existsSync(migrationsDir)) {
     const migrationFiles = migrationNames.map((file) => ({
       file,
-      sql: readFileSync(path.join(migrationsDir, file), "utf8"),
+      sql: readFileSync(path.join(migrationsDir, file), "utf-8"),
     }));
 
     const migrationFailures = evaluatePostedMigrationSources(migrationFiles);

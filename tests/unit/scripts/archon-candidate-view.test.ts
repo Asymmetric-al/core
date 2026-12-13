@@ -34,14 +34,14 @@ function fixture() {
 
   const gitExecutable =
     process.platform === "win32"
-      ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+      ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
           .trim()
           .split(/\r?\n/)[0]
-      : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+      : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
   const git = (...args: string[]) =>
     execFileSync(gitExecutable, ["-C", repositoryDirectory, ...args], {
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
 
   git("init", "--quiet");
@@ -78,12 +78,12 @@ it("materializes the exact committed candidate without dirty files, credentials 
   const { input } = fixture();
   const view = await prepareCandidateView(input);
   expect(
-    readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf8"),
+    readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf-8"),
   ).toBe("candidate\n");
   expect(existsSync(path.join(view.workspaceDirectory, ".env"))).toBe(false);
   expect(existsSync(path.join(view.workspaceDirectory, ".git"))).toBe(false);
   expect(
-    readFileSync(path.join(input.repositoryDirectory, "source.txt"), "utf8"),
+    readFileSync(path.join(input.repositoryDirectory, "source.txt"), "utf-8"),
   ).toBe("unfinished\n");
   expect(view).toMatchObject({
     candidateSha: input.candidateSha,
@@ -219,7 +219,7 @@ it("does not run candidate smudge filters or checkout hooks", async () => {
   });
 
   expect(
-    readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf8"),
+    readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf-8"),
   ).toBe("candidate\n");
   expect(view.isolationQualified).toBe(false);
 });

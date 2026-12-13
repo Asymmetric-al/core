@@ -225,7 +225,7 @@ describe("Payload's document locks stay inside the organization (AL-2675, counci
 
   it("dispatches form-state through Web Studio's lock rule from the Payload layout", async () => {
     const { readFileSync } = await import("node:fs");
-    const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf8");
+    const layout = readFileSync("apps/admin/app/(payload)/layout.tsx", "utf-8");
     expect(layout).toContain("serverFunctions: webStudioServerFunctions");
 
     const { webStudioServerFunctions } =

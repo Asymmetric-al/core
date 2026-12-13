@@ -11,14 +11,14 @@ describe("#2773 (WP6 rest, pull request 2): the media store's allowlist entry po
     const allowlist = JSON.parse(
       readFileSync(
         path.join(root, "docs/security/service-role-client-allowlist.json"),
-        "utf8",
+        "utf-8",
       ),
     ) as { entries: Array<{ file: string; count: number; lines: number[] }> };
 
     const entry = allowlist.entries.find((item) => item.file === MEDIA_STORE);
     expect(entry).toBeDefined();
 
-    const source = readFileSync(path.join(root, MEDIA_STORE), "utf8").split(
+    const source = readFileSync(path.join(root, MEDIA_STORE), "utf-8").split(
       "\n",
     );
 

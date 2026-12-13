@@ -27,7 +27,7 @@ const repoRoot = path.resolve(
 const launcher = "scripts/shadcn/mcp.mjs";
 
 function read(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function components() {
@@ -145,7 +145,7 @@ describe("installed shadcn CLI detection", () => {
       const dir = path.join(repoRoot, "node_modules/shadcn");
 
       const { bin } = JSON.parse(
-        readFileSync(path.join(dir, "package.json"), "utf8"),
+        readFileSync(path.join(dir, "package.json"), "utf-8"),
       );
 
       const entry = path.join(dir, typeof bin === "string" ? bin : bin.shadcn);

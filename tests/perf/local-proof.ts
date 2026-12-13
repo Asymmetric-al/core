@@ -18,7 +18,7 @@ async function proveWithdrawal() {
     throw new Error("Use the local public release runner.");
   }
 
-  const world: ReleaseWorld = JSON.parse(readFileSync(0, "utf8"));
+  const world: ReleaseWorld = JSON.parse(readFileSync(0, "utf-8"));
   assert.match(world.host, /^gg[0-9a-f]+-site-a\.localhost$/);
 
   const db = new pg.Client({

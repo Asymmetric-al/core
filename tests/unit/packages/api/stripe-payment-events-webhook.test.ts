@@ -467,7 +467,7 @@ function latestApplyFunction() {
     .reverse();
 
   for (const name of migrations) {
-    const sql = readFileSync(join(dir, name), "utf8").replace(
+    const sql = readFileSync(join(dir, name), "utf-8").replace(
       /^[ \t]*--.*$/gm,
       "",
     );
@@ -573,7 +573,7 @@ describe("AL-2681 part C-2b, NB-02: an invoice or subscription event never moves
 
     const mounts = appRouteFiles().filter((file) =>
       /@asym\/api\/stripe\/(webhooks|recurring)["']/.test(
-        readFileSync(file, "utf8"),
+        readFileSync(file, "utf-8"),
       ),
     );
 

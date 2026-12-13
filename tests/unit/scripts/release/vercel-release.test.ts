@@ -386,7 +386,7 @@ describe("release job: Vercel steps", () => {
         },
       );
       expect(request).not.toHaveBeenCalled();
-      expect(readFileSync(outputFile, "utf8")).toBe(
+      expect(readFileSync(outputFile, "utf-8")).toBe(
         "apps=admin,donor,missionary\n",
       );
       expect(logs).toEqual([
@@ -406,7 +406,7 @@ describe("release job: Vercel steps", () => {
           "plan",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             ...process.env,
             RELEASE_SHA: sha,
@@ -417,7 +417,7 @@ describe("release job: Vercel steps", () => {
       );
 
       expect(result.status).toBe(0);
-      expect(readFileSync(subOut, "utf8")).toBe(
+      expect(readFileSync(subOut, "utf-8")).toBe(
         "apps=admin,donor,missionary\n",
       );
       expect(result.stdout).toContain(
@@ -480,7 +480,7 @@ describe("release job: Vercel steps", () => {
               ? []
               : ["apps/admin/app/page.tsx", "docs/ops/release-job.md"],
         });
-        expect(readFileSync(outputFile, "utf8")).toBe("apps=admin\n");
+        expect(readFileSync(outputFile, "utf-8")).toBe("apps=admin\n");
         expect(logs).toEqual([
           "admin: build - changed app file: apps/admin/app/page.tsx",
           "donor: skip - already serving this commit",
@@ -524,7 +524,7 @@ describe("release job: Vercel steps", () => {
             "plan",
           ],
           {
-            encoding: "utf8",
+            encoding: "utf-8",
             env: {
               ...process.env,
               RELEASE_SHA: sha,
@@ -691,7 +691,7 @@ describe("release job: Vercel steps", () => {
           },
         },
       );
-      expect(readFileSync(outputFile, "utf8")).toBe(
+      expect(readFileSync(outputFile, "utf-8")).toBe(
         "apps=admin,donor,missionary\n",
       );
       expect(logs).toEqual([

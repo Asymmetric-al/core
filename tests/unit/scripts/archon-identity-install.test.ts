@@ -15,7 +15,7 @@ const installer = joinWrappedStatements(
       "../../../scripts/archon-factory/installation/install.mjs",
       import.meta.url,
     ),
-    "utf8",
+    "utf-8",
   ),
 );
 

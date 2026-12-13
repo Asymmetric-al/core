@@ -39,7 +39,7 @@ export const digest = (text: string) =>
 export const newSelector = () => randomBytes(32).toString("base64url");
 
 const hexDigest = (text: string) =>
-  createHash("sha256").update(text, "utf8").digest("hex");
+  createHash("sha256").update(text, "utf-8").digest("hex");
 
 function bytesOf(value: unknown, column: string): Buffer | null {
   if (value === null) {

@@ -359,7 +359,7 @@ async function main() {
   );
 
   if (fs.existsSync(adminImportMapPath)) {
-    const importMap = fs.readFileSync(adminImportMapPath, "utf8");
+    const importMap = fs.readFileSync(adminImportMapPath, "utf-8");
 
     for (const expected of [
       "PagesNativeListView",

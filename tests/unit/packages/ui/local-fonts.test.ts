@@ -24,7 +24,7 @@ describe.each(["admin", "donor", "missionary"])(
     it("uses the shared font export without a Google compiler dependency", () => {
       const source = readFileSync(
         resolve(`apps/${app}/app/layout.tsx`),
-        "utf8",
+        "utf-8",
       );
 
       expect(source).not.toContain("next/font/google");
@@ -64,7 +64,10 @@ describe("reviewed app font assets", () => {
   });
 
   it("matches the fallback sources and metric descriptors in the manifest", () => {
-    const stylesheet = readFileSync(resolve(fontRoot, "fallbacks.css"), "utf8");
+    const stylesheet = readFileSync(
+      resolve(fontRoot, "fallbacks.css"),
+      "utf-8",
+    );
 
     const faces = [...stylesheet.matchAll(/@font-face\s*\{([^}]+)\}/g)].map(
       (match) =>
@@ -160,7 +163,7 @@ describe("supported local font declarations", () => {
 
   it("exposes the shared package entry used by each root layout", () => {
     const pkg = JSON.parse(
-      readFileSync(resolve("packages/ui/package.json"), "utf8"),
+      readFileSync(resolve("packages/ui/package.json"), "utf-8"),
     );
 
     expect(pkg.exports["./fonts"]).toBe("./fonts/index.ts");

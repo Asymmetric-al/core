@@ -285,7 +285,7 @@ export async function applyComponentsBuildCompatibility(targetRoot) {
     throw new Error("Components-build rules must be a real directory");
   }
 
-  const guidance = JSON.parse(await readFile(guidanceUrl, "utf8"));
+  const guidance = JSON.parse(await readFile(guidanceUrl, "utf-8"));
 
   if (
     [...guidance.replacements, ...guidance.tableRows].some(
@@ -307,7 +307,7 @@ export async function applyComponentsBuildCompatibility(targetRoot) {
       );
     }
 
-    const before = await readFile(file, "utf8");
+    const before = await readFile(file, "utf-8");
     let after = before;
 
     for (const rule of guidance.replacements.filter(
@@ -344,7 +344,7 @@ export async function applyComponentsBuildCompatibility(targetRoot) {
   // Validate the complete known surface before publishing any adapted document.
   for (const { file, before, after } of prepared) {
     if (before !== after) {
-      await writeFile(file, after, "utf8");
+      await writeFile(file, after, "utf-8");
     }
   }
 }

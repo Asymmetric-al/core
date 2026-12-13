@@ -8,7 +8,7 @@ const DEVELOPMENT = "pnmlrbgjiqzzsthsoikm";
 
 const CA = readFileSync(
   "tests/unit/scripts/release/fixtures/ca/ca.crt",
-  "utf8",
+  "utf-8",
 );
 
 const TENANT_A = "00000000-0000-0000-0000-000000000001";
@@ -335,7 +335,7 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
       }
 
       visited.add(current);
-      const source = readFileSync(current, "utf8");
+      const source = readFileSync(current, "utf-8");
 
       for (const match of source.matchAll(relativeImportPattern)) {
         const spec = match[1]!;
@@ -365,7 +365,7 @@ describe("AL-2671 (#2874 item 3): small release environment module", () => {
       "scripts/cms/lib/postgres.mjs",
       "scripts/cms/lib/migration-target.mjs",
     ]) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       expect(text, file).not.toContain("release-database.mjs");
       expect(text, file).toContain("release-environment.mjs");
     }

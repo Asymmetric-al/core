@@ -14,7 +14,7 @@ import * as W from "../issue-2158/workflow-yaml";
 
 const CI = ".github/workflows/ci.yml";
 const ID = "acceptance-tests";
-const doc = () => W.parseWorkflowSource(readFileSync(CI, "utf8"));
+const doc = () => W.parseWorkflowSource(readFileSync(CI, "utf-8"));
 const jobs = () => W.workflowJobs(doc(), CI);
 const job = () => jobs()[ID]!;
 const gate = () => jobs()["ci-gate"]!;
@@ -71,11 +71,11 @@ describe("#2153 criterion 1: a check named exactly acceptance-tests runs the sui
     expect(job()["timeout-minutes"]).toBe(15);
   });
   it("package.json test:acceptance is the fail-closed runner, never --passWithNoTests", () => {
-    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+    const pkg = JSON.parse(readFileSync("package.json", "utf-8"));
     expect(pkg.scripts["test:acceptance"]).toBe(
       "node scripts/verify/acceptance-tests.mjs",
     );
-    const runner = readFileSync("scripts/verify/acceptance-tests.mjs", "utf8");
+    const runner = readFileSync("scripts/verify/acceptance-tests.mjs", "utf-8");
     expect(runner + JSON.stringify(job())).not.toMatch(/passWithNoTests/i);
   });
 });

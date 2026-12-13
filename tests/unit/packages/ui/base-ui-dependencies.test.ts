@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 const root = path.resolve(__dirname, "../../../..");
 
 const uiManifest = JSON.parse(
-  readFileSync(path.join(root, "packages/ui/package.json"), "utf8"),
+  readFileSync(path.join(root, "packages/ui/package.json"), "utf-8"),
 );
 
 const version: string = uiManifest.dependencies["@base-ui/react"];
@@ -24,7 +24,7 @@ describe("Base UI dependency contract", () => {
     const mismatches: string[] = [];
 
     for (const file of manifests) {
-      const manifest = JSON.parse(readFileSync(path.join(root, file), "utf8"));
+      const manifest = JSON.parse(readFileSync(path.join(root, file), "utf-8"));
 
       for (const section of [
         "dependencies",
@@ -41,7 +41,7 @@ describe("Base UI dependency contract", () => {
     }
 
     expect(mismatches).toEqual([]);
-    const lock = readFileSync(path.join(root, "bun.lock"), "utf8");
+    const lock = readFileSync(path.join(root, "bun.lock"), "utf-8");
     expect(lock).toContain(`"@base-ui/react": ["@base-ui/react@${version}"`);
   });
 
@@ -54,7 +54,7 @@ describe("Base UI dependency contract", () => {
     const offenders: string[] = [];
 
     for (const file of manifests) {
-      const manifest = JSON.parse(readFileSync(path.join(root, file), "utf8"));
+      const manifest = JSON.parse(readFileSync(path.join(root, file), "utf-8"));
 
       for (const section of [
         "dependencies",

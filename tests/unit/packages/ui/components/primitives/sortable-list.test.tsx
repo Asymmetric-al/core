@@ -457,7 +457,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
         console.log(renderToString(h(SortableList, { "aria-label": "Fruit", defaultValue: ["apple", "pear", "plum"] }, ({ order }) => order.map((id) => h(SortableListItem, { key: id, value: id, label: names[id] }, h(SortableListHandle, { "aria-label": "Reorder " + names[id] }), h("span", null, names[id]))))));
       `,
       ],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: process.cwd(), encoding: "utf-8" },
     ).trim();
     document.body.append(container);
 

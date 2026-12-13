@@ -22,7 +22,7 @@ export const READY_SITE_A = `ready-site-a.localhost:${PORT}`;
 export const HOME_A_NAME = "home-a.localhost";
 
 export function sqlHost(host: string): string | null {
-  if (Buffer.byteLength(host, "utf8") > 300) {
+  if (Buffer.byteLength(host, "utf-8") > 300) {
     return null;
   }
 

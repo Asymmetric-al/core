@@ -124,7 +124,7 @@ function markedFiles(
     }
 
     try {
-      if (readFileSync(full, "utf8").includes(marker)) {
+      if (readFileSync(full, "utf-8").includes(marker)) {
         out.push(full);
       }
     } catch {

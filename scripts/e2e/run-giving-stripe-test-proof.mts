@@ -235,7 +235,7 @@ export function readProofFile<T>(
   let text: string;
 
   try {
-    text = readFileSync(file, "utf8");
+    text = readFileSync(file, "utf-8");
   } catch (error) {
     throw new Error(
       `${name} is there but cannot be read (${(error as NodeJS.ErrnoException).code ?? "no error code"})`,
@@ -504,7 +504,7 @@ export type StatusRun = (
 const runStatus: StatusRun = (command, args) =>
   spawnSync(command, [...args], {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 
@@ -537,7 +537,7 @@ export type CliRun = (
 const runCli: CliRun = (command, args, env) =>
   spawnSync(command, [...args], {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     env,
     shell: false,
   });
@@ -668,7 +668,7 @@ function piped(
       emit(rest);
     };
 
-    stream.setEncoding("utf8");
+    stream.setEncoding("utf-8");
     stream.on("data", (chunk: string) => {
       carry += chunk;
       let end = carry.indexOf("\n");
@@ -905,7 +905,7 @@ function processTable(): ProcessEntry[] {
     }
 
     try {
-      const stat = readFileSync(`/proc/${name}/stat`, "utf8");
+      const stat = readFileSync(`/proc/${name}/stat`, "utf-8");
       const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
       entries.push({
         pid: Number(name),
@@ -1040,7 +1040,7 @@ export function processSweep(
 }
 
 function oneMinuteLoad(): number {
-  return Number(readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
+  return Number(readFileSync("/proc/loadavg", "utf-8").split(" ")[0]);
 }
 
 export async function waitForQuietOrFail(
@@ -1377,7 +1377,7 @@ export function redactEvidence(dir: string, redact: (text: string) => string) {
     if (entry.isDirectory()) {
       redactEvidence(file, redact);
     } else if (entry.isFile() && !entry.name.endsWith(".png")) {
-      writeFileSync(file, redact(readFileSync(file, "utf8")));
+      writeFileSync(file, redact(readFileSync(file, "utf-8")));
     }
   }
 }
@@ -1684,7 +1684,7 @@ export async function main(
   if (existsSync(rawReport)) {
     writeFileSync(
       path.join(evidence, "playwright.json"),
-      readFileSync(rawReport, "utf8"),
+      readFileSync(rawReport, "utf-8"),
     );
   }
 

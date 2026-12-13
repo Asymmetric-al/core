@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-const text = (f: string) => readFileSync(f, "utf8");
+const text = (f: string) => readFileSync(f, "utf-8");
 const flat = (s: string) => s.replace(/\s+/g, " ");
 const md = () => text("docs/ci.md");
 

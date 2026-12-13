@@ -304,7 +304,7 @@ export function readCoverageCaveat(rootDir, { notBefore = 0 } = {}) {
       return "Coverage unavailable: summary predates this run.";
     }
 
-    const summary = JSON.parse(readFileSync(summaryPath, "utf8"));
+    const summary = JSON.parse(readFileSync(summaryPath, "utf-8"));
     const measured = [];
 
     for (const name of ["lines", "statements", "branches", "functions"]) {
@@ -345,7 +345,7 @@ function uniqueFailureFiles(failures) {
 function runCommand(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: options.env ?? process.env,
     maxBuffer: MAX_BUFFER_BYTES,
     shell: options.shell ?? false,
@@ -604,8 +604,8 @@ async function main() {
   mkdirSync(reportDir, { recursive: true });
   const markdownPath = path.join(reportDir, "latest.md");
   const jsonPath = path.join(reportDir, "latest.json");
-  writeFileSync(markdownPath, markdown, "utf8");
-  writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+  writeFileSync(markdownPath, markdown, "utf-8");
+  writeFileSync(jsonPath, `${JSON.stringify(report, null, 2)}\n`, "utf-8");
 
   console.log("\n==> Unit feedback report");
   console.log(markdown);

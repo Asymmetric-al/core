@@ -140,7 +140,7 @@ describe("#2257 criterion 9: widening is inert", () => {
     const files = execFileSync(
       "git",
       ["grep", "-lE", pattern, "--", MIG, "packages", "apps"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     )
       .split("\n")
       .filter((f) => f && f !== CONCEPTS && !f.endsWith(NEW));

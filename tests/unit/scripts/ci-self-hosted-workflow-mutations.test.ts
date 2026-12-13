@@ -112,7 +112,7 @@ const RUNNER_ARGV = ["bash", ["--noprofile", "--norc", "-eo", "pipefail"]];
 
 const PROXMOX_FROM_JSON = `fromJSON('["self-hosted", "linux", "x64", "proxmox"]')`;
 
-const source = (file: WorkflowPath): string => readFileSync(file, "utf8");
+const source = (file: WorkflowPath): string => readFileSync(file, "utf-8");
 
 /**
  * Replace every `from` with `to`, asserting the hit count so a drifted
@@ -3211,7 +3211,7 @@ describe("repair 9: the migrate 'Verify document-cutover reader role (real stack
     // sibling: it is recognised by its exact run text, and its script must
     // read DATABASE_URL.
     const SEED_COUNTS = "node scripts/verify/seed-counts.mjs";
-    expect(readFileSync("scripts/verify/seed-counts.mjs", "utf8")).toMatch(
+    expect(readFileSync("scripts/verify/seed-counts.mjs", "utf-8")).toMatch(
       /env\.DATABASE_URL/,
     );
 
@@ -3727,7 +3727,7 @@ describe.each(PROGRAM_SHARDS)(
     });
 
     it("neither the step nor the Vitest config lets an empty run pass", () => {
-      expect(RUN + readFileSync("vitest.config.mts", "utf8")).not.toMatch(
+      expect(RUN + readFileSync("vitest.config.mts", "utf-8")).not.toMatch(
         /passWithNoTests/i,
       );
       expect(RUN).not.toMatch(/shopt|set -o|nullglob|\|\||;/);
@@ -3755,7 +3755,7 @@ describe.each(PROGRAM_SHARDS)(
         const result = spawnSync(
           "bash",
           ["--noprofile", "--norc", "-eo", "pipefail", "-c", command],
-          { env, encoding: "utf8", timeout: 120_000 },
+          { env, encoding: "utf-8", timeout: 120_000 },
         );
 
         expect(result.status, `${result.stdout}\n${result.stderr}`).not.toBe(0);

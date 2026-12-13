@@ -75,7 +75,7 @@ it("keeps protected bytes and ordering, but formats the currency mirror", async 
           mode,
           ".",
         ],
-        { cwd: root, encoding: "utf8" },
+        { cwd: root, encoding: "utf-8" },
       );
 
     const listed = run("--list-different");
@@ -90,15 +90,15 @@ it("keeps protected bytes and ordering, but formats the currency mirror", async 
     expect(written.status, written.stderr).toBe(0);
 
     for (const file of protectedPaths) {
-      expect(await readFile(path.join(root, file), "utf8")).toBe(
+      expect(await readFile(path.join(root, file), "utf-8")).toBe(
         "const  value=1\r\n",
       );
     }
 
-    expect(await readFile(path.join(root, mirror), "utf8")).toBe(
+    expect(await readFile(path.join(root, mirror), "utf-8")).toBe(
       "const value = 1;\n",
     );
-    expect(await readFile(path.join(root, "source.tsx"), "utf8")).toMatch(
+    expect(await readFile(path.join(root, "source.tsx"), "utf-8")).toMatch(
       /from "\.\/z";\nimport .*from "\.\/a";[\s\S]*className="p-2 flex"/u,
     );
   } finally {

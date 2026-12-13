@@ -133,7 +133,7 @@ export const INDEXES: Record<string, string[]> = {
 };
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL with `--` line comments removed. */
 export const code = (sql: string) => sql.replace(/--[^\n]*/g, "");

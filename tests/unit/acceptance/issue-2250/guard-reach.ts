@@ -23,7 +23,7 @@ const fragmentSchema = z.object({
 });
 
 function readFragment(path: string): z.infer<typeof fragmentSchema> {
-  const text = readFileSync(path, "utf8");
+  const text = readFileSync(path, "utf-8");
   let value: unknown;
 
   try {

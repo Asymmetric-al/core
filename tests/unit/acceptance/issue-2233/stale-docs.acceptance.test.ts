@@ -30,12 +30,12 @@ const INVENTORY =
 const RESTORE_SCRIPT = "scripts/verify/backup-restore-proof.mjs";
 
 const jobs = W.workflowJobs(
-  W.parseWorkflowSource(readFileSync(CII, "utf8")),
+  W.parseWorkflowSource(readFileSync(CII, "utf-8")),
   CII,
 );
 
-const guide = readFileSync(GUIDE, "utf8");
-const inventoryRaw = readFileSync(INVENTORY, "utf8");
+const guide = readFileSync(GUIDE, "utf-8");
+const inventoryRaw = readFileSync(INVENTORY, "utf-8");
 
 const DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
@@ -234,7 +234,7 @@ describe("#2233 C6: the restore transport smoke item keeps Docker Hub", () => {
     expect(item).toStrictEqual(RESTORE_ITEM);
   });
   it("its selector still matches the image backup-restore-proof.mjs pulls", () => {
-    const script = readFileSync(RESTORE_SCRIPT, "utf8");
+    const script = readFileSync(RESTORE_SCRIPT, "utf-8");
 
     const pulled = /"([^"\s]*postgres:[^"\s]+@sha256:[0-9a-f]{64})"/.exec(
       script,

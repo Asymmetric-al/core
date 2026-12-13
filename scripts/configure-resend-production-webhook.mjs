@@ -267,7 +267,7 @@ export function appendGithubEnvSecret({ githubEnvPath, name, value }) {
     throw new Error(`Invalid GitHub env variable name: ${name}`);
   }
 
-  appendFileSync(githubEnvPath, `${name}=${value}\n`, "utf8");
+  appendFileSync(githubEnvPath, `${name}=${value}\n`, "utf-8");
 
   return true;
 }

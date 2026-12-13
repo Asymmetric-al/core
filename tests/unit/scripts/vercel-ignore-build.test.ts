@@ -152,7 +152,7 @@ describe.each([false, true])(
       return execFileSync("git", args, {
         cwd: root,
         env: fixtureEnv,
-        encoding: "utf8",
+        encoding: "utf-8",
       }).trim();
     }
 
@@ -177,7 +177,7 @@ describe.each([false, true])(
       return spawnSync(process.execPath, [script, app], {
         cwd: root,
         env,
-        encoding: "utf8",
+        encoding: "utf-8",
       });
     }
 
@@ -187,7 +187,7 @@ describe.each([false, true])(
       execFileSync("git", ["init", "--quiet", foreign], { env: baseEnv });
       foreignConfigBefore = readFileSync(
         path.join(foreign, ".git/config"),
-        "utf8",
+        "utf-8",
       );
       fixtureEnv = repositoryGitEnvironment(
         hookEnvironment
@@ -234,13 +234,13 @@ describe.each([false, true])(
       }
     });
     it("keeps the foreign hook repository unchanged", () => {
-      expect(readFileSync(path.join(foreign, ".git/config"), "utf8")).toBe(
+      expect(readFileSync(path.join(foreign, ".git/config"), "utf-8")).toBe(
         foreignConfigBefore,
       );
       expect(
         execFileSync("git", ["-C", foreign, "ls-files"], {
           env: baseEnv,
-          encoding: "utf8",
+          encoding: "utf-8",
         }),
       ).toBe("");
     });

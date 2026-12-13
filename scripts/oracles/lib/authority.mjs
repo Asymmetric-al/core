@@ -84,7 +84,7 @@ export function parseCitations(authority) {
     });
 }
 
-const read = (root, file) => readFileSync(path.join(root, file), "utf8");
+const read = (root, file) => readFileSync(path.join(root, file), "utf-8");
 
 async function requirementProblems(root, citation, match) {
   const [, file, capability, heading] = match;

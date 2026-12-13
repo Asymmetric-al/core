@@ -294,7 +294,7 @@ describe("live repository state", () => {
 
   it("keeps the committed bun.lock on lockfileVersion 1", () => {
     const lock = parseBunLock(
-      readFileSync(path.join(process.cwd(), "bun.lock"), "utf8"),
+      readFileSync(path.join(process.cwd(), "bun.lock"), "utf-8"),
     );
 
     expect(lock.lockfileVersion).toBe(1);

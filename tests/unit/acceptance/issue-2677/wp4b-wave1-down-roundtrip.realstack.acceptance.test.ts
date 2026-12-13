@@ -32,7 +32,7 @@ async function wave3PolicyName(db: pg.Client) {
 }
 
 function extractDownSql(filePath: string) {
-  const raw = readFileSync(filePath, "utf8");
+  const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
 
   const start = lines.findIndex((line) =>
@@ -60,7 +60,7 @@ function extractDownSql(filePath: string) {
 }
 
 function extractUpBodySql(filePath: string) {
-  const raw = readFileSync(filePath, "utf8");
+  const raw = readFileSync(filePath, "utf-8");
   const lines = raw.split(/\r?\n/);
   const beginIndex = lines.findIndex((line) => /^\s*BEGIN\s*;\s*$/i.test(line));
   let commitIndex = -1;

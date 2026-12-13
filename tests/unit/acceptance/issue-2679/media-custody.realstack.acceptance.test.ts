@@ -612,7 +612,7 @@ describe.skipIf(!ADMIN_URL)(
           __dirname,
           "../../../../supabase/migrations/20261123020000_media_custody.sql",
         ),
-        "utf8",
+        "utf-8",
       );
 
       const doBlockMatch = /DO \$\$[\s\S]*?END \$\$;/m.exec(migrationSql);

@@ -149,7 +149,7 @@ describe("AL-2681 #2857 item 77: contribution operations route returns 500 Inter
     expect(
       readFileSync(
         `${root}apps/admin/app/api/admin/contribution-operations/[contributionId]/route.ts`,
-        "utf8",
+        "utf-8",
       ).trim(),
     ).toBe(
       'export { GET } from "@asym/api/admin/contribution-operations/route";',

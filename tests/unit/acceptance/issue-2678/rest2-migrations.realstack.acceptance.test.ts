@@ -78,7 +78,7 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", env, timeout: 120_000 },
+        { encoding: "utf-8", env, timeout: 120_000 },
       );
     };
 

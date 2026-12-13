@@ -102,7 +102,7 @@ function lint(
       "1",
       filename,
     ],
-    { cwd: directory, encoding: "utf8", shell: false, timeout: 60_000 },
+    { cwd: directory, encoding: "utf-8", shell: false, timeout: 60_000 },
   );
 
   if (result.error) {
@@ -153,7 +153,7 @@ describe("Ultracite anti-slop alias scopes", () => {
     }
 
     expect(hash(pristine), "unmodified upstream plugin").toBe(pristineHash);
-    expect(readFileSync(pristine, "utf8")).toContain(
+    expect(readFileSync(pristine, "utf-8")).toContain(
       "at commit " + bundleRevision + ".",
     );
     copyFileSync(pristine, patched);
@@ -190,7 +190,7 @@ describe("Ultracite anti-slop alias scopes", () => {
   );
 
   it("removes both obsolete substitution helpers", () => {
-    expect(readFileSync(patched, "utf8")).not.toMatch(
+    expect(readFileSync(patched, "utf-8")).not.toMatch(
       /resolvedSubstitutionArgument|isUnappliedReferenceTo/,
     );
   });

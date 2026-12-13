@@ -113,7 +113,7 @@ const fail = (message) => {
 
 const run = (command, argv, options = {}) =>
   execFileSync(command, argv, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -138,7 +138,7 @@ const asAdmin = (
       ...Object.entries(env).map(([key, value]) => `${key}=${value}`),
       ...argv,
     ],
-    { encoding: "utf8", cwd, input, timeout, maxBuffer },
+    { encoding: "utf-8", cwd, input, timeout, maxBuffer },
   );
 
 const tail = (result, size = 600) =>
@@ -153,7 +153,7 @@ const ADMIN = 1000;
 const ROOT_ID = 0;
 
 const ADMIN_GID = Number(
-  execFileSync("/usr/bin/id", ["-g", "admin"], { encoding: "utf8" }).trim(),
+  execFileSync("/usr/bin/id", ["-g", "admin"], { encoding: "utf-8" }).trim(),
 );
 
 // --- Preflight: the actual target and pinned identities ----------------------
@@ -196,7 +196,7 @@ const imageId = String(
   spawnSync(
     "/usr/bin/docker",
     ["image", "inspect", "--format", "{{.Id}}", IMAGE_TAG],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   ).stdout ?? "",
 ).trim();
 
@@ -228,7 +228,7 @@ let previous = null;
 
 if (existsSync(releaseFile)) {
   try {
-    previous = JSON.parse(readFileSync(releaseFile, "utf8"));
+    previous = JSON.parse(readFileSync(releaseFile, "utf-8"));
   } catch {
     fail(`the installed release record ${releaseFile} is unreadable`);
   }
@@ -314,7 +314,7 @@ let nativeIdentity;
 
 try {
   const existing = existsSync(configFile)
-    ? JSON.parse(readFileSync(configFile, "utf8"))
+    ? JSON.parse(readFileSync(configFile, "utf-8"))
     : {};
 
   factoryConfig = buildFactoryConfig({
@@ -731,14 +731,14 @@ chmodSync(HOME, 0o700);
 const installedSettings = Object.fromEntries(
   ROLE_SETTING_FILES.map((name) => [
     name,
-    readFileSync(posix.join(CONTROL, name), "utf8"),
+    readFileSync(posix.join(CONTROL, name), "utf-8"),
   ]),
 );
 
 if (
   settingsDigest(installedSettings, {
     managed: managedPolicyFiles(),
-    archonHome: readFileSync(posix.join(HOME, "config.yaml"), "utf8"),
+    archonHome: readFileSync(posix.join(HOME, "config.yaml"), "utf-8"),
   }) !== roleSettingsDigest
 ) {
   fail("the installed settings do not match what was verified");
@@ -853,7 +853,7 @@ if (factoryDoc.status === 0 && JSON.parse(factoryDoc.stdout).value === null) {
 // --- Release record: written only after every piece was verified -------------
 function hostVersions() {
   const first = (command, argv) => {
-    const result = spawnSync(command, argv, { encoding: "utf8" });
+    const result = spawnSync(command, argv, { encoding: "utf-8" });
 
     return result.status === 0
       ? String(result.stdout).trim().split("\n")[0].slice(0, 200)
@@ -862,7 +862,7 @@ function hostVersions() {
 
   const osRelease = existsSync("/etc/os-release")
     ? (/^PRETTY_NAME="?([^"\n]*)"?$/m.exec(
-        readFileSync("/etc/os-release", "utf8"),
+        readFileSync("/etc/os-release", "utf-8"),
       )?.[1] ?? null)
     : null;
 
@@ -988,7 +988,7 @@ const checkOf = (name, result, required = true) => ({
 const engine = spawnSync(
   "/usr/bin/systemctl",
   ["is-active", "core-archon.service"],
-  { encoding: "utf8" },
+  { encoding: "utf-8" },
 );
 
 let health = {

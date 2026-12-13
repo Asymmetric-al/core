@@ -76,7 +76,7 @@ afterAll(() =>
   temps.forEach((d) => rmSync(d, { recursive: true, force: true })),
 );
 
-const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+const json = (file: string) => JSON.parse(readFileSync(file, "utf-8"));
 
 const isWorkerId = (r: Row) =>
   r.record_type === "missionaries" && r.field_key === "id";

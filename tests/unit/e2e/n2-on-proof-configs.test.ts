@@ -90,7 +90,7 @@ describe("the on-mode proof runs only through its own command and configuration"
   it("is started only by its package script", () => {
     const scripts = (
       JSON.parse(
-        readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
+        readFileSync(path.join(process.cwd(), "package.json"), "utf-8"),
       ) as { scripts: Record<string, string> }
     ).scripts;
 
@@ -243,7 +243,7 @@ describe("the runner names the seed's organizations and people by their slugs an
   it("holds no organization or person ID of its own", () => {
     const source = readFileSync(
       path.join(process.cwd(), "scripts/e2e/run-n2-on-proof.mts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(

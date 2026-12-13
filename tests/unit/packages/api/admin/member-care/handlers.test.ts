@@ -127,7 +127,7 @@ describe("Member Care handlers contract, Zod validation, and static 500 error is
   });
 
   it("contains zero use cache directives in reads/member-care.ts", () => {
-    const src = readFileSync("packages/api/src/reads/member-care.ts", "utf8");
+    const src = readFileSync("packages/api/src/reads/member-care.ts", "utf-8");
     expect(src).not.toMatch(/["']use cache["']/);
     expect(src).not.toContain("getAdminClient");
     expect(src).not.toContain("actorIsSuperAdmin");

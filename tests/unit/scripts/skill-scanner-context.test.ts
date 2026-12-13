@@ -57,7 +57,7 @@ function execute(file: string) {
       ? "bash"
       : process.execPath;
 
-  const result = spawnSync(command, [file], { encoding: "utf8" });
+  const result = spawnSync(command, [file], { encoding: "utf-8" });
 
   return { exit: result.status, stdout: result.stdout, stderr: result.stderr };
 }
@@ -121,7 +121,7 @@ describe("skill scanner context preservation", () => {
             `scripts/${script}`,
             ...(operation === "refresh" ? ["--only=anthonyshew/dotfiles"] : []),
           ],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         );
 
       const result = invoke();
@@ -132,7 +132,7 @@ describe("skill scanner context preservation", () => {
           after = path.join(destination, file);
 
         if (file.endsWith(".tsx")) {
-          expect(jsxMarkup(await readFile(after, "utf8"))).toBe(
+          expect(jsxMarkup(await readFile(after, "utf-8"))).toBe(
             jsxMarkup(original),
           );
         } else {
@@ -144,13 +144,13 @@ describe("skill scanner context preservation", () => {
 
       expect(
         jsxMarkup(
-          await readFile(path.join(destination, "legacy-jsx.tsx"), "utf8"),
+          await readFile(path.join(destination, "legacy-jsx.tsx"), "utf-8"),
         ),
       ).toBe(jsxMarkup(samples["jsx.tsx"]));
 
       const transformedMarkdown = await readFile(
         path.join(destination, "examples.md"),
-        "utf8",
+        "utf-8",
       );
 
       const blocks = [
@@ -167,17 +167,17 @@ describe("skill scanner context preservation", () => {
       expect(blocks[2]![1]).toBe(samples["heredoc.sh"]);
       expect(blocks[3]![1]).toBe(samples["template.mjs"]);
       expect(
-        await readFile(path.join(destination, "simple.py"), "utf8"),
+        await readFile(path.join(destination, "simple.py"), "utf-8"),
       ).toContain(`# ${pragma}`);
 
       const first = await readFile(
         path.join(destination, "examples.md"),
-        "utf8",
+        "utf-8",
       );
 
       expect(invoke().status).toBe(0);
       expect(
-        await readFile(path.join(destination, "examples.md"), "utf8"),
+        await readFile(path.join(destination, "examples.md"), "utf-8"),
       ).toBe(first);
     },
   );
@@ -326,7 +326,7 @@ function parseYaml(file: string) {
       "console.log(JSON.stringify(Bun.YAML.parse(await Bun.file(process.argv.at(-1)).text())))",
       file,
     ],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   );
 
   return { exit: result.status, stdout: result.stdout, stderr: result.stderr };
@@ -391,7 +391,7 @@ it.each(
           `scripts/${script}`,
           ...(operation === "refresh" ? ["--only=anthonyshew/dotfiles"] : []),
         ],
-        { cwd: root, encoding: "utf8" },
+        { cwd: root, encoding: "utf-8" },
       );
 
     const result = invoke();
@@ -402,21 +402,21 @@ it.each(
     expect(baseline.stderr).toBe("");
     expect(baseline.stdout).toContain(token);
     expect(semantics(path.join(destination, file))).toEqual(baseline);
-    expect(await readFile(path.join(destination, file), "utf8")).toBe(content);
-    expect(await readFile(path.join(destination, "payload.md"), "utf8")).toBe(
+    expect(await readFile(path.join(destination, file), "utf-8")).toBe(content);
+    expect(await readFile(path.join(destination, "payload.md"), "utf-8")).toBe(
       markdown,
     );
 
     if (extension === "yaml") {
       expect(
-        await readFile(path.join(destination, "frontmatter.md"), "utf8"),
+        await readFile(path.join(destination, "frontmatter.md"), "utf-8"),
       ).toBe(`---\n${content}---\n\n# Payload\n`);
     }
 
     for (const control of ["ordinary.sh", "ordinary.yaml"]) {
-      expect(await readFile(path.join(destination, control), "utf8")).toContain(
-        `# ${pragma}`,
-      );
+      expect(
+        await readFile(path.join(destination, control), "utf-8"),
+      ).toContain(`# ${pragma}`);
       const inspect = control.endsWith(".yaml") ? parseYaml : execute;
       const ordinary = inspect(path.join(source, control));
       expect(ordinary.exit, ordinary.stderr).toBe(0);

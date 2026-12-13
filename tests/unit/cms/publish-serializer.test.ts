@@ -28,7 +28,7 @@ describe("AL-2680 publish serializer", () => {
   it("never imports isomorphic-dompurify, jsdom, or html/sanitize", () => {
     const source = readFileSync(
       "apps/admin/src/cms/publish-serializer.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/isomorphic-dompurify|jsdom|html\/sanitize/);

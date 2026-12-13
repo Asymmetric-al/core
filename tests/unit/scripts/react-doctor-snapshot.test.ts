@@ -67,7 +67,7 @@ describe("React Doctor disposable source snapshots", () => {
         env: repositoryGitEnvironment(),
       });
       const gitConfig = path.join(root, ".git/config");
-      const configBefore = readFileSync(gitConfig, "utf8");
+      const configBefore = readFileSync(gitConfig, "utf-8");
 
       if (hookEnvironment) {
         const foreign = fixture().root;
@@ -98,7 +98,7 @@ describe("React Doctor disposable source snapshots", () => {
       expect(() => assertAuditSourcesUnchanged({ root, expected })).toThrow(
         /changed/i,
       );
-      expect(readFileSync(gitConfig, "utf8")).toBe(configBefore);
+      expect(readFileSync(gitConfig, "utf-8")).toBe(configBefore);
     },
   );
 
@@ -161,7 +161,7 @@ describe("React Doctor disposable source snapshots", () => {
       "rewritten by scanner",
     );
     expect(
-      readFileSync(path.join(root, "apps/admin/component.tsx"), "utf8"),
+      readFileSync(path.join(root, "apps/admin/component.tsx"), "utf-8"),
     ).toContain("eslint-disable");
     expect(
       realpathSync(path.join(snapshot, "apps/admin/component.tsx")),
@@ -175,7 +175,7 @@ describe("React Doctor disposable source snapshots", () => {
     expect(() =>
       runReactDoctorAudit({ root, outputDirectory: output }),
     ).toThrow(/fresh|empty|already/i);
-    expect(readFileSync(path.join(output, "scans.json"), "utf8")).toBe(
+    expect(readFileSync(path.join(output, "scans.json"), "utf-8")).toBe(
       "previous evidence",
     );
   });
@@ -190,11 +190,11 @@ describe("React Doctor disposable source snapshots", () => {
     });
     expect(
       JSON.parse(
-        readFileSync(path.join(snapshot, "doctor.config.json"), "utf8"),
+        readFileSync(path.join(snapshot, "doctor.config.json"), "utf-8"),
       ).rules["react-doctor/react-in-jsx-scope"],
     ).toBe("warn");
     expect(
-      JSON.parse(readFileSync(path.join(root, "doctor.config.json"), "utf8"))
+      JSON.parse(readFileSync(path.join(root, "doctor.config.json"), "utf-8"))
         .rules["react-doctor/react-in-jsx-scope"],
     ).toBe("off");
   });

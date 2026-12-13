@@ -127,7 +127,7 @@ export function releaseRoutes(app, { root = ROOT } = {}) {
 export function checkoutCommit({ root = ROOT } = {}) {
   const result = spawnSync("git", ["rev-parse", "HEAD"], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   const commit = result.status === 0 ? result.stdout.trim() : "";

@@ -64,7 +64,7 @@ process.stdout.write(${JSON.stringify(out)});
   return {
     bin,
     call: () =>
-      JSON.parse(readFileSync(log, "utf8")) as {
+      JSON.parse(readFileSync(log, "utf-8")) as {
         args: string[];
         password: string | null;
         service: string | null;
@@ -431,20 +431,20 @@ describe("every local-database decision calls the one helper", () => {
     "scripts/cms/qualify-payload-pin.mjs",
     "scripts/release/lib/database-target.mjs",
   ])("%s calls isLoopbackDatabaseUrl and lists no host", (file) => {
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
     expect(source).toMatch(/\bisLoopbackDatabaseUrl\(/);
     expect(source).not.toMatch(/["'](?:localhost|127\.0\.0\.1|\[?::1\]?)["']/);
     expect(source).not.toMatch(/127\\\./);
   });
 
   it("scripts/seed-demo.sh asks the JavaScript decision instead of parsing the URL", () => {
-    const source = readFileSync("scripts/seed-demo.sh", "utf8");
+    const source = readFileSync("scripts/seed-demo.sh", "utf-8");
     expect(source).toMatch(/node "[^"]*lib\/local-database\.mjs" admit /);
     expect(source).not.toMatch(/127\\\.|BASH_REMATCH/);
   });
 
   it("scripts/seed-demo.sh starts psql only through the shared runner", () => {
-    const source = readFileSync("scripts/seed-demo.sh", "utf8");
+    const source = readFileSync("scripts/seed-demo.sh", "utf-8");
     expect(source).toMatch(
       /node "[^"]*lib\/local-database\.mjs" psql SUPABASE_DB_URL /,
     );
@@ -453,7 +453,7 @@ describe("every local-database decision calls the one helper", () => {
 
   it("scripts/AGENTS.md and the helper's header name the seam", () => {
     for (const file of ["scripts/AGENTS.md", "scripts/lib/psql.mjs"]) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       expect(text).toContain("isLoopbackDatabaseUrl");
       expect(text).toContain("packages/env/src/database-url.mjs");
       expect(text).toContain("spawnPsql");
@@ -477,7 +477,7 @@ describe("the three callers use the shared runner", () => {
     "scripts/verify/field-policy-census.mjs",
     "scripts/lib/environment-marker.mjs",
   ])("%s imports it and spawns nothing itself", (file) => {
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
     expect(source).toMatch(/from "\.\.\/lib\/psql\.mjs"|from "\.\/psql\.mjs"/);
     expect(source).not.toContain("spawnSync");
     expect(source).not.toMatch(/LOOPBACK|LOCAL_HOSTS/);

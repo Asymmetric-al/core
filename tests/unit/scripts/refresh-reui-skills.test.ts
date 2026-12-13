@@ -137,7 +137,7 @@ function run(root: string, args: string[], extraEnv: NodeJS.ProcessEnv = {}) {
     [path.join(root, "scripts", scriptName), ...args],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 10_000,
       env: { ...process.env, ...extraEnv },
     },
@@ -172,7 +172,7 @@ describe("ReUI skill refresh staging", () => {
     expect(result.output).toContain(
       path.join(physicalTemp, stagedDirectories[0]!),
     );
-    expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf8")).toBe(
+    expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf-8")).toBe(
       originalSkill,
     );
   });
@@ -193,9 +193,9 @@ describe("ReUI skill refresh staging", () => {
 
     expect(result.status).toBe(0);
     expect(
-      await readFile(path.join(f.output, "agents/openai.yaml"), "utf8"),
+      await readFile(path.join(f.output, "agents/openai.yaml"), "utf-8"),
     ).toBe(metadata);
-    expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf8")).toBe(
+    expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf-8")).toBe(
       originalSkill,
     );
   });
@@ -226,7 +226,7 @@ describe("ReUI skill refresh staging", () => {
 
     expect(result.status, result.output).toBe(0);
     expect(
-      await readFile(path.join(f.output, "agents/openai.yaml"), "utf8"),
+      await readFile(path.join(f.output, "agents/openai.yaml"), "utf-8"),
     ).toBe(metadata);
   });
 
@@ -277,9 +277,9 @@ describe("ReUI skill refresh staging", () => {
         expect(result.status, result.output).not.toBe(0);
         expect(result.output).toContain("invalid display value");
         expect(existsSync(f.output)).toBe(false);
-        expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf8")).toBe(
-          originalSkill,
-        );
+        expect(
+          await readFile(path.join(f.canonical, "SKILL.md"), "utf-8"),
+        ).toBe(originalSkill);
       }
     },
   );
@@ -316,7 +316,7 @@ describe("ReUI skill refresh staging", () => {
 
       expect(result.status).not.toBe(0);
       expect(existsSync(f.output)).toBe(false);
-      expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf8")).toBe(
+      expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf-8")).toBe(
         originalSkill,
       );
     },
@@ -332,7 +332,12 @@ describe("ReUI skill refresh staging", () => {
 
     expect(result.status, result.output).toBe(0);
     expect(result.output).toContain(f.output);
-    const stagedSkill = await readFile(path.join(f.output, "SKILL.md"), "utf8");
+
+    const stagedSkill = await readFile(
+      path.join(f.output, "SKILL.md"),
+      "utf-8",
+    );
+
     expect(stagedSkill).toContain(
       "description: Core-specific routing description.",
     );
@@ -345,24 +350,24 @@ describe("ReUI skill refresh staging", () => {
 
     const stagedRule = await readFile(
       path.join(f.output, "rules/workflow.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(stagedRule).toContain(
       `${begin}\nUse the shared UI package.\n${end}`,
     );
     expect(stagedRule).toContain("Fresh upstream rule.");
-    expect(await readFile(path.join(f.output, "tools.md"), "utf8")).toBe(
+    expect(await readFile(path.join(f.output, "tools.md"), "utf-8")).toBe(
       "# Fresh tool guidance\n",
     );
     expect(
-      await readFile(path.join(f.output, "references/docs.md"), "utf8"),
+      await readFile(path.join(f.output, "references/docs.md"), "utf-8"),
     ).toBe("Core documentation map.\n");
 
     const manifest = JSON.parse(
       await readFile(
         path.join(f.output, "references/upstream-manifest.json"),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -384,22 +389,25 @@ describe("ReUI skill refresh staging", () => {
 
     const upstream = await readFile(
       path.join(f.output, "references/upstream.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(upstream).toContain("upstream_version: abcdef1234");
     expect(upstream).toContain("Retain the manual review instructions.");
-    expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf8")).toBe(
+    expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf-8")).toBe(
       originalSkill,
     );
     expect(
-      await readFile(path.join(f.canonical, "rules/workflow.md"), "utf8"),
+      await readFile(path.join(f.canonical, "rules/workflow.md"), "utf-8"),
     ).toBe(originalRule);
-    expect(await readFile(path.join(f.root, ".mcp.json"), "utf8")).toBe(
+    expect(await readFile(path.join(f.root, ".mcp.json"), "utf-8")).toBe(
       "Existing MCP configuration.\n",
     );
     expect(
-      await readFile(path.join(f.root, ".agents/skills/reui/SKILL.md"), "utf8"),
+      await readFile(
+        path.join(f.root, ".agents/skills/reui/SKILL.md"),
+        "utf-8",
+      ),
     ).toBe("Existing generated mirror.\n");
     expect((await readdir(f.canonical)).sort()).toEqual([
       "SKILL.md",
@@ -433,7 +441,7 @@ describe("ReUI skill refresh staging", () => {
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toContain("unsafe file path");
       expect(existsSync(f.output)).toBe(false);
-      expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf8")).toBe(
+      expect(await readFile(path.join(f.canonical, "SKILL.md"), "utf-8")).toBe(
         originalSkill,
       );
     },
@@ -478,7 +486,10 @@ describe("ReUI skill refresh staging", () => {
     expect(result.output).toContain("protected skill tree");
     expect(existsSync(protectedOutput)).toBe(false);
     expect(
-      await readFile(path.join(f.root, ".agents/skills/reui/SKILL.md"), "utf8"),
+      await readFile(
+        path.join(f.root, ".agents/skills/reui/SKILL.md"),
+        "utf-8",
+      ),
     ).toBe("Existing generated mirror.\n");
   });
 
@@ -507,7 +518,7 @@ describe("ReUI skill refresh staging", () => {
     expect(result.output).toContain("protected skill tree");
     expect(existsSync(protectedOutput)).toBe(false);
     expect(await readdir(physicalTree)).toEqual(["keep.txt"]);
-    expect(await readFile(path.join(physicalTree, "keep.txt"), "utf8")).toBe(
+    expect(await readFile(path.join(physicalTree, "keep.txt"), "utf-8")).toBe(
       "Existing mirror data.\n",
     );
   });
@@ -530,7 +541,7 @@ describe("ReUI skill refresh staging", () => {
       expect(result.status, result.output).not.toBe(0);
       expect(result.output).toContain("duplicate file paths");
       expect(await readdir(f.output)).toEqual(["keep.txt"]);
-      expect(await readFile(path.join(f.output, "keep.txt"), "utf8")).toBe(
+      expect(await readFile(path.join(f.output, "keep.txt"), "utf-8")).toBe(
         "Existing user file.\n",
       );
     },
@@ -554,7 +565,7 @@ describe("ReUI skill refresh staging", () => {
     expect(result.output).toContain("case aliases");
     expect(existsSync(f.output)).toBe(false);
     expect(
-      await readFile(path.join(f.canonical, "rules/workflow.md"), "utf8"),
+      await readFile(path.join(f.canonical, "rules/workflow.md"), "utf-8"),
     ).toBe(originalRule);
   });
 
@@ -577,7 +588,7 @@ describe("ReUI skill refresh staging", () => {
       expect(result.status, result.output).not.toBe(0);
       expect(existsSync(f.output)).toBe(false);
       expect(
-        await readFile(path.join(f.canonical, "references/docs.md"), "utf8"),
+        await readFile(path.join(f.canonical, "references/docs.md"), "utf-8"),
       ).toBe("Core documentation map.\n");
     },
   );
@@ -594,7 +605,7 @@ describe("ReUI skill refresh staging", () => {
 
     expect(result.status, result.output).not.toBe(0);
     expect(await readdir(f.output)).toEqual(["keep.txt"]);
-    expect(await readFile(path.join(f.output, "keep.txt"), "utf8")).toBe(
+    expect(await readFile(path.join(f.output, "keep.txt"), "utf-8")).toBe(
       "Existing user file.\n",
     );
   });
@@ -673,7 +684,7 @@ describe("ReUI skill refresh staging", () => {
     expect(result.output).toContain("Core overlay was removed");
     expect(existsSync(f.output)).toBe(false);
     expect(
-      await readFile(path.join(f.canonical, "rules/workflow.md"), "utf8"),
+      await readFile(path.join(f.canonical, "rules/workflow.md"), "utf-8"),
     ).toBe(originalRule);
   });
 
@@ -689,7 +700,7 @@ describe("ReUI skill refresh staging", () => {
       "references/upstream-manifest.json",
     );
 
-    const previous = JSON.parse(await readFile(manifestFile, "utf8"));
+    const previous = JSON.parse(await readFile(manifestFile, "utf-8"));
     previous.files["rules/obsolete.md"] = {};
     await writeFile(manifestFile, JSON.stringify(previous));
 
@@ -701,7 +712,7 @@ describe("ReUI skill refresh staging", () => {
     expect(result.status, result.output).toBe(0);
     expect(existsSync(path.join(f.output, "rules/obsolete.md"))).toBe(false);
     expect(
-      await readFile(path.join(f.canonical, "rules/obsolete.md"), "utf8"),
+      await readFile(path.join(f.canonical, "rules/obsolete.md"), "utf-8"),
     ).toBe("Old upstream reference.\n");
   });
 
@@ -754,7 +765,7 @@ describe("ReUI skill refresh staging", () => {
       expect(result.output).toContain("symlink");
       expect(existsSync(f.output)).toBe(false);
       expect(await readdir(linked)).toEqual(["keep.txt"]);
-      expect(await readFile(path.join(linked, "keep.txt"), "utf8")).toBe(
+      expect(await readFile(path.join(linked, "keep.txt"), "utf-8")).toBe(
         "Keep target content.\n",
       );
     },

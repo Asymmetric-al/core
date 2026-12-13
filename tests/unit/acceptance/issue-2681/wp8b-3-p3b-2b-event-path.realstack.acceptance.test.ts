@@ -236,7 +236,7 @@ describe.skipIf(!ADMIN_URL)("inbound mail settings on PostgreSQL", () => {
   it("documents a true committed-state check and reloads the inbound schema after commit", async () => {
     const source = readFileSync(
       "supabase/migrations/20261221020000_inbound_mail_organization.sql",
-      "utf8",
+      "utf-8",
     );
 
     expect(source.trimEnd()).toMatch(

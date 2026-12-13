@@ -18,7 +18,7 @@ const MIGRATION = readFileSync(
     "../../../../supabase/migrations/20261223070000_eve_grants_apply_once.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 it.each([

@@ -23,7 +23,7 @@ const search = "public.search_crm_donors(uuid,text)";
 const lookup = "SELECT * FROM public.search_crm_donors($1,$2)";
 
 function previousDefinition(file: string, name: string, delimiter: string) {
-  const sql = readFileSync("supabase/migrations/" + file, "utf8");
+  const sql = readFileSync("supabase/migrations/" + file, "utf-8");
   const start = sql.indexOf("CREATE OR REPLACE FUNCTION " + name + "(");
   const end = sql.indexOf(delimiter + ";", start);
 

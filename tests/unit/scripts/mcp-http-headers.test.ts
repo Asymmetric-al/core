@@ -21,7 +21,7 @@ describe("current MCP HTTP header contracts", () => {
     "encodes unsafe or sentinel-shaped values without header injection",
     (value) => {
       expect(encodeMcpHeader(value)).toBe(
-        `=?base64?${Buffer.from(value, "utf8").toString("base64")}?=`,
+        `=?base64?${Buffer.from(value, "utf-8").toString("base64")}?=`,
       );
     },
   );

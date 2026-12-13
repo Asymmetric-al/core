@@ -104,7 +104,7 @@ describe("an organization ID built into a path", () => {
     for (const [workspace, file] of OFF_MODE_SITES) {
       samples.set(
         `${workspace}/${file}`,
-        readFileSync(path.join(root, workspace, file), "utf8"),
+        readFileSync(path.join(root, workspace, file), "utf-8"),
       );
     }
 

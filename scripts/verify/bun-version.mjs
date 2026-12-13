@@ -53,7 +53,7 @@ export function readExpectedVersion(root = defaultRepoRoot) {
     throw new Error(`missing root package.json at ${packageJsonPath}`);
   }
 
-  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8"));
+  const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8"));
   const packageManager = packageJson.packageManager;
 
   if (!packageManager || typeof packageManager !== "string") {
@@ -82,7 +82,7 @@ export function readExpectedVersion(root = defaultRepoRoot) {
     throw new Error("missing .bun-version; it must match packageManager");
   }
 
-  const bunVersionFile = readFileSync(bunVersionPath, "utf8")
+  const bunVersionFile = readFileSync(bunVersionPath, "utf-8")
     .trim()
     .replace(/^v/i, "");
 
@@ -97,7 +97,7 @@ export function readExpectedVersion(root = defaultRepoRoot) {
 
 export function readEnginesNode(root = defaultRepoRoot) {
   const packageJson = JSON.parse(
-    readFileSync(path.join(root, "package.json"), "utf8"),
+    readFileSync(path.join(root, "package.json"), "utf-8"),
   );
 
   const range = packageJson.engines?.node;
@@ -169,7 +169,7 @@ function parseWorkflowYaml(source) {
       ["--eval", useShell ? `"${expression}"` : expression],
       {
         input: source,
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: useShell,
         stdio: ["pipe", "pipe", "ignore"],
       },
@@ -229,7 +229,7 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 
     try {
       workflow = parseWorkflowYaml(
-        readFileSync(path.join(workflowDir, fileName), "utf8"),
+        readFileSync(path.join(workflowDir, fileName), "utf-8"),
       );
     } catch {
       errors.push(`${fileName} is not valid workflow YAML`);
@@ -312,7 +312,7 @@ export function collectGitHubWorkflowBunPinDrift(root, expected) {
 function readInstalledVersion() {
   for (const candidate of candidateBunPaths()) {
     const result = spawnSync(candidate, ["--version"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: process.platform === "win32" && candidate.endsWith(".cmd"),
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -327,7 +327,7 @@ function readInstalledVersion() {
 
 function readPathVersion(command) {
   const result = spawnSync(command, ["--version"], {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "ignore"],
   });
 

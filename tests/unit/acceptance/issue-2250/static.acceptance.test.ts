@@ -14,7 +14,7 @@ import {
 } from "../../helpers/workflow-yaml";
 import { expectRealstackStep } from "../shared/realstack-step";
 
-const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
+const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf-8") : "");
 const MIG = "supabase/migrations";
 
 /**
@@ -124,7 +124,7 @@ describe("#2250 CI step (criterion 11)", () => {
     const r = spawnSync(
       process.execPath,
       ["node_modules/vitest/vitest.mjs", "run", REALSTACK],
-      { env, encoding: "utf8" },
+      { env, encoding: "utf-8" },
     );
 
     expect(r.status).toBe(1);

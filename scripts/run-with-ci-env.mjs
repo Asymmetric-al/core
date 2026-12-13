@@ -173,7 +173,7 @@ export function loadEnvFileWithFallback(
     return;
   }
 
-  applyEnvValues(env, parseEnvFile(readFileSync(absolutePath, "utf8")));
+  applyEnvValues(env, parseEnvFile(readFileSync(absolutePath, "utf-8")));
 }
 
 export function loadLocalEnvFiles({

@@ -537,7 +537,10 @@ describe("evaluateTenantRlsCatalog", () => {
 
   it("names a forced zero-policy tenant table whose entry is removed from the real exceptions file (D-18: AL-2671 ruling-pin-tax Q2: the unlisted check replaces the list's floor)", () => {
     const real = JSON.parse(
-      readFileSync("docs/security/rls-deny-by-default-exceptions.json", "utf8"),
+      readFileSync(
+        "docs/security/rls-deny-by-default-exceptions.json",
+        "utf-8",
+      ),
     ) as { entries: { table: string }[] };
 
     const removed = real.entries[0]!.table;
@@ -919,12 +922,12 @@ describe("evaluateTenantRlsCatalog: definers authenticated may execute outside t
       "authenticatedDefiners = undefined",
     );
     expect(
-      readFileSync("scripts/verify/supabase-migrations.mjs", "utf8"),
+      readFileSync("scripts/verify/supabase-migrations.mjs", "utf-8"),
     ).toContain("authenticatedDefiners: AUTHENTICATED_DEFINERS");
     const inventory: string[] = [...tenantRlsCatalog.AUTHENTICATED_DEFINERS];
 
     const anon = JSON.parse(
-      readFileSync("docs/security/anon-definer-allowlist.json", "utf8"),
+      readFileSync("docs/security/anon-definer-allowlist.json", "utf-8"),
     ).entries.map((e: { function: string }) => e.function);
 
     expect(new Set(inventory).size).toBe(inventory.length);
@@ -3026,7 +3029,7 @@ describe("WP8a worker wrapper rules (TP2 section 11)", () => {
     definitionBody(
       readFileSync(
         new URL(`../../../supabase/migrations/${file}`, import.meta.url),
-        "utf8",
+        "utf-8",
       ),
       name,
     );
@@ -4015,7 +4018,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
 
     const migrateScript = readFileSync(
       "scripts/verify/supabase-migrations.mjs",
-      "utf8",
+      "utf-8",
     );
 
     expect(migrateScript).toContain("buildPostedImmutabilityProbe");
@@ -4037,7 +4040,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
 
     expect(failureDetail).toMatch(/dynamic SQL|EXECUTE/i);
 
-    const doc = readFileSync("docs/security/tenant-guard.md", "utf8");
+    const doc = readFileSync("docs/security/tenant-guard.md", "utf-8");
     expect(doc).toMatch(/dynamic SQL[\s\S]{0,160}posted/i);
   });
 
@@ -4262,7 +4265,7 @@ describe("AL-2681 WP8b PR 2a posted tables ENABLE ALWAYS immutability gate", () 
     expect(scanLimit).toMatch(/by any spelling/i);
     expect(scanLimit).toMatch(/reviewer/i);
 
-    const doc = readFileSync("docs/security/tenant-guard.md", "utf8");
+    const doc = readFileSync("docs/security/tenant-guard.md", "utf-8");
     expect(doc).toMatch(
       /changes posted rows and leaves the catalog as it found it/i,
     );
@@ -4499,7 +4502,7 @@ describe("AL-2910 under ADR-0241:23-24: an Eve human command opens with tenant_g
       "../../../supabase/migrations/20270147010000_al2910_eve_operator_assignment_lock.sql",
       import.meta.url,
     ),
-    "utf8",
+    "utf-8",
   );
 
   const OPENING_BODY =

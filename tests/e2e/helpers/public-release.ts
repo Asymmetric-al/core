@@ -547,7 +547,7 @@ export function rawGet(
       },
       (response) => {
         let body = "";
-        response.setEncoding("utf8");
+        response.setEncoding("utf-8");
         response.on("data", (chunk: string) => {
           body += chunk;
         });

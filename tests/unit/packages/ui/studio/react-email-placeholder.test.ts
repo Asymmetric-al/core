@@ -179,7 +179,7 @@ describe("revealEmptyPlaceholders", () => {
   describe("prompt colour on the email body", () => {
     const globalsCss = readFileSync(
       resolve(__dirname, "../../../../../packages/ui/styles/globals.css"),
-      "utf8",
+      "utf-8",
     );
 
     function lightMutedForeground(): string {

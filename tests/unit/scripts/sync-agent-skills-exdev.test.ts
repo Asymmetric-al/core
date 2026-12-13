@@ -36,7 +36,7 @@ async function copyScript(tempRoot: string, relativePath: string) {
 function runSync(tempRoot: string, environment: Record<string, string> = {}) {
   return execFileSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
     cwd: tempRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...isolatedGitEnv, ...environment },
     stdio: "pipe",
   });
@@ -107,7 +107,7 @@ describe("sync-agent-skills EXDEV fallback", () => {
         expect(existsSync(path.join(mirror, "reference/obsolete.md"))).toBe(
           false,
         );
-        expect(await readFile(path.join(mirror, "SKILL.md"), "utf8")).toBe(
+        expect(await readFile(path.join(mirror, "SKILL.md"), "utf-8")).toBe(
           current,
         );
       }
@@ -138,7 +138,7 @@ describe("sync-agent-skills EXDEV fallback", () => {
       }
 
       const scriptPath = path.join(tempRoot, "scripts/sync-agent-skills.mjs");
-      let script = await readFile(scriptPath, "utf8");
+      let script = await readFile(scriptPath, "utf-8");
       script = script
         .replace("  rename,\n", "  rename as realRename,\n")
         .replace("  rm,\n", "  rm as realRm,\n");
@@ -166,7 +166,7 @@ async function rm(target, options) {
 
       const result = spawnSync(process.execPath, [scriptPath], {
         cwd: tempRoot,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...isolatedGitEnv,
           SYNC_FAULT: fault,
@@ -185,7 +185,7 @@ async function rm(target, options) {
       const live = path.join(tempRoot, ".agents/skills/vitest");
 
       if (fault === "occupied") {
-        expect(await readFile(path.join(live, "concurrent.txt"), "utf8")).toBe(
+        expect(await readFile(path.join(live, "concurrent.txt"), "utf-8")).toBe(
           "preserve concurrent destination",
         );
 
@@ -197,14 +197,14 @@ async function rm(target, options) {
         expect(
           await readFile(
             path.join(path.dirname(live), backup!, "SKILL.md"),
-            "utf8",
+            "utf-8",
           ),
         ).toBe("# Original\n");
       } else {
-        expect(await readFile(path.join(live, "SKILL.md"), "utf8")).toBe(
+        expect(await readFile(path.join(live, "SKILL.md"), "utf-8")).toBe(
           "# Original\n",
         );
-        expect(await readFile(path.join(live, "second.txt"), "utf8")).toBe(
+        expect(await readFile(path.join(live, "second.txt"), "utf-8")).toBe(
           "keep complete tree\n",
         );
       }
@@ -241,7 +241,7 @@ async function rm(target, options) {
       ".claude/skills",
     ]) {
       await expect(
-        readFile(path.join(tempRoot, runtimeRoot, "vitest/SKILL.md"), "utf8"),
+        readFile(path.join(tempRoot, runtimeRoot, "vitest/SKILL.md"), "utf-8"),
       ).resolves.toContain("description: After EXDEV");
     }
 
@@ -265,7 +265,7 @@ async function rm(target, options) {
     ).toContain("agent skill sync complete");
 
     await expect(
-      readFile(path.join(tempRoot, ".agents/skills/vitest/SKILL.md"), "utf8"),
+      readFile(path.join(tempRoot, ".agents/skills/vitest/SKILL.md"), "utf-8"),
     ).resolves.toContain("description: Fresh");
     expect(leftoverSwapDirectories(tempRoot)).toEqual([]);
   });
@@ -308,7 +308,7 @@ async function rm(target, options) {
 
     expect(existsSync(stalePath)).toBe(false);
     await expect(
-      readFile(path.join(tempRoot, ".agents/skills/vitest/SKILL.md"), "utf8"),
+      readFile(path.join(tempRoot, ".agents/skills/vitest/SKILL.md"), "utf-8"),
     ).resolves.toContain("description: After EXDEV");
     expect(leftoverSwapDirectories(tempRoot)).toEqual([]);
   });

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const migrationsDir = new URL("../../../supabase/migrations/", import.meta.url);
 
 function readMigration(filename: string) {
-  return readFileSync(new URL(filename, migrationsDir), "utf8");
+  return readFileSync(new URL(filename, migrationsDir), "utf-8");
 }
 
 const crmLinksSql = readMigration(

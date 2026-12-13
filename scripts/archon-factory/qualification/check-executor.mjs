@@ -62,7 +62,7 @@ assert.equal(successful.status, "passed");
 assert.equal(successful.cleanupConfirmed, true);
 
 assert.equal(
-  await readFile(path.join(workspace, "result.txt"), "utf8"),
+  await readFile(path.join(workspace, "result.txt"), "utf-8"),
   "verified",
 );
 
@@ -115,7 +115,7 @@ try {
 }
 
 assert.equal(
-  await readFile(path.join(workspace, "preserved.txt"), "utf8"),
+  await readFile(path.join(workspace, "preserved.txt"), "utf-8"),
   "unfinished candidate\n",
 );
 

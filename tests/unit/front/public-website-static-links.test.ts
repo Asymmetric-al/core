@@ -66,7 +66,7 @@ describe("N5 part 2 invariant 4 (AL-2671): the public website carries no static 
 
     for (const directory of WEBSITE_SOURCES) {
       for (const file of sourceFiles(directory)) {
-        const literals = refusedLiterals(readFileSync(file, "utf8"));
+        const literals = refusedLiterals(readFileSync(file, "utf-8"));
 
         if (literals.length > 0) {
           found[file.split(path.sep).join("/")] = literals;

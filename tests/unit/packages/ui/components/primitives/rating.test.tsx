@@ -119,7 +119,7 @@ describe("Rating (UI SDK behavior, Maia styling)", () => {
         console.log(renderToString(React.createElement(Rating, { "aria-label": "Visit quality", name: "visit", defaultValue: 3 })));
       `,
       ],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: process.cwd(), encoding: "utf-8" },
     ).trim();
     document.body.append(container);
     const serverStar = container.querySelector('[aria-label="3 stars"]');

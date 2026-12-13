@@ -22,7 +22,7 @@ const FILE = ".github/CODEOWNERS";
 const BLAKE = "@II-ricky-bobby-II";
 const CONRAD = "@cobmojo";
 const BOTH = [BLAKE, CONRAD].sort();
-const text = (f: string) => readFileSync(f, "utf8");
+const text = (f: string) => readFileSync(f, "utf-8");
 const rules = (): CodeownersRule[] => parseCodeowners(text(FILE));
 
 /** Last matching rule (GitHub semantics), so `*` alone cannot satisfy coverage. */

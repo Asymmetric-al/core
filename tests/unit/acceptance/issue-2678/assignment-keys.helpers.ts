@@ -72,14 +72,14 @@ export function delta(after: Report, before: Report, table: string) {
 }
 
 export function lines(file: string, from: number, to: number) {
-  return readFileSync(`${MIG}/${file}`, "utf8")
+  return readFileSync(`${MIG}/${file}`, "utf-8")
     .split(/\r?\n/)
     .slice(from - 1, to)
     .join("\n");
 }
 
 export function downSql(file: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
   const start = text.indexOf("-- Down begins\n");
   const end = text.indexOf("-- Down ends\n");
 
@@ -103,7 +103,7 @@ export function downSql(file: string) {
 }
 
 export function checkSql(file: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
   const start = text.indexOf("-- Check begins\n");
   const end = text.indexOf("-- Check ends\n");
 

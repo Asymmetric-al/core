@@ -75,7 +75,7 @@ const result = spawnSync(
   ["-n", "--no-heading", "--color", "never", searchPattern, "."],
   {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: "pipe",
   },
 );

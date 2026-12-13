@@ -44,9 +44,9 @@ function fixture() {
     workspace,
     close() {
       cwd.mockRestore();
-      expect(realFs.readFileSync(join(workspace, "sentinel.txt"), "utf8")).toBe(
-        "workspace must survive",
-      );
+      expect(
+        realFs.readFileSync(join(workspace, "sentinel.txt"), "utf-8"),
+      ).toBe("workspace must survive");
       realFs.rmSync(root, { recursive: true, force: true });
     },
   };

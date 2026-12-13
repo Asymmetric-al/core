@@ -418,7 +418,7 @@ function checkPatternScript() {
       { cwd: process.cwd(), stdio: "pipe", timeout: 120_000 },
     );
 
-    return readFile(bundle, "utf8");
+    return readFile(bundle, "utf-8");
   })();
 
   return checkPatternBundle;

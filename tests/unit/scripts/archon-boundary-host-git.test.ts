@@ -37,10 +37,10 @@ const {
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
 const roots: string[] = [];
 
@@ -56,7 +56,7 @@ const plain = (cwd: string, ...args: string[]) =>
     ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
     {
       cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...process.env,
         GIT_AUTHOR_NAME: "Fixture",
@@ -148,7 +148,7 @@ describe("host Git never runs commands from the issue clone's config", () => {
 
     expect({
       ran: existsSync(marker),
-      readme: readFileSync(`${where.repo}/README.md`, "utf8"),
+      readme: readFileSync(`${where.repo}/README.md`, "utf-8"),
     }).toEqual({ ran: false, readme: "base\n" });
   });
 
@@ -221,7 +221,7 @@ describe("host Git never runs commands from the issue clone's config", () => {
 
     await ensureIssueRepo({ git, paths, issue: 7 });
 
-    const config = readFileSync(`${where.repo}/.git/config`, "utf8");
+    const config = readFileSync(`${where.repo}/.git/config`, "utf-8");
     expect({
       ran: existsSync(marker),
       trusted: existsSync(where.trust),
@@ -234,7 +234,7 @@ describe("host Git restores the clone's metadata before every call", () => {
   it("restores config, alternates and hooks and removes attributes, worktree config and commondir", async () => {
     const { paths, git, base } = factory();
     const where = await ensureIssueRepo({ git, paths, issue: 7 });
-    const trusted = readFileSync(`${where.repo}/.git/config`, "utf8");
+    const trusted = readFileSync(`${where.repo}/.git/config`, "utf-8");
     const dotGit = `${where.repo}/.git`;
     appendFileSync(`${dotGit}/config`, "[core]\n\thooksPath = .evil\n");
     writeFileSync(`${dotGit}/config.worktree`, "[core]\n\tfsmonitor = x\n");
@@ -254,12 +254,12 @@ describe("host Git restores the clone's metadata before every call", () => {
     });
 
     expect({
-      config: readFileSync(`${dotGit}/config`, "utf8"),
+      config: readFileSync(`${dotGit}/config`, "utf-8"),
       worktreeConfig: existsSync(`${dotGit}/config.worktree`),
       commondir: existsSync(`${dotGit}/commondir`),
       attributes: existsSync(`${dotGit}/info/attributes`),
       hooks: readdirSync(`${dotGit}/hooks`),
-      alternates: readFileSync(`${dotGit}/objects/info/alternates`, "utf8"),
+      alternates: readFileSync(`${dotGit}/objects/info/alternates`, "utf-8"),
     }).toEqual({
       config: trusted,
       worktreeConfig: false,
@@ -328,14 +328,14 @@ describe("host Git restores the clone's metadata before every call", () => {
         base,
       });
 
-      expect(readFileSync(victim, "utf8")).toBe("keep\n");
+      expect(readFileSync(victim, "utf-8")).toBe("keep\n");
     },
   );
 
   it("restores the outbox's config and empties its hooks", async () => {
     const { paths, git } = factory();
     const where = await ensureIssueRepo({ git, paths, issue: 7 });
-    const trusted = readFileSync(`${where.outbox}/config`, "utf8");
+    const trusted = readFileSync(`${where.outbox}/config`, "utf-8");
     appendFileSync(
       `${where.outbox}/config`,
       "[uploadpack]\n\tpackObjectsHook = x\n",
@@ -345,7 +345,7 @@ describe("host Git restores the clone's metadata before every call", () => {
     trustOutbox(where);
 
     expect({
-      config: readFileSync(`${where.outbox}/config`, "utf8"),
+      config: readFileSync(`${where.outbox}/config`, "utf-8"),
       hooks: readdirSync(`${where.outbox}/hooks`),
     }).toEqual({ config: trusted, hooks: [] });
   });
@@ -518,7 +518,7 @@ describe("a build round's unrecorded commit", () => {
     head: plain(repo, "rev-parse", "HEAD"),
     branch: plain(repo, "symbolic-ref", "--short", "HEAD"),
     status: await statusPorcelain({ git }, repo),
-    readme: readFileSync(`${repo}/README.md`, "utf8"),
+    readme: readFileSync(`${repo}/README.md`, "utf-8"),
     test: existsSync(`${repo}/new.test.ts`),
   });
 
@@ -652,7 +652,7 @@ describe("a build round's unrecorded commit", () => {
         keepUnrecorded: true,
       }),
     ).rejects.toMatchObject({ code: "dirty-workspace" });
-    expect(readFileSync(`${repo}/other.txt`, "utf8")).toBe("uncommitted\n");
+    expect(readFileSync(`${repo}/other.txt`, "utf-8")).toBe("uncommitted\n");
   });
 
   it("is not unwound when the clone left the recorded history", async () => {
@@ -670,7 +670,7 @@ describe("a build round's unrecorded commit", () => {
         keepUnrecorded: true,
       }),
     ).rejects.toMatchObject({ code: "dirty-workspace" });
-    expect(readFileSync(`${repo}/README.md`, "utf8")).toBe("uncommitted\n");
+    expect(readFileSync(`${repo}/README.md`, "utf-8")).toBe("uncommitted\n");
   });
 });
 

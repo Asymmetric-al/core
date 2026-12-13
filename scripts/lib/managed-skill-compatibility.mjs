@@ -21,7 +21,7 @@ const configUrl = new URL(
 let configPromise;
 
 async function config() {
-  configPromise ??= readFile(configUrl, "utf8")
+  configPromise ??= readFile(configUrl, "utf-8")
     .then(JSON.parse)
     .catch((error) => {
       // Small isolated sync/refresh fixtures can omit optional pack adapters.
@@ -147,7 +147,7 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
     }
 
     const file = path.join(targetRoot, relative);
-    let content = (await readFile(file, "utf8")).replaceAll("\r\n", "\n");
+    let content = (await readFile(file, "utf-8")).replaceAll("\r\n", "\n");
 
     if (
       skill.source === "mattpocock/skills" &&
@@ -233,7 +233,7 @@ export async function applyManagedSkillCompatibility(skillName, targetRoot) {
       }
     }
 
-    await writeFile(file, content, "utf8");
+    await writeFile(file, content, "utf-8");
   }
 
   if (skill.explicitPolicy === true) {
@@ -449,7 +449,7 @@ async function writeNativeExplicitPolicy(targetRoot) {
   );
 
   await mkdir(agentsDirectory, { recursive: true });
-  await writeFile(metadataPath, updated, "utf8");
+  await writeFile(metadataPath, updated, "utf-8");
 }
 
 /**
@@ -495,7 +495,7 @@ async function readNativeMetadata(targetRoot) {
   }
 
   return metadataExists
-    ? (await readFile(metadataPath, "utf8")).replaceAll("\r\n", "\n")
+    ? (await readFile(metadataPath, "utf-8")).replaceAll("\r\n", "\n")
     : null;
 }
 
@@ -551,7 +551,7 @@ export async function ensureExplicitOnlyNativePolicy(targetRoot) {
       );
     }
 
-    entrypoint = await readFile(entrypointPath, "utf8");
+    entrypoint = await readFile(entrypointPath, "utf-8");
   } catch (error) {
     if (error.code === "ENOENT") {
       return false;
@@ -646,7 +646,11 @@ export async function formatManagedSkillOutput(skillName, targetRoot) {
     }
 
     const file = path.join(targetRoot, relative);
-    const content = await readFile(file, "utf8");
-    await writeFile(file, await formatSource(file, content, "managed"), "utf8");
+    const content = await readFile(file, "utf-8");
+    await writeFile(
+      file,
+      await formatSource(file, content, "managed"),
+      "utf-8",
+    );
   }
 }

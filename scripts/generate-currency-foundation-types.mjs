@@ -12,7 +12,7 @@ if (!input) {
   );
 }
 
-const source = readFileSync(input, "utf8");
+const source = readFileSync(input, "utf-8");
 const file = ts.createSourceFile(input, source, ts.ScriptTarget.Latest, true);
 
 const database = file.statements.find(

@@ -4346,7 +4346,7 @@ describe.skipIf(!ADMIN_URL)(
       "D-18, AL-2681 G1 and AL-2678 WP5-Expand: unwind G1 and verify the WP5 donor list and search readers before restoring their WP8b-2b bodies.";
 
     const approveBody = (file: string) => {
-      const s = readFileSync(resolve(process.cwd(), file), "utf8");
+      const s = readFileSync(resolve(process.cwd(), file), "utf-8");
 
       const open =
         s.indexOf(
@@ -4363,7 +4363,7 @@ describe.skipIf(!ADMIN_URL)(
     const downPath = () => resolve(process.cwd(), DOWN_FILE);
 
     const receiptBody = (file: string, name: string) => {
-      const source = readFileSync(resolve(process.cwd(), file), "utf8");
+      const source = readFileSync(resolve(process.cwd(), file), "utf-8");
 
       const declaration = source.match(
         new RegExp(`^CREATE (?:OR REPLACE )?FUNCTION public\\.${name}\\(`, "m"),
@@ -4385,7 +4385,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const upBody = () => {
-      const s = readFileSync(migrationPath(), "utf8");
+      const s = readFileSync(migrationPath(), "utf-8");
 
       return s.slice(
         s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -4394,7 +4394,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const downBody = () => {
-      const s = readFileSync(downPath(), "utf8");
+      const s = readFileSync(downPath(), "utf-8");
 
       return s.slice(
         s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -4424,9 +4424,9 @@ describe.skipIf(!ADMIN_URL)(
         sourceVersions.some((version) => version.includes("rollback")),
       ).toBe(false);
 
-      const migrationHeader = readFileSync(migrationPath(), "utf8").slice(
+      const migrationHeader = readFileSync(migrationPath(), "utf-8").slice(
         0,
-        readFileSync(migrationPath(), "utf8").indexOf("\nBEGIN;\n"),
+        readFileSync(migrationPath(), "utf-8").indexOf("\nBEGIN;\n"),
       );
 
       expect(migrationHeader).toMatch(/-- Down, an operator's last resort/);
@@ -4435,7 +4435,7 @@ describe.skipIf(!ADMIN_URL)(
         `psql "$DB" -X -v ON_ERROR_STOP=1 -f ${DOWN_FILE}`,
       );
 
-      const downSql = readFileSync(downPath(), "utf8");
+      const downSql = readFileSync(downPath(), "utf-8");
       expect(downSql.split("BEGIN;")[0]).toMatch(/live attempts.*pre-release/i);
       expect(downSql.startsWith("\\set ON_ERROR_STOP on\n")).toBe(true);
       expect(downSql).toMatch(/no release job/i);
@@ -4477,7 +4477,7 @@ describe.skipIf(!ADMIN_URL)(
           const run = spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
             [connection, "-X", "-f", downPath()],
-            { encoding: "utf8", env, timeout: 120_000 },
+            { encoding: "utf-8", env, timeout: 120_000 },
           );
 
           expect(run.error).toBeUndefined();
@@ -4652,7 +4652,7 @@ describe.skipIf(!ADMIN_URL)(
             process.cwd(),
             "supabase/migrations/20261231020000_wp8c2_financial_successors.sql",
           ),
-          "utf8",
+          "utf-8",
         );
 
         const readers = Array.from(
@@ -4664,7 +4664,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(readers).toHaveLength(6);
 
         const laterBody = (file: string, qualifiedName: string) => {
-          const sql = readFileSync(resolve(process.cwd(), file), "utf8");
+          const sql = readFileSync(resolve(process.cwd(), file), "utf-8");
 
           const declaration =
             "CREATE OR REPLACE FUNCTION " + qualifiedName + "(";
@@ -4702,7 +4702,7 @@ describe.skipIf(!ADMIN_URL)(
             process.cwd(),
             "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
           ),
-          "utf8",
+          "utf-8",
         )
           .split("\n-- COMMIT;")[0]!
           .replace(/^-- /gm, "");
@@ -4759,7 +4759,7 @@ describe.skipIf(!ADMIN_URL)(
           );
         }
 
-        const g1 = readFileSync(resolve(process.cwd(), G1_FILE), "utf8");
+        const g1 = readFileSync(resolve(process.cwd(), G1_FILE), "utf-8");
 
         const g1Down = g1
           .match(

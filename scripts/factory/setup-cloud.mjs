@@ -33,7 +33,7 @@ export function runSetupCloud({
   }
 
   const manifest = JSON.parse(
-    readFileSync(path.join(sourceRoot, "package.json"), "utf8"),
+    readFileSync(path.join(sourceRoot, "package.json"), "utf-8"),
   );
 
   if (!/^bun@\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(manifest.packageManager ?? "")) {
@@ -44,7 +44,7 @@ export function runSetupCloud({
 
   const installed = execute("bun", ["--version"], {
     cwd: sourceRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 

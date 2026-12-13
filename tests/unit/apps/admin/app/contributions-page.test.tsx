@@ -864,7 +864,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     ]) {
       const source = readFileSync(
         fileURLToPath(new NodeURL(path, repoRoot)),
-        "utf8",
+        "utf-8",
       );
 
       expect(source).not.toContain("crm_post_failed");

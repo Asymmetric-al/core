@@ -82,7 +82,7 @@ export const PRE_DB_SETUP_STEPS = [
 ] as const;
 
 export function loadPreviewWorkflow() {
-  const workflowText = readFileSync(WORKFLOW_PATH, "utf8");
+  const workflowText = readFileSync(WORKFLOW_PATH, "utf-8");
   const doc = loadWorkflowDocument(WORKFLOW_PATH);
   const jobs = workflowJobs(doc, WORKFLOW_PATH);
   const deployJob = jobs.deploy!;
@@ -117,7 +117,7 @@ export function loadPreviewWorkflow() {
 
 export function requireJqOnHost(searchPath = process.env.PATH ?? ""): void {
   const check = spawnSync("jq", ["--version"], {
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { PATH: searchPath },
   });
 
@@ -150,7 +150,7 @@ export function evaluateWorkflowEnvString(
 export function parseGithubOutputs(filePath: string): Record<string, string> {
   const outputs: Record<string, string> = {};
 
-  for (const line of readFileSync(filePath, "utf8").split("\n")) {
+  for (const line of readFileSync(filePath, "utf-8").split("\n")) {
     const eq = line.indexOf("=");
 
     if (eq > 0) {
@@ -192,7 +192,7 @@ export function runPreviewComment(env: Record<string, string>) {
 
   try {
     const result = spawnSync("bash", ["-c", String(commentStep!.run)], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         RUNNER_TEMP: dir,
@@ -209,7 +209,7 @@ export function runPreviewComment(env: Record<string, string>) {
     return {
       status: result.status,
       stderr: result.stderr,
-      body: result.status === 0 ? readFileSync(captured, "utf8") : "",
+      body: result.status === 0 ? readFileSync(captured, "utf-8") : "",
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -257,7 +257,7 @@ export function runCommitSummary(
 
   try {
     const result = spawnSync("bash", ["-c", String(step!.run)], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         RUNNER_TEMP: dir,
@@ -274,7 +274,7 @@ export function runCommitSummary(
     return {
       status: result.status,
       stderr: result.stderr,
-      summary: readFileSync(summaryFile, "utf8"),
+      summary: readFileSync(summaryFile, "utf-8"),
       evaluatedEnv,
     };
   } finally {
@@ -350,7 +350,7 @@ export function runTargetStep(env: Record<string, string>) {
 
   try {
     const result = spawnSync("bash", ["-c", String(step!.run)], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         GITHUB_OUTPUT: outputFile,
@@ -369,7 +369,7 @@ export function runTargetStep(env: Record<string, string>) {
       stdout: result.stdout,
       stderr: result.stderr,
       outputs: parseGithubOutputs(outputFile),
-      ghCalls: readFileSync(ghLog, "utf8").trim(),
+      ghCalls: readFileSync(ghLog, "utf-8").trim(),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -415,7 +415,7 @@ export function runGatePrStep(
 
   try {
     const result = spawnSync("bash", ["-c", String(gateStep!.run)], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         GITHUB_OUTPUT: outputFile,
@@ -437,7 +437,7 @@ export function runGatePrStep(
       stdout: result.stdout,
       stderr: result.stderr,
       outputs: parseGithubOutputs(outputFile),
-      ghCalls: readFileSync(ghLog, "utf8").trim(),
+      ghCalls: readFileSync(ghLog, "utf-8").trim(),
       tempDir: dir,
     };
   } finally {
@@ -473,7 +473,7 @@ export function runVerifyCommitStep(options: {
   try {
     const init = spawnSync("git", ["init", "-q"], {
       cwd: repoDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: gitEnv,
     });
 
@@ -482,35 +482,35 @@ export function runVerifyCommitStep(options: {
     expect(
       spawnSync("git", ["add", "README.md"], {
         cwd: repoDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: gitEnv,
       }).status,
     ).toBe(0);
     expect(
       spawnSync("git", ["commit", "-q", "-m", "init"], {
         cwd: repoDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: gitEnv,
       }).status,
     ).toBe(0);
 
     const headSha = spawnSync("git", ["rev-parse", "HEAD"], {
       cwd: repoDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: gitEnv,
     }).stdout.trim();
 
     expect(
       spawnSync("git", ["checkout", "-q", "--detach", headSha], {
         cwd: repoDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: gitEnv,
       }).status,
     ).toBe(0);
 
     const result = spawnSync("bash", ["-c", String(verifyStep!.run)], {
       cwd: repoDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...gitEnv,
         REHEARSAL_MODE: options.mode,
@@ -521,7 +521,7 @@ export function runVerifyCommitStep(options: {
 
     const currentBranch = spawnSync("git", ["branch", "--show-current"], {
       cwd: repoDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: gitEnv,
     }).stdout.trim();
 
@@ -590,7 +590,7 @@ export function runDeployDatabaseStep(options: {
 
   try {
     const result = spawnSync("bash", ["-c", String(deployStep!.run)], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${dir}:${process.env.PATH ?? ""}`,
         RUNNER_TEMP: dir,
@@ -610,7 +610,7 @@ export function runDeployDatabaseStep(options: {
       stdout: result.stdout,
       stderr: result.stderr,
       outputs: parseGithubOutputs(outputFile),
-      calls: readFileSync(callsLog, "utf8").split("\n").filter(Boolean),
+      calls: readFileSync(callsLog, "utf-8").split("\n").filter(Boolean),
     };
   } finally {
     rmSync(dir, { recursive: true, force: true });

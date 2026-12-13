@@ -116,7 +116,7 @@ describe("public Payload JWT compatibility", () => {
     }
 
     const header: unknown = JSON.parse(
-      Buffer.from(encodedHeader, "base64url").toString("utf8"),
+      Buffer.from(encodedHeader, "base64url").toString("utf-8"),
     );
 
     expect(header).toEqual(

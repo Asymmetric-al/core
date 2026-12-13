@@ -173,7 +173,7 @@ describe("the stock API view's link to the REST address", () => {
         process.cwd(),
         "apps/admin/src/cms-ui/web-studio/shell/studio-stock-views.css",
       ),
-      "utf8",
+      "utf-8",
     ).replace(/\s+/g, " ");
 
     expect(css).toContain(

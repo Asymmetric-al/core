@@ -380,7 +380,7 @@ describe("frozen ceiling", () => {
 
     const store = readFileSync(
       "packages/api/src/storage/media-store.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(store).toMatch(/export async function readPublicMediaVariant\(/);
@@ -388,7 +388,7 @@ describe("frozen ceiling", () => {
     const found = spawnSync(
       "git",
       ["grep", "-l", "-w", "readPublicMediaVariant", "--", "apps", "packages"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     );
 
     expect(
@@ -632,7 +632,7 @@ describe("frozen ceiling", () => {
     const crm = "packages/api/src/admin/crm/";
 
     const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as { entries: { file: string }[] };
 
     expect(entries.filter((entry) => entry.file.startsWith(crm))).toEqual([]);
@@ -647,7 +647,7 @@ describe("frozen ceiling", () => {
       file === "packages/api/src/reads/member-care.ts";
 
     const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as { entries: { file: string }[] };
 
     expect(entries.filter((entry) => isCare(entry.file))).toEqual([]);
@@ -660,7 +660,7 @@ describe("frozen ceiling", () => {
     const legacy = "packages/api/src/admin/contributions/staged-gifts.ts";
 
     const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as { entries: { file: string }[] };
 
     expect(entries.filter((entry) => entry.file === legacy)).toEqual([]);
@@ -681,7 +681,7 @@ describe("frozen ceiling", () => {
     ]);
 
     const { entries } = JSON.parse(
-      readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+      readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
     ) as { entries: { file: string }[] };
 
     expect(entries.filter((entry) => retired.has(entry.file))).toEqual([]);
@@ -1065,7 +1065,7 @@ const cleanEnv = () =>
 const repoGit = (root: string, ...args: string[]) => {
   const r = spawnSync("git", [...IDENTITY, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: cleanEnv(),
   });
 
@@ -1081,7 +1081,7 @@ const gateRepo = () => {
   mkdirSync(path.join(root, "docs/security"), { recursive: true });
   writeFileSync(
     path.join(root, GATE_FILE),
-    readFileSync(GATE_FILE, "utf8").replace(
+    readFileSync(GATE_FILE, "utf-8").replace(
       /(const CEILING_ROWS = `)[\s\S]*?`/,
       (_, head: string) => `${head}\``,
     ),
@@ -1103,7 +1103,7 @@ const addCeilingRow = (root: string, row: string) => {
   const file = path.join(root, GATE_FILE);
   writeFileSync(
     file,
-    readFileSync(file, "utf8").replace(
+    readFileSync(file, "utf-8").replace(
       /(const CEILING_ROWS = `[\s\S]*?)`/,
       (_, rows: string) => `${rows}${row}\n\``,
     ),
@@ -1148,7 +1148,7 @@ const commitSiteState = (
   const gate = path.join(root, GATE_FILE);
   writeFileSync(
     gate,
-    readFileSync(gate, "utf8").replace(
+    readFileSync(gate, "utf-8").replace(
       /(const CEILING_ROWS = `)([\s\S]*?)`/,
       (_, head: string, rows: string) =>
         `${head}${rows
@@ -1173,7 +1173,7 @@ const runGate = (
 ) => {
   const r = spawnSync(process.execPath, [GATE_FILE, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...cleanEnv(), ...env },
   });
 

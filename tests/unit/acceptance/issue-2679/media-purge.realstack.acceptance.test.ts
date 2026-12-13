@@ -791,12 +791,12 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     it("Rule 9: Down migration fails closed when purged_at IS NOT NULL, a generation is claimed, or a failure record is open", async () => {
-      const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8").replace(
+      const rollbackSql = readFileSync(ROLLBACK_PATH, "utf-8").replace(
         /^\\set\s+ON_ERROR_STOP\s+on\r?\n/m,
         "",
       );
 
-      expect(readFileSync(MIGRATION_PATH, "utf8")).toContain(
+      expect(readFileSync(MIGRATION_PATH, "utf-8")).toContain(
         "SET LOCAL lock_timeout = '5s'",
       );
 
@@ -1461,7 +1461,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await sweep()).toBe(true);
         expect(await sweep()).toBe(false);
         await writeFile(object, "bytes from the overtaken upload");
-        expect(await readFile(object, "utf8")).toBe(
+        expect(await readFile(object, "utf-8")).toBe(
           "bytes from the overtaken upload",
         );
 

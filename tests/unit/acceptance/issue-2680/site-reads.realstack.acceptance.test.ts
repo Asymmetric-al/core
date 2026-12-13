@@ -215,7 +215,7 @@ describe.skipIf(!ADMIN_URL)(
 
     beforeAll(async () => {
       text = await Promise.resolve()
-        .then(() => readFileSync(migration("_wp7_4e_2_site_reads"), "utf8"))
+        .then(() => readFileSync(migration("_wp7_4e_2_site_reads"), "utf-8"))
         .catch(() => "");
       await db.connect();
       db.on("notice", (notice) => notices.push(notice.message ?? ""));
@@ -686,7 +686,7 @@ describe.skipIf(!ADMIN_URL)(
             /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
               readFileSync(
                 migration("_wp7_restriction_rescreen_linear"),
-                "utf8",
+                "utf-8",
               ),
             )![0];
 
@@ -860,7 +860,10 @@ describe.skipIf(!ADMIN_URL)(
 
         const before =
           /CREATE OR REPLACE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
-            readFileSync(migration("_wp7_restriction_rescreen_linear"), "utf8"),
+            readFileSync(
+              migration("_wp7_restriction_rescreen_linear"),
+              "utf-8",
+            ),
           )![0];
 
         for (const statement of [

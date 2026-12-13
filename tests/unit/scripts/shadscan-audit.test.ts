@@ -139,11 +139,11 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
       expect(scanned.code, scanned.lines.join("\n")).toBe(0);
 
       const raw = JSON.parse(
-        readFileSync(path.join(output, "shadscan.raw.json"), "utf8"),
+        readFileSync(path.join(output, "shadscan.raw.json"), "utf-8"),
       );
 
       const summary: Summary = JSON.parse(
-        readFileSync(path.join(output, "shadscan.summary.json"), "utf8"),
+        readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
       );
 
       // The report came from the pinned scanner, not a stand-in.
@@ -151,7 +151,7 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
       expect(raw.score).toBeLessThan(50);
       expect(summary.score).toBe(raw.score);
       expect(
-        readFileSync(path.join(output, "shadscan.summary.md"), "utf8"),
+        readFileSync(path.join(output, "shadscan.summary.md"), "utf-8"),
       ).toContain("<!-- shadscan-report -->");
     });
 
@@ -167,11 +167,11 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
       expect(code).toBe(0);
 
       const raw = JSON.parse(
-        readFileSync(path.join(output, "shadscan.raw.json"), "utf8"),
+        readFileSync(path.join(output, "shadscan.raw.json"), "utf-8"),
       );
 
       const summary: Summary = JSON.parse(
-        readFileSync(path.join(output, "shadscan.summary.json"), "utf8"),
+        readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
       );
 
       const admin = summary.applications.find(
@@ -219,7 +219,7 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
 
       const markdown = readFileSync(
         path.join(output, "shadscan.summary.md"),
-        "utf8",
+        "utf-8",
       );
 
       for (const rule of failing) {
@@ -240,7 +240,7 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
       ).toBe(0);
 
       const summary: Summary = JSON.parse(
-        readFileSync(path.join(output, "shadscan.summary.json"), "utf8"),
+        readFileSync(path.join(output, "shadscan.summary.json"), "utf-8"),
       );
 
       expect(summary.applications.map((app) => app.packageDir)).toEqual(
@@ -253,7 +253,7 @@ process.stdout.write(readFileSync(${JSON.stringify(recording())}, "utf8"));`,
 
       expect(donor).toMatchObject({ discovered: false });
       expect(
-        readFileSync(path.join(output, "shadscan.summary.md"), "utf8"),
+        readFileSync(path.join(output, "shadscan.summary.md"), "utf-8"),
       ).toMatch(/apps\/donor \| not discovered/);
     });
   });
@@ -344,7 +344,7 @@ process.stdout.write("not json");`,
     });
 
     expect(code).not.toBe(0);
-    const names: string[] = JSON.parse(readFileSync(seen, "utf8"));
+    const names: string[] = JSON.parse(readFileSync(seen, "utf-8"));
     expect(names).toContain("CI");
 
     for (const name of ["GH_TOKEN", "GITHUB_TOKEN", "NODE_OPTIONS"]) {

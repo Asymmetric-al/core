@@ -412,7 +412,7 @@ function installedTools(root) {
 function runTool(command, timeout) {
   return spawnSync(command.command, command.args, {
     cwd: command.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     timeout,
     maxBuffer: 16 * 1024 * 1024,
@@ -549,7 +549,7 @@ function main() {
   try {
     response = afterEdit({
       harness: process.argv[2],
-      input: readFileSync(0, "utf8"),
+      input: readFileSync(0, "utf-8"),
     });
   } catch {
     response = { exit: 0, stdout: "", stderr: "" };

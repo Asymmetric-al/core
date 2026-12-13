@@ -254,7 +254,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("the migration's preflight sits inside its one transaction before the first function it replaces, so a refusal applies nothing (review N2)", () => {
-      const text = readFileSync(EXPAND, "utf8");
+      const text = readFileSync(EXPAND, "utf-8");
       expect(text.match(/^BEGIN;$/gm)).toHaveLength(1);
       expect(text.match(/^COMMIT;$/gm)).toHaveLength(1);
       const begin = text.indexOf("\nBEGIN;\n");
@@ -308,7 +308,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(refused.message).not.toContain(id.US!);
         expect(refused.message).not.toContain(id.UBS!);
 
-        const text = readFileSync(EXPAND, "utf8");
+        const text = readFileSync(EXPAND, "utf-8");
 
         const body = text.slice(
           text.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -1313,7 +1313,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.issue_account_claim_token($1, $2) AS r",
           [
             pending.rows[0].id,
-            createHash("sha256").update(token, "utf8").digest(),
+            createHash("sha256").update(token, "utf-8").digest(),
           ],
         );
 

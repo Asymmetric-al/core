@@ -21,7 +21,7 @@ const repositoryRoot = fileURLToPath(new URL("../../../../", import.meta.url));
 const loginDirectory = path.join(repositoryRoot, "apps/admin/app/(auth)/login");
 
 const manifest = JSON.parse(
-  readFileSync(path.join(loginDirectory, "sign-in-stills.json"), "utf8"),
+  readFileSync(path.join(loginDirectory, "sign-in-stills.json"), "utf-8"),
 ) as StillsManifest;
 
 const REGENERATE =
@@ -52,7 +52,7 @@ describe("Mission Control sign-in stills", () => {
   it("were captured against the current light page colour", () => {
     const css = readFileSync(
       path.join(repositoryRoot, "packages/ui/styles/globals.css"),
-      "utf8",
+      "utf-8",
     );
 
     const lightMuted = /--muted:\s*([^;]+);/.exec(css)?.[1]?.trim();

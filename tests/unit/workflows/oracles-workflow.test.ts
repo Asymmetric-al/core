@@ -15,7 +15,7 @@ import {
 } from "../helpers/workflow-yaml";
 
 const WORKFLOW = ".github/workflows/oracles.yml";
-const source = readFileSync(WORKFLOW, "utf8");
+const source = readFileSync(WORKFLOW, "utf-8");
 const document = loadWorkflowDocument(WORKFLOW);
 const jobs = loadWorkflowJobs(WORKFLOW);
 const ciJobs = loadWorkflowJobs(".github/workflows/ci.yml");

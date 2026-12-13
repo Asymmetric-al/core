@@ -273,7 +273,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       expect(
         await one(
           "SELECT public.issue_account_claim_token($1, $2) ->> 'issued'",
-          [cA1, createHash("sha256").update(token, "utf8").digest()],
+          [cA1, createHash("sha256").update(token, "utf-8").digest()],
         ),
       ).toBe("true");
       await db.query("SELECT set_config('app.current_tenant_id', '', true)");

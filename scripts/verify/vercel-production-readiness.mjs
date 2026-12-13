@@ -108,7 +108,7 @@ const stampKey = (key) =>
   required(
     key,
     "must be at least 32 UTF-8 bytes",
-    (value) => Buffer.byteLength(value, "utf8") >= 32,
+    (value) => Buffer.byteLength(value, "utf-8") >= 32,
   );
 
 const pathRequirements = {
@@ -218,7 +218,7 @@ export const PROJECTS = [
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -868,7 +868,7 @@ function readCurrentCommit() {
 function readLocalVercelConfig(project) {
   const configPath = path.resolve(project.vercelConfigPath);
 
-  return parseJson(readFileSync(configPath, "utf8"), {});
+  return parseJson(readFileSync(configPath, "utf-8"), {});
 }
 
 function readProjectDetails(project, scope) {
@@ -888,7 +888,7 @@ function withLinkedProject(project, scope, fn) {
     path.join(os.tmpdir(), `asym-vercel-${project.key}-`),
   );
 
-  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
+  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf-8");
 
   try {
     run(
@@ -943,7 +943,7 @@ function readProductionEnv(project, scope) {
     return {
       envKeys,
       envTypes,
-      envValues: parseDotEnv(readFileSync(envPath, "utf8")),
+      envValues: parseDotEnv(readFileSync(envPath, "utf-8")),
     };
   });
 }

@@ -148,7 +148,7 @@ describe("the admin's verdict on Payload's own pool (832)", () => {
 
   it("is the admin health route's pool check, and only the admin's", () => {
     const route = (app: string) =>
-      readFileSync(`apps/${app}/app/api/health/migrations/route.ts`, "utf8");
+      readFileSync(`apps/${app}/app/api/health/migrations/route.ts`, "utf-8");
 
     expect(route("admin")).toContain(
       'createMigrationHealthRoute("admin", {\n  readCmsPool: readAdminPayloadPoolVerdict,\n})',

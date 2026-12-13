@@ -20,7 +20,7 @@ const STAFF_FILE = "apps/admin/src/cms/collections/pages.ts";
 function repoFile(relativePath: string) {
   return readFileSync(
     fileURLToPath(new URL(`../../../${relativePath}`, import.meta.url)),
-    "utf8",
+    "utf-8",
   );
 }
 

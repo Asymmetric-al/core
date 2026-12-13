@@ -26,22 +26,22 @@ describe("Eve declared specialist runtime", () => {
 
       const agent = await readFile(
         path.join(specialistRoot, "agent.ts"),
-        "utf8",
+        "utf-8",
       );
 
       const instructions = await readFile(
         path.join(specialistRoot, "instructions.md"),
-        "utf8",
+        "utf-8",
       );
 
       const sharedContext = await readFile(
         path.join(specialistRoot, "tools/shared_context.ts"),
-        "utf8",
+        "utf-8",
       );
 
       const budgetHook = await readFile(
         path.join(specialistRoot, "hooks/budget.ts"),
-        "utf8",
+        "utf-8",
       );
 
       expect(agent).toContain(`createEveSpecialistAgent("${specialistId}")`);
@@ -61,7 +61,7 @@ describe("Eve declared specialist runtime", () => {
         expect(
           await readFile(
             path.join(specialistRoot, `tools/${disabledTool}.ts`),
-            "utf8",
+            "utf-8",
           ),
         ).toContain("disableTool");
       }
@@ -74,21 +74,21 @@ describe("Eve declared specialist runtime", () => {
 
   it("records the confirmed design brief and keeps production selection policy-owned", async () => {
     const [brief, factory, resolver, sharedContextTool] = await Promise.all([
-      readFile(path.join(agentRoot, "EVE-BRIEF.md"), "utf8"),
-      readFile(path.join(agentRoot, "lib/specialist-agent.ts"), "utf8"),
+      readFile(path.join(agentRoot, "EVE-BRIEF.md"), "utf-8"),
+      readFile(path.join(agentRoot, "lib/specialist-agent.ts"), "utf-8"),
       readFile(
         path.join(
           root,
           "packages/eve-runtime/src/specialists/runtime-policy.ts",
         ),
-        "utf8",
+        "utf-8",
       ),
       readFile(
         path.join(
           root,
           "packages/eve-runtime/src/specialists/shared-context-tool.ts",
         ),
-        "utf8",
+        "utf-8",
       ),
     ]);
 

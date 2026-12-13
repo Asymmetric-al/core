@@ -102,7 +102,7 @@ export const runnerImageAptFiles = {
 };
 
 export function readScript(relativePath: string): string {
-  return readFileSync(relativePath, "utf8");
+  return readFileSync(relativePath, "utf-8");
 }
 
 const fixtureRoots: string[] = [];
@@ -132,7 +132,7 @@ afterEach(() => {
     const holder = path.join(root, "state", "holder");
 
     if (existsSync(holder)) {
-      endLockHolder(Number.parseInt(readFileSync(holder, "utf8"), 10));
+      endLockHolder(Number.parseInt(readFileSync(holder, "utf-8"), 10));
     }
 
     rmSync(root, { recursive: true, force: true });
@@ -541,7 +541,7 @@ fi`,
       return existsSync(path.join(aptDir, file));
     },
     read(file: string) {
-      return readFileSync(path.join(aptDir, file), "utf8");
+      return readFileSync(path.join(aptDir, file), "utf-8");
     },
     write(file: string, contents: string) {
       mkdirSync(path.dirname(path.join(aptDir, file)), { recursive: true });
@@ -669,7 +669,7 @@ fi`,
 
       const result = spawnSync("bash", [`scripts/github/${script}`], {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 10_000,
         env: {
           PATH: `${binDir}:/usr/bin:/bin`,
@@ -687,14 +687,14 @@ fi`,
       const holderPath = path.join(stateDir, "holder");
 
       const holder = existsSync(holderPath)
-        ? Number.parseInt(readFileSync(holderPath, "utf8"), 10)
+        ? Number.parseInt(readFileSync(holderPath, "utf-8"), 10)
         : undefined;
 
       const clockPath = path.join(stateDir, "clock");
 
       const finalClock = existsSync(clockPath)
         ? Number.parseInt(
-            readFileSync(clockPath, "utf8").split(/[.\s]/)[0] ?? "1000",
+            readFileSync(clockPath, "utf-8").split(/[.\s]/)[0] ?? "1000",
             10,
           )
         : Number.NaN;
@@ -709,18 +709,18 @@ fi`,
         elapsedSeconds: Number.isNaN(finalClock)
           ? Number.NaN
           : finalClock - 1000,
-        calls: readFileSync(path.join(stateDir, "calls"), "utf8")
+        calls: readFileSync(path.join(stateDir, "calls"), "utf-8")
           .split("\n")
           .filter(Boolean),
-        updateUris: readFileSync(path.join(stateDir, "update-uris"), "utf8")
+        updateUris: readFileSync(path.join(stateDir, "update-uris"), "utf-8")
           .split("\n")
           .filter(Boolean),
-        installUris: readFileSync(path.join(stateDir, "install-uris"), "utf8")
+        installUris: readFileSync(path.join(stateDir, "install-uris"), "utf-8")
           .split("\n")
           .filter(Boolean),
         contactedHosts: readFileSync(
           path.join(stateDir, "contacted-hosts"),
-          "utf8",
+          "utf-8",
         )
           .split("\n")
           .filter(Boolean),

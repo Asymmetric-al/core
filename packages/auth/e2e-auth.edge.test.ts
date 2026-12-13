@@ -159,7 +159,7 @@ describe("parseE2EAuthCookieValue", () => {
 
     const invalidRolePayload = Buffer.from(
       JSON.stringify({ userId: "x", role: "root", tenantId: null }),
-      "utf8",
+      "utf-8",
     ).toString("base64url");
 
     expect(await parseE2EAuthCookieValue(invalidRolePayload)).toBe(null);
@@ -178,7 +178,7 @@ describe("parseE2EAuthCookieValue", () => {
         tenantId: null,
         exp: Math.floor(Date.now() / 1000) + 3600,
       }),
-      "utf8",
+      "utf-8",
     ).toString("base64url");
 
     expect(await parseE2EAuthCookieValue(unsigned)).toBe(null);

@@ -126,7 +126,7 @@ function psql(url: string, script: string, password?: string): PsqlResult {
       "-f",
       "-",
     ],
-    { input: script, encoding: "utf8", env, timeout: 60_000 },
+    { input: script, encoding: "utf-8", env, timeout: 60_000 },
   );
 
   if (child.error) {
@@ -250,7 +250,7 @@ function readerRoleDoBlocks(): string[] {
 
   return readdirSync(dir)
     .filter((file) => file.endsWith(".sql") && !file.startsWith("rollback"))
-    .map((file) => readFileSync(path.join(dir, file), "utf8"))
+    .map((file) => readFileSync(path.join(dir, file), "utf-8"))
     .filter((sql) =>
       /create\s+schema\s+(if\s+not\s+exists\s+)?"?document_cutover"?/i.test(
         sql,
@@ -282,7 +282,7 @@ describe.skipIf(!enabled)(
     }
 
     beforeAll(() => {
-      const version = spawnSync(PSQL, ["--version"], { encoding: "utf8" });
+      const version = spawnSync(PSQL, ["--version"], { encoding: "utf-8" });
 
       if (version.error || version.status !== 0) {
         throw new Error(
@@ -739,7 +739,7 @@ describe.skipIf(!enabled)(
     it("criterion 3 (real connection): the gate run with DOCUMENT_CUTOVER_DATABASE_URL set to the admin connection exits non-zero with an identity blocker", () => {
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,
@@ -773,7 +773,7 @@ describe.skipIf(!enabled)(
 
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,
@@ -796,7 +796,7 @@ describe.skipIf(!enabled)(
 
       const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
         env: {
           PATH: process.env.PATH,

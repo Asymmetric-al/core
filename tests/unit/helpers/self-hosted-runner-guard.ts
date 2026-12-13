@@ -53,7 +53,7 @@ export function loadWorkflows(dir = ".github/workflows"): Workflows {
     readdirSync(dir)
       .filter((file) => /\.ya?ml$/.test(file))
       .sort()
-      .map((file) => [file, readFileSync(path.join(dir, file), "utf8")]),
+      .map((file) => [file, readFileSync(path.join(dir, file), "utf-8")]),
   );
 }
 

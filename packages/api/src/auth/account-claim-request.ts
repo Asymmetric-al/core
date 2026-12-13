@@ -118,7 +118,7 @@ async function openAndSend(
       kind: KIND,
       selector,
     }),
-    tokenSha256: createHash("sha256").update(token, "utf8").digest(),
+    tokenSha256: createHash("sha256").update(token, "utf-8").digest(),
   };
 
   let providerCalled = false;

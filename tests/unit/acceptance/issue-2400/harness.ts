@@ -14,7 +14,7 @@ import { MIGRATION, V3, code } from "../issue-2256/harness";
 export { MIGRATION, ROLLBACK, DOC, FP, V3 } from "../issue-2256/harness";
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 export const sha = (b: string | Buffer) =>
   createHash("sha256").update(b).digest("hex");

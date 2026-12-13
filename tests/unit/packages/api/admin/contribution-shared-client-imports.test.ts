@@ -29,7 +29,7 @@ function workspacePackageDirs(): Map<string, string> {
       continue;
     }
 
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf-8")) as {
       name?: string;
     };
 
@@ -59,7 +59,7 @@ function resolveWorkspaceSpecifier(
   }
 
   const manifest = JSON.parse(
-    readFileSync(path.join(packageDir, "package.json"), "utf8"),
+    readFileSync(path.join(packageDir, "package.json"), "utf-8"),
   ) as { exports?: Record<string, string | { default?: string }> };
 
   const target = manifest.exports?.[["."].concat(rest).join("/")];
@@ -78,7 +78,7 @@ function resolveWorkspaceSpecifier(
 function runtimeSpecifiers(filePath: string): string[] {
   const source = ts.createSourceFile(
     filePath,
-    readFileSync(filePath, "utf8"),
+    readFileSync(filePath, "utf-8"),
     ts.ScriptTarget.Latest,
   );
 

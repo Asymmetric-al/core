@@ -532,7 +532,7 @@ async function readCanonicalManifest(targetRoot) {
   const manifestPath = getCanonicalManifestPath(targetRoot);
 
   try {
-    const raw = await readFile(manifestPath, "utf8");
+    const raw = await readFile(manifestPath, "utf-8");
     const parsed = JSON.parse(raw);
 
     const canonicalSkills = Array.isArray(parsed?.canonicalSkills)
@@ -625,7 +625,7 @@ async function writeCanonicalManifest(
   await writeFile(
     manifestPath,
     JSON.stringify(manifest, null, 2) + "\n",
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -868,7 +868,7 @@ async function restoreWizardExplicitInvocation() {
     return;
   }
 
-  let content = await readFile(skillPath, "utf8");
+  let content = await readFile(skillPath, "utf-8");
   const frontmatter = /^---\n([\s\S]*?)\n---/u.exec(content);
 
   if (!frontmatter || !/^description:.*$/mu.test(frontmatter[1])) {
@@ -892,7 +892,7 @@ async function restoreWizardExplicitInvocation() {
   }
 
   content = content.replace(frontmatter[0], `---\n${metadata}\n---`);
-  await writeFile(skillPath, content, "utf8");
+  await writeFile(skillPath, content, "utf-8");
 
   const metadataPath = path.join(
     repoRoot,
@@ -902,7 +902,7 @@ async function restoreWizardExplicitInvocation() {
   let nativeMetadata = "";
 
   try {
-    nativeMetadata = await readFile(metadataPath, "utf8");
+    nativeMetadata = await readFile(metadataPath, "utf-8");
   } catch (error) {
     if (error.code !== "ENOENT") {
       throw error;
@@ -926,7 +926,7 @@ async function restoreWizardExplicitInvocation() {
   }
 
   await mkdir(path.dirname(metadataPath), { recursive: true });
-  await writeFile(metadataPath, nativeMetadata.trimStart(), "utf8");
+  await writeFile(metadataPath, nativeMetadata.trimStart(), "utf-8");
 }
 
 async function rewriteEcosystemCoreFile(relativePath, search, replacement) {
@@ -936,7 +936,7 @@ async function rewriteEcosystemCoreFile(relativePath, search, replacement) {
     return;
   }
 
-  const original = await readFile(target, "utf8");
+  const original = await readFile(target, "utf-8");
 
   if (original.includes(replacement)) {
     return;
@@ -948,7 +948,7 @@ async function rewriteEcosystemCoreFile(relativePath, search, replacement) {
     );
   }
 
-  await writeFile(target, original.replace(search, replacement), "utf8");
+  await writeFile(target, original.replace(search, replacement), "utf-8");
 }
 
 async function restoreShadcnUiDataTable() {
@@ -962,11 +962,11 @@ async function restoreShadcnUiDataTable() {
   const replacements = JSON.parse(
     await readFile(
       path.join(repoRoot, "scripts/refresh-overlays/shadcn-ui-data-table.json"),
-      "utf8",
+      "utf-8",
     ),
   );
 
-  const original = await readFile(target, "utf8");
+  const original = await readFile(target, "utf-8");
   let corrected = original;
 
   for (const { upstream, core } of replacements) {
@@ -988,7 +988,7 @@ async function restoreShadcnUiDataTable() {
 
   // Validate every edit before publishing any change to the ecosystem source.
   if (corrected !== original) {
-    await writeFile(target, corrected, "utf8");
+    await writeFile(target, corrected, "utf-8");
   }
 }
 
@@ -1108,7 +1108,7 @@ async function annotateSecretScannerMentionsInTree(rootDir) {
     let original;
 
     try {
-      original = await readFile(filePath, "utf8");
+      original = await readFile(filePath, "utf-8");
     } catch {
       continue;
     }
@@ -1120,7 +1120,7 @@ async function annotateSecretScannerMentionsInTree(rootDir) {
     const patched = annotateSecretScannerMentions(original, filePath);
 
     if (patched !== original) {
-      await writeFile(filePath, patched, "utf8");
+      await writeFile(filePath, patched, "utf-8");
     }
   }
 }

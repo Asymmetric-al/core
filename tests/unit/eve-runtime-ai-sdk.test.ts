@@ -96,7 +96,7 @@ function runOfflineFixture(scenario: string) {
     {
       cwd: runtimeRoot,
       env: { PATH: process.env.PATH },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 15_000,
     },
   );

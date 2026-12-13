@@ -54,7 +54,7 @@ export const OLD_POLICIES = [
 export const DELETE_POLICY = "Owner delete document-uploads";
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 /** SQL text without comments, so commented-out statements never count. */
 export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
@@ -186,7 +186,7 @@ export class Stack {
         ...PSQL_ARGS,
         file,
       ],
-      { encoding: "utf8", env, timeout: 60_000 },
+      { encoding: "utf-8", env, timeout: 60_000 },
     );
 
     // Never echo stderr: connection failures may contain credentials.

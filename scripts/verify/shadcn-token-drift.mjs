@@ -118,7 +118,7 @@ function allowlistLabel(finding) {
 
 function scanFile(absolutePath) {
   const relativePath = toPosix(path.relative(REPO_ROOT, absolutePath));
-  const text = readFileSync(absolutePath, "utf8");
+  const text = readFileSync(absolutePath, "utf-8");
   const findings = [];
 
   text.split(/\r?\n/).forEach((line, index) => {

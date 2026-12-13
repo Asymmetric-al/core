@@ -948,7 +948,7 @@ const pdfBaselineHashes = {
 } as const;
 
 function readRepoFile(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function digest(relativePath: string) {
@@ -1190,7 +1190,7 @@ describe("reviewed installed skill inventory", () => {
     const audit = JSON.parse(
       readFileSync(
         path.join(repoRoot, "docs/ai/skill-source-audit.json"),
-        "utf8",
+        "utf-8",
       ),
     ) as { skills: Array<{ name: string }> };
 

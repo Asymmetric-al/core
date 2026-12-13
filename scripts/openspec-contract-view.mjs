@@ -17,7 +17,7 @@ if (
   );
 }
 
-const content = readFileSync(0, "utf8");
+const content = readFileSync(0, "utf-8");
 const write = mode === "--write";
 
 process.stdout.write(

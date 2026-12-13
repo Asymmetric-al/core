@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 
 const migration = readFileSync(
   "supabase/migrations/20261231010000_wp8c2_approval_policy.sql",
-  "utf8",
+  "utf-8",
 );
 
 const ownerBlock =

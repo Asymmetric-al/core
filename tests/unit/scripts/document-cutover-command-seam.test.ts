@@ -188,7 +188,7 @@ describe("#2067 approval path — owners from allowlist.json, never allowedOwner
     const allowlist = JSON.parse(
       readFileSync(
         path.join(REPO_ROOT, "docs/ops/document-cutover/allowlist.json"),
-        "utf8",
+        "utf-8",
       ),
     ) as { owners: Array<{ id: string; role: string }> };
 
@@ -283,7 +283,7 @@ describe("#2066 command seam — script entry point", () => {
   it("still runs the command when the script is executed directly (--help exits 0)", () => {
     const result = spawnSync("bun", [SCRIPT_PATH, "--help"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { PATH: process.env.PATH, HOME: process.env.HOME },
     });
 

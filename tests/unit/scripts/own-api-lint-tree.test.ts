@@ -67,7 +67,7 @@ function trackedSourceFiles(): string[] {
       "--",
       ...ownApiWorkspaces.linted,
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   )
     .split("\n")
     .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file));
@@ -144,7 +144,7 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
     // round 1, SB7, and round 2, BR5), so the file contains "fetch". Every
     // file with either is linted; a file with neither cannot fail it.
     const candidates = trackedSourceFiles().filter((file) => {
-      const source = readFileSync(path.join(root, file), "utf8");
+      const source = readFileSync(path.join(root, file), "utf-8");
 
       return source.includes("/api") || source.includes("fetch");
     });
@@ -193,14 +193,14 @@ describe("the own-API lint rule in the repository's lint configuration", () => {
     const grep = spawnSync(
       "git",
       ["grep", "-n", "-I", "-e", RULE, "--", "apps", "packages"],
-      { cwd: root, encoding: "utf8" },
+      { cwd: root, encoding: "utf-8" },
     );
 
     expect(grep.status, grep.stdout).toBe(1);
     expect(
       readFileSync(
         path.join(root, "tooling/eslint-config/suppressions.json"),
-        "utf8",
+        "utf-8",
       ),
     ).not.toContain(RULE);
 

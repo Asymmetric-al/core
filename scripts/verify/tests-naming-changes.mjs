@@ -590,7 +590,7 @@ function main(argv) {
   const options = parseArguments(argv);
 
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   if (top.status !== 0) {
@@ -602,7 +602,7 @@ function main(argv) {
   const tryGit = (args) =>
     spawnSync("git", args, {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 256 * 1024 * 1024,
     });
 
@@ -642,7 +642,7 @@ function main(argv) {
 
   const read = (file) => {
     try {
-      return readFileSync(path.join(root, file), "utf8");
+      return readFileSync(path.join(root, file), "utf-8");
     } catch {
       return undefined;
     }

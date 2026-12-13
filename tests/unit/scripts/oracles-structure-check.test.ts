@@ -938,7 +938,7 @@ describe("the diff under review comes from a flag, or from the environment CI se
       const run = spawnSync(
         "git",
         ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args],
-        { cwd: root, encoding: "utf8" },
+        { cwd: root, encoding: "utf-8" },
       );
 
       expect(run.status, `git ${args.join(" ")}: ${run.stderr}`).toBe(0);

@@ -197,7 +197,7 @@ const typeScriptFile = /\.(?:ts|tsx|mts|cts)$/;
 function git(args: string[]) {
   return execFileSync("git", args, {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   })
     .split("\n")
@@ -205,7 +205,7 @@ function git(args: string[]) {
 }
 
 function readJson(file: string): unknown {
-  return JSON.parse(readFileSync(path.join(root, file), "utf8"));
+  return JSON.parse(readFileSync(path.join(root, file), "utf-8"));
 }
 
 /** A manifest's `scripts`, keeping only string values. */
@@ -350,10 +350,10 @@ export function listMembers(config: string): Promise<string[]> {
 
     let stdout = "";
     let stderr = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stdout.setEncoding("utf-8").on("data", (chunk: string) => {
       stdout += chunk;
     });
-    child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+    child.stderr.setEncoding("utf-8").on("data", (chunk: string) => {
       stderr += chunk;
     });
     child.on("error", reject);
@@ -760,7 +760,7 @@ async function main(argv: readonly string[]) {
     return 0;
   }
 
-  if (readFileSync(target, "utf8").replaceAll("\r\n", "\n") === text) {
+  if (readFileSync(target, "utf-8").replaceAll("\r\n", "\n") === text) {
     console.log(`${inventoryFile} matches the tree`);
 
     return 0;

@@ -31,7 +31,7 @@ function expectLinkedToRootEnv(dest: string, source: string) {
   const destStat = fs.statSync(dest);
   expect(destStat.dev).toBe(sourceStat.dev);
   expect(destStat.ino).toBe(sourceStat.ino);
-  expect(fs.readFileSync(dest, "utf8")).toBe(fs.readFileSync(source, "utf8"));
+  expect(fs.readFileSync(dest, "utf-8")).toBe(fs.readFileSync(source, "utf-8"));
 }
 
 afterEach(() => {
@@ -91,7 +91,7 @@ describe("linkRootEnvToApps", () => {
       source: path.join(repoRoot, ".env.local"),
       status: "refused",
     });
-    expect(fs.readFileSync(dest, "utf8")).toBe("APP_ONLY=1\n");
+    expect(fs.readFileSync(dest, "utf-8")).toBe("APP_ONLY=1\n");
   });
 
   it("replaces an app-local env file only when forced", () => {

@@ -7,7 +7,7 @@ const settings = new URL(
 );
 
 function read(path: string): string {
-  return readFileSync(new URL(path, settings), "utf8");
+  return readFileSync(new URL(path, settings), "utf-8");
 }
 
 describe("Support settings tab titles", () => {

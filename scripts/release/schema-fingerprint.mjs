@@ -311,7 +311,7 @@ export function formatFingerprintDiff(
 }
 
 export function readFingerprint(file) {
-  const parsed = JSON.parse(readFileSync(file, "utf8"));
+  const parsed = JSON.parse(readFileSync(file, "utf-8"));
 
   if (!Array.isArray(parsed?.entries)) {
     throw new Error(`${file} is not a fingerprint.`);

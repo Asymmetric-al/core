@@ -237,7 +237,7 @@ it.each(exportCases)(
             "await import(process.argv[1]); console.log(import.meta.resolve(process.argv[1]));",
             source,
           ],
-          { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+          { cwd: dir, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
         ).trim();
 
       if (expected === null) {

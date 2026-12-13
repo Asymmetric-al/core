@@ -50,7 +50,7 @@ createServer((request, response) => {
         (name) => request.headers[name] !== undefined,
       ),
       marker:
-        PROOF_MARKER.exec(Buffer.concat(chunks).toString("utf8"))?.[1] ?? null,
+        PROOF_MARKER.exec(Buffer.concat(chunks).toString("utf-8"))?.[1] ?? null,
     });
     response.writeHead(200, { "content-type": "application/json" });
     response.end("{}");

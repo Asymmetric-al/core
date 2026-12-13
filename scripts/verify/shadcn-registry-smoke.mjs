@@ -20,7 +20,7 @@ export const REGISTRY_CANARIES = Object.freeze({
 
 function readComponentsConfig() {
   return JSON.parse(
-    readFileSync(path.join(REPO_ROOT, COMPONENTS_CONFIG_PATH), "utf8"),
+    readFileSync(path.join(REPO_ROOT, COMPONENTS_CONFIG_PATH), "utf-8"),
   );
 }
 
@@ -143,7 +143,7 @@ function runView(item) {
 
   const result = spawnSync(spawnSpec.command, spawnSpec.args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: process.env,
     stdio: ["ignore", "pipe", "pipe"],
   });

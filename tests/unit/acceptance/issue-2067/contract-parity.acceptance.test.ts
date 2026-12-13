@@ -201,7 +201,7 @@ function productionSources(): string[] {
     ],
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 64 * 1024 * 1024,
     },
   )
@@ -218,7 +218,7 @@ function productionSources(): string[] {
 function importsIntoTests(relative: string): string[] {
   const file = path.join(REPO_ROOT, relative);
 
-  return specifiers(readFileSync(file, "utf8"))
+  return specifiers(readFileSync(file, "utf-8"))
     .filter((specifier) => {
       const target = resolveLocal(file, specifier);
 
@@ -257,7 +257,7 @@ function transitiveTestImports(entry: string): string[] {
 
     seen.add(file);
 
-    for (const specifier of specifiers(readFileSync(file, "utf8"))) {
+    for (const specifier of specifiers(readFileSync(file, "utf-8"))) {
       const target = resolveLocal(file, specifier);
 
       if (target === undefined) {

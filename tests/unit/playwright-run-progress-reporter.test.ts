@@ -72,7 +72,7 @@ reporter: [
 
   const completed = spawnSync(process.execPath, args, {
     cwd: directory,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: environment,
     timeout: 15_000,
   });
@@ -82,8 +82,8 @@ reporter: [
   try {
     expect(completed.status, completed.stderr).toBe(0);
     expect(existsSync(sentinel)).toBe(true);
-    expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-    const finalized = JSON.parse(readFileSync(statusFile, "utf8"));
+    expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+    const finalized = JSON.parse(readFileSync(statusFile, "utf-8"));
     expect(finalized).toMatchObject({
       status: "passed",
       totalTests: 1,
@@ -92,7 +92,7 @@ reporter: [
     expect(finalized.finishedAt).toEqual(expect.any(String));
     expect(existsSync(path.join(report, "index.html"))).toBe(true);
     expect(
-      JSON.parse(readFileSync(path.join(report, "results.json"), "utf8")).stats
+      JSON.parse(readFileSync(path.join(report, "results.json"), "utf-8")).stats
         .expected,
     ).toBe(1);
 
@@ -119,8 +119,8 @@ reporter: [
     }
 
     await closed;
-    expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-    const interrupted = JSON.parse(readFileSync(statusFile, "utf8"));
+    expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+    const interrupted = JSON.parse(readFileSync(statusFile, "utf-8"));
     expect(interrupted).toMatchObject({
       status: "running",
       totalTests: 2,
@@ -148,14 +148,14 @@ reporter: [
 
     const failed = spawnSync(process.execPath, args, {
       cwd: directory,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...environment, REPORTER_FAIL: "1" },
       timeout: 15_000,
     });
 
     expect(failed.status).toBe(1);
-    expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-    const failureContent = readFileSync(statusFile, "utf8");
+    expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+    const failureContent = readFileSync(statusFile, "utf-8");
     expect(JSON.parse(failureContent)).toMatchObject({
       status: "failed",
       totalTests: 2,
@@ -164,7 +164,7 @@ reporter: [
     });
     expect(failureContent).not.toContain("confidential");
     expect(
-      JSON.parse(readFileSync(path.join(report, "results.json"), "utf8")).stats
+      JSON.parse(readFileSync(path.join(report, "results.json"), "utf-8")).stats
         .unexpected,
     ).toBe(1);
   } finally {
@@ -267,12 +267,12 @@ it("survives HTML folder removal and a hard kill during report finalization with
     const completed = spawnSync(process.execPath, args, {
       cwd: directory,
       env: environment,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 15_000,
     });
 
     expect(completed.status, completed.stderr).toBe(0);
-    expect(JSON.parse(readFileSync(statusFile, "utf8"))).toMatchObject({
+    expect(JSON.parse(readFileSync(statusFile, "utf-8"))).toMatchObject({
       status: "passed",
       finishedAttempts: 1,
     });
@@ -291,7 +291,7 @@ it("survives HTML folder removal and a hard kill during report finalization with
       timeout: 10_000,
       interval: 25,
     });
-    expect(JSON.parse(readFileSync(marker, "utf8"))).toEqual({
+    expect(JSON.parse(readFileSync(marker, "utf-8"))).toEqual({
       html: true,
       json: true,
     });
@@ -304,8 +304,8 @@ it("survives HTML folder removal and a hard kill during report finalization with
     }
 
     await closed;
-    expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-    const unfinished = JSON.parse(readFileSync(statusFile, "utf8"));
+    expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+    const unfinished = JSON.parse(readFileSync(statusFile, "utf-8"));
     expect(unfinished).toMatchObject({
       status: "running",
       phase: "reporting",

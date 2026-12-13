@@ -13,7 +13,7 @@ const CONTAINER_DUMP_PATH = "/tmp/phase11-restore.dump";
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });

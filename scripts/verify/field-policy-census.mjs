@@ -61,7 +61,7 @@ const repoRoot = path.resolve(
 );
 
 export function loadManifest(root = repoRoot) {
-  return JSON.parse(readFileSync(path.join(root, MANIFEST_PATH), "utf8"));
+  return JSON.parse(readFileSync(path.join(root, MANIFEST_PATH), "utf-8"));
 }
 
 /** The manifest's columns, flattened: { recordType, name, ...entry }. */

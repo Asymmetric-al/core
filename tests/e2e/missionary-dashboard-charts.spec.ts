@@ -48,12 +48,12 @@ test.beforeAll(async () => {
   });
   javascript = await readFile(
     path.join(temporaryDirectory, "missionary-dashboard-charts.js"),
-    "utf8",
+    "utf-8",
   );
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;

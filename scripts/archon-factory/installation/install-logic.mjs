@@ -110,7 +110,7 @@ export function stageIdentity(stage) {
   const sourceFile = posix.join(stage, "SOURCE_COMMIT");
 
   const sourceCommit = existsSync(sourceFile)
-    ? readFileSync(sourceFile, "utf8").trim()
+    ? readFileSync(sourceFile, "utf-8").trim()
     : null;
 
   if (sourceCommit !== null && !/^[a-f0-9]{40}$/.test(sourceCommit)) {
@@ -329,7 +329,7 @@ export function legacyCheckSlots(locks, { alive }) {
     let owner;
 
     try {
-      owner = readFileSync(posix.join(dir, "owner"), "utf8").trim();
+      owner = readFileSync(posix.join(dir, "owner"), "utf-8").trim();
     } catch {
       continue;
     }
@@ -533,7 +533,7 @@ export function readPlugin(home, plugin) {
   let receipt = null;
 
   try {
-    receipt = JSON.parse(readFileSync(paths.receipt, "utf8"));
+    receipt = JSON.parse(readFileSync(paths.receipt, "utf-8"));
   } catch {}
 
   return {

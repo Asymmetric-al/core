@@ -72,7 +72,7 @@ const TEMP_PREFIX = "archon-mcp-budget-";
 const roots: string[] = [];
 
 const jsonBytes = (value: unknown) =>
-  Buffer.byteLength(JSON.stringify(value), "utf8");
+  Buffer.byteLength(JSON.stringify(value), "utf-8");
 
 const digest = (content: Buffer) =>
   createHash("sha256").update(content).digest("hex");
@@ -140,7 +140,7 @@ function cleanupIdentity(
     assignment: cleanup.assignment,
     issue: cleanup.issue,
     sha256: cleanup.receipt
-      ? digest(Buffer.from(JSON.stringify(cleanup.receipt, null, 2), "utf8"))
+      ? digest(Buffer.from(JSON.stringify(cleanup.receipt, null, 2), "utf-8"))
       : cleanup.receiptReference?.sha256,
   };
 }
@@ -218,7 +218,7 @@ function readLedger(roundDir: string): Ledger {
       .sort()
       .map((file) => [
         file.slice(0, -5),
-        JSON.parse(readFileSync(path.join(roundDir, file), "utf8")),
+        JSON.parse(readFileSync(path.join(roundDir, file), "utf-8")),
       ]),
   );
 }
@@ -232,7 +232,7 @@ async function runAttempts(
 
   const execute = vi.fn(async ({ attempt }: { attempt: string }) => {
     const file = path.join(current.roundDir, `mcp-cleanup-${attempt}.json`);
-    const pending = JSON.parse(readFileSync(file, "utf8"));
+    const pending = JSON.parse(readFileSync(file, "utf-8"));
     expect(pending.cleanup.receipt).toMatchObject({
       cleanupConfirmed: false,
       reusable: false,
@@ -285,11 +285,11 @@ async function runAttempts(
 
     expect(result.isError).toBe(false);
     expect(result.text).toContain("container cleanup unconfirmed");
-    expect(Buffer.byteLength(result.text, "utf8")).toBeLessThan(24_000);
+    expect(Buffer.byteLength(result.text, "utf-8")).toBeLessThan(24_000);
 
     for (const [file, receipt] of receipts) {
       const content = readFileSync(file);
-      expect(JSON.parse(content.toString("utf8"))).toMatchObject({
+      expect(JSON.parse(content.toString("utf-8"))).toMatchObject({
         cleanup: {
           step: "mcp:review_micaiah",
           runId: RUN_ID,
@@ -508,7 +508,7 @@ function expectOwnershipHeld(
     const owner = JSON.parse(
       readFileSync(
         path.join(current.root, "locks", `check-slot-${index}`, "owner"),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -583,14 +583,14 @@ describe("MCP cleanup receipt and state byte budgets", () => {
 
       expect(artifact.bytes).toBe(snapshot.byteLength);
       expect(artifact.sha256).toBe(digest(snapshot));
-      const archived = JSON.parse(snapshot.toString("utf8"));
+      const archived = JSON.parse(snapshot.toString("utf-8"));
       expect(archived).toMatchObject({
         v: 1,
         run: RUN_ID,
       });
-      expect(digest(Buffer.from(JSON.stringify(archived.ledger), "utf8"))).toBe(
-        digest(Buffer.from(originalLedger, "utf8")),
-      );
+      expect(
+        digest(Buffer.from(JSON.stringify(archived.ledger), "utf-8")),
+      ).toBe(digest(Buffer.from(originalLedger, "utf-8")));
 
       const archivedIdentities = [
         archived.workItem.cleanup,
@@ -747,7 +747,7 @@ describe("record view cleanup with real settlement", () => {
       );
       expect(
         JSON.parse(
-          readFileSync(path.join(current.roundDir, "record.json"), "utf8"),
+          readFileSync(path.join(current.roundDir, "record.json"), "utf-8"),
         ),
       ).toMatchObject({ outcome: "cleanup-unconfirmed", reservations: "kept" });
       expect(existsSync(path.join(current.views, RUN_ID))).toBe(true);

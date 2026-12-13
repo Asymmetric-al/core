@@ -4,7 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 describe("Web Studio single chrome", () => {
   it("orders Payload's layers between Tailwind base and utilities before Tailwind loads", () => {

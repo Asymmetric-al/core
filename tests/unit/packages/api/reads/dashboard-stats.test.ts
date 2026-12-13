@@ -234,7 +234,7 @@ describe("api/reads/dashboard-stats", () => {
         "../../../../../packages/api/src/reads/dashboard-stats.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(src).not.toContain('"use cache"');

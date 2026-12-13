@@ -83,7 +83,7 @@ function tags() {
   return readdirSync(DIR)
     .filter((f) => f.endsWith(".ts"))
     .flatMap((f) =>
-      readFileSync(join(DIR, f), "utf8")
+      readFileSync(join(DIR, f), "utf-8")
         .split("\n")
         .flatMap((line, i) => {
           const m = TAG.exec(line);
@@ -167,7 +167,7 @@ describe("#2303 criterion 2: fixture tsconfig and workspace isolation", () => {
 
   it("criterion 2: no workspace tsconfig includes the fixture directory", () => {
     const listed = spawnSync("git", ["ls-files", "*tsconfig.json"], {
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 
     expect(listed.status, listed.stderr).toBe(0);

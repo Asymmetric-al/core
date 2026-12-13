@@ -56,7 +56,7 @@ describe("Eve runtime GitHub operator", () => {
   });
 
   it("is dynamically scoped to authorized Core GitHub senders", async () => {
-    const source = await readFile(operatorPath, "utf8");
+    const source = await readFile(operatorPath, "utf-8");
     expect(source).toContain("defineDynamic");
     expect(source).toContain('auth?.authenticator !== "github-webhook"');
     expect(source).toContain('repository !== "Asymmetric-al/core"');
@@ -139,7 +139,7 @@ describe("Eve runtime GitHub operator", () => {
   });
 
   it("contains the complete mutation vocabulary without merge", async () => {
-    const source = await readFile(runtimePath, "utf8");
+    const source = await readFile(runtimePath, "utf-8");
     expect(source).toContain("rerun-failed-jobs");
     expect(source).toContain("git/trees");
     expect(source).toContain("draft: false");
@@ -193,7 +193,7 @@ describe("Eve runtime GitHub operator", () => {
       ),
     );
 
-    const source = await readFile(operatorPath, "utf8");
+    const source = await readFile(operatorPath, "utf-8");
     expect(source).toMatch(
       /eveGithubOperationRunId\(\s*deliveryId,\s*sessionPurpose,\s*request,?\s*\)/u,
     );

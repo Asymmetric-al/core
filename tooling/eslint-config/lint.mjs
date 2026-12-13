@@ -178,7 +178,7 @@ export async function runLint({
     JSON.parse(
       await readFile(
         path.join(rootDir, "tooling/eslint-config/suppressions.json"),
-        "utf8",
+        "utf-8",
       ),
     ),
   );

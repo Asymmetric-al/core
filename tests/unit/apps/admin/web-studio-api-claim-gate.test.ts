@@ -120,7 +120,7 @@ const payloadRoot = realpathSync(
 );
 
 function payloadEndpoints(file: string): string[] {
-  const text = readFileSync(path.join(payloadRoot, "dist", file), "utf8");
+  const text = readFileSync(path.join(payloadRoot, "dist", file), "utf-8");
 
   return [...text.matchAll(/method: '([a-z]+)',\s+path: '([^']+)'/g)].map(
     ([, method, pathname]) => `${method!.toUpperCase()} ${pathname}`,
@@ -133,7 +133,7 @@ const named = (endpoints: readonly Endpoint[]) =>
 describe("the endpoints under Web Studio's REST route, derived from the pinned Payload and Core's config", () => {
   it("are the pinned Payload's own lists", () => {
     const pinned = JSON.parse(
-      readFileSync(path.join(payloadRoot, "package.json"), "utf8"),
+      readFileSync(path.join(payloadRoot, "package.json"), "utf-8"),
     ) as { version: string };
 
     expect(pinned.version).toBe("4.0.0-beta.9");
@@ -151,7 +151,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
   it("include Core's six custom endpoints (create from template, media register/remove, publish/withdraw/heads), and no upload, orderable or global endpoint", () => {
     const config = readFileSync(
       path.join(process.cwd(), "apps/admin/payload.config.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(config).toMatch(
@@ -160,7 +160,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
 
     const media = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/media-endpoints.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(media).toContain('path: "/web-studio/media/register"');
@@ -168,7 +168,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
 
     const publish = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/publish-endpoints.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(publish).toContain('path: "/web-studio/publish"');
@@ -178,7 +178,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
 
     const collections = readFileSync(
       path.join(process.cwd(), "apps/admin/src/cms/collections/media.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(collections).not.toMatch(/\bupload:/);
@@ -188,7 +188,7 @@ describe("the endpoints under Web Studio's REST route, derived from the pinned P
         process.cwd(),
         "apps/admin/src/cms/create-from-template-endpoint.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(template).toContain('path: "/web-studio/create-from-template"');

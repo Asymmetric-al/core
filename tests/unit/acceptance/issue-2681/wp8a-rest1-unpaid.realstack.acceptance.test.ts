@@ -747,7 +747,7 @@ describe.skipIf(!ADMIN_URL)(
             /^20261127030000_.*\.sql$/.test(n),
           )!;
 
-          const text = readFileSync(join(MIGRATIONS, name), "utf8");
+          const text = readFileSync(join(MIGRATIONS, name), "utf-8");
 
           const preflight = /\nDO \$\$\nBEGIN\n[\s\S]*?\nEND\n\$\$;\n/.exec(
             text,
@@ -804,7 +804,7 @@ describe.skipIf(!ADMIN_URL)(
             /^20261127030200_.*\.sql$/.test(n),
           )!;
 
-          const text = readFileSync(join(MIGRATIONS, name), "utf8");
+          const text = readFileSync(join(MIGRATIONS, name), "utf-8");
 
           const check =
             /ADD CONSTRAINT donation_saga_outbox_park_reason_check\s+CHECK \(([\s\S]*?)\n    \) NOT VALID/.exec(

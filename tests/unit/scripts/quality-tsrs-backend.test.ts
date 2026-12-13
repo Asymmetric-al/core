@@ -143,7 +143,7 @@ it.each(locations)(
   "records the real backend invocation from $name",
   { timeout },
   ({ cwd }) => {
-    const previous = readFileSync(record, "utf8").length;
+    const previous = readFileSync(record, "utf-8").length;
 
     const result = invoke(
       ["--typed", "--format", "json", source],
@@ -157,7 +157,7 @@ it.each(locations)(
       expect.objectContaining({ code: rule }),
     );
 
-    const calls = readFileSync(record, "utf8")
+    const calls = readFileSync(record, "utf-8")
       .slice(previous)
       .trim()
       .split("\n");
@@ -401,7 +401,7 @@ it("runs the pinned TSRS version", { timeout }, () => {
   const result = spawnSync(
     join(root, "node_modules/.bin", bin("tsrs")),
     ["--version"],
-    { encoding: "utf8", shell: false, timeout: timeout - 10_000 },
+    { encoding: "utf-8", shell: false, timeout: timeout - 10_000 },
   );
 
   expect(result.status, result.stderr).toBe(0);

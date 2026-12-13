@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const root = path.resolve(import.meta.dirname, "..");
 const shared = path.resolve(root, "../../packages/ui");
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 function sources(directory: string): string[] {
   return readdirSync(path.join(root, directory), {
@@ -66,7 +66,7 @@ function sharedModules(entries: string[]): string[] {
       continue;
     }
 
-    for (const specifier of specifiers(readFileSync(file, "utf8"))) {
+    for (const specifier of specifiers(readFileSync(file, "utf-8"))) {
       const target = sharedFile(file, specifier);
 
       if (!target) {
@@ -181,7 +181,7 @@ describe("deliberate omissions of the private operator Console", () => {
     expect(
       modules.filter((file) =>
         /["']sonner["']|\btoast\s*[.(]/.test(
-          readFileSync(path.join(shared, file), "utf8"),
+          readFileSync(path.join(shared, file), "utf-8"),
         ),
       ),
     ).toEqual([]);

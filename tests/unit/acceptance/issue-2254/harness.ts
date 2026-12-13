@@ -30,7 +30,7 @@ export const V2 = "repository-supplement-v2-donor-identity.json";
 
 export const read = (rel: string) =>
   existsSync(path.join(ROOT, rel))
-    ? readFileSync(path.join(ROOT, rel), "utf8")
+    ? readFileSync(path.join(ROOT, rel), "utf-8")
     : "";
 
 export const sha256 = (data: string | Buffer) =>
@@ -123,7 +123,7 @@ export function psql(url: string, sql: string, file?: string) {
     file
       ? [...args, "-v", "VERBOSITY=verbose", "-f", file]
       : [...args, "-v", "VERBOSITY=verbose"],
-    { cwd: ROOT, encoding: "utf8", env, input: file ? undefined : sql },
+    { cwd: ROOT, encoding: "utf-8", env, input: file ? undefined : sql },
   );
 
   const sqlstate = /ERROR:\s+([0-9A-Z]{5}):/.exec(r.stderr ?? "")?.[1];

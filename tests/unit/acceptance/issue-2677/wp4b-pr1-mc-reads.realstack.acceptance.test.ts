@@ -25,7 +25,7 @@ const STAFF_SUB_ROLES = [
 ] as const;
 
 const ZERO_UUID = "00000000-0000-0000-0000-000000000000";
-const jsonFile = (p: string) => JSON.parse(readFileSync(p, "utf8"));
+const jsonFile = (p: string) => JSON.parse(readFileSync(p, "utf-8"));
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "requires TENANT_GUARD_IT_ADMIN_DATABASE_URL in the migrate job",

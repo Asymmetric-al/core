@@ -88,7 +88,7 @@ describe("reviewed Impeccable launcher line endings", () => {
       const sync = () =>
         spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
           cwd: root,
-          encoding: "utf8",
+          encoding: "utf-8",
           env: environment,
         });
 
@@ -125,7 +125,7 @@ describe("reviewed Impeccable launcher line endings", () => {
       const attributes = spawnSync(
         "git",
         ["check-attr", "text", "eol", "--", file],
-        { cwd: repo, encoding: "utf8", env: environment },
+        { cwd: repo, encoding: "utf-8", env: environment },
       );
 
       expect(attributes.status, attributes.stderr).toBe(0);

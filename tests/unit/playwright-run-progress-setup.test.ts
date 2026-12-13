@@ -74,14 +74,14 @@ export default async function setup(){
   const prior = spawnSync(process.execPath, args, {
     cwd: directory,
     env: environment,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 15_000,
   });
 
   expect(prior.status, prior.stderr).toBe(0);
   expect(existsSync(sentinel)).toBe(true);
-  expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-  expect(JSON.parse(readFileSync(statusFile, "utf8")).status).toBe("passed");
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+  expect(JSON.parse(readFileSync(statusFile, "utf-8")).status).toBe("passed");
 });
 
 afterEach(() => {
@@ -124,8 +124,8 @@ it("invalidates the previous PASS before a global setup hang can be hard-killed"
   }
 
   await closed;
-  expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
-  const status = JSON.parse(readFileSync(statusFile, "utf8"));
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
+  const status = JSON.parse(readFileSync(statusFile, "utf-8"));
   expect(status).toMatchObject({
     status: "running",
     phase: "setup",
@@ -140,14 +140,14 @@ it("finalizes an early global setup error as failed with unknown inventory", () 
   const failed = spawnSync(process.execPath, args, {
     cwd: directory,
     env: { ...environment, REPORTER_SETUP_MODE: "fail" },
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 15_000,
   });
 
   expect(failed.status).toBe(1);
-  expect(readFileSync(sentinel, "utf8")).toBe("caller-owned-results");
+  expect(readFileSync(sentinel, "utf-8")).toBe("caller-owned-results");
   expect(existsSync(statusFile)).toBe(true);
-  const contents = readFileSync(statusFile, "utf8");
+  const contents = readFileSync(statusFile, "utf-8");
   expect(JSON.parse(contents)).toMatchObject({
     status: "failed",
     phase: "setup",

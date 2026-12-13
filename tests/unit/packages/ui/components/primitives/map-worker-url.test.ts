@@ -7,17 +7,17 @@ const repoRoot = path.resolve(__dirname, "../../../../../../");
 
 const mapSource = readFileSync(
   path.join(repoRoot, "packages/ui/components/primitives/map.tsx"),
-  "utf8",
+  "utf-8",
 );
 
 const donorNextConfig = readFileSync(
   path.join(repoRoot, "apps/donor/next.config.ts"),
-  "utf8",
+  "utf-8",
 );
 
 const adminNextConfig = readFileSync(
   path.join(repoRoot, "apps/admin/next.config.ts"),
-  "utf8",
+  "utf-8",
 );
 
 describe("MapLibre 6 worker URL contract", () => {

@@ -67,7 +67,7 @@ export const REALSTACK =
   "tests/unit/acceptance/issue-2312/public-reads.realstack.acceptance.test.ts";
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>

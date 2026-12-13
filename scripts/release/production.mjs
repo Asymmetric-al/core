@@ -16,7 +16,7 @@ const DIFF_MAX_BUFFER_BYTES = 256 * 1024 * 1024;
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: options.inherit ? "inherit" : ["ignore", "pipe", "pipe"],
     env: options.env ?? process.env,
     ...(options.maxBuffer === undefined

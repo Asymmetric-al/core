@@ -42,7 +42,9 @@ export async function invitationRecorder() {
         chunks.push(chunk);
       }
 
-      const batch: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      const batch: unknown = JSON.parse(
+        Buffer.concat(chunks).toString("utf-8"),
+      );
 
       if (!Array.isArray(batch)) {
         throw new Error();

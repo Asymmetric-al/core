@@ -43,14 +43,14 @@ type Note = {
   tenant?: string;
 };
 
-const list = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),
 );
 
 it("documents the server-minted key as this release's exception", () => {
-  const doc = readFileSync("docs/security/tenant-guard.md", "utf8").replace(
+  const doc = readFileSync("docs/security/tenant-guard.md", "utf-8").replace(
     /\s+/g,
     " ",
   );
@@ -59,7 +59,7 @@ it("documents the server-minted key as this release's exception", () => {
     "A request that sends no `Idempotency-Key` gets a key the server mints for it, so a retry of that request is not idempotent: this is kept for this release only, for browser tabs still on the previous build, and refusing a request without the header is owed to a later release.",
   );
   expect(
-    readFileSync("docs/security/tenant-guard.md", "utf8")
+    readFileSync("docs/security/tenant-guard.md", "utf-8")
       .split("\n")
       .filter(
         (line) =>

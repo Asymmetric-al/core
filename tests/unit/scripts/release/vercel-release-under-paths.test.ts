@@ -139,7 +139,7 @@ describe("runCli hands its request and sleep to every step that calls out", () =
   });
 
   it("release.yml gives the register step the admin bypass secret, and no other secret", () => {
-    const workflow = readFileSync(".github/workflows/release.yml", "utf8");
+    const workflow = readFileSync(".github/workflows/release.yml", "utf-8");
 
     const step = workflow.slice(
       workflow.indexOf("- name: Register job functions"),
@@ -1028,7 +1028,7 @@ describe("release state convergence", () => {
 });
 
 it("passes the configured state to deployment steps and each existing bypass to plan", () => {
-  const source = readFileSync(".github/workflows/release.yml", "utf8");
+  const source = readFileSync(".github/workflows/release.yml", "utf-8");
 
   const job = source.slice(
     source.indexOf("    timeout-minutes: 150"),
@@ -1077,7 +1077,7 @@ it("exits 1 with a sanitized part-way recovery instruction on the CLI", () => {
       "deploy",
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         RELEASE_APPS: "admin",
         RELEASE_SHA: sha,

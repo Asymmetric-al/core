@@ -15,7 +15,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const token = () => randomBytes(32).toString("base64url");
-const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
+const digest = (t: string) => createHash("sha256").update(t, "utf-8").digest();
 const LOGIN_PARTY = "private.login_party(uuid,uuid)";
 const MERGE_PAIR = "private.record_claim_merge_candidate(uuid,uuid,uuid)";
 

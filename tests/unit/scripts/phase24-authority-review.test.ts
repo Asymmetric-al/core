@@ -39,8 +39,8 @@ beforeAll(() => {
     });
   }
 
-  baseline = readFileSync(path.join(root, matrix), "utf8");
-  logBaseline = readFileSync(path.join(root, decisionLog), "utf8");
+  baseline = readFileSync(path.join(root, matrix), "utf-8");
+  logBaseline = readFileSync(path.join(root, decisionLog), "utf-8");
 });
 
 afterEach(() => {
@@ -178,7 +178,7 @@ it.each(cases)(
         "--json",
       ],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 20_000,
         env: { PATH: process.env.PATH, LANG: "C", TZ: "UTC" },
         shell: false,
@@ -235,7 +235,7 @@ it.each(["inside", "outside"])(
         root,
         "--json",
       ],
-      { encoding: "utf8", timeout: 20_000, shell: false },
+      { encoding: "utf-8", timeout: 20_000, shell: false },
     );
 
     expect(result.error).toBeUndefined();

@@ -113,7 +113,7 @@ export async function readFailedRequest(
       };
     }
 
-    const body = (await response.body()).toString("utf8");
+    const body = (await response.body()).toString("utf-8");
 
     return {
       where,

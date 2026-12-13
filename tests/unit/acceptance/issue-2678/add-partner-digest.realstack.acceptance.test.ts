@@ -73,7 +73,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (id) => {
         const text = readFileSync(
           migration("_wp5_rest2_add_partner_digest"),
-          "utf8",
+          "utf-8",
         );
 
         const start = text.indexOf("-- payload digests: begin\n");
@@ -180,7 +180,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (id) => {
         const text = readFileSync(
           migration("_wp5_rest2_add_partner_digest"),
-          "utf8",
+          "utf-8",
         );
 
         const start = text.indexOf("-- preferred contact: begin\n");

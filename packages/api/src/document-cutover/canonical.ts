@@ -61,7 +61,7 @@ export function canonicalStringify(value: unknown): string {
  * read times out, the rest of the run settles without extra I/O turns.
  */
 export async function sha256HexOfText(text: string): Promise<string> {
-  return createHash("sha256").update(text, "utf8").digest("hex");
+  return createHash("sha256").update(text, "utf-8").digest("hex");
 }
 
 export async function digestCanonicalValue(value: unknown): Promise<string> {

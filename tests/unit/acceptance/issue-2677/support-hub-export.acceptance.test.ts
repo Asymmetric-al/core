@@ -146,7 +146,7 @@ function loadManifestSupportReportPolicies() {
   const manifest = JSON.parse(
     readFileSync(
       path.resolve("docs/security/field-policies/manifest.json"),
-      "utf8",
+      "utf-8",
     ),
   ) as {
     derived_record_types: {

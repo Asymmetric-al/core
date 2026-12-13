@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const root = new URL("../../../../", import.meta.url);
 
 function readRepoFile(path: string) {
-  return readFileSync(new URL(path, root), "utf8");
+  return readFileSync(new URL(path, root), "utf-8");
 }
 
 const donorsDir = new URL("apps/missionary/app/donors/", root);
@@ -47,7 +47,7 @@ describe("missionary Partners page module shape", () => {
     );
 
     for (const name of donorFiles) {
-      const source = readFileSync(new URL(name, donorsDir), "utf8");
+      const source = readFileSync(new URL(name, donorsDir), "utf-8");
       expect(source, name).not.toContain('"use no memo"');
     }
   });
@@ -72,7 +72,7 @@ describe("missionary Partners page module shape", () => {
     ];
 
     for (const name of donorFiles) {
-      const source = readFileSync(new URL(name, donorsDir), "utf8");
+      const source = readFileSync(new URL(name, donorsDir), "utf-8");
       expect(source, name).not.toMatch(/useLiveQuery/);
       expect(source, name).not.toMatch(/getMissionaryScopedDonorCollections/);
       expect(source, name).not.toMatch(/buildMissionaryDonorRows/);

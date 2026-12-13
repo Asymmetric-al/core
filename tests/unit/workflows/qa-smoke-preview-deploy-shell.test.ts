@@ -432,7 +432,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
 
       try {
         const result = spawnSync("bash", ["-c", String(smokeStep!.run)], {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             PATH: process.env.PATH ?? "",
             GITHUB_OUTPUT: outputFile,
@@ -441,7 +441,7 @@ describe("qa-smoke-preview-deploy shell probes (AL-2671)", () => {
         });
 
         expect(result.status, result.stderr).toBe(0);
-        expect(readFileSync(outputFile, "utf8")).toContain("result=SKIPPED");
+        expect(readFileSync(outputFile, "utf-8")).toContain("result=SKIPPED");
       } finally {
         rmSync(dir, { recursive: true, force: true });
       }

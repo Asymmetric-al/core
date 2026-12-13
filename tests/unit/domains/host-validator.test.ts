@@ -26,7 +26,7 @@ function extractSeededReservedHostsFromMigration(): {
     "supabase/migrations/20261201040000_n5_1_domain_onboarding_tables.sql",
   );
 
-  const sql = readFileSync(migrationPath, "utf8");
+  const sql = readFileSync(migrationPath, "utf-8");
 
   const blockMatch =
     /INSERT INTO private\.reserved_domain_hosts\s*\(\s*host\s*,\s*reason\s*,\s*block_descendants\s*,\s*seeded\s*\)\s*VALUES([\s\S]*?);/i.exec(
@@ -79,11 +79,11 @@ describe("N5 PR 1 domain host, TXT, reason and reserved-host validation", () => 
 
     const maxLabel = "a".repeat(63);
     const maxHost = `${maxLabel}.${maxLabel}.${maxLabel}.${"a".repeat(57)}.org`;
-    expect(Buffer.byteLength(maxHost, "utf8")).toBe(253);
+    expect(Buffer.byteLength(maxHost, "utf-8")).toBe(253);
     expect(normalizeDomainHost(maxHost)).toEqual({ ok: true, host: maxHost });
 
     const tooLong = `${maxLabel}.${maxLabel}.${maxLabel}.${"a".repeat(58)}.org`;
-    expect(Buffer.byteLength(tooLong, "utf8")).toBe(254);
+    expect(Buffer.byteLength(tooLong, "utf-8")).toBe(254);
 
     for (const bad of [
       "",

@@ -18,7 +18,7 @@ const migration = () => {
 
   return {
     names,
-    text: readFileSync(join(MIGRATIONS, names[0] ?? ""), "utf8"),
+    text: readFileSync(join(MIGRATIONS, names[0] ?? ""), "utf-8"),
   };
 };
 

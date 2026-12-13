@@ -302,7 +302,7 @@ describe.skipIf(
         ).toBe(0);
 
         const report = JSON.parse(
-          readFileSync(reportPath, "utf8"),
+          readFileSync(reportPath, "utf-8"),
         ) as LocaleReport;
 
         // Proof the locale was active, so this cannot pass vacuously.

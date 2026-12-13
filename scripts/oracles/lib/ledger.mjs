@@ -100,7 +100,7 @@ export function readWorkspaceLedgers(root, workspace) {
     .map((file) => ({
       file,
       ledger: JSON.parse(
-        readFileSync(path.join(root, workspace.dir, file), "utf8"),
+        readFileSync(path.join(root, workspace.dir, file), "utf-8"),
       ),
     }));
 

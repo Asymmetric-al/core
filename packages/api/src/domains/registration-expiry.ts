@@ -53,7 +53,7 @@ async function readJson(
       parts.push(value);
     }
 
-    return JSON.parse(Buffer.concat(parts).toString("utf8"));
+    return JSON.parse(Buffer.concat(parts).toString("utf-8"));
   } finally {
     reader.releaseLock();
   }

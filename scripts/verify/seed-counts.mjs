@@ -26,7 +26,7 @@ export function readSeedExpectations(root = repoRoot) {
   let parsed;
 
   try {
-    parsed = JSON.parse(readFileSync(file, "utf8"));
+    parsed = JSON.parse(readFileSync(file, "utf-8"));
   } catch (error) {
     throw new Error(
       `${EXPECTATIONS_PATH} could not be read: ${error instanceof Error ? error.message : error}`,

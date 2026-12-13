@@ -326,7 +326,7 @@ describe("shadcn upstream review gate", () => {
       return {
         ...input,
         command: process.execPath,
-        attempts: () => JSON.parse(readFileSync(marker, "utf8")) as string[][],
+        attempts: () => JSON.parse(readFileSync(marker, "utf-8")) as string[][],
       };
     }
 
@@ -808,7 +808,7 @@ describe("shadcn upstream review gate", () => {
       [path.join(scripts, "shadcn-diff.mjs")],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           PATH: process.env.PATH,
           HOME: process.env.HOME,
@@ -1456,7 +1456,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         publicCaMatches: true,
         excluded: [],
       });
-      expect(readFileSync(input.certificate, "utf8")).toBe(certificateBytes);
+      expect(readFileSync(input.certificate, "utf-8")).toBe(certificateBytes);
     });
 
     it("starts the child with approved proxy routing when optional CA is an empty setting", async () => {
@@ -1519,7 +1519,7 @@ G1IJUv6oiGF/MvWCr84REVgc1j78xomGANJIu2hN7bnD1nEMON6em8IfnDOUtynV
         sameCertificate: true,
         sameBytes: true,
       });
-      expect(readFileSync(input.certificate, "utf8")).toBe(
+      expect(readFileSync(input.certificate, "utf-8")).toBe(
         publicTestCertificate,
       );
     });
@@ -1709,7 +1709,7 @@ function splitFixture() {
   };
 
   const hash = (file: string) =>
-    sourceHash(readFileSync(path.join(input.root, file), "utf8"));
+    sourceHash(readFileSync(path.join(input.root, file), "utf-8"));
 
   const sourceMappings = structuredClone(SHADCN_SOURCE_MAPPINGS);
   const exports: Record<string, string> = {};
@@ -1892,7 +1892,7 @@ describe("split TypeScript public component review", () => {
   it("rejects package export redirection", async () => {
     const input = splitFixture();
     const manifest = path.join(input.root, "packages/ui/package.json");
-    const value = JSON.parse(readFileSync(manifest, "utf8"));
+    const value = JSON.parse(readFileSync(manifest, "utf-8"));
     value.exports["./components/shadcn/button"] =
       "./components/shadcn/button-component.tsx";
     writeFileSync(manifest, JSON.stringify(value));
@@ -1944,7 +1944,7 @@ describe("split TypeScript public component review", () => {
     const before = input.sourceMappings.map((m) =>
       readFileSync(
         path.join(input.root, "packages/ui", m.implementation),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -1955,13 +1955,13 @@ describe("split TypeScript public component review", () => {
 
     try {
       for (const [i, m] of input.sourceMappings.entries()) {
-        expect(readFileSync(path.join(view.cwd, m.registryPath), "utf8")).toBe(
+        expect(readFileSync(path.join(view.cwd, m.registryPath), "utf-8")).toBe(
           before[i],
         );
       }
 
       expect(existsSync(path.join(view.root, ".git"))).toBe(false);
-      expect(readFileSync(path.join(input.root, ".git/index"), "utf8")).toBe(
+      expect(readFileSync(path.join(input.root, ".git/index"), "utf-8")).toBe(
         "owned index\n",
       );
 
@@ -1969,7 +1969,7 @@ describe("split TypeScript public component review", () => {
         expect(
           readFileSync(
             path.join(input.root, "packages/ui", m.implementation),
-            "utf8",
+            "utf-8",
           ),
         ).toBe(before[i]);
         expect(
@@ -2050,7 +2050,7 @@ it.skipIf(process.platform === "win32")(
       view.dispose();
     }
 
-    expect(JSON.parse(readFileSync(marker, "utf8"))).toEqual({
+    expect(JSON.parse(readFileSync(marker, "utf-8"))).toEqual({
       readable: true,
     });
     expect(existsSync(view.root)).toBe(false);

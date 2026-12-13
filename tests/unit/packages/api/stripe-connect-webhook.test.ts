@@ -707,14 +707,14 @@ describe("Connected-accounts webhook: thin v2 account events (W8-R3, W8-R10, R31
         REPO_ROOT,
         "apps/admin/app/api/webhooks/stripe-connect/route.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(connectRoute).toContain("@asym/api/stripe/connect-webhook");
 
     const connectModule = readFileSync(
       path.join(REPO_ROOT, "packages/api/src/stripe/connect-webhook.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(connectModule).toContain("STRIPE_CONNECT_WEBHOOK_SECRET");

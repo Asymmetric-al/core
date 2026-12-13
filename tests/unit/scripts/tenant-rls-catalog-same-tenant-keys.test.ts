@@ -14,7 +14,7 @@ type Failure = { code: string; table: string; detail: string };
 const EXCEPTIONS_PATH = "docs/security/same-tenant-key-exceptions.json";
 
 const readExceptions = () =>
-  JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf8")) as {
+  JSON.parse(readFileSync(EXCEPTIONS_PATH, "utf-8")) as {
     description: string;
     reasons: Record<string, string>;
     entries: {
@@ -461,7 +461,7 @@ describe("the reviewed same-tenant key exceptions", () => {
       "git",
       ["ls-tree", "--name-only", base, "--", EXCEPTIONS_PATH],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
       },
     );
 
@@ -485,7 +485,7 @@ describe("the reviewed same-tenant key exceptions", () => {
 
     const previous = JSON.parse(
       execFileSync("git", ["show", `${base}:${EXCEPTIONS_PATH}`], {
-        encoding: "utf8",
+        encoding: "utf-8",
       }),
     ) as ReturnType<typeof readExceptions>;
 

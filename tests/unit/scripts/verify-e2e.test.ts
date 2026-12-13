@@ -419,11 +419,11 @@ process.exitCode = step.exit;
     const result = spawnSync(process.execPath, [argv1, ...(opts.args ?? [])], {
       cwd,
       env: { PATH: path.join(cwd, "bin"), ...opts.env },
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 
     const log = path.join(cwd, "calls.jsonl");
-    const lines = existsSync(log) ? readFileSync(log, "utf8").trim() : "";
+    const lines = existsSync(log) ? readFileSync(log, "utf-8").trim() : "";
     const calls = lines ? lines.split("\n").map((l) => JSON.parse(l)) : [];
 
     return { ...result, cwd, calls };

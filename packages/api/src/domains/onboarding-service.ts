@@ -40,7 +40,7 @@ export type DomainCheckOutcome =
     };
 
 function sha256Buffer(value: string): Buffer {
-  return createHash("sha256").update(value, "utf8").digest();
+  return createHash("sha256").update(value, "utf-8").digest();
 }
 
 function txtMatchesDigestHex(

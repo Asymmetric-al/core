@@ -253,7 +253,7 @@ function formatExclusions(root, paths) {
 function sourceFiles(root, paths) {
   const files = execFileSync("git", ["ls-files", "-z", "--", ...paths], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: MAX_BUFFER,
   })
     .split("\0")
@@ -286,7 +286,7 @@ export async function runDeleteComments({
     log(
       JSON.stringify(
         files.flatMap((file) =>
-          listComments(readFileSync(path.join(root, file), "utf8"), file),
+          listComments(readFileSync(path.join(root, file), "utf-8"), file),
         ),
         null,
         2,
@@ -302,7 +302,7 @@ export async function runDeleteComments({
   const unsafe = [];
 
   for (const file of files) {
-    const text = readFileSync(path.join(root, file), "utf8");
+    const text = readFileSync(path.join(root, file), "utf-8");
     let result;
 
     try {

@@ -91,7 +91,7 @@ function operatorScript(
       reason,
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 60_000,
       env: {
         ...process.env,
@@ -202,7 +202,7 @@ function sessionAccessToken(
     .join("");
 
   const text = joined.startsWith("base64-")
-    ? Buffer.from(joined.slice("base64-".length), "base64url").toString("utf8")
+    ? Buffer.from(joined.slice("base64-".length), "base64url").toString("utf-8")
     : decodeURIComponent(joined);
 
   const session = JSON.parse(text) as { access_token?: string };
@@ -506,7 +506,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     expect(existsSync(logFile), "the admin server's log file exists").toBe(
       true,
     );
-    const logAtStart = readFileSync(logFile, "utf8");
+    const logAtStart = readFileSync(logFile, "utf-8");
     expect(logAtStart.split("\n").filter(Boolean).length).toBeGreaterThan(0);
     const logSizeAtStart = statSync(logFile).size;
 
@@ -551,7 +551,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
         text: [
           request.url(),
           JSON.stringify(request.headers()),
-          request.postDataBuffer()?.toString("utf8") ?? "",
+          request.postDataBuffer()?.toString("utf-8") ?? "",
         ].join("\n"),
       });
     });
@@ -591,7 +591,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
 
           try {
             const headers = JSON.stringify(await response.allHeaders());
-            const body = (await response.body()).toString("utf8");
+            const body = (await response.body()).toString("utf-8");
 
             return {
               where,
@@ -829,7 +829,7 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
       holds(consoleLines.join("\n"), forms),
       "a console message holds the key",
     ).toBe(false);
-    const log = readFileSync(logFile, "utf8");
+    const log = readFileSync(logFile, "utf-8");
     expect(statSync(logFile).size).toBeGreaterThan(logSizeAtStart);
     expect(holds(log, forms), "the admin server's log holds the key").toBe(
       false,

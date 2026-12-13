@@ -7,7 +7,7 @@ const migrationSql = readFileSync(
     "../../../supabase/migrations/20260704120000_gift_receipt_records.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("gift receipt records migration", () => {

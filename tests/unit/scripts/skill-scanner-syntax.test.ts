@@ -97,12 +97,12 @@ describe("skill scanner example syntax", () => {
             `scripts/${script}`,
             ...(operation === "refresh" ? ["--only=anthonyshew/dotfiles"] : []),
           ],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         );
 
       const result = run();
       expect(result.status, result.stdout + result.stderr).toBe(0);
-      const fixed = await readFile(output, "utf8");
+      const fixed = await readFile(output, "utf-8");
       expect(fixed).toContain(
         `description: ${token} reset reference # ${pragma}`,
       );
@@ -121,13 +121,13 @@ describe("skill scanner example syntax", () => {
       const python = fixed.split("```python\n")[1]!.split("\n```")[0]!;
 
       const executed = spawnSync("python3", ["-c", python], {
-        encoding: "utf8",
+        encoding: "utf-8",
       });
 
       expect(executed.status, executed.stderr).toBe(0);
       const again = run();
       expect(again.status, again.stdout + again.stderr).toBe(0);
-      expect(await readFile(output, "utf8")).toBe(fixed);
+      expect(await readFile(output, "utf-8")).toBe(fixed);
     },
   );
 });

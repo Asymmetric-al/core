@@ -36,7 +36,7 @@ function block(name: "Check" | "Down", file = MIGRATION) {
     throw new Error(`${file} is missing: develop has no such migration`);
   }
 
-  const lines = readFileSync(file, "utf8").split(/\r?\n/);
+  const lines = readFileSync(file, "utf-8").split(/\r?\n/);
   const start = lines.indexOf(`-- ${name} begins`);
   const end = lines.indexOf(`-- ${name} ends`);
 
@@ -501,9 +501,9 @@ describe.skipIf(!ADMIN_URL)(
           applies_ledger_adjustments: false,
         });
         const restored = await definition();
-        await db.query(transactionBody(readFileSync(MIGRATION, "utf8")));
+        await db.query(transactionBody(readFileSync(MIGRATION, "utf-8")));
         expect(restored).toEqual(await definition());
-        await db.query(transactionBody(readFileSync(ADJUSTMENTS, "utf8")));
+        await db.query(transactionBody(readFileSync(ADJUSTMENTS, "utf-8")));
         expect(await check()).toEqual({
           skips_legacy_fund_workers: true,
           applies_ledger_adjustments: true,

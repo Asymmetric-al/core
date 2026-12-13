@@ -143,7 +143,7 @@ const claimedDomain = {
   claim_attempt_id: ATTEMPT_A,
   claim_challenge_record_name: "_asym-verify.hope-missions.org",
   claim_challenge_sha256: createHash("sha256")
-    .update(OWN_TOKEN, "utf8")
+    .update(OWN_TOKEN, "utf-8")
     .digest("hex"),
 };
 

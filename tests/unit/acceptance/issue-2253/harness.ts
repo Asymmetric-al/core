@@ -63,7 +63,7 @@ export const KEY_RE =
   /(?<![A-Za-z0-9_])(?:(?:SUPABASE_)?SERVICE_ROLE_KEY|SUPABASE_SECRET_KEY)(?![A-Za-z0-9_])/g;
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** Every temp dir this suite made, so teardown removes exactly those. */
 const made: string[] = [];
@@ -156,7 +156,7 @@ export function gate(files: Record<string, string>, entries: Entry[]) {
 
   const r = spawnSync(process.execPath, [GATE], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   return { status: r.status, out: `${r.stdout}\n${r.stderr}` };

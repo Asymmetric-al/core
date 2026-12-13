@@ -112,7 +112,7 @@ const SCOPE_ENABLED =
   process.env.ACCEPTANCE_2277_SCOPE?.trim() === "1" || BASE_ENV !== "";
 
 function git(...args: string[]) {
-  const r = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd: REPO_ROOT, encoding: "utf-8" });
 
   return { status: r.status ?? 1, stdout: r.stdout ?? "" };
 }
@@ -206,7 +206,7 @@ describe("issue #2277 criterion 15: PR body", () => {
     "has Closes #2277, the production-path flag and the label command marked before merge (opt-in: ACCEPTANCE_2277_PR_BODY_FILE=<path>)",
     () => {
       expect(existsSync(BODY_FILE), BODY_FILE).toBe(true);
-      const body = readFileSync(BODY_FILE, "utf8");
+      const body = readFileSync(BODY_FILE, "utf-8");
       expect(body).toMatch(/\bCloses #2277\b/u);
       expect(body).toMatch(/production[- ](?:release )?path/iu);
       expect(body).toMatch(/\bBlake\b/u);

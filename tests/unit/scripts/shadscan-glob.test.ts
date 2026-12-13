@@ -155,7 +155,7 @@ describe("Shadscan Windows glob discovery", () => {
         const result = JSON.parse(
           execFileSync(process.execPath, scannerArguments(binary, fixture), {
             env: scannerEnvironment(),
-            encoding: "utf8",
+            encoding: "utf-8",
             timeout: 10_000,
           }),
         );

@@ -16,10 +16,10 @@ import * as W from "../issue-2158/workflow-yaml";
 type Scenario = W.EventScenario;
 
 const CII = ".github/workflows/ci-integration.yml";
-const raw = readFileSync(CII, "utf8");
+const raw = readFileSync(CII, "utf-8");
 const doc = W.parseWorkflowSource(raw);
 const jobs = W.workflowJobs(doc, CII);
-const docs = readFileSync("docs/ci.md", "utf8");
+const docs = readFileSync("docs/ci.md", "utf-8");
 
 const DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";

@@ -25,7 +25,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 type Failure = { code: string; table?: string; detail?: string };
 
-const json = (file: string) => JSON.parse(readFileSync(file, "utf8"));
+const json = (file: string) => JSON.parse(readFileSync(file, "utf-8"));
 
 const CURRENCY_COLUMNS = [
   "code",

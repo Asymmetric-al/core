@@ -254,7 +254,7 @@ export function readInstalledNextTransport() {
   };
 
   const readDist = (rel: string) =>
-    readFileSync(path.join(nextDir, "dist", rel), "utf8");
+    readFileSync(path.join(nextDir, "dist", rel), "utf-8");
 
   return {
     constants,

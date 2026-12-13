@@ -18,7 +18,7 @@ import { describe, expect, it } from "vitest";
 const readRaw = (relativePath: string) =>
   readFileSync(
     fileURLToPath(new URL(`../../../../${relativePath}`, import.meta.url)),
-    "utf8",
+    "utf-8",
   );
 
 /**
@@ -141,7 +141,7 @@ describe("donor shell contract: public static shell + dashboard gate ordering", 
 
     const pages = readdirSync(publicRoot, {
       recursive: true,
-      encoding: "utf8",
+      encoding: "utf-8",
     })
       // readdirSync returns backslash-separated paths on Windows.
       .map((entry) => entry.replaceAll("\\", "/"))

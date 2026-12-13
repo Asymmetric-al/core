@@ -61,7 +61,7 @@ const allSkills = [
 ];
 
 function read(relativePath: string): string {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function filesUnder(relativeDir: string, prefix = ""): string[] {
@@ -167,7 +167,10 @@ function runLoopScript(script: string, args: string[]) {
   const run = spawnSync(
     python(),
     ["-B", path.join(loopScripts, script), ...args],
-    { encoding: "utf8", env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" } },
+    {
+      encoding: "utf-8",
+      env: { ...process.env, PYTHONDONTWRITEBYTECODE: "1" },
+    },
   );
 
   return { status: run.status, output: `${run.stdout}${run.stderr}` };

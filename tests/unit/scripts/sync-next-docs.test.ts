@@ -47,7 +47,7 @@ async function snapshot(root: string, relative = ""): Promise<string[]> {
       entries.push(...(await snapshot(root, child)));
     } else {
       entries.push(
-        child + "\n" + (await readFile(path.join(root, child), "utf8")),
+        child + "\n" + (await readFile(path.join(root, child), "utf-8")),
       );
     }
   }
@@ -114,7 +114,7 @@ describe("Next.js fallback docs sync", () => {
           write: true,
         }),
       ).rejects.toThrow(/not a regular file/);
-      expect(await readFile(path.join(outside, "target.txt"), "utf8")).toBe(
+      expect(await readFile(path.join(outside, "target.txt"), "utf-8")).toBe(
         "keep me\n",
       );
     },
@@ -183,7 +183,7 @@ describe("Next.js fallback docs sync", () => {
       version: "0.0.0-test",
       write: true,
     });
-    expect(await readFile(path.join(fallbackRoot, "index.mdx"), "utf8")).toBe(
+    expect(await readFile(path.join(fallbackRoot, "index.mdx"), "utf-8")).toBe(
       "one\ntwo\n",
     );
   });
@@ -227,7 +227,7 @@ describe("Next.js fallback docs sync", () => {
           operations.push("rmdir " + label(directory));
           await rmdir(await physical(directory));
         },
-        writeFile: async (file: string, data: string, encoding: "utf8") => {
+        writeFile: async (file: string, data: string, encoding: "utf-8") => {
           operations.push("write " + label(file));
           await writeFile(await physical(file), data, encoding);
         },

@@ -79,7 +79,7 @@ export function resolveInstalledNextDocs(root = repoRoot) {
     return null;
   }
 
-  const { version } = JSON.parse(readFileSync(manifestPath, "utf8"));
+  const { version } = JSON.parse(readFileSync(manifestPath, "utf-8"));
 
   return {
     version,
@@ -112,7 +112,7 @@ export async function runNextDocsSync({
   const expected = new Map(installed.map((file) => [fallbackName(file), file]));
 
   const read = async (root, file) =>
-    normalize(await readFile(path.join(root, file), "utf8"));
+    normalize(await readFile(path.join(root, file), "utf-8"));
 
   const compare = async () => {
     const existing = new Set(
@@ -202,7 +202,7 @@ export async function runNextDocsSync({
     await fileSystem.writeFile(
       destination,
       await read(installedRoot, expected.get(target)),
-      "utf8",
+      "utf-8",
     );
   }
 

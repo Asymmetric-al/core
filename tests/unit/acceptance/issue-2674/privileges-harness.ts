@@ -28,7 +28,7 @@ export const MANIFEST = "docs/security/field-policies/manifest.json";
 
 /** The manifest's classified columns, and five field_policies rows for each. */
 export function manifestTotals() {
-  const m = JSON.parse(readFileSync(path.join(ROOT, MANIFEST), "utf8")) as {
+  const m = JSON.parse(readFileSync(path.join(ROOT, MANIFEST), "utf-8")) as {
     surfaces: string[];
     record_types: Record<string, object>;
     derived_record_types?: Record<string, object>;
@@ -215,7 +215,7 @@ export const IMAGE_TYPES = [
 export const IMAGE_LIMIT = "5242880";
 
 export const read = (file: string) =>
-  readFileSync(path.join(ROOT, file), "utf8");
+  readFileSync(path.join(ROOT, file), "utf-8");
 
 type Row = Record<string, unknown>;
 
@@ -228,7 +228,7 @@ function psql(url: string, args: string[]): Promise<number | null> {
       [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
       {
         stdio: ["ignore", "ignore", "pipe"],
-        env: { ...env, PGCLIENTENCODING: "UTF8" },
+        env: { ...env, PGCLIENTENCODING: "utf-8" },
       },
     );
 

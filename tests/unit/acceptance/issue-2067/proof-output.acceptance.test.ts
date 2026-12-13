@@ -109,14 +109,14 @@ describe("issue #2067 — DC1 append-only proof files under docs/ops/document-cu
     const firstName = first[0] as string;
     const firstPath = path.join(PROOFS_DIR, firstName);
     const firstBytes = readFileSync(firstPath);
-    expect(firstBytes.toString("utf8")).toContain(firstMarker);
+    expect(firstBytes.toString("utf-8")).toContain(firstMarker);
 
     const second = await recordNoGo(secondMarker);
 
     expect(second.exitCode).not.toBe(0);
     expect(newProofFiles(before, secondMarker)).toEqual([]);
     const afterBytes = readFileSync(firstPath);
-    expect(afterBytes.toString("utf8")).not.toContain(secondMarker);
+    expect(afterBytes.toString("utf-8")).not.toContain(secondMarker);
     expect(afterBytes.equals(firstBytes)).toBe(true);
   });
 });

@@ -65,7 +65,7 @@ export const read = (relativePath: string) => {
     throw new Error(`missing file: ${relativePath}`);
   }
 
-  return readFileSync(absolute, "utf8");
+  return readFileSync(absolute, "utf-8");
 };
 
 export type Blocker = { number: number; title: string; url: string };
@@ -273,7 +273,7 @@ export function makeSandbox(scenario: GhScenario | false) {
   });
 
   const git = (cwd: string, ...args: string[]) => {
-    const r = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    const r = spawnSync("git", args, { cwd, env, encoding: "utf-8" });
 
     if (r.status !== 0) {
       throw new Error(`git ${args.join(" ")}: ${r.stderr}`);
@@ -297,7 +297,7 @@ export function makeSandbox(scenario: GhScenario | false) {
 
   const lines = (file: string) =>
     existsSync(file)
-      ? readFileSync(file, "utf8")
+      ? readFileSync(file, "utf-8")
           .split("\n")
           .filter(Boolean)
           .map((l) => JSON.parse(l) as string[])
@@ -308,7 +308,7 @@ export function makeSandbox(scenario: GhScenario | false) {
       const r = spawnSync(
         process.execPath,
         [path.join(REPO_ROOT, PRODUCTION_PATH), ...args],
-        { cwd: work, env, encoding: "utf8", timeout: 60_000 },
+        { cwd: work, env, encoding: "utf-8", timeout: 60_000 },
       );
 
       return {

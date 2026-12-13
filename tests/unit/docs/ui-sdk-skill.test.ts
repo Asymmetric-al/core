@@ -8,7 +8,7 @@ const repoRoot = process.cwd();
 const skillDir = "docs/ai/skills/ui-sdk";
 
 const read = (file: string) =>
-  readFileSync(path.join(repoRoot, file), "utf8").replace(/\r\n/g, "\n");
+  readFileSync(path.join(repoRoot, file), "utf-8").replace(/\r\n/g, "\n");
 
 // The SDK installs only for packages/ui (Bun isolated linker), so its bundled
 // docs and skill resolve from there, not from the repository root.
@@ -80,8 +80,8 @@ describe("ui-sdk agent skill", () => {
     // The path agents read is the package link, not Bun's store realpath.
     const llms = "packages/ui/node_modules/@ui-sdk/react/docs/llms.txt";
     expect(existsSync(path.join(repoRoot, llms))).toBe(true);
-    expect(readFileSync(path.join(repoRoot, llms), "utf8")).toBe(
-      readFileSync(path.join(installedReact, "docs/llms.txt"), "utf8"),
+    expect(readFileSync(path.join(repoRoot, llms), "utf-8")).toBe(
+      readFileSync(path.join(installedReact, "docs/llms.txt"), "utf-8"),
     );
     expect(overlay).toContain(
       "`packages/ui/node_modules/@ui-sdk/react/docs/llms.txt`",
@@ -168,7 +168,7 @@ describe("ui-sdk agent skill", () => {
     const provenance = read(`${skillDir}/references/upstream.md`);
 
     const installedVersion = JSON.parse(
-      readFileSync(path.join(installedCore, "package.json"), "utf8"),
+      readFileSync(path.join(installedCore, "package.json"), "utf-8"),
     ).version;
 
     expect(provenance).toContain(
@@ -180,7 +180,7 @@ describe("ui-sdk agent skill", () => {
     // SKILL.md keeps the upstream body between Core's note and overlay.
     const bundledEntry = readFileSync(
       path.join(bundledSkill, "SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     const upstreamBody = bundledEntry.replace(/^---\n[\s\S]*?\n---\n/, "");
@@ -211,7 +211,7 @@ describe("ui-sdk agent skill", () => {
 
       const upstreamLines = readFileSync(
         path.join(bundledSkill, "references", file),
-        "utf8",
+        "utf-8",
       ).split("\n");
 
       expect(vendoredLines.length, file).toBe(upstreamLines.length);
@@ -233,7 +233,7 @@ describe("ui-sdk agent skill", () => {
     }
 
     expect(read(`${skillDir}/LICENSE`)).toBe(
-      readFileSync(path.join(installedCore, "LICENSE"), "utf8"),
+      readFileSync(path.join(installedCore, "LICENSE"), "utf-8"),
     );
   });
 

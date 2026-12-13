@@ -465,7 +465,7 @@ function rawHttpGet(
       },
       (res) => {
         let body = "";
-        res.setEncoding("utf8");
+        res.setEncoding("utf-8");
         res.on("data", (chunk) => {
           body += chunk;
         });
@@ -625,7 +625,7 @@ test.describe("Mission Control on its production build", () => {
   }) => {
     const provider = readFileSync(
       "tests/e2e/fixtures/unlayer-document-provider.js",
-      "utf8",
+      "utf-8",
     );
 
     const frame = `const createEditor = window.unlayer.createEditor;

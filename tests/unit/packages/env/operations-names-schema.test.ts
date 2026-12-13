@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const read = (file: string) =>
-  readFileSync(path.join(process.cwd(), file), "utf8");
+  readFileSync(path.join(process.cwd(), file), "utf-8");
 
 async function parseEnvWith(overrides: Record<string, string>) {
   vi.resetModules();

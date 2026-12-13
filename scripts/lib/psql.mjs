@@ -173,7 +173,7 @@ export function requirePsqlHonoursRequireAuth({
 } = {}) {
   const result = run(psqlBin, ["--version"], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     env,
   });
@@ -284,7 +284,7 @@ export function runPsqlQuery({ databaseUrl, sql, psqlBin = "psql", cwd }) {
   const result = spawnSync(psqlBin, invocation.args, {
     cwd,
     env,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     maxBuffer: 256 * 1024 * 1024,
     ...(invocation.input === undefined ? {} : { input: invocation.input }),

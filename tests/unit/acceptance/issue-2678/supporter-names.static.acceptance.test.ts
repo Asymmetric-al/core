@@ -458,7 +458,7 @@ function tablesReferringToDonors(): Set<string> {
       .filter((file) => file.endsWith(".sql"))
       .map((file): [string, string] => [
         `${MIGRATIONS}/${file}`,
-        readFileSync(path.join(MIGRATIONS, file), "utf8"),
+        readFileSync(path.join(MIGRATIONS, file), "utf-8"),
       ]),
   );
 
@@ -923,7 +923,7 @@ function sourceFiles(): string[] {
       "apps",
       "packages",
     ],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
     .filter(Boolean)
@@ -967,7 +967,7 @@ function treeViolations(): Violation[] {
 
   cached = scanSources(
     readSources([...new Set(sourceFiles())].sort(), (file) =>
-      readFileSync(file, "utf8"),
+      readFileSync(file, "utf-8"),
     ),
   );
 
@@ -1331,7 +1331,7 @@ describe("AL-2678 WP5 part 2-r2s: a colleague reads a donor only with the restri
       planted({
         "packages/api/src/donations/select.ts": readFileSync(
           "packages/api/src/donations/select.ts",
-          "utf8",
+          "utf-8",
         ),
       }),
     ).toEqual([]);

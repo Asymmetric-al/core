@@ -32,7 +32,7 @@ it.runIf(ADMIN_URL)(
   async () => {
     const header = readFileSync(
       "supabase/migrations/" + migration,
-      "utf8",
+      "utf-8",
     ).split(/^BEGIN;$/m)[0];
 
     const commands = header

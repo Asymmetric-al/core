@@ -69,12 +69,12 @@ const CA = "-----BEGIN CERTIFICATE-----\nfixture\n-----END CERTIFICATE-----";
 
 /** Review M3: real certificates, for the steps that parse the CA. */
 const fixture = (name: string) =>
-  readFileSync(`tests/unit/scripts/release/fixtures/ca/${name}`, "utf8");
+  readFileSync(`tests/unit/scripts/release/fixtures/ca/${name}`, "utf-8");
 
 const REAL_CA = fixture("ca.crt");
 
 // The platform's default privileges, read from their one file (WP1.6).
-const DEFAULTS_SQL = readFileSync(HOSTED_DEFAULT_PRIVILEGES, "utf8");
+const DEFAULTS_SQL = readFileSync(HOSTED_DEFAULT_PRIVILEGES, "utf-8");
 
 function settings(environment: "production" | "preview" = "production") {
   return readReleaseSettings({
@@ -2243,7 +2243,7 @@ describe("release database steps", () => {
             options: { env: Record<string, string> },
           ) => {
             const ca = options.env.PGSSLROOTCERT
-              ? readFileSync(options.env.PGSSLROOTCERT, "utf8")
+              ? readFileSync(options.env.PGSSLROOTCERT, "utf-8")
               : undefined;
 
             children.push({ command, args, env: options.env, ca });
@@ -2651,7 +2651,7 @@ describe("the CA file of a hosted release", () => {
       expect(before).toBe(withQuery);
       const file = decodeURIComponent(added!);
       expect(path.dirname(path.dirname(file))).toBe(root);
-      expect(readFileSync(file, "utf8")).toBe(REAL_CA);
+      expect(readFileSync(file, "utf-8")).toBe(REAL_CA);
 
       if (process.platform !== "win32") {
         expect(statSync(file).mode & 0o777).toBe(0o600);
@@ -2921,7 +2921,7 @@ describe("the psql a hosted release needs", () => {
 // step for that, which says where the new CA comes from and how to check it;
 // it never asks for a comparison the new CA cannot pass.
 describe("an expired or rotated CA", () => {
-  const RUNBOOK = readFileSync("docs/ops/release-job.md", "utf8");
+  const RUNBOOK = readFileSync("docs/ops/release-job.md", "utf-8");
   const STEP = "If the CA is rotated or expires";
 
   it("stops with a pointer to the runbook's step, not to a fingerprint comparison", () => {
@@ -4216,7 +4216,7 @@ describe("Core surface hosts: the reviewed file, the write after the push, the r
 
   it("the repository's file maps each surface to the production domain the release promotes for its app", () => {
     const file = JSON.parse(
-      readFileSync("scripts/release/core-surface-hosts.json", "utf8"),
+      readFileSync("scripts/release/core-surface-hosts.json", "utf-8"),
     ) as Record<string, Record<string, string>>;
 
     expect(file.production).toEqual({

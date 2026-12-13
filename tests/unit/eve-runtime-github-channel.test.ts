@@ -10,7 +10,7 @@ const channelPath = path.resolve(
 
 describe("Eve GitHub channel boundary", () => {
   it("uses the installed native channel and keeps external effects behind Core policy", async () => {
-    const source = await readFile(channelPath, "utf8");
+    const source = await readFile(channelPath, "utf-8");
 
     expect(source).toContain("githubChannel({");
     expect(source).toContain("eveGithubCredentials");
@@ -33,7 +33,7 @@ describe("Eve GitHub channel boundary", () => {
   });
 
   it("drops events from repositories other than Core", async () => {
-    const source = await readFile(channelPath, "utf8");
+    const source = await readFile(channelPath, "utf-8");
 
     // The App can be installed elsewhere, and every handler drives publication
     // against the event's own owner/repo, so each entry point must reject a
@@ -56,7 +56,7 @@ describe("Eve GitHub channel boundary", () => {
   });
 
   it("requires tenant-linked service identity before dispatch", async () => {
-    const source = await readFile(channelPath, "utf8");
+    const source = await readFile(channelPath, "utf-8");
 
     expect(source).toContain("EVE_GITHUB_ACTOR_PROFILE_ID");
     expect(source).toContain("EVE_GITHUB_TENANT_ID");

@@ -44,7 +44,7 @@ import {
   requireDisposableTarget,
 } from "../../../scripts/lib/environment-marker.mjs";
 
-const read = (file: string) => readFileSync(file, "utf8");
+const read = (file: string) => readFileSync(file, "utf-8");
 const roots: string[] = [];
 
 afterEach(() => {
@@ -133,7 +133,7 @@ console.log(state === "unset" ? "" : state);
   );
 
   const calls = () =>
-    readFileSync(log, "utf8")
+    readFileSync(log, "utf-8")
       .trim()
       .split("\n")
       .map((l) => JSON.parse(l) as { args: string[]; password: string | null });
@@ -336,7 +336,7 @@ describe("this file runs every case on every OS (AL-2671)", () => {
   it("holds no platform condition that could skip a case", () => {
     const text = readFileSync(
       "tests/unit/scripts/environment-marker.test.ts",
-      "utf8",
+      "utf-8",
     );
 
     const conditions = [

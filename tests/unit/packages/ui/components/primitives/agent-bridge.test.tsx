@@ -216,7 +216,7 @@ describe("AgentBridge loads the SDK bridge only on demand, once per document", (
         console.log(JSON.stringify({ html, bridge }));
       `,
       ],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: process.cwd(), encoding: "utf-8" },
     );
 
     expect(JSON.parse(output.trim())).toEqual({ html: "", bridge: "refused" });

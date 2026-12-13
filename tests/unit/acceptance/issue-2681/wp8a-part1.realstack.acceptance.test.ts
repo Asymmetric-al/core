@@ -29,7 +29,7 @@ const DEMO_TENANT_A = "00000000-0000-0000-0000-000000000001";
 const DEMO_TENANT_B = "00000000-0000-0000-0000-000000000002";
 
 const readJson = (relativePath: string) =>
-  JSON.parse(readFileSync(path.join(REPO_ROOT, relativePath), "utf8"));
+  JSON.parse(readFileSync(path.join(REPO_ROOT, relativePath), "utf-8"));
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 const account = () => `acct_${randomUUID().replaceAll("-", "").slice(0, 16)}`;
@@ -547,7 +547,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     it("R35 / W8-R1: the preflight identifies demonstration issuers by their own identity and stops on anything else, with counts only", async () => {
-      const sql = readFileSync(LEGAL_ENTITIES_MIGRATION, "utf8");
+      const sql = readFileSync(LEGAL_ENTITIES_MIGRATION, "utf-8");
       const start = sql.indexOf("DO $$");
       const end = sql.indexOf("END $$;", start) + "END $$;".length;
       expect(start).toBeGreaterThan(-1);

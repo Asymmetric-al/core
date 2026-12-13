@@ -1356,7 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
           file.endsWith("_al2973_dispatch_outcome_command.sql"),
         );
 
-        const text = readFileSync(join(MIGRATIONS, name ?? ""), "utf8");
+        const text = readFileSync(join(MIGRATIONS, name ?? ""), "utf-8");
         const lines = text.split("\n");
 
         return { text, lines: lines.slice(0, lines.indexOf("BEGIN;")) };

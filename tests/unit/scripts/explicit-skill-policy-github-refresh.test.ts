@@ -26,7 +26,7 @@ function git(cwd: string, args: string[]) {
   const result = spawnSync("git", args, {
     cwd,
     env: cleanEnv,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   expect(result.status, result.stderr).toBe(0);
@@ -111,7 +111,7 @@ async function fixture(options: { linkedSkillDirectory?: boolean } = {}) {
 
   const script = await readFile(
     path.join(repo, "scripts/refresh-upstream-skills.mjs"),
-    "utf8",
+    "utf-8",
   );
 
   expect(script).toContain(upstreamUrl);
@@ -138,7 +138,7 @@ function refresh(root: string) {
   return spawnSync(
     process.execPath,
     ["scripts/refresh-upstream-skills.mjs", "--only=cursor/plugins"],
-    { cwd: root, env: cleanEnv, encoding: "utf8", timeout: 60_000 },
+    { cwd: root, env: cleanEnv, encoding: "utf-8", timeout: 60_000 },
   );
 }
 
@@ -161,10 +161,10 @@ describe.skipIf(process.platform === "win32")(
 
       expect(result.status, result.stdout + result.stderr).toBe(0);
       expect(
-        await readFile(path.join(canonical, "SKILL.md"), "utf8"),
+        await readFile(path.join(canonical, "SKILL.md"), "utf-8"),
       ).toContain("disable-model-invocation: true");
       expect(
-        await readFile(path.join(canonical, "agents/openai.yaml"), "utf8"),
+        await readFile(path.join(canonical, "agents/openai.yaml"), "utf-8"),
       ).toBe(NATIVE_EXPLICIT_POLICY);
     });
 
@@ -180,14 +180,14 @@ describe.skipIf(process.platform === "win32")(
         "Upstream skill source must be a real directory",
       );
       // Nothing was published, and nothing was written through the link.
-      expect(await readFile(path.join(canonical, "SKILL.md"), "utf8")).toBe(
+      expect(await readFile(path.join(canonical, "SKILL.md"), "utf-8")).toBe(
         OLD_CANONICAL,
       );
       await expect(
-        readFile(path.join(canonical, "agents/openai.yaml"), "utf8"),
+        readFile(path.join(canonical, "agents/openai.yaml"), "utf-8"),
       ).rejects.toMatchObject({ code: "ENOENT" });
       await expect(
-        readFile(path.join(realSkill, "agents/openai.yaml"), "utf8"),
+        readFile(path.join(realSkill, "agents/openai.yaml"), "utf-8"),
       ).rejects.toMatchObject({ code: "ENOENT" });
     });
   },

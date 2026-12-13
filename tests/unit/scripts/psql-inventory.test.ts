@@ -342,7 +342,7 @@ function scriptsFilesNamingPsql(dir = "scripts", env = process.env): string[] {
   const result = spawnSync(
     "git",
     ["grep", "-l", "-i", "-z", "psql", "--", ".", ":(exclude)*.md"],
-    { cwd: dir, env, encoding: "utf8" },
+    { cwd: dir, env, encoding: "utf-8" },
   );
 
   if (result.status === 1) {
@@ -506,7 +506,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     const lines = new Map<string, string[]>();
 
     for (const file of scriptsFilesNamingPsql()) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
       expect(psqlProblem(file, source)).toBeNull();
       lines.set(file, psqlLines(source));
     }
@@ -570,7 +570,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
     const env: NodeJS.ProcessEnv = { ...inherited };
 
     for (const key of execFileSync("git", ["rev-parse", "--local-env-vars"], {
-      encoding: "utf8",
+      encoding: "utf-8",
     })
       .trim()
       .split(/\r?\n/)) {
@@ -637,7 +637,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
   // same; the pinned lines are not.
   it("refuses a listed file whose comment loses the word while a start gains it", () => {
     const file = "scripts/release/lib/scram.mjs";
-    const original = readFileSync(file, "utf8");
+    const original = readFileSync(file, "utf-8");
     expect(psqlCount(original)).toBe(1);
     const swapped = `${original.replace(/psql's/i, "the client's")}\nspawnSync("psql", ["-c", "select 1"]);\n`;
     expect(psqlCount(swapped)).toBe(1);
@@ -648,7 +648,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
 
   it("refuses a listed file with one more line that names psql", () => {
     const file = "scripts/lib/environment-marker.mjs";
-    const source = `${readFileSync(file, "utf8")}\nspawnSync(psqlBin, ["-c", "select 1"]);\n`;
+    const source = `${readFileSync(file, "utf-8")}\nspawnSync(psqlBin, ["-c", "select 1"]);\n`;
     expect(psqlProblem(file, source)).toMatch(
       /not pinned: \["spawnSync\(psqlBin.*9 line\(s\) against 8 pinned/,
     );
@@ -656,7 +656,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
 
   it("refuses a listed file with the same line once more", () => {
     const file = "scripts/lib/environment-marker.mjs";
-    const source = `${readFileSync(file, "utf8")}\n    psqlBin,\n`;
+    const source = `${readFileSync(file, "utf-8")}\n    psqlBin,\n`;
     expect(psqlProblem(file, source)).toMatch(/9 line\(s\) against 8 pinned/);
   });
 
@@ -665,7 +665,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
   it("refuses a listed file that trades one repeated line for another", () => {
     const file = "scripts/lib/environment-marker.mjs";
 
-    const source = readFileSync(file, "utf8").replace(
+    const source = readFileSync(file, "utf-8").replace(
       /^\s*psqlBin,$/m,
       "function query(databaseUrl, sql, psqlBin) {",
     );
@@ -698,7 +698,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
 
   it("the three shared builders call the one check and keep the one list", () => {
     for (const file of SHARED_BUILDERS) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
       expect(source, file).toMatch(/\bdatabaseUrlProblem\(/);
       expect(source, file).toMatch(/\bkeptAmbientLibpqEnv\(/);
     }
@@ -715,7 +715,7 @@ describe("the files under scripts/ that start psql (review M4)", () => {
   it.each(["scripts/AGENTS.md", "scripts/lib/psql.mjs"])(
     "%s names every starter, and the document gate that starts none",
     (file) => {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
 
       for (const starter of PSQL_STARTERS) {
         expect(text, starter).toContain(starter);
@@ -1136,7 +1136,7 @@ function testFilesNamingPsql(): string[] {
         (extension) => `tests/*.${extension}`,
       ),
     ],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   )
     .split("\n")
     .filter(Boolean);
@@ -1233,7 +1233,7 @@ describe("no test hands psql a database address among its arguments, where every
     expect(files.length).toBeGreaterThan(20);
     expect(
       files.flatMap((file) =>
-        psqlAddressArguments(file, readFileSync(file, "utf8")),
+        psqlAddressArguments(file, readFileSync(file, "utf-8")),
       ),
     ).toEqual([]);
   });
@@ -1250,7 +1250,7 @@ describe("the outliers' operator documents (review N2)", () => {
       /NODE_EXTRA_CA_CERTS/,
     ],
   ])("%s warns, and says what to set", (file, ca) => {
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
     expect(text).toMatch(/weaker than the release job's/);
     expect(text).toContain("release-job.md");
     expect(text).toContain("sslmode=verify-full");
@@ -1263,7 +1263,7 @@ describe("the outliers' operator documents (review N2)", () => {
 
     const gate = readFileSync(
       "scripts/document-cutover/assess-document-cutover.ts",
-      "utf8",
+      "utf-8",
     );
 
     for (const [name, file] of [
@@ -1278,10 +1278,10 @@ describe("the outliers' operator documents (review N2)", () => {
         gate.indexOf("};", gate.indexOf(`const ${name} = {`)),
       );
 
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
 
       const digest = createHash("sha256")
-        .update(JSON.stringify(text), "utf8")
+        .update(JSON.stringify(text), "utf-8")
         .digest("hex");
 
       expect(block, name).toContain(`"${digest}"`);

@@ -460,7 +460,7 @@ describe("PR #2169 MAJOR-1 (c) — session_user AND current_user must be the rea
 
 describe("PR #2169 MAJOR-1 (d) — 'PG* variables are never used' stays true", () => {
   const gateSource = () =>
-    readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf8");
+    readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf-8");
 
   it("every gate message or doc line that mentions PG* variables says they are never used / read (no message suggests setting them)", () => {
     const lines = gateSource()
@@ -533,7 +533,7 @@ describe("PR #2169 MINOR-4 (f) — PRIVILEGED_ROLES", () => {
   it.each(REQUIRED_PRIVILEGED_ROLES)(
     "static: PRIVILEGED_ROLES in the gate lists %s",
     (role) => {
-      const source = readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf8");
+      const source = readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf-8");
 
       const list = /\bPRIVILEGED_ROLES\b[^=]*=\s*\[([\s\S]*?)\]/.exec(
         source,

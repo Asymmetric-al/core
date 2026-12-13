@@ -19,7 +19,7 @@ const TOOLTIP = "[[data-slot=tooltip-content]_&]:";
 
 const css = readFileSync(
   path.resolve(__dirname, "../../../../../../packages/ui/styles/globals.css"),
-  "utf8",
+  "utf-8",
 );
 
 function themeTokens(theme: Theme) {

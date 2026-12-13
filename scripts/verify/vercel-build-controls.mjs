@@ -129,7 +129,7 @@ function requireCheck(checks, ok, label, detail) {
 }
 
 function readText(filePath) {
-  return readFileSync(path.join(REPO_ROOT, filePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, filePath), "utf-8");
 }
 
 function parseJson(text, fallback = {}) {
@@ -146,7 +146,7 @@ function readJsonFile(filePath) {
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -155,12 +155,12 @@ function run(command, args, options = {}) {
 function commandErrorMessage(error) {
   const stderr =
     typeof error?.stderr?.toString === "function"
-      ? error.stderr.toString("utf8").trim()
+      ? error.stderr.toString("utf-8").trim()
       : "";
 
   const stdout =
     typeof error?.stdout?.toString === "function"
-      ? error.stdout.toString("utf8").trim()
+      ? error.stdout.toString("utf-8").trim()
       : "";
 
   return stderr || stdout || error?.message || String(error);

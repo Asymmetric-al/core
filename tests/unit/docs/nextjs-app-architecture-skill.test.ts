@@ -34,7 +34,7 @@ const sharedSkillFiles = [
 ] as const;
 
 function readRepoFile(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function listFiles(root: string, relativeRoot = ""): string[] {

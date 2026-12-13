@@ -205,7 +205,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
   ])(
     "#2407a criterion 15: mount %s '%s' passes imagePurpose=%s",
     (path, label, purpose) => {
-      const src = readFileSync(path, "utf8");
+      const src = readFileSync(path, "utf-8");
       const at = src.indexOf(`aria-label="${label}"`);
       expect(at, `${label} mount`).toBeGreaterThan(-1);
       const open = src.lastIndexOf("<", at);
@@ -217,7 +217,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
   it("keeps organization publishing unavailable until it has a real publishing path", () => {
     const source = readFileSync(
       "apps/admin/app/(app)/feed/org-updates/page-client.tsx",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toContain("<RichTextEditor");

@@ -50,7 +50,7 @@ function secretRepresentations() {
         continue;
       }
 
-      const base64 = Buffer.from(secret, "utf8").toString("base64");
+      const base64 = Buffer.from(secret, "utf-8").toString("base64");
       const base64url = base64.replaceAll("+", "-").replaceAll("/", "_");
 
       for (const variant of [
@@ -312,7 +312,7 @@ export default class DevelopmentSmokeReporter implements Reporter {
             attachment.body ?? (ownedPath ? readFileSync(ownedPath) : null);
 
           if (contents) {
-            evidence = safeEvidence(JSON.parse(contents.toString("utf8")));
+            evidence = safeEvidence(JSON.parse(contents.toString("utf-8")));
           }
         } catch {
           // Malformed/unavailable attachments do not enter the public bundle.

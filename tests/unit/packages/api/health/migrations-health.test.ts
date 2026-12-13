@@ -290,7 +290,7 @@ describe("migration health route", () => {
   it("reads the build heads through the literal variable Next.js inlines", () => {
     const source = readFileSync(
       "packages/api/src/health/migrations.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain(`process.env.${BUILD_MIGRATION_HEADS_ENV}`);

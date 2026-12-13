@@ -51,7 +51,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 function makeChallenge() {
   const hex = randomBytes(32).toString("hex");
   const token = `asym-verify=${hex}`;
-  const digest = createHash("sha256").update(token, "utf8").digest("hex");
+  const digest = createHash("sha256").update(token, "utf-8").digest("hex");
 
   return { token, digestLiteral: `'\\x${digest}'::bytea` };
 }
@@ -61,7 +61,7 @@ const ROLLBACK_FILE_REL =
 
 function readRollbackBodySql(): string {
   const filePath = path.resolve(process.cwd(), ROLLBACK_FILE_REL);
-  const raw = readFileSync(filePath, "utf8");
+  const raw = readFileSync(filePath, "utf-8");
   const beginIdx = raw.indexOf("\nBEGIN;\n");
   const commitIdx = raw.lastIndexOf("\nCOMMIT;");
 
@@ -101,8 +101,8 @@ async function runPsqlFileWithDeadline(options: {
     let stdout = "";
     let stderr = "";
     let settled = false;
-    child.stdout?.setEncoding("utf8");
-    child.stderr?.setEncoding("utf8");
+    child.stdout?.setEncoding("utf-8");
+    child.stderr?.setEncoding("utf-8");
     child.stdout?.on("data", (chunk: string) => {
       stdout += chunk;
     });
@@ -1919,11 +1919,11 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const shaA = createHash("sha256")
-          .update(attemptA.challenge_token, "utf8")
+          .update(attemptA.challenge_token, "utf-8")
           .digest("hex");
 
         const shaB = createHash("sha256")
-          .update(attemptB.challenge_token, "utf8")
+          .update(attemptB.challenge_token, "utf-8")
           .digest("hex");
 
         expect(byId[attemptA.id]).toBe(shaA);
@@ -2734,7 +2734,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(existsSync(rollbackFile), rollbackFile).toBe(true);
-      const rollbackSource = readFileSync(rollbackFile, "utf8");
+      const rollbackSource = readFileSync(rollbackFile, "utf-8");
       expect(rollbackSource).toMatch(/^\\set ON_ERROR_STOP on\b/m);
       expect(rollbackSource).toMatch(/no release.*preview rebuild/i);
       expect(rollbackSource).toMatch(/never pasted/i);

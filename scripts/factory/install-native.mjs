@@ -152,7 +152,7 @@ for asset in json.load(sys.stdin):
           bytes: bytes.toString("base64"),
         })),
       ),
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
     },
   );
@@ -310,7 +310,7 @@ export function installNative({
   const tomlFiles = [[configSource, configBytes]];
 
   const config = ownedBlock(
-    configBytes.toString("utf8"),
+    configBytes.toString("utf-8"),
     configMarkers,
     configSource,
     true,
@@ -319,7 +319,7 @@ export function installNative({
   const policySource = path.join(sourceRoot, ".codex/factory-AGENTS.md");
 
   const policy = ownedBlock(
-    readFileSync(policySource, "utf8"),
+    readFileSync(policySource, "utf-8"),
     policyMarkers,
     policySource,
     true,
@@ -405,7 +405,7 @@ export function installNative({
       const existing = readOptional(file, destination);
 
       const merged = Buffer.from(
-        mergeBlock(existing?.toString("utf8") ?? "", block, markers, file),
+        mergeBlock(existing?.toString("utf-8") ?? "", block, markers, file),
       );
 
       plan.push([file, merged, existing, destination]);

@@ -51,7 +51,7 @@ function runScript(
   }
 
   const pkg = JSON.parse(
-    readFileSync("packages/eve-runtime/package.json", "utf8"),
+    readFileSync("packages/eve-runtime/package.json", "utf-8"),
   );
 
   writeFileSync(
@@ -90,7 +90,7 @@ function runScript(
       EVE_BUILD_TEST_OUTPUT: output,
       ...signals,
     },
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 15_000,
   });
 
@@ -102,7 +102,7 @@ function runScript(
     status: result.status,
     stderr: result.stderr,
     sdkArgs: existsSync(output)
-      ? JSON.parse(readFileSync(output, "utf8"))
+      ? JSON.parse(readFileSync(output, "utf-8"))
       : null,
   };
 }
@@ -214,7 +214,7 @@ describe("named Eve build commands", () => {
       {
         cwd: path.resolve("packages/eve-runtime"),
         env: { PATH: process.env.PATH },
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 15_000,
       },
     );

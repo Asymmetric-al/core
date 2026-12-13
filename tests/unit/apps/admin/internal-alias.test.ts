@@ -30,7 +30,7 @@ describe("apps/admin internal @/ alias", () => {
   it("keeps that app module importing through the @/ alias", () => {
     // Guard the regression test itself: if the app module is rewritten to a
     // relative import, the first test would pass without exercising the alias.
-    const appModuleSource = fs.readFileSync(appModulePath, "utf8");
+    const appModuleSource = fs.readFileSync(appModulePath, "utf-8");
 
     expect(appModuleSource).toMatch(/from\s+["']@\/features\//);
   });

@@ -258,7 +258,7 @@ export function collectBunLockDriftViolations({ lockWorkspaces, manifests }) {
 }
 
 async function readJsonFile(filePath) {
-  return JSON.parse(await readFile(filePath, "utf8"));
+  return JSON.parse(await readFile(filePath, "utf-8"));
 }
 
 /**
@@ -301,7 +301,7 @@ export async function readWorkspaceManifests(repoRoot = defaultRepoRoot) {
 }
 
 export async function findBunLockDrift(repoRoot = defaultRepoRoot) {
-  const lockText = await readFile(path.join(repoRoot, "bun.lock"), "utf8");
+  const lockText = await readFile(path.join(repoRoot, "bun.lock"), "utf-8");
   const lock = parseBunLock(lockText);
 
   const versionViolations = collectUnsupportedLockfileVersion(

@@ -42,7 +42,7 @@ const root = fileURLToPath(new URL("../../../", import.meta.url));
 const MANIFEST = JSON.parse(
   readFileSync(
     path.join(root, "docs/security/field-policies/manifest.json"),
-    "utf8",
+    "utf-8",
   ),
 ) as {
   surfaces: string[];
@@ -69,7 +69,7 @@ const LISTED = (
   JSON.parse(
     readFileSync(
       path.join(root, "docs/security/rls-deny-by-default-exceptions.json"),
-      "utf8",
+      "utf-8",
     ),
   ) as { entries: unknown[] }
 ).entries.length;
@@ -103,7 +103,7 @@ function runVerifier(
   const manifest = JSON.parse(
     readFileSync(
       path.join(root, "docs/security/field-policies/manifest.json"),
-      "utf8",
+      "utf-8",
     ),
   );
 
@@ -158,7 +158,7 @@ function runVerifier(
   const listed = JSON.parse(
     readFileSync(
       path.join(root, "docs/security/rls-deny-by-default-exceptions.json"),
-      "utf8",
+      "utf-8",
     ),
   ).entries.map((entry: { table: string }) => entry.table);
 
@@ -173,7 +173,7 @@ function runVerifier(
   });
 
   const { entries: references } = JSON.parse(
-    readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf8"),
+    readFileSync(path.join(root, SAME_TENANT_KEY_EXCEPTIONS_PATH), "utf-8"),
   ) as {
     entries: {
       child: string;
@@ -370,7 +370,7 @@ function runVerifier(
     policies: JSON.parse(
       readFileSync(
         path.join(root, "docs/security/tenant-policy-exceptions.json"),
-        "utf8",
+        "utf-8",
       ),
     )
       .entries.map(
@@ -417,7 +417,7 @@ function runVerifier(
     session_reader_callers: JSON.parse(
       readFileSync(
         path.join(root, "docs/security/staff-session-claim-review.json"),
-        "utf8",
+        "utf-8",
       ),
     ).entries[0].callers.map(
       (c: { signature: string; bodySha256: string }) => ({
@@ -452,7 +452,7 @@ function runVerifier(
             root,
             "supabase/migrations/20261205010100_n6_staff_database_gate.sql",
           ),
-          "utf8",
+          "utf-8",
         )
           .split("AS $$")[1]!
           .split("$$;")[0]!,
@@ -559,7 +559,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     [path.join(repo, "scripts/verify/supabase-migrations.mjs"), ...cliArgs],
     {
       cwd: repo,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: childLimitMs,
       killSignal: "SIGKILL",
       env: {
@@ -569,7 +569,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
           : {
               GIT_DIR: spawnSync("git", ["rev-parse", "--absolute-git-dir"], {
                 cwd: root,
-                encoding: "utf8",
+                encoding: "utf-8",
               }).stdout.trim(),
             }),
         ...ambient,
@@ -585,7 +585,7 @@ else if (sql.startsWith("-- field-policy-manifest-gate:v1")) {
     stdinSql: string | null;
     pg: Record<string, string>;
   }> = existsSync(calls)
-    ? readFileSync(calls, "utf8")
+    ? readFileSync(calls, "utf-8")
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line))
@@ -921,7 +921,7 @@ describe(suite, () => {
       ],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, DATABASE_URL: "" },
       },
     );
@@ -938,7 +938,7 @@ describe(suite, () => {
       ],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, DATABASE_URL: "" },
       },
     );

@@ -235,7 +235,7 @@ it.each([
 
 function ledgerProblems(securityDir: string) {
   const directory = path.join(securityDir, "function-execute-grants");
-  const records = standingRecords(readFileSync(directory + ".md", "utf8"));
+  const records = standingRecords(readFileSync(directory + ".md", "utf-8"));
   const failures: string[] = [];
   const observed = new Map<string, Set<string>>();
 
@@ -249,7 +249,7 @@ function ledgerProblems(securityDir: string) {
         }
 
         const issues = entry.isFile()
-          ? problems(entry.name, readFileSync(file, "utf8"), observed)
+          ? problems(entry.name, readFileSync(file, "utf-8"), observed)
           : ["expected a fragment file"];
 
         failures.push(...issues.map((issue) => entry.name + ": " + issue));
@@ -260,7 +260,7 @@ function ledgerProblems(securityDir: string) {
         entry.isFile() &&
         entry.name.endsWith(".md") &&
         (/^al-\d+-/.test(entry.name) ||
-          readFileSync(file, "utf8").includes("EXECUTE grantees (exact)"))
+          readFileSync(file, "utf-8").includes("EXECUTE grantees (exact)"))
       ) {
         failures.push(file + ": place grant fragments in " + directory);
       }
@@ -282,7 +282,7 @@ function ledgerProblems(securityDir: string) {
       "*.md",
       ":(exclude)docs/security/**",
     ],
-    { cwd: repository, encoding: "utf8" },
+    { cwd: repository, encoding: "utf-8" },
   );
 
   if (stray.status !== 0 && stray.status !== 1) {
@@ -291,7 +291,7 @@ function ledgerProblems(securityDir: string) {
 
   for (const file of stray.stdout.split("\0").filter(Boolean)) {
     if (
-      prose(readFileSync(path.join(repository, file), "utf8")).some(
+      prose(readFileSync(path.join(repository, file), "utf-8")).some(
         (line) => line.includes(header[2]) && line.includes("|"),
       )
     ) {

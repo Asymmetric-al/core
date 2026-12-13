@@ -17,7 +17,7 @@ const ALLOWLIST = path.join(
   "docs/security/service-role-client-allowlist.json",
 );
 
-const source = () => readFileSync(SCRIPT, "utf8");
+const source = () => readFileSync(SCRIPT, "utf-8");
 
 /**
  * Real key sites, by the gate's documented rule (#2253): every word-bounded
@@ -34,7 +34,7 @@ const keySiteLines = (text: string) =>
 type Entry = { file: string; kind: string; count: number; lines: number[] };
 
 const entry = () => {
-  const doc = JSON.parse(readFileSync(ALLOWLIST, "utf8")) as {
+  const doc = JSON.parse(readFileSync(ALLOWLIST, "utf-8")) as {
     entries: Entry[];
   };
 
@@ -81,7 +81,7 @@ describe("#2419 static contract", () => {
     const r = spawnSync(
       "node",
       ["scripts/verify/service-role-client-gate.mjs"],
-      { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
+      { cwd: ROOT, encoding: "utf-8", timeout: 120_000 },
     );
 
     expect(r.error).toBeUndefined();

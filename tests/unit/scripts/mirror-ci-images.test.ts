@@ -122,7 +122,7 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
 
   const run = (env: Record<string, string> = {}) => {
     const result = spawnSync("node", [SCRIPT, listFile], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${bin}${path.delimiter}${process.env.PATH ?? ""}`,
         HOME: root,
@@ -136,7 +136,7 @@ function sandbox(state: Partial<State> = {}, list: unknown = LIST) {
     return { ...result, output: `${result.stdout}\n${result.stderr}` };
   };
 
-  const read = () => JSON.parse(readFileSync(stateFile, "utf8")) as State;
+  const read = () => JSON.parse(readFileSync(stateFile, "utf-8")) as State;
 
   return { run, read };
 }

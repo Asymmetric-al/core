@@ -209,7 +209,7 @@ export function envEntriesForProject(projectKey, env, options = {}) {
 
 export function runVercelCommand(args, options = {}, execute = spawnSync) {
   const result = execute("vercel", args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["pipe", "pipe", "pipe"],
     shell: false,
     ...options,
@@ -235,7 +235,7 @@ export function withLinkedProject(
     path.join(os.tmpdir(), `asym-vercel-sync-${project.key}-`),
   );
 
-  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
+  writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf-8");
 
   try {
     runCommand(

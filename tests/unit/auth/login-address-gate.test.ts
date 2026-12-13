@@ -34,7 +34,7 @@ function repositorySources(): Sources {
       "--",
       ...SCOPES,
     ],
-    { cwd: ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    { cwd: ROOT, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   );
 
   if (listed.status !== 0) {
@@ -52,7 +52,7 @@ function repositorySources(): Sources {
     }
 
     if (/^(apps|packages|tooling)\/[^/]+\/package\.json$/.test(file)) {
-      const manifest = JSON.parse(readFileSync(full, "utf8")) as {
+      const manifest = JSON.parse(readFileSync(full, "utf-8")) as {
         name?: string;
         exports?: unknown;
       };
@@ -69,7 +69,7 @@ function repositorySources(): Sources {
     }
 
     if (SOURCE.test(file) && !TEST_FILE.test(file)) {
-      files.set(file, readFileSync(full, "utf8"));
+      files.set(file, readFileSync(full, "utf-8"));
     }
   }
 

@@ -21,7 +21,7 @@ export default mergeConfig(base, {
         const file = id.split("?")[0]!.replace(/\\/g, "/");
 
         if (mutant && file.endsWith("/packages/lib/image-utils.ts")) {
-          return readFileSync(mutant, "utf8");
+          return readFileSync(mutant, "utf-8");
         }
 
         return undefined;

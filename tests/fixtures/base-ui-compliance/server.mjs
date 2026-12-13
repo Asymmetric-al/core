@@ -46,7 +46,7 @@ const { default: postcss } = await import(
 await mkdir(outputDirectory, { recursive: true });
 
 const compiled = await postcss([tailwind()]).process(
-  await readFile(cssPath, "utf8"),
+  await readFile(cssPath, "utf-8"),
   { from: cssPath },
 );
 

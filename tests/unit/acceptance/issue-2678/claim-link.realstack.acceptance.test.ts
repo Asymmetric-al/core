@@ -13,7 +13,7 @@ const CORE_DONOR = "donor.claim-link.example.test";
 const secret = () => randomBytes(32).toString("base64url");
 
 const sha256 = (text: string) =>
-  createHash("sha256").update(text, "utf8").digest();
+  createHash("sha256").update(text, "utf-8").digest();
 
 const hex = (bytes: Buffer) => `decode('${bytes.toString("hex")}', 'hex')`;
 const RECEIVED = [{ r: { status: "received" } }];

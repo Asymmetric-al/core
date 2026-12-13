@@ -17,7 +17,7 @@ type Scenario = W.EventScenario;
 
 const CI = ".github/workflows/ci.yml";
 const CII = ".github/workflows/ci-integration.yml";
-const text = (file: string) => readFileSync(file, "utf8");
+const text = (file: string) => readFileSync(file, "utf-8");
 const doc = (file: string) => W.parseWorkflowSource(text(file));
 const jobs = (file: string) => W.workflowJobs(doc(file), file);
 const evalIf = W.evaluateIfCondition;

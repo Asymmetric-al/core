@@ -12,7 +12,7 @@ it("keeps review actions and notices in separate suites with the same route stan
   expect(readdirSync(directory)).toEqual(expect.arrayContaining(suites));
 
   for (const suite of suites) {
-    const source = readFileSync(new URL(suite, directory), "utf8");
+    const source = readFileSync(new URL(suite, directory), "utf-8");
     expect(source).toContain('from "./review-queue-fixture"');
     expect(source).not.toContain("function stubServer");
   }

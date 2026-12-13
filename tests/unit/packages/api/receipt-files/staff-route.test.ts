@@ -700,7 +700,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         "../../../../../packages/api/src/receipt-files/staff-route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/\.(insert|update|upsert|delete|upload)\(/);
@@ -712,7 +712,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
         "../../../../../packages/api/src/receipt-files/staff-route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain("auth.tenantId");
@@ -734,7 +734,7 @@ describe("AL-2681 P4a staff receipt-file route", () => {
     ] as const) {
       const source = readFileSync(
         new URL(`../../../../../${path}`, import.meta.url),
-        "utf8",
+        "utf-8",
       );
 
       expect(source.trim()).toBe(

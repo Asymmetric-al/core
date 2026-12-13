@@ -26,7 +26,7 @@ export const MODULES = words(
 export const sorted = (xs: Iterable<string>) => [...xs].sort();
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** The 11 ContributionCapability keys, in incumbent tier order (3 / 6 / 9 / 11). */
 export const CONTRIB = words(`contributions.view_detail

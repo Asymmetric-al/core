@@ -9,7 +9,7 @@ const marker = "-- CORE_POSTGRES_UPGRADE_READINESS_QUERY";
 export function buildPostgresUpgradeProbe() {
   const query = readFileSync(
     path.join(root, "scripts/sql/postgres17-upgrade-readiness.sql"),
-    "utf8",
+    "utf-8",
   );
 
   const probe = readFileSync(
@@ -17,7 +17,7 @@ export function buildPostgresUpgradeProbe() {
       root,
       "tests/integration/supabase/postgres17-upgrade-readiness-verification.sql",
     ),
-    "utf8",
+    "utf-8",
   );
 
   if (probe.split(marker).length !== 2) {

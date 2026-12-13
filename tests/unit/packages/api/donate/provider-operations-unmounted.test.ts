@@ -231,7 +231,7 @@ function moduleReach(): string[] {
     }
 
     seen.add(file);
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
 
     if (text.includes("process.env")) {
       problems.push(`${chain}: process.env`);
@@ -316,7 +316,7 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
 
         for (const spec of forbiddenSpecifiers(
           file,
-          readFileSync(file, "utf8"),
+          readFileSync(file, "utf-8"),
         )) {
           offenders.push(`${relative(ROOT, file)}: ${spec}`);
         }
@@ -330,7 +330,7 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
     ]);
 
     const manifest = JSON.parse(
-      readFileSync(join(ROOT, "packages/api/package.json"), "utf8"),
+      readFileSync(join(ROOT, "packages/api/package.json"), "utf-8"),
     ) as { exports: unknown };
 
     expect(exportsProblems(manifest.exports)).toEqual([]);
@@ -414,7 +414,7 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
   it("D3 (guard): the module reaches no scheduler, environment, service-key client or workflow: no createFunction, inngest or workflows/ import, process.env, serverEnv, or any name the service-key gate tracks", () => {
     const gate = readFileSync(
       join(ROOT, "scripts/verify/service-role-client-gate.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     const tracked = [
@@ -441,7 +441,7 @@ describe("WP8a part 2 R1b: the provider worker stays unmounted (ruling Q4)", () 
     const problems: string[] = [];
 
     for (const file of sourceFiles(MODULE_DIR)) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       const name = relative(ROOT, file);
 
       for (const word of words) {

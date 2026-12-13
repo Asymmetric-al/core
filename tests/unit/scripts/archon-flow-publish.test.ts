@@ -398,7 +398,7 @@ describe("what a read-only role is told about the change and its checks", () => 
     expect(
       readFileSync(
         "scripts/archon-factory/pack/deliver/scripts/after-scope.ts",
-        "utf8",
+        "utf-8",
       ),
     ).toMatch(/"How to work",[\s\S]{0,900}FINAL_EVIDENCE/);
   });
@@ -458,7 +458,7 @@ describe("what the PR body says about the independent reviews", () => {
         "../../../scripts/archon-factory/pack/deliver/scripts/publish.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain("reviewsLine(value.reviews)");

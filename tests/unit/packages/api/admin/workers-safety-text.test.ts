@@ -23,14 +23,14 @@ function latestDefinition(dir = MIGRATIONS): string {
     .sort();
 
   const owner = files
-    .filter((f) => DEFINES.test(readFileSync(join(dir, f), "utf8")))
+    .filter((f) => DEFINES.test(readFileSync(join(dir, f), "utf-8")))
     .at(-1);
 
   if (!owner) {
     throw new Error("no migration defines normalize_safety_text");
   }
 
-  const text = readFileSync(join(dir, owner), "utf8");
+  const text = readFileSync(join(dir, owner), "utf-8");
   const start = text.search(DEFINES);
   const end = text.indexOf("$fn$;", start);
 

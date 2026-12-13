@@ -43,7 +43,7 @@ function sourceFiles(directory: string): string[] {
 const NOT_A_LITERAL = "a specifier that is not a literal";
 
 function runtimeSpecifiers(file: string): string[] {
-  return specifiersIn(file, readFileSync(file, "utf8"));
+  return specifiersIn(file, readFileSync(file, "utf-8"));
 }
 
 function specifiersIn(file: string, text: string): string[] {
@@ -131,7 +131,7 @@ const workspacePackages = new Map(
     .filter((directory) => existsSync(join(directory, "package.json")))
     .map((directory) => {
       const manifest = JSON.parse(
-        readFileSync(join(directory, "package.json"), "utf8"),
+        readFileSync(join(directory, "package.json"), "utf-8"),
       ) as { name: string; exports?: Record<string, unknown> };
 
       return [manifest.name, { directory, exports: manifest.exports ?? {} }];

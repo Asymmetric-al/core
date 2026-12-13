@@ -12,7 +12,7 @@ const hash = (content) => createHash("sha256").update(content).digest("hex");
 
 /** Patch only the reviewed chart asset as data; never import vendor code/config. */
 export async function applyTasteChartCompatibility(targetRoot) {
-  const guidance = JSON.parse(await readFile(guidanceUrl, "utf8"));
+  const guidance = JSON.parse(await readFile(guidanceUrl, "utf-8"));
   let cursor = targetRoot;
 
   for (const part of ["", ...guidance.relativePath.split("/")]) {
@@ -30,7 +30,7 @@ export async function applyTasteChartCompatibility(targetRoot) {
   }
 
   const file = path.join(targetRoot, guidance.relativePath);
-  const source = await readFile(file, "utf8");
+  const source = await readFile(file, "utf-8");
 
   let content = await formatSource(
     file,
@@ -62,5 +62,5 @@ export async function applyTasteChartCompatibility(targetRoot) {
     throw new Error("Reviewed Taste chart repair produced unexpected content");
   }
 
-  await writeFile(file, content, "utf8");
+  await writeFile(file, content, "utf-8");
 }

@@ -74,7 +74,7 @@ globalThis.fetch = async (url, options = {}) => {
     ["--import", pathToFileURL(preload).href, verifier],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         NEXT_PUBLIC_SUPABASE_URL: url,
@@ -87,7 +87,7 @@ globalThis.fetch = async (url, options = {}) => {
     ...result,
     output: result.stdout + result.stderr,
     requests: existsSync(calls)
-      ? readFileSync(calls, "utf8")
+      ? readFileSync(calls, "utf-8")
           .trim()
           .split("\n")
           .map((line) => JSON.parse(line))

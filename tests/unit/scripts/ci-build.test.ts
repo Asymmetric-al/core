@@ -60,7 +60,7 @@ describe("ci-build command planning", () => {
         "--dry=json",
         ...apps.map((app) => `--filter=${app.filter}`),
       ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+      { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] },
     );
 
     const { tasks } = JSON.parse(output) as {
@@ -106,11 +106,11 @@ describe("ci-build command planning", () => {
     // Without this contract, deleting either call passes the whole suite.
     const ciBuildSource = readFileSync(
       path.resolve("scripts/verify/ci-build.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     const packageJson = JSON.parse(
-      readFileSync(path.resolve("package.json"), "utf8"),
+      readFileSync(path.resolve("package.json"), "utf-8"),
     );
 
     expect(ciBuildSource).toContain("repairWorkspaceLinks(REPO_ROOT)");
@@ -126,7 +126,7 @@ describe("ci-build command planning", () => {
 
   it("routes app package build scripts through ci-build link repair", () => {
     const packageJson = JSON.parse(
-      readFileSync(path.resolve("package.json"), "utf8"),
+      readFileSync(path.resolve("package.json"), "utf-8"),
     );
 
     expect(packageJson.scripts["build:strict"]).toBe(
@@ -513,7 +513,7 @@ describe("the build command a release runs on Vercel never ends on PUBLIC_RELEAS
       process.execPath,
       ["scripts/verify/ci-build.mjs", "--app", "donor"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           VERCEL: "1",

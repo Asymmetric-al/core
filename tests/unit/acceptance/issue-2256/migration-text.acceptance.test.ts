@@ -37,7 +37,7 @@ const sha256 = (p: string) =>
   createHash("sha256").update(readFileSync(p)).digest("hex");
 
 const lsFiles = (...dirs: string[]) =>
-  execFileSync("git", ["ls-files", "-z", ...dirs], { encoding: "utf8" })
+  execFileSync("git", ["ls-files", "-z", ...dirs], { encoding: "utf-8" })
     .split("\0")
     .filter((f) => f && !f.includes("node_modules/"));
 
@@ -193,13 +193,13 @@ describe("#2256 forward migration text", () => {
       .filter((f) => /^\d{14}_.*\.sql$/.test(f) && f !== OWN)
       .filter((f) => !POLICY_MIGRATION.test(f))
       .filter((f) => !DROP_MIGRATION.test(f))
-      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf8"))));
+      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf-8"))));
 
     expect(hits).toEqual([]);
     const dropMigration = readdirSync(DIR).find((f) => DROP_MIGRATION.test(f));
 
     const dropNaming = code(
-      readFileSync(path.join(DIR, dropMigration!), "utf8"),
+      readFileSync(path.join(DIR, dropMigration!), "utf-8"),
     )
       .split("\n")
       .filter((line) => re.test(line));
@@ -216,7 +216,7 @@ describe("#2256 forward migration text", () => {
       POLICY_MIGRATION.test(f),
     );
 
-    const naming = code(readFileSync(path.join(DIR, policyMigration!), "utf8"))
+    const naming = code(readFileSync(path.join(DIR, policyMigration!), "utf-8"))
       .split("\n")
       .filter((line) => re.test(line));
 
@@ -262,7 +262,7 @@ describe("#2256 seams, readers and writers", () => {
 
     const hits = lsFiles("packages", "apps", "supabase/functions")
       .filter((f) => SRC.test(f) && !TEST.test(f))
-      .filter((f) => re.test(readFileSync(f, "utf8")));
+      .filter((f) => re.test(readFileSync(f, "utf-8")));
 
     expect(hits.sort()).toEqual(READER_APPS);
   });
@@ -275,7 +275,7 @@ describe("#2256 seams, readers and writers", () => {
   it("6b (S): no app code filters profiles by tenant or role (the reader manifest's filter half)", () => {
     const hits = lsFiles("packages", "apps", "supabase/functions")
       .filter((f) => SRC.test(f) && !TEST.test(f))
-      .flatMap((f) => profileQueryFilterHits(f, readFileSync(f, "utf8")));
+      .flatMap((f) => profileQueryFilterHits(f, readFileSync(f, "utf-8")));
 
     expect(hits).toEqual([]);
   });
@@ -326,7 +326,7 @@ describe("#2256 seams, readers and writers", () => {
         continue;
       }
 
-      const lines = readFileSync(f, "utf8")
+      const lines = readFileSync(f, "utf-8")
         .split("\n")
         .filter((l) => re.test(l));
 
@@ -350,7 +350,7 @@ describe("#2256 seams, readers and writers", () => {
     for (const f of lsFiles(...APP_DIRS).filter(
       (x) => SRC.test(x) && !TEST.test(x),
     )) {
-      const t = readFileSync(f, "utf8");
+      const t = readFileSync(f, "utf-8");
 
       for (const m of t.matchAll(/\.from\(\s*["'`]missionaries["'`]\s*\)/g)) {
         const rest = t.slice(m.index! + m[0].length);
@@ -370,7 +370,7 @@ describe("#2256 seams, readers and writers", () => {
     }
 
     expect(sites.sort()).toEqual([]);
-    const profile = readFileSync("packages/api/src/profile/index.ts", "utf8");
+    const profile = readFileSync("packages/api/src/profile/index.ts", "utf-8");
 
     const keys = new Set(
       [...profile.matchAll(/\bmissionaryUpdate\.(\w+)\s*=/g)].map((m) => m[1]),
@@ -391,7 +391,7 @@ describe("#2256 seams, readers and writers", () => {
 
     const careCommands = readFileSync(
       path.join(DIR, careCommandFiles[0]!),
-      "utf8",
+      "utf-8",
     );
 
     const attentionWriter =
@@ -416,7 +416,7 @@ describe("#2256 seams, readers and writers", () => {
     const bad: string[] = [];
 
     for (const f of files) {
-      for (const s of code(readFileSync(f, "utf8")).split(";")) {
+      for (const s of code(readFileSync(f, "utf-8")).split(";")) {
         if (
           /\b(INSERT\s+INTO|UPDATE|COPY)\s+(ONLY\s+)?(public\.)?"?missionaries"?\b/i.test(
             s,

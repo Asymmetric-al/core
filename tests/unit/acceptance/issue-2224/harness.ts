@@ -114,7 +114,7 @@ export const UNSUPPORTED_MESSAGE =
   "Unsupported file type. Please use .jpg, .jpeg, .png, .webp, .gif";
 
 export const read = (f: string) =>
-  realFs.readFileSync(path.resolve(ROOT, f), "utf8");
+  realFs.readFileSync(path.resolve(ROOT, f), "utf-8");
 
 export const sha256 = (f: string) =>
   createHash("sha256").update(realFs.readFileSync(f)).digest("hex");
@@ -137,7 +137,7 @@ export function tempDir(prefix = "acc-2224-") {
 
 /* Static source helpers ------------------------------------------------ */
 
-export const specSource = () => realFs.readFileSync(SPEC_FILE, "utf8");
+export const specSource = () => realFs.readFileSync(SPEC_FILE, "utf-8");
 
 /** Text of `function name(...) {...}` or `const name = (...) => {...}`. */
 export function functionBody(src: string, name: string): string | undefined {
@@ -2097,7 +2097,7 @@ export function loadSpec(
         if (!cache.has(hit)) {
           cache.set(
             hit,
-            load(transpile(realFs.readFileSync(hit, "utf8"), hit), hit),
+            load(transpile(realFs.readFileSync(hit, "utf-8"), hit), hit),
           );
         }
 
@@ -2513,7 +2513,7 @@ export async function runUnitFile(
       } = {};
 
       try {
-        j = JSON.parse(realFs.readFileSync(report, "utf8"));
+        j = JSON.parse(realFs.readFileSync(report, "utf-8"));
       } catch {
         // No report: the counts stay 0, which every caller treats as a failure.
       }

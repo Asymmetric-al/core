@@ -15,7 +15,7 @@ const expectedBoneyardBuildScriptOrigins = {
 } as const;
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(repoRoot, relativePath), "utf8");
+  return readFileSync(join(repoRoot, relativePath), "utf-8");
 }
 
 function parsePackageJson(): Record<string, unknown> {

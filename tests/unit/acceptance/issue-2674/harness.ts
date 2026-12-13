@@ -27,7 +27,7 @@ export const GUARD_CLI = "scripts/db/require-disposable-database.mjs";
 export const CATALOG = "scripts/verify/tenant-rls-catalog.mjs";
 
 export const read = (file: string) =>
-  existsSync(file) ? readFileSync(file, "utf8") : "";
+  existsSync(file) ? readFileSync(file, "utf-8") : "";
 
 /** The statements between a migration's `BEGIN;` and `COMMIT;` lines. */
 export function migrationBody(file: string) {

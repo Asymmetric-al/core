@@ -36,14 +36,14 @@ function sources(dir: string, found: string[] = []): string[] {
 describe("AL-2671 N4 2a (ruling D-266-Q2): the provider's secret key is named in one module of the product, which builds no Data API client", () => {
   it("names the key in the Auth module alone across apps and packages", () => {
     const naming = [...sources("apps"), ...sources("packages")].filter((file) =>
-      readFileSync(path.join(ROOT, file), "utf8").includes(KEY),
+      readFileSync(path.join(ROOT, file), "utf-8").includes(KEY),
     );
 
     expect(naming).toEqual([MODULE]);
   });
 
   it("reads the key once, and imports no Supabase client, database client or server client factory", () => {
-    const text = readFileSync(path.join(ROOT, MODULE), "utf8");
+    const text = readFileSync(path.join(ROOT, MODULE), "utf-8");
     expect(text.split(KEY)).toHaveLength(2);
     const imports = [...text.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
     expect(imports).toEqual([

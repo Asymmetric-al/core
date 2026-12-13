@@ -62,7 +62,7 @@ export const SERVER_URL = "https://github.com";
 /** Stand-in for `github.token`; never a real credential. */
 export const FAKE_TOKEN = "ghs_FAKE2221acceptanceTOKENnotreal000000";
 
-export const text = (file: string) => readFileSync(file, "utf8");
+export const text = (file: string) => readFileSync(file, "utf-8");
 export const ciDoc = () => W.parseWorkflowSource(text(CI));
 export const ciJobs = () => W.workflowJobs(ciDoc(), CI);
 
@@ -747,7 +747,7 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
 
       const proc = spawnSync(path.join(toolDir, shell!), [...flags, script], {
         cwd: workDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
         env: {
           // Runner-provided defaults (no GITHUB_TOKEN: the runner never sets it).
@@ -786,7 +786,7 @@ export function simulate(input: SimulateInput = {}): SimulateOutcome {
       }
     }
 
-    const final = JSON.parse(readFileSync(statePath, "utf8")) as FakeState;
+    const final = JSON.parse(readFileSync(statePath, "utf-8")) as FakeState;
 
     return {
       jobRan: true,

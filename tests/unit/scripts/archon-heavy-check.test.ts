@@ -88,7 +88,7 @@ describe("shared heavy executor capacity", () => {
       }),
     ).rejects.toBe(original);
     expect(
-      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"))
+      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"))
         .state,
     ).toBe("unconfirmed");
   });
@@ -97,7 +97,7 @@ describe("shared heavy executor capacity", () => {
     const options = setup();
     await runHeavyCheck(options, async (attempt: string) => {
       const owner = JSON.parse(
-        readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"),
+        readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"),
       );
 
       expect(owner).toMatchObject({
@@ -129,7 +129,7 @@ describe("shared heavy executor capacity", () => {
     expect(error.name).toBe("CheckCleanupError");
     expect(error.receipt).toBe(original);
     expect(
-      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"))
+      JSON.parse(readFileSync(`${options.locks}/check-slot-0/owner`, "utf-8"))
         .state,
     ).toBe("unconfirmed");
   });

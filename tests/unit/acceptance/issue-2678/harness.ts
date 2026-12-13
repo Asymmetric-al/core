@@ -29,7 +29,7 @@ export function migration(suffix: string) {
 }
 
 export function preflight(file: string, tag: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
   const start = text.indexOf(`DO $$\n-- preflight: ${tag}\n`);
 
   if (start < 0) {

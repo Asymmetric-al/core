@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-const read = (path: string) => readFileSync(path, "utf8");
+const read = (path: string) => readFileSync(path, "utf-8");
 
 describe("commit metadata is not a development gate", () => {
   it("keeps formatting and substantive CI while accepting mixed unsigned history", () => {

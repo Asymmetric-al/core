@@ -519,21 +519,21 @@ describe("runtime connection-string check (WP1 exit)", () => {
 process.stderr.write(${JSON.stringify(stderrMarker)} + "\\n");
 process.exit(7);
 `,
-        "utf8",
+        "utf-8",
       );
 
       if (process.platform === "win32") {
         writeFileSync(
           path.join(dir, "vercel.cmd"),
           `@echo off\r\n"${process.execPath}" "${fakeVercelScript}" %*\r\n`,
-          "utf8",
+          "utf-8",
         );
       } else {
         const fakeVercel = path.join(dir, "vercel");
         writeFileSync(
           fakeVercel,
           `#!/usr/bin/env sh\nexec "${process.execPath}" "${fakeVercelScript}" "$@"\n`,
-          "utf8",
+          "utf-8",
         );
         chmodSync(fakeVercel, 0o755);
       }
@@ -542,7 +542,7 @@ process.exit(7);
         process.execPath,
         [path.resolve("scripts/verify/runtime-connection-strings.mjs")],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             ...process.env,
             PATH: `${dir}${path.delimiter}${process.env.PATH ?? ""}`,

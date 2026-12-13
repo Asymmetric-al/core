@@ -41,7 +41,7 @@ function localDatabaseUrl() {
     ["run", "supabase", "--", "status", "--output", "env"],
     {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: process.platform === "win32",
     },
   );

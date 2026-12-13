@@ -158,7 +158,9 @@ function repositoryFile(root, filename) {
 }
 
 export function readCommentBaseline(root = repositoryRoot) {
-  return JSON.parse(readFileSync(path.join(root, commentBaselineFile), "utf8"));
+  return JSON.parse(
+    readFileSync(path.join(root, commentBaselineFile), "utf-8"),
+  );
 }
 
 export function createNoCommentsRule({ root = repositoryRoot, allowance }) {

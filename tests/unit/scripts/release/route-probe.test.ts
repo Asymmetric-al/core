@@ -98,7 +98,7 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
   it("derives from release 9's route files exactly the 230 routes the sweep of production asked", () => {
     const files = readFileSync(
       path.join(FIXTURES, "release9-route-files.txt"),
-      "utf8",
+      "utf-8",
     )
       .split("\n")
       .filter(Boolean);
@@ -118,7 +118,7 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
     const tracked = spawnSync(
       "git",
       ["ls-files", "--cached", "--others", "--exclude-standard", "--", "apps"],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf-8" },
     )
       .stdout.split("\n")
       .filter(
@@ -314,7 +314,7 @@ type SweepAnswer = { status: number; app: string; path: string };
 function sweepAnswers(): SweepAnswer[] {
   const text = readFileSync(
     path.join(FIXTURES, "route-sweep-release9.txt"),
-    "utf8",
+    "utf-8",
   );
 
   return text
@@ -395,7 +395,7 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
   it("stops release 9's commit with exactly the thirteen routes that answered an empty 500 on production", async () => {
     const files = readFileSync(
       path.join(FIXTURES, "release9-route-files.txt"),
-      "utf8",
+      "utf-8",
     )
       .split("\n")
       .filter(Boolean);

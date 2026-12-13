@@ -24,7 +24,7 @@ function gateStatements() {
     throw new Error("the tenant NOT NULL migration is missing");
   }
 
-  const text = readFileSync(join(MIGRATIONS, name), "utf8");
+  const text = readFileSync(join(MIGRATIONS, name), "utf-8");
   const start = text.indexOf("-- gate: begin");
   const end = text.indexOf("-- gate: end");
 

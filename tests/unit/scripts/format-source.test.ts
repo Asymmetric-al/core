@@ -50,7 +50,7 @@ it("uses only trusted options; managed content keeps its package order", async (
         "-e",
         'import {formatSource} from "./format-source.mts"; await formatSource("probe.js", "1", "trusted");',
       ],
-      { cwd: root, encoding: "utf8" },
+      { cwd: root, encoding: "utf-8" },
     );
 
     expect(missing.status).toBe(1);

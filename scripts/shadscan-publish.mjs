@@ -266,7 +266,9 @@ async function githubRequest(method, pathname, body) {
 }
 
 function workflowContext() {
-  const event = JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+  const event = JSON.parse(
+    readFileSync(process.env.GITHUB_EVENT_PATH, "utf-8"),
+  );
 
   return {
     event,
@@ -310,7 +312,7 @@ async function main() {
 
     const summary = validateSummary(
       JSON.parse(
-        readFileSync(path.join(mode, "shadscan.summary.json"), "utf8"),
+        readFileSync(path.join(mode, "shadscan.summary.json"), "utf-8"),
       ),
     );
 

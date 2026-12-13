@@ -153,7 +153,7 @@ export function applyMissionControlCloudEnvDefaults(
 
 async function ensureEnvFile(options) {
   const envPath = path.join(repoRoot, ".env.local");
-  const current = existsSync(envPath) ? await readFile(envPath, "utf8") : "";
+  const current = existsSync(envPath) ? await readFile(envPath, "utf-8") : "";
 
   const result = applyMissionControlCloudEnvDefaults(
     current,
@@ -162,7 +162,7 @@ async function ensureEnvFile(options) {
   );
 
   if (result.changedKeys.length > 0) {
-    await writeFile(envPath, result.content, "utf8");
+    await writeFile(envPath, result.content, "utf-8");
     log(`Updated .env.local defaults: ${result.changedKeys.join(", ")}`);
   } else {
     log(".env.local already has Mission Control Cloud Agent defaults");

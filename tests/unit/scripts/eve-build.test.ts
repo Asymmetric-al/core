@@ -288,13 +288,13 @@ describe("Eve build dispatch", () => {
 
   it("keeps full qualification explicit and distinct from cached artifacts", () => {
     const packageJson = JSON.parse(
-      readFileSync("packages/eve-runtime/package.json", "utf8"),
+      readFileSync("packages/eve-runtime/package.json", "utf-8"),
     );
 
-    const turbo = JSON.parse(readFileSync("turbo.json", "utf8"));
+    const turbo = JSON.parse(readFileSync("turbo.json", "utf-8"));
 
     const eveTurbo = JSON.parse(
-      readFileSync("packages/eve-runtime/turbo.json", "utf8"),
+      readFileSync("packages/eve-runtime/turbo.json", "utf-8"),
     );
 
     expect(packageJson.scripts["build:full"]).toBe(

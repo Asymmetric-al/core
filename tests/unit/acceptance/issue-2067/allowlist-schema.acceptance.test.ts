@@ -72,7 +72,7 @@ function encodeAs(text: string, options: unknown): string | Buffer {
       ? options
       : (options as { encoding?: string } | undefined)?.encoding;
 
-  return encoding ? text : Buffer.from(text, "utf8");
+  return encoding ? text : Buffer.from(text, "utf-8");
 }
 
 vi.mock("node:fs", async (importOriginal) => {

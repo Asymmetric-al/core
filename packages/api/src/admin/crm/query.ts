@@ -91,11 +91,11 @@ function decodeBase64Url(value: string) {
     "=",
   );
 
-  return Buffer.from(padded, "base64").toString("utf8");
+  return Buffer.from(padded, "base64").toString("utf-8");
 }
 
 function encodeBase64Url(value: string) {
-  return Buffer.from(value, "utf8")
+  return Buffer.from(value, "utf-8")
     .toString("base64")
     .replace(/\+/g, "-")
     .replace(/\//g, "_")

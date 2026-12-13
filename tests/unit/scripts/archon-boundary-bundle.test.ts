@@ -21,10 +21,10 @@ const pack = fileURLToPath(
 
 const bun =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["bun"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["bun"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["bun"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["bun"], { encoding: "utf-8" }).trim();
 
 const roots: string[] = [];
 
@@ -66,7 +66,7 @@ it("bundles every trusted pack script with bun, including claim, record, freeze 
       pack,
       ...entries.map((entry) => path.join(pack, entry)),
     ],
-    { encoding: "utf8", timeout: 60_000 },
+    { encoding: "utf-8", timeout: 60_000 },
   );
 
   expect({

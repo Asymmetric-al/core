@@ -15,7 +15,7 @@ describe("replace_staged_gift_allocations migration invariant", () => {
 
     expect(file).toBeDefined();
     expect(others).toEqual([]);
-    const migration = readFileSync(new URL(file!, directory), "utf8");
+    const migration = readFileSync(new URL(file!, directory), "utf-8");
 
     expect(migration).not.toMatch(
       /DROP\s+FUNCTION[^;]*replace_staged_gift_allocations/i,

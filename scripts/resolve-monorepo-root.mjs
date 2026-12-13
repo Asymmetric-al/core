@@ -9,7 +9,7 @@ function isWorkspaceRoot(directory) {
 
   try {
     const { workspaces } = JSON.parse(
-      fs.readFileSync(path.join(directory, "package.json"), "utf8"),
+      fs.readFileSync(path.join(directory, "package.json"), "utf-8"),
     );
 
     return (

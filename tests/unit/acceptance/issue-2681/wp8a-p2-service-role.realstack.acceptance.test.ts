@@ -61,9 +61,9 @@ const POST_ASSERT_TAG = "service_role privileges and sealed truncate";
 type Answer = { code: string | null; message?: string; detail?: string };
 
 const readJson = (file: string) =>
-  JSON.parse(readFileSync(file, "utf8")) as unknown;
+  JSON.parse(readFileSync(file, "utf-8")) as unknown;
 
-const migrationText = () => readFileSync(MIGRATION, "utf8");
+const migrationText = () => readFileSync(MIGRATION, "utf-8");
 
 const forwardBody = () => {
   const m = /^BEGIN;$([\s\S]*)^COMMIT;$/m.exec(migrationText());
@@ -787,7 +787,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const noSuperAdminBody = readFileSync(
         `supabase/migrations/${wp2cFile}`,
-        "utf8",
+        "utf-8",
       )
         .split("\n")
         .filter((line) => !/^\s*--/.test(line))

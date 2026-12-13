@@ -100,12 +100,12 @@ function fixture(files: Record<string, string>, modules: Modules) {
 
   const run = spawnSync(process.execPath, [RUNNER], {
     ...{ cwd: dir, env: Object.fromEntries(env) },
-    ...{ encoding: "utf8", timeout: 120_000 },
+    ...{ encoding: "utf-8", timeout: 120_000 },
   });
 
   const out = `${run.stdout}\n${run.stderr}`;
   const argvFile = to("node_modules/vitest/argv.json");
-  const read = () => fs.readFileSync(argvFile, "utf8");
+  const read = () => fs.readFileSync(argvFile, "utf-8");
 
   const cliArgv = fs.existsSync(argvFile)
     ? (JSON.parse(read()) as string[])
@@ -160,7 +160,7 @@ describe("#2153 criterion 3: test:acceptance fails closed", () => {
     expect(r.cliArgv, "stand-in CLI never ran").not.toBeNull();
     expect(r.cliArgv).toContain("run");
     expect(r.cliArgv?.join(" ")).toMatch(/--reporter[= ]json|--json/);
-    const src = fs.readFileSync(path.join(ROOT, RUNNER), "utf8");
+    const src = fs.readFileSync(path.join(ROOT, RUNNER), "utf-8");
     expect(src).toMatch(/node:child_process/);
     const api = /["']vitest(\/node)?["']|\b(startVitest|createVitest)\b/;
     expect(src, "Vitest programmatic API").not.toMatch(api);

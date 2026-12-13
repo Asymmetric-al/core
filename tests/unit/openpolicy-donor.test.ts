@@ -38,17 +38,17 @@ describe("donor OpenPolicy scaffold", () => {
 
     const privacyMarkdown = await readFile(
       generated.find((artifact) => artifact.policyType === "privacy")!.path,
-      "utf8",
+      "utf-8",
     );
 
     const termsMarkdown = await readFile(
       generated.find((artifact) => artifact.policyType === "terms")!.path,
-      "utf8",
+      "utf-8",
     );
 
     const cookieMarkdown = await readFile(
       generated.find((artifact) => artifact.policyType === "cookie")!.path,
-      "utf8",
+      "utf-8",
     );
 
     expect(privacyMarkdown).toContain("Privacy Policy");

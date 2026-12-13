@@ -175,7 +175,7 @@ describe("on: exact exempt paths and playwright-ready source pin", () => {
           import.meta.url,
         ),
       ),
-      "utf8",
+      "utf-8",
     ).trim();
 
     expect(source).toBe(

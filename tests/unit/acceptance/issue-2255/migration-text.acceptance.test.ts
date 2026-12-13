@@ -248,7 +248,7 @@ describe("#2255 forward migration text", () => {
                 DIR,
                 readdirSync(DIR).find((f) => replacing.test(f))!,
               ),
-              "utf8",
+              "utf-8",
             ),
           ),
         ),
@@ -285,7 +285,7 @@ describe("#2255 forward migration text", () => {
           DIR,
           readdirSync(DIR).find((f) => PROOF_MIGRATION.test(f))!,
         ),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -303,7 +303,7 @@ describe("#2255 forward migration text", () => {
       CLAIM_MIGRATION.test(f),
     );
 
-    const claim = code(readFileSync(path.join(DIR, claimMigration!), "utf8"));
+    const claim = code(readFileSync(path.join(DIR, claimMigration!), "utf-8"));
     expect(claim).not.toMatch(/\b(CREATE|DROP)\s+TABLE\b/i);
     expect(claim).not.toMatch(/\blegacy_account_invitations\b/i);
     // Amended by AL-2675 (WP2b, second release; record D-18): the policy
@@ -323,14 +323,14 @@ describe("#2255 forward migration text", () => {
           !PROOF_MIGRATION.test(f),
       )
       .filter((f) => !HELPER_MIGRATION.test(f))
-      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf8"))));
+      .filter((f) => re.test(code(readFileSync(path.join(DIR, f), "utf-8"))));
 
     expect(hits).toEqual([]);
 
     for (const migration of [POLICY_MIGRATION, HELPER_MIGRATION]) {
       const file = readdirSync(DIR).find((f) => migration.test(f));
 
-      const naming = code(readFileSync(path.join(DIR, file!), "utf8"))
+      const naming = code(readFileSync(path.join(DIR, file!), "utf-8"))
         .split("\n")
         .filter((line) => re.test(line));
 
@@ -373,13 +373,13 @@ describe("#2255 consumers and docs", () => {
     const files = execFileSync(
       "git",
       ["ls-files", "-z", "apps", "packages", "scripts", "tooling"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     )
       .split("\0")
       .filter(Boolean);
 
     const re = new RegExp(`${CLAIMS}|${INVITES}`);
-    expect(files.filter((f) => re.test(readFileSync(f, "utf8")))).toEqual([]);
+    expect(files.filter((f) => re.test(readFileSync(f, "utf-8")))).toEqual([]);
   });
 
   it(`16: ${DOC} covers both tables, columns, access matrix, Q15, Q16, writers and rollback order`, () => {

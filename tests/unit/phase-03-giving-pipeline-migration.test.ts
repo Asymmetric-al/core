@@ -7,7 +7,7 @@ const migration = readFileSync(
     "../../supabase/migrations/20260512190000_phase_03_giving_pipeline.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const restExposureMigration = readFileSync(
@@ -15,7 +15,7 @@ const restExposureMigration = readFileSync(
     "../../supabase/migrations/20260513173739_expose_phase_03_service_tables_to_rest.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const restDenyPolicyMigration = readFileSync(
@@ -23,7 +23,7 @@ const restDenyPolicyMigration = readFileSync(
     "../../supabase/migrations/20260513173938_add_phase_03_rest_visibility_deny_policies.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("phase 03 giving pipeline migration", () => {

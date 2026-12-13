@@ -97,7 +97,7 @@ export function runOperatorMfa(args, spawn = spawnSync) {
   const status = spawn(
     process.execPath,
     ["scripts/supabase-cli.mjs", ...statusArguments()],
-    { cwd: repoRoot, encoding: "utf8", shell: false, timeout: 60_000 },
+    { cwd: repoRoot, encoding: "utf-8", shell: false, timeout: 60_000 },
   );
 
   if (status.error || status.status !== 0) {

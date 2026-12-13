@@ -29,7 +29,7 @@ import { describe, expect, it } from "vitest";
 const ls = (dirs: string[], cwd = process.cwd()) =>
   spawnSync("git", ["ls-files", "-z", "-co", "--exclude-standard", ...dirs], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 1 << 28,
   })
     .stdout.split("\0")
@@ -181,7 +181,7 @@ describe("AL-2675 WP2c: no code path writes profiles.role to grant access", () =
     const found: Record<string, number> = {};
 
     for (const f of files) {
-      const n = countProfileRoleWrites(readFileSync(f, "utf8"));
+      const n = countProfileRoleWrites(readFileSync(f, "utf-8"));
 
       if (n > 0) {
         found[f] = n;
@@ -215,7 +215,7 @@ describe("AL-2675 WP2c: no code path writes profiles.role to grant access", () =
 
   it("names no updateUserRole route, resolver or input, nor the retired SQL function", () => {
     for (const f of files) {
-      const text = readFileSync(f, "utf8");
+      const text = readFileSync(f, "utf-8");
 
       for (const name of [
         "updateUserRole",

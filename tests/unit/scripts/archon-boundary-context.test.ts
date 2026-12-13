@@ -26,10 +26,10 @@ const { collectGoverning, referencedPaths, scopeTask } = contextLogic as Record<
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
 const roots: string[] = [];
 
@@ -54,7 +54,7 @@ function repository() {
       ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
       {
         cwd: repo,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           GIT_AUTHOR_NAME: "Fixture",
@@ -75,7 +75,7 @@ function repository() {
   const target = execFileSync(gitExecutable, ["hash-object", "-w", "--stdin"], {
     cwd: repo,
     input: `${root}/secret.txt`,
-    encoding: "utf8",
+    encoding: "utf-8",
   }).trim();
 
   git(

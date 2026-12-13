@@ -92,7 +92,7 @@ export function runPrePush({
 }
 
 function runCli() {
-  const input = readFileSync(0, "utf8");
+  const input = readFileSync(0, "utf-8");
 
   return runPrePush({ input });
 }

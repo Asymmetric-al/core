@@ -25,7 +25,7 @@ function main(args) {
   const status = spawnSync(
     process.execPath,
     ["scripts/supabase-cli.mjs", ...statusArguments()],
-    { cwd: repoRoot, encoding: "utf8", shell: false },
+    { cwd: repoRoot, encoding: "utf-8", shell: false },
   );
 
   if (status.error || status.status !== 0) {

@@ -339,7 +339,7 @@ describe("on: hostile paths", () => {
 
     const filesystemSource = readFileSync(
       path.join(nextDir, "dist/server/lib/router-utils/filesystem.js"),
-      "utf8",
+      "utf-8",
     );
 
     expect(filesystemSource).toContain("items.has(curItemPath)");

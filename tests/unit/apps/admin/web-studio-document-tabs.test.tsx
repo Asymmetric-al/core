@@ -141,7 +141,7 @@ describe("Studio document tabs", () => {
         process.cwd(),
         "apps/admin/src/cms-ui/web-studio/shell/studio-stock-views.css",
       ),
-      "utf8",
+      "utf-8",
     ).replace(/\s+/g, " ");
 
     expect(css).toContain(

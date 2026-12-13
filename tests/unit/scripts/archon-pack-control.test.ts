@@ -384,7 +384,7 @@ async function verifiedRecoveryHarness(overrides: Dict = {}) {
       readManaged: () => ({}),
       readFile: (file: string) => {
         if (file === releaseFile) {
-          return readFileSync(file, "utf8");
+          return readFileSync(file, "utf-8");
         }
 
         if (!files.has(file)) {

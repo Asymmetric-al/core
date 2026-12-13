@@ -85,7 +85,7 @@ type Mutation = {
 const mutations = JSON.parse(
   readFileSync(
     path.join(repository, "tests/fixtures/phase24-authority/mutations.json"),
-    "utf8",
+    "utf-8",
   ),
 ) as Mutation[];
 
@@ -143,7 +143,7 @@ function run(root: string, extra: Record<string, string> = {}) {
   return spawnSync(process.execPath, [cli, "--root", root, "--json"], {
     cwd: root,
     env: environment(extra),
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 20_000,
     maxBuffer: 4 * 1024 * 1024,
     shell: false,
@@ -161,7 +161,7 @@ function runConcurrent(root: string) {
           env: environment(),
           timeout: 20_000,
           maxBuffer: 4 * 1024 * 1024,
-          encoding: "utf8",
+          encoding: "utf-8",
           shell: false,
         },
         (error, stdout, stderr) => {
@@ -188,7 +188,7 @@ function edit(
   changeText: (text: string) => string,
 ) {
   const filename = path.join(root, relative);
-  const original = readFileSync(filename, "utf8");
+  const original = readFileSync(filename, "utf-8");
   const changed = changeText(original);
   expect(changed, `fixture must change ${relative}`).not.toBe(original);
   writeFileSync(filename, changed);
@@ -598,7 +598,7 @@ describe("Phase 24 approved catalog and source snapshot obligations", () => {
     const root = checkout();
 
     const catalog = JSON.parse(
-      readFileSync(path.join(root, catalogPath), "utf8"),
+      readFileSync(path.join(root, catalogPath), "utf-8"),
     ) as Catalog;
 
     expect(
@@ -805,7 +805,7 @@ describe("Phase 24 approved catalog and source snapshot obligations", () => {
   it("rejects input bytes replaced after a real contract read and permits a clean retry", () => {
     const root = checkout();
     const filename = path.join(root, matrix);
-    const original = readFileSync(filename, "utf8");
+    const original = readFileSync(filename, "utf-8");
     const replacement = `${filename}.fixture-replacement`;
     const changed = `${original}\n<!-- concurrent fixture revision -->\n`;
     const marker = path.join(root, "fixture-read-observed");
@@ -857,7 +857,7 @@ syncBuiltinESMExports();
           PHASE24_FIXTURE_REPLACEMENT: replacement,
           PHASE24_FIXTURE_MARKER: marker,
         }),
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 20_000,
         maxBuffer: 4 * 1024 * 1024,
         shell: false,
@@ -866,8 +866,8 @@ syncBuiltinESMExports();
 
     expect(result.error).toBeUndefined();
     expect(result.signal).toBeNull();
-    expect(readFileSync(marker, "utf8")).toBe("read-then-replaced");
-    expect(readFileSync(filename, "utf8")).toBe(changed);
+    expect(readFileSync(marker, "utf-8")).toBe("read-then-replaced");
+    expect(readFileSync(filename, "utf-8")).toBe(changed);
     expect(existsSync(replacement)).toBe(false);
     expect(result.status, result.stdout || result.stderr).not.toBe(0);
 
@@ -891,7 +891,7 @@ syncBuiltinESMExports();
     const recovery = JSON.parse(retry.stdout);
     expect(recovery.diagnostics).toEqual([]);
     expect(recovery.inputIdentity).not.toBe(report.inputIdentity);
-    expect(readFileSync(filename, "utf8")).toBe(changed);
+    expect(readFileSync(filename, "utf-8")).toBe(changed);
     expect(run(root).stdout).toBe(retry.stdout);
   });
 });

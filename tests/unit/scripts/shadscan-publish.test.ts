@@ -154,7 +154,7 @@ function runRealPublisher(args: string[], withSummary: boolean) {
       ],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           GITHUB_EVENT_PATH: eventPath,
           GITHUB_EVENT_NAME: "pull_request",
@@ -168,7 +168,7 @@ function runRealPublisher(args: string[], withSummary: boolean) {
       },
     );
 
-    return { output, stepSummary: readFileSync(stepSummary, "utf8") };
+    return { output, stepSummary: readFileSync(stepSummary, "utf-8") };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

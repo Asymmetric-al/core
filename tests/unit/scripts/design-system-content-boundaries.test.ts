@@ -51,7 +51,7 @@ function contractProbe(allow: string[], source: string, fixture?: string) {
 
     const result = spawnSync(process.execPath, [scriptPath], {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 20_000,
     });
 
@@ -223,7 +223,7 @@ describe("design-system icon and authored-content boundaries", () => {
         "--format",
         "json",
       ],
-      { cwd: root, encoding: "utf8", timeout: 20_000 },
+      { cwd: root, encoding: "utf-8", timeout: 20_000 },
     );
 
     expect(result.error).toBeUndefined();

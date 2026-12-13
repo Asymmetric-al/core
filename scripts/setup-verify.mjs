@@ -5,7 +5,7 @@ import { validateNodeVersion } from "./verify/node-version.mjs";
 validateNodeVersion(
   process.versions.node,
   (
-    await fs.readFile(new URL("../.node-version", import.meta.url), "utf8")
+    await fs.readFile(new URL("../.node-version", import.meta.url), "utf-8")
   ).trim(),
 );
 
@@ -93,7 +93,7 @@ function publicKeyType(value) {
     }
 
     const claims = JSON.parse(
-      Buffer.from(parts[1], "base64url").toString("utf8"),
+      Buffer.from(parts[1], "base64url").toString("utf-8"),
     );
 
     return claims.role === "anon" ? "legacy-anon" : null;
@@ -130,7 +130,7 @@ function parseEnvLine(line) {
 
 async function loadDotEnvLocal() {
   try {
-    const raw = await fs.readFile(".env.local", "utf8");
+    const raw = await fs.readFile(".env.local", "utf-8");
 
     for (const line of raw.split(/\r?\n/)) {
       const parsed = parseEnvLine(line);

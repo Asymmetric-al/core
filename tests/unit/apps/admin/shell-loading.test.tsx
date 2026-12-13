@@ -32,7 +32,7 @@ describe("shell loading frames", () => {
   it("keeps protected content behind the streaming authorization gate", () => {
     const source = readFileSync(
       join(process.cwd(), "apps/admin/app/(app)/layout.tsx"),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain("fallback={<ShellSkeleton />}");

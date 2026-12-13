@@ -22,7 +22,7 @@ function makeMigrationsDir(files: Record<string, string>) {
   tempDirs.push(dir);
 
   for (const [name, content] of Object.entries(files)) {
-    writeFileSync(path.join(dir, name), content, "utf8");
+    writeFileSync(path.join(dir, name), content, "utf-8");
   }
 
   return dir;

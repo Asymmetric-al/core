@@ -109,7 +109,7 @@ const STATE_DOCS = [
 function run(command: string, args: string[]) {
   const result = spawnSync(command, args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
 
@@ -125,7 +125,7 @@ function run(command: string, args: string[]) {
 }
 
 function read(relativePath: string): string {
-  return readFileSync(path.join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }
 
 interface Hit {
@@ -217,7 +217,7 @@ describe("issue #2154 done criterion 1: retired readiness/status labels", () => 
   it.skipIf(!bodyFile)(
     "criterion 1: the PR body explains each remaining reference (opt-in: ACCEPTANCE_2154_PR_BODY_FILE=<path>)",
     () => {
-      const body = readFileSync(bodyFile, "utf8");
+      const body = readFileSync(bodyFile, "utf-8");
       const files = [...new Set(retiredHits().map((hit) => hit.file))];
 
       const missing = files.filter(

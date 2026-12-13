@@ -643,8 +643,8 @@ describe.skipIf(!ADMIN_URL)(
     it("backfill is idempotent and seeded stack matches backfilled stack row for row, with zero existing rows turned into organization-level funds", () =>
       inTx(db, async () => {
         await role(db, null);
-        const seedSql = readFileSync(SEED_PATH, "utf8");
-        const m1Sql = readFileSync(M1_PATH, "utf8");
+        const seedSql = readFileSync(SEED_PATH, "utf-8");
+        const m1Sql = readFileSync(M1_PATH, "utf-8");
         expect(seedSql).toContain(":starter_org_fund");
         expect(m1Sql).toContain(":starter_org_fund");
 
@@ -840,7 +840,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const res = spawnSync(psqlBin, args, {
-        encoding: "utf8",
+        encoding: "utf-8",
         env,
         timeout: 180_000,
       });
@@ -1258,7 +1258,7 @@ describe.skipIf(!ADMIN_URL)(
 describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script and migrations have NOWAIT locks, ON_ERROR_STOP, ledger deletion, and valid CMS residue query columns", () => {
   it("ships rollback_20261203010100_wp8d_1_org_funds.sql with ON_ERROR_STOP, NOWAIT locks, no \\lines placeholder, single BEGIN/COMMIT, and Web Studio query columns matching the pinned CMS baseline migration", () => {
     expect(existsSync(ROLLBACK_PATH)).toBe(true);
-    const rollbackSql = readFileSync(ROLLBACK_PATH, "utf8");
+    const rollbackSql = readFileSync(ROLLBACK_PATH, "utf-8");
     expect(rollbackSql).toMatch(/^\\set\s+ON_ERROR_STOP\s+on\b/m);
     expect(rollbackSql).not.toMatch(/\\lines\b/);
     expect(rollbackSql.match(/^\s*BEGIN;\s*$/gim) ?? []).toHaveLength(1);
@@ -1270,7 +1270,7 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
     expect(rollbackSql).toContain("cms._pages_v");
     expect(rollbackSql).toContain("schema_migrations");
 
-    const cmsSql = readFileSync(CMS_BASELINE_PATH, "utf8");
+    const cmsSql = readFileSync(CMS_BASELINE_PATH, "utf-8");
 
     const extractCmsTableCols = (table: string) => {
       const m = new RegExp(
@@ -1320,8 +1320,8 @@ describe("AL-2681 WP8d PR 1 (A7 + A5 + D1 + D2 + D3): standalone rollback script
       }
     };
 
-    const m1Sql = readFileSync(M1_PATH, "utf8");
-    const m2Sql = readFileSync(M2_PATH, "utf8");
+    const m1Sql = readFileSync(M1_PATH, "utf-8");
+    const m2Sql = readFileSync(M2_PATH, "utf-8");
 
     const cmsSectionOf = (src: string) => {
       const idx = src.indexOf("SELECT 'cms.pages'");
@@ -1465,7 +1465,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const res = spawnSync(psqlBin, args, {
-        encoding: "utf8",
+        encoding: "utf-8",
         env,
         timeout: 180_000,
       });
@@ -1680,7 +1680,7 @@ describe.skipIf(!ADMIN_URL)(
                 "-f",
                 ROLLBACK_PATH,
               ],
-              { encoding: "utf8", env, timeout: 120_000 },
+              { encoding: "utf-8", env, timeout: 120_000 },
             );
 
             const output = res.stderr || res.stdout;
@@ -2240,7 +2240,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const res = spawnSync(psqlBin, args, {
-        encoding: "utf8",
+        encoding: "utf-8",
         env,
         timeout: 180_000,
       });
@@ -2320,10 +2320,10 @@ describe.skipIf(!ADMIN_URL)(
       };
 
       child.stdout.on("data", (d: Buffer) => {
-        stdout += d.toString("utf8");
+        stdout += d.toString("utf-8");
       });
       child.stderr.on("data", (d: Buffer) => {
-        stderr += d.toString("utf8");
+        stderr += d.toString("utf-8");
       });
 
       const done = new Promise<{

@@ -163,13 +163,13 @@ type FixtureManifest = {
 };
 
 function reviseRecord(root: string, change: (record: FixtureRecord) => void) {
-  const record = JSON.parse(readFileSync(path.join(root, recordPath), "utf8"));
+  const record = JSON.parse(readFileSync(path.join(root, recordPath), "utf-8"));
   change(record);
   const bytes = JSON.stringify(record);
   write(root, recordPath, bytes);
 
   const receipt = JSON.parse(
-    readFileSync(path.join(root, receiptPath), "utf8"),
+    readFileSync(path.join(root, receiptPath), "utf-8"),
   );
 
   receipt.releaseRecord.sha256 = digest(bytes);
@@ -181,7 +181,7 @@ function reviseManifest(
   change: (manifest: FixtureManifest) => void,
 ) {
   const file = "vendor/react-pdf-packages/asym-pdf-editor/package.json";
-  const manifest = JSON.parse(readFileSync(path.join(root, file), "utf8"));
+  const manifest = JSON.parse(readFileSync(path.join(root, file), "utf-8"));
   change(manifest);
   const bytes = JSON.stringify(manifest);
   write(root, file, bytes);
@@ -213,7 +213,7 @@ function check(root: string) {
     ["scripts/verify/pdf-package-provenance.mjs"],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...process.env, NODE_OPTIONS: "" },
     },
   );
@@ -252,7 +252,7 @@ describe("PDF package provenance gate", () => {
     write(
       root,
       recordPath,
-      `${readFileSync(path.join(root, recordPath), "utf8")} `,
+      `${readFileSync(path.join(root, recordPath), "utf-8")} `,
     );
     expect(check(root).stderr).toContain("owner release record hash mismatch");
   });
@@ -261,7 +261,7 @@ describe("PDF package provenance gate", () => {
     const root = fixture();
 
     const receipt = JSON.parse(
-      readFileSync(path.join(root, receiptPath), "utf8"),
+      readFileSync(path.join(root, receiptPath), "utf-8"),
     );
 
     receipt.sourceCommit = "e".repeat(40);

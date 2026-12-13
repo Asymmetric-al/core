@@ -1513,7 +1513,7 @@ describe("NativeCollectionGrid", () => {
     // by specificity instead.
     expect(actions.className).not.toMatch(/!/);
     expect(destructive.className).not.toMatch(/!/);
-    const css = readFileSync(BULK_ACTIONS_CSS, "utf8");
+    const css = readFileSync(BULK_ACTIONS_CSS, "utf-8");
     expect(css).not.toMatch(/!important/);
     const toggle = cssRule(css, ":global(.delete-documents__toggle) {");
     expect(toggle).toContain("background-color: var(--destructive);");
@@ -1536,7 +1536,7 @@ describe("NativeCollectionGrid", () => {
           process.cwd(),
           "apps/admin/node_modules/@payloadcms/ui/dist/elements/DeleteMany/index.js",
         ),
-        "utf8",
+        "utf-8",
       ),
     ).toContain('className: "delete-documents__toggle"');
   });

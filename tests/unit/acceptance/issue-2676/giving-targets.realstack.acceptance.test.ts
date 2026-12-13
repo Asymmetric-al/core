@@ -219,7 +219,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
           "../../../../supabase/migrations/20261120130004_giving_target_entities.sql",
           import.meta.url,
         ),
-        "utf8",
+        "utf-8",
       );
 
       await db.query("begin");
@@ -535,7 +535,7 @@ describe.skipIf(!ADMIN_URL)(`giving target integrity (${D18})`, () => {
   });
   it("130004 stops on unconvertible targets before any change and names the operator's query", async () => {
     const read = (path: string) =>
-      readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf8");
+      readFileSync(new URL(`../../../../${path}`, import.meta.url), "utf-8");
 
     const migration = read(
       "supabase/migrations/20261120130004_giving_target_entities.sql",

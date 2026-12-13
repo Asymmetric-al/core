@@ -57,7 +57,7 @@ const CONFIG_TOML = path.resolve(
 
 /** `[api] schemas` from the committed supabase/config.toml. */
 export function committedExposedSchemas(): string[] {
-  const text = readFileSync(CONFIG_TOML, "utf8");
+  const text = readFileSync(CONFIG_TOML, "utf-8");
   const api = /^\[api\]\s*$([\s\S]*?)(?=^\[)/m.exec(text)?.[1] ?? "";
   const list = /^\s*schemas\s*=\s*\[([^\]]*)\]/m.exec(api)?.[1];
 

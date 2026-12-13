@@ -48,7 +48,7 @@ function git(args, { bytes = false } = {}) {
       ...args,
     ],
     {
-      encoding: bytes ? null : "utf8",
+      encoding: bytes ? null : "utf-8",
       maxBuffer: 4 * 1024 * 1024,
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
@@ -101,7 +101,7 @@ function ownedBytes(relative) {
 }
 
 function ownedFile(relative) {
-  return ownedBytes(relative).toString("utf8");
+  return ownedBytes(relative).toString("utf-8");
 }
 
 export async function runPhase24ContractCheck(args, executedRunnerUrl) {
@@ -428,7 +428,7 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
           writeFileSync(destination, text);
         }
 
-        const original = readFileSync(path.join(scratch, matrix), "utf8");
+        const original = readFileSync(path.join(scratch, matrix), "utf-8");
         let changedRows = 0;
 
         const mutated = original

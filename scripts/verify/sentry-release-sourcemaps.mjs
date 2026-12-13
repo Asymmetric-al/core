@@ -30,7 +30,7 @@ function fail(name, details) {
 }
 
 function readJson(path) {
-  return JSON.parse(readFileSync(path, "utf8"));
+  return JSON.parse(readFileSync(path, "utf-8"));
 }
 
 export function buildSentryReleaseSourcemapProof({
@@ -44,7 +44,7 @@ export function buildSentryReleaseSourcemapProof({
     Object.fromEntries(
       APP_CONFIGS.map((config) => [
         config.app,
-        readFileSync(config.path, "utf8"),
+        readFileSync(config.path, "utf-8"),
       ]),
     );
 

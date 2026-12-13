@@ -126,7 +126,7 @@ describe("#2254 migration text", () => {
         "packages",
         "apps",
       ],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     )
       .stdout.split("\n")
       .filter((f) => /\.(sql|ts|tsx|js|mjs|cjs)$/.test(f));
@@ -152,7 +152,7 @@ describe("#2254 migration text", () => {
       ...spawnSync(
         "git",
         ["ls-files", "-co", "--exclude-standard", "packages/api/src/identity"],
-        { encoding: "utf8" },
+        { encoding: "utf-8" },
       )
         .stdout.split("\n")
         .filter(Boolean),
@@ -308,7 +308,7 @@ describe("#2254 criteria 12 + 13: docs", () => {
         "PARALLEL SAFE",
         "search_path",
         "NFKC",
-        "UTF8",
+        "utf-8",
         "foo@bar.com",
         "a@x.com",
         "fi@x.com",

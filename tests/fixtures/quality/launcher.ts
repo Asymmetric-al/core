@@ -69,7 +69,7 @@ export function invoke(
 
   const result = spawnSync(process.execPath, command, {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     timeout: timeout - 10_000,
     env: {

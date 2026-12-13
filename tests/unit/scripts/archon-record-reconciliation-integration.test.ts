@@ -507,7 +507,7 @@ it.each([false, true])(
 
     for (const file of readdirSync(path.join(current.artifacts, "round"))) {
       current.ledger[file.slice(0, -5)] = JSON.parse(
-        readFileSync(path.join(current.artifacts, "round", file), "utf8"),
+        readFileSync(path.join(current.artifacts, "round", file), "utf-8"),
       );
     }
 

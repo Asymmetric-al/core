@@ -39,7 +39,7 @@ export function r2aMigration(name: (typeof R2A_FILES)[number]) {
 
   return {
     name: names[0]!,
-    text: readFileSync(join(MIGRATIONS, names[0]!), "utf8"),
+    text: readFileSync(join(MIGRATIONS, names[0]!), "utf-8"),
   };
 }
 

@@ -440,7 +440,7 @@ describe("the assistant's routes never read the name", () => {
           import.meta.url,
         ),
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toMatch(

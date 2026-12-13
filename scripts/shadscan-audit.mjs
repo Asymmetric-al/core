@@ -57,11 +57,11 @@ export function scannerArguments(binary, root, platform = process.platform) {
 
 export function resolveScanner(repoRoot = REPO_ROOT) {
   const manifest = JSON.parse(
-    readFileSync(path.join(repoRoot, "package.json"), "utf8"),
+    readFileSync(path.join(repoRoot, "package.json"), "utf-8"),
   );
 
   const cliManifestPath = require.resolve("@shadscan/cli/package.json");
-  const cliManifest = JSON.parse(readFileSync(cliManifestPath, "utf8"));
+  const cliManifest = JSON.parse(readFileSync(cliManifestPath, "utf-8"));
 
   return {
     binary: path.resolve(
@@ -79,7 +79,7 @@ export function runScanner({ binary, root, timeoutMs, environment, platform }) {
     scannerArguments(binary, root, platform),
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: scannerEnvironment(environment),
       maxBuffer: 32 * 1024 * 1024,

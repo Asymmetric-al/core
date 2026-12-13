@@ -594,7 +594,7 @@ function listReachableSourceFiles() {
   const result = spawnSync(
     "git",
     ["ls-files", "--", "apps/admin", "apps/donor", "packages"],
-    { cwd: repoRoot, encoding: "utf8", stdio: "pipe" },
+    { cwd: repoRoot, encoding: "utf-8", stdio: "pipe" },
   );
 
   if (result.status !== 0) {
@@ -614,7 +614,7 @@ function main() {
   const sources = new Map(
     files.map((file) => [
       file,
-      readFileSync(path.join(repoRoot, file), "utf8"),
+      readFileSync(path.join(repoRoot, file), "utf-8"),
     ]),
   );
 

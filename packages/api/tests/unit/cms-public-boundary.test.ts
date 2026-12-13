@@ -33,7 +33,7 @@ function readPackageSources(): Array<{ file: string; source: string }> {
 
       return {
         file: path.relative(packageDir, absolutePath),
-        source: readFileSync(absolutePath, "utf8"),
+        source: readFileSync(absolutePath, "utf-8"),
       };
     });
 }
@@ -95,7 +95,7 @@ describe("public-content contract package boundary", () => {
   it("is exported as @asym/api/cms/public with the server-only dependency", () => {
     const packageJsonPath = path.join(packageDir, "../../../package.json");
 
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf8")) as {
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8")) as {
       exports?: Record<string, string>;
       dependencies?: Record<string, string>;
     };

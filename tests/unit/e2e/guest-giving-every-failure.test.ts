@@ -18,7 +18,7 @@ afterEach(() => {
 
 describe("AL-2671: one run of the guest-giving journeys reports every failure", () => {
   it("runs the Level 1 journeys without serial mode, which skips every journey after the first failure, and keeps Level 2 serial", () => {
-    const spec = readFileSync(SPEC, "utf8");
+    const spec = readFileSync(SPEC, "utf-8");
 
     const modes = [
       ...spec.matchAll(/test\.describe\.configure\(\s*\{([^}]*)\}\s*\)/g),
@@ -38,7 +38,7 @@ describe("AL-2671: one run of the guest-giving journeys reports every failure", 
   });
 
   it("caps a Level 1 run no lower than the number of Level 1 journeys, so a red run always names every failing journey", async () => {
-    const spec = readFileSync(SPEC, "utf8");
+    const spec = readFileSync(SPEC, "utf-8");
 
     const start = spec.indexOf(
       'test.describe("Guest giving with the switch on (Level 1',

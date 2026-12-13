@@ -136,7 +136,7 @@ export const oneTimeAdditions: readonly Pending[] = [
 export function readPending(): Pending[] {
   try {
     return parsePending(
-      JSON.parse(readFileSync(path.join(root, pendingPath), "utf8")),
+      JSON.parse(readFileSync(path.join(root, pendingPath), "utf-8")),
     );
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
@@ -306,7 +306,7 @@ export function pendingProblems(
 function git(...args: string[]): string {
   return execFileSync("git", args, {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer,
     shell: false,
   }).trimEnd();
@@ -556,7 +556,7 @@ async function main(args: string[]) {
 
   const audit = spawnSync(process.execPath, command, {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer,
     shell: false,
   });

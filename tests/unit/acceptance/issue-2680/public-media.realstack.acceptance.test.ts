@@ -68,7 +68,7 @@ describe.skipIf(!ADMIN_URL)(
     let seeded: Seeded;
 
     const migrationText = () =>
-      readFileSync(migration("_wp7_4f_public_media"), "utf8");
+      readFileSync(migration("_wp7_4f_public_media"), "utf-8");
 
     const pages: Record<string, string> = {};
 
@@ -709,7 +709,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const previous =
           /CREATE FUNCTION public\.read_public_worker_frame[\s\S]*?\n\$\$;/.exec(
-            readFileSync(migration("_wp7_4e_1_public_frames"), "utf8"),
+            readFileSync(migration("_wp7_4e_1_public_frames"), "utf-8"),
           )![0];
 
         const effective = () =>

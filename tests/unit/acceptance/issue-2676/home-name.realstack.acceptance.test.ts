@@ -27,7 +27,7 @@ const MANIFEST = JSON.parse(
         import.meta.url,
       ),
     ),
-    "utf8",
+    "utf-8",
   ),
 ) as {
   surfaces: string[];

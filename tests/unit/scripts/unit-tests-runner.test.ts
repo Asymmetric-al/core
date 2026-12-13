@@ -396,7 +396,7 @@ describe("installed Vitest dispatch", () => {
           }
 
           const result = spawnSync(command, args, {
-            encoding: "utf8",
+            encoding: "utf-8",
             shell: false,
             timeout: 20_000,
           });

@@ -32,7 +32,7 @@ if (
   import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href
 ) {
   try {
-    const approved = readFileSync(fileURLToPath(pinPath), "utf8").trim();
+    const approved = readFileSync(fileURLToPath(pinPath), "utf-8").trim();
     validateNodeVersion(process.versions.node, approved);
     console.log(
       `Node.js ${process.versions.node} satisfies the approved runtime`,

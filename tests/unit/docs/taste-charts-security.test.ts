@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const source = readFileSync(
   "docs/ai/skills/design-taste-frontend/assets/charts.js",
-  "utf8",
+  "utf-8",
 );
 
 type ChartApi = {

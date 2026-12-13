@@ -7,7 +7,7 @@ const repoRoot = path.resolve(__dirname, "../../../../../../");
 
 const mapSource = readFileSync(
   path.join(repoRoot, "packages/ui/components/primitives/map.tsx"),
-  "utf8",
+  "utf-8",
 );
 
 describe("Map initialization-failed source contract", () => {

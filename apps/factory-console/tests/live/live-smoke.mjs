@@ -17,7 +17,7 @@ if (!out || !credentialsFile) {
   throw new Error("CONSOLE_LIVE_OUT and CONSOLE_CREDENTIALS_FILE are required");
 }
 
-const [username, password] = readFileSync(credentialsFile, "utf8").split(
+const [username, password] = readFileSync(credentialsFile, "utf-8").split(
   /\r?\n/,
 );
 

@@ -21,7 +21,7 @@ const require = createRequire(path.join(root, "package.json"));
 const fontRoot = path.join(root, "packages/ui/fonts");
 
 const manifest = JSON.parse(
-  readFileSync(path.join(fontRoot, "manifest.json"), "utf8"),
+  readFileSync(path.join(fontRoot, "manifest.json"), "utf-8"),
 );
 
 if (!process.argv.includes("--network-isolated")) {
@@ -52,17 +52,17 @@ if (!process.argv.includes("--network-isolated")) {
 }
 
 const loopback = spawnSync("ip", ["link", "set", "lo", "up"], {
-  encoding: "utf8",
+  encoding: "utf-8",
 });
 
 assert.equal(loopback.status, 0, loopback.stderr);
 
 assert.equal(
-  readFileSync("/proc/net/route", "utf8").trim().split("\n").length,
+  readFileSync("/proc/net/route", "utf-8").trim().split("\n").length,
   1,
 );
 
-const namespaceInterfaces = readFileSync("/proc/net/dev", "utf8")
+const namespaceInterfaces = readFileSync("/proc/net/dev", "utf-8")
   .split("\n")
   .filter((line) => line.includes(":"))
   .map((line) => line.split(":")[0].trim());
@@ -125,7 +125,7 @@ function build(directory) {
   const result = spawnSync(process.execPath, [nextCli, "build"], {
     cwd: directory,
     env: environment,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 120_000,
     maxBuffer: 5 * 1024 * 1024,
   });

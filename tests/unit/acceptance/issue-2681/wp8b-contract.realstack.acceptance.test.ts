@@ -28,7 +28,7 @@ import { expectSecondDonorRefused } from "../shared/donor-party";
 
 const CONTRACT_VERSION = "20261201030000";
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
-const source = () => readFileSync(FILE, "utf8");
+const source = () => readFileSync(FILE, "utf-8");
 
 const body = () => {
   const s = source();
@@ -61,7 +61,7 @@ const DOWN_FILE =
   "supabase/migrations/rollback_20261201030000_wp8b_contract.sql";
 
 const downBody = () => {
-  const s = readFileSync(DOWN_FILE, "utf8");
+  const s = readFileSync(DOWN_FILE, "utf-8");
 
   return s.slice(
     s.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -70,7 +70,7 @@ const downBody = () => {
 };
 
 const MANIFEST = JSON.parse(
-  readFileSync("docs/security/field-policies/manifest.json", "utf8"),
+  readFileSync("docs/security/field-policies/manifest.json", "utf-8"),
 ) as { record_types: { donations: Record<string, unknown> } };
 
 const DROPPED = [
@@ -1100,7 +1100,7 @@ describe.skipIf(!ADMIN_URL)(
         const run = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
           [connection, "-X", "-f", DOWN_FILE],
-          { encoding: "utf8", env, timeout: 120_000 },
+          { encoding: "utf-8", env, timeout: 120_000 },
         );
 
         expect(run.error).toBeUndefined();

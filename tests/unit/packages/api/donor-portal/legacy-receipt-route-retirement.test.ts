@@ -29,7 +29,7 @@ describe("WP8b-3 P8b: legacy plain-text donor receipt route retirement", () => {
 
   it("removes the ./donor-portal/receipts export from packages/api/package.json", () => {
     const pkg = JSON.parse(
-      readFileSync(`${root}packages/api/package.json`, "utf8"),
+      readFileSync(`${root}packages/api/package.json`, "utf-8"),
     ) as { exports?: Record<string, unknown> };
 
     expect(pkg.exports).not.toHaveProperty("./donor-portal/receipts");
@@ -38,7 +38,7 @@ describe("WP8b-3 P8b: legacy plain-text donor receipt route retirement", () => {
   it("removes the retired /api/donor/receipts route row from docs/guides/architecture/runtime-map.md", () => {
     const runtimeMap = readFileSync(
       `${root}docs/guides/architecture/runtime-map.md`,
-      "utf8",
+      "utf-8",
     );
 
     expect(runtimeMap).not.toContain("/api/donor/receipts/");

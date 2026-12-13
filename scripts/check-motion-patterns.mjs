@@ -101,7 +101,7 @@ export function listScanTargets(root = repoRoot) {
     ],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: repositoryGitEnvironment(),
     },
   );
@@ -364,7 +364,7 @@ async function scanFile(rel) {
     return [];
   }
 
-  const raw = await readFile(abs, "utf8");
+  const raw = await readFile(abs, "utf-8");
 
   return scanMotionSource(rel, raw);
 }

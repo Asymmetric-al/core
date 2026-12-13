@@ -9,7 +9,7 @@ import { expect, it } from "vitest";
 it("keeps the ScrollArea viewport focus ring visible under the edge fade", () => {
   const css = readFileSync(
     path.resolve(__dirname, "../../../../packages/ui/styles/globals.css"),
-    "utf8",
+    "utf-8",
   );
 
   const utility = css.slice(

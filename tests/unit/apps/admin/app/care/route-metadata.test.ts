@@ -17,7 +17,7 @@ it.each([
         `../../../../../../apps/admin/app/(app)/${route}/page.tsx`,
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain(`title: "${title}"`);

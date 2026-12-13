@@ -21,7 +21,7 @@ export function devServerLockPath(app, root = REPO_ROOT) {
 /** The server Next.js records in its dev lock, or null. */
 export function readDevServerLock(lockPath, readFile = readFileSync) {
   try {
-    const info = JSON.parse(readFile(lockPath, "utf8"));
+    const info = JSON.parse(readFile(lockPath, "utf-8"));
 
     return Number.isInteger(info?.pid) && Number.isInteger(info?.port)
       ? info

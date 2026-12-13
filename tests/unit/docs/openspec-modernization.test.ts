@@ -70,7 +70,7 @@ const LIVE_INSTRUCTION_GLOBS = [
 ] as const;
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
 }
 
 function walkMarkdownFiles(relativeDir: string): string[] {

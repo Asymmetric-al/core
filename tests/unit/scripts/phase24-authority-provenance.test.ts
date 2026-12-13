@@ -37,7 +37,7 @@ function git(root: string, args: string[]) {
   const result = spawnSync(
     "git",
     ["--no-optional-locks", "-C", root, ...args],
-    { env, encoding: "utf8", shell: false },
+    { env, encoding: "utf-8", shell: false },
   );
 
   expect(result.status, result.stderr).toBe(0);
@@ -52,7 +52,7 @@ function checkout() {
   const catalog = JSON.parse(
     readFileSync(
       path.join(repository, base, "phase-24-authority-contract.json"),
-      "utf8",
+      "utf-8",
     ),
   ) as { authorities: Record<string, string> };
 
@@ -111,7 +111,7 @@ function run(root: string, sha: string) {
     {
       cwd: root,
       env,
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       timeout: 20_000,
       maxBuffer: 4 * 1024 * 1024,
@@ -247,7 +247,7 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
     ]) {
       const rejected = spawnSync(executable, ["--version"], {
         env: { ...env, PATH: bin, ...retained },
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         timeout: 20_000,
       });
@@ -273,7 +273,7 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
           GIT_WORK_TREE: bin,
           STRIPE_SECRET_KEY: "synthetic-transport-only-canary",
         },
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         timeout: 20_000,
         maxBuffer: 4 * 1024 * 1024,
@@ -290,7 +290,7 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
       "The proof must use the Git executable selected by PATH.",
     ).toBe(true);
 
-    const calls = readFileSync(marker, "utf8")
+    const calls = readFileSync(marker, "utf-8")
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as { path: string; isolated: boolean });

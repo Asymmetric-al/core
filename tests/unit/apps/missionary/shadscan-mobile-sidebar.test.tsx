@@ -172,7 +172,7 @@ it("reads the brand name from the browser-safe site config", async () => {
       __dirname,
       "../../../../apps/missionary/components/app-sidebar.tsx",
     ),
-    "utf8",
+    "utf-8",
   );
 
   // The sidebar runs in the browser; "@asym/config/site" reads server-only

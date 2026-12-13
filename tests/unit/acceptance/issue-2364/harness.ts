@@ -17,13 +17,13 @@ export const OWN = "missionaries own row key read";
 export const KEYS = ["id", "profile_id"];
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
 export const literal = (s: string) => `'${s.replaceAll("'", "''")}'`;
 
 export function git(...args: string[]) {
-  const r = spawnSync("git", args, { encoding: "utf8" });
+  const r = spawnSync("git", args, { encoding: "utf-8" });
   expect(r.status, `git ${args[0]}`).toBe(0);
 
   return r.stdout.trim();
@@ -83,7 +83,7 @@ export class Stack {
           "-f",
           file,
         ],
-        { encoding: "utf8", env, timeout: 30_000 },
+        { encoding: "utf-8", env, timeout: 30_000 },
       );
 
       // Never echo stderr or the URI: connection errors can contain secrets.

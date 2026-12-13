@@ -54,7 +54,7 @@ const DROPPED_PROCEDURES = [
 ] as const;
 
 const readRepoFile = (rel: string) =>
-  readFileSync(path.join(ROOT, rel), "utf8");
+  readFileSync(path.join(ROOT, rel), "utf-8");
 
 describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route-helpers, WP5 unblockers, social_links manifest", () => {
   it("retires all 18 Wave 2A allowlist entries and deletes both route-helpers (D-18, ADR 0012: the whole-gate re-run moved to the per-file case and the lint job)", () => {
@@ -94,7 +94,7 @@ describe("AL-2677 WP4b Wave 2A static contract: retired allowlist, deleted route
       const full = path.join(ROOT, file);
 
       const sites = existsSync(full)
-        ? scanSource(file, readFileSync(full, "utf8")).sites
+        ? scanSource(file, readFileSync(full, "utf-8")).sites
         : [];
 
       expect(sites).toEqual([]);
@@ -851,7 +851,7 @@ describe.skipIf(!ADMIN_URL)(
             /\.(ts|tsx|mts|cts)$/.test(entry.name) &&
             !/\.test\./.test(entry.name)
           ) {
-            if (retiredPattern.test(readFileSync(full, "utf8"))) {
+            if (retiredPattern.test(readFileSync(full, "utf-8"))) {
               callers.push(path.relative(ROOT, full));
             }
           }

@@ -17,7 +17,7 @@ function runCli(args: string[], envOverrides: Record<string, string> = {}) {
   return spawnSync("bun", [CLI_PATH, ...args], {
     cwd: REPO_ROOT,
     env,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 30_000,
   });
 }

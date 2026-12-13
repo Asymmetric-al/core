@@ -1502,7 +1502,7 @@ async function readCoreOverlay(targetRoot) {
   const skillPath = path.join(targetRoot, "SKILL.md");
 
   try {
-    const content = await readFile(skillPath, "utf8");
+    const content = await readFile(skillPath, "utf-8");
     const startIndex = content.indexOf(CORE_OVERLAY_START);
     const endMarkerIndex = content.indexOf(CORE_OVERLAY_END);
 
@@ -1578,7 +1578,7 @@ async function restoreAskMattCoreOverlay(skillPath, content, overlay) {
   await writeFile(
     skillPath,
     `${before}\n\n${overlay.trim()}\n${after}`,
-    "utf8",
+    "utf-8",
   );
 }
 
@@ -1588,7 +1588,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = await readFile(skillPath, "utf8");
+  const content = await readFile(skillPath, "utf-8");
 
   const startIndex = content.indexOf(CORE_OVERLAY_START);
   const endMarkerIndex = content.indexOf(CORE_OVERLAY_END);
@@ -1636,7 +1636,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     await writeFile(
       skillPath,
       `${frontmatter[0]}\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
 
     return;
@@ -1651,7 +1651,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     await writeFile(
       skillPath,
       `${before}\n\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
 
     return;
@@ -1664,7 +1664,7 @@ async function restoreCoreOverlay(targetRoot, overlay, skillName) {
     await writeFile(
       skillPath,
       `${frontmatterMatch[0]}\n${overlay.trim()}\n\n${after}`,
-      "utf8",
+      "utf-8",
     );
 
     return;
@@ -1681,7 +1681,7 @@ async function readPreservedFiles(targetRoot, preserve) {
       try {
         const content = await readFile(
           path.join(targetRoot, relativePath),
-          "utf8",
+          "utf-8",
         );
 
         return [relativePath, content];
@@ -1707,7 +1707,7 @@ async function restorePreservedFiles(targetRoot, preservedFiles) {
   for (const [relativePath, content] of preservedFiles) {
     const targetPath = path.join(targetRoot, relativePath);
     await mkdir(path.dirname(targetPath), { recursive: true });
-    await writeFile(targetPath, content, "utf8");
+    await writeFile(targetPath, content, "utf-8");
   }
 }
 
@@ -1809,7 +1809,7 @@ async function annotateSecretScannerMentionsInTree(targetRoot) {
     let original;
 
     try {
-      original = await readFile(filePath, "utf8");
+      original = await readFile(filePath, "utf-8");
     } catch {
       continue;
     }
@@ -1821,7 +1821,7 @@ async function annotateSecretScannerMentionsInTree(targetRoot) {
     const patched = annotateSecretScannerMentions(original, filePath);
 
     if (patched !== original) {
-      await writeFile(filePath, patched, "utf8");
+      await writeFile(filePath, patched, "utf-8");
     }
   }
 }
@@ -1915,7 +1915,7 @@ async function rewriteAskSonnerToasterImport(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const rawContent = await readFile(skillPath, "utf8");
+  const rawContent = await readFile(skillPath, "utf-8");
   const content = rawContent.replaceAll("\r\n", "\n");
 
   const rewritten = content.replace(
@@ -1924,7 +1924,7 @@ async function rewriteAskSonnerToasterImport(skillName, targetRoot) {
   );
 
   if (rewritten !== content) {
-    await writeFile(skillPath, rewritten, "utf8");
+    await writeFile(skillPath, rewritten, "utf-8");
   }
 
   const nextContent = rewritten !== content ? rewritten : content;
@@ -1951,7 +1951,7 @@ async function ensureEmilDisableModelInvocation(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = (await readFile(skillPath, "utf8")).replaceAll("\r\n", "\n");
+  const content = (await readFile(skillPath, "utf-8")).replaceAll("\r\n", "\n");
   const lines = content.split("\n");
 
   if (lines[0] !== "---") {
@@ -1984,7 +1984,7 @@ async function ensureEmilDisableModelInvocation(skillName, targetRoot) {
   }
 
   lines.splice(closingDelimiterIndex, 0, "disable-model-invocation: true");
-  await writeFile(skillPath, lines.join("\n"), "utf8");
+  await writeFile(skillPath, lines.join("\n"), "utf-8");
 }
 
 async function ensureGitGuardrailsFailClosed(skillName, targetRoot) {
@@ -2008,7 +2008,7 @@ async function ensureOpenSpecWrapperPermission(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const content = (await readFile(skillPath, "utf8")).replaceAll("\r\n", "\n");
+  const content = (await readFile(skillPath, "utf-8")).replaceAll("\r\n", "\n");
   const lines = content.split("\n");
   const end = lines.indexOf("---", 1);
 
@@ -2029,7 +2029,7 @@ async function ensureOpenSpecWrapperPermission(skillName, targetRoot) {
   }
 
   lines[lines.indexOf(permissions[0])] = `${permissions[0]}, Bash(bun:*)`;
-  await writeFile(skillPath, lines.join("\n"), "utf8");
+  await writeFile(skillPath, lines.join("\n"), "utf-8");
 }
 
 async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
@@ -2038,7 +2038,7 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  let content = await readFile(skillPath, "utf8");
+  let content = await readFile(skillPath, "utf-8");
   content = content.replace(
     /\*\*Store selection:\*\*[\s\S]*?do not let a command create it\.\n/,
     "**Project check:** Before writing, run `bun run openspec -- list --json` and confirm the root is the Core checkout containing its local `openspec/` tree. A missing root, Store declaration, or external root is a configuration error: stop before writing and report it. Do not initialize a root or select an external Store.\n",
@@ -2312,7 +2312,7 @@ async function ensureOpenSpecRepositoryScope(skillName, targetRoot) {
     "$1bun run openspec -- ",
   );
   content = await formatSource(skillPath, content, "managed");
-  await writeFile(skillPath, content, "utf8");
+  await writeFile(skillPath, content, "utf-8");
 }
 
 async function reconcileOpenSpecRouterReferences(targetRoot) {
@@ -2324,7 +2324,7 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     "where-things-stand.md",
   );
 
-  let answers = (await readFile(answersPath, "utf8")).replaceAll("\r\n", "\n");
+  let answers = (await readFile(answersPath, "utf-8")).replaceAll("\r\n", "\n");
   answers = answers
     .replace(
       "(`openspec <command> --help`)",
@@ -2407,9 +2407,9 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     );
   }
 
-  await writeFile(answersPath, answers, "utf8");
+  await writeFile(answersPath, answers, "utf-8");
 
-  let where = (await readFile(wherePath, "utf8")).replaceAll("\r\n", "\n");
+  let where = (await readFile(wherePath, "utf-8")).replaceAll("\r\n", "\n");
   where = where
     .replaceAll("`openspec ", "`bun run openspec -- ")
     .replace(
@@ -2429,7 +2429,7 @@ async function reconcileOpenSpecRouterReferences(targetRoot) {
     );
   }
 
-  await writeFile(wherePath, where, "utf8");
+  await writeFile(wherePath, where, "utf-8");
 }
 
 async function applyPostRefreshReplacements(skillName, targetRoot) {
@@ -2438,13 +2438,13 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
 
   if (skillName === "emil-design-engineering") {
     const formsControlsPath = path.join(targetRoot, "forms-controls.md");
-    const formsControlsContent = await readFile(formsControlsPath, "utf8");
+    const formsControlsContent = await readFile(formsControlsPath, "utf-8");
 
     const patchedContent =
       annotateEmilDesignEngineeringFormsControls(formsControlsContent);
 
     if (patchedContent !== formsControlsContent) {
-      await writeFile(formsControlsPath, patchedContent, "utf8");
+      await writeFile(formsControlsPath, patchedContent, "utf-8");
     }
   }
 
@@ -2456,18 +2456,18 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
 
     for (const relativePath of relativePaths) {
       const targetPath = path.join(targetRoot, relativePath);
-      const original = await readFile(targetPath, "utf8");
+      const original = await readFile(targetPath, "utf-8");
       const patched = annotateSecretScannerMentions(original, relativePath);
 
       if (patched !== original) {
-        await writeFile(targetPath, patched, "utf8");
+        await writeFile(targetPath, patched, "utf-8");
       }
     }
   }
 
   if (skillName === "improve-animations") {
     const templatePath = path.join(targetRoot, "PLAN-TEMPLATE.md");
-    const templateContent = await readFile(templatePath, "utf8");
+    const templateContent = await readFile(templatePath, "utf-8");
 
     const normalizedTemplate = normalizeImproveAnimationsPlanTemplate(
       templateContent,
@@ -2475,7 +2475,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
     );
 
     if (normalizedTemplate !== templateContent) {
-      await writeFile(templatePath, normalizedTemplate, "utf8");
+      await writeFile(templatePath, normalizedTemplate, "utf-8");
     }
   }
 
@@ -2488,7 +2488,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
     }
 
     const targetPath = path.join(targetRoot, replacement.relativePath);
-    const rawContent = await readFile(targetPath, "utf8");
+    const rawContent = await readFile(targetPath, "utf-8");
     const content = rawContent.replaceAll("\r\n", "\n");
 
     const applied = applyCompatibilityReplacement(
@@ -2505,14 +2505,14 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
       }
 
       if (content !== rawContent) {
-        await writeFile(targetPath, content, "utf8");
+        await writeFile(targetPath, content, "utf-8");
       }
 
       continue;
     }
 
     if (applied.changed || applied.content !== rawContent) {
-      await writeFile(targetPath, applied.content, "utf8");
+      await writeFile(targetPath, applied.content, "utf-8");
     }
   }
 
@@ -2522,7 +2522,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
 
   if (skillName === "emil-design-engineering") {
     const targetPath = path.join(targetRoot, "forms-controls.md");
-    const lines = (await readFile(targetPath, "utf8")).split("\n");
+    const lines = (await readFile(targetPath, "utf-8")).split("\n");
 
     const helperHeadingIndex = lines.findIndex(
       (line) => line === "### 1Password Integration", // pragma: allowlist secret
@@ -2570,7 +2570,7 @@ async function applyPostRefreshReplacements(skillName, targetRoot) {
       }
     }
 
-    await writeFile(targetPath, lines.join("\n"), "utf8");
+    await writeFile(targetPath, lines.join("\n"), "utf-8");
   }
 
   await annotateSecretScannerMentionsInTree(targetRoot);
@@ -2618,7 +2618,7 @@ async function assertRefreshSourceCompatibility(skillName, sourceRoot) {
   const skillPath = path.join(sourceRoot, "SKILL.md");
 
   const frontmatter = readFrontmatter(
-    await readFile(skillPath, "utf8"),
+    await readFile(skillPath, "utf-8"),
     skillPath,
   );
 
@@ -2687,7 +2687,7 @@ async function assertPostRefreshCompatibility(skillName, targetRoot) {
   }
 
   const skillPath = path.join(targetRoot, "SKILL.md");
-  const skillContent = await readFile(skillPath, "utf8");
+  const skillContent = await readFile(skillPath, "utf-8");
 
   if (skillName === "ask-matt") {
     if (!assertAskMattOverlayOnMainFlow(skillContent)) {
@@ -2790,7 +2790,7 @@ function runGit(args, context, { capture = false } = {}) {
     ["-c", "core.autocrlf=false", "-c", "core.eol=lf", ...args],
     {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: gitEnv,
       stdio: capture ? ["ignore", "pipe", "pipe"] : "inherit",
     },
@@ -2928,17 +2928,17 @@ async function computeVendoredTreeHash(targetRoot) {
 
 async function formatSkillTarget(targetRoot) {
   for (const file of (await listFilesRecursively(targetRoot)).sort()) {
-    const content = await readFile(file, "utf8");
+    const content = await readFile(file, "utf-8");
     const formatted = await formatSource(file, content, "managed");
 
     if (formatted !== content) {
-      await writeFile(file, formatted, "utf8");
+      await writeFile(file, formatted, "utf-8");
     }
   }
 }
 
 async function readSkillsLock() {
-  const raw = await readFile(skillsLockPath, "utf8");
+  const raw = await readFile(skillsLockPath, "utf-8");
   const parsed = JSON.parse(raw);
 
   if (typeof parsed !== "object" || parsed === null) {
@@ -2970,7 +2970,7 @@ async function writeSkillsLock(lockfile) {
 
   const payload = `${JSON.stringify(sortedLockfile, null, 2)}\n`;
   const temporaryPath = `${skillsLockPath}.${process.pid}.tmp`;
-  await writeFile(temporaryPath, payload, "utf8");
+  await writeFile(temporaryPath, payload, "utf-8");
 
   try {
     await rename(temporaryPath, skillsLockPath);
@@ -3041,7 +3041,7 @@ async function writeUpstreamMetadata({
   await writeFile(
     metadataPath,
     buildUpstreamMetadata({ group, skillName, hash, commitSha }),
-    "utf8",
+    "utf-8",
   );
 }
 

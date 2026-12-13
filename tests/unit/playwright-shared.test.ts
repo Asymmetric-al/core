@@ -468,7 +468,7 @@ describe("the running dev-server check", () => {
     const result = spawnSync(
       process.execPath,
       ["tests/e2e/dev-server-lock.mjs", "no-such-app", "4000", "localhost"],
-      { encoding: "utf8", shell: false },
+      { encoding: "utf-8", shell: false },
     );
 
     expect(result.status, result.stderr).toBe(0);

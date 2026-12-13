@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 function readConfigSections(): Map<string, Map<string, string>> {
   const source = readFileSync(
     resolve(process.cwd(), "supabase/config.toml"),
-    "utf8",
+    "utf-8",
   );
 
   const sections = new Map<string, Map<string, string>>([["", new Map()]]);

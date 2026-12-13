@@ -32,7 +32,7 @@ type Doc = {
   jobs?: Record<string, Job>;
 };
 
-const list = JSON.parse(readFileSync(".github/ci-images.json", "utf8")) as {
+const list = JSON.parse(readFileSync(".github/ci-images.json", "utf-8")) as {
   images: Entry[];
 };
 
@@ -45,7 +45,7 @@ const sourceRepositories = list.images.map((image) =>
 );
 
 const SCRIPT = "scripts/api-contract/stack.mjs";
-const read = (file: string) => readFileSync(file, "utf8");
+const read = (file: string) => readFileSync(file, "utf-8");
 
 const workflowTexts: Record<string, string> = Object.fromEntries(
   readdirSync(".github/workflows")

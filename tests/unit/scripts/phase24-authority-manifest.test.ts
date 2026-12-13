@@ -56,7 +56,7 @@ function git(root: string, args: string[]) {
       GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
       GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
     },
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 
@@ -89,7 +89,7 @@ function checkout() {
   const catalogPath = `${base}/phase-24-authority-contract.json`;
 
   const catalog = JSON.parse(
-    readFileSync(path.join(repository, catalogPath), "utf8"),
+    readFileSync(path.join(repository, catalogPath), "utf-8"),
   ) as {
     authorities: Record<string, string>;
   };
@@ -136,7 +136,7 @@ function run(root: string, sha: string, script = path.join(root, runner)) {
     {
       cwd: root,
       env,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 20_000,
       maxBuffer: 4 * 1024 * 1024,
       shell: false,
@@ -157,7 +157,7 @@ function runConcurrent(root: string, sha: string) {
       {
         cwd: root,
         env,
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 20_000,
         maxBuffer: 4 * 1024 * 1024,
         shell: false,
@@ -233,7 +233,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     const source = spawnSync(
       process.execPath,
       [path.join(root, validator), "--json"],
-      { cwd: root, env, encoding: "utf8", shell: false },
+      { cwd: root, env, encoding: "utf-8", shell: false },
     );
 
     expect(source.status).toBe(0);
@@ -290,7 +290,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
       const absolute = path.join(root, relative);
       writeFileSync(
         absolute,
-        `${readFileSync(absolute, "utf8")}\n${relative.endsWith(".mjs") ? "//" : "<!--"} dirty acceptance fixture ${relative.endsWith(".mjs") ? "" : "-->"}\n`,
+        `${readFileSync(absolute, "utf-8")}\n${relative.endsWith(".mjs") ? "//" : "<!--"} dirty acceptance fixture ${relative.endsWith(".mjs") ? "" : "-->"}\n`,
       );
       failure(root, sha, relative);
     },
@@ -301,7 +301,7 @@ describe("P24-01 approved repository-only proof through the existing runner", ()
     const filename = path.join(root, matrix);
     let count = 0;
 
-    const changed = readFileSync(filename, "utf8")
+    const changed = readFileSync(filename, "utf-8")
       .split("\n")
       .map((line) => {
         if (!/^\|\s*US24-119\s*\|/.test(line)) {

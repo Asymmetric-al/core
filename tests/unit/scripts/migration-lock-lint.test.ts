@@ -303,7 +303,7 @@ describe("the lock check in the migration lint", () => {
         "--files",
         file,
       ],
-      { cwd: repoRoot, encoding: "utf8" },
+      { cwd: repoRoot, encoding: "utf-8" },
     );
 
     expect(cli.status).toBe(1);
@@ -369,7 +369,7 @@ describe("the lock check in the migration lint", () => {
         "show",
         "HEAD:supabase/migrations/20260704140000_donor_matching_merge_candidates.sql",
       ],
-      { cwd: repoRoot, encoding: "utf8" },
+      { cwd: repoRoot, encoding: "utf-8" },
     );
 
     expect(findLockHazards(sql).map((f) => [f.line, f.kind])).toEqual([

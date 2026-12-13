@@ -377,7 +377,7 @@ function runGapCheck(root, args, logFile) {
 function readReport(out) {
   const file = path.join(out, "results.json");
 
-  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : undefined;
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf-8")) : undefined;
 }
 
 const contextCount = () =>

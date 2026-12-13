@@ -9,7 +9,7 @@ const sourceRoot = process.cwd();
 function parse(file: string) {
   return ts.createSourceFile(
     file,
-    readFileSync(resolve(sourceRoot, file), "utf8"),
+    readFileSync(resolve(sourceRoot, file), "utf-8"),
     ts.ScriptTarget.Latest,
     true,
     ts.ScriptKind.TSX,

@@ -76,7 +76,7 @@ function explicitOnlySkills(root: string): string[] {
 
       return (
         existsSync(entrypoint) &&
-        isExplicitOnly(readFileSync(entrypoint, "utf8"))
+        isExplicitOnly(readFileSync(entrypoint, "utf-8"))
       );
     })
     .sort();
@@ -95,7 +95,7 @@ describe("explicit-only skill policy", () => {
 
         return (
           !existsSync(metadataPath) ||
-          !hasNativeFalsePolicy(readFileSync(metadataPath, "utf8"))
+          !hasNativeFalsePolicy(readFileSync(metadataPath, "utf-8"))
         );
       });
 

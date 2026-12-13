@@ -16,7 +16,7 @@ function firstNonEmpty(...values) {
 function readGitSha() {
   try {
     return execFileSync("git", ["rev-parse", "HEAD"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {

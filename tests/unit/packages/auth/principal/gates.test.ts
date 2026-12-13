@@ -29,7 +29,7 @@ const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
 const PRINCIPAL_DIR = "packages/auth/principal";
 
 const fixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf8");
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), "utf-8");
 
 function sources(dir = path.join(repoRoot, PRINCIPAL_DIR)): [string, string][] {
   return readdirSync(dir).flatMap((name) => {
@@ -43,7 +43,7 @@ function sources(dir = path.join(repoRoot, PRINCIPAL_DIR)): [string, string][] {
       ? [
           [
             path.relative(repoRoot, p).split(path.sep).join("/"),
-            readFileSync(p, "utf8"),
+            readFileSync(p, "utf-8"),
           ] as [string, string],
         ]
       : [];

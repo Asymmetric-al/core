@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
       return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
-        { encoding: "utf8", env, input: sql },
+        { encoding: "utf-8", env, input: sql },
       );
     };
 

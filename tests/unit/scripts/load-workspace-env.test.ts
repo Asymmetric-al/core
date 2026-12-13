@@ -51,7 +51,7 @@ function loadAfterAppDirectory(override?: string) {
       path.join(process.cwd(), "scripts/load-workspace-env.mjs"),
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         NODE_ENV: "development",

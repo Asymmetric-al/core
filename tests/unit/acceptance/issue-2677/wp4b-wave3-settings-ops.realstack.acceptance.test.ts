@@ -109,7 +109,7 @@ type AllowlistEntry = {
 
 function readAllowlist() {
   return JSON.parse(
-    readFileSync("docs/security/service-role-client-allowlist.json", "utf8"),
+    readFileSync("docs/security/service-role-client-allowlist.json", "utf-8"),
   ) as { entries: AllowlistEntry[] };
 }
 
@@ -134,7 +134,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
     for (const file of RETIRED_CALLERS) {
       expect(files.has(file), file).toBe(false);
       expect(CEILING.has(`${file} admin_client`), file).toBe(false);
-      expect(readFileSync(file, "utf8")).not.toMatch(
+      expect(readFileSync(file, "utf-8")).not.toMatch(
         /\b(?:getAdminClient|createAdminClient)\b/,
       );
     }
@@ -148,7 +148,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   it.each(RETIRED_CALLERS)(
     "%s holds no service-role site of any kind, no allowlist entry and no ceiling row (D-18, ADR 0012)",
     (file) => {
-      expect(scanSource(file, readFileSync(file, "utf8")).sites).toEqual([]);
+      expect(scanSource(file, readFileSync(file, "utf-8")).sites).toEqual([]);
       expect(
         readAllowlist().entries.filter((entry) => entry.file === file),
       ).toEqual([]);
@@ -171,7 +171,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   }, 120_000);
 
   it("pins the hub's value surface and the caller exceptions that reach it", () => {
-    const source = readFileSync(HUB, "utf8");
+    const source = readFileSync(HUB, "utf-8");
 
     const exported = [
       ...source.matchAll(
@@ -202,7 +202,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   it("records each retired table's closure and keeps the deny-by-default list one entry a line (D-18, ADR 0012: the list's own absence check moved to the real-stack gate case)", () => {
     const raw = readFileSync(
       "docs/security/rls-deny-by-default-exceptions.json",
-      "utf8",
+      "utf-8",
     );
 
     for (const line of raw.split("\n").filter((l) => l.includes('"table"'))) {
@@ -228,7 +228,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   });
 
   it("keeps the migration expand-only and free of custom app parameters", () => {
-    const sql = readFileSync(MIGRATION, "utf8");
+    const sql = readFileSync(MIGRATION, "utf-8");
     const ddl = outsideFunctionBodies(sql);
     expect(ddl).not.toMatch(
       /\bDROP\s+(?:TABLE|COLUMN|FUNCTION|TYPE|SCHEMA|VIEW|INDEX|TRIGGER)\b/i,
@@ -249,7 +249,7 @@ describe("AL-2677 WP4b Wave 3: settings and ops leave the service-role allowlist
   it("deletes the dead staff inbound retry dispatcher (M3)", () => {
     const adapter = readFileSync(
       "packages/api/src/workflows/adapters/inbound-email.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(adapter).not.toMatch(/requestInboundEmailRetryDispatch/);
@@ -444,7 +444,7 @@ describe.skipIf(!ADMIN_URL)(
       const exceptions = JSON.parse(
         readFileSync(
           "docs/security/rls-deny-by-default-exceptions.json",
-          "utf8",
+          "utf-8",
         ),
       ) as { entries: Array<{ table: string }> };
 
@@ -854,7 +854,7 @@ describe.skipIf(!ADMIN_URL)(
     it("names the locations picker's workers through the Party's account link, not missionaries.profile_id", async () => {
       const handler = readFileSync(
         "packages/api/src/admin/locations/index.ts",
-        "utf8",
+        "utf-8",
       );
 
       expect(handler).toContain("admin_missionary_directory_rows");

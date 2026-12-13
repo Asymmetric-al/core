@@ -25,7 +25,7 @@ const Manifest = z.object({
 const ApiManifest = z.object({ exports: z.record(z.string(), z.unknown()) });
 
 const readJson = <T>(file: string, schema: z.ZodType<T>): T =>
-  schema.parse(JSON.parse(readFileSync(file, "utf8")));
+  schema.parse(JSON.parse(readFileSync(file, "utf-8")));
 
 const PACKAGE_DIR = "packages/graphql";
 const PACKAGE_NAME = "@asym/graphql";
@@ -60,7 +60,7 @@ const DATED_RECORDS = [
 
 function tracked(...specs: string[]): string[] {
   const result = spawnSync("git", ["ls-files", "-z", "--", ...specs], {
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 256 * 1024 * 1024,
   });
 
@@ -75,7 +75,7 @@ function grepLines(...specs: string[]): { file: string; line: string }[] {
   const result = spawnSync(
     "git",
     ["grep", "-n", "-I", "-P", "-e", NAMES_EITHER, "--", ...specs],
-    { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+    { encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 },
   );
 
   expect([0, 1], result.stderr).toContain(result.status);
@@ -182,7 +182,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     expect(configs.length).toBeGreaterThan(2);
 
     for (const file of configs) {
-      expect(readFileSync(file, "utf8"), file).not.toMatch(NAMES_ROUTE);
+      expect(readFileSync(file, "utf-8"), file).not.toMatch(NAMES_ROUTE);
     }
   });
 
@@ -230,7 +230,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       }
     }
 
-    const lock = readFileSync("bun.lock", "utf8");
+    const lock = readFileSync("bun.lock", "utf-8");
     expect(lock).not.toContain(`"${PACKAGE_NAME}"`);
     expect(lock).not.toContain(`"${PACKAGE_DIR}"`);
   });
@@ -289,7 +289,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
   it("ADR-0120 stays Accepted as history and carries the retirement amendment", () => {
     const adr = readFileSync(
       "docs/adr/0120-graphql-gift-engagement-command-adapters.md",
-      "utf8",
+      "utf-8",
     );
 
     expect(adr).toContain("**Status:** Accepted");
@@ -318,7 +318,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       const result = spawnSync(
         "git",
         ["grep", "-n", "-I", "-P", "-e", pattern, "--", ...specs],
-        { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+        { encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 },
       );
 
       expect([0, 1], result.stderr).toContain(result.status);
@@ -343,7 +343,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
 
     const adr = readFileSync(
       "docs/adr/0120-graphql-gift-engagement-command-adapters.md",
-      "utf8",
+      "utf-8",
     );
 
     const amendment = adr.slice(adr.indexOf("## Amendments"));

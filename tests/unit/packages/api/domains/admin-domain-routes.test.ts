@@ -565,7 +565,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     const controlToken = `asym-verify=${"f".repeat(64)}`;
 
     const controlSha = createHash("sha256")
-      .update(controlToken, "utf8")
+      .update(controlToken, "utf-8")
       .digest("hex");
 
     const rpc = vi.fn(async (fn: string) => {
@@ -746,7 +746,7 @@ describe("N5 PR 1 admin domain onboarding routes", () => {
     const controlToken = `asym-verify=${"e".repeat(64)}`;
 
     const controlSha = createHash("sha256")
-      .update(controlToken, "utf8")
+      .update(controlToken, "utf-8")
       .digest("hex");
 
     const rpc = vi.fn(async (fn: string) => {

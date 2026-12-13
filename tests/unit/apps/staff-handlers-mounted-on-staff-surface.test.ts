@@ -46,7 +46,7 @@ const CROSS_SURFACE_MEDIA_ROUTES = new Set([
 ]);
 
 function proxyClass(app: App): RoleClass {
-  const text = readFileSync(join(root, `apps/${app}/proxy.ts`), "utf8");
+  const text = readFileSync(join(root, `apps/${app}/proxy.ts`), "utf-8");
   const match = text.match(/roleClass:\s*["'](staff|donor|missionary)["']/);
 
   if (!match) {
@@ -105,7 +105,7 @@ const packages = new Map<
 >();
 
 for (const manifest of globSync("packages/*/package.json", { cwd: root })) {
-  const json = JSON.parse(readFileSync(join(root, manifest), "utf8")) as {
+  const json = JSON.parse(readFileSync(join(root, manifest), "utf-8")) as {
     name?: string;
     exports?: Record<string, unknown> | string;
   };
@@ -177,7 +177,7 @@ function resolveImport(from: string, specifier: string): string | null {
 }
 
 function importsOf(file: string): string[] {
-  const text = readFileSync(join(root, file), "utf8");
+  const text = readFileSync(join(root, file), "utf-8");
 
   return [...text.matchAll(/(?:import|export)\s[^;]*?from\s+["']([^"']+)["']/g)]
     .filter((m) => !/^(?:import|export)\s+type\s/.test(m[0]))
@@ -220,7 +220,7 @@ function requirements(files: string[]) {
       continue;
     }
 
-    const text = readFileSync(join(root, file), "utf8").replace(
+    const text = readFileSync(join(root, file), "utf-8").replace(
       /function\s+(?:requireTenantAdministrator|isTenantAdministrator|requireCapability|hasContextCapability)\s*\(/g,
       "function definition(",
     );
@@ -357,7 +357,7 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
       expect(
         sources.some((file) =>
           /getAuthContext\([\s\S]*?roleClass:\s*["']staff["']/.test(
-            readFileSync(join(root, file), "utf8"),
+            readFileSync(join(root, file), "utf-8"),
           ),
         ),
       ).toBe(true);

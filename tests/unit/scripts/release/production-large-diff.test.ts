@@ -65,7 +65,7 @@ function cleanEnv(extra: Record<string, string>): Record<string, string> {
 }
 
 function dataBlock(content: string): string {
-  return `data ${Buffer.byteLength(content, "utf8")}\n${content}`;
+  return `data ${Buffer.byteLength(content, "utf-8")}\n${content}`;
 }
 
 interface FixtureOptions {
@@ -105,7 +105,7 @@ function createReleaseSandbox({
     const result = spawnSync("git", args, {
       cwd,
       env,
-      encoding: "utf8",
+      encoding: "utf-8",
       input,
       maxBuffer: 16 * 1024 * 1024,
     });
@@ -172,7 +172,7 @@ function createReleaseSandbox({
         {
           cwd: work,
           env,
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
         },
       );
@@ -208,7 +208,7 @@ describe("production release large diff handling", () => {
     const appPath = "apps/admin/app/page.tsx";
 
     const expectedDiffBytes = [...archivedPaths, appPath].reduce(
-      (total, filePath) => total + Buffer.byteLength(filePath, "utf8") + 1,
+      (total, filePath) => total + Buffer.byteLength(filePath, "utf-8") + 1,
       0,
     );
 

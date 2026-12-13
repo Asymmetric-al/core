@@ -64,10 +64,10 @@ const roots: string[] = [];
 
 const gitExecutable =
   process.platform === "win32"
-    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
+    ? execFileSync("where.exe", ["git.exe"], { encoding: "utf-8" })
         .trim()
         .split(/\r?\n/)[0]
-    : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+    : execFileSync("which", ["git"], { encoding: "utf-8" }).trim();
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -104,7 +104,7 @@ function fixture(route = "review") {
       ["-c", "core.hooksPath=", "-c", "core.autocrlf=false", ...args],
       {
         cwd: repo,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           ...process.env,
           GIT_AUTHOR_NAME: "Fixture",
@@ -130,7 +130,7 @@ function fixture(route = "review") {
     where.trust,
     JSON.stringify({
       v: 1,
-      repoConfig: readFileSync(`${repo}/.git/config`, "utf8"),
+      repoConfig: readFileSync(`${repo}/.git/config`, "utf-8"),
       alternates: "",
       outboxConfig: "",
     }),
@@ -515,7 +515,7 @@ describe("freeze caller hook dependencies", () => {
           ),
         );
         expect(input.command).toContain(`core.hooksPath=${repo}/.husky/_`);
-        expect(readFileSync(`${repo}/.husky/_/pre-commit`, "utf8")).toContain(
+        expect(readFileSync(`${repo}/.husky/_/pre-commit`, "utf-8")).toContain(
           'sh -e "$s" "$@"',
         );
       }

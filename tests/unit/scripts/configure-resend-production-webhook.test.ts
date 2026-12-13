@@ -143,7 +143,7 @@ describe("configure Resend production webhook helpers", () => {
           value: "whsec_secret",
         }),
       ).toBe(true);
-      expect(readFileSync(githubEnvPath, "utf8")).toBe(
+      expect(readFileSync(githubEnvPath, "utf-8")).toBe(
         "RESEND_WEBHOOK_SECRET=whsec_secret\n",
       );
     } finally {
@@ -226,7 +226,7 @@ describe("configureResendWebhook", () => {
         events: DEFAULT_RESEND_WEBHOOK_EVENTS,
       });
       expect(output).toEqual(["::add-mask::whsec_created\n"]);
-      expect(readFileSync(githubEnvPath, "utf8")).toBe(
+      expect(readFileSync(githubEnvPath, "utf-8")).toBe(
         "RESEND_WEBHOOK_SECRET=whsec_created\n",
       );
     } finally {

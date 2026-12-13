@@ -10,7 +10,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const FILE = "supabase/migrations/20261208010000_wp7_4b_anon_reads_closed.sql";
-const text = readFileSync(FILE, "utf8");
+const text = readFileSync(FILE, "utf-8");
 const lines = text.split("\n");
 
 function headerBetween(first: string, last: string) {
@@ -33,7 +33,7 @@ const BODY = lines.filter((line) => !/^(BEGIN|COMMIT);$/.test(line)).join("\n");
 
 const WAVE3_LOCATIONS_DOWN = readFileSync(
   "supabase/migrations/20270144010000_wp4b_wave3_settings_ops.sql",
-  "utf8",
+  "utf-8",
 )
   .split("\n")
   .filter((line) =>

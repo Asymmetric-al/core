@@ -813,7 +813,7 @@ async function main() {
 
     const branch = execFileSync("git", ["branch", "--show-current"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
 
     selected = getPreflightStages({ full, branch, changedFiles });

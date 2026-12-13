@@ -628,7 +628,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const manifest = readFileSync(
           "docs/security/field-policies/manifest.json",
-          "utf8",
+          "utf-8",
         );
 
         expect(manifest).not.toContain("person_id");

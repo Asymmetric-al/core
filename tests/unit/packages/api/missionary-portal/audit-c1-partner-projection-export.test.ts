@@ -22,7 +22,7 @@ const manifest = JSON.parse(
       import.meta.dirname,
       "../../../../../docs/security/field-policies/manifest.json",
     ),
-    "utf8",
+    "utf-8",
   ),
 ) as {
   record_types: {

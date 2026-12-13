@@ -855,7 +855,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
   it("A5: executing 20261130010000 Down restores authz.ministry_update_asset_ids with identical grants and catalog entry", async () => {
     const header = readFileSync(
       "supabase/migrations/20261130010000_wp7_profile_update_image_nodes.sql",
-      "utf8",
+      "utf-8",
     );
 
     const downBlock = /-- Down begins([\s\S]*?)-- Down ends/.exec(header)?.[1];
@@ -869,7 +869,7 @@ describe.skipIf(!ADMIN_URL)("ministry profile revisions", () => {
     const startLine = Number(ref![1]);
     const endLine = Number(ref![2]);
 
-    const sourceLines = readFileSync(`supabase/migrations/${ref![3]}`, "utf8")
+    const sourceLines = readFileSync(`supabase/migrations/${ref![3]}`, "utf-8")
       .split(/\r?\n/)
       .slice(startLine - 1, endLine);
 

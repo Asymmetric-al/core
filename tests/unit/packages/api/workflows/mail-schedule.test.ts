@@ -866,7 +866,7 @@ describe("AL-2681 P3: the mail schedule takes up delivery records that ended par
           "../../../../../docs/security/service-role-client-allowlist.json",
           import.meta.url,
         ),
-        "utf8",
+        "utf-8",
       ),
     ) as { entries: Array<{ file: string; reason: string }> };
 

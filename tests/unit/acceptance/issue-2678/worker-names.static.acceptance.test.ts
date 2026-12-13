@@ -1071,7 +1071,7 @@ function sourceFiles(): string[] {
       "apps",
       "packages",
     ],
-    { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+    { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
   )
     .split("\0")
     .filter(Boolean)
@@ -1092,7 +1092,7 @@ function repoViolations(): Violation[] {
 
   for (const file of [...new Set(sourceFiles())].sort()) {
     try {
-      sources.set(file, readFileSync(file, "utf8"));
+      sources.set(file, readFileSync(file, "utf-8"));
     } catch {}
   }
 

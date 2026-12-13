@@ -205,7 +205,7 @@ function listGitChangedFiles(live, sha) {
   const result = spawnSync(
     "git",
     ["diff", "--name-only", "-z", "--no-renames", live, sha, "--"],
-    { encoding: "utf8", maxBuffer: Infinity },
+    { encoding: "utf-8", maxBuffer: Infinity },
   );
 
   if (result.error || result.status !== 0) {

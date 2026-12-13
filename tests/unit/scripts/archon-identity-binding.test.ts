@@ -135,7 +135,7 @@ describe("immutable native run bindings", () => {
           fixture.runId,
           "native-identity.json",
         ),
-        "utf8",
+        "utf-8",
       ),
     ).not.toMatch(/email|orgId|token|accountDigest/);
   });

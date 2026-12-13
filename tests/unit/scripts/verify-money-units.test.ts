@@ -88,8 +88,8 @@ async function run(
 
       let stdout = "";
       let stderr = "";
-      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));
-      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf8")));
+      child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf-8")));
+      child.stderr.on("data", (d: Buffer) => (stderr += d.toString("utf-8")));
       const timer = setTimeout(() => child.kill("SIGKILL"), 45_000);
       child.on("error", (error) => {
         clearTimeout(timer);

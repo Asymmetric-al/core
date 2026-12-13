@@ -367,7 +367,7 @@ function stackDatabase(stack: StackValues): ProofDatabase {
 }
 
 function loadAverage(): number {
-  return Number(readFileSync("/proc/loadavg", "utf8").split(" ")[0]);
+  return Number(readFileSync("/proc/loadavg", "utf-8").split(" ")[0]);
 }
 
 export async function waitForQuietMachine(
@@ -737,7 +737,7 @@ export async function main(
     ["run", "supabase", "--", "status", "-o", "env", "--workdir", workdir],
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
     },
   );

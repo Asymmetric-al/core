@@ -60,7 +60,7 @@ describe("motion contract", () => {
       const offenders: string[] = [];
 
       for (const file of files) {
-        const lines = readFileSync(file, "utf8").split("\n");
+        const lines = readFileSync(file, "utf-8").split("\n");
         lines.forEach((line, index) => {
           if (isCommentLine(line)) {
             return;
@@ -88,7 +88,7 @@ describe("motion contract", () => {
     // nothing, and the animation degrades to the browser default.
     const css = readFileSync(
       join(REPO_ROOT, "packages", "ui", "styles", "globals.css"),
-      "utf8",
+      "utf-8",
     );
 
     const undotted = [
@@ -126,7 +126,7 @@ describe("motion contract", () => {
         continue;
       }
 
-      const raw = readFileSync(join(REPO_ROOT, rel), "utf8");
+      const raw = readFileSync(join(REPO_ROOT, rel), "utf-8");
 
       for (const violation of scanMotionSource(rel, raw)) {
         if (violation.kind !== "motion-layout-property") {

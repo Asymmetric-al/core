@@ -44,7 +44,7 @@ const MARK_BEFORE =
   "supabase/migrations/20261220030000_n6_assignment_capabilities_parallel_safe.sql";
 
 function mappingText(file: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
 
   const start = text.indexOf(
     "CREATE OR REPLACE FUNCTION authz.assignment_capabilities(",
@@ -72,7 +72,7 @@ it("the capability mapping is replaced with one row added and its parallel mark 
   expect(
     after.filter((line) => line !== ADDED_ROW && line !== KEPT_MARK),
   ).toEqual(before);
-  expect(readFileSync(MARK_BEFORE, "utf8")).toContain(
+  expect(readFileSync(MARK_BEFORE, "utf-8")).toContain(
     `ALTER FUNCTION authz.assignment_capabilities(uuid) ${KEPT_MARK};`,
   );
 });

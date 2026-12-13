@@ -8,7 +8,7 @@ import {
 } from "../helpers/workflow-yaml";
 
 const FILE = ".github/workflows/mirror-ci-images.yml";
-const source = readFileSync(FILE, "utf8");
+const source = readFileSync(FILE, "utf-8");
 
 const doc = parseWorkflowSource(source) as unknown as {
   on: Record<string, unknown>;
@@ -22,7 +22,7 @@ type Step = Record<string, unknown> & { env?: Record<string, string> };
 const jobs = Object.entries(doc.jobs);
 const steps = (jobs[0]?.[1].steps ?? []) as Step[];
 
-const list = JSON.parse(readFileSync(".github/ci-images.json", "utf8")) as {
+const list = JSON.parse(readFileSync(".github/ci-images.json", "utf-8")) as {
   images: { source: string; digest: string; mirror: string }[];
 };
 
@@ -144,7 +144,7 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
     const writers = readdirSync(".github/workflows")
       .filter((file) => /\.ya?ml$/.test(file))
       .filter((file) =>
-        mayWritePackages(readFileSync(`.github/workflows/${file}`, "utf8")),
+        mayWritePackages(readFileSync(`.github/workflows/${file}`, "utf-8")),
       );
 
     expect(writers).toEqual(["mirror-ci-images.yml"]);

@@ -121,7 +121,7 @@ export function selectStaffIdleLimit(context) {
 
 function runGit(args) {
   return execFileSync("git", args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
   });
 }

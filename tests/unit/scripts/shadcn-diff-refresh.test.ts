@@ -86,7 +86,7 @@ describe("targeted shadcn review refresh", () => {
     expect(JSON.parse(input.read())).toEqual(input.baseline);
     expect(input.read()).toBe(input.serialize());
     expect(
-      readFileSync(input.calls, "utf8")
+      readFileSync(input.calls, "utf-8")
         .trim()
         .split("\n")
         .filter((request) => request.startsWith("add "))

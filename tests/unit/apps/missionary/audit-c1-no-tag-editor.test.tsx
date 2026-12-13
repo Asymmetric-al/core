@@ -159,7 +159,7 @@ describe("Audit C1 G2: the missionary partners page offers no tag editor until t
 
   it("shows no success message about tags anywhere in the missionary app", () => {
     const offending = sourceFiles(join(process.cwd(), "apps/missionary/app"))
-      .filter((path) => /Tags? updated/i.test(readFileSync(path, "utf8")))
+      .filter((path) => /Tags? updated/i.test(readFileSync(path, "utf-8")))
       .map((path) => path.slice(process.cwd().length + 1));
 
     expect(offending).toEqual([]);

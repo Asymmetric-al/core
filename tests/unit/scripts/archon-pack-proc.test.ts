@@ -34,7 +34,7 @@ function harness({
 
   const stdin = new Writable({
     write(chunk: Buffer, _encoding, callback) {
-      stdinChunks.push(chunk.toString("utf8"));
+      stdinChunks.push(chunk.toString("utf-8"));
       callback();
     },
     final(callback) {
@@ -156,7 +156,7 @@ describe("runProcess", () => {
   it("decodes multibyte UTF-8 split across output chunks", async () => {
     const fake = harness();
     const pending = runProcess(argv, { spawnImpl: fake.spawnImpl });
-    const bytes = Buffer.from("café", "utf8");
+    const bytes = Buffer.from("café", "utf-8");
     fake.child.stdout.write(bytes.subarray(0, 4));
     fake.child.stdout.write(bytes.subarray(4));
     void fake.exit(0);

@@ -407,7 +407,7 @@ describe.skipIf(!ready)(
 
     const claims = (jwt: string) =>
       JSON.parse(
-        Buffer.from(jwt.split(".")[1]!, "base64url").toString("utf8"),
+        Buffer.from(jwt.split(".")[1]!, "base64url").toString("utf-8"),
       ) as Record<string, unknown>;
 
     const OWN_A: Record<string, string[]> = {

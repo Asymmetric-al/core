@@ -51,7 +51,7 @@ type Fixture = {
 };
 
 const workflow = parseWorkflowSource(
-  readFileSync(path.join(PACK, "deliver.yaml"), "utf8"),
+  readFileSync(path.join(PACK, "deliver.yaml"), "utf-8"),
 ) as unknown as { nodes: Node[] };
 
 const node = (id: string) => {
@@ -251,7 +251,7 @@ const fixtures = readdirSync(path.join(PACK, "fixtures"))
 
 const load = (file: string) =>
   parseWorkflowSource(
-    readFileSync(path.join(PACK, "fixtures", file), "utf8"),
+    readFileSync(path.join(PACK, "fixtures", file), "utf-8"),
   ) as unknown as Fixture;
 
 const completed = (outputs: Map<string, Settled>) =>
@@ -378,7 +378,7 @@ describe("core-deliver route fixtures", () => {
 
     const command = readFileSync(
       path.join(PACK, "commands", "final.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(command).toMatch(/owner/);

@@ -23,7 +23,7 @@ export function migrationsRepo(files: Record<string, string>) {
 
   for (const [name, sql] of Object.entries(files)) {
     paths[name] = path.join(dir, "supabase", "migrations", name);
-    writeFileSync(paths[name], sql, "utf8");
+    writeFileSync(paths[name], sql, "utf-8");
   }
 
   return { dir, paths };

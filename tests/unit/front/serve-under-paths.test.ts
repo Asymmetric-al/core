@@ -293,7 +293,7 @@ describe("CORE_SERVE_UNDER_PATHS build switch", () => {
 
   it("lists CORE_SERVE_UNDER_PATHS in turbo.json build env and serve-under-paths.mjs in build inputs", () => {
     const turbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
+      readFileSync(path.join(process.cwd(), "turbo.json"), "utf-8"),
     ) as { tasks: { build: { env: string[]; inputs: string[] } } };
 
     expect(turbo.tasks.build.env).toContain(CORE_SERVE_UNDER_PATHS_ENV);
@@ -824,7 +824,7 @@ describe("the three next.config.ts files in off and on modes", () => {
 
   it("hashes both origins in the donor build and leaves the root build env alone", () => {
     const donorTurbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "apps/donor/turbo.json"), "utf8"),
+      readFileSync(path.join(process.cwd(), "apps/donor/turbo.json"), "utf-8"),
     ) as { tasks: { build: { env?: string[]; inputs: string[] } } };
 
     expect(donorTurbo.tasks.build.env).toEqual([
@@ -840,7 +840,7 @@ describe("the three next.config.ts files in off and on modes", () => {
     ]);
 
     const rootTurbo = JSON.parse(
-      readFileSync(path.join(process.cwd(), "turbo.json"), "utf8"),
+      readFileSync(path.join(process.cwd(), "turbo.json"), "utf-8"),
     ) as { tasks: { build: { env: string[] } } };
 
     expect(rootTurbo.tasks.build.env).toContain(CORE_SERVE_UNDER_PATHS_ENV);

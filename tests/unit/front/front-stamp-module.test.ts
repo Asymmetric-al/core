@@ -44,7 +44,7 @@ const SPECIFIER =
   /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']([^"']+)["']/g;
 
 function readRepo(file: string): string {
-  return readFileSync(path.join(process.cwd(), file), "utf8");
+  return readFileSync(path.join(process.cwd(), file), "utf-8");
 }
 
 function readRepoIfPresent(file: string): string | null {
@@ -145,7 +145,7 @@ describe("one stamp implementation that imports nothing from Next.js", () => {
     expect(files.length).toBeGreaterThan(0);
 
     for (const file of files) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
       expect(source, file).not.toMatch(/\bfrom\s*["']next(?:\/[^"']*)?["']/);
       expect(source, file).not.toMatch(/\bimport\s+["']next(?:\/[^"']*)?["']/);
       expect(source, file).not.toMatch(/\bimport\s*\(\s*["']next(?:\/|["'])/);

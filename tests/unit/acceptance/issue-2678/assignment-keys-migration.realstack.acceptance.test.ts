@@ -48,7 +48,7 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", env, timeout: 120_000 },
+        { encoding: "utf-8", env, timeout: 120_000 },
       );
     };
 
@@ -134,7 +134,7 @@ describe.skipIf(!ADMIN_URL)(
         total: basePolicies.total + 5,
       });
 
-      const again = await db.query(readFileSync(file, "utf8")).then(
+      const again = await db.query(readFileSync(file, "utf-8")).then(
         () => null,
         (e: { code?: string; message?: string }) => e,
       );
@@ -173,7 +173,7 @@ describe.skipIf(!ADMIN_URL)(
 console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: process.env.ACC_URL, psqlBin: process.env.PSQL_BIN?.trim() || "psql", appliedThrough: process.env.ACC_THROUGH })));`,
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, ACC_URL: url, ACC_THROUGH: through },
           timeout: 120_000,
         },
@@ -195,7 +195,7 @@ console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: proces
 
       const noSuperAdminBody = readFileSync(
         migration("_wp2c_rest_no_super_admin"),
-        "utf8",
+        "utf-8",
       )
         .split("\n")
         .filter((line) => !/^\s*--/.test(line))

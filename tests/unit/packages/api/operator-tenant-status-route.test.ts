@@ -128,7 +128,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
 
   it("re-exports the canonical @asym/api operator tenant status POST handler", () => {
     expect(existsSync(NEXT_ROUTE_PATH)).toBe(true);
-    expect(readFileSync(NEXT_ROUTE_PATH, "utf8").trim()).toBe(
+    expect(readFileSync(NEXT_ROUTE_PATH, "utf-8").trim()).toBe(
       'export { POST } from "@asym/api/operator/tenant-status";',
     );
   });

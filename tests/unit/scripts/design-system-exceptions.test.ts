@@ -361,7 +361,7 @@ describe("scoped design-system runtime boundaries", () => {
       "packages/ui/components/shadcn/chart.tsx",
       "apps/admin/app/(payload)/layout.tsx",
     ]) {
-      const source = readFileSync(path.join(root, file), "utf8");
+      const source = readFileSync(path.join(root, file), "utf-8");
       const original = await findings(file, source);
       expect(
         original.filter(

@@ -89,7 +89,7 @@ const TENANT = "00000000-0000-0000-0000-000000000001";
 const ROUTE_DIR = "apps/admin/app/(operator)";
 
 const read = (file: string) =>
-  readFileSync(path.join(process.cwd(), file), "utf8");
+  readFileSync(path.join(process.cwd(), file), "utf-8");
 
 function filesUnder(dir: string): string[] {
   const absolute = path.join(process.cwd(), dir);

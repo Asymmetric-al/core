@@ -556,7 +556,7 @@ test.describe("production build", () => {
       "apps/admin/.next/server/app/care/directory.html",
     );
 
-    const shell = readFileSync(shellFile, "utf8");
+    const shell = readFileSync(shellFile, "utf-8");
     // The one shell holds no tenant at all (A15).
     expect(tenantFreeShellProblems(shell)).toEqual([]);
     const served: string[] = [];

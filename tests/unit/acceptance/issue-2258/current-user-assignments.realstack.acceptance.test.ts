@@ -126,7 +126,7 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
           "-f",
           file,
         ],
-        { encoding: "utf8", env, timeout: 30_000 },
+        { encoding: "utf-8", env, timeout: 30_000 },
       );
 
       expect(r.status, `${file}: ${r.error?.message ?? r.stderr}`).toBe(0);

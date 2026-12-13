@@ -253,7 +253,7 @@ function gitCommit(): string {
   try {
     return execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
   } catch {
     return "unknown";
@@ -374,7 +374,7 @@ function loadAllowlist(): DocumentCutoverAllowlist {
   const absolute = path.join(repoRoot, DOCUMENT_CUTOVER_ALLOWLIST_PATH);
 
   try {
-    return parseDocumentCutoverAllowlist(readFileSync(absolute, "utf8"));
+    return parseDocumentCutoverAllowlist(readFileSync(absolute, "utf-8"));
   } catch (error) {
     throw new Error(
       `${DOCUMENT_CUTOVER_ALLOWLIST_PATH} is missing or invalid: ${error instanceof Error ? error.message : error}`,
@@ -1675,7 +1675,7 @@ async function verifyStoredProof(
 
   try {
     proof = JSON.parse(
-      readFileSync(location, "utf8"),
+      readFileSync(location, "utf-8"),
     ) as DocumentCutoverEnvironmentProof;
   } catch (error) {
     console.error(
@@ -1893,7 +1893,7 @@ async function assessAndRecord(input: {
     readProcedure: async (reference) => {
       const absolute = path.join(repoRoot, reference);
 
-      return existsSync(absolute) ? readFileSync(absolute, "utf8") : null;
+      return existsSync(absolute) ? readFileSync(absolute, "utf-8") : null;
     },
     expectedEnvironment: {
       databaseProjectId: args.expectProject,

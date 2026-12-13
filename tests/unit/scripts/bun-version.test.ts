@@ -32,7 +32,7 @@ const repoRoot = process.cwd();
 const scriptPath = path.join(repoRoot, "scripts", "verify", "bun-version.sh");
 
 const expectedPackageManager = (
-  JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
+  JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8")) as {
     packageManager: string;
   }
 ).packageManager;
@@ -61,7 +61,7 @@ function resolveBunPath(): string {
   }
 
   const command = process.platform === "win32" ? "where.exe" : "which";
-  const result = spawnSync(command, ["bun"], { encoding: "utf8" });
+  const result = spawnSync(command, ["bun"], { encoding: "utf-8" });
   const firstMatch = result.stdout?.split(/\r?\n/).find(Boolean);
 
   if (!firstMatch) {
@@ -82,7 +82,7 @@ function runGuard(env: NodeJS.ProcessEnv = {}) {
       PATH: `${bashBunDir}:${bashSystemPath}:${process.env.PATH ?? ""}`,
       ...env,
     },
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 }
 
@@ -100,7 +100,7 @@ function canRunBunVersionGuard(): boolean {
           ...process.env,
           PATH: `${bashBunDir}:${bashSystemPath}:${process.env.PATH ?? ""}`,
         },
-        encoding: "utf8",
+        encoding: "utf-8",
       },
     );
 

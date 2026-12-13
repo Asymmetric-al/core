@@ -470,7 +470,7 @@ export function collectTenantGuardOwnershipTimeline(
   const afterFile = new Map();
 
   for (const file of files) {
-    const raw = readFileSync(path.join(migrationsDir, file), "utf8");
+    const raw = readFileSync(path.join(migrationsDir, file), "utf-8");
     const stripped = stripNonCodeFromSql(raw, { stripLineComments: true });
     let inTenantGuardRole = false;
     let sessionGuardRole = false;
@@ -761,7 +761,7 @@ export function verifyDownSqlOwnership({
   const violations = [];
 
   for (const file of files) {
-    const sql = readFileSync(path.join(migrationsDir, file), "utf8");
+    const sql = readFileSync(path.join(migrationsDir, file), "utf-8");
     const isRollbackFile = ROLLBACK_FILE_RE.test(file);
     violations.push(
       ...findDownOwnershipViolations(sql, {

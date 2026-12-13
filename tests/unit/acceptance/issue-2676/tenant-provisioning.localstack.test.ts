@@ -71,7 +71,7 @@ function totp(secret: string, at = Date.now()): string {
 
 function claims(token: string): Record<string, unknown> {
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 
@@ -266,7 +266,7 @@ describe.skipIf(!READY)(
           "Provisioning TOTP proof on local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },

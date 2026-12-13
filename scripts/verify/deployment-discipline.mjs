@@ -23,7 +23,7 @@ export const EXPECTED_IGNORE_COMMANDS = Object.freeze({
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     ...options,
   });
@@ -46,7 +46,7 @@ function requireCheck(checks, ok, label, detail) {
 }
 
 function readLocalVercelConfig(project) {
-  return parseJson(readFileSync(project.vercelConfigPath, "utf8"));
+  return parseJson(readFileSync(project.vercelConfigPath, "utf-8"));
 }
 
 function listEnabledBranches(config) {

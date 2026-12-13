@@ -271,7 +271,7 @@ describe("front runtime variables in @asym/env schema", () => {
 
     const source = readFileSync(
       path.join(process.cwd(), "packages/env/src/schema.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const expected = [

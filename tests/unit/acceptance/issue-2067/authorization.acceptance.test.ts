@@ -150,7 +150,7 @@ describe("issue #2067 — DC3 owner authorization comes only from the repo allow
           continue;
         }
 
-        readFileSync(full, "utf8")
+        readFileSync(full, "utf-8")
           .split("\n")
           .forEach((line, index) => {
             const code = line.trim();

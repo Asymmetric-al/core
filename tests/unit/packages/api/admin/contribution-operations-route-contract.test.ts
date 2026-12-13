@@ -28,7 +28,7 @@ const routeSource = readFileSync(
     "../../../../../packages/api/src/admin/contribution-operations/route.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 const VALID_ACTION_REQUEST = {

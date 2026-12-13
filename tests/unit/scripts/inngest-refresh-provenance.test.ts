@@ -141,7 +141,7 @@ function refresh(root: string) {
     ["--import", "./mock-fetch.mjs", "scripts/refresh-inngest-skills.mjs"],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 10_000,
       env: Object.fromEntries(
         Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
@@ -165,7 +165,7 @@ describe("Inngest generated provenance", () => {
 
     const router = await readFile(
       path.join(root, "docs/ai/skills/inngest/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(router).toContain(
@@ -180,11 +180,11 @@ describe("Inngest generated provenance", () => {
       "docs/guides/features/inngest-workflows/local-development.md",
     ]) {
       expect(router).toContain(owner);
-      expect(await readFile(path.join(repoRoot, owner), "utf8")).not.toBe("");
+      expect(await readFile(path.join(repoRoot, owner), "utf-8")).not.toBe("");
     }
 
     const apiPackage = JSON.parse(
-      await readFile(path.join(repoRoot, "packages/api/package.json"), "utf8"),
+      await readFile(path.join(repoRoot, "packages/api/package.json"), "utf-8"),
     ) as { dependencies: Record<string, string> };
 
     expect(apiPackage.dependencies.inngest).toBeTruthy();
@@ -198,14 +198,14 @@ describe("Inngest generated provenance", () => {
     expect(
       await readFile(
         path.join(root, "docs/ai/skills/inngest/SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).toBe(router);
   });
   it("retains the reviewed refresh note and documents every installed adapter after repeated offline refresh", async () => {
     const { root, reference } = await fixture();
     refresh(root);
-    const first = await readFile(reference, "utf8");
+    const first = await readFile(reference, "utf-8");
     expect(first).toContain("## Reviewed refresh 2026-10-22");
     expect(first).toContain("## Core runtime guidance correction 2026-10-22");
     expect(first).toContain("update-skill-audit-hashes.mjs --skill inngest");
@@ -219,7 +219,7 @@ describe("Inngest generated provenance", () => {
     for (const name of names) {
       const skill = await readFile(
         path.join(root, "docs/ai/skills", name, "SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       expect(skill).toContain("## Repository Workflow");
@@ -239,13 +239,13 @@ describe("Inngest generated provenance", () => {
 
     const rest = await readFile(
       path.join(root, "docs/ai/skills/inngest-api/references/rest-api-v2.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(rest).toContain(
       "../../inngest-api-cli/references/cli-commands.md#insights-sql-over-execution-data",
     );
     refresh(root);
-    expect(await readFile(reference, "utf8")).toBe(first);
+    expect(await readFile(reference, "utf-8")).toBe(first);
   });
 });

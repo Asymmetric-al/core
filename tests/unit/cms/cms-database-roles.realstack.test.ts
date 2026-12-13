@@ -41,7 +41,7 @@ const TOO_MANY_CONNECTIONS = "53300";
 function roleMigrationSql() {
   expect(ROLE_MIGRATION, "the CMS role migration exists").toBeDefined();
 
-  return readFileSync(path.join(MIGRATIONS_DIR, ROLE_MIGRATION!), "utf8");
+  return readFileSync(path.join(MIGRATIONS_DIR, ROLE_MIGRATION!), "utf-8");
 }
 
 function loginUrl(role: string, password: string) {

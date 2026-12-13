@@ -37,7 +37,7 @@ describe.skipIf(process.platform === "win32")(
         process.execPath,
         ["scripts/platform/operators.mjs", "list"],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             PATH: process.env.PATH,
             OPERATORS_DATABASE_URL:
@@ -48,7 +48,7 @@ describe.skipIf(process.platform === "win32")(
       );
 
       expect(result.status, result.stderr).toBe(0);
-      const args = readFileSync(argsFile, "utf8").split("\n");
+      const args = readFileSync(argsFile, "utf-8").split("\n");
       expect(args).toContain("--no-password");
     });
   },

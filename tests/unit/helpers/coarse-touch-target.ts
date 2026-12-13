@@ -28,7 +28,7 @@ const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
 ) as { parse(css: string): CssNode };
 
 const globals = postcss.parse(
-  readFileSync(path.join(repoRoot, "packages/ui/styles/globals.css"), "utf8"),
+  readFileSync(path.join(repoRoot, "packages/ui/styles/globals.css"), "utf-8"),
 );
 
 let compiler: ReturnType<typeof compile> | undefined;
@@ -46,7 +46,7 @@ function tailwind() {
       return {
         path: file,
         base: path.dirname(file),
-        content: readFileSync(file, "utf8"),
+        content: readFileSync(file, "utf-8"),
       };
     },
   });

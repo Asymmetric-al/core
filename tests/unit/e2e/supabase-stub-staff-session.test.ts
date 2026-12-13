@@ -23,7 +23,7 @@ const STUB = fileURLToPath(
 const fixtures = JSON.parse(
   readFileSync(
     new URL("../../e2e/fixtures/tenant-people.json", import.meta.url),
-    "utf8",
+    "utf-8",
   ),
 ) as {
   tenants: Record<"demo" | "second" | "foreign", string>;
@@ -77,7 +77,7 @@ afterAll(async () => {
 
 function claimsOf(token: string): Record<string, unknown> {
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 
@@ -164,7 +164,7 @@ function recordingPage() {
 
       return JSON.parse(
         Buffer.from(cookie.value.replace(/^base64-/, ""), "base64url").toString(
-          "utf8",
+          "utf-8",
         ),
       ) as { access_token: string; refresh_token: string };
     },

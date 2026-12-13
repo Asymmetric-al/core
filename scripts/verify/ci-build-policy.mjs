@@ -176,7 +176,7 @@ function compilationAppOf(file) {
 export function readWorkspaceDependencyDirs(appDirectory, rootDir = REPO_ROOT) {
   const readManifest = (directory) =>
     JSON.parse(
-      readFileSync(path.join(rootDir, directory, "package.json"), "utf8"),
+      readFileSync(path.join(rootDir, directory, "package.json"), "utf-8"),
     );
 
   const workspaceDirectories = new Map(
@@ -233,7 +233,7 @@ export function readCompilationChanges({
     const git = (args) =>
       execFileSync("git", args, {
         cwd,
-        encoding: "utf8",
+        encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
       }).split("\0");
 

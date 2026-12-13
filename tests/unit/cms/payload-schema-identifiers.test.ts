@@ -53,7 +53,7 @@ describe("Payload PostgreSQL schema", () => {
 
       overlong.push(
         ...identifiers.filter(
-          (identifier) => Buffer.byteLength(identifier, "utf8") > 63,
+          (identifier) => Buffer.byteLength(identifier, "utf-8") > 63,
         ),
       );
     }

@@ -60,7 +60,7 @@ function developMigrations(): string[] | null {
   const r = spawnSync(
     "git",
     ["ls-tree", "--name-only", `${DEVELOP}:${MIGRATIONS}`],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   );
 
   if (r.error || r.status !== 0) {

@@ -166,7 +166,7 @@ export const ADDED_SECTION_FIELDS = [
 export const BASE_VIEW_VERSION = 1;
 
 export function readRepoFile(relativePath: string): string {
-  return readFileSync(path.join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }
 
 export function git(args: string[]): {
@@ -176,7 +176,7 @@ export function git(args: string[]): {
 } {
   const result = spawnSync("git", args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
 

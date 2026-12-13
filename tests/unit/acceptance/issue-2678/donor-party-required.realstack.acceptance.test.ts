@@ -248,7 +248,7 @@ describe.skipIf(!ADMIN_URL)(
     it("2. when any donor has no Party, the r5b migration gate refuses with 23502 naming the count and leaves the trigger, function, column and every row unchanged", () =>
       tx(db, async () => {
         const r5b = migration("_wp5_r5b_donor_party_required");
-        const upBody = transactionBody(readFileSync(r5b, "utf8"));
+        const upBody = transactionBody(readFileSync(r5b, "utf-8"));
         const downBody = transactionBody(downSql(r5b));
         const committedQuery = checkSql(r5b);
 

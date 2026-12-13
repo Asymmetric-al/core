@@ -52,7 +52,7 @@ function readPackageJson(): {
   packageManager?: string;
   devDependencies?: Record<string, string>;
 } {
-  return JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+  return JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8"));
 }
 
 function countMatches(source: string, pattern: RegExp): number {
@@ -118,7 +118,7 @@ function writeIsolatedWorkflow(
 
 function spawnVerifier(scriptPath: string, env?: NodeJS.ProcessEnv) {
   return spawnSync(process.execPath, [scriptPath], {
-    encoding: "utf8",
+    encoding: "utf-8",
     env: env ? { ...process.env, ...env } : process.env,
   });
 }
@@ -138,7 +138,7 @@ describe("Bun toolchain pin sync", () => {
     const bunPins: string[] = [];
 
     for (const fileName of workflowFiles) {
-      const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf8");
+      const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf-8");
       const matches = [...workflow.matchAll(/^\s*BUN_VERSION:\s*"([^"]+)"/gm)];
 
       for (const match of matches) {
@@ -159,7 +159,7 @@ describe("Bun toolchain pin sync", () => {
     let scannedWorkflows = 0;
 
     for (const fileName of workflowFiles) {
-      const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf8");
+      const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf-8");
 
       const setupBunCount = countMatches(
         workflow,
@@ -187,7 +187,7 @@ describe("Bun toolchain pin sync", () => {
 
     for (const app of appRoots) {
       const vercelConfig = JSON.parse(
-        readFileSync(path.join(repoRoot, "apps", app, "vercel.json"), "utf8"),
+        readFileSync(path.join(repoRoot, "apps", app, "vercel.json"), "utf-8"),
       ) as {
         bunVersion?: string;
         installCommand?: string | null;
@@ -207,7 +207,7 @@ describe("Bun toolchain pin sync", () => {
       expect(buildCommand, `${app} buildCommand`).not.toMatch(/--bun\b/);
 
       const appPackage = JSON.parse(
-        readFileSync(path.join(repoRoot, "apps", app, "package.json"), "utf8"),
+        readFileSync(path.join(repoRoot, "apps", app, "package.json"), "utf-8"),
       ) as { scripts?: Record<string, string> };
 
       for (const scriptName of ["dev", "build", "start"] as const) {
@@ -575,7 +575,7 @@ describe("bun-version.mjs CLI", () => {
 
 describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
   const nodeRange = (
-    JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8")) as {
+    JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf-8")) as {
       engines: { node: string };
     }
   ).engines.node;
@@ -607,7 +607,7 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
 
   function spawnRuntimeCheck(scriptPath: string, pathPrefix?: string) {
     return spawnSync(process.execPath, [scriptPath, "--runtime"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: pathPrefix
         ? {
             ...process.env,

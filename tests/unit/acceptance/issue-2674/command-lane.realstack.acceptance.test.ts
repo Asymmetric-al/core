@@ -1318,7 +1318,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 command lane (real stack)", () => {
         process.execPath,
         [GUARD_CLI, "--url-env", "ACC2674_TARGET"],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, ACC2674_TARGET: url },
         },
       );

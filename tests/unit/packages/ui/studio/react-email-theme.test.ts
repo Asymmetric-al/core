@@ -8,7 +8,7 @@ const root = process.cwd();
 
 const globals = readFileSync(
   path.join(root, "packages/ui/styles/globals.css"),
-  "utf8",
+  "utf-8",
 );
 
 const requireFromUi = createRequire(
@@ -17,7 +17,7 @@ const requireFromUi = createRequire(
 
 const upstreamTheme = readFileSync(
   requireFromUi.resolve("@react-email/editor/themes/default.css"),
-  "utf8",
+  "utf-8",
 );
 
 function declaredVariables(css: string) {

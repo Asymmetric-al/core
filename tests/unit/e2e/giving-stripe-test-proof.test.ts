@@ -239,7 +239,7 @@ describe("the runner and the journeys agree", () => {
 describe("the Level 2 proof is excluded from CI and from every suite", () => {
   it("is started only by its package script", () => {
     const scripts = (
-      JSON.parse(readFileSync("package.json", "utf8")) as {
+      JSON.parse(readFileSync("package.json", "utf-8")) as {
         scripts: Record<string, string>;
       }
     ).scripts;
@@ -258,7 +258,7 @@ describe("the Level 2 proof is excluded from CI and from every suite", () => {
 
   it("is named by no workflow", () => {
     for (const file of readdirSync(".github/workflows")) {
-      const text = readFileSync(path.join(".github/workflows", file), "utf8");
+      const text = readFileSync(path.join(".github/workflows", file), "utf-8");
       expect(text, file).not.toMatch(
         /proof:giving:stripe-test|run-giving-stripe-test-proof|GIVING_STRIPE_TEST_PROOF/,
       );
@@ -266,7 +266,7 @@ describe("the Level 2 proof is excluded from CI and from every suite", () => {
   });
 
   it("runs its browser cases only when the opt-in flag is set", () => {
-    const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf8");
+    const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf-8");
     const level2 = spec.slice(spec.indexOf('test.describe("Level 2'));
     expect(level2).toContain(
       'test.skip(process.env.GIVING_STRIPE_TEST_PROOF !== "1"',
@@ -555,7 +555,7 @@ function harness(
   };
 
   const manifest = () =>
-    JSON.parse(readFileSync(path.join(runDir(), "manifest.json"), "utf8")) as {
+    JSON.parse(readFileSync(path.join(runDir(), "manifest.json"), "utf-8")) as {
       failure?: string | null;
       cases?: Array<{ case: string; results: string[]; passed: boolean }>;
       teardown?: { portsAnswering: number[]; processesAlive: number[] };
@@ -822,7 +822,7 @@ describe("AL-2681 L3 and M5: a green proof means Core recorded every payment, on
     expect(await main([], opted(), h.deps)).toBe(1);
 
     const comparison = JSON.parse(
-      readFileSync(path.join(h.runDir(), "readback-comparison.json"), "utf8"),
+      readFileSync(path.join(h.runDir(), "readback-comparison.json"), "utf-8"),
     ) as { problems: string[] };
 
     expect(comparison.problems.join("\n")).toMatch(
@@ -833,7 +833,7 @@ describe("AL-2681 L3 and M5: a green proof means Core recorded every payment, on
 
 describe("AL-2681 M2: a green proof says which cases ran", () => {
   it("the runner's eight cases are the spec's eight Level 2 cases, each named by one prefix", () => {
-    const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf8");
+    const spec = readFileSync("tests/e2e/guest-giving.spec.ts", "utf-8");
 
     const titles = [...spec.matchAll(/test\(\s*"(C\d\d [^"]*@level2)"/g)].map(
       (match) => match[1]!,
@@ -927,7 +927,7 @@ describe("AL-2681 M3: nothing in the evidence folder is unredacted, and git igno
     );
 
     for (const file of files) {
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       expect(text, file).not.toMatch(/_secret_[A-Za-z0-9]/);
       expect(text, file).not.toContain(RUN_SIGNING.slice(9));
       expect(text, file).not.toContain(CLIENT_SECRET.slice(8));
@@ -935,7 +935,7 @@ describe("AL-2681 M3: nothing in the evidence folder is unredacted, and git igno
     }
 
     expect(
-      readFileSync(path.join(h.runDir(), "stripe-listen.log"), "utf8"),
+      readFileSync(path.join(h.runDir(), "stripe-listen.log"), "utf-8"),
     ).toContain("signing secret is [redacted] (^C to quit)");
     expect(h.raw.json && existsSync(h.raw.json)).toBe(false);
   });
@@ -1089,7 +1089,7 @@ describe("AL-2681 L2: the servers the run builds get what a production build nee
   it("the run's Payload secret is redacted from everything the run writes", async () => {
     const h = green();
     expect(await main([], opted(), h.deps)).toBe(0);
-    const log = readFileSync(path.join(h.runDir(), "playwright.log"), "utf8");
+    const log = readFileSync(path.join(h.runDir(), "playwright.log"), "utf-8");
     expect(log).toContain("payload secret [redacted]");
     expect(log).not.toMatch(/payload secret [0-9a-f]{64}/);
   });
@@ -1326,10 +1326,10 @@ describe("AL-2681 part C item zero, item 59: the proof's harness", () => {
       symlinkSync(outside, path.join(dir, "out"), kind);
       symlinkSync(dir, path.join(dir, "loop"), kind);
       redactEvidence(dir, redactor([TEST_SECRET]));
-      expect(readFileSync(path.join(dir, "log.txt"), "utf8")).toBe(
+      expect(readFileSync(path.join(dir, "log.txt"), "utf-8")).toBe(
         "key [redacted]\n",
       );
-      expect(readFileSync(path.join(outside, "keep.txt"), "utf8")).toBe(
+      expect(readFileSync(path.join(outside, "keep.txt"), "utf-8")).toBe(
         TEST_SECRET,
       );
     } finally {

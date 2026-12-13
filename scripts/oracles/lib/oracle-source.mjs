@@ -435,7 +435,7 @@ export function parseOracleSource(text, fileName = "oracle.ts") {
 export function readOracleFile(root, workspaceDir, file) {
   const absolute = path.join(root, workspaceDir, file);
 
-  return parseOracleSource(readFileSync(absolute, "utf8"), absolute);
+  return parseOracleSource(readFileSync(absolute, "utf-8"), absolute);
 }
 
 export const ownedSource = (entry) => entry.split("#")[0];

@@ -293,7 +293,7 @@ function journeyImports(entry: string): string[] {
 
   while (queue.length) {
     const file = queue.shift()!;
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
 
     for (const [, specifier] of text.matchAll(
       /(?:^|\n)\s*(?:import|export)\b[^;]*?\bfrom\s+["'](\.{1,2}\/[^"']+)["']/g,

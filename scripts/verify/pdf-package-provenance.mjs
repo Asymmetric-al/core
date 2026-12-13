@@ -238,7 +238,7 @@ function verify() {
     requireCondition(
       expectedFiles.has(`${directory}/LICENSE.md`) &&
         license
-          .toString("utf8")
+          .toString("utf-8")
           .includes("Permission is hereby granted, free of charge"),
       `MIT license missing: ${pkg.name}`,
     );

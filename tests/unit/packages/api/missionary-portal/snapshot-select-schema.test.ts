@@ -19,7 +19,7 @@ function migratedColumns(): Map<string, Set<string>> {
     .sort();
 
   for (const file of files) {
-    const sql = readFileSync(path.join(MIGRATIONS, file), "utf8")
+    const sql = readFileSync(path.join(MIGRATIONS, file), "utf-8")
       .replace(/--[^\n]*/g, "")
       .replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, "");
 
@@ -228,7 +228,7 @@ describe("missionary portal snapshot reads", () => {
       name.endsWith("_wp4b_wave2a_portals.sql"),
     )!;
 
-    const source = readFileSync(path.join(MIGRATIONS, migration), "utf8");
+    const source = readFileSync(path.join(MIGRATIONS, migration), "utf-8");
 
     const payload = source.match(
       /INSERT INTO public\.missionary_tasks(?: AS \w+)?\s*\(([^)]+)\)/i,

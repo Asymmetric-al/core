@@ -25,7 +25,7 @@ const { browserSentry, capturedEnvelopes, spyState } = vi.hoisted(() => {
 
   const req = makeReq(nodePath.resolve("packages/lib/package.json"));
   const pkgJson = req.resolve("@sentry/nextjs/package.json");
-  const exportsMap = JSON.parse(readSync(pkgJson, "utf8")).exports;
+  const exportsMap = JSON.parse(readSync(pkgJson, "utf-8")).exports;
 
   const entry = nodePath.resolve(
     nodePath.dirname(pkgJson),

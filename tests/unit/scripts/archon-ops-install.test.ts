@@ -46,7 +46,7 @@ import { joinWrappedStatements } from "./support/source-statements";
 const INSTALLATION = path.resolve("scripts/archon-factory/installation");
 
 const installer = joinWrappedStatements(
-  readFileSync(path.join(INSTALLATION, "install.mjs"), "utf8"),
+  readFileSync(path.join(INSTALLATION, "install.mjs"), "utf-8"),
 );
 
 const ok = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value) });
@@ -345,7 +345,7 @@ describe("intake timer never starts a stopped engine", () => {
   it("orders the Console after the production engine, not the retired smoke unit", () => {
     const consoleUnit = readFileSync(
       path.join(INSTALLATION, "core-factory-console.service"),
-      "utf8",
+      "utf-8",
     );
 
     expect(consoleUnit).toMatch(/^After=.*\bcore-archon\.service\b/m);
@@ -392,7 +392,7 @@ describe("PreToolUse guard fails closed", () => {
   });
 
   const sh = spawnSync("sh", ["-c", "test -x /usr/bin/timeout"], {
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   const shell = sh.error || sh.status !== 0 ? it.skip : it;
@@ -411,7 +411,7 @@ describe("PreToolUse guard fails closed", () => {
           seconds,
         }),
       ],
-      { encoding: "utf8", input: "{}" },
+      { encoding: "utf-8", input: "{}" },
     );
   };
 
@@ -423,7 +423,7 @@ describe("PreToolUse guard fails closed", () => {
         spawnSync(
           "sh",
           ["-c", guardHookCommand({ node: "/no/such/node", guard: "/x" })],
-          { encoding: "utf8" },
+          { encoding: "utf-8" },
         ).status,
       ).toBe(2);
       expect(hook("sleep 5\n", 1).status).toBe(2);
@@ -578,15 +578,15 @@ describe("the factory runs the repository's Node", () => {
   const version = PIN.nodeVersion.replace(/^v/, "");
 
   const read = (file: string) =>
-    readFileSync(path.resolve("scripts/archon-factory", file), "utf8");
+    readFileSync(path.resolve("scripts/archon-factory", file), "utf-8");
 
   const runbook = readFileSync(
     path.resolve("docs/ops/archon-vm100-factory-runbook.md"),
-    "utf8",
+    "utf-8",
   );
 
   it("pins a Node that passes the repository's own Node gate", () => {
-    const approved = readFileSync(".node-version", "utf8").trim();
+    const approved = readFileSync(".node-version", "utf-8").trim();
     expect(() => validateNodeVersion(PIN.nodeVersion, approved)).not.toThrow();
   });
 

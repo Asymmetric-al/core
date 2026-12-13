@@ -84,7 +84,7 @@ export function stopTree(
     const result = runSync(
       "taskkill",
       ["/pid", String(child.pid), "/T", "/F"],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     );
 
     if (result.status === 0 || result.status === TASKKILL_NOT_FOUND) {

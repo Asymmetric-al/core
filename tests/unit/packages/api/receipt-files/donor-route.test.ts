@@ -777,7 +777,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         "../../../../../packages/api/src/receipt-files/donor-route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/\.(insert|update|upsert|delete|upload)\(/);
@@ -906,7 +906,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         "../../../../../packages/api/src/receipt-files/donor-route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toMatch(/resolveDonorPortalContext\(/);
@@ -924,7 +924,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         "../../../../../apps/donor/app/api/donor/receipt-files/[postedGiftId]/route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source.trim()).toBe(

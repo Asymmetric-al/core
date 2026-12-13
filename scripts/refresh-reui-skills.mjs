@@ -138,7 +138,7 @@ function validateBundle(bytes) {
     throw new Error("ReUI bundle exceeds the size limit");
   }
 
-  const bundle = JSON.parse(bytes.toString("utf8"));
+  const bundle = JSON.parse(bytes.toString("utf-8"));
 
   if (
     !bundle ||
@@ -448,7 +448,7 @@ async function main() {
   const currentFiles = await readCanonical(canonicalPath);
 
   const previous = JSON.parse(
-    currentFiles.get(manifestPath)?.toString("utf8") ?? "null",
+    currentFiles.get(manifestPath)?.toString("utf-8") ?? "null",
   );
 
   if (
@@ -472,7 +472,7 @@ async function main() {
       );
     }
 
-    const current = currentFiles.get(filePath)?.toString("utf8");
+    const current = currentFiles.get(filePath)?.toString("utf-8");
     staged.set(
       filePath,
       current ? preserveOverlay(filePath, fresh, current) : fresh,
@@ -481,7 +481,7 @@ async function main() {
 
   for (const [filePath, content] of currentFiles) {
     if (previousPaths.has(filePath)) {
-      if (!bundle.files.has(filePath) && overlay(content.toString("utf8"))) {
+      if (!bundle.files.has(filePath) && overlay(content.toString("utf-8"))) {
         throw new Error(
           "An upstream file with a Core overlay was removed; reconcile it manually before staging",
         );
@@ -532,7 +532,7 @@ async function main() {
 
   staged.set(
     provenancePath,
-    updateProvenance(currentFiles.get(provenancePath).toString("utf8"), {
+    updateProvenance(currentFiles.get(provenancePath).toString("utf-8"), {
       upstream_version: bundle.version,
       bundle_sha256: bundleSha256,
       last_refreshed: stagedAt.slice(0, 10),

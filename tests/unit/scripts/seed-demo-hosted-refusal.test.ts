@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 function bashAvailable() {
-  const probe = spawnSync("bash", ["-c", "true"], { encoding: "utf8" });
+  const probe = spawnSync("bash", ["-c", "true"], { encoding: "utf-8" });
 
   return probe.status === 0;
 }
@@ -51,7 +51,7 @@ function bashAvailable() {
 function bashPath(dir: string) {
   const result = spawnSync("bash", ["-c", "pwd"], {
     cwd: dir,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   return result.stdout.trim();
@@ -82,7 +82,7 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
     ["-c", 'PATH="$WP0_STUB_BIN:$PATH" exec bash "$0" "$1"', SCRIPT, mode],
     {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH ?? "",
         ...(process.env.SYSTEMROOT
@@ -96,11 +96,11 @@ function runSeed(mode: string, env: Record<string, string> = {}) {
   );
 
   const calls = existsSync(log)
-    ? readFileSync(log, "utf8").trim().split("\n").filter(Boolean)
+    ? readFileSync(log, "utf-8").trim().split("\n").filter(Boolean)
     : [];
 
   const environments = existsSync(`${log}.env`)
-    ? readFileSync(`${log}.env`, "utf8")
+    ? readFileSync(`${log}.env`, "utf-8")
         .split("\n")
         .slice(0, calls.length)
         .map((line) => line.trim())

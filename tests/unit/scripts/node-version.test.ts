@@ -35,8 +35,8 @@ describe("approved Node runtime", () => {
   });
 
   it("keeps the package engine pinned to the repository's Node version", () => {
-    const pin = readFileSync(".node-version", "utf8").trim();
-    const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+    const pin = readFileSync(".node-version", "utf-8").trim();
+    const manifest = JSON.parse(readFileSync("package.json", "utf-8"));
     expect(manifest.engines.node).toBe(`>=${pin} <25`);
   });
 
@@ -47,7 +47,7 @@ describe("approved Node runtime", () => {
   // value, a container, a Node image or a workflow that runs node with no
   // setup slipped through. It now reads the parsed workflow.
   it("pins every workflow that sets up Node to the repository's Node version", () => {
-    const pin = readFileSync(".node-version", "utf8").trim();
+    const pin = readFileSync(".node-version", "utf-8").trim();
     const workflows = readWorkflows();
     expect(workflows.map(({ file }) => file)).toEqual(
       expect.arrayContaining([
@@ -234,7 +234,7 @@ function readWorkflows() {
   return readdirSync(dir)
     .filter((file) => /\.ya?ml$/.test(file))
     .map((file) => {
-      const doc = parseWorkflowSource(readFileSync(`${dir}/${file}`, "utf8"));
+      const doc = parseWorkflowSource(readFileSync(`${dir}/${file}`, "utf-8"));
 
       return { file, doc: { ...doc, jobs: workflowJobs(doc, file) } };
     });

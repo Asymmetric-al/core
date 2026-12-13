@@ -194,7 +194,7 @@ export function shadcnTsconfigChain(root = VERIFIER_ROOT) {
       }
 
       const manifestFile = path.join(packageDirectory, "package.json");
-      const manifest = JSON.parse(readFileSync(manifestFile, "utf8"));
+      const manifest = JSON.parse(readFileSync(manifestFile, "utf-8"));
 
       // Package exports can redirect the specifier; this resolver does not.
       if (manifest.exports !== undefined) {
@@ -226,7 +226,7 @@ export function shadcnTsconfigChain(root = VERIFIER_ROOT) {
       }
 
       seen.add(file);
-      const config = JSON.parse(readFileSync(file, "utf8"));
+      const config = JSON.parse(readFileSync(file, "utf-8"));
 
       if (!config || typeof config !== "object" || Array.isArray(config)) {
         return null;
@@ -523,11 +523,11 @@ function installedCliEntry(root) {
 
   try {
     manifest = JSON.parse(
-      readFileSync(path.join(root, "package.json"), "utf8"),
+      readFileSync(path.join(root, "package.json"), "utf-8"),
     );
     packageDirectory = realpathSync(path.join(root, "node_modules/shadcn"));
     installed = JSON.parse(
-      readFileSync(path.join(packageDirectory, "package.json"), "utf8"),
+      readFileSync(path.join(packageDirectory, "package.json"), "utf-8"),
     );
   } catch {
     throw new Error("Missing declared project-installed shadcn CLI");
@@ -1049,7 +1049,7 @@ function configIdentity(config) {
 }
 
 function readSource(root, relativePath) {
-  return readFileSync(path.join(root, safeRelativePath(relativePath)), "utf8");
+  return readFileSync(path.join(root, safeRelativePath(relativePath)), "utf-8");
 }
 
 function compare(actual, expected, label) {
@@ -1669,7 +1669,7 @@ function writeRefreshedBaseline(root, source, baseline) {
   );
   const target = path.join(root, SHADCN_REVIEW_BASELINE);
   requireCondition(
-    readFileSync(target, "utf8") === source,
+    readFileSync(target, "utf-8") === source,
     "Baseline changed during refresh; retry after review",
   );
 

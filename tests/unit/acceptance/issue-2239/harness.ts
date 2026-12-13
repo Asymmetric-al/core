@@ -75,7 +75,7 @@ export function wrapper(report: unknown, exit: number): Run {
   const r = spawnSync(process.execPath, [WRAPPER], {
     cwd,
     env: { PATH: bin, FAKE_BUN_DIR: fake },
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 60_000,
   });
 

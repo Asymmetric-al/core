@@ -44,7 +44,7 @@ export const IN_FILES = {
 export function git(args: string[]): { status: number; stdout: string } {
   const result = spawnSync("git", args, {
     cwd: REPO_ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
   });
 
@@ -101,7 +101,7 @@ export function readRepoFile(relative: string): string {
     throw new Error(`${relative} does not exist`);
   }
 
-  return readFileSync(absolute, "utf8");
+  return readFileSync(absolute, "utf-8");
 }
 
 export function formatHits(hits: GrepHit[]): string {

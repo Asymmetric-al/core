@@ -39,7 +39,7 @@ export function discoverSuites(root = ROOT) {
 
     try {
       config = fixtureConfig.parse(
-        JSON.parse(readFileSync(path.join(root, configFile), "utf8")),
+        JSON.parse(readFileSync(path.join(root, configFile), "utf-8")),
       );
     } catch (error) {
       throw new Error(`Invalid suite fixture in ${configFile}`, {
@@ -142,7 +142,7 @@ export function runSuites(suites, run) {
       {
         env: { ...process.env, ASYM_LOCAL_STACK_SUITE_PROFILE: profile },
         stdio: ["inherit", "inherit", "inherit", "pipe"],
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         ...(["operator", "signIn"].includes(profile)
           ? { timeout: 600_000 }

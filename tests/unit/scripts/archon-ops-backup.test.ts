@@ -58,7 +58,7 @@ function posixRoot() {
 }
 
 function git(cwd: string, ...args: string[]) {
-  return execFileSync("git", args, { cwd, encoding: "utf8", env: GIT_ENV });
+  return execFileSync("git", args, { cwd, encoding: "utf-8", env: GIT_ENV });
 }
 
 function factory() {
@@ -92,7 +92,7 @@ function trust(root: string, issue: number) {
     `${root}/issues/${issue}/git-trust.json`,
     JSON.stringify({
       v: 1,
-      repoConfig: readFileSync(`${repo}/.git/config`, "utf8"),
+      repoConfig: readFileSync(`${repo}/.git/config`, "utf-8"),
       alternates: "",
       outboxConfig: ["[core]", "\tbare = true", ""].join("\n"),
     }),
@@ -155,7 +155,7 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
 
     if (command === "/usr/bin/git") {
       return execFileSync("git", args, {
-        encoding: "utf8",
+        encoding: "utf-8",
         maxBuffer: 64 * 1024 * 1024,
         ...options,
         // The backup's own Git environment wins; the platform basics come
@@ -194,7 +194,7 @@ async function backup(root: string, calls: Call[] = [], options = {}) {
 }
 
 function manifestOf(target: string) {
-  return JSON.parse(readFileSync(`${target}/manifest.json`, "utf8"));
+  return JSON.parse(readFileSync(`${target}/manifest.json`, "utf-8"));
 }
 
 describe("factory backup: issue clones", () => {
@@ -231,7 +231,7 @@ describe("factory backup: issue clones", () => {
 
     const { target } = await backup(root, calls);
 
-    const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf8");
+    const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf-8");
     expect(patch).toContain("diff --git a/readme.md b/readme.md");
     expect(patch).toContain("+changed");
 
@@ -295,8 +295,10 @@ describe("factory backup: host Git on candidate-writable clones", () => {
     const { target, manifest } = await backup(root, calls);
 
     expect(existsSync(marker)).toBe(false);
-    expect(readFileSync(`${repo}/.git/config`, "utf8")).not.toContain("filter");
-    const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf8");
+    expect(readFileSync(`${repo}/.git/config`, "utf-8")).not.toContain(
+      "filter",
+    );
+    const patch = readFileSync(`${target}/issue-13.worktree.patch`, "utf-8");
     expect(patch).toContain("+changed");
     expect(manifest.failures).toEqual([]);
   });
@@ -389,7 +391,7 @@ describe("factory backup: command-line entry", () => {
     const missing = `${root}/no-such-config.json`;
 
     const result = spawnSync(process.execPath, [`${link}/backup.mjs`], {
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...process.env, CORE_FACTORY_CONFIG: missing },
     });
 

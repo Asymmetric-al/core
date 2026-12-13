@@ -156,7 +156,7 @@ async function readStdin() {
     chunks.push(chunk);
   }
 
-  return Buffer.concat(chunks).toString("utf8");
+  return Buffer.concat(chunks).toString("utf-8");
 }
 
 function parseInput(text, argv) {

@@ -26,7 +26,7 @@ describe("contribution CRM client imports", () => {
     );
 
     for (const modulePath of clientGraphModulePaths) {
-      const source = readFileSync(modulePath, "utf8");
+      const source = readFileSync(modulePath, "utf-8");
       expect(source).not.toMatch(
         /from\s+"(?:next\/server|[^"]*shared\/http-errors)"/,
       );

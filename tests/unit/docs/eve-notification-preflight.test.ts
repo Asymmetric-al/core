@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const section =
-  readFileSync("docs/ops/release-job.md", "utf8")
+  readFileSync("docs/ops/release-job.md", "utf-8")
     .split("### Eve answers only a verified operator")[1]
     ?.split("\n### ")[0] ?? "";
 

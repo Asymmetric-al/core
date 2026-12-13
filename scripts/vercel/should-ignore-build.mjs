@@ -149,7 +149,7 @@ function listChangedFiles() {
   }
 
   const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
@@ -165,7 +165,7 @@ function listChangedFiles() {
     "git",
     ["-C", repoRoot, "diff", "--name-only", "-z", previous, "HEAD", "--"],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
@@ -190,7 +190,7 @@ function isRequestedQaPreviewBuild(app) {
   ) {
     try {
       const head = execFileSync("git", ["rev-parse", "HEAD"], {
-        encoding: "utf8",
+        encoding: "utf-8",
         stdio: ["ignore", "pipe", "pipe"],
       }).trim();
 
@@ -212,7 +212,7 @@ function isRequestedQaPreviewBuild(app) {
 function headMatches(marker) {
   try {
     const head = execFileSync("git", ["rev-parse", "HEAD"], {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
 

@@ -63,7 +63,7 @@ function extractPointerWhereRule(css: string): string {
 
 describe("packages/ui interactive pointer cursor (globals.css)", () => {
   it("declares a single :where() block with cursor: pointer after @layer base opens", () => {
-    const css = readFileSync(globalsCssPath, "utf8");
+    const css = readFileSync(globalsCssPath, "utf-8");
     expect(css).toMatch(/@layer base\s*\{/);
 
     const baseStart = css.indexOf("@layer base");
@@ -73,7 +73,7 @@ describe("packages/ui interactive pointer cursor (globals.css)", () => {
   });
 
   it("includes each documented selector in the :where() list", () => {
-    const css = readFileSync(globalsCssPath, "utf8");
+    const css = readFileSync(globalsCssPath, "utf-8");
     const block = extractPointerWhereRule(css);
     expect(block.length).toBeGreaterThan(0);
     expect(block).toMatch(/cursor:\s*pointer/);
@@ -84,7 +84,7 @@ describe("packages/ui interactive pointer cursor (globals.css)", () => {
   });
 
   it("does not use broad onclick or universal pointer on all elements for this pattern", () => {
-    const css = readFileSync(globalsCssPath, "utf8");
+    const css = readFileSync(globalsCssPath, "utf-8");
 
     // Allow [onclick] in comments only — strip line comments and block comments crudely for this assertion
     const noComments = css

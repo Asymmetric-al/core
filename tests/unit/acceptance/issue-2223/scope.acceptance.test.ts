@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const read = (f: string) => readFileSync(f, "utf8");
+const read = (f: string) => readFileSync(f, "utf-8");
 
 describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
   it("package.json keeps the verify:e2e, loop and test:e2e commands", () => {

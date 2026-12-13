@@ -677,7 +677,7 @@ describe("the SDK fixture's legal entity", () => {
   it("reads the fund on the caller's own token and checks both refusals", () => {
     const verifier = readFileSync(
       "tests/integration/supabase/client-runtime-verification.mjs",
-      "utf8",
+      "utf-8",
     );
 
     expect(verifier).toMatch(/Authorization: `Bearer \$\{token\}`/);

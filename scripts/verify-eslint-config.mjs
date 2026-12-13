@@ -164,7 +164,7 @@ async function verifyWorkspaceLintConfigs() {
       }
 
       const packageJson = JSON.parse(
-        await fs.readFile(packageJsonPath, "utf8"),
+        await fs.readFile(packageJsonPath, "utf-8"),
       );
 
       const lintScript = packageJson?.scripts?.lint;
@@ -212,7 +212,7 @@ async function verifyDisableCommentFormat() {
     let content;
 
     try {
-      content = await fs.readFile(filePath, "utf8");
+      content = await fs.readFile(filePath, "utf-8");
     } catch (error) {
       if (
         error &&
@@ -360,7 +360,7 @@ async function main() {
       JSON.parse(
         await fs.readFile(
           path.join(ROOT, "tooling/eslint-config/suppressions.json"),
-          "utf8",
+          "utf-8",
         ),
       ),
     );

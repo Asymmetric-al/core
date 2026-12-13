@@ -73,7 +73,7 @@ async function withSync(root: string) {
   return () =>
     spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 }
 
@@ -86,7 +86,7 @@ afterEach(async () => {
 describe("current official Stripe bundle adapters", () => {
   it("keeps exact reviewed hosted source fixture hashes without claiming a Git commit", async () => {
     const manifest = JSON.parse(
-      await readFile(path.join(source, "source-manifest.json"), "utf8"),
+      await readFile(path.join(source, "source-manifest.json"), "utf-8"),
     );
 
     expect(manifest.sourceIndexSha256).toBe(
@@ -111,7 +111,7 @@ describe("current official Stripe bundle adapters", () => {
       for (const name of ["stripe-best-practices", "upgrade-stripe"]) {
         const content = await readFile(
           path.join(root, runtime, "skills", name, "SKILL.md"),
-          "utf8",
+          "utf-8",
         );
 
         expect(content).toContain("packages/api/src/stripe/api-version.ts");
@@ -131,7 +131,7 @@ describe("current official Stripe bundle adapters", () => {
 
       const payments = await readFile(
         path.join(root, runtime, "skills/stripe-best-practices/SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       expect(payments).toContain("Preserve Core's quoted payment method");
@@ -144,7 +144,7 @@ describe("current official Stripe bundle adapters", () => {
 
     const before = await readFile(
       path.join(root, ".agents/skills/stripe-best-practices/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     const second = run();
@@ -152,7 +152,7 @@ describe("current official Stripe bundle adapters", () => {
     expect(
       await readFile(
         path.join(root, ".agents/skills/stripe-best-practices/SKILL.md"),
-        "utf8",
+        "utf-8",
       ),
     ).toBe(before);
   });
@@ -167,7 +167,7 @@ describe("current official Stripe bundle adapters", () => {
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const text = await readFile(
         path.join(root, runtime, "skills/upgrade-stripe/SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       expect(text).toContain("<!-- CORE-OVERLAY-START -->");
@@ -191,11 +191,11 @@ describe("current official Stripe bundle adapters", () => {
       ".agents/skills/stripe-best-practices/SKILL.md",
     );
 
-    const before = await readFile(file, "utf8");
+    const before = await readFile(file, "utf-8");
     const upgrade = path.join(root, ".agents/skills/upgrade-stripe/SKILL.md");
     await writeFile(
       upgrade,
-      (await readFile(upgrade, "utf8")).replace(
+      (await readFile(upgrade, "utf-8")).replace(
         "If the user specifies a target API version",
         "Unexpected vendor version-selection behavior",
       ),
@@ -203,6 +203,6 @@ describe("current official Stripe bundle adapters", () => {
     await expect(restoreStripeCoreGuidance(root)).rejects.toThrow(
       "Core Stripe adapter no longer matches",
     );
-    expect(await readFile(file, "utf8")).toBe(before);
+    expect(await readFile(file, "utf-8")).toBe(before);
   });
 });

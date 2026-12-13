@@ -191,7 +191,7 @@ export function validateHostedStartup({
     try {
       result = execute(tool, args, {
         cwd: workspaceRoot,
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         ...(input === undefined ? {} : { input }),
       });

@@ -26,7 +26,7 @@ describe("giving target boundaries", () => {
       false,
     );
     expect(
-      JSON.parse(readFileSync("packages/api/package.json", "utf8")).exports,
+      JSON.parse(readFileSync("packages/api/package.json", "utf-8")).exports,
     ).not.toHaveProperty("./admin/org-settings");
   });
 });

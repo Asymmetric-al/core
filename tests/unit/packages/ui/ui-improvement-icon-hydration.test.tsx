@@ -42,7 +42,7 @@ describe("active navigation icon hydration", () => {
       })));
     `,
       ],
-      { cwd: process.cwd(), encoding: "utf8" },
+      { cwd: process.cwd(), encoding: "utf-8" },
     ).trim();
     const serverElement = container.firstElementChild;
     const recoverableErrors: unknown[] = [];

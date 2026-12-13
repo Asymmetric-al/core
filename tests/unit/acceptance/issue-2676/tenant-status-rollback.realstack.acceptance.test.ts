@@ -29,7 +29,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
   let url: string;
   let created = false;
   let before: ReturnType<typeof captureFingerprint>;
-  const file = readFileSync(ROLLBACK, "utf8");
+  const file = readFileSync(ROLLBACK, "utf-8");
 
   const body = file.slice(
     file.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
@@ -53,7 +53,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
         "-f",
         path,
       ],
-      { encoding: "utf8", env, timeout: 120_000 },
+      { encoding: "utf-8", env, timeout: 120_000 },
     ).status;
   };
 

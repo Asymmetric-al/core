@@ -207,7 +207,7 @@ export async function probeLocale(
     let report: LocaleProbeReport | null = null;
 
     try {
-      report = JSON.parse(readFileSync(outFile, "utf8")) as LocaleProbeReport;
+      report = JSON.parse(readFileSync(outFile, "utf-8")) as LocaleProbeReport;
     } catch {
       report = null;
     }
@@ -227,5 +227,5 @@ export function runDigestUnitTestUnder(lang: string): Promise<ChildRun> {
 }
 
 export function readRepoFile(relativePath: string): string {
-  return readFileSync(path.join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(path.join(REPO_ROOT, relativePath), "utf-8");
 }

@@ -324,7 +324,7 @@ test.describe("production build", () => {
   }) => {
     const shell = readFileSync(
       path.join(process.cwd(), "apps/missionary/.next/server/app/tasks.html"),
-      "utf8",
+      "utf-8",
     );
 
     // The one shell holds no tenant at all (A15).

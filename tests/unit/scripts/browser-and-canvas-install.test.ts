@@ -50,7 +50,7 @@ function fixture() {
   ) {
     return spawnSync("bash", [resolve("scripts/github", script), ...args], {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: `${bin}:${process.env.PATH}`,
         HOME: root,
@@ -153,7 +153,7 @@ it.each([
   (_, anchor, replacement) => {
     const original = readFileSync(
       ".github/workflows/ci-integration.yml",
-      "utf8",
+      "utf-8",
     );
 
     const changed = original.replace(anchor, replacement);
@@ -237,16 +237,16 @@ exit "$2"`,
       );
 
       const uptime = () =>
-        Math.floor(Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]));
+        Math.floor(Number(readFileSync("/proc/uptime", "utf-8").split(" ")[0]));
 
       const before = uptime();
       expect(run("install-chromium.sh").status).toBe(status);
       const after = uptime();
       expect(
-        readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
+        readFileSync(join(root, "attempts"), "utf-8").trim().split("\n"),
       ).toHaveLength(attempts);
 
-      const deadlines = readFileSync(join(root, "apt.deadlines"), "utf8")
+      const deadlines = readFileSync(join(root, "apt.deadlines"), "utf-8")
         .trim()
         .split("\n")
         .map(Number);
@@ -258,7 +258,7 @@ exit "$2"`,
         expect(deadline).toBeLessThanOrEqual(after + 90);
       }
 
-      const calls = readFileSync(join(root, "apt.calls"), "utf8")
+      const calls = readFileSync(join(root, "apt.calls"), "utf-8")
         .trim()
         .split("\n");
 
@@ -351,10 +351,10 @@ exit "$2"`,
       const result = run("install-chromium.sh");
       expect(result.status, result.stderr).toBe(status);
       expect(
-        readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
+        readFileSync(join(root, "attempts"), "utf-8").trim().split("\n"),
       ).toHaveLength(2);
       expect(
-        readFileSync(join(root, "apt.calls"), "utf8").trim().split("\n"),
+        readFileSync(join(root, "apt.calls"), "utf-8").trim().split("\n"),
       ).toEqual(expectedCalls);
       expect(result.stderr).toMatch(reported);
     },
@@ -412,11 +412,11 @@ ${lockCheck}exit 0`,
 
       try {
         const result = run("install-chromium.sh");
-        holder = Number.parseInt(readFileSync(join(root, "holder"), "utf8"));
+        holder = Number.parseInt(readFileSync(join(root, "holder"), "utf-8"));
         expect(
           {
             status: result.status,
-            attempts: readFileSync(join(root, "attempts"), "utf8")
+            attempts: readFileSync(join(root, "attempts"), "utf-8")
               .trim()
               .split("\n").length,
             holderRunning: lockHolderRunning(holder),
@@ -478,10 +478,10 @@ cp fixture.tgz "$2"`,
     command("sha256sum", "cat >/dev/null");
     command("node", "exit 0");
     expect(run("canvas-prebuild.sh", ["stage"]).status).toBe(0);
-    expect(readFileSync(join(root, "curl.args"), "utf8")).toMatch(
+    expect(readFileSync(join(root, "curl.args"), "utf-8")).toMatch(
       /--retry [12] /,
     );
-    expect(readFileSync(join(root, "curl.args"), "utf8")).toMatch(
+    expect(readFileSync(join(root, "curl.args"), "utf-8")).toMatch(
       /--retry-max-time [1-9]\d* /,
     );
     const installed = join(root, "node_modules/canvas");
@@ -496,10 +496,10 @@ cp fixture.tgz "$2"`,
   });
 
   it("names the active release installer and its recovery in operational guidance", () => {
-    expect(readFileSync("docs/ops/release-job.md", "utf8")).toContain(
+    expect(readFileSync("docs/ops/release-job.md", "utf-8")).toContain(
       "Stage verified canvas prebuild",
     );
-    expect(readFileSync("docs/ai/rules/general.md", "utf8")).toContain(
+    expect(readFileSync("docs/ai/rules/general.md", "utf-8")).toContain(
       "canvas-prebuild.sh",
     );
   });

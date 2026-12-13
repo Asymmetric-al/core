@@ -51,17 +51,17 @@ afterEach(async () => {
 describe("reviewed Taste chart refresh repair", () => {
   it("repairs exact pinned upstream bytes into the reviewed safe asset and is idempotent", async () => {
     const { root, file } = await fixture();
-    expect(hash(await readFile(file, "utf8"))).toBe(
+    expect(hash(await readFile(file, "utf-8"))).toBe(
       "89071120bd09eb276d9e568bab433ed035ea8b3a1b72750a1fa204a63e3d4ab4",
     );
     await applyTasteChartCompatibility(root);
-    const repaired = await readFile(file, "utf8");
-    expect(repaired).toBe(await readFile(canonicalPath, "utf8"));
+    const repaired = await readFile(file, "utf-8");
+    expect(repaired).toBe(await readFile(canonicalPath, "utf-8"));
     // The only remaining HTML assignments clear containers with a fixed empty string.
     expect(repaired.match(/\.innerHTML\s*=/gu)).toHaveLength(5);
     expect(repaired.match(/\.innerHTML\s*=\s*"";/gu)).toHaveLength(5);
     await applyTasteChartCompatibility(root);
-    expect(await readFile(file, "utf8")).toBe(repaired);
+    expect(await readFile(file, "utf-8")).toBe(repaired);
   });
 
   it("uses trusted repository formatting without executing source-local config or lifecycle code", async () => {
@@ -83,8 +83,8 @@ describe("reviewed Taste chart refresh repair", () => {
     );
     await applyTasteChartCompatibility(root);
     await expect(readFile(marker)).rejects.toMatchObject({ code: "ENOENT" });
-    expect(await readFile(file, "utf8")).toBe(
-      await readFile(canonicalPath, "utf8"),
+    expect(await readFile(file, "utf-8")).toBe(
+      await readFile(canonicalPath, "utf-8"),
     );
   });
 
@@ -92,12 +92,12 @@ describe("reviewed Taste chart refresh repair", () => {
     "rejects %s before changing the source",
     async (kind) => {
       const { root, file } = await fixture();
-      const raw = await readFile(file, "utf8");
+      const raw = await readFile(file, "utf-8");
 
       const changed =
         kind === "upstream drift"
           ? raw.replace("function ring(", "function unreviewedRing(")
-          : (await readFile(canonicalPath, "utf8")) +
+          : (await readFile(canonicalPath, "utf-8")) +
             "\n// mixed stale copy\n" +
             raw;
 
@@ -106,7 +106,7 @@ describe("reviewed Taste chart refresh repair", () => {
       await expect(applyTasteChartCompatibility(root)).rejects.toThrow(
         /drifted or mixes upstream\/Core/u,
       );
-      expect(await readFile(file, "utf8")).toBe(changed);
+      expect(await readFile(file, "utf-8")).toBe(changed);
     },
   );
 
@@ -117,13 +117,13 @@ describe("reviewed Taste chart refresh repair", () => {
       const outside = await mkdtemp(path.join(repo, ".tmp/taste-outside-"));
       roots.push(outside);
       await cp(file, path.join(outside, "charts.js"));
-      const original = await readFile(path.join(outside, "charts.js"), "utf8");
+      const original = await readFile(path.join(outside, "charts.js"), "utf-8");
       await rm(path.join(root, "assets"), { recursive: true });
       await symlink(outside, path.join(root, "assets"), "dir");
       await expect(applyTasteChartCompatibility(root)).rejects.toThrow(
         /regular files\/directories/u,
       );
-      expect(await readFile(path.join(outside, "charts.js"), "utf8")).toBe(
+      expect(await readFile(path.join(outside, "charts.js"), "utf-8")).toBe(
         original,
       );
     },

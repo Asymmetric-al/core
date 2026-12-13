@@ -38,7 +38,7 @@ describe("release job: Vercel steps", () => {
         const result = spawnSync("git", args, {
           cwd: dir,
           env: gitEnv,
-          encoding: "utf8",
+          encoding: "utf-8",
           input,
           maxBuffer: 16 * 1024 * 1024,
         });
@@ -55,7 +55,7 @@ describe("release job: Vercel steps", () => {
       };
 
       const dataBlock = (content: string) =>
-        `data ${Buffer.byteLength(content, "utf8")}\n${content}`;
+        `data ${Buffer.byteLength(content, "utf-8")}\n${content}`;
 
       const longSegment = "segment-".repeat(16);
 
@@ -68,7 +68,7 @@ describe("release job: Vercel steps", () => {
       const adminPath = "apps/admin/app/caf\u00e9-page.tsx";
 
       const expectedDiffBytes = [...docsPaths, adminPath].reduce(
-        (total, filePath) => total + Buffer.byteLength(filePath, "utf8") + 1,
+        (total, filePath) => total + Buffer.byteLength(filePath, "utf-8") + 1,
         0,
       );
 
@@ -145,7 +145,7 @@ describe("release job: Vercel steps", () => {
         { request: request as unknown as typeof fetch },
       );
 
-      expect(readFileSync(outputFile, "utf8")).toBe("apps=admin,missionary\n");
+      expect(readFileSync(outputFile, "utf-8")).toBe("apps=admin,missionary\n");
       expect(logs).toEqual([
         `admin: build - changed app file: ${adminPath}`,
         "donor: skip - changed files do not affect this Vercel app",
@@ -180,7 +180,7 @@ describe("release job: Vercel steps", () => {
         const result = spawnSync("git", args, {
           cwd: dir,
           env: gitEnv,
-          encoding: "utf8",
+          encoding: "utf-8",
           input,
         });
 
@@ -196,7 +196,7 @@ describe("release job: Vercel steps", () => {
       };
 
       const dataBlock = (content: string) =>
-        `data ${Buffer.byteLength(content, "utf8")}\n${content}`;
+        `data ${Buffer.byteLength(content, "utf-8")}\n${content}`;
 
       git(["init", "-q", "-b", "production"]);
 
@@ -247,7 +247,7 @@ describe("release job: Vercel steps", () => {
         { request: request as unknown as typeof fetch },
       );
 
-      expect(readFileSync(outputFile, "utf8")).toBe("apps=admin\n");
+      expect(readFileSync(outputFile, "utf-8")).toBe("apps=admin\n");
       expect(logs).toEqual([
         "admin: build - changed app file: apps/admin/app/moved-note.ts",
         "donor: skip - changed files do not affect this Vercel app",
@@ -312,7 +312,7 @@ describe("release job: Vercel steps", () => {
         const result = spawnSync("git", args, {
           cwd: dir,
           env: gitEnv,
-          encoding: "utf8",
+          encoding: "utf-8",
           input,
         });
 
@@ -328,7 +328,7 @@ describe("release job: Vercel steps", () => {
       };
 
       const dataBlock = (content: string) =>
-        `data ${Buffer.byteLength(content, "utf8")}\n${content}`;
+        `data ${Buffer.byteLength(content, "utf-8")}\n${content}`;
 
       git(["init", "-q", "-b", "release"]);
 
@@ -385,7 +385,7 @@ describe("release job: Vercel steps", () => {
         { request: request as unknown as typeof fetch },
       );
 
-      expect(readFileSync(outputFile, "utf8")).toBe("apps=admin,donor\n");
+      expect(readFileSync(outputFile, "utf-8")).toBe("apps=admin,donor\n");
       expect(logs).toEqual([
         "admin: build - live commit is not an ancestor",
         "donor: build - could not determine ancestry",
@@ -402,7 +402,7 @@ describe("release job: Vercel steps", () => {
         { request: request as unknown as typeof fetch },
       );
 
-      expect(readFileSync(spawnErrOutput, "utf8")).toBe(
+      expect(readFileSync(spawnErrOutput, "utf-8")).toBe(
         "apps=admin,donor,missionary\n",
       );
       expect(spawnErrLogs).toEqual([

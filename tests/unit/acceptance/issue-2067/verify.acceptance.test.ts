@@ -121,7 +121,7 @@ describe("issue #2067 — DC2 --verify rejects attestation and digest tampering"
 
   it("DC2: rejects a proof whose digest does not match (one byte of the proofId changed, digest left as recorded)", async () => {
     const minted = await mintCleanProof();
-    const text = minted.bytes.toString("utf8");
+    const text = minted.bytes.toString("utf-8");
     const marker = `"proofId": "`;
     const at = text.indexOf(marker);
     expect(at).toBeGreaterThanOrEqual(0);
@@ -187,7 +187,7 @@ describe("issue #2067 — DC8 --verify compares the proof's environment with the
       existsSync(file),
       "#2066 acceptance suite (tests/unit/acceptance/issue-2066/) must be merged before #2067 can satisfy DC8",
     ).toBe(true);
-    const source = readFileSync(file, "utf8");
+    const source = readFileSync(file, "utf-8");
 
     const declaration =
       /\b(it|test)(\.fails)?\(\s*["'`]#2067 verify-env-mismatch/.exec(source);

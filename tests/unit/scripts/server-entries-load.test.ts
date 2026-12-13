@@ -85,7 +85,7 @@ function lastJsonLine(stdout: string, stderr: string): unknown {
 function loadUnderTheFlag(): Outcome {
   const run = spawnSync("bun", ["scripts/verify/server-entries-load.mjs"], {
     cwd: ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 16 * 1024 * 1024,
     env: { ...process.env, NODE_BINARY: process.execPath },
   });
@@ -96,7 +96,7 @@ function loadUnderTheFlag(): Outcome {
 function inBun(script: string, env: Record<string, string> = {}): unknown {
   const run = spawnSync("bun", ["-e", script], {
     cwd: ROOT,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 16 * 1024 * 1024,
     env: { ...process.env, GATE, NODE_BINARY: process.execPath, ...env },
   });
@@ -823,7 +823,7 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
       expect(outcome.failures).toEqual([
         expect.objectContaining({ name: "spawning", code: "LOAD_TIMEOUT" }),
       ]);
-      const grandchild = Number(readFileSync(pidFile, "utf8"));
+      const grandchild = Number(readFileSync(pidFile, "utf-8"));
       expect(grandchild).toBeGreaterThan(0);
       const reapTimeoutMs = 2_000;
       await vi.waitFor(

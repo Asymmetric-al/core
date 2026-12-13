@@ -582,7 +582,7 @@ describe("#2258 principal/** scans (criteria 1, 4, 5, 8, 10, 15, 17 S)", () => {
           `:!${H.PRINCIPAL_DIR}/**`,
           `:!${H.API_PRINCIPAL_DIR}/**`,
         ],
-        { encoding: "utf8" },
+        { encoding: "utf-8" },
       );
 
       expect([0, 1], `git grep: ${r.stderr}`).toContain(r.status);

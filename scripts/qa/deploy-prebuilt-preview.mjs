@@ -159,7 +159,7 @@ export function deployPrebuiltPreview({
       CORE_EVE_BUILD_MODE: "artifacts",
       VERCEL_FORCE_NO_COLOR: "1",
     },
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     maxBuffer: 32 * 1024 * 1024,
   };

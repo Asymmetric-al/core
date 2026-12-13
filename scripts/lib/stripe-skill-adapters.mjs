@@ -8,7 +8,7 @@ export async function restoreStripeCoreGuidance(repoRoot) {
   const data = JSON.parse(
     await readFile(
       path.join(repoRoot, "scripts/refresh-overlays/stripe-core-guidance.json"),
-      "utf8",
+      "utf-8",
     ),
   );
 
@@ -60,7 +60,7 @@ export async function restoreStripeCoreGuidance(repoRoot) {
       }
     }
 
-    const original = await readFile(file, "utf8");
+    const original = await readFile(file, "utf-8");
     const item = { file, original, content: original.replaceAll("\r\n", "\n") };
     planned.set(relative, item);
 
@@ -131,7 +131,7 @@ export async function restoreStripeCoreGuidance(repoRoot) {
   // Validate every current-source contract before publishing any source edit.
   for (const item of planned.values()) {
     if (item.content !== item.original) {
-      await writeFile(item.file, item.content, "utf8");
+      await writeFile(item.file, item.content, "utf-8");
     }
   }
 }

@@ -20,7 +20,7 @@ const GRANT_DOC_PATH =
   "docs/security/function-execute-grants/al-2677-audit-c1-portals.md";
 
 const readRepoFile = (rel: string) =>
-  readFileSync(path.join(ROOT, rel), "utf8");
+  readFileSync(path.join(ROOT, rel), "utf-8");
 
 function stripSqlComments(sql: string): string {
   return sql

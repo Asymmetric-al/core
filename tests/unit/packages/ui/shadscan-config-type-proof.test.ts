@@ -12,7 +12,7 @@ const source = ts.createSourceFile(
       "../../../../packages/ui/components/shadcn/data-table/data-table-responsive-types.ts",
       import.meta.url,
     ),
-    "utf8",
+    "utf-8",
   ),
   ts.ScriptTarget.Latest,
   true,

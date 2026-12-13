@@ -7,7 +7,7 @@ export function encodeMcpHeader(value) {
     return value;
   }
 
-  return `=?base64?${Buffer.from(value, "utf8").toString("base64")}?=`;
+  return `=?base64?${Buffer.from(value, "utf-8").toString("base64")}?=`;
 }
 
 const schemaMaps = new Set([

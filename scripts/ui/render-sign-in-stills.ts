@@ -135,7 +135,7 @@ const RENDER_IN_PAGE = `async (input) => {
 function lightMutedToken() {
   const css = readFileSync(
     path.join(repositoryRoot, "packages/ui/styles/globals.css"),
-    "utf8",
+    "utf-8",
   );
 
   const value = /--muted:\s*([^;]+);/.exec(css)?.[1]?.trim();

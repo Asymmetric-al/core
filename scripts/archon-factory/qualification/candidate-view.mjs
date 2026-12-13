@@ -18,7 +18,7 @@ export async function qualifyCandidateViews({ root, image }) {
 
   const git = (...args) =>
     execFileSync("/usr/bin/git", ["-C", repositoryDirectory, ...args], {
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 10_000,
       maxBuffer: 65_536,
       env: {
@@ -98,11 +98,11 @@ export async function qualifyCandidateViews({ root, image }) {
   assert.equal(checked.status, "passed");
   assert.equal(checked.cleanupConfirmed, true);
   assert.equal(
-    await readFile(path.join(repositoryDirectory, "source.txt"), "utf8"),
+    await readFile(path.join(repositoryDirectory, "source.txt"), "utf-8"),
     "unfinished\n",
   );
   assert.equal(
-    await readFile(path.join(repositoryDirectory, ".env"), "utf8"),
+    await readFile(path.join(repositoryDirectory, ".env"), "utf-8"),
     "synthetic-private-sentinel\n",
   );
   const blob = git("rev-parse", `${candidateSha}:source.txt`);

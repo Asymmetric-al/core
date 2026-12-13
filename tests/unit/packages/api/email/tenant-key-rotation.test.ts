@@ -63,7 +63,11 @@ function v1Value(secret: string, plain: string): string {
   const key = createHash("sha256").update(secret).digest();
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const payload = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+
+  const payload = Buffer.concat([
+    cipher.update(plain, "utf-8"),
+    cipher.final(),
+  ]);
 
   return [
     "v1",
@@ -881,7 +885,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           ...args,
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: {
             PATH: process.env.PATH,
             NODE_ENV: "production",

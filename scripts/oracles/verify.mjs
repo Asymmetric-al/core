@@ -85,7 +85,7 @@ function ledgerFileProblems(root, file, ids) {
     return [];
   }
 
-  const ledger = JSON.parse(readFileSync(path.join(root, ledgerFile), "utf8"));
+  const ledger = JSON.parse(readFileSync(path.join(root, ledgerFile), "utf-8"));
   const form = ledgerProblems(ledger);
 
   const laws = Array.isArray(ledger?.gaps)
@@ -168,7 +168,7 @@ export async function verifyOracles(root = repositoryRoot) {
     } else {
       problems.push(
         ...companionProblems(
-          readFileSync(path.join(root, companion), "utf8"),
+          readFileSync(path.join(root, companion), "utf-8"),
           properties.filter((property) => property.problems.length === 0),
         ).map((problem) => `${companion}: ${problem}`),
       );
@@ -269,7 +269,7 @@ export async function changedSourceNotes(root, changedFiles) {
 
   const deltas = activeDeltas(root).map((delta) => ({
     ...delta,
-    touched: touchedRequirements(readFileSync(delta.file, "utf8")),
+    touched: touchedRequirements(readFileSync(delta.file, "utf-8")),
   }));
 
   const notes = [];
@@ -313,7 +313,7 @@ export async function changedSourceNotes(root, changedFiles) {
 function git(root, args) {
   const run = spawnSync("git", args, {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 

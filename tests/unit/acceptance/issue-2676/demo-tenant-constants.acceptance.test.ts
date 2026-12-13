@@ -11,7 +11,7 @@ const SEED_TENANT_ID = "00000000-0000-0000-0000-000000000001";
 function gitGrepFiles(args: string[]): string[] {
   const result = spawnSync("git", ["grep", "-l", "-z", ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   if (result.status === 1) {
@@ -125,7 +125,7 @@ describe("AL-2676 (plan :939): no demo-organization constant in code that ships"
         /\.(ts|tsx|js|mjs|cjs|mts)$/.test(path) &&
         wildcardReexportsAuthConstants(
           path,
-          readFileSync(`${root}${path}`, "utf8"),
+          readFileSync(`${root}${path}`, "utf-8"),
         ),
     );
 

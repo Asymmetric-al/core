@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { expect, it } from "vitest";
 
 const source = (path: string) =>
-  readFileSync(resolve("apps/admin/app/(app)/support", path), "utf8");
+  readFileSync(resolve("apps/admin/app/(app)/support", path), "utf-8");
 
 it("keeps metadata in server route wrappers", () => {
   for (const route of [
@@ -32,7 +32,7 @@ it("loads the current compact four-metric inbox geometry", () => {
     resolve(
       "apps/admin/features/support-hub/components/SupportInboxSkeleton.tsx",
     ),
-    "utf8",
+    "utf-8",
   );
 
   expect(skeleton).toContain('role="status"');
@@ -47,7 +47,7 @@ it("uses the settings navigation label as the page heading and leaves breadcrumb
     resolve(
       "apps/admin/features/support-hub/components/workspace/SupportWorkspaceShell.tsx",
     ),
-    "utf8",
+    "utf-8",
   );
 
   expect(shell).toContain("supportPageLabel(pathname)");

@@ -338,7 +338,7 @@ describe("useWorkerFeedPageView initial loads", () => {
   it("keeps initial feed loads inside the effect so set-state-in-effect stays clean", () => {
     const source = readFileSync(
       "apps/missionary/app/feed/use-worker-feed-page-view.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain("const loadInitialPosts = async");

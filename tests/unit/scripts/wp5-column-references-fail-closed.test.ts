@@ -1206,7 +1206,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
           import.meta.url,
         ),
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source.match(/[^\t\n\r -~]/g) ?? []).toEqual([]);
@@ -1268,7 +1268,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 
     const seed = readFileSync(
       fileURLToPath(new URL(`../../../${seedPath}`, import.meta.url)),
-      "utf8",
+      "utf-8",
     );
 
     const entry = RELEASE_12_RETIREMENT_LIST.filter(
@@ -1400,7 +1400,7 @@ describe("WP5 scanner, fifth review: each shape the review named is read as Post
 
     const seed = readFileSync(
       fileURLToPath(new URL(`../../../${file}`, import.meta.url)),
-      "utf8",
+      "utf-8",
     );
 
     const entries = RELEASE_12_RETIREMENT_LIST.filter(

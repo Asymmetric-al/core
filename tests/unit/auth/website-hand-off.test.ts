@@ -255,9 +255,9 @@ describe("GET /auth/hand-off binds the entry Site on Core's donor name", () => {
     expect(
       await handOff.readEntrySite(get(CORE, "/forgot-password", pair)),
     ).toEqual({ siteId: SITE_A, tenantId: TENANT_A });
-    expect(Buffer.from(pair.split(".")[2]!, "base64url").toString("utf8")).toBe(
-      "",
-    );
+    expect(
+      Buffer.from(pair.split(".")[2]!, "base64url").toString("utf-8"),
+    ).toBe("");
   });
 });
 

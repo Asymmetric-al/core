@@ -59,7 +59,7 @@ const PORT = Number(process.env.SUPABASE_STUB_PORT ?? 33998);
 
 function loadFixtures() {
   return JSON.parse(
-    readFileSync(new URL("./tenant-people.json", import.meta.url), "utf8"),
+    readFileSync(new URL("./tenant-people.json", import.meta.url), "utf-8"),
   );
 }
 
@@ -90,7 +90,7 @@ reset();
 function claimsOf(token) {
   try {
     return JSON.parse(
-      Buffer.from(token.split(".")[1], "base64url").toString("utf8"),
+      Buffer.from(token.split(".")[1], "base64url").toString("utf-8"),
     );
   } catch {
     return null;

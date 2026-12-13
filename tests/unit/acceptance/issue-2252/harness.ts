@@ -112,7 +112,7 @@ export const CI_STEP = {
 };
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>

@@ -30,7 +30,7 @@ function tokensOf(block: string): Record<string, string> {
 function shared(selector: string): Record<string, string> {
   const css = readFileSync(
     new URL("../../../packages/ui/styles/globals.css", import.meta.url),
-    "utf8",
+    "utf-8",
   );
 
   const blocks = [...css.matchAll(/^([^\s{][^{]*)\{([\s\S]*?)^\}/gm)].filter(

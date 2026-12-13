@@ -106,7 +106,7 @@ export async function presentSites(payload, sites, { log = console.log } = {}) {
 
 async function main() {
   assertSweepTarget();
-  const sites = readSweepInput(readFileSync(0, "utf8"));
+  const sites = readSweepInput(readFileSync(0, "utf-8"));
 
   if (sites.length === 0) {
     return;

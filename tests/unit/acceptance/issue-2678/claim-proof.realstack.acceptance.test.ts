@@ -33,7 +33,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const token = () => randomBytes(32).toString("base64url");
-const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
+const digest = (t: string) => createHash("sha256").update(t, "utf-8").digest();
 const RECEIVED = [{ r: { status: "received" } }];
 const REFUSED = [{ r: { status: "refused" } }];
 const LINKED = [{ r: { status: "linked" } }];

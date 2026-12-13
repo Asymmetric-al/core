@@ -397,7 +397,7 @@ $$;
 
 function settingsFromRepository() {
   return readApiSettings(
-    readFileSync(path.join(repoRoot, "supabase", "config.toml"), "utf8"),
+    readFileSync(path.join(repoRoot, "supabase", "config.toml"), "utf-8"),
   );
 }
 
@@ -429,7 +429,7 @@ function readState(file) {
     return { containers: [], networks: [] };
   }
 
-  return JSON.parse(readFileSync(file, "utf8"));
+  return JSON.parse(readFileSync(file, "utf-8"));
 }
 
 function writeState(file, state) {
@@ -440,7 +440,7 @@ function run(command, args, { env, input, quiet } = {}) {
   const result = spawnSync(command, args, {
     cwd: repoRoot,
     env: env ?? process.env,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     ...(input === undefined ? {} : { input }),
     stdio: [

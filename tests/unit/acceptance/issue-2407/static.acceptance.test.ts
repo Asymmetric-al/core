@@ -392,7 +392,7 @@ describe("#2407a static contract [A]", () => {
     const r = spawnSync(
       "node",
       ["scripts/verify/service-role-client-gate.mjs"],
-      { encoding: "utf8", timeout: 120_000 },
+      { encoding: "utf-8", timeout: 120_000 },
     );
 
     expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-2000)).toBe(0);

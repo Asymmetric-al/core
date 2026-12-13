@@ -99,28 +99,28 @@ it("installs generic native roles in both homes and copies exact skill bytes wit
 
   for (const destination of [path.join(f.home, ".codex"), f.codexHome]) {
     expect(
-      readFileSync(path.join(destination, "config.toml"), "utf8"),
+      readFileSync(path.join(destination, "config.toml"), "utf-8"),
     ).toContain(
       `config_file = ${JSON.stringify(path.join(destination, "agents/builder.toml"))}`,
     );
     expect(readFileSync(path.join(destination, "agents/builder.toml"))).toEqual(
       readFileSync(path.join(f.sourceRoot, ".codex/agents/builder.toml")),
     );
-    expect(readFileSync(path.join(destination, "AGENTS.md"), "utf8")).toContain(
-      "Generic policy",
-    );
+    expect(
+      readFileSync(path.join(destination, "AGENTS.md"), "utf-8"),
+    ).toContain("Generic policy");
   }
 
   expect(
     readFileSync(
       path.join(f.home, ".agents/skills/samson-factory/SKILL.md"),
-      "utf8",
+      "utf-8",
     ),
   ).toBe("Generic skill\r\n");
   expect(
     readFileSync(
       path.join(f.home, ".agents/skills/samson-factory/references/protocol.md"),
-      "utf8",
+      "utf-8",
     ),
   ).toBe("Generic protocol\n");
   expect(snapshot(f.sourceRoot)).toEqual(before);
@@ -138,11 +138,11 @@ it("preserves unrelated config and policy while replacing only owned blocks", ()
     "Personal policy\n<!-- BEGIN Samson coordination policy -->\nOld policy\n<!-- END Samson coordination policy -->\nTrailing policy\n",
   );
   installNative(f);
-  const config = readFileSync(path.join(f.codexHome, "config.toml"), "utf8");
+  const config = readFileSync(path.join(f.codexHome, "config.toml"), "utf-8");
   expect(config).toMatch(/^model = "personal"\n/);
   expect(config).toMatch(/\n\[other\]\nvalue = 7\n$/);
   expect(config).not.toContain("old.toml");
-  expect(readFileSync(path.join(f.codexHome, "AGENTS.md"), "utf8")).toBe(
+  expect(readFileSync(path.join(f.codexHome, "AGENTS.md"), "utf-8")).toBe(
     "Personal policy\n<!-- BEGIN Samson coordination policy -->\nGeneric policy\n<!-- END Samson coordination policy -->\nTrailing policy\n",
   );
 });
@@ -364,7 +364,10 @@ it("rejects syntactically malformed source, role and destination TOML before any
     mkdirSync(path.dirname(file), { recursive: true });
 
     if (location === "source") {
-      writeFileSync(file, readFileSync(file, "utf8") + 'model = "unterminated');
+      writeFileSync(
+        file,
+        readFileSync(file, "utf-8") + 'model = "unterminated',
+      );
     } else {
       writeFileSync(file, 'model = "unterminated');
     }
@@ -410,7 +413,7 @@ it("keeps original bytes and cleans staging files when atomic writes or renames 
       ".codex/config.toml",
       readFileSync(
         path.join(f.sourceRoot, ".codex/config.toml"),
-        "utf8",
+        "utf-8",
       ).replace("max_threads = 3", "max_threads = 4"),
     );
     const before = snapshot(f.home);
@@ -457,15 +460,15 @@ itPosix("preserves existing permissions when replacing changed files", () => {
   chmodSync(skill, 0o600);
   f.put(
     ".codex/config.toml",
-    readFileSync(path.join(f.sourceRoot, ".codex/config.toml"), "utf8").replace(
-      "max_threads = 3",
-      "max_threads = 4",
-    ),
+    readFileSync(
+      path.join(f.sourceRoot, ".codex/config.toml"),
+      "utf-8",
+    ).replace("max_threads = 3", "max_threads = 4"),
   );
   f.put("docs/ai/skills/samson-factory/SKILL.md", "Changed skill\n");
   installNative(f);
-  expect(readFileSync(config, "utf8")).toContain("max_threads = 4");
-  expect(readFileSync(skill, "utf8")).toBe("Changed skill\n");
+  expect(readFileSync(config, "utf-8")).toContain("max_threads = 4");
+  expect(readFileSync(skill, "utf-8")).toBe("Changed skill\n");
   expect(statSync(config).mode & 0o777).toBe(0o640);
   expect(statSync(skill).mode & 0o777).toBe(0o600);
 });
@@ -502,10 +505,10 @@ itPosix(
     symlinkSync(target, f.codexHome, "dir");
     installNative(f);
     expect(lstatSync(f.codexHome).isSymbolicLink()).toBe(true);
-    expect(readFileSync(path.join(target, "config.toml"), "utf8")).toMatch(
+    expect(readFileSync(path.join(target, "config.toml"), "utf-8")).toMatch(
       /^model = "personal"\n/,
     );
-    expect(readFileSync(path.join(target, "config.toml"), "utf8")).toContain(
+    expect(readFileSync(path.join(target, "config.toml"), "utf-8")).toContain(
       "max_threads = 3",
     );
     expect(statSync(path.join(target, "config.toml")).mode & 0o777).toBe(0o640);
@@ -530,7 +533,7 @@ itPosix(
     expect(readFileSync(path.join(f.codexHome, "config.toml"))).toEqual(
       readFileSync(path.join(target, "config.toml")),
     );
-    expect(readFileSync(path.join(target, "config.toml"), "utf8")).toContain(
+    expect(readFileSync(path.join(target, "config.toml"), "utf-8")).toContain(
       `config_file = ${JSON.stringify(path.join(target, "agents/builder.toml"))}`,
     );
     const before = snapshot(f.home);
@@ -610,7 +613,7 @@ itPosix.each(linkedDirectories)(
       ".codex/config.toml",
       readFileSync(
         path.join(f.sourceRoot, ".codex/config.toml"),
-        "utf8",
+        "utf-8",
       ).replace("max_threads = 3", "max_threads = 4"),
     );
     const external = path.join(path.dirname(f.sourceRoot), "unrelated-assets");

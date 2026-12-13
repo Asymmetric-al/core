@@ -92,9 +92,9 @@ export const runProcess: ProcessRunner = (argv, options) =>
       }
 
       if (target === "stdout") {
-        stdout += chunk.toString("utf8");
+        stdout += chunk.toString("utf-8");
       } else {
-        stderr += chunk.toString("utf8");
+        stderr += chunk.toString("utf-8");
       }
     };
 

@@ -62,7 +62,7 @@ export async function applyTastePreviewCompatibility(targetRoot) {
   const config = JSON.parse(
     await readFile(
       await regular(overlayRoot, "taste-preview-safety.json"),
-      "utf8",
+      "utf-8",
     ),
   );
 
@@ -78,7 +78,7 @@ export async function applyTastePreviewCompatibility(targetRoot) {
     }
 
     const file = await regular(targetRoot, entry.path);
-    const original = await readFile(file, "utf8");
+    const original = await readFile(file, "utf-8");
 
     const normalized = await formatSource(
       file,
@@ -96,7 +96,7 @@ export async function applyTastePreviewCompatibility(targetRoot) {
 
     const template = await readFile(
       await regular(overlayRoot, entry.template),
-      "utf8",
+      "utf-8",
     );
 
     if (digest(template) !== entry.coreHash) {
@@ -122,7 +122,7 @@ export async function applyTastePreviewCompatibility(targetRoot) {
         continue;
       }
 
-      plan = { file, content: await readFile(file, "utf8") };
+      plan = { file, content: await readFile(file, "utf-8") };
       documentPlans.set(entry.path, plan);
     }
 

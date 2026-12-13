@@ -50,15 +50,15 @@ it("formats extracted currency rows before replacing the generated file", async 
   const run = () =>
     spawnSync(process.execPath, [script, "input.ts"], {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 
   const first = run();
   expect(first.status, first.stderr).toBe(0);
-  const bytes = await readFile(target, "utf8");
+  const bytes = await readFile(target, "utf-8");
   expect(bytes).toContain("  currency_metadata: { Row: { code: string } };\n");
   expect(run().status).toBe(0);
-  expect(await readFile(target, "utf8")).toBe(bytes);
+  expect(await readFile(target, "utf-8")).toBe(bytes);
   const shadow = path.join(root, "node_modules/oxfmt");
   await mkdir(shadow, { recursive: true });
   await writeFile(
@@ -68,7 +68,7 @@ it("formats extracted currency rows before replacing the generated file", async 
   const missing = run();
   expect(missing.status).toBe(1);
   expect(missing.stderr).toMatch(/oxfmt/i);
-  expect(await readFile(target, "utf8")).toBe(bytes);
+  expect(await readFile(target, "utf-8")).toBe(bytes);
 });
 
 it("removes only the obsolete Payload header, once, and validates both maps before publishing", async () => {
@@ -92,11 +92,11 @@ it("removes only the obsolete Payload header, once, and validates both maps befo
     spawnSync(
       process.execPath,
       [path.resolve("scripts/dev/postprocess-payload-importmap.mjs")],
-      { cwd: root, encoding: "utf8" },
+      { cwd: root, encoding: "utf-8" },
     );
 
   expect(run().status).toBe(1);
-  expect(await readFile(maps[0], "utf8")).toBe(source);
+  expect(await readFile(maps[0], "utf-8")).toBe(source);
   await writeFile(maps[1], "/* keep */\nexport const importMap = {a:1}\n");
 
   for (let pass = 0; pass < 2; pass++) {
@@ -104,7 +104,7 @@ it("removes only the obsolete Payload header, once, and validates both maps befo
     expect(result.status, result.stderr).toBe(0);
 
     for (const file of maps) {
-      expect(await readFile(file, "utf8")).toBe(
+      expect(await readFile(file, "utf-8")).toBe(
         "/* keep */\n/** @type {Record<string, unknown>} */\nexport const importMap = { a: 1 };\n",
       );
     }

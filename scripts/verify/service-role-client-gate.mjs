@@ -739,7 +739,7 @@ export function listScannedFiles(root = repoRoot) {
       "--",
       ...SCAN_ROOTS,
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   );
 
   if (r.status !== 0) {
@@ -1023,7 +1023,7 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
 
   for (const file of listScannedFiles(root)) {
     const { sites, reexports, callerImports, fileImports, reexportTargets } =
-      scanSource(file, readFileSync(path.join(root, file), "utf8"));
+      scanSource(file, readFileSync(path.join(root, file), "utf-8"));
 
     for (const s of sites) {
       found.sites.push({ file, ...s });
@@ -1048,7 +1048,7 @@ export function runServiceRoleClientGate({ root = repoRoot } = {}) {
 
   try {
     allowlist = JSON.parse(
-      readFileSync(path.join(root, ALLOWLIST_PATH), "utf8"),
+      readFileSync(path.join(root, ALLOWLIST_PATH), "utf-8"),
     );
   } catch (error) {
     allowlist = new Error(error.message);
@@ -1175,7 +1175,7 @@ const USAGE =
   "Usage: node scripts/verify/service-role-client-gate.mjs [--base <git ref>] [--require-base]";
 
 const gitAt = (root, args) =>
-  spawnSync("git", args, { cwd: root, encoding: "utf8" });
+  spawnSync("git", args, { cwd: root, encoding: "utf-8" });
 
 const gitError = (r) =>
   String(r.stderr || r.error?.message || `git exited ${r.status}`).trim();

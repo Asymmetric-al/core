@@ -88,10 +88,10 @@ describe("deployment discipline verifier", () => {
   it("keeps the required production E2E gate bounded for CI spend control", () => {
     const workflow = readFileSync(
       ".github/workflows/ci-integration.yml",
-      "utf8",
+      "utf-8",
     );
 
-    const packageJson = JSON.parse(readFileSync("package.json", "utf8")) as {
+    const packageJson = JSON.parse(readFileSync("package.json", "utf-8")) as {
       scripts: Record<string, string>;
     };
 
@@ -137,7 +137,7 @@ describe("deployment discipline verifier", () => {
   it("accepts the source-controlled app Vercel configs", () => {
     for (const appProject of projects) {
       const config = JSON.parse(
-        readFileSync(appProject.vercelConfigPath, "utf8"),
+        readFileSync(appProject.vercelConfigPath, "utf-8"),
       );
 
       const checks = validateLocalVercelConfig({

@@ -77,7 +77,7 @@ async function updateHashes(repoRoot, names) {
     false,
   );
 
-  const audit = JSON.parse(await readFile(auditPath, "utf8"));
+  const audit = JSON.parse(await readFile(auditPath, "utf-8"));
 
   if (audit.schemaVersion !== 1 || !Array.isArray(audit.skills)) {
     throw new Error("Unsupported skill source audit schema");

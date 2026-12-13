@@ -1281,7 +1281,7 @@ describe.skipIf(!ADMIN_URL)(
         }));
 
       const asLogin = (g: { user: string }, key: string) =>
-        `login:${g.user}:${createHash("sha256").update(key, "utf8").digest("hex")}`;
+        `login:${g.user}:${createHash("sha256").update(key, "utf-8").digest("hex")}`;
 
       async function asGuest(sql: string, params: unknown[]) {
         await role(db, null);
@@ -1427,7 +1427,7 @@ describe.skipIf(!ADMIN_URL)(
           await db.query("SET LOCAL session_replication_role = replica");
           await db.query(
             "UPDATE public.donation_intake_requests SET key_digest = $2 WHERE donation_id = $1",
-            [storedId, createHash("sha256").update(key, "utf8").digest("hex")],
+            [storedId, createHash("sha256").update(key, "utf-8").digest("hex")],
           );
           await db.query("SET LOCAL session_replication_role = origin");
           const storedKey = await keyRow(storedId);

@@ -44,7 +44,7 @@ const URL_ = process.env.DATABASE_URL ?? "";
 const MANIFEST = JSON.parse(
   readFileSync(
     path.join(ROOT, "docs/security/field-policies/manifest.json"),
-    "utf8",
+    "utf-8",
   ),
 ) as {
   surfaces: string[];
@@ -149,7 +149,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       q(
         "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database();",
       ),
-    ).toBe("UTF8");
+    ).toBe("utf-8");
   });
   it("criterion 3: email_normalized is generated, follows UPDATE and rejects direct writes", () => {
     expect(
@@ -274,7 +274,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
     const census = spawnSync(
       process.execPath,
       ["scripts/verify/field-policy-census.mjs"],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf-8" },
     );
 
     expect(census.status, census.stderr).toBe(0);

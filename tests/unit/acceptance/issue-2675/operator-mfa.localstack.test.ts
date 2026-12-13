@@ -51,7 +51,7 @@ it.runIf(REQUIRED && !READY)(
 /** The claims of an access token, unverified: what Auth says it issued. */
 function claims(token: string): Record<string, unknown> {
   return JSON.parse(
-    Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+    Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
   ) as Record<string, unknown>;
 }
 
@@ -293,7 +293,7 @@ describe.skipIf(!READY)(
           "Second-factor proof on a local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
@@ -468,7 +468,7 @@ describe.skipIf(!READY)(
           "Factor and refresh proof on a local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
@@ -722,7 +722,7 @@ describe.skipIf(!READY)(
           "Operator reads proof on a local stack",
         ],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 60_000,
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },

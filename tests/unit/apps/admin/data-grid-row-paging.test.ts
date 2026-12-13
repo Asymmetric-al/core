@@ -27,7 +27,7 @@ describe("Admin data grids and row paging", () => {
     // or opts out of paging with `manualPagination: true` so every row
     // renders. Otherwise rows after the tenth vanish with no pager.
     const grids = sourceFiles("apps/admin").filter((path) =>
-      readFileSync(join(root, path), "utf8").includes(
+      readFileSync(join(root, path), "utf-8").includes(
         "features: dataGridFeatures",
       ),
     );
@@ -35,7 +35,7 @@ describe("Admin data grids and row paging", () => {
     expect(grids.length).toBeGreaterThan(10);
 
     const unpaged = grids.filter((path) => {
-      const source = readFileSync(join(root, path), "utf8");
+      const source = readFileSync(join(root, path), "utf-8");
       const pager = /^\s*pagination=\{/m.test(source);
       const allRows = /manualPagination:\s*true/.test(source);
 

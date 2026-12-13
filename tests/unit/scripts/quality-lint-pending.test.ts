@@ -86,7 +86,7 @@ describe("pending lint policy", () => {
         "--base",
         "pl1-nonexistent-control-20261120",
       ],
-      { cwd: root, encoding: "utf8", shell: false },
+      { cwd: root, encoding: "utf-8", shell: false },
     );
 
     expect(run.status, run.stderr).toBe(2);
@@ -104,7 +104,7 @@ describe("pending lint policy", () => {
       ["node_modules/oxlint/bin/oxlint", "--rules", "--format", "json"],
       {
         cwd: root,
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         maxBuffer: 64 * 1024 * 1024,
       },
@@ -652,7 +652,7 @@ it(
           ],
           {
             cwd: directory,
-            encoding: "utf8",
+            encoding: "utf-8",
             env: { ...process.env, CORE_LINT_AUDIT_PENDING: raw ? "1" : "0" },
             shell: false,
           },
@@ -731,7 +731,7 @@ it(
       const typed = spawnSync(
         process.execPath,
         ["tooling/quality/lint.mts", "--typed", "--format", "json", fixtures],
-        { cwd: directory, encoding: "utf8", shell: false },
+        { cwd: directory, encoding: "utf-8", shell: false },
       );
 
       expect(typed.status, typed.stderr || typed.stdout.slice(0, 1200)).toBe(1);

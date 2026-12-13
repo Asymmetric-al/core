@@ -286,7 +286,7 @@ export async function readFactoryPolicy(file: string): Promise<FactoryPolicy> {
   let text: string;
 
   try {
-    text = await readFile(file, "utf8");
+    text = await readFile(file, "utf-8");
   } catch {
     return {
       owners: null,

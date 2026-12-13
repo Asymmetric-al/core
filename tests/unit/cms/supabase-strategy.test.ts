@@ -150,7 +150,7 @@ describe("test 8: the Web Studio strategy reads Core once and links the login th
     expect(supabase.createSupabaseClient.mock.calls[0]?.[1]).toBe("anon-key");
     expect(payload.create).not.toHaveBeenCalled();
     expect(payload.update).not.toHaveBeenCalled();
-    const source = readFileSync(STRATEGY, "utf8");
+    const source = readFileSync(STRATEGY, "utf-8");
     expect(source).not.toMatch(
       /SERVICE_ROLE_KEY|@supabase\/supabase-js|"tenants"|findOrCreateCmsTenant|findOrSyncCmsUser/,
     );

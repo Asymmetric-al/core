@@ -271,7 +271,7 @@ function recordFailedApp(app, env = process.env) {
 /** The debug rebuilds a failure-only CI step should run, with the reason. */
 export function planDebugPrerender({
   env = process.env,
-  read = (file) => readFileSync(file, "utf8"),
+  read = (file) => readFileSync(file, "utf-8"),
 } = {}) {
   const file = failedAppsRecordPath(env);
 
@@ -348,7 +348,7 @@ function isNextBuildRunning() {
     processListCommand.command,
     processListCommand.args,
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     },
   );

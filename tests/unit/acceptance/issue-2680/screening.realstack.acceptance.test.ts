@@ -1942,7 +1942,7 @@ describe.skipIf(!ADMIN_URL)(
             donor,
             login.email,
             login.user,
-            createHash("sha256").update(token, "utf8").digest(),
+            createHash("sha256").update(token, "utf-8").digest(),
           ],
         );
         await race([sessB, sessA], async () => {

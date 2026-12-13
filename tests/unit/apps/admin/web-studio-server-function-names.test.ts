@@ -40,7 +40,7 @@ function calledNames() {
   const unnamed: string[] = [];
 
   for (const file of SOURCES.flatMap((dir) => sourceFiles(join(ROOT, dir)))) {
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
     const names = [...text.matchAll(NAMED_CALL)].map(([, name]) => name!);
     const where = relative(ROOT, file);
 
@@ -67,7 +67,7 @@ function payloadServerFunctions(): Set<string> {
 
   const text = readFileSync(
     resolve("@payloadcms/ui/utilities/serverFunctionRegistry"),
-    "utf8",
+    "utf-8",
   );
 
   const start = text.indexOf("sharedServerFunctions = {");

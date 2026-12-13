@@ -227,7 +227,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
   it("is re-exported by the app route and imports nothing of the service-key lane", () => {
     const route = readFileSync(
       "apps/admin/app/api/admin/eve/launch-readiness/operators/route.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(route.trim()).toBe(
@@ -236,7 +236,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
 
     const handler = readFileSync(
       "packages/api/src/eve/launch-readiness/operators.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(handler).toMatch(/withOperation\(/);
@@ -248,7 +248,7 @@ describe("GET /api/admin/eve/launch-readiness/operators (WP2c rest)", () => {
   it("F7 (review of #2855): calls the session client's own rpc, with no double cast, and parses the answer by a schema", () => {
     const handler = readFileSync(
       "packages/api/src/eve/launch-readiness/operators.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(handler).not.toMatch(/as unknown as/);

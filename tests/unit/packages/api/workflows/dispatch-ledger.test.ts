@@ -1639,7 +1639,7 @@ describe("workflow dispatch ledger migration", () => {
       "../../../../../supabase/migrations/20260611134500_workflow_dispatch_ledger.sql",
       import.meta.url,
     ),
-    "utf8",
+    "utf-8",
   );
 
   it("scopes dispatch request idempotency by tenant", () => {

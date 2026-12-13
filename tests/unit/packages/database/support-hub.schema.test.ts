@@ -222,7 +222,7 @@ describe("supportInboxSchema email fields", () => {
 
 describe("shared clock schema ownership", () => {
   it("exports a single named clock schema instead of copying the regex", () => {
-    const schemaSource = readFileSync(schemaPath, "utf8");
+    const schemaSource = readFileSync(schemaPath, "utf-8");
 
     const apiSchemasPath = fileURLToPath(
       new URL(
@@ -238,8 +238,8 @@ describe("shared clock schema ownership", () => {
       ),
     );
 
-    const apiSchemas = readFileSync(apiSchemasPath, "utf8");
-    const storeSource = readFileSync(storePath, "utf8");
+    const apiSchemas = readFileSync(apiSchemasPath, "utf-8");
+    const storeSource = readFileSync(storePath, "utf-8");
 
     expect(schemaSource).toContain("export const supportClockTimeSchema");
     expect(schemaSource).toContain("export function normalizeSupportClockTime");
@@ -256,7 +256,7 @@ describe("shared clock schema ownership", () => {
 
 describe("shared holiday date schema ownership", () => {
   it("uses the same date validator for collection and save inputs", () => {
-    const schemaSource = readFileSync(schemaPath, "utf8");
+    const schemaSource = readFileSync(schemaPath, "utf-8");
 
     const apiSchemasPath = fileURLToPath(
       new URL(
@@ -272,8 +272,8 @@ describe("shared holiday date schema ownership", () => {
       ),
     );
 
-    const apiSchemas = readFileSync(apiSchemasPath, "utf8");
-    const storeSource = readFileSync(storePath, "utf8");
+    const apiSchemas = readFileSync(apiSchemasPath, "utf-8");
+    const storeSource = readFileSync(storePath, "utf-8");
 
     expect(schemaSource).toContain("export const supportHolidayDateSchema");
     expect(apiSchemas).toContain("supportHolidayDateSchema");

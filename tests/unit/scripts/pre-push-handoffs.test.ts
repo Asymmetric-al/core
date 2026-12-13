@@ -38,7 +38,7 @@ function git(cwd: string, args: string[], env = process.env): string {
 
   const result = spawnSync("git", args, {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: isolatedEnv,
   });
 
@@ -87,7 +87,7 @@ describe("feature branch handoffs", () => {
     mkdirSync(child);
     git(parent, ["init", "-q"]);
     const configPath = path.join(parent, ".git", "config");
-    const configBefore = readFileSync(configPath, "utf8");
+    const configBefore = readFileSync(configPath, "utf-8");
 
     const env = Object.freeze({
       ...process.env,
@@ -111,7 +111,7 @@ describe("feature branch handoffs", () => {
         runCommand,
       }),
     ).toBe(0);
-    expect(readFileSync(configPath, "utf8")).toBe(configBefore);
+    expect(readFileSync(configPath, "utf-8")).toBe(configBefore);
     expect(git(parent, ["config", "--local", "--get", "core.bare"])).toBe(
       "false",
     );

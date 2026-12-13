@@ -22,7 +22,7 @@ type Entry = {
   reviewed_by: string;
 };
 
-const raw = readFileSync(path.join(root, LIST), "utf8");
+const raw = readFileSync(path.join(root, LIST), "utf-8");
 
 const doc = JSON.parse(raw) as {
   version: number;
@@ -32,10 +32,10 @@ const doc = JSON.parse(raw) as {
 
 const migrationSql = readdirSync(MIGRATIONS)
   .filter((f) => /^\d{14}_.+\.sql$/.test(f))
-  .map((f) => readFileSync(path.join(MIGRATIONS, f), "utf8"))
+  .map((f) => readFileSync(path.join(MIGRATIONS, f), "utf-8"))
   .join("\n");
 
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 
 /** `path/to/file.ts:123` -> [file, line]; null when it is not a file reference. */
 const fileRef = (p: string) => {

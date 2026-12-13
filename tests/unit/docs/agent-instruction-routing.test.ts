@@ -36,7 +36,7 @@ const NESTED_AGENTS_PATHS = [
 ] as const;
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
 }
 
 const NON_INSTRUCTION_DIRECTORIES = new Set([
@@ -101,7 +101,7 @@ function findScopedAgentsFiles(root: string = REPO_ROOT): string[] {
       "--",
       ":(glob)**/AGENTS.md",
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   );
 
   return [...new Set(listed.split("\0").filter(Boolean))].filter(
@@ -124,7 +124,8 @@ function findAgentsFilesWithoutClaudeImport(
 
     return (
       !existsSync(claudePath) ||
-      readFileSync(claudePath, "utf8").replace(/\r\n/g, "\n") !== "@AGENTS.md\n"
+      readFileSync(claudePath, "utf-8").replace(/\r\n/g, "\n") !==
+        "@AGENTS.md\n"
     );
   });
 }
@@ -215,7 +216,7 @@ describe("agent instruction routing fixtures", () => {
   const componentsJson = readRepoFile("packages/ui/components.json");
 
   it("keeps root AGENTS.md inside the measured Codex instruction budget", () => {
-    const bytes = Buffer.byteLength(agents, "utf8");
+    const bytes = Buffer.byteLength(agents, "utf-8");
     const lines = agents.split(/\r?\n/);
     expect(bytes).toBeGreaterThan(5_000);
     expect(bytes).toBeLessThanOrEqual(MAX_ROOT_AGENTS_BYTES);

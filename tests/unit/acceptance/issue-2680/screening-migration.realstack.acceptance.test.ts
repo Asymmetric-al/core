@@ -434,7 +434,7 @@ describe.skipIf(!ADMIN_URL)(
           unreadableB: "live:-:1",
         });
         const files = screeningFiles();
-        const sql = readFileSync(files.forward, "utf8");
+        const sql = readFileSync(files.forward, "utf-8");
         const check = checkBlockOf(sql);
         expect((await seeded.rows(check))[0]!.committed).toBe(false);
 
@@ -502,7 +502,7 @@ describe.skipIf(!ADMIN_URL)(
         const down = spawnSync(
           process.env.PSQL_BIN?.trim() || "psql",
           [seededPsql.connection, "-X", "-f", files.down],
-          { encoding: "utf8", env: seededPsql.env, timeout: 60_000 },
+          { encoding: "utf-8", env: seededPsql.env, timeout: 60_000 },
         );
 
         expect(down.error).toBeUndefined();
@@ -537,8 +537,8 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a clean application withdraws nothing and prints 0; it refuses live heads whose sources it cannot read; its Down refuses a later version, restores every 2929 definition and grant exactly, and the migration applies again", async () => {
       const files = screeningFiles();
-      const sql = readFileSync(files.forward, "utf8");
-      const downSql = readFileSync(files.down, "utf8");
+      const sql = readFileSync(files.forward, "utf-8");
+      const downSql = readFileSync(files.down, "utf-8");
       expect(downSql.startsWith("\\set ON_ERROR_STOP on")).toBe(true);
       expect(sql).toContain(`supabase/migrations/${path.basename(files.down)}`);
       expect(sql).not.toContain("-- Down begins");
@@ -574,7 +574,7 @@ describe.skipIf(!ADMIN_URL)(
           spawnSync(
             process.env.PSQL_BIN?.trim() || "psql",
             [cleanPsql.connection, "-X", "-f", files.down],
-            { encoding: "utf8", env: cleanPsql.env, timeout: 60_000 },
+            { encoding: "utf-8", env: cleanPsql.env, timeout: 60_000 },
           );
 
         const refused = runDown();

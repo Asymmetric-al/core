@@ -74,7 +74,7 @@ describe("Core shared theme discovery", () => {
     const expectedTokens = new Set<string>();
 
     const theme = postcss.parse(
-      readFileSync(path.join(root, "packages/ui/styles/globals.css"), "utf8"),
+      readFileSync(path.join(root, "packages/ui/styles/globals.css"), "utf-8"),
     );
 
     theme.walkAtRules(
@@ -167,7 +167,7 @@ describe("Core shared theme discovery", () => {
 
   it("preserves generated CSS when moving source directives or re-exporting the shared theme", async () => {
     const sharedFile = path.join(root, "packages/ui/styles/globals.css");
-    const shared = readFileSync(sharedFile, "utf8");
+    const shared = readFileSync(sharedFile, "utf-8");
 
     const sourceLines = shared
       .split("\n")
@@ -187,7 +187,7 @@ describe("Core shared theme discovery", () => {
     );
 
     const missionaryFile = path.join(root, "apps/missionary/app/globals.css");
-    const missionary = readFileSync(missionaryFile, "utf8");
+    const missionary = readFileSync(missionaryFile, "utf-8");
 
     const directImport = missionary.replace(
       "@asym/missionary/styles.css",
@@ -202,7 +202,7 @@ describe("Core shared theme discovery", () => {
   it("keeps the missionary stylesheet as a re-export of the actual shared theme", () => {
     const css = readFileSync(
       path.join(root, "packages/missionary/styles.css"),
-      "utf8",
+      "utf-8",
     );
 
     expect(css.replace(/\/\*[\s\S]*?\*\//g, "").trim()).toBe(
@@ -211,7 +211,7 @@ describe("Core shared theme discovery", () => {
 
     const app = readFileSync(
       path.join(root, "apps/missionary/app/globals.css"),
-      "utf8",
+      "utf-8",
     );
 
     expect(app).toContain('@import "@asym/missionary/styles.css";');

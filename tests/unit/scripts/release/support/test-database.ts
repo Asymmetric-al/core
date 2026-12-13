@@ -27,7 +27,7 @@ export function psql(databaseUrl: string, sql: string) {
   const result = spawnSync(
     "psql",
     [connection, "-X", "-q", "-A", "-t", "-v", "ON_ERROR_STOP=1", "-f", "-"],
-    { input: sql, encoding: "utf8", env, shell: false },
+    { input: sql, encoding: "utf-8", env, shell: false },
   );
 
   if (result.status !== 0) {

@@ -168,7 +168,7 @@ async function verify(input) {
     const result = spawnSync(invocation.command, invocation.args, {
       env: invocation.env,
       input: sql,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 12000,
       stdio: ["pipe", "pipe", "pipe"],
     });

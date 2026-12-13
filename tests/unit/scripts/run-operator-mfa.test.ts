@@ -114,7 +114,7 @@ describe("run-operator-mfa", () => {
       "tests/unit/acceptance/issue-2675/operator-mfa.localstack.test.ts",
     );
     expect(SUITE).not.toMatch(/\.realstack\.acceptance\.test\.ts$/);
-    const suite = readFileSync(SUITE, "utf8");
+    const suite = readFileSync(SUITE, "utf-8");
     expect(suite).toContain('process.env.OPERATOR_MFA_REQUIRED === "1"');
     expect(suite).toMatch(/it\.runIf\(REQUIRED && !READY\)/);
   });

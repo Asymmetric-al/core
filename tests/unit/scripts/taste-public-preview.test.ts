@@ -146,7 +146,7 @@ describe("Core taste browser boundaries", () => {
       const run = (input: string) =>
         spawnSync(process.execPath, ["scripts/" + name + ".mjs", input], {
           cwd: root,
-          encoding: "utf8",
+          encoding: "utf-8",
         });
 
       const local = run("index.html");
@@ -212,7 +212,7 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     const result = spawnSync(
       process.execPath,
       ["scripts/inspect.mjs", url, "--widths", "390", "--json"],
-      { cwd: root, encoding: "utf8" },
+      { cwd: root, encoding: "utf-8" },
     );
 
     expect(result.status, result.stderr).toBe(0);
@@ -221,7 +221,7 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     const report = JSON.parse(
       await readFile(
         path.join(root, ".taste-skill/inspect/report.json"),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -232,12 +232,12 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     expect(JSON.parse(result.stdout)).toEqual(report);
 
     for (const image of [report.images[0].fold, ...report.images[0].pages]) {
-      expect(await readFile(image, "utf8")).toBe("synthetic screenshot");
+      expect(await readFile(image, "utf-8")).toBe("synthetic screenshot");
     }
 
     expect(
       JSON.parse(
-        await readFile(path.join(root, "browser-events.json"), "utf8"),
+        await readFile(path.join(root, "browser-events.json"), "utf-8"),
       ),
     ).toEqual([
       "launch",
@@ -257,13 +257,13 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
       "scripts/scenes.mjs",
       "scripts/lib/preview-boundary.mjs",
     ]) {
-      expect(await readFile(path.join(root, file), "utf8")).toBe(
-        await readFile(path.join(source, file), "utf8"),
+      expect(await readFile(path.join(root, file), "utf-8")).toBe(
+        await readFile(path.join(source, file), "utf-8"),
       );
     }
 
     for (const relative of ["SKILL.md", "references/scenes.md"]) {
-      const document = await readFile(path.join(root, relative), "utf8");
+      const document = await readFile(path.join(root, relative), "utf-8");
       expect(document).toContain("<existing-dev-server-url>");
       expect(document).not.toContain("--public-root");
       expect(document).not.toContain("The inspector serves local files");
@@ -273,7 +273,7 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
 
     const scenes = await readFile(
       path.join(root, "scripts/scenes.mjs"),
-      "utf8",
+      "utf-8",
     );
 
     expect(scenes).toContain("sceneScreenshotName(sceneIndex, label)");
@@ -305,6 +305,6 @@ export const layout = () => null, app = () => null, colourShare = () => null;`,
     await expect(applyTastePreviewCompatibility(root)).rejects.toThrow(
       "Unsafe",
     );
-    expect(await readFile(outside, "utf8")).toBe("unchanged");
+    expect(await readFile(outside, "utf-8")).toBe("unchanged");
   });
 });

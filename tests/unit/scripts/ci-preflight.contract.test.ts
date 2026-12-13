@@ -287,7 +287,10 @@ function integritySteps() {
 }
 
 function jobSteps(job: string) {
-  const lines = readFileSync(".github/workflows/ci.yml", "utf8").split(/\r?\n/);
+  const lines = readFileSync(".github/workflows/ci.yml", "utf-8").split(
+    /\r?\n/,
+  );
+
   const start = lines.indexOf(`  ${job}:`);
   expect(start).toBeGreaterThanOrEqual(0);
 
@@ -303,7 +306,7 @@ function jobSteps(job: string) {
 }
 
 describe("ci-preflight contract", () => {
-  const source = readFileSync(PREFLIGHT_PATH, "utf8");
+  const source = readFileSync(PREFLIGHT_PATH, "utf-8");
 
   it("omits compilation for routine development feedback while retaining correctness stages", () => {
     const selected = getPreflightStages({
@@ -402,7 +405,7 @@ describe("ci-preflight contract", () => {
     expect(oracles).toBeGreaterThanOrEqual(0);
     expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     expect(steps[oracles]).not.toContain("--explore");
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
     expect(scripts["test:oracles"]).toBe("node scripts/oracles/run.mjs");
     expect(scripts["verify:oracles"]).toBe("node scripts/oracles/verify.mjs");
   });
@@ -436,7 +439,7 @@ describe("ci-preflight contract", () => {
 
     expect(phase28).toBe(phase27 + 1);
     expect(steps[phase28]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
     expect(scripts["verify:phase28-spec"]).toContain("render-spec.mjs --check");
     expect(scripts["verify:phase28-spec"]).toContain("verify-evidence.mjs");
     expect(scripts["verify:phase28-spec"]).not.toContain("--write");
@@ -482,7 +485,7 @@ describe("ci-preflight contract", () => {
   });
 
   it("does not run the networked shadcn upstream review inside preflight", () => {
-    const source = readFileSync("scripts/verify/ci-preflight.mjs", "utf8");
+    const source = readFileSync("scripts/verify/ci-preflight.mjs", "utf-8");
     expect(source).not.toContain("verify:shadcn-diff");
     const stages = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
     expect(stages.map((stage: Stage) => stage.script)).not.toContain(
@@ -688,7 +691,7 @@ describe("fast profile stages scoped to their inputs", () => {
   });
 
   it("scopes only stages a required CI job also runs on every pull request", () => {
-    const lines = readFileSync(".github/workflows/ci.yml", "utf8").split(
+    const lines = readFileSync(".github/workflows/ci.yml", "utf-8").split(
       /\r?\n/,
     );
 

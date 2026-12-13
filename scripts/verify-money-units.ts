@@ -58,7 +58,7 @@ function loadEnvFile(fileName: string) {
     return;
   }
 
-  const content = readFileSync(filePath, "utf8");
+  const content = readFileSync(filePath, "utf-8");
 
   for (const line of content.split(/\r?\n/)) {
     const trimmed = line.trim();

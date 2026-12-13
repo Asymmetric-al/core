@@ -78,7 +78,7 @@ function runWorker(
 ) {
   const result = spawnSync("bun", [workerPath, ...args], {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: {
       ...process.env,
       ...extraEnv,

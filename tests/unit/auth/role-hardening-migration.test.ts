@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = process.cwd();
 
 async function read(relativePath: string) {
-  return readFile(path.join(repoRoot, relativePath), "utf8");
+  return readFile(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function extractHandleNewUser(sql: string) {

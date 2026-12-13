@@ -108,7 +108,7 @@ describe("migrationsAt", () => {
   afterAll(() => rmSync(repo, { recursive: true, force: true }));
 
   const git = (args: string[], input?: string) => {
-    const r = spawnSync("git", args, { cwd: repo, encoding: "utf8", input });
+    const r = spawnSync("git", args, { cwd: repo, encoding: "utf-8", input });
     expect(r.status, r.stderr).toBe(0);
 
     return r.stdout.trim();

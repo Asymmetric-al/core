@@ -43,7 +43,7 @@ export function assertProjectCaFile(file) {
   let pem;
 
   try {
-    pem = readFileSync(file, "utf8");
+    pem = readFileSync(file, "utf-8");
   } catch (error) {
     throw new Error(
       `PGSSLROOTCERT names a file that cannot be read (${error?.code ?? "error"}). Set it to a file holding the project's CA certificate, the PEM from its Database settings.`,
@@ -175,7 +175,7 @@ export function runPsql(sql, options = {}) {
 
   const result = spawnSync(process.env.PSQL_BIN || "psql", args, {
     cwd: options.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: connection.env,
     shell: false,
     stdio: ["ignore", "pipe", "pipe"],
@@ -232,7 +232,7 @@ export function runPsqlFile(filePath, options = {}) {
 
   const result = spawnSync(process.env.PSQL_BIN || "psql", args, {
     cwd: options.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     env: connection.env,
     shell: false,
     stdio: options.stdio ?? "inherit",

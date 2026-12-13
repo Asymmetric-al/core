@@ -396,7 +396,7 @@ describe("the policy pages are one list", () => {
   ])(
     "the %s layout wraps every page in the boundary with its list",
     (app, file) => {
-      const source = readFileSync(path.join(ROOT, file), "utf8");
+      const source = readFileSync(path.join(ROOT, file), "utf-8");
 
       const opening = source.match(
         /<DocumentPolicyBoundary\s+pages=\{POLICY_PAGE_PATHS\.(\w+)\}\s*>/g,

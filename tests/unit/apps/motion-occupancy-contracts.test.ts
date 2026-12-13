@@ -14,7 +14,7 @@ import { describe, expect, it } from "vitest";
 const REPO_ROOT = join(__dirname, "..", "..", "..");
 
 function readRepo(...parts: string[]): string {
-  return readFileSync(join(REPO_ROOT, ...parts), "utf8");
+  return readFileSync(join(REPO_ROOT, ...parts), "utf-8");
 }
 
 function matchPair(

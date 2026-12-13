@@ -244,7 +244,7 @@ describe("what the shadcn CLI resolves through bun.lock", () => {
   });
 
   it("reads this repository's bun.lock", () => {
-    const text = readFileSync("bun.lock", "utf8");
+    const text = readFileSync("bun.lock", "utf-8");
 
     const edit = (key: string, index: number, value: string) => {
       const parsed = JSON.parse(text.replace(/,(\s*[}\]])/g, "$1"));
@@ -281,7 +281,7 @@ describe("the tsconfig extends chain the CLI follows", () => {
         "tooling/typescript-config/base.json",
       ]),
     );
-    const baseline = JSON.parse(readFileSync(SHADCN_REVIEW_BASELINE, "utf8"));
+    const baseline = JSON.parse(readFileSync(SHADCN_REVIEW_BASELINE, "utf-8"));
     expect(shadcnDiffInputs(baseline)).toEqual(
       expect.arrayContaining(chain as string[]),
     );

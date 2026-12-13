@@ -324,7 +324,7 @@ describe("writes to /web-studio/api", () => {
       "createPayloadRequestFromWebRequest.js",
     );
 
-    const requestParserSource = readFileSync(requestParserPath, "utf8");
+    const requestParserSource = readFileSync(requestParserPath, "utf-8");
 
     const optionsMatch =
       /qs\.parse\(\s*queryToParse\s*,\s*(\{[\s\S]*?\})\s*\)/.exec(

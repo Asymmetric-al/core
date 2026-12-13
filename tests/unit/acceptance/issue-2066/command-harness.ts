@@ -325,7 +325,7 @@ function checkoutCommit(): string {
   try {
     return execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
   } catch {
     return "unknown";
@@ -459,7 +459,7 @@ export function writeTempProofFile(contents: string): string {
   }
 
   const file = path.join(dir, name);
-  writeFileSync(file, contents, { encoding: "utf8", flag: "wx" });
+  writeFileSync(file, contents, { encoding: "utf-8", flag: "wx" });
   writtenProofFiles.add(file);
 
   return file;

@@ -53,7 +53,7 @@ const t3ToolPattern =
   /\b(?:t3_[a-z_]+|delegate_task|task_status|task_cancel|orchestrator_capabilities|watch_pull_request|unwatch_pull_request|schedule_task|run_scheduled_task_now|delete_scheduled_task|link_pull_request|list_thread_pull_requests|request_secret|preview_[a-z_]+|device_[a-z_]+)\b/gu;
 
 function read(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 function sha256(relativePath: string) {

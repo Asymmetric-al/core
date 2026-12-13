@@ -18,7 +18,7 @@ const CII = ".github/workflows/ci-integration.yml";
 
 /** The one docs/ci.md list item starting with `test-e2e`, whitespace-flattened. */
 const bullet = () => {
-  const items = readFileSync(DOC, "utf8").match(
+  const items = readFileSync(DOC, "utf-8").match(
     /^- `test-e2e` [^\n]*\n(?: {2}\S[^\n]*\n)*/gm,
   );
 

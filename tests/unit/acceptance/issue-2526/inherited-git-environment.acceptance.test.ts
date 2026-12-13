@@ -60,7 +60,7 @@ function git(cwd: string, args: string[]) {
     ],
     {
       cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...baseEnv(),
         GIT_CONFIG_NOSYSTEM: "1",
@@ -130,7 +130,7 @@ function snapshot(o: Outer): Snapshot {
   const status = git(o.outer, ["status", "--porcelain"]);
 
   return {
-    config: readFileSync(o.config, "utf8"),
+    config: readFileSync(o.config, "utf-8"),
     bare: git(o.outer, [
       "config",
       "--file",
@@ -171,11 +171,11 @@ function childVitest(file: string, env: NodeJS.ProcessEnv, dir: string): Child {
       "--reporter=json",
       `--outputFile.json=${report}`,
     ],
-    { cwd: REPO, env, encoding: "utf8", timeout: SETUP_TIMEOUT - 30_000 },
+    { cwd: REPO, env, encoding: "utf-8", timeout: SETUP_TIMEOUT - 30_000 },
   );
 
   const json = existsSync(report)
-    ? (JSON.parse(readFileSync(report, "utf8")) as {
+    ? (JSON.parse(readFileSync(report, "utf-8")) as {
         success?: boolean;
         numPassedTests?: number;
         numFailedTests?: number;

@@ -46,7 +46,7 @@ async function failure(db: pg.Client, sql: string, args: unknown[] = []) {
 }
 
 function catchUp() {
-  const text = readFileSync(migration("_wp5_rest_party_writer"), "utf8");
+  const text = readFileSync(migration("_wp5_rest_party_writer"), "utf-8");
   const start = text.indexOf("-- catch-up: begin\n");
   const end = text.indexOf("-- catch-up: end\n");
 
@@ -67,7 +67,7 @@ function donorInsertColumns(body: string) {
 
 it("the external-identifier checks carry private.normalize_safety_text's removal and whitespace classes exactly, as 20261126010000 writes them (red: no migration)", () => {
   const classes = (file: string) => {
-    const text = readFileSync(migration(file), "utf8");
+    const text = readFileSync(migration(file), "utf-8");
 
     return {
       removal: [...text.matchAll(/\$re\$\[(.*?)\]\$re\$/gs)].map((m) => m[1]),

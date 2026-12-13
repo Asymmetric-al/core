@@ -78,7 +78,7 @@ it("reads inbound bearer headers in one shared module", () => {
   const readers = ["packages/auth", "packages/api/src"]
     .flatMap(sources)
     .map((f) => f.split(path.sep).join("/"))
-    .filter((file) => readsBearer(file, readFileSync(file, "utf8")));
+    .filter((file) => readsBearer(file, readFileSync(file, "utf-8")));
 
   expect(readers.sort()).toEqual(["packages/auth/bearer.ts"]);
 });

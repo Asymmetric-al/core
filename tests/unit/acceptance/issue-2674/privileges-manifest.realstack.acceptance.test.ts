@@ -471,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
       it("plain replay: the drop's Down brings the nine back with their labels, a function body that names one stops the drop with 2BP01, and the drop then removes them", async () => {
         const lines = readFileSync(
           path.join(H.ROOT, H.TWENTY_TYPES_DROP),
-          "utf8",
+          "utf-8",
         ).split("\n");
 
         const start = lines.indexOf("-- Down begins");
@@ -595,14 +595,14 @@ describe.skipIf(!ADMIN_URL)(
           }
 
           const file = path.join(root, H.MANIFEST);
-          const manifest = JSON.parse(readFileSync(file, "utf8"));
+          const manifest = JSON.parse(readFileSync(file, "utf-8"));
           editManifest(manifest);
           writeFileSync(file, JSON.stringify(manifest, null, 2) + "\n");
         }
 
         return spawnSync(process.execPath, [path.join(root, H.GATE)], {
           cwd: root,
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, DATABASE_URL: copy.url },
         });
       }
@@ -662,7 +662,7 @@ describe.skipIf(!ADMIN_URL)(
         // a donors column nothing depends on, so a package that drops the one
         // it used to name (website) touches no test.
         const manifest = JSON.parse(
-          readFileSync(path.join(H.ROOT, H.MANIFEST), "utf8"),
+          readFileSync(path.join(H.ROOT, H.MANIFEST), "utf-8"),
         ) as {
           processor_identifiers: string[];
           record_types: Record<string, Record<string, unknown>>;
@@ -717,8 +717,8 @@ describe.skipIf(!ADMIN_URL)(
               path.join(H.ROOT, "supabase/tests", file),
             ],
             {
-              encoding: "utf8",
-              env: { ...env, PGCLIENTENCODING: "UTF8" },
+              encoding: "utf-8",
+              env: { ...env, PGCLIENTENCODING: "utf-8" },
             },
           );
 

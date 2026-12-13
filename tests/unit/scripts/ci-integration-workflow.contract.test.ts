@@ -22,11 +22,11 @@ const PLAYWRIGHT_CLI = path.join(
 );
 
 function readWorkflow(): string {
-  return readFileSync(WORKFLOW_PATH, "utf8");
+  return readFileSync(WORKFLOW_PATH, "utf-8");
 }
 
 function readPackageScripts(): Record<string, string> {
-  const packageJson = JSON.parse(readFileSync(PACKAGE_JSON_PATH, "utf8")) as {
+  const packageJson = JSON.parse(readFileSync(PACKAGE_JSON_PATH, "utf-8")) as {
     scripts?: Record<string, string>;
   };
 
@@ -129,7 +129,7 @@ function listPlaywrightTests(args: string[]): string {
       ...args.slice(optionEnd),
     ],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
     },
   );
 
@@ -383,7 +383,7 @@ describe("ci-integration workflow contract", () => {
     }
 
     const scripts = (
-      JSON.parse(readFileSync("package.json", "utf8")) as {
+      JSON.parse(readFileSync("package.json", "utf-8")) as {
         scripts: Record<string, string>;
       }
     ).scripts;
@@ -442,7 +442,7 @@ describe("ci-integration workflow contract", () => {
     }
 
     const scripts = (
-      JSON.parse(readFileSync("package.json", "utf8")) as {
+      JSON.parse(readFileSync("package.json", "utf-8")) as {
         scripts: Record<string, string>;
       }
     ).scripts;

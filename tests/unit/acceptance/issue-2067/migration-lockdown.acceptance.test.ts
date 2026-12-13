@@ -113,7 +113,7 @@ function documentCutoverMigrations(): Array<{ file: string; sql: string }> {
     .sort()
     .map((file) => ({
       file,
-      sql: readFileSync(path.join(MIGRATIONS_DIR, file), "utf8"),
+      sql: readFileSync(path.join(MIGRATIONS_DIR, file), "utf-8"),
     }))
     .filter(({ sql }) =>
       /create\s+schema\s+(if\s+not\s+exists\s+)?"?document_cutover"?/i.test(
@@ -216,7 +216,7 @@ describe("issue #2067 addendum 4 — criterion 4: no schema exposure and no secr
     const files = execFileSync(
       "git",
       ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-      { cwd: REPO_ROOT, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
+      { cwd: REPO_ROOT, encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
     )
       .split("\0")
       .filter(Boolean)
@@ -250,7 +250,7 @@ describe("issue #2067 addendum 4 — criterion 4: no schema exposure and no secr
         continue;
       }
 
-      const text = readFileSync(full, "utf8");
+      const text = readFileSync(full, "utf-8");
 
       if (!text.includes("document_cutover_reader")) {
         continue;
@@ -672,7 +672,7 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
           continue;
         }
 
-        const sql = stripComments(readFileSync(full, "utf8"));
+        const sql = stripComments(readFileSync(full, "utf-8"));
 
         if (
           new RegExp(
@@ -732,7 +732,7 @@ describe("issue #2067 addendum 4 — ruling 9: the reader role is created idempo
 
 describe("issue #2067 addendum 4 — ruling 7: the CI Integration compat bootstrap provides the Supabase roles and schema", () => {
   const bootstrap = () =>
-    stripComments(readFileSync(BOOTSTRAP_SQL, "utf8")).toLowerCase();
+    stripComments(readFileSync(BOOTSTRAP_SQL, "utf-8")).toLowerCase();
 
   it.each(["anon", "authenticated", "service_role", "authenticator"])(
     "ruling 7: scripts/sql/supabase-compat-bootstrap.sql creates role %s",

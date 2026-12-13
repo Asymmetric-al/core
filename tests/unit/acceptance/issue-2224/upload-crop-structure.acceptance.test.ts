@@ -76,7 +76,7 @@ describe("#2224 criterion 12: Playwright lists upload-crop under [chromium-donor
       ],
       {
         cwd: ROOT,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, CI: "" },
         timeout: 120_000,
       },

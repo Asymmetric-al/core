@@ -96,7 +96,7 @@ async function runAs(
 }
 
 function transactionBody(filePath: string): string {
-  const sql = readFileSync(filePath, "utf8").replaceAll("\r\n", "\n");
+  const sql = readFileSync(filePath, "utf-8").replaceAll("\r\n", "\n");
   const beginMarker = "\nBEGIN;\n";
   const commitMarker = "\nCOMMIT;";
   const start = sql.indexOf(beginMarker);

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const read = (name: string) =>
   readFileSync(
     new URL(`../../../supabase/migrations/${name}`, import.meta.url),
-    "utf8",
+    "utf-8",
   );
 
 const migrationSql = read("20261025100000_donations_composite_donor_fk.sql");

@@ -24,7 +24,7 @@ describe("skill binary integrity", () => {
         cwd: root,
         env,
         input: binaryProbe,
-        encoding: "utf8",
+        encoding: "utf-8",
       });
 
       expect(raw.status, raw.stderr).toBe(0);
@@ -37,7 +37,7 @@ describe("skill binary integrity", () => {
             `--path=${runtime}/skills/sample/asset.${extension}`,
             "--stdin",
           ],
-          { cwd: root, env, input: binaryProbe, encoding: "utf8" },
+          { cwd: root, env, input: binaryProbe, encoding: "utf-8" },
         );
 
         expect(filtered.status, filtered.stderr).toBe(0);
@@ -53,7 +53,7 @@ describe("skill binary integrity", () => {
       cwd: root,
       env,
       input: probe,
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 
     expect(raw.status, raw.stderr).toBe(0);
@@ -68,7 +68,7 @@ describe("skill binary integrity", () => {
           `--path=tests/fixtures/${directory}/probe/SKILL.md.raw`,
           "--stdin",
         ],
-        { cwd: root, env, input: probe, encoding: "utf8" },
+        { cwd: root, env, input: probe, encoding: "utf-8" },
       );
 
       expect(filtered.status, filtered.stderr).toBe(0);

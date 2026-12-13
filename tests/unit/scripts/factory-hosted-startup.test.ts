@@ -504,7 +504,7 @@ it("ignores stale personal roles that explicit handoffs do not consume", async (
     expect(
       fs.readFileSync(
         path.join(f.home, ".codex/agents", `${role}.toml`),
-        "utf8",
+        "utf-8",
       ),
     ).toBe("stale malformed TOML");
   }
@@ -658,7 +658,7 @@ it.each(roles)(
         } else
         // Still valid TOML with the same identity/settings: content drift blocks.
         {
-          f.put(file, fs.readFileSync(file, "utf8") + "# unreviewed drift\n");
+          f.put(file, fs.readFileSync(file, "utf-8") + "# unreviewed drift\n");
         }
 
         await expect(invoke(f)).rejects.toThrow(

@@ -53,7 +53,7 @@ const pendingControlLabels = [
 ] as const;
 
 function readRepoFile(path: string) {
-  return readFileSync(join(repoRoot, path), "utf8");
+  return readFileSync(join(repoRoot, path), "utf-8");
 }
 
 function createAutomationRule(

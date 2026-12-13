@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const MIGRATION = readFileSync(
   "supabase/migrations/20261127035000_wp2c_rest_operator_reads.sql",
-  "utf8",
+  "utf-8",
 );
 
 function downParagraph(sql: string): string {

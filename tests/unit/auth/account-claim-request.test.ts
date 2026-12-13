@@ -420,7 +420,7 @@ describe("AL-2678 WP5 claim B: asking, signed in on Core's donor name, for a lin
     expect(token).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(
       issued.tokenSha256.equals(
-        createHash("sha256").update(token!, "utf8").digest(),
+        createHash("sha256").update(token!, "utf-8").digest(),
       ),
     ).toBe(true);
 

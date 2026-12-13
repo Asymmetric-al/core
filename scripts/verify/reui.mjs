@@ -54,7 +54,7 @@ const REQUIRED_TOOLS = [
 
 function read(root, relative) {
   try {
-    return readFileSync(path.join(root, relative), "utf8");
+    return readFileSync(path.join(root, relative), "utf-8");
   } catch {
     return undefined;
   }

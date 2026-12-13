@@ -1271,7 +1271,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("G2: Up tables migration and way-back file acquire all locks NOWAIT so a live reader of site_domains completes without blocking", async () => {
       const extractLockBlock = (relPath: string): string => {
-        const sql = readFileSync(path.resolve(process.cwd(), relPath), "utf8");
+        const sql = readFileSync(path.resolve(process.cwd(), relPath), "utf-8");
         const match = /DO \$locks\$[\s\S]*?\$locks\$;/.exec(sql);
         expect(
           match,
@@ -1520,7 +1520,7 @@ describe.skipIf(!ADMIN_URL)(
         "supabase/migrations/rollback_20261201040000_n5_1_domain_onboarding.sql",
       );
 
-      const rollbackSql = readFileSync(rollbackFile, "utf8");
+      const rollbackSql = readFileSync(rollbackFile, "utf-8");
       const afterLockIdx = rollbackSql.indexOf("$locks$;");
       expect(afterLockIdx).toBeGreaterThan(-1);
       const afterLocks = rollbackSql.slice(afterLockIdx + "$locks$;".length);
@@ -1564,7 +1564,7 @@ describe.skipIf(!ADMIN_URL)(
 
           let stderr = "";
           let settled = false;
-          child.stderr?.setEncoding("utf8");
+          child.stderr?.setEncoding("utf-8");
           child.stderr?.on("data", (chunk: string) => {
             stderr += chunk;
           });

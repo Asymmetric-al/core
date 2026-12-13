@@ -10,7 +10,7 @@ const source = readFileSync(
       import.meta.url,
     ),
   ),
-  "utf8",
+  "utf-8",
 );
 
 describe("image resize source contract", () => {

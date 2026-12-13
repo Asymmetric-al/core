@@ -35,12 +35,12 @@ test.beforeAll(async () => {
   );
   javascript = readFileSync(
     path.join(temporaryDirectory, "react-cleanup-contributions.js"),
-    "utf8",
+    "utf-8",
   );
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      readFileSync(stylesheet, "utf8"),
+      readFileSync(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;

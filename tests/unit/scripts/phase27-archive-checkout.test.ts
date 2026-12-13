@@ -14,7 +14,7 @@ it.each(["capture.py", "capture.log", "capture.md", "capture.json"])(
         "--",
         `docs/features/donor-development/grill/${name}`,
       ],
-      { encoding: "utf8", windowsHide: true },
+      { encoding: "utf-8", windowsHide: true },
     );
 
     expect(attributes).toContain(": text: unset");

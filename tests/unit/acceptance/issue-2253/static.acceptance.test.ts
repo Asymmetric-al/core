@@ -94,7 +94,7 @@ describe("#2253 CI step (lead's ruling: own explicit-path migrate step, relative
     const r = spawnSync(
       process.execPath,
       ["node_modules/vitest/vitest.mjs", "run", REALSTACK],
-      { env, encoding: "utf8" },
+      { env, encoding: "utf-8" },
     );
 
     expect(r.status).toBe(1);

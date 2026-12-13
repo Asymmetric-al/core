@@ -30,7 +30,7 @@ export function ciBaseCommit(
     return undefined;
   }
 
-  const event: unknown = JSON.parse(readFileSync(file, "utf8"));
+  const event: unknown = JSON.parse(readFileSync(file, "utf-8"));
 
   if (!isRecord(event)) {
     return undefined;
@@ -58,7 +58,7 @@ export function migrationsAt(commit: string, cwd?: string): string[] {
   const r = spawnSync(
     "git",
     ["ls-tree", "-z", "--name-only", `${commit}:${MIGRATIONS}`],
-    { cwd, encoding: "utf8" },
+    { cwd, encoding: "utf-8" },
   );
 
   if (r.status !== 0) {

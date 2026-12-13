@@ -692,14 +692,14 @@ describe("AL-2677 WP4b PR 2: no service-role fallback, session requirement, P12 
   it("decouples inbound-router from adapter/supabase and removes getAdminClient and SYSTEM_PARTICIPANT from adapter/supabase", () => {
     const routerSource = readFileSync(
       path.resolve("packages/api/src/admin/support-hub/inbound-router.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(routerSource).not.toMatch(/adapter\/supabase/);
 
     const adapterSource = readFileSync(
       path.resolve("packages/api/src/admin/support-hub/adapter/supabase.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(adapterSource).not.toMatch(/getAdminClient/);

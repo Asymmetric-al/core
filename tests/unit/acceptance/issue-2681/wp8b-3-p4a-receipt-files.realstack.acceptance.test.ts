@@ -75,7 +75,7 @@ const STORAGE_DELETE_GUARD = `
     FOR EACH STATEMENT EXECUTE FUNCTION storage.p4a_test_protect_delete();`;
 
 function headerDown() {
-  const text = readFileSync(MIGRATION, "utf8");
+  const text = readFileSync(MIGRATION, "utf-8");
   const block = /-- Down \([\s\S]*?\n((?:--   .*\n)+)/.exec(text);
   expect(block, "the migration header holds the Down").not.toBe(null);
 
@@ -96,7 +96,7 @@ function reissueDown() {
       process.cwd(),
       "supabase/migrations/20270121010000_wp8b_3_p6_receipt_reissue.sql",
     ),
-    "utf8",
+    "utf-8",
   );
 
   const body = /^-- BEGIN;\n([\s\S]+?)^-- COMMIT;$/m.exec(text);
@@ -109,7 +109,7 @@ function reissueDown() {
 }
 
 function operatorReset(fileId: string) {
-  const text = readFileSync(MIGRATION, "utf8");
+  const text = readFileSync(MIGRATION, "utf-8");
   const block = /-- Operator words\.[\s\S]*?\n((?:--   .*\n)+)/.exec(text);
   expect(block, "the migration header holds the operator words").not.toBe(null);
 

@@ -15,7 +15,7 @@ const KEYS = "digest,mirror,source";
 const RETRIES = ["--retry-times", "3"];
 
 export function readImageList(file) {
-  const images = JSON.parse(readFileSync(file, "utf8"))?.images;
+  const images = JSON.parse(readFileSync(file, "utf-8"))?.images;
 
   if (!Array.isArray(images) || images.length === 0) {
     throw new Error(`${file} lists no images`);

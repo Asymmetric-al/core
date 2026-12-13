@@ -45,7 +45,7 @@ function gitGrepFiles(pattern: string): string[] {
     ],
     {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: repositoryGitEnvironment(),
     },
   );
@@ -417,7 +417,7 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
     const unexpectedHits: string[] = [];
 
     for (const relativeFile of matchedFiles) {
-      const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf8");
+      const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf-8");
       const hits = findDirectNextResponseErrorMessageHits(relativeFile, source);
 
       if (hits.length > 0) {
@@ -450,7 +450,7 @@ describe("API error response hygiene structural guard (AL-2671)", () => {
     const unexpectedHits: string[] = [];
 
     for (const relativeFile of matchedFiles) {
-      const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf8");
+      const source = readFileSync(path.join(REPO_ROOT, relativeFile), "utf-8");
       const hits = findErrorMessageAsFallbackHits(relativeFile, source);
 
       if (hits.length > 0) {

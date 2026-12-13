@@ -61,7 +61,7 @@ describe.skipIf(!ready)("staff session deadlines at the Data API", () => {
     const token = data.session.access_token;
 
     const { session_id: id } = JSON.parse(
-      Buffer.from(token.split(".")[1]!, "base64url").toString("utf8"),
+      Buffer.from(token.split(".")[1]!, "base64url").toString("utf-8"),
     ) as { session_id: string };
 
     return { id, token };

@@ -14,7 +14,7 @@ const pack = path.join(here, "pack");
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 
 const role = (name) =>
-  readFileSync(path.join(pack, ".shared", "roles", `${name}.md`), "utf8");
+  readFileSync(path.join(pack, ".shared", "roles", `${name}.md`), "utf-8");
 
 const STAGES = {
   "deliver/commands/scope.md": [
@@ -93,7 +93,7 @@ const SOURCES = [
 
 export function manifest() {
   const normalized = (file) =>
-    readFileSync(path.join(repo, file), "utf8").replace(/\r\n/g, "\n");
+    readFileSync(path.join(repo, file), "utf-8").replace(/\r\n/g, "\n");
 
   return {
     version: 1,
@@ -126,7 +126,7 @@ function main() {
     let actual = null;
 
     try {
-      actual = readFileSync(target, "utf8");
+      actual = readFileSync(target, "utf-8");
     } catch {}
 
     if (actual !== expected) {
@@ -143,7 +143,7 @@ function main() {
   let actualManifest = null;
 
   try {
-    actualManifest = readFileSync(manifestFile, "utf8");
+    actualManifest = readFileSync(manifestFile, "utf-8");
   } catch {}
 
   if (actualManifest !== expectedManifest) {

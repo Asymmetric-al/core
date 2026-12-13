@@ -115,7 +115,7 @@ describe("PDF Studio page", () => {
 
     const source = readFileSync(
       "apps/admin/app/(app)/pdf/page-client.tsx",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toContain("PDF Studio is using the free editor");

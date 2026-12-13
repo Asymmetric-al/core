@@ -1133,7 +1133,7 @@ describe("AL-2681 part C item zero, item 57: the amount's bounds are the server'
     const stated = readdirSync(dir)
       .filter((name) => name.endsWith(".sql"))
       .sort()
-      .map((name) => readFileSync(join(dir, name), "utf8"))
+      .map((name) => readFileSync(join(dir, name), "utf-8"))
       .flatMap((text) => [
         ...text.matchAll(
           /v_currency = 'usd' AND \(v_sum \+ p_fee_cover NOT BETWEEN (\d+) AND (\d+)\)/g,

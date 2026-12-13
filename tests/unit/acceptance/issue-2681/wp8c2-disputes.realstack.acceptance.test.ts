@@ -1209,7 +1209,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
       const rollback = readFileSync(
         "supabase/migrations/rollback_20270102010000_wp8c2_disputes.sql",
-        "utf8",
+        "utf-8",
       );
 
       await db.query(

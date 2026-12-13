@@ -12,7 +12,7 @@ function file(version: string) {
     throw new Error(`no migration ${version}`);
   }
 
-  return readFileSync(join(MIGRATIONS, name), "utf8");
+  return readFileSync(join(MIGRATIONS, name), "utf-8");
 }
 
 const body = (text: string) => text.slice(text.indexOf("\nBEGIN;\n") + 8);

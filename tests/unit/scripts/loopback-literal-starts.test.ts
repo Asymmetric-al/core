@@ -51,7 +51,7 @@ function literalStartSources(): string[] {
       "--",
       ...LITERAL_START_SOURCES.map((spec) => `:(glob)${spec}`),
     ],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf-8" },
   )
     .split("\0")
     .filter(Boolean);
@@ -146,7 +146,7 @@ describe("no start command binds a product app to a loopback IP literal, where N
     const found = literalStartSources()
       .filter((file) => !BOUND_SO_ON_PURPOSE.has(file))
       .flatMap((file) =>
-        loopbackBinds(readFileSync(path.join(ROOT, file), "utf8")).map(
+        loopbackBinds(readFileSync(path.join(ROOT, file), "utf-8")).map(
           (bind) => `${file}:${bind}`,
         ),
       );
@@ -159,7 +159,7 @@ describe("no start command binds a product app to a loopback IP literal, where N
     (file) => {
       expect(literalStartSources()).toContain(file);
       expect(
-        loopbackBinds(readFileSync(path.join(ROOT, file), "utf8")),
+        loopbackBinds(readFileSync(path.join(ROOT, file), "utf-8")),
       ).not.toEqual([]);
     },
   );

@@ -61,7 +61,7 @@ describe("the staff idle limit runner", () => {
   });
 
   it("runs in the instant-nav job on its own scope decision, by its package script", () => {
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
     expect(scripts["test:e2e:staff-idle-limit:production"]).toBe(
       "node scripts/e2e/run-staff-idle-limit.mjs",
     );
@@ -97,7 +97,7 @@ describe("stopping the runner's children", () => {
     expect(runSync).toHaveBeenCalledWith(
       "taskkill",
       ["/pid", "4242", "/T", "/F"],
-      expect.objectContaining({ encoding: "utf8" }),
+      expect.objectContaining({ encoding: "utf-8" }),
     );
   });
 

@@ -59,8 +59,8 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       tablesFile = migration("_wp7_3_publish_tables");
       commandsFile = migration("_wp7_3_publish_commands");
-      tablesSql = readFileSync(tablesFile, "utf8");
-      commandsSql = readFileSync(commandsFile, "utf8");
+      tablesSql = readFileSync(tablesFile, "utf-8");
+      commandsSql = readFileSync(commandsFile, "utf-8");
       tablesVersion = /(\d{14})_/.exec(tablesFile)![1]!;
       commandsVersion = /(\d{14})_/.exec(commandsFile)![1]!;
       replay = new Replay(ADMIN_URL!, false);
@@ -397,7 +397,7 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const downFile = rollbackFilePath();
-      const downSql = readFileSync(downFile, "utf8");
+      const downSql = readFileSync(downFile, "utf-8");
       const downBase = path.basename(downFile);
       expect(downSql.startsWith("\\set ON_ERROR_STOP on")).toBe(true);
       expect(downSql).toContain("DO $locks$");
@@ -433,7 +433,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const runDownPsql = () =>
         spawnSync(psqlBin, [connection, "-X", "-f", downFile], {
-          encoding: "utf8",
+          encoding: "utf-8",
           env,
           timeout: 30_000,
         });

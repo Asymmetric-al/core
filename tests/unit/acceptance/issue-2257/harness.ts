@@ -6,7 +6,7 @@ export const CONCEPTS = "packages/api/src/crm/identity/concepts.ts";
 export const PARITY = "tests/unit/packages/api/crm-identity-parity.test.ts";
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 export const EXPECTED = (
   "supabase_auth_user asym_profile tenant_membership crm_person donor_profile " +

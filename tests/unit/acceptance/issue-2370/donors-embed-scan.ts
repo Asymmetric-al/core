@@ -56,7 +56,7 @@ export function scanMode(root: string): ScanMode {
 
   const r = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
   if (r.error) {
@@ -123,7 +123,7 @@ function runGrep(
       "--",
       ...paths,
     ],
-    { cwd: root, encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
+    { cwd: root, encoding: "utf-8", maxBuffer: 256 * 1024 * 1024 },
   );
 
   if (r.error) {

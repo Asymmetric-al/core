@@ -660,7 +660,7 @@ describe.skipIf(!ADMIN_URL)(
           "supabase/migrations/rollback_20270161010000_al2681_unlinked_checkout_legal_name.sql",
         );
 
-        const rollbackSql = readFileSync(rollbackPath, "utf8")
+        const rollbackSql = readFileSync(rollbackPath, "utf-8")
           .replace(/^\s*BEGIN;\s*$/m, "")
           .replace(/^\s*COMMIT;\s*$/m, "");
 

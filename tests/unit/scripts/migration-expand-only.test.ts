@@ -27,7 +27,7 @@ function makeTempMigration(name: string, content: string) {
   const dir = mkdtempSync(path.join(os.tmpdir(), "migration-expand-only-"));
   tempDirs.push(dir);
   const filePath = path.join(dir, name);
-  writeFileSync(filePath, content, "utf8");
+  writeFileSync(filePath, content, "utf-8");
 
   return filePath;
 }
@@ -200,7 +200,7 @@ describe("migration-expand-only guard", () => {
         "refs/heads/definitely-does-not-exist-b1-guard",
         "--require-base",
       ],
-      { cwd: repoRoot, encoding: "utf8" },
+      { cwd: repoRoot, encoding: "utf-8" },
     );
 
     expect(cli.status).not.toBe(0);
@@ -1098,7 +1098,7 @@ function makeGitFixture() {
   tempDirs.push(dir);
 
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: dir, encoding: "utf8" }).trim();
+    execFileSync("git", args, { cwd: dir, encoding: "utf-8" }).trim();
 
   git("init", "-q");
   git("config", "user.email", "fixture@example.invalid");
@@ -1261,7 +1261,7 @@ describe("AL-2671 lane A3: migration gate hardening (expand-only)", () => {
         path.join(repoRoot, "scripts/verify/migration-expand-only.mjs"),
         "--files",
       ],
-      { cwd: repoRoot, encoding: "utf8" },
+      { cwd: repoRoot, encoding: "utf-8" },
     );
 
     expect(cli.status).not.toBe(0);

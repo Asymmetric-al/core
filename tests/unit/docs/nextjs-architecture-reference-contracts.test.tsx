@@ -15,7 +15,7 @@ import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const root = "docs/ai/skills/nextjs-app-architecture/";
-const read = (file: string) => readFileSync(root + file, "utf8");
+const read = (file: string) => readFileSync(root + file, "utf-8");
 const load = createRequire(import.meta.url);
 
 function recipe<Props extends object>(

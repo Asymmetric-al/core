@@ -835,8 +835,8 @@ const SAMPLE_XMP_XML =
 
 function injectJpegXmpSegment(jpeg: Buffer): Buffer {
   const xmpPayload = Buffer.concat([
-    Buffer.from("http://ns.adobe.com/xap/1.0/\0", "utf8"),
-    Buffer.from(SAMPLE_XMP_XML, "utf8"),
+    Buffer.from("http://ns.adobe.com/xap/1.0/\0", "utf-8"),
+    Buffer.from(SAMPLE_XMP_XML, "utf-8"),
   ]);
 
   const length = xmpPayload.byteLength + 2;
@@ -851,7 +851,7 @@ function injectJpegXmpSegment(jpeg: Buffer): Buffer {
 }
 
 function injectWebpXmpChunk(webp: Buffer): Buffer {
-  const xmpBuf = Buffer.from(SAMPLE_XMP_XML, "utf8");
+  const xmpBuf = Buffer.from(SAMPLE_XMP_XML, "utf-8");
   const pad = xmpBuf.byteLength & 1;
   const header = Buffer.alloc(8);
   header.write("XMP ", 0, "ascii");
@@ -1451,7 +1451,7 @@ describe("media-store custody and Sharp sanitization", () => {
   it("rejects trailing content appended after valid JPEG, PNG, and WebP containers and never disables Sharp limitInputPixels", async () => {
     const mediaStoreSource = readFileSync(
       path.resolve(__dirname, "../../src/storage/media-store.ts"),
-      "utf8",
+      "utf-8",
     );
 
     expect(mediaStoreSource).not.toMatch(/limitInputPixels\s*:\s*false/);
@@ -1966,12 +1966,12 @@ describe("media-store custody and Sharp sanitization", () => {
   it("guards Storage mutations in media-store.ts against upsert:true, move, copy, emptyBucket, deleteBucket, and unguarded canonical removal (AL-2679)", () => {
     const mediaStoreSource = readFileSync(
       path.resolve(__dirname, "../../src/storage/media-store.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const mediaConstantsSource = readFileSync(
       path.resolve(__dirname, "../../src/storage/media-constants.ts"),
-      "utf8",
+      "utf-8",
     );
 
     const forbiddenMutation =

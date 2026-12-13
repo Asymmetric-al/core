@@ -266,7 +266,7 @@ function readBinding(
     return null;
   }
 
-  const decoded = Buffer.from(encoded, "base64url").toString("utf8");
+  const decoded = Buffer.from(encoded, "base64url").toString("utf-8");
 
   return {
     siteId,

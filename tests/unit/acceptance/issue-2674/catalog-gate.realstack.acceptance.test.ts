@@ -40,7 +40,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const json = (file: string) =>
-  JSON.parse(readFileSync(file, "utf8")) as unknown;
+  JSON.parse(readFileSync(file, "utf-8")) as unknown;
 
 type Failure = { code: string; table?: string; function?: string };
 

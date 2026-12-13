@@ -79,7 +79,7 @@ function step(name: string, url: string, extra: Record<string, string> = {}) {
     process.execPath,
     ["scripts/release/release-database.mjs", name],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       env: {
         ...process.env,
@@ -682,7 +682,7 @@ describe.skipIf(!adminDatabaseUrl)(
   { timeout: 180_000 },
   () => {
     const migration = (name: string) =>
-      readFileSync(`supabase/migrations/${name}`, "utf8");
+      readFileSync(`supabase/migrations/${name}`, "utf-8");
 
     const extract = (text: string, pattern: RegExp) => {
       const found = pattern.exec(text)?.[0];

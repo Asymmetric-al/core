@@ -241,7 +241,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
       )!;
 
       expect(legacyHead.status).toBe("live");
-      await db.query(await readFile(file, "utf8"));
+      await db.query(await readFile(file, "utf-8"));
       const afterUpgrade = await heads(db);
       expect(
         afterUpgrade.find((head) => head.id === legacyHead.id),
@@ -412,7 +412,7 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
 
       const original = (await history()).rows;
       expect(original).toHaveLength(releases.length);
-      await db.query(await readFile(file, "utf8"));
+      await db.query(await readFile(file, "utf-8"));
       const upgraded = await heads(db);
 
       const lookup = (rows: Head[], release: string) =>

@@ -55,10 +55,10 @@ process.exit(Number(process.env.TEST_DISPATCH_STATUS || 0));
   const result = spawnSync(process.execPath, [wrapper, ...args], {
     cwd: root,
     env: { PATH: root, TEST_COMMAND_LOG: log, ...env },
-    encoding: "utf8",
+    encoding: "utf-8",
   });
 
-  const commands = (existsSync(log) ? readFileSync(log, "utf8") : "")
+  const commands = (existsSync(log) ? readFileSync(log, "utf-8") : "")
     .trim()
     .split("\n")
     .filter(Boolean)
@@ -453,10 +453,10 @@ console.log(process.env.TEST_DB_KIND || "");`,
           PSQL_BIN: path.join(root, "psql"),
           ...env,
         },
-        encoding: "utf8",
+        encoding: "utf-8",
       });
 
-      const commands = readFileSync(log, "utf8")
+      const commands = readFileSync(log, "utf-8")
         .trim()
         .split("\n")
         .filter(Boolean)

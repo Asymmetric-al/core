@@ -61,7 +61,7 @@ afterEach(() => {
     const snapshotRecord = path.join(root, "audit", "snapshot.json");
 
     if (existsSync(snapshotRecord)) {
-      const { snapshot } = JSON.parse(readFileSync(snapshotRecord, "utf8"));
+      const { snapshot } = JSON.parse(readFileSync(snapshotRecord, "utf-8"));
       rmSync(path.dirname(snapshot), { recursive: true, force: true });
     }
 
@@ -118,7 +118,7 @@ function git(root: string, args: string[]) {
       `core.hooksPath=${path.join(root, ".git", "no-hooks")}`,
       ...args,
     ],
-    { cwd: root, env: gitEnvironment, encoding: "utf8" },
+    { cwd: root, env: gitEnvironment, encoding: "utf-8" },
   );
 
   expect(result.status, result.stderr).toBe(0);
@@ -646,13 +646,13 @@ describe("React Doctor audit run", () => {
       expect(exitCode).toBe(0);
 
       const findings = JSON.parse(
-        readFileSync(path.join(output, "findings.json"), "utf8"),
+        readFileSync(path.join(output, "findings.json"), "utf-8"),
       );
 
       expect(findings.profile).toBe(raw ? "raw" : "applicable");
       expect(findings.totals.findings).toBe(9);
       expect(findings.baseRevision.revision).toBe("develop");
-      const summary = readFileSync(path.join(output, "summary.md"), "utf8");
+      const summary = readFileSync(path.join(output, "summary.md"), "utf-8");
       expect(summary).toContain("### `apps/admin/edited.tsx`");
       expect(summary).not.toContain("### `apps/admin/stable.tsx`");
       expect(existsSync(path.join(output, "actionable.json"))).toBe(false);
@@ -787,7 +787,7 @@ describe("React Doctor audit run", () => {
       "React Doctor audit evidence is unavailable: Audit output already contains evidence; choose a fresh, empty output directory.",
     ]);
     expect(scanned).toEqual([]);
-    expect(readFileSync(path.join(output, "findings.json"), "utf8")).toBe(
+    expect(readFileSync(path.join(output, "findings.json"), "utf-8")).toBe(
       "{}\n",
     );
   });

@@ -158,7 +158,7 @@ describe("the donor proxy's matcher and the dashboards' static files", () => {
   });
 
   it("holds the matcher as one string literal inside export const config", () => {
-    const source = readFileSync("apps/donor/proxy.ts", "utf8");
+    const source = readFileSync("apps/donor/proxy.ts", "utf-8");
     const start = source.indexOf("export const config = {");
     expect(start).toBeGreaterThan(-1);
     const block = source.slice(start);
@@ -326,7 +326,7 @@ const APP_ROOT_FILES = appFilesAtTheRoot("apps/donor/app");
 const PUBLIC_ROOT_FILES = execFileSync(
   "git",
   ["ls-files", "--", "apps/donor/public/"],
-  { encoding: "utf8" },
+  { encoding: "utf-8" },
 )
   .split("\n")
   .map((file) => file.slice("apps/donor/public/".length))

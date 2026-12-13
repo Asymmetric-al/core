@@ -77,7 +77,7 @@ let fetchDescriptor: PropertyDescriptor | undefined;
 let windowConfirmDescriptor: PropertyDescriptor | undefined;
 
 function readRepoFile(path: string) {
-  return readFileSync(fileURLToPath(new NodeURL(path, root)), "utf8");
+  return readFileSync(fileURLToPath(new NodeURL(path, root)), "utf-8");
 }
 
 function makeContribution(overrides: Partial<Contribution> = {}): Contribution {

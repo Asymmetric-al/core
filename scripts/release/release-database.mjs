@@ -530,7 +530,7 @@ const CORE_SURFACE_HOSTS_NEXT = `This release stopped after the Supabase migrati
 export function readCoreSurfaceHostsFile(root = repoRoot) {
   try {
     return JSON.parse(
-      readFileSync(path.join(root, CORE_SURFACE_HOSTS_FILE), "utf8"),
+      readFileSync(path.join(root, CORE_SURFACE_HOSTS_FILE), "utf-8"),
     );
   } catch (error) {
     stop(
@@ -984,7 +984,7 @@ export function sweepSitePresentations({
     cwd: repoRoot,
     env: sweepEnvironment(settings, runtime, secret),
     input: JSON.stringify(judged.missing),
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 16 << 20,
     stdio: ["pipe", "pipe", "pipe"],
     shell: false,
@@ -1069,7 +1069,7 @@ function supabaseCli(runCommand, label, args, settings) {
 export function pinnedSupabaseCliVersion(root = repoRoot) {
   const wrapper = readFileSync(
     path.join(root, "scripts", "supabase-cli.mjs"),
-    "utf8",
+    "utf-8",
   );
 
   const version = /PINNED_SUPABASE_CLI_VERSION\s*=\s*"(\d+\.\d+\.\d+)"/.exec(
@@ -1092,7 +1092,7 @@ function requirePinnedSupabaseCli(runCommand) {
 
   const probe = runCommand("supabase", ["--version"], {
     env: childEnvironment(),
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
   });
 
@@ -1732,7 +1732,7 @@ export function restoreHostedDefaultPrivileges({
   try {
     const file = readFileSync(
       path.join(root, HOSTED_DEFAULT_PRIVILEGES),
-      "utf8",
+      "utf-8",
     );
 
     const defaults = file.endsWith("\n") ? file : `${file}\n`;

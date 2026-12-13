@@ -447,7 +447,7 @@ export function readAllowlist(
     );
   }
 
-  return parseAllowlistText(readFileSync(filePath, "utf8"));
+  return parseAllowlistText(readFileSync(filePath, "utf-8"));
 }
 
 /** Strict parse of allowlist JSON text (see `readAllowlist()`). */
@@ -614,7 +614,9 @@ export function newProofFiles(before: string[], marker: string): string[] {
     }
 
     try {
-      return readFileSync(path.join(PROOFS_DIR, name), "utf8").includes(marker);
+      return readFileSync(path.join(PROOFS_DIR, name), "utf-8").includes(
+        marker,
+      );
     } catch {
       return false;
     }
@@ -636,7 +638,7 @@ export function cleanupProofFiles(): void {
 }
 
 export function readProofFile(name: string): Record<string, unknown> {
-  return JSON.parse(readFileSync(path.join(PROOFS_DIR, name), "utf8"));
+  return JSON.parse(readFileSync(path.join(PROOFS_DIR, name), "utf-8"));
 }
 
 export function collectKeys(
@@ -691,7 +693,7 @@ export function proposedOutcome(stdout: string): string | undefined {
 }
 
 export function git(args: string[]): string {
-  return execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf8" });
+  return execFileSync("git", args, { cwd: REPO_ROOT, encoding: "utf-8" });
 }
 
 // ---------------------------------------------------------------------------

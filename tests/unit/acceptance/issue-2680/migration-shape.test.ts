@@ -471,7 +471,7 @@ describe("AL-2680 WP7 pull request 1, fix round: the review migration's shape", 
     const files = readdirSync(MIG).filter((f) => /^\d{14}_.+\.sql$/.test(f));
 
     const findings = files.flatMap((file) =>
-      grantsAfterHandOver(readFileSync(`${MIG}/${file}`, "utf8")).map(
+      grantsAfterHandOver(readFileSync(`${MIG}/${file}`, "utf-8")).map(
         (finding) => `${file}: ${finding}`,
       ),
     );
@@ -500,7 +500,7 @@ ALTER FUNCTION tenant_guard.f(UUID) OWNER TO tenant_guard;`),
 
     const findings = files.flatMap((file) =>
       unbracketedTenantGuardHandOvers(
-        readFileSync(`${MIG}/${file}`, "utf8"),
+        readFileSync(`${MIG}/${file}`, "utf-8"),
       ).map((finding) => `${file}: ${finding}`),
     );
 
@@ -533,7 +533,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
 
   it("S3: the review migration's Down names every function it creates, and its first statements lock the tables in the live order before it alters posts", () => {
     const file = readdirSync(MIG).find((f) => f.endsWith("_wp7_1_review.sql"))!;
-    const text = readFileSync(`${MIG}/${file}`, "utf8");
+    const text = readFileSync(`${MIG}/${file}`, "utf-8");
     const header = text.slice(0, text.indexOf("\nBEGIN;"));
     const down = header.slice(header.indexOf("-- Down"));
 
@@ -568,7 +568,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
       f.endsWith("_wp7_1_post_children.sql"),
     )!;
 
-    const text = readFileSync(`${MIG}/${file}`, "utf8");
+    const text = readFileSync(`${MIG}/${file}`, "utf-8");
     const body = statements(text.slice(text.indexOf("\nBEGIN;")));
 
     const opening = body
@@ -593,7 +593,7 @@ REVOKE CREATE ON SCHEMA tenant_guard FROM tenant_guard;`),
 
     const findings = files.flatMap((file) =>
       missingTenantGuardCreateBrackets(
-        readFileSync(`${MIG}/${file}`, "utf8"),
+        readFileSync(`${MIG}/${file}`, "utf-8"),
       ).map((finding) => `${file}: ${finding}`),
     );
 

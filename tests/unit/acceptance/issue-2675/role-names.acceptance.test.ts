@@ -34,7 +34,7 @@ import { describe, expect, it } from "vitest";
 
 const ls = (...dirs: string[]) =>
   spawnSync("git", ["ls-files", "-co", "--exclude-standard", ...dirs], {
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 1 << 28,
   })
     .stdout.split("\n")
@@ -75,7 +75,7 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
     const found: Record<string, number> = {};
 
     for (const f of ls("packages/api/src", "packages/graphql")) {
-      const n = roleNameHits(readFileSync(f, "utf8"));
+      const n = roleNameHits(readFileSync(f, "utf-8"));
 
       if (n > 0) {
         found[f] = n;
@@ -89,7 +89,7 @@ describe("AL-2675 sweep: no handler passes or fails on a role-name string", () =
 
   it("every allowed hit is a super_admin branch or the demo persona chooser", () => {
     for (const f of Object.keys(ALLOWED)) {
-      const text = readFileSync(f, "utf8");
+      const text = readFileSync(f, "utf-8");
 
       for (const re of PATTERNS) {
         for (const m of text.matchAll(re)) {
@@ -142,7 +142,7 @@ describe("AL-2675 sweep: no route reads the token claim (WP2 exit, routes)", () 
     ];
 
     expect(files.length).toBeGreaterThan(100);
-    expect(files.filter((f) => CLAIM.test(readFileSync(f, "utf8")))).toEqual(
+    expect(files.filter((f) => CLAIM.test(readFileSync(f, "utf-8")))).toEqual(
       [],
     );
   });

@@ -113,7 +113,7 @@ function functionText(text: string, from: number) {
 }
 
 function downSql(file: string) {
-  const lines = readFileSync(file, "utf8").split(/\r?\n/);
+  const lines = readFileSync(file, "utf-8").split(/\r?\n/);
   const start = lines.findIndex((line) => line.startsWith("-- Down "));
 
   if (start < 0) {
@@ -825,7 +825,7 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           target,
         ],
-        { encoding: "utf8", env, timeout: 120_000 },
+        { encoding: "utf-8", env, timeout: 120_000 },
       );
     };
 
@@ -884,7 +884,7 @@ describe.skipIf(!ADMIN_URL)(
       const applied = captureFingerprint({ databaseUrl: url });
       expect(diffFingerprints(base, applied)).toMatchObject({ equal: false });
 
-      const again = await db.query(readFileSync(file, "utf8")).then(
+      const again = await db.query(readFileSync(file, "utf-8")).then(
         () => null,
         (e: { code?: string; message?: string }) => e,
       );
@@ -912,7 +912,7 @@ describe.skipIf(!ADMIN_URL)(
     }, 300_000);
 
     it("A1 (r2b1 last round): the file replaces tenant_guard.restrict_worker_publication with part 1's text and exactly the alias edits, restating part 1's grants; owner, security, search_path, comment and grants stay; tenant_guard is left with CREATE on no schema; the Down, as the header writes it, restores part 1's definition byte for byte", async () => {
-      const partOne = readFileSync(`${MIG}/${PART_ONE}`, "utf8");
+      const partOne = readFileSync(`${MIG}/${PART_ONE}`, "utf-8");
 
       const written = functionText(
         partOne,
@@ -926,7 +926,7 @@ describe.skipIf(!ADMIN_URL)(
         expected = expected.replace(from, to);
       }
 
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       const at = text.indexOf(`\nCREATE OR REPLACE FUNCTION ${RESTRICT}(`);
       expect(at, "the file replaces the function").toBeGreaterThan(-1);
       expect(functionText(text, at + 1)).toBe(expected);

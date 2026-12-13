@@ -63,7 +63,7 @@ export function checkoutOptions(
 
 describe("api-contract workflow checkout", () => {
   const options = checkoutOptions(
-    readFileSync(path.join(repoRoot, WORKFLOW), "utf8"),
+    readFileSync(path.join(repoRoot, WORKFLOW), "utf-8"),
     "api-contract",
   );
 

@@ -28,7 +28,7 @@ const USAGE =
 function git(root, args) {
   return execFileSync("git", args, {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: MAX_BUFFER,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -102,7 +102,7 @@ function measureTree(root) {
     let text;
 
     try {
-      text = readFileSync(path.join(root, file), "utf8");
+      text = readFileSync(path.join(root, file), "utf-8");
     } catch (error) {
       if (error.code === "ENOENT") {
         continue;
@@ -322,7 +322,7 @@ function report(measured, log) {
 function readBaseline(root) {
   try {
     return JSON.parse(
-      readFileSync(path.join(root, commentBaselineFile), "utf8"),
+      readFileSync(path.join(root, commentBaselineFile), "utf-8"),
     );
   } catch (error) {
     if (error.code === "ENOENT") {

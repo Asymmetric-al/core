@@ -7,7 +7,7 @@ const sql = readFileSync(
     "../../../supabase/migrations/20260718013531_eve_admin_memory_tracer.sql",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function getFunctionDefinition(functionName: string): string {

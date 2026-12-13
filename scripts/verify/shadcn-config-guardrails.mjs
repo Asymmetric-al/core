@@ -57,7 +57,7 @@ function toPosix(relativePath) {
 }
 
 function readJsonFile(relativePath) {
-  return JSON.parse(readFileSync(repoPath(relativePath), "utf8"));
+  return JSON.parse(readFileSync(repoPath(relativePath), "utf-8"));
 }
 
 function getPathValue(value, dottedPath) {
@@ -166,7 +166,7 @@ export function readAppGlobals(root = REPO_ROOT) {
         return [relativePath, undefined];
       }
 
-      return [relativePath, readFileSync(absolutePath, "utf8")];
+      return [relativePath, readFileSync(absolutePath, "utf-8")];
     }),
   );
 }
@@ -280,7 +280,7 @@ async function main() {
     appConfigFiles: findAppConfigFiles(),
     appGlobals: readAppGlobals(),
     missionaryStyles: existsSync(repoPath(MISSIONARY_STYLES))
-      ? readFileSync(repoPath(MISSIONARY_STYLES), "utf8")
+      ? readFileSync(repoPath(MISSIONARY_STYLES), "utf-8")
       : undefined,
     missionaryPackage: readJsonFile(MISSIONARY_PACKAGE),
     env: process.env,

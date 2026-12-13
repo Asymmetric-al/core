@@ -59,7 +59,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const migrated = migrator
-          .query(readFileSync(migration("_wp7_1_review"), "utf8"))
+          .query(readFileSync(migration("_wp7_1_review"), "utf-8"))
           .then(
             () => "done",
             (e: { code?: string; message?: string }) =>

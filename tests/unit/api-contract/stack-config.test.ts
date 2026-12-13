@@ -58,7 +58,7 @@ describe("readApiSettings", () => {
 
   it("matches the repository's supabase/config.toml", () => {
     const settings = readApiSettings(
-      readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf8"),
+      readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf-8"),
     );
 
     expect(settings.schemas).toContain("public");
@@ -223,7 +223,7 @@ else if (args.includes("-c")) console.log(marker);
         process.execPath,
         ["scripts/api-contract/stack.mjs", command],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 5000,
           env: {
             ...process.env,
@@ -245,7 +245,7 @@ else if (args.includes("-c")) console.log(marker);
         },
       );
 
-      const calls = readFileSync(log, "utf8")
+      const calls = readFileSync(log, "utf-8")
         .trim()
         .split("\n")
         .filter(Boolean)

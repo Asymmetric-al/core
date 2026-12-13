@@ -89,8 +89,8 @@ const SAMPLE_XMP_XML =
 
 function injectJpegXmpSegment(jpeg: Buffer): Buffer {
   const xmpPayload = Buffer.concat([
-    Buffer.from("http://ns.adobe.com/xap/1.0/\0", "utf8"),
-    Buffer.from(SAMPLE_XMP_XML, "utf8"),
+    Buffer.from("http://ns.adobe.com/xap/1.0/\0", "utf-8"),
+    Buffer.from(SAMPLE_XMP_XML, "utf-8"),
   ]);
 
   const length = xmpPayload.byteLength + 2;
@@ -105,7 +105,7 @@ function injectJpegXmpSegment(jpeg: Buffer): Buffer {
 }
 
 function injectWebpXmpChunk(webp: Buffer): Buffer {
-  const xmpBuf = Buffer.from(SAMPLE_XMP_XML, "utf8");
+  const xmpBuf = Buffer.from(SAMPLE_XMP_XML, "utf-8");
   const pad = xmpBuf.byteLength & 1;
   const header = Buffer.alloc(8);
   header.write("XMP ", 0, "ascii");

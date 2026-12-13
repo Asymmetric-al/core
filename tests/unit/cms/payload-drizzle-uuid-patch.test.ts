@@ -135,7 +135,7 @@ function sanitizePolymorphic(operator: string, val: unknown[]) {
 
 describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQL hex UUID in queries (D-16 ruling, payloadcms/payload#16483)", () => {
   it("registers the patch beside its file (root patchedDependencies)", () => {
-    const manifest = JSON.parse(readFileSync("package.json", "utf8")) as {
+    const manifest = JSON.parse(readFileSync("package.json", "utf-8")) as {
       patchedDependencies?: Record<string, string>;
     };
 

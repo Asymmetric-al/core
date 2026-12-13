@@ -45,7 +45,7 @@ test.beforeAll(async () => {
     ],
     { cwd: root, stdio: "pipe", timeout: 120_000 },
   );
-  javascript = await readFile(bundle, "utf8");
+  javascript = await readFile(bundle, "utf-8");
   serverHtml = execFileSync(
     "bun",
     [
@@ -56,12 +56,12 @@ test.beforeAll(async () => {
        import { App } from "./${fixture}";
        console.log(renderToString(React.createElement(App)));`,
     ],
-    { cwd: root, encoding: "utf8", timeout: 60_000 },
+    { cwd: root, encoding: "utf-8", timeout: 60_000 },
   ).trim();
   const stylesheet = path.join(root, "packages/ui/styles/globals.css");
   css = (
     await postcss([tailwindPostcss({ base: root, optimize: false })]).process(
-      await readFile(stylesheet, "utf8"),
+      await readFile(stylesheet, "utf-8"),
       { from: stylesheet },
     )
   ).css;

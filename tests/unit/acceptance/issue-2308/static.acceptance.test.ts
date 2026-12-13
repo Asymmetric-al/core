@@ -24,7 +24,7 @@ const read = (file: string) => {
   const path = new URL(file, ROOT);
   expect(existsSync(path), `${file} must exist (#2308)`).toBe(true);
 
-  return readFileSync(path, "utf8");
+  return readFileSync(path, "utf-8");
 };
 
 /** An allowlist row: a whole `count` and exactly that many line numbers. */
@@ -83,7 +83,7 @@ describe("#2308 static contracts (A)", () => {
   it("C12: bun run verify:service-role-clients passes", () => {
     const result = spawnSync("bun", ["run", "verify:service-role-clients"], {
       cwd: ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 30_000,
     });
 

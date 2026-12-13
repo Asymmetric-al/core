@@ -41,7 +41,7 @@ function fixture(before: Files, after: Files) {
         "commit.gpgsign=false",
         ...args,
       ],
-      { cwd, encoding: "utf8" },
+      { cwd, encoding: "utf-8" },
     ).trim();
 
   function write(files: Files) {
@@ -78,7 +78,7 @@ function classify(repo: ReturnType<typeof fixture>, base = repo.base) {
     [path.resolve(classifier), "--base", base, "--head", "HEAD"],
     {
       cwd: repo.cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
     },
   );
 
@@ -118,7 +118,7 @@ it("reads the protected terms from the trusted policy and checks removed prose t
       fixture({ [file]: "A payment guide." }, { [file]: "An overview." }),
     )[0],
   ).toBe("HIGH");
-  const source = JSON.parse(readFileSync(policy, "utf8"));
+  const source = JSON.parse(readFileSync(policy, "utf-8"));
   source.guardedTerms.push("newly-protected");
   expect(
     classify(
@@ -258,7 +258,7 @@ function runReportStep(
     ["-e", "-o", "pipefail", "-c", String(step.run)],
     {
       cwd: event.cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         ...process.env,
         BASE_REF: baseRef,
@@ -284,7 +284,7 @@ function expectReport(
 ) {
   const notice = runReportStep(event, options);
   expect(notice).toBe("::notice title=PR review class::" + message);
-  const summary = readFileSync(path.join(event.cwd, "summary"), "utf8");
+  const summary = readFileSync(path.join(event.cwd, "summary"), "utf-8");
   const [level, reason] = message.split(" — ");
   expect(summary).toContain("### Review class: " + level);
 
@@ -335,7 +335,7 @@ function expectWorkflowRevert(event: MergeEvent, eventBase: string) {
   expectReport(event, "HIGH", { eventBase });
 
   const git = (...args: string[]) =>
-    execFileSync("git", args, { cwd: event.cwd, encoding: "utf8" }).trim();
+    execFileSync("git", args, { cwd: event.cwd, encoding: "utf-8" }).trim();
 
   expect(git("rev-parse", "--is-shallow-repository")).toBe("true");
   expect(git("rev-parse", "FETCH_HEAD")).toBe(event.merge);
@@ -401,7 +401,7 @@ it("fetches the test merge by hash and classifies a simple guide LIGHT", () => {
   expect(
     execFileSync("git", ["rev-parse", "FETCH_HEAD"], {
       cwd: event.cwd,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim(),
   ).toBe(event.merge);
 });

@@ -91,7 +91,7 @@ for (const p of [
 ]) {
   if (existsSync(p)) {
     try {
-      const d = JSON.parse(readFileSync(p, "utf8"));
+      const d = JSON.parse(readFileSync(p, "utf-8"));
       allow = [...new Set([...allow, ...(d.allow || [])])];
 
       if (d.kind === "app") {

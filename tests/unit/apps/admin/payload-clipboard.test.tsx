@@ -22,7 +22,7 @@ const navigation = vi.hoisted(() => ({ pathname: "/web-studio/organization" }));
 vi.mock("next/navigation", () => ({ usePathname: () => navigation.pathname }));
 
 const root = process.cwd();
-const read = (file: string) => readFileSync(path.join(root, file), "utf8");
+const read = (file: string) => readFileSync(path.join(root, file), "utf-8");
 const MARK = "asym_clipboard_reset";
 const COPIED = '{"type":"blocks"}';
 

@@ -918,7 +918,7 @@ describe("edit hook process", () => {
   function runHook(harness: string, input: string, env = {}) {
     return spawnSync(process.execPath, [HOOK, harness], {
       input,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: { ...process.env, ...env },
       timeout: 60_000,
     });
@@ -965,7 +965,7 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
     expect(existsSync(sentinel)).toBe(false);
-    expect(readFileSync(file, "utf8")).toBe("export   const a=1\n");
+    expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
   });
 
   it("exits quietly in a checkout without installed tools", () => {
@@ -989,7 +989,7 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
     expect(result.stderr).toBe("");
-    expect(readFileSync(file, "utf8")).toBe("export   const a=1\n");
+    expect(readFileSync(file, "utf-8")).toBe("export   const a=1\n");
   });
 
   it.each([["claude"], ["codex"], ["cursor"], ["unknown"]])(
@@ -1085,7 +1085,7 @@ describe("edit hook process", () => {
             ].join("\n"),
           },
         }),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, ASYM_EDIT_HOOK: "" },
         timeout: 170_000,
       },
@@ -1094,7 +1094,7 @@ describe("edit hook process", () => {
     expect(result.status).toBe(0);
 
     const read = (relative: string) =>
-      readFileSync(path.join(root, relative), "utf8");
+      readFileSync(path.join(root, relative), "utf-8");
 
     expect(read("packages/api/src/hook-unused.ts")).toBe(unused);
     expect(read("packages/api/src/hook-comment.ts")).toBe(commented);
@@ -1148,13 +1148,13 @@ describe("edit hook process", () => {
 
       const result = spawnSync(process.execPath, [script, "claude"], {
         input: JSON.stringify({ tool_input: { file_path: file } }),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, ASYM_EDIT_HOOK: "format" },
         timeout: 60_000,
       });
 
       expect(result.status, file).toBe(0);
-      expect(readFileSync(file, "utf8"), file).toBe(formatted);
+      expect(readFileSync(file, "utf-8"), file).toBe(formatted);
       expect(
         JSON.parse(result.stdout).hookSpecificOutput.additionalContext,
         file,
@@ -1180,7 +1180,7 @@ describe("edit hook process", () => {
         input: JSON.stringify({
           tool_input: { file_path: path.join(escape, "notes.md") },
         }),
-        encoding: "utf8",
+        encoding: "utf-8",
         env: { ...process.env, ASYM_EDIT_HOOK: "format" },
         timeout: 60_000,
       },
@@ -1188,7 +1188,7 @@ describe("edit hook process", () => {
 
     expect(result.status).toBe(0);
     expect(result.stdout).toBe("");
-    expect(readFileSync(path.join(outside, "notes.md"), "utf8")).toBe(
+    expect(readFileSync(path.join(outside, "notes.md"), "utf-8")).toBe(
       unformatted,
     );
   });
@@ -1259,7 +1259,7 @@ describe("harness hook configuration", () => {
     });
     outlastsBudget(found[0].hook.timeout);
     // One representation per layer: no inline [hooks] in config.toml.
-    expect(readFileSync(".codex/config.toml", "utf8")).not.toMatch(
+    expect(readFileSync(".codex/config.toml", "utf-8")).not.toMatch(
       /^\[\[?hooks/m,
     );
   });

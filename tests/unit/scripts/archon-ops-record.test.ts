@@ -33,7 +33,7 @@ type Node = {
 
 const workflow = (file: string) =>
   parseWorkflowSource(
-    readFileSync(path.join(PACK, file), "utf8"),
+    readFileSync(path.join(PACK, file), "utf-8"),
   ) as unknown as { nodes: Node[]; budget?: unknown };
 
 const node = (file: string, id: string) =>
@@ -99,7 +99,7 @@ describe("record nodes read the AI result from the node-outcome listing", () => 
 
       const source = readFileSync(
         path.join(PACK, path.dirname(file), "scripts", "record.ts"),
-        "utf8",
+        "utf-8",
       );
 
       expect(source).toContain("NODE_OUTCOMES_FILE");

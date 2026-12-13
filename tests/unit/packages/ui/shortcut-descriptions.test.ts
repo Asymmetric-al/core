@@ -21,7 +21,7 @@ function callers() {
       ":!*.test.*",
       ":!packages/ui/components/primitives/shortcut.tsx",
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   );
 
   return output.split("\n").filter(Boolean);
@@ -133,13 +133,13 @@ function keyListeners() {
       ":!*.test.*",
       ":!**/node_modules/**",
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   )
     .split("\n")
     .filter(Boolean);
 
   return files.flatMap((file) =>
-    keyListenersIn(readFileSync(path.join(root, file), "utf8")).map((hit) => ({
+    keyListenersIn(readFileSync(path.join(root, file), "utf-8")).map((hit) => ({
       file,
       ...hit,
     })),
@@ -196,7 +196,7 @@ describe("shortcut descriptions", () => {
 
   it("describes every product shortcut, so the Shift+? help lists it", () => {
     const undescribed = callers().flatMap((file) =>
-      calls(readFileSync(path.join(root, file), "utf8"))
+      calls(readFileSync(path.join(root, file), "utf-8"))
         .filter((call) => !/\bdescription\b/.test(call))
         .map((call) => `${file}: ${call.split("\n")[0]}`),
     );

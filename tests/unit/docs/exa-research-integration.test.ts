@@ -59,7 +59,7 @@ const skillAuditSchema = z.looseObject({
 });
 
 function readRepoFile(relativePath: string): string {
-  return readFileSync(join(REPO_ROOT, relativePath), "utf8");
+  return readFileSync(join(REPO_ROOT, relativePath), "utf-8");
 }
 
 function parseTomlMcpServers(
@@ -71,7 +71,7 @@ function parseTomlMcpServers(
       "-e",
       "process.stdout.write(JSON.stringify(Bun.TOML.parse(await Bun.stdin.text())))",
     ],
-    { input: toml, encoding: "utf8" },
+    { input: toml, encoding: "utf-8" },
   );
 
   const parsed = tomlMcpConfigSchema.parse(JSON.parse(stdout));

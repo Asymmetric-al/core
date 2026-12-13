@@ -71,7 +71,7 @@ const BASE: Record<string, string> = {
 
 /** Runs `git` in `cwd`; throws on failure. */
 function git(cwd: string, ...args: string[]) {
-  const r = spawnSync("git", args, { cwd, encoding: "utf8" });
+  const r = spawnSync("git", args, { cwd, encoding: "utf-8" });
 
   if (r.status !== 0) {
     throw new Error(`git ${args[0]}: ${r.stderr}`);
@@ -248,7 +248,7 @@ describe.each(["git", "no-index"] as const)(
             "-e",
             DONORS_EMBED,
           ],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         ).stdout;
 
         expect({
@@ -297,7 +297,7 @@ describe("#2370 scan scope and failure handling", () => {
       untrackedOnlyGrep: spawnSync(
         "git",
         ["grep", "-l", "--untracked", "-F", "-e", DONORS_EMBED, "--", "vendor"],
-        { cwd: root, encoding: "utf8" },
+        { cwd: root, encoding: "utf-8" },
       ).stdout,
       verdict: verdict(root),
     }).toEqual({
@@ -328,7 +328,7 @@ describe("#2370 scan scope and failure handling", () => {
         const r = spawnSync(
           "git",
           ["grep", "-l", ...scope.split(" "), "-F", "-e", DONORS_EMBED],
-          { cwd: root, encoding: "utf8" },
+          { cwd: root, encoding: "utf-8" },
         );
 
         // Status 0: the grep ran and found the follower-requests reads.

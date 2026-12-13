@@ -10,7 +10,7 @@ const FILE = new URL(
 
 const source = ts.createSourceFile(
   "checkout-client.tsx",
-  readFileSync(FILE, "utf8"),
+  readFileSync(FILE, "utf-8"),
   ts.ScriptTarget.Latest,
   true,
   ts.ScriptKind.TSX,

@@ -30,7 +30,7 @@ class VercelCliError extends Error {
 
 function defaultRunVercel(command, args) {
   const result = spawnSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
     env: { ...process.env, MSYS_NO_PATHCONV: "1" },
     // The Vercel CLI is a .cmd shim on Windows; arguments here are fixed.

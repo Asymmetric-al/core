@@ -129,7 +129,7 @@ it("requires each HTTP entry to the contribution action or batch engine to use t
   for (const file of readdirSync("packages/api/src", { recursive: true })
     .map(String)
     .filter((name) => name.endsWith("route.ts"))) {
-    const source = readFileSync(path.join("packages/api/src", file), "utf8");
+    const source = readFileSync(path.join("packages/api/src", file), "utf-8");
 
     if (
       !/executeContributionAction|processPersistedContributionBatch|processContributionBatch|decideContributionCorrectionRequest/.test(

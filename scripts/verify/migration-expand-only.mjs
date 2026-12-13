@@ -1340,7 +1340,7 @@ function gitRefExists(repoRoot, ref) {
       {
         cwd: repoRoot,
         stdio: ["ignore", "pipe", "ignore"],
-        encoding: "utf8",
+        encoding: "utf-8",
       },
     );
 
@@ -1357,7 +1357,7 @@ function gitMergeBase(repoRoot, left, right) {
   try {
     return execFileSync("git", ["merge-base", left, right], {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
@@ -1369,7 +1369,7 @@ function gitRevParse(repoRoot, ref) {
   try {
     return execFileSync("git", ["rev-parse", "--verify", "--quiet", ref], {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
@@ -1439,7 +1439,7 @@ function resolveBaseRef(repoRoot, explicitBase, againstProduction, env) {
 function collectAddedMigrationFiles(repoRoot, baseRef) {
   const mergeBase = execFileSync("git", ["merge-base", baseRef, "HEAD"], {
     cwd: repoRoot,
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
 
@@ -1455,7 +1455,7 @@ function collectAddedMigrationFiles(repoRoot, baseRef) {
     ],
     {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     },
   )
@@ -1468,7 +1468,7 @@ function collectAddedMigrationFiles(repoRoot, baseRef) {
     ["ls-files", "--others", "--exclude-standard", "--", "supabase/migrations"],
     {
       cwd: repoRoot,
-      encoding: "utf8",
+      encoding: "utf-8",
       stdio: ["ignore", "pipe", "pipe"],
     },
   )
@@ -1562,7 +1562,7 @@ export function verifyMigrationExpandOnly({
         continue;
       }
 
-      const priorSql = readFileSync(path.join(migrationsDir, name), "utf8");
+      const priorSql = readFileSync(path.join(migrationsDir, name), "utf-8");
 
       for (const fnName of extractDefinedFunctionNames(priorSql)) {
         priorFunctions.add(fnName);
@@ -1594,7 +1594,7 @@ export function verifyMigrationExpandOnly({
     }
 
     const fullPath = path.isAbsolute(file) ? file : path.join(repoRoot, file);
-    const sql = readFileSync(fullPath, "utf8");
+    const sql = readFileSync(fullPath, "utf-8");
 
     if (!hasExpandOnlyAnnotation(sql)) {
       const findings = findDestructiveStatements(sql, {

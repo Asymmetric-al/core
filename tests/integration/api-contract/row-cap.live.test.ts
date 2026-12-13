@@ -24,7 +24,7 @@ const repoRoot = path.resolve(import.meta.dirname, "../../..");
 
 describeLive("the Data API row cap", (stack) => {
   const { maxRows } = readApiSettings(
-    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf8"),
+    readFileSync(path.join(repoRoot, "supabase/config.toml"), "utf-8"),
   );
 
   let db: pg.Client;

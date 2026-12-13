@@ -232,7 +232,7 @@ export function parseWorkflowSource(source: string): WorkflowDocument {
       "-e",
       "console.log(JSON.stringify(Bun.YAML.parse(await Bun.stdin.text())))",
     ],
-    { encoding: "utf8", input: source },
+    { encoding: "utf-8", input: source },
   );
 
   if (result.status !== 0) {
@@ -243,7 +243,7 @@ export function parseWorkflowSource(source: string): WorkflowDocument {
 }
 
 export function loadWorkflowDocument(relativePath: string): WorkflowDocument {
-  return parseWorkflowSource(readFileSync(path.resolve(relativePath), "utf8"));
+  return parseWorkflowSource(readFileSync(path.resolve(relativePath), "utf-8"));
 }
 
 /** Owning workflow document of each job handed out by {@link workflowJobs}. */
@@ -269,7 +269,7 @@ let defaultDatabaseAction: DatabaseAction | undefined;
 
 export function loadDatabaseAction(): DatabaseAction {
   defaultDatabaseAction ??= parseWorkflowSource(
-    readFileSync(`${DATABASE_SETUP_ACTION}/action.yml`, "utf8"),
+    readFileSync(`${DATABASE_SETUP_ACTION}/action.yml`, "utf-8"),
   ) as unknown as DatabaseAction;
 
   return structuredClone(defaultDatabaseAction);
@@ -3275,7 +3275,7 @@ export function executeRunScript(
     const file = path.join(dir, "run.sh");
     writeFileSync(file, body);
     proc = spawnSync(command, [...args, file], {
-      encoding: "utf8",
+      encoding: "utf-8",
       cwd: process.cwd(),
       env: spawnEnv,
     });

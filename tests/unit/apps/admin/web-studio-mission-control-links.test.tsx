@@ -211,7 +211,7 @@ it("leaves no client link to Mission Control anywhere in Web Studio", () => {
     }
 
     // A client `Link` (Payload's or Next's) whose address is Mission Control.
-    if (/<Link\b[^>]*?\bhref="\/"/s.test(readFileSync(file, "utf8"))) {
+    if (/<Link\b[^>]*?\bhref="\/"/s.test(readFileSync(file, "utf-8"))) {
       offenders.push(file);
     }
   };

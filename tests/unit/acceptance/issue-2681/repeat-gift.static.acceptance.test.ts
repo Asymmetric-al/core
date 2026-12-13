@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 const SQL = readFileSync(
   "supabase/migrations/20261201000200_wp8a_repeat_gift_check.sql",
-  "utf8",
+  "utf-8",
 );
 
 const header = SQL.slice(0, SQL.indexOf("\nBEGIN;\n"));
@@ -81,7 +81,7 @@ describe("AL-2681 item 61 fix round: the repeat-gift migration leaves one catalo
   it("R11: the repeat reader's test sets no environment stub that a failure could leave behind", () => {
     const test = readFileSync(
       "tests/unit/packages/api/workflows/money-schedule.test.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(test).not.toContain("vi.stubEnv(");
@@ -89,7 +89,7 @@ describe("AL-2681 item 61 fix round: the repeat-gift migration leaves one catalo
   it("last list C4: the sweep never shares rows with clear only because the sweep abandons intakes seven days old and clear reads the last 24 hours; both intervals are pinned here together", () => {
     const sweep = readFileSync(
       "supabase/migrations/20261127030200_wp8a2_rest_unpaid_and_unmatched.sql",
-      "utf8",
+      "utf-8",
     );
 
     expect(sweep).toContain(

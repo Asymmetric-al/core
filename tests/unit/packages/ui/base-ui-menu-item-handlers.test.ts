@@ -36,7 +36,7 @@ describe("Base UI menu item handlers", () => {
     const offenders: string[] = [];
 
     for (const file of files) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
 
       if (!source.includes("onSelect=")) {
         continue;

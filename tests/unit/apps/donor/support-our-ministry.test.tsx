@@ -232,7 +232,7 @@ describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the 
     );
 
     const calls = files.flatMap((file) =>
-      [...readFileSync(file, "utf8").matchAll(/\/checkout\?[^`"'\s]*/g)].map(
+      [...readFileSync(file, "utf-8").matchAll(/\/checkout\?[^`"'\s]*/g)].map(
         (match) => `${path.relative(".", file)}: ${match[0]}`,
       ),
     );
@@ -251,7 +251,7 @@ describe("AL-2681 PR 2, #2857 item 49 (D-18, AL-2680 WP7 4e: the frames and the 
     expect(files.length).toBeGreaterThan(0);
 
     for (const file of files) {
-      const source = readFileSync(file, "utf8");
+      const source = readFileSync(file, "utf-8");
       expect(source, file).not.toMatch(
         /[?&](fund|fund_id|missionary_id)=(?!\$\{encodeURIComponent\()/,
       );

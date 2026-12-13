@@ -23,7 +23,7 @@ const INSTALLED_PACKAGE_DIR = path.join(REPO_ROOT, "node_modules/shadcn");
 
 function readText(file) {
   try {
-    return readFileSync(file, "utf8");
+    return readFileSync(file, "utf-8");
   } catch {
     return null;
   }

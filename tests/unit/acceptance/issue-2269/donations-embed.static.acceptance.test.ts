@@ -9,7 +9,7 @@ import { checkDonorsEmbed } from "../issue-2370/donors-embed-scan";
 const REST = "packages/api/src/donations/index.ts";
 const GQL = "packages/graphql/handler.ts";
 const SELECT_TS = "packages/api/src/donations/select.ts";
-const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf8") : "");
+const read = (f: string) => (existsSync(f) ? readFileSync(f, "utf-8") : "");
 
 describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved in 6385601889)", () => {
   it("C1: no profiles!donor_id hint under apps/ or packages/; donors!donor_id repo-wide (#2370, widening the #2269 narrowing) only in allow-listed files, and every required read still hits", () => {
@@ -18,7 +18,7 @@ describe("#2269 static (C1, C2, C8; spec r1, issue comment 6385584133, approved 
         "git",
         ["grep", "-n", "--untracked", "-F", "-e", pattern, "--", ...paths],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
         },
       );
 

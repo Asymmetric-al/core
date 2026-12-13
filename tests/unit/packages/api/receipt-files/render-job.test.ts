@@ -504,7 +504,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
   it("sends no mail and names no storage key of its own", () => {
     const source = readFileSync(
       "packages/api/src/receipt-files/render-job.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toMatch(/mail/i);
@@ -741,7 +741,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
   });
 
   it("is a server-only switch of its own: an optional boolean in the server schema, false in .env.example", () => {
-    const schema = readFileSync("packages/env/src/schema.ts", "utf8");
+    const schema = readFileSync("packages/env/src/schema.ts", "utf-8");
 
     const server = schema.slice(
       schema.indexOf("  server: {"),
@@ -755,7 +755,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
       "RECEIPT_FILE_RENDERING_ENABLED: process.env.RECEIPT_FILE_RENDERING_ENABLED,",
     );
     expect(schema).not.toContain("NEXT_PUBLIC_RECEIPT_FILE");
-    expect(readFileSync(".env.example", "utf8")).toMatch(
+    expect(readFileSync(".env.example", "utf-8")).toMatch(
       /^RECEIPT_FILE_RENDERING_ENABLED=false$/m,
     );
   });

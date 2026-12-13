@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { DOC } from "./guard-harness";
 
 const read = (file: string) =>
-  existsSync(file) ? readFileSync(file, "utf8") : "";
+  existsSync(file) ? readFileSync(file, "utf-8") : "";
 
 const runbook = () => {
   const text = read(DOC);

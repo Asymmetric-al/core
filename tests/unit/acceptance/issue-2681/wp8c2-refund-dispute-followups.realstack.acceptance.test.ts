@@ -1012,7 +1012,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
 
       const pause = readFileSync(
         "supabase/migrations/rollback_20261231030000_wp8c2_refund_events.sql",
-        "utf8",
+        "utf-8",
       );
 
       const apply = async (sql: string) => {
@@ -1033,7 +1033,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       expect(await due()).toEqual(["dispute_event"]);
       expect(pause).toContain("scripts/sql/resume-refund-reduction.sql");
       await apply(
-        readFileSync("scripts/sql/resume-refund-reduction.sql", "utf8"),
+        readFileSync("scripts/sql/resume-refund-reduction.sql", "utf-8"),
       );
       expect(await acl()).toEqual(privileges);
       expect(await definitions()).toEqual(before);

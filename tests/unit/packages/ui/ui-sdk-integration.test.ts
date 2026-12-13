@@ -19,7 +19,7 @@ const dashboards = ["apps/admin", "apps/donor", "apps/missionary"] as const;
 const sdkPackages = ["@ui-sdk/core", "@ui-sdk/react"] as const;
 
 const readJson = (file: string) =>
-  JSON.parse(readFileSync(path.join(repoRoot, file), "utf8"));
+  JSON.parse(readFileSync(path.join(repoRoot, file), "utf-8"));
 
 // Tracked plus untracked, not ignored: a new file is checked before staging.
 const trackedFiles = (...pathspecs: string[]) =>
@@ -34,7 +34,7 @@ const trackedFiles = (...pathspecs: string[]) =>
       "--",
       ...pathspecs,
     ],
-    { cwd: repoRoot, encoding: "utf8" },
+    { cwd: repoRoot, encoding: "utf-8" },
   )
     .split("\0")
     .filter((file) => file && existsSync(path.join(repoRoot, file)));
@@ -54,7 +54,7 @@ describe("UI SDK integration in @asym/ui", () => {
     for (const name of sdkPackages) {
       expect(
         JSON.parse(
-          readFileSync(uiRequire.resolve(`${name}/package.json`), "utf8"),
+          readFileSync(uiRequire.resolve(`${name}/package.json`), "utf-8"),
         ).version,
       ).toBe(pins[0]);
     }
@@ -134,7 +134,7 @@ describe("UI SDK integration in @asym/ui", () => {
     // by a barrel, so `optimizePackageImports` barrel imports stay SDK-free.
     const wrappers = trackedFiles("packages/ui")
       .filter((file) =>
-        importsSdk(readFileSync(path.join(repoRoot, file), "utf8")),
+        importsSdk(readFileSync(path.join(repoRoot, file), "utf-8")),
       )
       .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file));
 
@@ -153,7 +153,7 @@ describe("UI SDK integration in @asym/ui", () => {
       "packages/ui/hooks/index.ts",
       "packages/ui/lib/index.ts",
     ]) {
-      const source = readFileSync(path.join(repoRoot, barrel), "utf8");
+      const source = readFileSync(path.join(repoRoot, barrel), "utf-8");
       expect(importsSdk(source), barrel).toBe(false);
 
       for (const wrapper of wrappers) {
@@ -168,7 +168,7 @@ describe("UI SDK integration in @asym/ui", () => {
   it("loads the agent bridge's SDK entry only on demand, and mounts it once per Mission Control document", () => {
     const bridge = readFileSync(
       path.join(repoRoot, "packages/ui/components/primitives/agent-bridge.tsx"),
-      "utf8",
+      "utf-8",
     );
 
     // A static value import would put the agent entry in every shell bundle.
@@ -188,7 +188,7 @@ describe("UI SDK integration in @asym/ui", () => {
     const mounts = trackedFiles("apps")
       .filter((file) => /\.(?:[cm]?[jt]sx?)$/.test(file))
       .filter((file) =>
-        /<AgentBridge\b/.test(readFileSync(path.join(repoRoot, file), "utf8")),
+        /<AgentBridge\b/.test(readFileSync(path.join(repoRoot, file), "utf-8")),
       );
 
     expect(mounts).toEqual([
@@ -200,7 +200,7 @@ describe("UI SDK integration in @asym/ui", () => {
     // not in a branch that depends on its database.
     const payloadLayout = readFileSync(
       path.join(repoRoot, "apps/admin/app/(payload)/layout.tsx"),
-      "utf8",
+      "utf-8",
     );
 
     const layoutBody = payloadLayout.slice(
@@ -221,14 +221,14 @@ describe("UI SDK integration in @asym/ui", () => {
     const appImports = sourceFiles.filter(
       (file) =>
         file.startsWith("apps/") &&
-        importsSdk(readFileSync(path.join(repoRoot, file), "utf8")),
+        importsSdk(readFileSync(path.join(repoRoot, file), "utf-8")),
     );
 
     expect(appImports).toEqual([]);
 
     const optionalStylesheet = sourceFiles.filter((file) =>
       /@ui-sdk\/core\/(?:dist\/)?web\.css/.test(
-        readFileSync(path.join(repoRoot, file), "utf8"),
+        readFileSync(path.join(repoRoot, file), "utf-8"),
       ),
     );
 
@@ -240,7 +240,7 @@ describe("UI SDK cascade layer", () => {
   it("is named before Tailwind in the shared global stylesheet", () => {
     const globals = readFileSync(
       path.join(repoRoot, "packages/ui/styles/globals.css"),
-      "utf8",
+      "utf-8",
     );
 
     expect(firstNonCommentLine(globals)).toBe("@layer ui-sdk;");
@@ -260,7 +260,7 @@ describe("UI SDK cascade layer", () => {
   it("ranks below Tailwind's layers in admin's explicit layer order", () => {
     const order = readFileSync(
       path.join(repoRoot, "apps/admin/app/css-layer-order.css"),
-      "utf8",
+      "utf-8",
     );
 
     const names = (order.match(/@layer\s+([^;]+);/)?.[1] ?? "")
@@ -287,7 +287,7 @@ describe("UI SDK cascade layer", () => {
 
     const { css } = await postcss([
       tailwindPostcss({ base: repoRoot, optimize: false }),
-    ]).process(readFileSync(stylesheet, "utf8"), { from: stylesheet });
+    ]).process(readFileSync(stylesheet, "utf-8"), { from: stylesheet });
 
     const declaredOrder: string[] = [];
 

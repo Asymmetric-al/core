@@ -44,6 +44,6 @@ export async function normalizeImpeccableLauncher(skillRoot) {
   const after = before.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
 
   if (after !== before) {
-    await writeFile(file, after, "utf8");
+    await writeFile(file, after, "utf-8");
   }
 }

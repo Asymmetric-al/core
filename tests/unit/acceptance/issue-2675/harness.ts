@@ -33,7 +33,7 @@ export function migration(suffix: string) {
 }
 
 export const read = (file: string) =>
-  existsSync(file) ? readFileSync(file, "utf8") : "";
+  existsSync(file) ? readFileSync(file, "utf-8") : "";
 
 /** The demo tenant the sign-up rule assigns (init schema, seed). */
 export const DEMO_TENANT = "00000000-0000-0000-0000-000000000001";

@@ -49,7 +49,7 @@ export async function findBrokenInngestSkillReferences(
       continue;
     }
 
-    const content = await readFile(skillPath, "utf8");
+    const content = await readFile(skillPath, "utf-8");
 
     for (const match of content.matchAll(LOCAL_MARKDOWN_LINK_RE)) {
       const href = match[1];

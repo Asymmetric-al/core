@@ -632,7 +632,7 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
   const sources = execFileSync(
     "git",
     ["ls-files", "--", "apps", "packages", ":!**/*.test.*", ":!**/tests/**"],
-    { cwd: ROOT, encoding: "utf8" },
+    { cwd: ROOT, encoding: "utf-8" },
   )
     .split("\n")
     .filter(
@@ -645,7 +645,7 @@ describe("AL-2671 N6 PR 1, invariant 1: no Supabase client is made outside the m
     let sites = 0;
 
     for (const file of sources) {
-      const text = readFileSync(path.join(ROOT, file), "utf8");
+      const text = readFileSync(path.join(ROOT, file), "utf-8");
 
       const uses = text
         .split("\n")
@@ -688,7 +688,7 @@ function browserClientMakers(root: string): string[] {
       (file) =>
         collectBrowserClientViolationsFromSource(
           file,
-          readFileSync(path.join(root, file), "utf8"),
+          readFileSync(path.join(root, file), "utf-8"),
         ).length > 0,
     )
     .sort();

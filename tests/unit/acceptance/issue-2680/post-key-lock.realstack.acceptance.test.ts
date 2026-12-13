@@ -118,14 +118,14 @@ const statements = (sql: string) =>
 
 const migrationSql = () =>
   statements(
-    readFileSync(FILE, "utf8")
+    readFileSync(FILE, "utf-8")
       .split("\n")
       .filter((line) => !line.startsWith("--"))
       .join("\n"),
   );
 
 function reviewedBody() {
-  const text = readFileSync(REVIEW, "utf8");
+  const text = readFileSync(REVIEW, "utf-8");
   const start = text.indexOf("CREATE FUNCTION private.posts_review_on_write()");
   const open = text.indexOf("AS $$", start) + "AS $$".length;
 

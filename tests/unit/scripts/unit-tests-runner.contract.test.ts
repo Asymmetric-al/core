@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const UNIT_TESTS_RUNNER_PATH = "scripts/verify/unit-tests.mjs";
 
 describe("unit test runner contract", () => {
-  const source = readFileSync(UNIT_TESTS_RUNNER_PATH, "utf8");
+  const source = readFileSync(UNIT_TESTS_RUNNER_PATH, "utf-8");
 
   it("runs the Bun version guard through Node on Windows", () => {
     const windowsBranch = source.slice(

@@ -85,7 +85,7 @@ describe.skipIf(!ADMIN_URL)(
     /** Runs the script as its owner runs it. */
     function run(args: string[]) {
       const r = spawnSync(process.execPath, [SCRIPT, ...args], {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 60_000,
         env: { ...process.env, OPERATORS_DATABASE_URL: ADMIN_URL },
       });
@@ -260,7 +260,7 @@ describe.skipIf(!ADMIN_URL)(
       const { connection, env } = psqlConnection(ADMIN_URL);
 
       const r = spawnSync("psql", [connection, ...PSQL_ARGS], {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 60_000,
         env: { ...env, ...psqlInputs(parsed) },
         input: `BEGIN;\n${setup}\n${operatorStatements(parsed.action)}${after}\nROLLBACK;\n`,

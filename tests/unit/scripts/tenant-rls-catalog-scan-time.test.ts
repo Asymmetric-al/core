@@ -68,13 +68,13 @@ function sourcesNaming(name: string): Source[] {
       "--",
       ...SOURCE_FILES,
     ],
-    { cwd: root, encoding: "utf8" },
+    { cwd: root, encoding: "utf-8" },
   )
     .split("\0")
     .filter(Boolean)
     .map((file) => ({
       file,
-      text: readFileSync(path.join(root, file), "utf8"),
+      text: readFileSync(path.join(root, file), "utf-8"),
     }));
 }
 
@@ -259,7 +259,7 @@ console.log("{}");
     }),
   ).toThrow(/snapshot has no/);
 
-  return readFileSync(calls, "utf8")
+  return readFileSync(calls, "utf-8")
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line) as string[]);

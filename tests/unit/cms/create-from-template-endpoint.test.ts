@@ -222,7 +222,7 @@ describe("test 10: starters in code and the create-from-template endpoint", () =
 
     const gallery = readFileSync(
       "apps/admin/src/cms-ui/web-studio/flows/studio-templates.tsx",
-      "utf8",
+      "utf-8",
     );
 
     expect(gallery).toContain("cms/starters");

@@ -39,7 +39,7 @@ import {
 } from "../helpers/workflow-yaml";
 
 const suites = discoverSuites();
-const workflow = readFileSync(".github/workflows/local-supabase.yml", "utf8");
+const workflow = readFileSync(".github/workflows/local-supabase.yml", "utf-8");
 const steps = workflow.split("\n      - ");
 const step = (marker: string) => steps.find((s) => s.includes(marker));
 
@@ -52,7 +52,7 @@ const at = (marker: string) => {
 
 describe("Local Supabase Stack workflow: the replay matches the platform's image", () => {
   it("runs CRM data journeys in the real Auth job", () => {
-    const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
+    const config = readFileSync("playwright.auth-mail.config.ts", "utf-8");
     expect(config).toContain('"**/auth-crm-reads.spec.ts"');
     expect(
       localSupabaseStarts("tests/e2e/auth-crm-reads.spec.ts"),
@@ -87,9 +87,9 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     }
 
     expect(workflow).toContain("test-results/guest-giving/");
-    expect(readFileSync("playwright.guest-giving.config.ts", "utf8")).toContain(
-      'testMatch: ["**/guest-giving.spec.ts"]',
-    );
+    expect(
+      readFileSync("playwright.guest-giving.config.ts", "utf-8"),
+    ).toContain('testMatch: ["**/guest-giving.spec.ts"]');
   });
   it("renders the public pages and their frames from their releases with the switch on in the core stack job, after the replay's comparison (AL-2680)", () => {
     const command = "bun run test:e2e:public-release";
@@ -125,7 +125,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
     }
 
     expect(workflow).toContain("test-results/public-release/");
-    const config = readFileSync("playwright.public-release.config.ts", "utf8");
+    const config = readFileSync("playwright.public-release.config.ts", "utf-8");
     expect(config).toContain(
       'testMatch: ["**/public-release.spec.ts", "**/public-site-frames.spec.ts"]',
     );
@@ -408,7 +408,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
   });
 
   it("runs the workspace's not-set-up journey on every workspace page, started by the journey, the shared state and its code (AL-2678, WP5 rest part C)", () => {
-    const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
+    const config = readFileSync("playwright.auth-mail.config.ts", "utf-8");
     expect(config).toContain('"**/auth-worker-not-set-up.spec.ts"');
 
     for (const file of [
@@ -421,7 +421,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
   });
 
   it("runs the Add Partner journey through both of the Partners page's buttons with the auth round trips, started by the journey, the dialog, the command's route and the page (AL-2678 WP5 rest)", () => {
-    const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
+    const config = readFileSync("playwright.auth-mail.config.ts", "utf-8");
     expect(config).toContain('"**/auth-add-partner.spec.ts"');
 
     for (const file of [
@@ -567,7 +567,7 @@ describe("Local Supabase Stack workflow: the replay matches the platform's image
   });
 
   it("runs Member Care journeys in the real Auth job (D-18: WP4b part 1)", () => {
-    const config = readFileSync("playwright.auth-mail.config.ts", "utf8");
+    const config = readFileSync("playwright.auth-mail.config.ts", "utf-8");
     expect(config).toContain('"**/auth-member-care.spec.ts"');
     expect(
       localSupabaseStarts("tests/e2e/auth-member-care.spec.ts"),
@@ -777,7 +777,7 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
 
     try {
       const result = spawnSync("bash", ["-c", String(startStep!.run)], {
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           PATH: `${dir}:${process.env.PATH ?? ""}`,
           START_OUTCOMES: startOutcomes.join(" "),
@@ -785,7 +785,7 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
         },
       });
 
-      const calls = readFileSync(logFile, "utf8")
+      const calls = readFileSync(logFile, "utf-8")
         .split("\n")
         .map((line) => line.trim())
         .filter(Boolean);
@@ -907,7 +907,7 @@ describe("Local Supabase Stack workflow: bounded cleanup retry on transient stac
         const res = runStartScript([1, 0]);
         expect(res.status, res.stderr).toBe(0);
 
-        const hostCalls = readFileSync(probeLog, "utf8")
+        const hostCalls = readFileSync(probeLog, "utf-8")
           .split("\n")
           .map((line) => line.trim())
           .filter(Boolean);

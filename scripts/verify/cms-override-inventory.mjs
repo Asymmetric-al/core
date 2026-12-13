@@ -651,7 +651,7 @@ export function runOverrideInventory({ roots = SCAN_ROOTS } = {}) {
     .flatMap((file) =>
       collectOverrideInventoryFindings(
         file,
-        readFileSync(path.join(repoRoot, file), "utf8"),
+        readFileSync(path.join(repoRoot, file), "utf-8"),
       ),
     );
 

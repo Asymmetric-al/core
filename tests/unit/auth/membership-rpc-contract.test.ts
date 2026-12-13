@@ -16,7 +16,7 @@ import { describe, expect, it } from "vitest";
 const read = (relativePath: string) =>
   readFileSync(
     fileURLToPath(new URL(`../../../${relativePath}`, import.meta.url)),
-    "utf8",
+    "utf-8",
   );
 
 const MIGRATION =

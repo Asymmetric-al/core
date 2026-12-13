@@ -13,7 +13,7 @@ describe("shadcn registry smoke helpers", () => {
     const config = JSON.parse(
       readFileSync(
         new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -36,7 +36,7 @@ describe("shadcn registry smoke helpers", () => {
     const config = JSON.parse(
       readFileSync(
         new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -72,7 +72,7 @@ describe("shadcn registry smoke helpers", () => {
     const config = JSON.parse(
       readFileSync(
         new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf8",
+        "utf-8",
       ),
     );
 
@@ -99,7 +99,7 @@ describe("shadcn registry smoke helpers", () => {
     const config = JSON.parse(
       readFileSync(
         new URL("../../../packages/ui/components.json", import.meta.url),
-        "utf8",
+        "utf-8",
       ),
     );
 

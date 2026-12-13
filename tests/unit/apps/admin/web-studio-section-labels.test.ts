@@ -39,7 +39,7 @@ describe("Web Studio breadcrumb section labels", () => {
   it("are sentence case wherever a screen writes one out", () => {
     const literals = sourceFiles(studioDir).flatMap((file) =>
       [
-        ...readFileSync(file, "utf8").matchAll(
+        ...readFileSync(file, "utf-8").matchAll(
           /sectionLabel=["']([^"']+)["']/g,
         ),
       ].map((match) => ({

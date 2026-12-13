@@ -131,7 +131,7 @@ function post(path: string, body: unknown) {
 const CONTROL_TOKEN = `asym-verify=${"f".repeat(64)}`;
 
 const CONTROL_SHA = createHash("sha256")
-  .update(CONTROL_TOKEN, "utf8")
+  .update(CONTROL_TOKEN, "utf-8")
   .digest("hex");
 
 function domainRow() {

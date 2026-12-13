@@ -27,7 +27,7 @@ function runScanner(files: Record<string, string>) {
 
     return spawnSync(process.execPath, [scanner], {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
     });
   } finally {
     rmSync(root, { recursive: true, force: true });

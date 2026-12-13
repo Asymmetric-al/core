@@ -370,7 +370,7 @@ describe("operator Console compilation policy", () => {
   });
 
   it("gives every compilation target a root build script and a ci-build entry", () => {
-    const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
+    const scripts = JSON.parse(readFileSync("package.json", "utf-8")).scripts;
     expect(NEXT_APPS.map((app: { id: string }) => app.id)).toEqual(
       COMPILATION_APPS,
     );

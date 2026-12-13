@@ -49,7 +49,7 @@ describe("Eve runtime strict auto-merge", () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it("is dynamically scoped and uses a separate no-bypass merge tool", async () => {
-    const source = await readFile(toolPath, "utf8");
+    const source = await readFile(toolPath, "utf-8");
     expect(source).toContain("defineDynamic");
     expect(source).toContain('auth?.authenticator !== "github-webhook"');
     expect(source).toContain('repository !== "Asymmetric-al/core"');

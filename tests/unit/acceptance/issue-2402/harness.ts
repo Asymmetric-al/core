@@ -39,7 +39,7 @@ export const TABLES = [
 ];
 
 export const read = (p: string) =>
-  existsSync(p) ? readFileSync(p, "utf8") : "";
+  existsSync(p) ? readFileSync(p, "utf-8") : "";
 
 export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
 
@@ -161,7 +161,7 @@ export class Stack {
             file,
           ],
           {
-            encoding: "utf8",
+            encoding: "utf-8",
             env,
             timeout: 30_000,
           },

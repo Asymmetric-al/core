@@ -64,7 +64,7 @@ describe("the large-table list", () => {
     for (const file of readdirSync(dir).filter((name) =>
       /^\d{14}_.+\.sql$/.test(name),
     )) {
-      const sql = readFileSync(path.join(dir, file), "utf8");
+      const sql = readFileSync(path.join(dir, file), "utf-8");
 
       const statements = splitStatementsWithLines(
         stripCommentsAndLiteralsFromSql(sql),

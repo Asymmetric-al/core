@@ -15,7 +15,7 @@ export const HUB = "tests/e2e/support-hub.smoke.spec.ts";
 export const PERF = "tests/e2e/performance.spec.ts";
 
 export const read = (rel: string) =>
-  readFileSync(path.join(process.cwd(), rel), "utf8");
+  readFileSync(path.join(process.cwd(), rel), "utf-8");
 
 export const sha256 = (s: string) =>
   createHash("sha256").update(s).digest("hex");

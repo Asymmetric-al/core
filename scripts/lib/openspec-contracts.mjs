@@ -136,7 +136,7 @@ export async function readContracts(repoRoot, capability) {
   try {
     content = await readFile(
       await safeContractFile(repoRoot, capability),
-      "utf8",
+      "utf-8",
     );
   } catch (error) {
     if (error.code === "ENOENT") {
@@ -281,7 +281,7 @@ async function prepareContractView({
   const summaries = JSON.parse(
     await readFile(
       new URL("../../openspec/contracts/summaries.json", import.meta.url),
-      "utf8",
+      "utf-8",
     ),
   );
 

@@ -35,7 +35,7 @@ describe("pack refusals", () => {
     const codes = new Set<string>();
 
     for (const file of ["control.mjs", "workitem.mjs", "identity.mjs"]) {
-      for (const match of readFileSync(path.join(PACK, file), "utf8").matchAll(
+      for (const match of readFileSync(path.join(PACK, file), "utf-8").matchAll(
         /new (?:Refusal|NativeIdentityRefusal)\(\s*"([^"]+)"/g,
       )) {
         codes.add(match[1]!);

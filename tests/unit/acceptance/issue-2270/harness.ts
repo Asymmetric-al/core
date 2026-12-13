@@ -8,7 +8,7 @@ export const MIGRATION =
 export const DOC = "docs/security/function-execute-grants.md";
 
 export const read = (f: string) =>
-  existsSync(f) ? readFileSync(f, "utf8") : "";
+  existsSync(f) ? readFileSync(f, "utf-8") : "";
 
 /** Spec §1.2: exact EXECUTE grantees per function (regprocedure text). */
 export const GRANTS: Record<string, string[]> = {

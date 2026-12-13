@@ -484,7 +484,7 @@ describe("mission control needs attention", () => {
         "../../../../../packages/api/src/admin/mission-control-tasks/route.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(routeSrc).toContain("withOperation");

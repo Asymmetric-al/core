@@ -168,7 +168,7 @@ describe("operator script target (the release job's one address check)", () => {
       process.execPath,
       ["scripts/platform/operators.mjs", "list"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
         env: {
           ...process.env,
@@ -190,7 +190,7 @@ describe("operator script target (the release job's one address check)", () => {
       process.execPath,
       ["scripts/platform/operators.mjs", "list"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 30_000,
         env: {
           ...process.env,

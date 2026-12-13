@@ -248,7 +248,7 @@ describe("product compiler and JavaScript API boundary", () => {
         const result = spawnSync(
           process.execPath,
           [compiler, "--noEmit", "-p", config],
-          { encoding: "utf8" },
+          { encoding: "utf-8" },
         );
 
         expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
@@ -325,7 +325,7 @@ describe("product compiler and JavaScript API boundary", () => {
 
       const run = () =>
         spawnSync(process.execPath, [compiler, "--project", config], {
-          encoding: "utf8",
+          encoding: "utf-8",
           timeout: 30_000,
         });
 

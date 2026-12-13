@@ -9,14 +9,14 @@ const ROOT = path.resolve(__dirname, "../../..");
 const sources = execFileSync(
   "git",
   ["ls-files", "--", "apps", "packages", ":!**/*.test.*", ":!**/tests/**"],
-  { cwd: ROOT, encoding: "utf8" },
+  { cwd: ROOT, encoding: "utf-8" },
 )
   .split("\n")
   .filter(
     (file) => /\.(ts|tsx)$/.test(file) && existsSync(path.join(ROOT, file)),
   );
 
-const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
 const isClientModule = (text: string) => /^\s*["']use client["']/.test(text);
 
 const PROVIDER_SESSION_CALL =
@@ -58,7 +58,7 @@ describe("AL-2671 N6 PR 1, invariant 3: no page script holds a session", () => {
         ":!**/*.test.*",
         ":!**/tests/**",
       ],
-      { cwd: ROOT, encoding: "utf8" },
+      { cwd: ROOT, encoding: "utf-8" },
     )
       .split("\n")
       .filter(

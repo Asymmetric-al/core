@@ -47,7 +47,7 @@ const routeSource = readFileSync(
     "../../../../packages/api/src/eve/governance/route.ts",
     import.meta.url,
   ),
-  "utf8",
+  "utf-8",
 );
 
 function readHandlerSource(

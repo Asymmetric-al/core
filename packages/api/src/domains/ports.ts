@@ -682,7 +682,7 @@ export function createDefaultProbeTransportPort(
               let bodyDigest: string | null = null;
 
               try {
-                const raw = Buffer.concat(chunks).toString("utf8");
+                const raw = Buffer.concat(chunks).toString("utf-8");
                 const parsed = JSON.parse(raw) as { digest?: unknown } | null;
                 bodyDigest =
                   typeof parsed?.digest === "string" ? parsed.digest : null;

@@ -511,7 +511,10 @@ describe.skipIf(!READY)(
       const verifier = randomBytes(32).toString("base64url");
 
       const digest = createHash("sha256")
-        .update(`asym-membership-invitation:v1:${selector}:${verifier}`, "utf8")
+        .update(
+          `asym-membership-invitation:v1:${selector}:${verifier}`,
+          "utf-8",
+        )
         .digest();
 
       const { rows } = await f.admin.query(

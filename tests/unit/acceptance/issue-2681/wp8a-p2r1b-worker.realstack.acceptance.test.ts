@@ -136,7 +136,7 @@ const migrationFile = () => {
 
   expect(names).toHaveLength(1);
 
-  return readFileSync(join(MIGRATIONS, names[0]!), "utf8");
+  return readFileSync(join(MIGRATIONS, names[0]!), "utf-8");
 };
 
 const headerOf = (text: string) => {
@@ -1032,7 +1032,7 @@ describe.skipIf(!ADMIN_URL)(
             MIGRATIONS,
             "20261126020100_wp8a2_provider_operation_record.sql",
           ),
-          "utf8",
+          "utf-8",
         );
 
         const r1aStart = r1aText.indexOf(

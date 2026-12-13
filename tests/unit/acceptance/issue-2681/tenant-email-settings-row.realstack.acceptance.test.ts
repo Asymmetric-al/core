@@ -39,7 +39,7 @@ const SCRIPT_TYPES: Record<string, string> = {
 
 function rowFields() {
   const body =
-    readFileSync(STORE, "utf8").match(
+    readFileSync(STORE, "utf-8").match(
       /export interface TenantEmailSettingsRow \{([\s\S]*?)\n\}/,
     )?.[1] ?? "";
 

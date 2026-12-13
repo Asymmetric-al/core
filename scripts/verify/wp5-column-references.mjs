@@ -3681,7 +3681,7 @@ function trackedFiles(root) {
   const result = spawnSync("git", ["ls-files", "-z"], {
     cwd: root,
     env: repositoryGitEnvironment(),
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 256 * 1024 * 1024,
     shell: false,
   });
@@ -3709,7 +3709,7 @@ function namingFiles(root) {
     {
       cwd: root,
       env: repositoryGitEnvironment(),
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 256 * 1024 * 1024,
       shell: false,
     },
@@ -3731,7 +3731,7 @@ export function scanRepository(root = repoRoot) {
       continue;
     }
 
-    const text = readFileSync(path.join(root, relativePath), "utf8");
+    const text = readFileSync(path.join(root, relativePath), "utf-8");
     findings.push(...scanText(relativePath, text));
   }
 

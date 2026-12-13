@@ -19,7 +19,7 @@ const IN_CHILD = process.env.ACC2526_PROBE === "1";
 function gitLocalNames() {
   const r = spawnSync("git", ["rev-parse", "--local-env-vars"], {
     cwd: tmpdir(),
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { PATH: process.env.PATH ?? "" },
   });
 

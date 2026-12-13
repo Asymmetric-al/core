@@ -1502,7 +1502,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const mig = readFileSync(
           "supabase/migrations/20261130051300_wp8b_2a_auto_posting_setting.sql",
-          "utf8",
+          "utf-8",
         );
 
         const down = mig.slice(mig.indexOf("-- Down"), mig.indexOf("\nBEGIN;"));
@@ -1615,7 +1615,7 @@ describe.skipIf(!ADMIN_URL)(
           {
             env,
             input: copySql,
-            encoding: "utf8",
+            encoding: "utf-8",
             shell: false,
             timeout: 15_000,
           },

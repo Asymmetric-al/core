@@ -83,7 +83,7 @@ export function refreshFixture(root: string) {
   }
 
   const read = () =>
-    readFileSync(path.join(root, SHADCN_REVIEW_BASELINE), "utf8");
+    readFileSync(path.join(root, SHADCN_REVIEW_BASELINE), "utf-8");
 
   const reset = () => write(SHADCN_REVIEW_BASELINE, serialize());
   reset();
@@ -180,7 +180,7 @@ console.log(output);`,
     const result = spawnSync(process.execPath, [script, ...args], {
       cwd: root,
       shell: false,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 15_000,
       env: {
         PATH: process.env.PATH,

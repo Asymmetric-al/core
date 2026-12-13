@@ -49,7 +49,7 @@ function* walkTsconfigs(dir) {
 /** @param {string} path */
 function readJson(path) {
   try {
-    return JSON.parse(readFileSync(path, "utf8"));
+    return JSON.parse(readFileSync(path, "utf-8"));
   } catch {
     return null;
   }

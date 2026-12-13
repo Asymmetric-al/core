@@ -486,7 +486,7 @@ describe("POST /api/profile/withdraw (WP7 2b)", () => {
   it("withdraws the missionary's own revision on their session token and mounts the thin missionary route", async () => {
     const routeSource = readFileSync(
       "apps/missionary/app/api/profile/withdraw/route.ts",
-      "utf8",
+      "utf-8",
     );
 
     expect(routeSource).toContain("@asym/api/profile/withdraw");

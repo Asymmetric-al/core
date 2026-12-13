@@ -74,7 +74,7 @@ function trackedAndUntrackedFiles(root) {
     ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
     {
       cwd: root,
-      encoding: "utf8",
+      encoding: "utf-8",
       maxBuffer: 32 * 1024 * 1024,
       env: repositoryGitEnvironment(),
     },
@@ -313,7 +313,7 @@ export function createAuditSnapshot({
   }
 
   const configPath = path.join(snapshot, "doctor.config.json");
-  const config = JSON.parse(readFileSync(configPath, "utf8"));
+  const config = JSON.parse(readFileSync(configPath, "utf-8"));
   config.respectInlineDisables = false;
   config.adoptExistingLintConfig = false;
   config.noScore = true;
@@ -339,7 +339,7 @@ export function reactDoctorScanSpawnOptions(
 ) {
   return {
     cwd: snapshot,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 64 * 1024 * 1024,
     timeout: REACT_DOCTOR_SCAN_TIMEOUT_MS,
     env: {
@@ -373,7 +373,7 @@ function scanTargetWithCli({ directory, snapshot }) {
 function gitOutput(root, args, failure) {
   const result = spawnSync("git", args, {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     maxBuffer: 32 * 1024 * 1024,
     env: repositoryGitEnvironment(),
   });

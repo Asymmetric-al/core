@@ -12,7 +12,7 @@ describe("Payload Web Studio shell layout", () => {
   it("keeps database diagnostics server-side and offers neutral recovery actions", () => {
     const source = readFileSync(
       path.join(process.cwd(), "apps/admin/app/(payload)/layout.tsx"),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain("console.error(cause)");
@@ -27,7 +27,7 @@ describe("Payload Web Studio shell layout", () => {
   it("does not enable Payload's in-process cron job runner in layout.tsx (WP6 part 2a, NC-05)", () => {
     const source = readFileSync(
       path.join(process.cwd(), "apps/admin/app/(payload)/layout.tsx"),
-      "utf8",
+      "utf-8",
     );
 
     const getPayloadMatch = /getPayload\(\{[\s\S]*?\}\)/.exec(source);
@@ -37,7 +37,7 @@ describe("Payload Web Studio shell layout", () => {
   });
 
   it("does not force every Payload wrapper section to consume the first viewport", () => {
-    const styles = readFileSync(PAYLOAD_STYLES_PATH, "utf8");
+    const styles = readFileSync(PAYLOAD_STYLES_PATH, "utf-8");
 
     const wrapperRuleBody =
       styles.match(/\\.payload-admin-wrapper\\s*{(?<body>[^}]*)}/)?.groups

@@ -3858,60 +3858,6 @@
     "count": 26
   },
   {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "(root)",
-    "task": "RS-root",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 3
-  },
-  {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 9
-  },
-  {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 14
-  },
-  {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "packages/auth",
-    "task": "RS-packages-auth",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 296
-  },
-  {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 1619
-  },
-  {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "tooling/eslint-config",
-    "task": "RS-tooling-eslint-config",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/text-encoding-identifier-case",
-    "workspace": "tooling/quality",
-    "task": "RS-tooling-quality",
-    "count": 1
-  },
-  {
     "rule": "unicorn/throw-new-error",
     "workspace": "tests",
     "task": "RS-tests",

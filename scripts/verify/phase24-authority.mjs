@@ -236,7 +236,7 @@ export function validatePhase24(root) {
         throw new Error("type-or-size");
       }
 
-      const text = readFileSync(fd, "utf8");
+      const text = readFileSync(fd, "utf-8");
       const after = fstatSync(fd);
 
       if (

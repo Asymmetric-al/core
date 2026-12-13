@@ -8,7 +8,7 @@ describe("db:migrate:hosted", () => {
       process.execPath,
       ["scripts/db-migrate-hosted.mjs"],
       {
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         env: {
           ...process.env,

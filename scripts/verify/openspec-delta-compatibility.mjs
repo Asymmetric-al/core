@@ -39,7 +39,7 @@ export async function verifyOpenSpecDeltaCompatibility(
     legacyArchives = JSON.parse(
       await readFile(
         path.join(repoRoot, "openspec/contracts/legacy-archives.json"),
-        "utf8",
+        "utf-8",
       ),
     ).changes;
   } catch (error) {
@@ -88,7 +88,7 @@ export async function verifyOpenSpecDeltaCompatibility(
           await verifyContractReferences(
             repoRoot,
             capability,
-            await readFile(file, "utf8"),
+            await readFile(file, "utf-8"),
             {
               allowLegacyInline:
                 archivedChange !== undefined &&

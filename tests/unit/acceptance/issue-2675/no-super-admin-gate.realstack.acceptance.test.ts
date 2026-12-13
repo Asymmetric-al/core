@@ -43,7 +43,7 @@ try { console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: 
 catch (e) { console.log(JSON.stringify({ thrown: String(e?.message ?? e) })); }`;
 
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
-    encoding: "utf8",
+    encoding: "utf-8",
     env: { ...process.env, ACC_URL: ADMIN_URL, ACC_PSQL: shim(sql) },
   });
 

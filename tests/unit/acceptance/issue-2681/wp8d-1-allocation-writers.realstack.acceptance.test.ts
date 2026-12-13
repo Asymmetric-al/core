@@ -26,7 +26,7 @@ const productFiles = (...pattern: string[]) => {
         ":!*.spec.*",
         ":!*.md",
       ],
-      { encoding: "utf8" },
+      { encoding: "utf-8" },
     )
       .split("\n")
       .filter(Boolean)
@@ -149,7 +149,7 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
       expect(productFiles("-w", "staged_gift_allocations")).toEqual(
         TABLE_FILES.map((entry) => entry.file).sort(),
       );
-      const text = readFileSync(file, "utf8");
+      const text = readFileSync(file, "utf-8");
       const table = chains(text, TABLE_FROM);
       expect(table).toHaveLength(tableCalls);
       expect(table.filter((call) => WRITE_CALL.test(call.text))).toHaveLength(
@@ -164,7 +164,7 @@ describe("AL-2681 WP8d PR 1 (R1): no road places a line-based gift's line in a c
   );
 
   it("the one product write sits in ensureInitialAllocation, only stageGiftFromStripeDonation calls that, and no file calls stageGiftFromStripeDonation", () => {
-    const text = readFileSync(STAGED_GIFTS, "utf8");
+    const text = readFileSync(STAGED_GIFTS, "utf-8");
     const helper = text.indexOf("\nasync function ensureInitialAllocation(");
 
     const stage = text.indexOf(

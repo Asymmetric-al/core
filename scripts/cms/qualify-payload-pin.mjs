@@ -184,7 +184,7 @@ function childEnv(overrides) {
 
 function runSync(label, command, args, options) {
   const result = spawnSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     maxBuffer: 64 * 1024 * 1024,
     ...options,
@@ -289,7 +289,7 @@ function payloadRouteFiles() {
 
   const missionControlApiOnPayload = sourceFiles(path.join(app, "api"))
     .filter((file) =>
-      readFileSync(file, "utf8").includes("@payloadcms/next/routes"),
+      readFileSync(file, "utf-8").includes("@payloadcms/next/routes"),
     )
     .map((file) => path.relative(repoRoot, file));
 
@@ -572,7 +572,7 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
     const [file] = newMigrationFiles(addDir, known);
 
     if (file) {
-      addSql = readFileSync(file, "utf8");
+      addSql = readFileSync(file, "utf-8");
       writeFileSync(
         file,
         addSql.replace(

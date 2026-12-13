@@ -282,16 +282,16 @@ export async function generateOpenPolicyArtifacts({
           await writeFile(
             destinationPath,
             wrapHtmlDocument(titleForPolicyType(input.type), normalizedContent),
-            "utf8",
+            "utf-8",
           );
         } else {
-          await writeFile(destinationPath, normalizedContent, "utf8");
+          await writeFile(destinationPath, normalizedContent, "utf-8");
         }
       } else if (output.format === "html") {
         await writeFile(
           destinationPath,
           wrapHtmlDocument(titleForPolicyType(input.type), ""),
-          "utf8",
+          "utf-8",
         );
       } else {
         await writeFile(destinationPath, output.content);

@@ -32,7 +32,7 @@ const explicit = [
 ];
 
 const read = (name: string, file = "SKILL.md") =>
-  readFile(path.join(root, "docs/ai/skills", name, file), "utf8");
+  readFile(path.join(root, "docs/ai/skills", name, file), "utf-8");
 
 afterEach(async () => {
   for (const temp of temporaryRoots.splice(0)) {
@@ -45,7 +45,7 @@ describe("integrated catalog Core contracts", () => {
     const fixtureRoot = path.join(root, "tests/fixtures/skills/emil-upstream");
 
     const provenance = JSON.parse(
-      await readFile(path.join(fixtureRoot, "provenance.json"), "utf8"),
+      await readFile(path.join(fixtureRoot, "provenance.json"), "utf-8"),
     ) as { files: Record<string, string> };
 
     for (const [file, expected] of Object.entries(provenance.files)) {
@@ -66,7 +66,7 @@ describe("integrated catalog Core contracts", () => {
         if (entry.isDirectory()) {
           await visit(file);
         } else if (entry.name.endsWith(".md")) {
-          const body = await readFile(file, "utf8");
+          const body = await readFile(file, "utf-8");
 
           for (const match of body.matchAll(/\]\(([^)]+)\)/g)) {
             const target = match[1]!.split("#")[0]!;
@@ -107,7 +107,7 @@ describe("integrated catalog Core contracts", () => {
     for (const name of ["stripe-best-practices", "upgrade-stripe"]) {
       const skill = await readFile(
         path.join(root, ".agents/skills", name, "SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       expect(skill).toContain("packages/api/src/stripe/api-version.ts");
@@ -118,7 +118,7 @@ describe("integrated catalog Core contracts", () => {
 
     const payments = await readFile(
       path.join(root, ".agents/skills/stripe-best-practices/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(payments).not.toContain("Never include `payment_method_types`");
@@ -129,7 +129,7 @@ describe("integrated catalog Core contracts", () => {
 
     const tax = await readFile(
       path.join(root, ".agents/skills/stripe-best-practices/references/tax.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(tax).not.toContain("(undefined#");
@@ -202,17 +202,17 @@ describe("integrated catalog Core contracts", () => {
   it("teaches the existing Core toast, utility and Base UI composition owners", async () => {
     const shadcn = await readFile(
       path.join(root, ".agents/skills/shadcn/SKILL.md"),
-      "utf8",
+      "utf-8",
     );
 
     const composition = await readFile(
       path.join(root, ".agents/skills/shadcn/rules/composition.md"),
-      "utf8",
+      "utf-8",
     );
 
     const styling = await readFile(
       path.join(root, ".agents/skills/shadcn/rules/styling.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(shadcn).toContain("Core uses the existing Sonner host");
@@ -268,7 +268,7 @@ describe("integrated catalog Core contracts", () => {
     }
 
     const generatorPath = path.join(viewer, "generate_review.py");
-    const generator = await readFile(generatorPath, "utf8");
+    const generator = await readFile(generatorPath, "utf-8");
     await writeFile(
       generatorPath,
       generator.replace(
@@ -280,7 +280,7 @@ describe("integrated catalog Core contracts", () => {
     const sync = spawnSync(
       process.execPath,
       ["scripts/sync-agent-skills.mjs"],
-      { cwd: temp, encoding: "utf8" },
+      { cwd: temp, encoding: "utf-8" },
     );
 
     expect(sync.status, sync.stdout + sync.stderr).toBe(0);
@@ -297,7 +297,7 @@ describe("integrated catalog Core contracts", () => {
     ].join("\n");
 
     const result = spawnSync("python3", ["-c", probe, generatorPath], {
-      encoding: "utf8",
+      encoding: "utf-8",
     });
 
     expect(result.status, result.stderr).toBe(0);
@@ -375,7 +375,7 @@ describe("integrated catalog Core contracts", () => {
     const result = spawnSync(
       process.execPath,
       ["scripts/sync-agent-skills.mjs"],
-      { cwd: temp, encoding: "utf8" },
+      { cwd: temp, encoding: "utf-8" },
     );
 
     expect(result.status, result.stdout + result.stderr).toBe(0);
@@ -385,14 +385,14 @@ describe("integrated catalog Core contracts", () => {
         root,
         "scripts/refresh-overlays/git-guardrails-block-dangerous-git.sh",
       ),
-      "utf8",
+      "utf-8",
     );
 
     for (const mirror of [".agents", ".cursor", ".claude"]) {
       await expect(
         readFile(
           path.join(temp, mirror, "skills/nestjs-best-practices/AGENTS.md"),
-          "utf8",
+          "utf-8",
         ),
       ).rejects.toThrow(/ENOENT/);
 
@@ -403,13 +403,13 @@ describe("integrated catalog Core contracts", () => {
             mirror,
             "skills/git-guardrails-claude-code/scripts/block-dangerous-git.sh",
           ),
-          "utf8",
+          "utf-8",
         ),
       ).resolves.toBe(expected);
 
       const wizard = await readFile(
         path.join(temp, mirror, "skills/wizard/SKILL.md"),
-        "utf8",
+        "utf-8",
       );
 
       expect(wizard).toContain("disable-model-invocation: true");

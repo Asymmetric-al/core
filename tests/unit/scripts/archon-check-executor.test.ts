@@ -327,7 +327,10 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
       .every((call) => call.args.at(-1) === containerId),
   ).toBe(true);
   expect(
-    readFileSync(path.join(input.workspaceDirectory, "unfinished.txt"), "utf8"),
+    readFileSync(
+      path.join(input.workspaceDirectory, "unfinished.txt"),
+      "utf-8",
+    ),
   ).toBe("preserve");
 });
 

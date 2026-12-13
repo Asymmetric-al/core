@@ -35,7 +35,7 @@ describe("TanStack DB browser data boundary", () => {
     expect(
       collectAppSupabaseViolationsFromSource(RAW_ALLOWLISTED_FILE, rawImport),
     ).toHaveLength(1);
-    expect(readFileSync(STRATEGY_SOURCE, "utf8")).not.toContain(
+    expect(readFileSync(STRATEGY_SOURCE, "utf-8")).not.toContain(
       "@supabase/supabase-js",
     );
     expect(

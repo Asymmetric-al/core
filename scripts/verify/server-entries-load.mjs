@@ -136,7 +136,7 @@ export const ROUTE_APPS = ["admin", "donor", "missionary"];
 
 function apiEntries(root) {
   const api = JSON.parse(
-    readFileSync(path.join(root, "packages/api/package.json"), "utf8"),
+    readFileSync(path.join(root, "packages/api/package.json"), "utf-8"),
   );
 
   return Object.entries(api.exports).flatMap(([key, target]) => {
@@ -303,7 +303,7 @@ export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
       root,
       "node_modules/next/dist/lib/server-external-packages.jsonc",
     ),
-    "utf8",
+    "utf-8",
   )
     .replace(/^\s*\/\/.*$/gm, "")
     .replace(/,(\s*\])/g, "$1");
@@ -314,7 +314,7 @@ export async function hostingExternals(root = ROOT, apps = ROUTE_APPS) {
     const config = path.join(root, "apps", app, "next.config.ts");
 
     const { imports, externals: own } = await readConfiguration(
-      readFileSync(config, "utf8"),
+      readFileSync(config, "utf-8"),
       app,
     );
 
@@ -342,7 +342,7 @@ export function nodeBuiltins(node = "node") {
   const run = spawnSync(
     node,
     ["-p", "JSON.stringify(require('node:module').builtinModules)"],
-    { encoding: "utf8", env: loaderEnvironment("") },
+    { encoding: "utf-8", env: loaderEnvironment("") },
   );
 
   if (run.status !== 0) {
@@ -391,7 +391,7 @@ export function nodeResolver(node = "node") {
           "-p",
           `require.resolve(${JSON.stringify(specifier)}, { paths: [${JSON.stringify(from)}] })`,
         ],
-        { encoding: "utf8", env: loaderEnvironment("") },
+        { encoding: "utf-8", env: loaderEnvironment("") },
       );
 
       answers.set(key, run.status === 0 ? run.stdout.trim() : specifier);
@@ -551,7 +551,7 @@ export const LOAD_LIMIT_MS = 180_000;
 
 function timedOut(progressFile, limit) {
   const lines = existsSync(progressFile)
-    ? readFileSync(progressFile, "utf8").split("\n").filter(Boolean)
+    ? readFileSync(progressFile, "utf-8").split("\n").filter(Boolean)
     : [];
 
   const loaded = [];
@@ -764,7 +764,7 @@ export async function loadServerEntries({
       };
     }
 
-    const answer = JSON.parse(readFileSync(result, "utf8"));
+    const answer = JSON.parse(readFileSync(result, "utf-8"));
 
     return {
       built: true,

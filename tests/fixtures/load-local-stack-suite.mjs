@@ -8,7 +8,7 @@ import { suiteEnvironment } from "./local-stack-suite-environment.mjs";
 const status = spawnSync(
   process.execPath,
   ["scripts/supabase-cli.mjs", ...statusArguments()],
-  { encoding: "utf8" },
+  { encoding: "utf-8" },
 );
 
 if (status.status !== 0) {

@@ -12,7 +12,7 @@ import {
 import { admitApiMutation } from "../../../../packages/auth/mutation-admission";
 
 const root = process.cwd();
-const read = (file: string) => readFileSync(join(root, file), "utf8");
+const read = (file: string) => readFileSync(join(root, file), "utf-8");
 const LEGACY = "/api/webhooks/stripe";
 
 const signedPost = (path: string) =>

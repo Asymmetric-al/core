@@ -74,7 +74,7 @@ ${originalRequirement}`);
 
     const baseDirectory = path.join(root, "openspec/specs/records");
     await rm(baseDirectory, { recursive: true });
-    const before = await readFile(deltaPath, "utf8");
+    const before = await readFile(deltaPath, "utf-8");
     const result = await verifyOpenSpecDeltaCompatibility(root);
     expect(result.checked).toBe(1);
     expect(result.failures).toEqual([
@@ -84,7 +84,7 @@ ${originalRequirement}`);
         message: expect.stringContaining("delta Purpose ignored"),
       }),
     ]);
-    expect(await readFile(deltaPath, "utf8")).toBe(before);
+    expect(await readFile(deltaPath, "utf-8")).toBe(before);
   });
 
   it("reports a MODIFIED target renamed out of the durable base", async () => {
@@ -129,8 +129,8 @@ ${originalRequirement}
 ${originalRequirement.replaceAll("Keep Records", "Export Records")}`);
 
     const before = await Promise.all([
-      readFile(basePath, "utf8"),
-      readFile(deltaPath, "utf8"),
+      readFile(basePath, "utf-8"),
+      readFile(deltaPath, "utf-8"),
     ]);
 
     expect(await verifyOpenSpecDeltaCompatibility(root)).toEqual({
@@ -139,8 +139,8 @@ ${originalRequirement.replaceAll("Keep Records", "Export Records")}`);
     });
     expect(
       await Promise.all([
-        readFile(basePath, "utf8"),
-        readFile(deltaPath, "utf8"),
+        readFile(basePath, "utf-8"),
+        readFile(deltaPath, "utf-8"),
       ]),
     ).toEqual(before);
   });

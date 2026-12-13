@@ -203,7 +203,7 @@ const ARGS = {
 
 function receipts(dir: string): Json[] {
   return readdirSync(dir).map(
-    (name) => JSON.parse(readFileSync(path.join(dir, name), "utf8")) as Json,
+    (name) => JSON.parse(readFileSync(path.join(dir, name), "utf-8")) as Json,
   );
 }
 
@@ -703,7 +703,7 @@ describe("runCheck check slots", () => {
     let owner: Json | null = null;
 
     const execute = vi.fn(async (_input: Json) => {
-      owner = JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8"));
+      owner = JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8"));
 
       return {
         status: "passed",
@@ -817,7 +817,7 @@ describe("runCheck check slots", () => {
       clock: fastClock(),
     });
 
-    expect(readFileSync(path.join(slot(0), "owner"), "utf8")).toBe(
+    expect(readFileSync(path.join(slot(0), "owner"), "utf-8")).toBe(
       String(process.pid),
     );
   });
@@ -828,7 +828,7 @@ describe("runCheck check slots", () => {
     let held: Json | null = null;
 
     const execute = vi.fn(async () => {
-      held = JSON.parse(readFileSync(path.join(slot(1), "owner"), "utf8"));
+      held = JSON.parse(readFileSync(path.join(slot(1), "owner"), "utf-8"));
 
       return {
         status: "passed",
@@ -910,7 +910,7 @@ describe("runCheck check slots", () => {
     expect({
       result,
       executed: execute.mock.calls.length,
-      kept: JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8"))
+      kept: JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8"))
         .attempt,
     }).toEqual({
       result: { isError: true, text: BUSY },
@@ -1007,7 +1007,7 @@ describe("runCheck check slots", () => {
     });
 
     expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8")).state,
+      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
     ).toBe("unconfirmed");
     expect(result.text).toContain("cleanup unconfirmed");
   });
@@ -1047,7 +1047,7 @@ describe("runCheck check slots", () => {
 
     for (const name of entries) {
       const entry = JSON.parse(
-        readFileSync(path.join(artifacts, "round", name), "utf8"),
+        readFileSync(path.join(artifacts, "round", name), "utf-8"),
       );
 
       expect(entry.cleanup.receipt).toEqual(receipt);
@@ -1093,7 +1093,7 @@ describe("runCheck check slots", () => {
     });
 
     expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8")).state,
+      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
     ).toBe("unconfirmed");
   });
 
@@ -1255,7 +1255,7 @@ describe("runCheck when the executor throws", () => {
 
     expect(existsSync(slot(0))).toBe(true);
     expect(
-      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf8")).state,
+      JSON.parse(readFileSync(path.join(slot(0), "owner"), "utf-8")).state,
     ).toBe("unconfirmed");
   });
 
@@ -1332,7 +1332,7 @@ describe("serve", () => {
     let buffer = "";
     let waiting: { count: number; resolve: () => void } | null = null;
     output.on("data", (chunk: Buffer) => {
-      buffer += chunk.toString("utf8");
+      buffer += chunk.toString("utf-8");
       let index: number;
 
       while ((index = buffer.indexOf("\n")) >= 0) {
@@ -1561,7 +1561,7 @@ describe("serve", () => {
 
     const answered = new Promise<void>((resolve) =>
       output.on("data", (chunk: Buffer) => {
-        lines.push(chunk.toString("utf8"));
+        lines.push(chunk.toString("utf-8"));
         resolve();
       }),
     );

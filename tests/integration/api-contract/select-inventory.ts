@@ -392,7 +392,7 @@ export function inventorySelects(input: {
       cache.set(
         absolute,
         existsSync(absolute) && statSync(absolute).isFile()
-          ? parseModule(relative(absolute), readFileSync(absolute, "utf8"))
+          ? parseModule(relative(absolute), readFileSync(absolute, "utf-8"))
           : null,
       );
     }

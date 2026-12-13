@@ -4,7 +4,7 @@ import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const ROOT = path.resolve(__dirname, "../../../..");
-const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
 
 const h = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
 

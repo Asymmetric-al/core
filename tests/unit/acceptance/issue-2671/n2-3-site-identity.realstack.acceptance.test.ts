@@ -1543,7 +1543,7 @@ it.skipIf(!ADMIN_URL)(
           process.cwd(),
           "supabase/migrations/rollback_20270116010000_n2_3_public_site_identity.sql",
         ),
-        "utf8",
+        "utf-8",
       );
 
       const upSql = readFileSync(
@@ -1551,7 +1551,7 @@ it.skipIf(!ADMIN_URL)(
           process.cwd(),
           "supabase/migrations/20270116010000_n2_3_public_site_identity.sql",
         ),
-        "utf8",
+        "utf-8",
       );
 
       await preUpDb.query(stripTxn(downSql));

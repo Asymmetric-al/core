@@ -19,7 +19,7 @@ describe("admin sign-in guidance", () => {
         "../../../../apps/admin/app/(auth)/login/page.tsx",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain("Access is by invitation.");

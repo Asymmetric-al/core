@@ -101,7 +101,7 @@ export function readEnvFile(filePath = rootEnvPath) {
     };
   }
 
-  const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+  const lines = fs.readFileSync(filePath, "utf-8").split(/\r?\n/);
   const entries = new Map();
 
   lines.forEach((line, index) => {

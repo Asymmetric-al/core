@@ -30,7 +30,7 @@ function runGh(...input) {
   const args = Array.isArray(input[0]) ? input[0] : input[1];
 
   return spawnSync("gh", args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 30_000,
     env: { ...process.env, GH_HOST: RELEASE_HOST },
   });

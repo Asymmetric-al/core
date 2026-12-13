@@ -86,13 +86,13 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
     expect(
       readFileSync(
         `${root}apps/donor/app/api/donor/payment-methods/route.ts`,
-        "utf8",
+        "utf-8",
       ).trim(),
     ).toBe('export { GET } from "@asym/api/donor-portal/billing";');
     expect(
       readFileSync(
         `${root}apps/donor/app/api/donor/billing-portal/route.ts`,
-        "utf8",
+        "utf-8",
       ).trim(),
     ).toBe('export { POST } from "@asym/api/donor-portal/billing";');
   });

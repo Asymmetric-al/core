@@ -113,7 +113,7 @@ export function compareNodeVersions(left, right) {
 export function getConfiguredPayloadVersion({
   packageJsonPath = path.join(adminAppDir, "package.json"),
 } = {}) {
-  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf8"));
+  const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8"));
 
   return (
     packageJson.dependencies?.payload ??

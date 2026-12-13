@@ -136,7 +136,7 @@ export function createReleaseSandbox({
   };
 
   const git = (cwd: string, ...args: string[]) => {
-    const result = spawnSync("git", args, { cwd, env, encoding: "utf8" });
+    const result = spawnSync("git", args, { cwd, env, encoding: "utf-8" });
 
     if (result.status !== 0) {
       throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
@@ -179,7 +179,7 @@ export function createReleaseSandbox({
 
   const lines = (file: string) =>
     existsSync(file)
-      ? readFileSync(file, "utf8")
+      ? readFileSync(file, "utf-8")
           .split("\n")
           .filter(Boolean)
           .map((line) => JSON.parse(line) as string[])
@@ -193,7 +193,7 @@ export function createReleaseSandbox({
       const result = spawnSync(process.execPath, [PRODUCTION_SCRIPT, ...args], {
         cwd: work,
         env: { ...env, RELEASE_TEST_GIT_LOG: gitLog },
-        encoding: "utf8",
+        encoding: "utf-8",
         timeout: 120_000,
       });
 

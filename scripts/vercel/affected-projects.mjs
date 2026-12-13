@@ -30,7 +30,7 @@ export const VERCEL_PROJECTS = Object.freeze([
 
 function run(command, args, options = {}) {
   return execFileSync(command, args, {
-    encoding: "utf8",
+    encoding: "utf-8",
     stdio: options.input
       ? ["pipe", "pipe", "pipe"]
       : ["ignore", "pipe", "pipe"],
@@ -197,7 +197,7 @@ export function writeSnapshotFile(statuses, options) {
   writeFileSync(
     snapshotPath,
     `${JSON.stringify(createSnapshotPayload(statuses, options), null, 2)}\n`,
-    "utf8",
+    "utf-8",
   );
 
   return snapshotPath;

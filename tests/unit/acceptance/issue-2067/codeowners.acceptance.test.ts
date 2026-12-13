@@ -28,7 +28,7 @@ import {
 } from "./command-harness";
 
 const CODEOWNERS_PATH = path.join(REPO_ROOT, ".github/CODEOWNERS");
-const rules = () => parseCodeowners(readFileSync(CODEOWNERS_PATH, "utf8"));
+const rules = () => parseCodeowners(readFileSync(CODEOWNERS_PATH, "utf-8"));
 
 const normalize = (pattern: string) => pattern.replace(/^\//, "");
 

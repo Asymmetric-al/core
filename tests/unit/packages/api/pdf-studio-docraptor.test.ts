@@ -55,7 +55,7 @@ describe("PDF Studio DocRaptor server boundary", () => {
         "../../../../packages/api/src/pdf-templates/docraptor.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     const previewModule = await loadPdfStudioDocRaptorPreviewModule();

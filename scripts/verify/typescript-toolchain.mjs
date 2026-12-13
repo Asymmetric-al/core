@@ -114,7 +114,7 @@ export function resolveRootCompilerCommand(root, platform = process.platform) {
   return existsSync(resolved) ? realpathSync(resolved) : null;
 }
 
-const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
+const readJson = (file) => JSON.parse(readFileSync(file, "utf-8"));
 
 export function verifyLintBackends(root, workspacePaths) {
   const declared = readJson(path.join(root, "package.json")).devDependencies

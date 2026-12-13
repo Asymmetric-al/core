@@ -128,7 +128,7 @@ function lint(
 
   const result = spawnSync(process.execPath, [eslintCli, ...invocation.args], {
     cwd: invocation.cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 20_000,
   });
 
@@ -160,7 +160,7 @@ function baseline(root: string) {
 
   const result = spawnSync(process.execPath, [eslintCli, ...args], {
     cwd: root,
-    encoding: "utf8",
+    encoding: "utf-8",
     timeout: 20_000,
   });
 
@@ -174,7 +174,7 @@ function baseline(root: string) {
 function suppressionText(root: string) {
   return readFileSync(
     path.join(root, "tooling/eslint-config/suppressions.json"),
-    "utf8",
+    "utf-8",
   );
 }
 

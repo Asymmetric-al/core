@@ -325,7 +325,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
   it("removes the retired snapshot PDF route from runtime-map.md and deletes dead Email/PDF/Defer choice exports (N2/N3)", () => {
     const runtimeMap = readFileSync(
       path.join(ROOT, "docs/guides/architecture/runtime-map.md"),
-      "utf8",
+      "utf-8",
     );
 
     expect(runtimeMap).not.toContain("receipt-snapshots/[snapshotId]/pdf");
@@ -344,7 +344,7 @@ describe("AL-2681 WP8b-3 P8a: retired snapshot route and live TS surface", () =>
         ROOT,
         "apps/admin/app/(app)/contributions/receipt-delivery-model.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(deliveryModelSource).not.toContain(

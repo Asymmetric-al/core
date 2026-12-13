@@ -105,7 +105,7 @@ describe("Samson's disposition choices", () => {
         "../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts",
         import.meta.url,
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).toContain('["Your decision", DISPOSITION_CHOICES]');

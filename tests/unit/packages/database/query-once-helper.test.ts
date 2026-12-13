@@ -751,7 +751,7 @@ describe("querySupabaseCollectionOnce", () => {
     const packageDir = path.resolve(__dirname, "../../../../packages/database");
 
     const packageJson = JSON.parse(
-      readFileSync(path.join(packageDir, "package.json"), "utf8"),
+      readFileSync(path.join(packageDir, "package.json"), "utf-8"),
     ) as {
       exports?: Record<string, { types?: string; default?: string }>;
     };
@@ -773,7 +773,7 @@ describe("querySupabaseCollectionOnce", () => {
         __dirname,
         "../../../../packages/database/collections/query-once.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toContain('"use client"');

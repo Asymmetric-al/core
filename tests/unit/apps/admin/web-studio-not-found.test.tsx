@@ -60,7 +60,7 @@ it("renders one native Studio shell with both recovery exits", () => {
 
   const route = readFileSync(
     "apps/admin/app/(payload)/web-studio/[[...segments]]/not-found.tsx",
-    "utf8",
+    "utf-8",
   );
 
   expect(route).toContain("<WebStudioNotFoundView />");

@@ -10,7 +10,7 @@ import {
 import { APP_BASE_PATHS } from "../../../scripts/release/serve-under-paths.mjs";
 
 const repoRoot = process.cwd();
-const BUN = readFileSync(path.join(repoRoot, ".bun-version"), "utf8").trim();
+const BUN = readFileSync(path.join(repoRoot, ".bun-version"), "utf-8").trim();
 
 type Rewrite = Record<string, unknown>;
 
@@ -18,7 +18,7 @@ type VercelConfig = Record<string, unknown> & { rewrites?: Rewrite[] };
 
 const readConfig = (app: string): VercelConfig =>
   JSON.parse(
-    readFileSync(path.join(repoRoot, "apps", app, "vercel.json"), "utf8"),
+    readFileSync(path.join(repoRoot, "apps", app, "vercel.json"), "utf-8"),
   ) as VercelConfig;
 
 const today = (app: string) => ({

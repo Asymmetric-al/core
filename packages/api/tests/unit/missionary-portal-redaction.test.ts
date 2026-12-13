@@ -283,7 +283,7 @@ describe("redactTaskDonorForMissionary", () => {
 describe("AL-2678 WP5 part 2-r2s: the seam the package exports is server-only, as the package's other server seams are", () => {
   it("the export @asym/api/missionary-portal/redaction names this file, whose first line imports server-only", () => {
     const manifest = JSON.parse(
-      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
+      readFileSync(new URL("../../package.json", import.meta.url), "utf-8"),
     ) as { exports: Record<string, unknown> };
 
     expect(manifest.exports["./missionary-portal/redaction"]).toBe(
@@ -292,7 +292,7 @@ describe("AL-2678 WP5 part 2-r2s: the seam the package exports is server-only, a
 
     const source = readFileSync(
       new URL("../../src/missionary-portal/redaction.ts", import.meta.url),
-      "utf8",
+      "utf-8",
     );
 
     expect(source.split("\n")[0]).toBe('import "server-only";');

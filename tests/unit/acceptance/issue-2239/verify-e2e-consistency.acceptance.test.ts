@@ -380,7 +380,7 @@ describe("#2239 item 3: a non-array nested specs/suites/tests/results fails clea
 
 describe("#2239 constraint: the wrapper stays dependency-free Node ESM", () => {
   it("C7: scripts/verify-e2e.mjs imports only node: builtins", () => {
-    const src = readFileSync(WRAPPER, "utf8");
+    const src = readFileSync(WRAPPER, "utf-8");
 
     const specifiers = [
       ...src.matchAll(/\bfrom\s+["']([^"']+)["']/g),

@@ -31,7 +31,7 @@ describe("local Supabase SDK qualification target guard", () => {
           PUBLIC_KEY: "fixture-public-placeholder",
           SERVICE_ROLE_KEY: "fixture-service-placeholder",
         }),
-        encoding: "utf8",
+        encoding: "utf-8",
         shell: false,
         timeout: 5_000,
       });

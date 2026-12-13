@@ -103,7 +103,7 @@ export async function assertSecurityAuditSource(skillRoot, cloneRoot) {
     throw new Error("Security audit license must be a regular file");
   }
 
-  const skill = await readFile(path.join(skillRoot, "SKILL.md"), "utf8");
+  const skill = await readFile(path.join(skillRoot, "SKILL.md"), "utf-8");
 
   for (const required of [
     "name: security-audit",

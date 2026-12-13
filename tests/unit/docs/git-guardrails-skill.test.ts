@@ -16,7 +16,7 @@ const hookPath = path.join(repoRoot, hookRelativePaths[0]);
 
 function runHook(payload: string) {
   return spawnSync("bash", [hookPath], {
-    encoding: "utf8",
+    encoding: "utf-8",
     input: payload,
     env: process.env,
   });
@@ -25,7 +25,7 @@ function runHook(payload: string) {
 describe("git-guardrails Claude hook", () => {
   it("keeps the three runtime mirrors byte-identical", () => {
     const [canonical, ...mirrors] = hookRelativePaths.map((relativePath) =>
-      readFileSync(path.join(repoRoot, relativePath), "utf8"),
+      readFileSync(path.join(repoRoot, relativePath), "utf-8"),
     );
 
     for (const mirror of mirrors) {

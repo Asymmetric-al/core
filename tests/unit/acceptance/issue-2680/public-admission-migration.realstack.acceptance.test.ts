@@ -61,7 +61,7 @@ describe.skipIf(!ADMIN_URL)(
     let applied: unknown = "not run";
 
     const file = migration("_wp7_4c_public_admission");
-    const text = readFileSync(file, "utf8");
+    const text = readFileSync(file, "utf-8");
 
     const admit = async (path: string) => {
       await db.query("savepoint admit");
@@ -136,7 +136,10 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(statement[1]!);
       }
 
-      const before = readFileSync(migration("_wp7_3_publish_commands"), "utf8");
+      const before = readFileSync(
+        migration("_wp7_3_publish_commands"),
+        "utf-8",
+      );
 
       const normaliser =
         /CREATE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(

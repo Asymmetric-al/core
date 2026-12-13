@@ -615,7 +615,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
 
   it("wires the database configuration check into apps/admin build before next build", () => {
     const manifest = JSON.parse(
-      readFileSync(path.join(adminDir, "package.json"), "utf8"),
+      readFileSync(path.join(adminDir, "package.json"), "utf-8"),
     ) as { scripts: { build: string } };
 
     const buildScript = manifest.scripts.build;
@@ -641,7 +641,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
     (_label, targetEnv) => {
       const result = spawnSync(process.execPath, [checkScript], {
         cwd: adminDir,
-        encoding: "utf8",
+        encoding: "utf-8",
         env: {
           PATH: process.env.PATH,
           PAYLOAD_DATABASE_URI: SUPAVISOR_POOLER_URL,
@@ -662,7 +662,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
   it("fails a protected build with a whitespace-only CA, printing the code and no values", () => {
     const result = spawnSync(process.execPath, [checkScript], {
       cwd: adminDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
@@ -682,7 +682,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
   it("passes a protected build with verify-full and CA, and does nothing on unprotected targets", () => {
     const protectedPass = spawnSync(process.execPath, [checkScript], {
       cwd: adminDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI: SUPAVISOR_VERIFY_FULL_URL,
@@ -698,7 +698,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
 
     const unprotectedPass = spawnSync(process.execPath, [checkScript], {
       cwd: adminDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI: SUPAVISOR_POOLER_URL,
@@ -712,7 +712,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
 
     const otherHostNoVerify = spawnSync(process.execPath, [checkScript], {
       cwd: adminDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI:
@@ -729,7 +729,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
 
     const otherHostVerified = spawnSync(process.execPath, [checkScript], {
       cwd: adminDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI:
@@ -743,7 +743,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
 
     const loopbackRuntimeBuild = spawnSync(process.execPath, [checkScript], {
       cwd: adminDir,
-      encoding: "utf8",
+      encoding: "utf-8",
       env: {
         PATH: process.env.PATH,
         PAYLOAD_DATABASE_URI:
@@ -757,7 +757,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
 
   it("lists PAYLOAD_DATABASE_SSL_CA and PAYLOAD_MIGRATION_DATABASE_URI in turbo.json build env and the check script in apps/admin/turbo.json inputs so Turbo cache hits cannot skip the TLS check", () => {
     const rootTurbo = JSON.parse(
-      readFileSync(path.resolve("turbo.json"), "utf8"),
+      readFileSync(path.resolve("turbo.json"), "utf-8"),
     ) as {
       tasks: { build: { env: string[] } };
     };
@@ -769,7 +769,7 @@ describe("admin build step for protected Payload database TLS (WP6 part 2a, Q4)"
     );
 
     const adminTurbo = JSON.parse(
-      readFileSync(path.join(adminDir, "turbo.json"), "utf8"),
+      readFileSync(path.join(adminDir, "turbo.json"), "utf-8"),
     ) as {
       tasks: { build: { inputs: string[] } };
     };

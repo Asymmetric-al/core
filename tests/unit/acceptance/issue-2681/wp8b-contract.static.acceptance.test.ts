@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 
 const FILE = "supabase/migrations/20261201030000_wp8b_contract.sql";
 const DOWN = "supabase/migrations/rollback_20261201030000_wp8b_contract.sql";
-const sql = () => readFileSync(FILE, "utf8");
+const sql = () => readFileSync(FILE, "utf-8");
 const header = () => sql().slice(0, sql().indexOf("\nBEGIN;\n"));
 const body = () => sql().slice(sql().indexOf("\nBEGIN;\n"));
 
@@ -34,7 +34,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
     );
     expect(h).toMatch(/-- Down, an operator's last resort/);
     expect(h).toContain("rollback_20261201030000_wp8b_contract.sql");
-    const down = readFileSync(DOWN, "utf8");
+    const down = readFileSync(DOWN, "utf-8");
 
     for (const part of [
       "\nBEGIN;\n",
@@ -121,7 +121,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
   });
 
   it("addendum C1 and C2: the Down follows the same lock rule, locks the ledger before it reads it, stops psql on any error, and deletes its version from the ledger in the same transaction", () => {
-    const down = readFileSync(DOWN, "utf8");
+    const down = readFileSync(DOWN, "utf-8");
     expect(down.split("\n")[0]).toBe("\\set ON_ERROR_STOP on");
     const b = down.slice(down.indexOf("\nBEGIN;\n"));
 
@@ -218,7 +218,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
           ":!*.test.*",
           ":!*.md",
         ],
-        { encoding: "utf8" },
+        { encoding: "utf-8" },
       );
     } catch (e) {
       if ((e as { status?: number }).status !== 1) {
@@ -236,7 +236,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       "scripts/sync-vercel-production-env.mjs",
       ".github/workflows/sync-vercel-production-env.yml",
     ]) {
-      expect(readFileSync(file, "utf8"), file).not.toContain(
+      expect(readFileSync(file, "utf-8"), file).not.toContain(
         "STRIPE_WEBHOOK_SECRET",
       );
     }
@@ -247,7 +247,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
       "packages/database/collections/index.ts",
       "packages/database/collections/registry.ts",
     ]) {
-      expect(readFileSync(file, "utf8"), file).not.toContain(
+      expect(readFileSync(file, "utf-8"), file).not.toContain(
         "donationsCollection",
       );
     }
@@ -351,7 +351,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
           ":!*.test.*",
           ":!*.md",
         ],
-        { encoding: "utf8" },
+        { encoding: "utf-8" },
       );
     } catch (e) {
       if ((e as { status?: number }).status !== 1) {
@@ -363,7 +363,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
 
     const postingCommands = readFileSync(
       "packages/api/src/admin/contributions/posting-commands.ts",
-      "utf8",
+      "utf-8",
     );
 
     const reviewCalls = [
@@ -387,7 +387,7 @@ describe("AL-2681 WP8b pull request 1: the contract's migration and what leaves 
 
     for (const file of found) {
       const calls = callObjects(
-        readFileSync(file, "utf8"),
+        readFileSync(file, "utf-8"),
         "replace_staged_gift_allocations",
       );
 

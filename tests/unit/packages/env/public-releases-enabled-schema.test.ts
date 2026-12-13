@@ -73,7 +73,7 @@ describe("where validation runs, PUBLIC_RELEASES_ENABLED reads as every other bo
 
   it("each app's build hashes the variable, so a changed value is never served from the build cache (PR 3028 review, note 14)", () => {
     const buildEnv = (file: string): string[] | undefined =>
-      JSON.parse(readFileSync(file, "utf8")).tasks?.build?.env;
+      JSON.parse(readFileSync(file, "utf-8")).tasks?.build?.env;
 
     expect(buildEnv("turbo.json")).toContain("PUBLIC_RELEASES_ENABLED");
 

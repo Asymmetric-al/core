@@ -14,7 +14,7 @@ import {
   queryTenantRlsCatalog,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 
-const list = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+const list = (path: string) => JSON.parse(readFileSync(path, "utf-8"));
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires the migrate database", () =>
   expect(ADMIN_URL).not.toBe(""),

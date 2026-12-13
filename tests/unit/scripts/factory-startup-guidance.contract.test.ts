@@ -11,7 +11,7 @@ const change = "openspec/changes/add-six-agent-codex-factory";
 const spec = `${change}/specs/agent-instruction-system/spec.md`;
 
 const read = (relative: string) =>
-  readFileSync(path.join(root, relative), "utf8");
+  readFileSync(path.join(root, relative), "utf-8");
 
 const normalized = (text: string) => text.replace(/\s+/g, " ");
 

@@ -119,7 +119,7 @@ async function readTokenFromEnvLocal(): Promise<string | undefined> {
   const envLocalPath = join(process.cwd(), ".env.local");
 
   try {
-    const contents = await readFile(envLocalPath, "utf8");
+    const contents = await readFile(envLocalPath, "utf-8");
 
     const line = contents
       .split(/\r?\n/)
@@ -278,7 +278,7 @@ async function main(): Promise<void> {
       const payload = await fetchRegistryItem(name, token);
       const filename = `${basename(name)}.json`;
       const filePath = join(tempDir, filename);
-      await writeFile(filePath, JSON.stringify(payload, null, 2), "utf8");
+      await writeFile(filePath, JSON.stringify(payload, null, 2), "utf-8");
       tempRegistryFiles.push(
         relative(process.cwd(), filePath).replace(/\\/g, "/"),
       );

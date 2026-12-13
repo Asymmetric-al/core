@@ -39,7 +39,7 @@ describe("AL-2681 WP8b 2b: the five legacy staged-gift routes and their handler 
 
   it("removes the ./admin/contributions/staged-gifts export from packages/api/package.json", () => {
     const pkg = JSON.parse(
-      readFileSync(`${root}packages/api/package.json`, "utf8"),
+      readFileSync(`${root}packages/api/package.json`, "utf-8"),
     ) as { exports?: Record<string, unknown> };
 
     expect(pkg.exports).not.toHaveProperty(
@@ -56,7 +56,7 @@ describe("AL-2681 WP8b 2b: the five legacy staged-gift routes and their handler 
   it("removes the five retired staged-gifts route rows from docs/guides/architecture/runtime-map.md", () => {
     const runtimeMap = readFileSync(
       `${root}docs/guides/architecture/runtime-map.md`,
-      "utf8",
+      "utf-8",
     );
 
     expect(runtimeMap).not.toContain("/api/admin/contributions/staged-gifts");

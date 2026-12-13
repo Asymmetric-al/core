@@ -69,7 +69,7 @@ describe("OpenSpec binding contract views", () => {
         });
       }
 
-      const before = existing ? await readFile(file, "utf8") : null;
+      const before = existing ? await readFile(file, "utf-8") : null;
       await expect(
         renderContractView({
           repoRoot: root,
@@ -80,7 +80,7 @@ describe("OpenSpec binding contract views", () => {
       ).rejects.toThrow(/missing|misidentified/i);
 
       if (existing) {
-        expect(await readFile(file, "utf8")).toBe(before);
+        expect(await readFile(file, "utf-8")).toBe(before);
       } else {
         await expect(access(file)).rejects.toThrow();
       }
@@ -102,7 +102,7 @@ describe("OpenSpec binding contract views", () => {
         write: true,
       }),
     ).rejects.toThrow(/symlink|repository/i);
-    expect(await readFile(path.join(outside, "tenants.md"), "utf8")).toBe(
+    expect(await readFile(path.join(outside, "tenants.md"), "utf-8")).toBe(
       "untouched",
     );
   });
@@ -187,7 +187,7 @@ describe("OpenSpec binding contract views", () => {
     expect(compact).toContain("MUST apply without exception");
     expect(compact.endsWith(`${scenario}\n`)).toBe(true);
     const file = path.join(root, "openspec/contracts/tenants.md");
-    const before = await readFile(file, "utf8");
+    const before = await readFile(file, "utf-8");
     expect(before).toContain(`\n\n${body.trim()}\n\n`);
     expect(
       await renderContractView({
@@ -204,7 +204,7 @@ describe("OpenSpec binding contract views", () => {
         write: true,
       }),
     ).toBe(compact);
-    expect(await readFile(file, "utf8")).toBe(before);
+    expect(await readFile(file, "utf-8")).toBe(before);
     await verifyContractReferences(root, "tenants", compact);
     await writeFile(file, before.replace('id="contract-', 'id="missing-'));
     await expect(

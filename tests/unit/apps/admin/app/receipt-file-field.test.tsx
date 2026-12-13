@@ -65,7 +65,7 @@ function renderField(fetchMock: ReturnType<typeof answer>) {
 }
 
 function readRepoFile(relative: string) {
-  return readFileSync(path.resolve(process.cwd(), relative), "utf8");
+  return readFileSync(path.resolve(process.cwd(), relative), "utf-8");
 }
 
 let fetchDescriptor: PropertyDescriptor | undefined;

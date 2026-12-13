@@ -13,7 +13,7 @@ it("keeps the legacy tenant credential client out of billing, refunds, and finan
     "stripe/refunds.ts",
     "donor-portal/billing.ts",
   ]) {
-    expect(readFileSync(new URL(file, api), "utf8")).not.toMatch(
+    expect(readFileSync(new URL(file, api), "utf-8")).not.toMatch(
       /stripe_secret_key|resolveTenantStripe|loadTenantStripeSecretKey|createStripeClient/,
     );
   }

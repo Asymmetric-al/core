@@ -59,7 +59,7 @@ export async function mailStub(address: string) {
         return;
       }
 
-      const body = sentBody(Buffer.concat(chunks).toString("utf8"));
+      const body = sentBody(Buffer.concat(chunks).toString("utf-8"));
 
       if (!body) {
         refused.push(String(request.headers["content-type"] ?? ""));
@@ -121,7 +121,7 @@ export function sessionEmail(cookies: { name: string; value: string }[]) {
   }
 
   const session = JSON.parse(
-    Buffer.from(value.slice(7), "base64url").toString("utf8"),
+    Buffer.from(value.slice(7), "base64url").toString("utf-8"),
   ) as { access_token?: string };
 
   const claims = session.access_token?.split(".")[1];
@@ -131,7 +131,7 @@ export function sessionEmail(cookies: { name: string; value: string }[]) {
   }
 
   return (
-    JSON.parse(Buffer.from(claims, "base64url").toString("utf8")) as {
+    JSON.parse(Buffer.from(claims, "base64url").toString("utf-8")) as {
       email?: string;
     }
   ).email;
@@ -141,7 +141,11 @@ export function sealSenderKey(plain: string, runKey: string): string {
   const key = createHash("sha256").update(runKey).digest();
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
-  const payload = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+
+  const payload = Buffer.concat([
+    cipher.update(plain, "utf-8"),
+    cipher.final(),
+  ]);
 
   return [
     "v1",

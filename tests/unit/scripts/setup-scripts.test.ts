@@ -8,7 +8,7 @@ import { runUnitTests } from "../../../scripts/verify/unit-tests.mjs";
 const repoRoot = process.cwd();
 
 function readScript(relativePath: string) {
-  return readFileSync(path.join(repoRoot, relativePath), "utf8");
+  return readFileSync(path.join(repoRoot, relativePath), "utf-8");
 }
 
 describe("setup script contracts", () => {

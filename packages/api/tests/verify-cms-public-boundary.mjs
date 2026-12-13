@@ -40,7 +40,7 @@ try {
         ...process.env,
         CMS_PUBLIC_BOUNDARY_DIST_DIR: path.basename(buildDir),
       },
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 120_000,
     },
   );
@@ -126,7 +126,7 @@ try {
     {
       cwd: lintDir,
       env: { ...process.env, CORE_LINT_PARALLEL: "1" },
-      encoding: "utf8",
+      encoding: "utf-8",
       shell: false,
       timeout: 120_000,
     },

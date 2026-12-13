@@ -12,7 +12,7 @@ describe("collection registry", () => {
         __dirname,
         "../../../../packages/database/collections/registry.ts",
       ),
-      "utf8",
+      "utf-8",
     );
 
     expect(source).not.toContain('"supabase-table"');

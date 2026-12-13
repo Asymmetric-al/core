@@ -18,7 +18,7 @@ const SPINE = migration("_parties_account_links_and_own_rows");
 const SET_ASIDE = "no single organization by membership or missionary evidence";
 
 function body(file: string) {
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
 
@@ -35,7 +35,7 @@ function psql(url: string, file: string) {
   return spawnSync(
     "psql",
     ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", connection, "-f", file],
-    { encoding: "utf8", env },
+    { encoding: "utf-8", env },
   );
 }
 

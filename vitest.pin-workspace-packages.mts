@@ -24,7 +24,7 @@ export interface WorkspacePackage {
 }
 
 function readJson(filePath: string): Record<string, unknown> {
-  return JSON.parse(fs.readFileSync(filePath, "utf8")) as Record<
+  return JSON.parse(fs.readFileSync(filePath, "utf-8")) as Record<
     string,
     unknown
   >;

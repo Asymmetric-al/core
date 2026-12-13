@@ -75,7 +75,7 @@ function report(
   reporter.onBegin(config, { allTests: () => tests });
   reporter.onEnd({ status });
 
-  return existsSync(summary) ? readFileSync(summary, "utf8") : "";
+  return existsSync(summary) ? readFileSync(summary, "utf-8") : "";
 }
 
 describe("the Playwright step summary", () => {
@@ -308,7 +308,7 @@ describe("the Playwright step summary", () => {
   it("leaves a run that never reported an outcome marked incomplete", () => {
     const reporter = new PlaywrightFailureSummary();
     reporter.onBegin(config, { allTests: () => [passing("one", 10)] });
-    const text = readFileSync(summary, "utf8");
+    const text = readFileSync(summary, "utf-8");
     expect(text).toContain(
       "Started 1 test. Incomplete unless an outcome line follows.",
     );

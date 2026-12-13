@@ -396,7 +396,7 @@ const scannedTree = () =>
     "git",
     ["ls-files", "-z", "apps", "packages", "scripts", "tooling"],
     {
-      encoding: "utf8",
+      encoding: "utf-8",
     },
   )
     .stdout.split("\0")
@@ -418,7 +418,7 @@ const listedBy = (pattern: RegExp, scanned: string[]) => {
   const r = spawnSync(
     "git",
     ["grep", "-l", "-z", "-P", "-e", pattern.source, "--", ...SOURCE_SPECS],
-    { encoding: "utf8" },
+    { encoding: "utf-8" },
   );
 
   expect(r.status, `git grep: ${r.stderr}`).toBe(0);
@@ -479,7 +479,7 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
 
     const counted = Object.fromEntries(
       listedBy(KEY_RE, files)
-        .map((f) => [f, readFileSync(f, "utf8").match(KEY_RE)?.length ?? 0])
+        .map((f) => [f, readFileSync(f, "utf-8").match(KEY_RE)?.length ?? 0])
         .filter(([, n]) => n),
     );
 
@@ -495,7 +495,10 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
 
     const counted = Object.fromEntries(
       listedBy(FORWARD_NAME, files)
-        .map((f) => [f, readFileSync(f, "utf8").match(FORWARD_RE)?.length ?? 0])
+        .map((f) => [
+          f,
+          readFileSync(f, "utf-8").match(FORWARD_RE)?.length ?? 0,
+        ])
         .filter(([, n]) => n),
     );
 
@@ -504,7 +507,7 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
   });
 
   it("11: the gate passes on this checkout without counting itself, and its scan equals the allowlist exactly (sites, files, per kind)", () => {
-    const r = spawnSync(process.execPath, [GATE], { encoding: "utf8" });
+    const r = spawnSync(process.execPath, [GATE], { encoding: "utf-8" });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     const d = doc()!;
 

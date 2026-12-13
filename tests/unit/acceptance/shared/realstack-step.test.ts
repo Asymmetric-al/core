@@ -312,7 +312,7 @@ const REAL_DATABASE_NAME =
 
 /** Real-database test files on disk, so a new one cannot go unwired. */
 const discovered = (directory = "tests/unit"): string[] =>
-  readdirSync(directory, { recursive: true, encoding: "utf8" })
+  readdirSync(directory, { recursive: true, encoding: "utf-8" })
     .map((f) => `tests/unit/${f.split(path.sep).join("/")}`)
     .filter((f) => REAL_DATABASE_NAME.test(f))
     .sort();
@@ -368,7 +368,7 @@ const withLocalImports = (
   }
 
   seen.add(normalized);
-  const text = readFileSync(file, "utf8");
+  const text = readFileSync(file, "utf-8");
 
   const local = [...text.matchAll(/\bfrom\s+["'](\.\.?\/[^"']+)["']/g)]
     .map((match) => path.join(path.dirname(file), `${match[1]!}.ts`))

@@ -1001,7 +1001,7 @@ describe.skipIf(!ADMIN_URL)(
         process.execPath,
         ["scripts/verify/field-policy-census.mjs"],
         {
-          encoding: "utf8",
+          encoding: "utf-8",
           env: { ...process.env, DATABASE_URL: ADMIN_URL },
           timeout: 120_000,
         },

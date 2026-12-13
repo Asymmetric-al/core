@@ -293,7 +293,7 @@ function git(cwd: string, ...args: string[]) {
       "commit.gpgsign=false",
       ...args,
     ],
-    { cwd, encoding: "utf8", shell: false },
+    { cwd, encoding: "utf-8", shell: false },
   );
 
   if (result.status !== 0) {
@@ -347,12 +347,12 @@ function runInstantNavigationCli(
 
   const result = spawnSync(process.execPath, [script], {
     cwd,
-    encoding: "utf8",
+    encoding: "utf-8",
     shell: false,
     env: { ...env, ...vars, GITHUB_OUTPUT: output },
   });
 
-  return { result, written: readFileSync(output, "utf8") };
+  return { result, written: readFileSync(output, "utf-8") };
 }
 
 describe("the instant-nav scope CLI as the workflow runs it", () => {

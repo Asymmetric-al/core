@@ -63,7 +63,7 @@ export function realTree(): Workflows {
     readdirSync(WORKFLOW_DIR)
       .filter((f) => /\.ya?ml$/.test(f))
       .sort()
-      .map((f) => [f, readFileSync(`${WORKFLOW_DIR}/${f}`, "utf8")]),
+      .map((f) => [f, readFileSync(`${WORKFLOW_DIR}/${f}`, "utf-8")]),
   );
 }
 

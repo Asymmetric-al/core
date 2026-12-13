@@ -16,7 +16,7 @@ const notFoundPath =
 function sourceAt(filePath: string) {
   return ts.createSourceFile(
     filePath,
-    readFileSync(path.resolve(root, filePath), "utf8"),
+    readFileSync(path.resolve(root, filePath), "utf-8"),
     ts.ScriptTarget.Latest,
     true,
     filePath.endsWith(".tsx")
@@ -254,12 +254,12 @@ describe("Shadscan CMS boundary evidence", () => {
     const installed = JSON.parse(
       readFileSync(
         path.resolve(path.dirname(viewsPath), "../../package.json"),
-        "utf8",
+        "utf-8",
       ),
     ) as { version: string };
 
     const manifest = JSON.parse(
-      readFileSync(path.join(root, "apps/admin/package.json"), "utf8"),
+      readFileSync(path.join(root, "apps/admin/package.json"), "utf-8"),
     ) as { dependencies: Record<string, string> };
 
     expect(manifest.dependencies["@payloadcms/next"]).toBe(installed.version);

@@ -9,7 +9,7 @@ import { proxy as adminProxy } from "../../../../apps/admin/proxy";
 import { STAFF_EXEMPT_PATHS } from "../../../../packages/auth/front";
 
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
-const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
+const read = (file: string) => readFileSync(path.join(ROOT, file), "utf-8");
 
 function sourceFiles(dir: string): string[] {
   const out: string[] = [];

@@ -31,7 +31,7 @@ const EXPECTED_AUTHENTICATED_POLICIES: [string, string, string[]][] = [
 function readMigrationSql(): string {
   expect(existsSync(MIGRATION_PATH), `${MIGRATION_PATH} must exist`).toBe(true);
 
-  return readFileSync(MIGRATION_PATH, "utf8");
+  return readFileSync(MIGRATION_PATH, "utf-8");
 }
 
 function stripOuterTransaction(sql: string): string {

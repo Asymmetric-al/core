@@ -33,7 +33,7 @@ const MAX_BACKUP_PATH_ATTEMPTS = 1000;
 /** @param {string} repoRoot */
 function discoverWorkspaceDirs(repoRoot, fileSystem) {
   const rootPackageJson = JSON.parse(
-    fileSystem.readFileSync(path.join(repoRoot, "package.json"), "utf8"),
+    fileSystem.readFileSync(path.join(repoRoot, "package.json"), "utf-8"),
   );
 
   const globs = rootPackageJson?.workspaces ?? [];
@@ -70,7 +70,7 @@ function discoverWorkspaceDirs(repoRoot, fileSystem) {
 /** @param {string} dir */
 function readPackageJson(dir, fileSystem) {
   return JSON.parse(
-    fileSystem.readFileSync(path.join(dir, "package.json"), "utf8"),
+    fileSystem.readFileSync(path.join(dir, "package.json"), "utf-8"),
   );
 }
 

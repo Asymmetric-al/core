@@ -1069,7 +1069,7 @@ describe.skipIf(!ADMIN_URL)(
             MIGRATIONS,
             "20270170020000_wp8c2_reconcile_deferred_followups.sql",
           ),
-          "utf8",
+          "utf-8",
         );
 
         await db.query("begin");

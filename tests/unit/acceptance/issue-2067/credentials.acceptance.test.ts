@@ -133,7 +133,7 @@ describe("issue #2067 addendum 4 — criterion 3: DOCUMENT_CUTOVER_DATABASE_URL 
     // key is fake, so nothing real is contacted.
     const child = spawnSync("bun", ["run", "cutover:assess:documents"], {
       cwd: REPO_ROOT,
-      encoding: "utf8",
+      encoding: "utf-8",
       timeout: 120_000,
       env: {
         PATH: process.env.PATH,
