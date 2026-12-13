@@ -279,7 +279,7 @@ const cases: Case[] = [
     clean: "packages/config/negated.ts",
   },
   {
-    scope: "missing readable spacing before a return statement (M1)",
+    scope: "M1 readable spacing before return",
     rule: "anti-slop/require-readable-spacing",
     fail: "packages/lib/readable-spacing.ts",
     count: 1,
@@ -293,7 +293,7 @@ const cases: Case[] = [
     "packages/ui/lib",
     "scripts",
   ].map((directory) => ({
-    scope: `missing blank line after imports (${directory}, M1)`,
+    scope: `M1 import spacing (${directory})`,
     rule: "import/newline-after-import",
     fail: `${directory}/import-spacing.ts`,
     count: 1,

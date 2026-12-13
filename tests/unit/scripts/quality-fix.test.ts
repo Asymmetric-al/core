@@ -114,9 +114,41 @@ describe("tooling/quality/fix.mts", () => {
       const result = runFix(directory, [relative]);
       expect(result.status, result.stderr + result.stdout).toBe(0);
       const updated = readFileSync(target, "utf-8");
-      expect(updated).toContain("const y = x + 1;");
+      expect(updated).toContain("const y = x + 1;\n\n  return y;");
       expect(updated).not.toContain("let y");
       expect(updated).not.toContain("const   probe");
+
+      const recheck = spawnSync(
+        process.execPath,
+        [
+          join(directory, "tooling/quality/lint.mts"),
+          "--format",
+          "json",
+          relative,
+        ],
+        {
+          cwd: directory,
+          encoding: "utf-8",
+          env: { ...process.env, CORE_LINT_PARALLEL: "1" },
+          shell: false,
+          timeout: timeout - 10_000,
+        },
+      );
+
+      expect(recheck.status).toBe(0);
     },
   );
+
+  it("reports unfixable lint findings once and exits 1", { timeout }, () => {
+    const directory = createFixFixture();
+    const relative = "packages/lib/src/fix-unfixable.ts";
+    const target = join(directory, relative);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, "const unused = 1;\n\nexport const probe = 2;\n");
+
+    const result = runFix(directory, [relative]);
+    expect(result.status).toBe(1);
+    const combined = result.stdout + result.stderr;
+    expect(combined.match(/no-unused-vars/g)).toHaveLength(1);
+  });
 });
