@@ -30,7 +30,7 @@ export {
   hasValidStampKey,
   signFrontStamp,
   verifyFrontStamp,
-};
+} from "./front-stamp";
 export type { VerifyStampKeys } from "./front-stamp";
 
 export const FRONT_HEADER_PREFIX = "x-asym-front-";
@@ -72,7 +72,10 @@ export type FrontAdmission =
   | { kind: "exempt"; pathname: string }
   | { kind: "refused" };
 
-export { canonicalOrigin, canonicalUpstreamOrigin };
+export {
+  canonicalOrigin,
+  canonicalUpstreamOrigin,
+} from "@asym/env/front-origin";
 
 const loggedFrontConfigIssues = new Set<string>();
 

@@ -14,7 +14,7 @@ import {
 } from "../session-cookie";
 import { getSupabasePublicConfig } from "./config";
 
-export type { RequestScope };
+export type { RequestScope } from "../request-scope-headers";
 
 /**
  * Create a Supabase server client bound to the current request cookie store.

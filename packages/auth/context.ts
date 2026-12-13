@@ -68,7 +68,9 @@ import {
 
 import type { Capability } from "./capabilities/registry";
 
-export type { Capability, RoleClass };
+export type { Capability } from "./capabilities/registry";
+
+export type { RoleClass } from "./principal/types";
 import type {
   ActiveAssignment,
   AssignmentDenyReason,
