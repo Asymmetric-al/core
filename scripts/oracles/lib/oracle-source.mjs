@@ -132,6 +132,22 @@ function textOf(node, constants) {
     return node.text;
   }
 
+  if (ts.isTemplateExpression(node)) {
+    let result = node.head.text;
+
+    for (const span of node.templateSpans) {
+      const part = textOf(span.expression, constants);
+
+      if (part === undefined) {
+        return undefined;
+      }
+
+      result += part + span.literal.text;
+    }
+
+    return result;
+  }
+
   if (ts.isParenthesizedExpression(node)) {
     return textOf(node.expression, constants);
   }

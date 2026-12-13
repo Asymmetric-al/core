@@ -1000,6 +1000,58 @@ describe("the structure check's exit status", () => {
     ]);
   });
 
+  it("reads template literals built from top-level constants and still rejects dynamic interpolations", async () => {
+    const authLine =
+      "    authority: 'openspec/specs/money/spec.md § Units Stay Exact :: \"keep money as checked integer minor units\"',";
+
+    const valid = repository({
+      "packages/p/tests/oracles/money.oracle.ts": [
+        'const EXTRA = " Excludes NaN.";',
+        "oracleProperty({",
+        '  id: "money.parse.exact",',
+        "  law: {",
+        '    statement: "For every amount, the units survive a parse.",',
+        authLine,
+        "    limits: `Listed currencies only.${EXTRA}`,",
+        "  },",
+        '  owns: ["src/money.ts#parse"],',
+        "  histories: { model: () => 0, resolve: () => 0, reached: () => 0, driver: () => 0, check: () => 0 },",
+        "});",
+      ].join("\n"),
+    });
+
+    const validResult = await verifyOracles(valid);
+
+    expect(validResult.problems).toEqual([]);
+    expect(validResult.files[0]?.properties[0]?.limits).toBe(
+      "Listed currencies only. Excludes NaN.",
+    );
+
+    const dynamic = repository({
+      "packages/p/tests/oracles/money.oracle.ts": [
+        'const runtimeNote = () => "dynamic";',
+        "oracleProperty({",
+        '  id: "money.parse.exact",',
+        "  law: {",
+        '    statement: "For every amount, the units survive a parse.",',
+        authLine,
+        "    limits: `Listed currencies only.${runtimeNote()}`,",
+        "  },",
+        '  owns: ["src/money.ts#parse"],',
+        "  histories: { model: () => 0, resolve: () => 0, reached: () => 0, driver: () => 0, check: () => 0 },",
+        "});",
+      ].join("\n"),
+    });
+
+    const { problems } = await verifyOracles(dynamic);
+
+    expect(problems).toContainEqual(
+      expect.stringContaining(
+        "law.limits must be a non-empty string the check can read",
+      ),
+    );
+  });
+
   it("lists every law and its citations without judging them", async () => {
     const { log, error } = quietConsole();
     const root = repository({}, ["packages/p/tests/oracles/money.oracle.md"]);
