@@ -84,7 +84,7 @@ function startOfDayKey(date: Date): string {
 }
 
 function addDays(date: Date, delta: number): Date {
-  const next = new Date(date.getTime());
+  const next = new Date(date);
   next.setDate(date.getDate() + delta);
 
   return next;

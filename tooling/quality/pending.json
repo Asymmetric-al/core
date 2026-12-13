@@ -2746,12 +2746,6 @@
     "count": 21
   },
   {
-    "rule": "unicorn/consistent-date-clone",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 1
-  },
-  {
     "rule": "unicorn/custom-error-definition",
     "task": "RS-unicorn",
     "count": 35
