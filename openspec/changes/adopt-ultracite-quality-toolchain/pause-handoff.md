@@ -47,6 +47,8 @@ preflight, agent edit hooks, and all ESLint-bound tests run Oxlint + TSRS and th
 bridges, general ESLint configurations are retired, and `docs/ai/rules/code-quality.md` is in place.
 Decision 6.12 is implemented in `ban-source-comments` D5 and design L7.
 
+PR #3227 merged task 7.3 (`RS-up1-rules`) at `87f1feb3b4` (35/35 CI checks green; E114), and PR #3228 merged the task 7.2 (`RS-db-types`) generator, inventory, and verifier foundation at `69202a4f23` (33/33 CI checks green). Task 6.1 (`M1`) is prepared on `chore/AL-2728-m1-spacing` with mechanical commit `2cd47c36fd7be85d1e30658471a0cc3353c6b42f` (E115).
+
 ### 0.1 Pull requests before integration
 
 Heads and bases checked on 11 December 2026, and #3147's on 12 December.

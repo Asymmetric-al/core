@@ -3006,3 +3006,24 @@ Integrated on `chore/AL-2728-up1-rules` from post-#3225 `develop` (`c3c0126123`,
   - Uncached `bunx turbo run typecheck`: 15/15 tasks passed in 17.8s.
   - Focused suites: all 31 changed non-realstack unit test files (509 tests) plus quality/policy/scope/contract
     suites (8 files, 485 tests) passed.
+
+## E115. M1 readable-spacing and formatting fixed-point pass (task 6.1) [X]
+
+Applied on `chore/AL-2728-m1-spacing` from post-#3228 `develop` (`69202a4f23`):
+
+- **Mechanical commit (`2cd47c36fd7be85d1e30658471a0cc3353c6b42f`):** Removed all 20
+  `anti-slop/require-readable-spacing` entries from `tooling/quality/pending.json` (769 -> 749), ran
+  `CORE_LINT_PARALLEL=1 node tooling/quality/lint.mts --fix && bun run format` to fixed point (converged in
+  1 pass; second pass changed 0 bytes, hash `dadd40e8d42d5fe1a7d8eba56fb4beb99e8719dea74d110932a1413bc5470453`),
+  and refreshed `tooling/shadcn/upstream-review-baseline.json` in the same commit (`--refresh-local` on 67
+  paths + `--refresh-diffs` on 11 upstream paths; `node scripts/verify/shadcn-diff.mjs` passed).
+- **Mechanical purity and parity:** 4,594 formatted source files (+96,260 / -231 lines), 0 bytes non-whitespace
+  diff across all 4,594 source files, 0 vendored ReUI grid touches, exact Vitest test-name parity
+  (`21,066 == 21,066`).
+- **Follow-up metadata commit:** Added `2cd47c36fd7be85d1e30658471a0cc3353c6b42f` to `.git-blame-ignore-revs`,
+  updated `packages/api/src/storage/media-store.ts` allowlist line `270 -> 294` in
+  `docs/security/service-role-client-allowlist.json`, pruned the 6 bonus clean `import/newline-after-import`
+  pending scopes (`apps/admin`, `packages/api`, `packages/auth`, `packages/missionary`, `packages/ui`,
+  `scripts`; 749 -> 743), added 7 failing/clean seed pairs in `tests/unit/scripts/quality-lint-scopes.test.ts`,
+  refreshed `records/supabase-client-inventory.json`, and updated `tasks.md` (marking 7.3 merged via #3227 at
+  `87f1feb3b4` and noting #3228 at `69202a4f23` under 7.2).

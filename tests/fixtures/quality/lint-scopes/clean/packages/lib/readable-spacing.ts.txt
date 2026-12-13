@@ -1,0 +1,5 @@
+export function compute(value: number) {
+  const doubled = value * 2;
+
+  return doubled + 1;
+}

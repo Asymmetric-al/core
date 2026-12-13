@@ -1,2 +1,5 @@
 # AL-2728: apply the repository Oxfmt policy
 7f1439f1e9456e1ab48781c818bf182642b4b5df
+
+# AL-2728: apply M1 readable-spacing fix and oxfmt to fixed point
+2cd47c36fd7be85d1e30658471a0cc3353c6b42f
