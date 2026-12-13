@@ -28,7 +28,7 @@ export * from "./reader";
 
 export * from "./release";
 
-export * from "./serialized";
+export type * from "./serialized";
 
 export * from "./serializer";
 

@@ -1,1 +1,1 @@
-export * from "@asym/missionary/types";
+export type * from "@asym/missionary/types";

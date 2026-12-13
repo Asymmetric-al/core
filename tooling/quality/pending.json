@@ -1611,11 +1611,6 @@
     "count": 92
   },
   {
-    "rule": "typescript/consistent-type-exports",
-    "task": "RS-typescript",
-    "count": 9
-  },
-  {
     "rule": "typescript/method-signature-style",
     "workspace": "apps/factory-console",
     "task": "RS-apps-factory-console",
