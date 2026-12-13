@@ -39,6 +39,26 @@ describe("mission control needs attention read model", () => {
     });
   });
 
+  it.each(["future_issue", "constructor", "toString"])(
+    "keeps %s as the label for an unknown issue",
+    (issue_type) => {
+      expect(
+        mapNeedsAttentionRow({
+          id: "item",
+          task_id: null,
+          issue_type,
+          urgency: "normal",
+          status: "open",
+          summary: "Review",
+          dedupe_key: "key",
+          first_seen_at: "2026-05-26T00:00:00Z",
+          last_seen_at: "2026-05-26T01:00:00Z",
+          details: null,
+        }).issueLabel,
+      ).toBe(issue_type);
+    },
+  );
+
   it("groups by urgency and issue type with critical items first", () => {
     const groups = buildNeedsAttentionGroups([
       {

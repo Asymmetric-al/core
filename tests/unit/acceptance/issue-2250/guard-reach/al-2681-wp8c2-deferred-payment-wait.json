@@ -1,0 +1,10 @@
+{
+  "reasons": [
+    "D-18, AL-2681 WP8c2. Entered workers share the payment task, stop exhausted event claims and attach evidence when its payment arrives."
+  ],
+  "entries": [
+    "private.claim_deferred_event(uuid,uuid,text) EXECUTE",
+    "private.deferred_payment_task(uuid,uuid,uuid,text) EXECUTE",
+    "private.stop_deferred_event(uuid,uuid,boolean) EXECUTE"
+  ]
+}
