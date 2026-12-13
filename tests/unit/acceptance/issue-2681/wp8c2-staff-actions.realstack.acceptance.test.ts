@@ -2440,7 +2440,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
             amount_refunded: 3000,
             refunds: { data: [a], has_more: false },
           },
-          1700000100,
+          Math.floor(Date.now() / 1000) + 10,
         );
         await deferRefund(corrected);
         expect(await reduceRefund(corrected)).toBe("applied");
@@ -3362,8 +3362,6 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it("AL-2681: keeps a provider-read succeeded refund in refundRoom when signed evidence is only pending", () =>
     inTx(db, async () => {
       const f = await fixture();
-      await enable(f.A.tenant);
-      await setPolicy(f.admin, "one_approver");
       const id = await parkRefund(f, 7000);
       const outside = providerRefund(f, null, 7000);
       await storeEvent(db, f.A, {
@@ -3388,8 +3386,6 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
   it("AL-2681: does not let a delayed older charge snapshot supersede a newer provider-read succeeded refund", () =>
     inTx(db, async () => {
       const f = await fixture();
-      await enable(f.A.tenant);
-      await setPolicy(f.admin, "one_approver");
       const { member, page } = chargeTimeline(f);
       const first = member(1000, 10);
       const second = member(1000, 20);
