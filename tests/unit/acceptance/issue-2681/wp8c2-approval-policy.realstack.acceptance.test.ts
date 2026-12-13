@@ -386,16 +386,16 @@ describe.skipIf(!ADMIN_URL)(
     it("answers foreign and absent gift and request IDs alike for a dual member", () =>
       inTx(db, async () => {
         const b = answer(await request(dualB, foreign.id));
-        await expect(decision(admin, b.id)).resolves.toEqual(
-          await decision(admin, randomUUID()),
-        );
+        const foreignDecision = await decision(admin, b.id);
+        const absentDecision = await decision(admin, randomUUID());
+        expect(foreignDecision).toEqual(absentDecision);
         expect((await decision(admin, b.id)).code).toBe("P0002");
-        await expect(request(admin, foreign.id)).resolves.toEqual(
-          await request(admin, randomUUID()),
-        );
-        await expect(
-          asCaller(db, admin, readSql, [foreign.id]),
-        ).resolves.toEqual(await asCaller(db, admin, readSql, [randomUUID()]));
+        const foreignRequest = await request(admin, foreign.id);
+        const absentRequest = await request(admin, randomUUID());
+        expect(foreignRequest).toEqual(absentRequest);
+        const foreignRead = await asCaller(db, admin, readSql, [foreign.id]);
+        const absentRead = await asCaller(db, admin, readSql, [randomUUID()]);
+        expect(foreignRead).toEqual(absentRead);
         expect(
           answer(await asCaller(db, dualB, readSql, [foreign.id])),
         ).toMatchObject({ requests: [{ id: b.id, status: "pending" }] });

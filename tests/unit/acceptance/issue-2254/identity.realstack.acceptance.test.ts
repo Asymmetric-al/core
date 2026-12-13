@@ -152,7 +152,7 @@ describe.skipIf(!local)("#2254 real stack (DATABASE_URL)", () => {
       q(
         "SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database();",
       ),
-    ).toBe("utf-8");
+    ).toMatch(/^UTF8$/);
   });
 
   it("criterion 3: email_normalized is generated, follows UPDATE and rejects direct writes", () => {

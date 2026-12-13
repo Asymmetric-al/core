@@ -922,13 +922,17 @@ describe("AL-2681 part C item zero, items 63 to 68: the gift book", () => {
   it("item 64: a held claim carries its gift's digest, and the book says at once whether a key's claim is still held", async () => {
     const page = new EventTarget();
     const tab = book(lockManager(), page);
-    await expect(
-      tab.claim(inputs(), memory(), { newKey: () => "k1" }),
-    ).resolves.toEqual({
+
+    const claimed = await tab.claim(inputs(), memory(), {
+      newKey: () => "k1",
+    });
+
+    const expectedDigest = await digestGiftInputs(inputs());
+    expect(claimed).toEqual({
       state: "held",
       key: "k1",
       reused: false,
-      digest: await digestGiftInputs(inputs()),
+      digest: expectedDigest,
     });
     expect(tab.holds("k1")).toBe(true);
     page.dispatchEvent(new Event("pagehide"));

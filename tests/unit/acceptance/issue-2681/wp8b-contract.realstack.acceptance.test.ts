@@ -1304,19 +1304,21 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         for (const row of of("table_acl")) {
-          await expect(tableAcl(row.name)).resolves.toEqual(
-            await savedAcl(row.acl, row.owner!, "r"),
-          );
+          const actualTableAcl = await tableAcl(row.name);
+          const expectedTableAcl = await savedAcl(row.acl, row.owner!, "r");
+          expect(actualTableAcl).toEqual(expectedTableAcl);
         }
 
-        await expect(columnAcls()).resolves.toEqual(
-          await Promise.all(
-            of("column_acl").map(async (r) => ({
-              name: r.name,
-              acl: await columnSet(r.acl),
-            })),
-          ),
+        const actualColumnAcls = await columnAcls();
+
+        const expectedColumnAcls = await Promise.all(
+          of("column_acl").map(async (r) => ({
+            name: r.name,
+            acl: await columnSet(r.acl),
+          })),
         );
+
+        expect(actualColumnAcls).toEqual(expectedColumnAcls);
 
         for (const row of of("constraint")) {
           const [table, name] = row.name.split(" ");

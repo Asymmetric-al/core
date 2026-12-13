@@ -211,7 +211,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: adds requestId to handler-returned JSON error responses; protects a handler refusal when adding its request ID"
     },
     {
-      "key": "src/shared/with-operation.ts#carriesBody:if-true:if ( request . headers . has ( \"transfer-encoding\" ) ) return true ;",
+      "key": "src/shared/with-operation.ts#carriesBody:if-true:if ( request . headers . has ( \"transfer-encoding\" ) ) { return true ; }",
       "operator": "if-true",
       "original": "request.headers.has(\"transfer-encoding\")",
       "replacement": "true",
@@ -222,7 +222,7 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
-      "key": "src/shared/with-operation.ts#carriesBody:if-false:if ( request . headers . has ( \"transfer-encoding\" ) ) return true ;",
+      "key": "src/shared/with-operation.ts#carriesBody:if-false:if ( request . headers . has ( \"transfer-encoding\" ) ) { return true ; }",
       "operator": "if-false",
       "original": "request.headers.has(\"transfer-encoding\")",
       "replacement": "false",
@@ -233,7 +233,7 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts :: authenticated mutation admission"
     },
     {
-      "key": "src/shared/with-operation.ts#carriesBody:value-undefined:if ( request . headers . has ( \"transfer-encoding\" ) ) return true ;",
+      "key": "src/shared/with-operation.ts#carriesBody:value-undefined:if ( request . headers . has ( \"transfer-encoding\" ) ) { return true ; }",
       "operator": "value-undefined",
       "original": "request.headers.has(\"transfer-encoding\")",
       "replacement": "undefined",
@@ -530,7 +530,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: rethrows Next.js prerender bailout errors instead of returning 500"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( ! scope ) return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( ! scope ) { return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ; }",
       "operator": "if-false",
       "original": "!scope",
       "replacement": "false",
@@ -673,7 +673,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: marks a sessionless UI identity and refuses before constructing a client"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) return refusal ; }",
+      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return refusal ; } }",
       "operator": "if-false",
       "original": "options?.freshProof",
       "replacement": "false",
@@ -684,7 +684,7 @@
       "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:optional-chain:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) return refusal ; }",
+      "key": "src/shared/with-operation.ts#withOperation:optional-chain:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return refusal ; } }",
       "operator": "optional-chain",
       "original": "?.",
       "replacement": ".",
@@ -706,7 +706,7 @@
       "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( refusal ) return refusal ;",
+      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( refusal ) { return refusal ; }",
       "operator": "if-true",
       "original": "refusal",
       "replacement": "true",
@@ -717,7 +717,7 @@
       "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( refusal ) return refusal ;",
+      "key": "src/shared/with-operation.ts#withOperation:if-false:if ( refusal ) { return refusal ; }",
       "operator": "if-false",
       "original": "refusal",
       "replacement": "false",
@@ -739,7 +739,7 @@
       "reference": "tests/unit/packages/api/admin/contribution-batch-proof.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withPlatformOperation:if-false:if ( ! supabaseAdmin ) return NextResponse . json ( { error } , { status : 503 } ) ;",
+      "key": "src/shared/with-operation.ts#withPlatformOperation:if-false:if ( ! supabaseAdmin ) { return NextResponse . json ( { error } , { status : 503 } ) ; }",
       "operator": "if-false",
       "original": "!supabaseAdmin",
       "replacement": "false",
@@ -794,7 +794,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts :: returns 503 with requestId when the platform client is unavailable"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:if ( ! requestCarriesSupabaseSession ( input . request ) ) return false ;",
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:value-undefined:if ( ! requestCarriesSupabaseSession ( input . request ) ) { return false ; }",
       "operator": "value-undefined",
       "original": "requestCarriesSupabaseSession(input.request)",
       "replacement": "undefined",
@@ -1234,7 +1234,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( ! scope ) return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( ! scope ) { return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ; }",
       "operator": "if-true",
       "original": "!scope",
       "replacement": "true",
@@ -1245,7 +1245,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:drop-not:if ( ! scope ) return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:drop-not:if ( ! scope ) { return NextResponse . json ( { error : \"Active assignment required\" } , { status : 403 , headers : SESSION_CACHE_HEADERS } , ) ; }",
       "operator": "drop-not",
       "original": "!",
       "replacement": "",
@@ -1300,7 +1300,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) return refusal ; }",
+      "key": "src/shared/with-operation.ts#withOperation:if-true:if ( options ?. freshProof ) { const refusal = await requireFreshProof ( context . request , context . auth , sessionClient , ) ; if ( refusal ) { return refusal ; } }",
       "operator": "if-true",
       "original": "options?.freshProof",
       "replacement": "true",
@@ -1311,9 +1311,9 @@
       "reference": "tests/unit/packages/api/admin/contribution-refund-refusal-route.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return handler ( { ... context , sessionClient } , routeContext ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:return-undefined:return await handler ( { ... context , sessionClient } , routeContext ) ;",
       "operator": "return-undefined",
-      "original": "handler({ ...context, sessionClient }, routeContext)",
+      "original": "await handler({ ...context, sessionClient }, routeContext)",
       "replacement": "undefined",
       "outcome": "not-judged",
       "law": "eve.routes.operator-only",
@@ -1322,7 +1322,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:value-undefined:return handler ( { ... context , sessionClient } , routeContext ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:value-undefined:return await handler ( { ... context , sessionClient } , routeContext ) ;",
       "operator": "value-undefined",
       "original": "handler({ ...context, sessionClient }, routeContext)",
       "replacement": "undefined",
@@ -1333,7 +1333,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withOperation:field-drop:return handler ( { ... context , sessionClient } , routeContext ) ;",
+      "key": "src/shared/with-operation.ts#withOperation:field-drop:return await handler ( { ... context , sessionClient } , routeContext ) ;",
       "operator": "field-drop",
       "original": "sessionClient",
       "replacement": "",
@@ -1355,7 +1355,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withPlatformOperation:if-true:if ( ! supabaseAdmin ) return NextResponse . json ( { error } , { status : 503 } ) ;",
+      "key": "src/shared/with-operation.ts#withPlatformOperation:if-true:if ( ! supabaseAdmin ) { return NextResponse . json ( { error } , { status : 503 } ) ; }",
       "operator": "if-true",
       "original": "!supabaseAdmin",
       "replacement": "true",
@@ -1366,7 +1366,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withPlatformOperation:drop-not:if ( ! supabaseAdmin ) return NextResponse . json ( { error } , { status : 503 } ) ;",
+      "key": "src/shared/with-operation.ts#withPlatformOperation:drop-not:if ( ! supabaseAdmin ) { return NextResponse . json ( { error } , { status : 503 } ) ; }",
       "operator": "drop-not",
       "original": "!",
       "replacement": "",
@@ -1377,9 +1377,9 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withPlatformOperation:return-undefined:return handler ( { ... context , supabaseAdmin } , routeContext ) ;",
+      "key": "src/shared/with-operation.ts#withPlatformOperation:return-undefined:return await handler ( { ... context , supabaseAdmin } , routeContext ) ;",
       "operator": "return-undefined",
-      "original": "handler({ ...context, supabaseAdmin }, routeContext)",
+      "original": "await handler({ ...context, supabaseAdmin }, routeContext)",
       "replacement": "undefined",
       "outcome": "not-judged",
       "law": "eve.routes.operator-only",
@@ -1388,7 +1388,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withPlatformOperation:value-undefined:return handler ( { ... context , supabaseAdmin } , routeContext ) ;",
+      "key": "src/shared/with-operation.ts#withPlatformOperation:value-undefined:return await handler ( { ... context , supabaseAdmin } , routeContext ) ;",
       "operator": "value-undefined",
       "original": "handler({ ...context, supabaseAdmin }, routeContext)",
       "replacement": "undefined",
@@ -1399,7 +1399,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#withPlatformOperation:field-drop:return handler ( { ... context , supabaseAdmin } , routeContext ) ;",
+      "key": "src/shared/with-operation.ts#withPlatformOperation:field-drop:return await handler ( { ... context , supabaseAdmin } , routeContext ) ;",
       "operator": "field-drop",
       "original": "supabaseAdmin",
       "replacement": "",
@@ -1410,7 +1410,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( ! requestCarriesSupabaseSession ( input . request ) ) return false ;",
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( ! requestCarriesSupabaseSession ( input . request ) ) { return false ; }",
       "operator": "if-true",
       "original": "!requestCarriesSupabaseSession(input.request)",
       "replacement": "true",
@@ -1443,7 +1443,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( error ) { if ( error . code === \"42501\" ) return false ; throw new Error ( `The platform operator check failed: ${ error . message } `);\n  }",
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( error ) { if ( error . code === \"42501\" ) { return false ; } throw new Error ( `The platform operator check failed: ${ error . message } `);\n  }",
       "operator": "if-true",
       "original": "error",
       "replacement": "true",
@@ -1454,7 +1454,7 @@
       "reference": "tests/unit/packages/api/eve-operator-lockdown.test.ts"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-false:if ( error ) { if ( error . code === \"42501\" ) return false ; throw new Error ( `The platform operator check failed: ${ error . message } `);\n  }",
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-false:if ( error ) { if ( error . code === \"42501\" ) { return false ; } throw new Error ( `The platform operator check failed: ${ error . message } `);\n  }",
       "operator": "if-false",
       "original": "error",
       "replacement": "false",
@@ -1465,7 +1465,7 @@
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( error . code === \"42501\" ) return false ;",
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-true:if ( error . code === \"42501\" ) { return false ; }",
       "operator": "if-true",
       "original": "error.code === \"42501\"",
       "replacement": "true",
@@ -1476,7 +1476,7 @@
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-false:if ( error . code === \"42501\" ) return false ;",
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:if-false:if ( error . code === \"42501\" ) { return false ; }",
       "operator": "if-false",
       "original": "error.code === \"42501\"",
       "replacement": "false",
@@ -1487,7 +1487,7 @@
       "reference": "packages/api/tests/unit/platform-operator.test.ts"
     },
     {
-      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:if ( error . code === \"42501\" ) return false ;",
+      "key": "src/shared/platform-operator.ts#confirmPlatformOperator:binary-swap:if ( error . code === \"42501\" ) { return false ; }",
       "operator": "binary-swap",
       "original": "===",
       "replacement": "!==",
@@ -1806,7 +1806,7 @@
       "reference": "packages/api/tests/unit/with-operation.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-true:if ( SAFE_METHODS . has ( request . method ) ) return ;",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-true:if ( SAFE_METHODS . has ( request . method ) ) { return ; }",
       "operator": "if-true",
       "original": "SAFE_METHODS.has(request.method)",
       "replacement": "true",
@@ -1817,7 +1817,7 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-false:if ( SAFE_METHODS . has ( request . method ) ) return ;",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:if-false:if ( SAFE_METHODS . has ( request . method ) ) { return ; }",
       "operator": "if-false",
       "original": "SAFE_METHODS.has(request.method)",
       "replacement": "false",
@@ -1828,7 +1828,7 @@
       "reference": "packages/api/tests/unit/with-operation-access.test.ts"
     },
     {
-      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:if ( SAFE_METHODS . has ( request . method ) ) return ;",
+      "key": "src/shared/with-operation.ts#requireMutationAdmission:value-undefined:if ( SAFE_METHODS . has ( request . method ) ) { return ; }",
       "operator": "value-undefined",
       "original": "SAFE_METHODS.has(request.method)",
       "replacement": "undefined",

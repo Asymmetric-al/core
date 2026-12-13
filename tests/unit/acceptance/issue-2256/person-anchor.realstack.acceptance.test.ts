@@ -608,22 +608,18 @@ describe.skipIf(!ADMIN_URL)("#2256 person anchor on the real stack", () => {
         "SELECT count(*) FROM public.field_policies WHERE field_key = 'person_id'",
       ),
     ).resolves.toBe("0");
-    await expect(
-      one(
-        `SELECT count(*) FROM public.field_policies f JOIN information_schema.columns c
-           ON c.table_schema = 'public' AND c.table_name = 'parties' AND c.column_name = f.field_key
-          WHERE f.record_type = 'parties' AND f.tenant_id IS NULL`,
-      ),
-    ).resolves.toBe(
-      String(
-        5 *
-          Number(
-            await one(
-              "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'parties'",
-            ),
-          ),
-      ),
+
+    const policyRows = await one(
+      `SELECT count(*) FROM public.field_policies f JOIN information_schema.columns c
+         ON c.table_schema = 'public' AND c.table_name = 'parties' AND c.column_name = f.field_key
+        WHERE f.record_type = 'parties' AND f.tenant_id IS NULL`,
     );
+
+    const partyColumns = await one(
+      "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'parties'",
+    );
+
+    expect(policyRows).toBe(String(5 * Number(partyColumns)));
   });
 
   it("10: parties is not an RLS exception; its owner is superuser or BYPASSRLS (D-18, AL-2678 bot review #9: persons and parties are each checked on their own)", async () => {

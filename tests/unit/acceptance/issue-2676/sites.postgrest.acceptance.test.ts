@@ -806,8 +806,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const loaded = await read(await routeRequest("/api/admin/sites"));
       expect(loaded.status).toBe(200);
       expect(loaded.headers.get("cache-control")).toBe("no-store");
-      await expect(loaded.json()).resolves.toEqual({
-        sites: await siteSettingsOf(tenant),
+      const loadedBody: unknown = await loaded.json();
+      const expectedSites = await siteSettingsOf(tenant);
+      expect(loadedBody).toEqual({
+        sites: expectedSites,
         brand: { display_name: "Settings brand" },
       });
 

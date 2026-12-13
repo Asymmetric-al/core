@@ -639,11 +639,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(revision.rows).toEqual([{ matches: true }]);
-        await expect(uses(asset)).resolves.toEqual([
+        const assetUses = await uses(asset);
+        const contentVersion = await versionOf(db, saved.id);
+        expect(assetUses).toEqual([
           {
             asset_id: asset,
             post_id: saved.id,
-            content_version: await versionOf(db, saved.id),
+            content_version: contentVersion,
           },
         ]);
       }));

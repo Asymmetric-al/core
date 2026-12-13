@@ -2,7 +2,7 @@
   "version": 1,
   "gaps": [
     {
-      "key": "capabilities/effective-capabilities.ts#snapshotSource:if-false:if ( kind !== \"named\" ) fail ( \"missing_context\" ) ;",
+      "key": "capabilities/effective-capabilities.ts#snapshotSource:if-false:if ( kind !== \"named\" ) { fail ( \"missing_context\" ) ; }",
       "operator": "if-false",
       "original": "kind !== \"named\"",
       "replacement": "false",
@@ -24,7 +24,7 @@
       "reference": "docs/adr/0227-one-policy-pattern-and-the-carried-tenant.md: \"every other authority is a capability from the code registry (ADR-0210), granted through role bundles\""
     },
     {
-      "key": "capabilities/effective-capabilities.ts#resolveEffectiveCapabilities:if-false:if ( tenantOverrides !== undefined ) fail ( \"tenant_overrides_dormant\" ) ;",
+      "key": "capabilities/effective-capabilities.ts#resolveEffectiveCapabilities:if-false:if ( tenantOverrides !== undefined ) { fail ( \"tenant_overrides_dormant\" ) ; }",
       "operator": "if-false",
       "original": "tenantOverrides !== undefined",
       "replacement": "false",

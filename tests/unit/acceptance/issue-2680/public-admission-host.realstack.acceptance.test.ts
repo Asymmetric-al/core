@@ -222,9 +222,9 @@ describe.skipIf(!ADMIN_URL)(
       "the name %s reaches the same organization through all four",
       async (_label, spell) => {
         const spelled = spell(id.hosts.a);
-        await expect(answers(spelled)).resolves.toEqual(
-          await answers(id.hosts.a),
-        );
+        const spelledAnswers = await answers(spelled);
+        const canonicalAnswers = await answers(id.hosts.a);
+        expect(spelledAnswers).toEqual(canonicalAnswers);
       },
     );
 

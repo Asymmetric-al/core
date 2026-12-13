@@ -159,11 +159,13 @@ describe.skipIf(!ADMIN_URL)(
       expect(second?.sign_in_ready_at).not.toBeNull();
 
       await w.record(s1, org, [PASS_REFUSALS]);
-      await expect(readOf(org)).resolves.toMatchObject({
+      const readOrg = await readOf(org);
+      const observedAt = await latestRefusalsAt(org);
+      expect(readOrg).toMatchObject({
         state: "active",
         refusals_check: {
           result: "passed",
-          observed_at: await latestRefusalsAt(org),
+          observed_at: observedAt,
         },
       });
     });
@@ -180,11 +182,13 @@ describe.skipIf(!ADMIN_URL)(
            clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp())`,
         [older.host, older.tenantId, older.siteId],
       );
-      await expect(readOf(proved)).resolves.toMatchObject({
+      const readProved = await readOf(proved);
+      const provedObservedAt = await latestRefusalsAt(proved);
+      expect(readProved).toMatchObject({
         state: "ready",
         refusals_check: {
           result: "passed",
-          observed_at: await latestRefusalsAt(proved),
+          observed_at: provedObservedAt,
         },
       });
       await expect(readOf(older)).resolves.toMatchObject({

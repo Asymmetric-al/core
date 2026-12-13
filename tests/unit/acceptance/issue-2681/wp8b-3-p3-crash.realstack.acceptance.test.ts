@@ -657,9 +657,9 @@ describe.skipIf(!ADMIN_URL)(
         flags: { do_not_contact: true },
       });
       expect(JSON.stringify(after)).not.toMatch(/@/);
-      await expect(giftReceipt(db, s.gift)).resolves.toEqual(
-        await giftReceipt(db, first.gift),
-      );
+      const secondReceipt = await giftReceipt(db, s.gift);
+      const firstReceipt = await giftReceipt(db, first.gift);
+      expect(secondReceipt).toEqual(firstReceipt);
       await expect(giftReceipt(db, s.gift)).resolves.toMatchObject({
         receipt_status: "suppressed",
         receipt_send_log_id: null,

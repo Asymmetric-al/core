@@ -1317,9 +1317,9 @@ describe.skipIf(!ADMIN_URL)(
         errorCode: "do_not_contact",
       });
 
-      await expect(consentAt(before)).resolves.toEqual(
-        await consentAt(`p3b2a-none-${tag}@example.test`),
-      );
+      const existingConsent = await consentAt(before);
+      const absentConsent = await consentAt(`p3b2a-none-${tag}@example.test`);
+      expect(existingConsent).toEqual(absentConsent);
       await expect(refuseIssuedMail(await invite(before))).resolves.toBeNull();
       expect(p.calls).toHaveLength(0);
       expect(JSON.stringify(await recordsOf(db, s.tenant))).not.toContain(user);

@@ -398,21 +398,21 @@ describe.each(MODES)(
           state.user = user;
 
           for (const host of [OPS, "unlisted.example"]) {
-            await expect(
-              answerOf(
-                await admitOperatorArea(
-                  request(mode, path, { host }),
-                  process.env,
-                ),
-              ),
-            ).resolves.toEqual(
-              await answerOf(
-                await admitOperatorArea(
-                  request(mode, plain, { host }),
-                  process.env,
-                ),
+            const normalizedAnswer = await answerOf(
+              await admitOperatorArea(
+                request(mode, path, { host }),
+                process.env,
               ),
             );
+
+            const plainAnswer = await answerOf(
+              await admitOperatorArea(
+                request(mode, plain, { host }),
+                process.env,
+              ),
+            );
+
+            expect(normalizedAnswer).toEqual(plainAnswer);
           }
         }
       },

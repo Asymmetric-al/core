@@ -80,7 +80,8 @@ from the rules below by hand rather than relying on autofix:
 - **Reverted specific files during M2 (check `tsc` and tests after autofix):**
   - `unicorn/prefer-import-meta-properties` — replacing `dirname(fileURLToPath(import.meta.url))` with `import.meta.dirname` can leave `fileURLToPath` unused under `noUnusedLocals` (`TS6133`).
   - `unicorn/no-useless-fallback-in-spread` — removing `?? {}` in object spreads can trigger `TS2698` when the value is typed as `unknown | undefined`.
-  - `vitest/prefer-expect-resolves` — rewriting `expect(await expr)` to `await expect(expr).resolves` throws `TypeError` when `expr` resolves synchronously to a non-Promise union value.
+  - `vitest/prefer-expect-resolves` — rewriting `expect(await expr)` to `await expect(expr).resolves` throws `TypeError` when `expr` resolves synchronously to a non-Promise union value, and interleaves evaluation when the matcher argument contains a second `await` (racing concurrent queries on shared PostgreSQL clients).
+  - `unicorn/text-encoding-identifier-case` — rewrites standalone `"UTF8"` string literals to `"utf-8"` even outside Node.js APIs (such as PostgreSQL `pg_encoding_to_char` assertions).
   - `vitest/prefer-expect-type-of` — rewriting `expect(typeof undeclaredGlobal).toBe("undefined")` to `expect(undeclaredGlobal).toBeTypeOf("undefined")` throws `ReferenceError` when the global is absent.
 
 ## Directives, Comments, and Repair Discipline

@@ -535,7 +535,8 @@ describe.skipIf(!ADMIN_URL)(
             ).rows,
           ).toEqual([{ donor_email_at_issue: mail("P"), revision: 1 }]);
           expect((await redeem("P", own.t)).rows).toEqual(LINKED);
-          await expect(links("P")).resolves.toEqual([await partyOf("dPA")]);
+          const linkedP = await links("P");
+          expect(linkedP).toEqual([await partyOf("dPA")]);
           await expect(links("P", "TB")).resolves.toEqual([]);
           await expect(claims("P", "TB")).resolves.toEqual([]);
         }));
@@ -587,7 +588,8 @@ describe.skipIf(!ADMIN_URL)(
           await expect(links("FO")).resolves.toEqual([]);
           await expect(links("F", "TB")).resolves.toEqual([]);
           expect((await redeem("F", own.t)).rows).toEqual(LINKED);
-          await expect(links("F")).resolves.toEqual([await partyOf("dF")]);
+          const linkedF = await links("F");
+          expect(linkedF).toEqual([await partyOf("dF")]);
         }));
 
       it("a replay: a new request supersedes the open claim, so its link is refused; the newer link works once", () =>
@@ -613,7 +615,8 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             reasons("account_claim_refused", "R", () => redeem("R", second.t)),
           ).resolves.toEqual({ rows: REFUSED, why: ["already_redeemed"] });
-          await expect(links("R")).resolves.toEqual([await partyOf("dRr")]);
+          const linkedR = await links("R");
+          expect(linkedR).toEqual([await partyOf("dRr")]);
         }));
 
       it("a changed own address: a link issued before the login's address changed is refused, and the token step refuses the requester", () =>
@@ -658,7 +661,8 @@ describe.skipIf(!ADMIN_URL)(
           await expect(links("D")).resolves.toEqual([]);
           const again = await openAndIssue("D");
           expect((await redeem("D", again.t)).rows).toEqual(LINKED);
-          await expect(links("D")).resolves.toEqual([await partyOf("dD")]);
+          const linkedD = await links("D");
+          expect(linkedD).toEqual([await partyOf("dD")]);
         }));
 
       it("a worker record another login owns: its donor counts as linked at the start, the token step and the redemption (D-18, AL-2678 WP5-Expand: the other login owns the worker record through its account link to the record's Party, here the one WP8b's catch-up gave it, never missionaries.profile_id)", () =>
@@ -701,7 +705,8 @@ describe.skipIf(!ADMIN_URL)(
           await expect(
             reasons("account_claim_refused", "KO", () => redeem("KO", own.t)),
           ).resolves.toEqual({ rows: LINKED, why: [] });
-          await expect(links("KO")).resolves.toEqual([await partyOf("dKO")]);
+          const linkedKo = await links("KO");
+          expect(linkedKo).toEqual([await partyOf("dKO")]);
         }));
 
       it("a deleted or operator login: the token step refuses its claim and the redemption refuses its link", () =>

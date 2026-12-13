@@ -1916,15 +1916,19 @@ describe.skipIf(!ADMIN_URL)(
             // A blank header answers exactly as an omitted one, for a caller
             // with one row there and for one with two.
             for (const sub of ["UP", "USG"] as User[]) {
-              await expect(
-                outcome(
-                  sub,
-                  { "x-asym-tenant": id.TA!, "x-asym-assignment": "   " },
-                  sql,
-                ),
-              ).resolves.toEqual(
-                await outcome(sub, { "x-asym-tenant": id.TA! }, sql),
+              const blank = await outcome(
+                sub,
+                { "x-asym-tenant": id.TA!, "x-asym-assignment": "   " },
+                sql,
               );
+
+              const omitted = await outcome(
+                sub,
+                { "x-asym-tenant": id.TA! },
+                sql,
+              );
+
+              expect(blank).toEqual(omitted);
             }
           }
 
@@ -1946,9 +1950,9 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe("22P02");
 
           for (const sub of ["UP", "USG"] as User[]) {
-            await expect(
-              outcome(sub, { "x-asym-tenant": " " }, donors),
-            ).resolves.toEqual(await outcome(sub, undefined, donors));
+            const blank = await outcome(sub, { "x-asym-tenant": " " }, donors);
+            const omitted = await outcome(sub, undefined, donors);
+            expect(blank).toEqual(omitted);
           }
         }));
 

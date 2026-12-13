@@ -373,21 +373,21 @@ async function compare(mode: (typeof MODES)[number], path: string) {
       ),
     );
 
-    await expect(
-      answerOf(
-        bounded.refuseEveOffOperations(
-          requestFor(mode.base, path, variant),
-          process.env,
-        ),
-      ),
-    ).resolves.toBe(
-      await answerOf(
-        unbounded.refuseEveOffOperations(
-          requestFor(mode.base, path, variant),
-          process.env,
-        ),
+    const boundedAnswer = await answerOf(
+      bounded.refuseEveOffOperations(
+        requestFor(mode.base, path, variant),
+        process.env,
       ),
     );
+
+    const unboundedAnswer = await answerOf(
+      unbounded.refuseEveOffOperations(
+        requestFor(mode.base, path, variant),
+        process.env,
+      ),
+    );
+
+    expect(boundedAnswer).toBe(unboundedAnswer);
     answers.push(before);
     const seen = requestFor(mode.base, path, variant).nextUrl.pathname;
 
