@@ -569,7 +569,7 @@ DECLARE
          AND NOT EXISTS (SELECT 1 FROM public.contribution_refund_attempts a
            WHERE a.tenant_id=d.tenant_id AND a.donation_id=d.id AND a.provider_reference_id=obs->>'id'
              AND (a.state='claimed' OR a.provider_outcome->>'status' IN ('pending','requires_action','local_update_failed')))
-         AND NOT EXISTS (SELECT 1 FROM evidence e WHERE e.refund_id=obs->>'id')
+         AND NOT EXISTS (SELECT 1 FROM distinct_refunds dr WHERE dr.refund_id=obs->>'id')
          AND NOT EXISTS (SELECT 1 FROM failures fl WHERE fl.refund_id=obs->>'id')
          AND NOT EXISTS (
            SELECT 1 FROM public.stripe_connect_events newer
@@ -579,7 +579,7 @@ DECLARE
              AND newer.raw_payload->>'account'=newer.provider_account_id AND newer.raw_payload->'livemode'=to_jsonb(newer.livemode)
              AND newer.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
              AND newer.raw_payload#>'{data,object,refunds,has_more}'='false'::jsonb
-             AND newer.received_at>(v.read_answer->>'observed_at')::timestamptz
+             AND newer.event_created_at>(v.read_answer->>'observed_at')::timestamptz
              AND EXISTS (
                SELECT 1 FROM public.stripe_connect_events older
                WHERE older.tenant_id=d.tenant_id AND older.provider_account_id=d.provider_account_ref AND older.livemode=d.livemode

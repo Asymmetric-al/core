@@ -3359,6 +3359,76 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     expect(remaining.rows[0]?.r.status).toBe("queued");
     expect(await refundRoom(f)).toBe(0);
   });
+  it("AL-2681: keeps a provider-read succeeded refund in refundRoom when signed evidence is only pending", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const id = await parkRefund(f, 7000);
+      const outside = providerRefund(f, null, 7000);
+      await storeEvent(db, f.A, {
+        type: "refund.updated",
+        payload: (base) => ({
+          ...base,
+          data: { object: { ...outside, status: "pending" } },
+        }),
+      });
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([outside]));
+      await runWorker(db, id, fake);
+      const item = await queuedRefund(f, id);
+      expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
+      expect(await refundRoom(f)).toBe(3000);
+      expect(await refund(f.admin, f.gift, 4000)).toMatchObject({
+        ok: false,
+        code: "22023",
+        message: "Refund exceeds available balance",
+      });
+    }));
+  it("AL-2681: does not let a delayed older charge snapshot supersede a newer provider-read succeeded refund", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const { member, page } = chargeTimeline(f);
+      const first = member(1000, 10);
+      const second = member(1000, 20);
+      expect(
+        (await signed(f, "refund", first.id, "succeeded", 1000)).outcome,
+      ).toBe("applied");
+      expect(
+        (await signed(f, "refund", second.id, "succeeded", 1000)).outcome,
+      ).toBe("applied");
+      const e0 = page([first], 1000, false);
+      await storeEvent(db, f.A, {
+        type: "charge.refunded",
+        created: first.created + 5,
+        payload: (base) => ({ ...base, data: { object: e0 } }),
+      });
+      const id = await parkRefund(f, 1000);
+      const outside = providerRefund(f, null, 7000);
+      const fake = createStripeProviderFake();
+      fake.script(refundPage([first, second, outside]));
+      await runWorker(db, id, fake);
+      const item = await queuedRefund(f, id);
+      expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
+      const e1 = page([first, second], 2000, false);
+      const delayed = await storeEvent(db, f.A, {
+        type: "charge.refunded",
+        created: second.created + 5,
+        payload: (base) => ({ ...base, data: { object: e1 } }),
+      });
+      await db.query(
+        "update public.stripe_connect_events set processing_status='processed', received_at=clock_timestamp() + interval '5 minutes' where id=$1",
+        [delayed.id],
+      );
+      expect(await refundRoom(f)).toBe(1000);
+      expect(await refund(f.admin, f.gift, 2000)).toMatchObject({
+        ok: false,
+        code: "22023",
+        message: "Refund exceeds available balance",
+      });
+    }));
   it("counts distinct equal dashboard refunds once each when the read precedes their events", () =>
     inTx(db, async () => {
       const f = await fixture(),
