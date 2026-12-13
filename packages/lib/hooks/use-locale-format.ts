@@ -177,12 +177,6 @@ const BROWSER_FORMATTERS = createLocaleFormatters(
   true,
 );
 
-/**
- * Locale- and time-zone-aware date formatting that is safe to call during
- * render. The server render and the hydration render use a fixed
- * en-US/UTC environment (identical text on both sides); the very next client
- * render switches to the visitor's locale and time zone.
- */
 const LocaleFormatContext = createContext<LocaleFormatters | null>(null);
 
 export function LocaleFormatProvider({
@@ -195,6 +189,12 @@ export function LocaleFormatProvider({
   return createElement(LocaleFormatContext.Provider, { value }, children);
 }
 
+/**
+ * Locale- and time-zone-aware date formatting that is safe to call during
+ * render. The server render and the hydration render use a fixed
+ * en-US/UTC environment (identical text on both sides); the very next client
+ * render switches to the visitor's locale and time zone.
+ */
 export function useLocaleFormat(): LocaleFormatters {
   const override = useContext(LocaleFormatContext);
   const hydrated = useIsHydrated();

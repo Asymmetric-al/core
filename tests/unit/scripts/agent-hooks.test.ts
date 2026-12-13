@@ -1004,6 +1004,7 @@ describe("edit hook process", () => {
       "tooling/quality/pending.json",
       "tooling/quality/parity-rules.json",
       "tooling/quality/no-comments.mjs",
+      "tooling/quality/no-mock-evasion.mjs",
       "tooling/quality/own-api.mjs",
       "tooling/quality/tenant-navigation.mjs",
       "tooling/eslint-config/no-comments.mjs",

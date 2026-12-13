@@ -12,6 +12,28 @@ const MOCK_METHODS = new Set([
   "importMock",
 ]);
 
+function hasSequenceWrapper(node) {
+  let current = node;
+
+  while (current) {
+    if (
+      current.type === "ChainExpression" ||
+      current.type === "TSAsExpression" ||
+      current.type === "TSTypeAssertion" ||
+      current.type === "TSNonNullExpression" ||
+      current.type === "TSSatisfiesExpression" ||
+      current.type === "ParenthesizedExpression"
+    ) {
+      current = current.expression;
+      continue;
+    }
+
+    return current.type === "SequenceExpression";
+  }
+
+  return false;
+}
+
 function unwrap(node) {
   let current = node;
 
@@ -25,6 +47,14 @@ function unwrap(node) {
       current.type === "ParenthesizedExpression"
     ) {
       current = current.expression;
+      continue;
+    }
+
+    if (
+      current.type === "SequenceExpression" &&
+      current.expressions.length > 0
+    ) {
+      current = current.expressions.at(-1);
       continue;
     }
 
@@ -266,7 +296,7 @@ const noMockEvasion = {
       return "other";
     }
 
-    function bindPatternFromExpression(pattern, initExpr) {
+    function bindPatternFromExpression(pattern, initExpr, setter = define) {
       const initKind = classifyExpression(initExpr);
 
       if (pattern.type === "Identifier") {
@@ -275,7 +305,7 @@ const noMockEvasion = {
           initKind === "framework-alias" ||
           initKind === "framework-namespace-member"
         ) {
-          define(pattern.name, "framework-alias");
+          setter(pattern.name, "framework-alias");
 
           return;
         }
@@ -286,12 +316,12 @@ const noMockEvasion = {
           initKind === "extracted-mock" ||
           initKind === "extracted-spyon"
         ) {
-          define(pattern.name, initKind);
+          setter(pattern.name, initKind);
 
           return;
         }
 
-        define(pattern.name, "other");
+        setter(pattern.name, "other");
 
         return;
       }
@@ -304,7 +334,7 @@ const noMockEvasion = {
             collectPatternNames(prop.argument, names);
 
             for (const name of names) {
-              define(name, "other");
+              setter(name, "other");
             }
 
             continue;
@@ -323,7 +353,7 @@ const noMockEvasion = {
             collectPatternNames(target, names);
 
             for (const name of names) {
-              define(name, "other");
+              setter(name, "other");
             }
 
             continue;
@@ -334,7 +364,7 @@ const noMockEvasion = {
             keyName &&
             FRAMEWORK_EXPORTS.has(keyName)
           ) {
-            define(target.name, "framework-alias");
+            setter(target.name, "framework-alias");
           } else if (
             (initKind === "framework-direct" ||
               initKind === "framework-alias" ||
@@ -342,16 +372,16 @@ const noMockEvasion = {
             keyName &&
             MOCK_METHODS.has(keyName)
           ) {
-            define(target.name, "extracted-mock");
+            setter(target.name, "extracted-mock");
           } else if (
             (initKind === "framework-direct" ||
               initKind === "framework-alias" ||
               initKind === "framework-namespace-member") &&
             keyName === "spyOn"
           ) {
-            define(target.name, "extracted-spyon");
+            setter(target.name, "extracted-spyon");
           } else {
-            define(target.name, "other");
+            setter(target.name, "other");
           }
         }
 
@@ -363,8 +393,46 @@ const noMockEvasion = {
       collectPatternNames(pattern, names);
 
       for (const name of names) {
-        define(name, "other");
+        setter(name, "other");
       }
+    }
+
+    const promiseCallbackKinds = new WeakMap();
+
+    function promiseImportKind(rawNode) {
+      const node = unwrap(rawNode);
+
+      if (!node) {
+        return null;
+      }
+
+      if (node.type === "ImportExpression") {
+        const source = staticPropertyName(node.source, true);
+
+        return source && FRAMEWORK_PACKAGES.has(source)
+          ? "framework-namespace"
+          : "module-namespace";
+      }
+
+      if (node.type === "CallExpression") {
+        const callee = unwrap(node.callee);
+
+        if (callee && callee.type === "MemberExpression") {
+          const prop = staticPropertyName(callee.property, callee.computed);
+          const objKind = classifyExpression(callee.object);
+
+          if (
+            prop === "importActual" &&
+            (objKind === "framework-direct" ||
+              objKind === "framework-alias" ||
+              objKind === "framework-namespace-member")
+          ) {
+            return "module-namespace";
+          }
+        }
+      }
+
+      return null;
     }
 
     function enterFunction(node) {
@@ -378,7 +446,16 @@ const noMockEvasion = {
         define(node.id.name, "other");
       }
 
-      for (const param of node.params) {
+      const firstParamKind = promiseCallbackKinds.get(node) ?? null;
+
+      for (let index = 0; index < node.params.length; index += 1) {
+        const param = node.params[index];
+
+        if (index === 0 && firstParamKind && param.type === "Identifier") {
+          define(param.name, firstParamKind);
+          continue;
+        }
+
         const names = [];
 
         collectPatternNames(param, names);
@@ -389,15 +466,79 @@ const noMockEvasion = {
       }
     }
 
+    function registerImportDeclaration(node) {
+      const source =
+        node.source && typeof node.source.value === "string"
+          ? node.source.value
+          : "";
+
+      for (const specifier of node.specifiers) {
+        if (specifier.type === "ImportNamespaceSpecifier") {
+          define(
+            specifier.local.name,
+            FRAMEWORK_PACKAGES.has(source)
+              ? "framework-namespace"
+              : "module-namespace",
+          );
+        } else if (specifier.type === "ImportSpecifier") {
+          const imported =
+            specifier.imported.type === "Identifier"
+              ? specifier.imported.name
+              : specifier.imported.value;
+
+          let kind = "other";
+
+          if (
+            FRAMEWORK_PACKAGES.has(source) &&
+            FRAMEWORK_EXPORTS.has(imported)
+          ) {
+            kind =
+              specifier.local.name === imported
+                ? "framework-direct"
+                : "framework-alias";
+          }
+
+          define(specifier.local.name, kind);
+        } else if (specifier.type === "ImportDefaultSpecifier") {
+          define(specifier.local.name, "other");
+        }
+      }
+    }
+
+    function prescanStatements(statements) {
+      for (const stmt of statements) {
+        if (stmt.type === "ImportDeclaration") {
+          registerImportDeclaration(stmt);
+        }
+      }
+
+      for (const stmt of statements) {
+        const decl =
+          stmt.type === "ExportNamedDeclaration" && stmt.declaration
+            ? stmt.declaration
+            : stmt;
+
+        if (decl.type === "VariableDeclaration") {
+          for (const declarator of decl.declarations) {
+            if (declarator.init) {
+              bindPatternFromExpression(declarator.id, declarator.init);
+            }
+          }
+        }
+      }
+    }
+
     return {
-      Program() {
+      Program(node) {
         pushScope();
+        prescanStatements(node.body);
       },
       "Program:exit"() {
         popScope();
       },
-      BlockStatement() {
+      BlockStatement(node) {
         pushScope();
+        prescanStatements(node.body);
       },
       "BlockStatement:exit"() {
         popScope();
@@ -449,66 +590,22 @@ const noMockEvasion = {
         popScope();
       },
       ImportDeclaration(node) {
-        const source =
-          node.source && typeof node.source.value === "string"
-            ? node.source.value
-            : "";
-
-        for (const specifier of node.specifiers) {
-          if (specifier.type === "ImportNamespaceSpecifier") {
-            define(
-              specifier.local.name,
-              FRAMEWORK_PACKAGES.has(source)
-                ? "framework-namespace"
-                : "module-namespace",
-            );
-          } else if (specifier.type === "ImportSpecifier") {
-            const imported =
-              specifier.imported.type === "Identifier"
-                ? specifier.imported.name
-                : specifier.imported.value;
-
-            let kind = "other";
-
-            if (
-              FRAMEWORK_PACKAGES.has(source) &&
-              FRAMEWORK_EXPORTS.has(imported)
-            ) {
-              kind =
-                specifier.local.name === imported
-                  ? "framework-direct"
-                  : "framework-alias";
-            }
-
-            define(specifier.local.name, kind);
-          } else if (specifier.type === "ImportDefaultSpecifier") {
-            define(specifier.local.name, "other");
-          }
-        }
+        registerImportDeclaration(node);
       },
       VariableDeclarator(node) {
         bindPatternFromExpression(node.id, node.init);
       },
       AssignmentExpression(node) {
-        if (node.operator !== "=" || node.left.type !== "Identifier") {
+        if (node.operator !== "=") {
           return;
         }
 
-        const rhsKind = classifyExpression(node.right);
-
         if (
-          rhsKind === "framework-direct" ||
-          rhsKind === "framework-alias" ||
-          rhsKind === "framework-namespace-member"
+          node.left.type === "Identifier" ||
+          node.left.type === "ObjectPattern" ||
+          node.left.type === "ArrayPattern"
         ) {
-          updateBinding(node.left.name, "framework-alias");
-        } else if (
-          rhsKind === "framework-namespace" ||
-          rhsKind === "module-namespace" ||
-          rhsKind === "extracted-mock" ||
-          rhsKind === "extracted-spyon"
-        ) {
-          updateBinding(node.left.name, rhsKind);
+          bindPatternFromExpression(node.left, node.right, updateBinding);
         }
       },
       CallExpression(node) {
@@ -543,11 +640,61 @@ const noMockEvasion = {
           return;
         }
 
+        if (prop === "then" && node.arguments[0]) {
+          const importKind = promiseImportKind(callee.object);
+          const callback = unwrap(node.arguments[0]);
+
+          if (
+            importKind &&
+            callback &&
+            (callback.type === "ArrowFunctionExpression" ||
+              callback.type === "FunctionExpression")
+          ) {
+            promiseCallbackKinds.set(callback, importKind);
+          }
+        }
+
         const receiverKind = classifyExpression(callee.object);
 
         if (
+          receiverKind === "extracted-mock" &&
+          (prop === "call" || prop === "apply" || prop === "bind")
+        ) {
+          context.report({ node, messageId: "aliasedMock" });
+
+          return;
+        }
+
+        if (
+          receiverKind === "extracted-spyon" &&
+          (prop === "call" || prop === "bind") &&
+          classifyExpression(node.arguments[1]) === "module-namespace"
+        ) {
+          context.report({ node, messageId: "namespaceSpyOn" });
+
+          return;
+        }
+
+        if (receiverKind === "extracted-spyon" && prop === "apply") {
+          const argList = unwrap(node.arguments[1]);
+
+          if (
+            argList &&
+            argList.type === "ArrayExpression" &&
+            classifyExpression(argList.elements[0]) === "module-namespace"
+          ) {
+            context.report({ node, messageId: "namespaceSpyOn" });
+
+            return;
+          }
+        }
+
+        if (
           (receiverKind === "framework-alias" ||
-            (receiverKind === "framework-direct" && callee.computed)) &&
+            (receiverKind === "framework-direct" &&
+              (callee.computed ||
+                hasSequenceWrapper(node.callee) ||
+                hasSequenceWrapper(callee.object)))) &&
           MOCK_METHODS.has(prop)
         ) {
           context.report({ node, messageId: "aliasedMock" });

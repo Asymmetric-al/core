@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -42,11 +43,24 @@ const transitive = alias;
 const { doMock } = vi;
 const extracted = vi.mock;
 
+function deferredInstall() {
+  laterAlias.doMock("./target");
+}
+
+const laterAlias = vi;
+
 it("evades via aliases", () => {
+  let destructured: typeof vi.doMock = () => vi;
+  ({ doMock: destructured } = vi);
   alias.mock("./target");
   transitive["doMock"]("./target");
   doMock("./target");
   extracted("./target");
+  (0, vi.doMock)("./target");
+  (0, vi).doMock("./target");
+  vi.doMock.call(null, "./target");
+  destructured("./target");
+  deferredInstall();
   expect(true).toBe(true);
 });
 `,
@@ -84,8 +98,23 @@ it("evades via module namespace spyOn", async () => {
   vi.spyOn(dynamic, "run");
   const actual = await vi.importActual("./subject");
   vi.spyOn(actual, "run");
+  await import("./subject").then((mod) => {
+    vi.spyOn(mod, "run");
+  });
   expect(true).toBe(true);
 });
+`,
+        ],
+        [
+          "tests/unit/mk1-helper-evasion.ts",
+          `import * as subject from "./subject";
+import { vi } from "vitest";
+
+export function evadeInHelper() {
+  const alias = vi;
+  alias.doMock("./target");
+  vi.spyOn(subject, "run");
+}
 `,
         ],
         [
@@ -117,6 +146,11 @@ it("uses denied vi mock methods", async () => {
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
       ]);
 
       expect(byFile("tests/unit/mk1-evasion-vitest-ns.test.ts")).toEqual([
@@ -130,6 +164,12 @@ it("uses denied vi mock methods", async () => {
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+      ]);
+
+      expect(byFile("tests/unit/mk1-helper-evasion.ts")).toEqual([
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
       ]);
@@ -165,6 +205,9 @@ it("allows legitimate spies and namespace usage", () => {
   const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
   const run = vi.spyOn(local, "run");
   const shadowed = spyShadowed(local);
+  let target: { run(): number } = subject;
+  target = local;
+  const reassigned = vi.spyOn(target, "run");
 
   helper(local);
   local.mock("not-vitest");
@@ -173,6 +216,7 @@ it("allows legitimate spies and namespace usage", () => {
   expect(log).toBeDefined();
   expect(run).toHaveBeenCalledTimes(1);
   expect(shadowed).toBeDefined();
+  expect(reassigned).toBeDefined();
 });
 `,
         ],
@@ -213,6 +257,9 @@ it("allows legitimate spies and namespace usage", () => {
       }
 
       expect(result.status).toBe(0);
+      expect(stripVTControlCharacters(result.stdout)).toMatch(
+        /Tests\s+1 passed\b/,
+      );
     },
     timeout,
   );

@@ -40,7 +40,7 @@ export type MockInventory = {
 const MOCK_METHODS = new Set(["mock", "doMock", "unstable_mockModule"]);
 
 const TEST_FILE_PATTERN =
-  /^(?:tests\/unit\/.*\.test\.tsx?|packages\/api\/tests\/unit\/.*\.test\.tsx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.test\.ts|tests\/integration\/api-contract\/.*\.test\.ts|packages\/(?:api|auth)\/tests\/oracles\/.*\.oracle\.ts|tests\/unit\/acceptance\/issue-2206\/probe\/.*\.probe\.ts)$/;
+  /^(?:tests\/unit\/.*\.[cm]?[jt]sx?|packages\/api\/tests\/unit\/.*\.[cm]?[jt]sx?|packages\/auth\/.*\.test\.ts|apps\/factory-console\/tests\/.*\.[cm]?[jt]sx?|tests\/integration\/api-contract\/.*\.[cm]?[jt]sx?|packages\/(?:api|auth)\/tests\/oracles\/.*\.[cm]?[jt]sx?)$/;
 
 function workspaceOf(file: string) {
   const parts = file.split("/");
@@ -59,6 +59,10 @@ function workspaceOf(file: string) {
 export function classifySpecifier(specifier: string | null): MockCategory {
   if (specifier === null) {
     return "dynamic";
+  }
+
+  if (/(?:^|\/)node_modules\//.test(specifier)) {
+    return "external-boundary";
   }
 
   if (
@@ -191,11 +195,22 @@ export function collectModuleMocks(
           if (MOCK_METHODS.has(methodName)) {
             const firstArg = node.arguments[0];
             const unwrappedArg = firstArg ? unwrap(firstArg) : null;
+            let specifier: string | null = null;
 
-            const specifier =
-              unwrappedArg && ts.isStringLiteralLike(unwrappedArg)
-                ? unwrappedArg.text
-                : null;
+            if (unwrappedArg && ts.isStringLiteralLike(unwrappedArg)) {
+              specifier = unwrappedArg.text;
+            } else if (
+              unwrappedArg &&
+              ts.isCallExpression(unwrappedArg) &&
+              unwrappedArg.expression.kind === ts.SyntaxKind.ImportKeyword &&
+              unwrappedArg.arguments[0]
+            ) {
+              const nestedArg = unwrap(unwrappedArg.arguments[0]);
+
+              if (ts.isStringLiteralLike(nestedArg)) {
+                specifier = nestedArg.text;
+              }
+            }
 
             const { line, character } = source.getLineAndCharacterOfPosition(
               node.getStart(source),

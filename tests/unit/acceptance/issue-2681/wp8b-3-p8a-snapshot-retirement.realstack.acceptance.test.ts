@@ -15,6 +15,8 @@ import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
+
 import {
   ADMIN_URL,
   IN_MIGRATE_JOB,
@@ -414,6 +416,13 @@ describe.skipIf(!ADMIN_URL)(
             throw error;
           }
 
+          if (sides.length > 0) {
+            await db.query(
+              "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
+              [sides.map((side) => side.tenant)],
+            );
+          }
+
           await removeMailSides(db, sides);
         } finally {
           await db.end();
@@ -426,6 +435,14 @@ describe.skipIf(!ADMIN_URL)(
     async function newLegacyGift(label: string) {
       const s = await mailSide(db, label);
       sides.push(s);
+      process.env.RESEND_ENCRYPTION_KEY ??= "0123456789abcdef".repeat(4);
+
+      await db.query(
+        `INSERT INTO public.tenant_email_settings
+           (tenant_id, is_connected, resend_api_key_encrypted, default_from_email, default_from_name)
+         VALUES ($1, true, $2, 'receipts@example.test', 'Org')`,
+        [s.tenant, encryptResendApiKey("re_test_key")],
+      );
       await setReceipt(db, s.gift, "sent");
 
       return s;

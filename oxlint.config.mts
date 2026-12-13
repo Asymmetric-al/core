@@ -554,6 +554,9 @@ const playwrightRules: DummyRuleMap = {
 
 const vitestRules: DummyRuleMap = {
   ...vitest.overrides[0]?.rules,
+};
+
+const mockEvasionRules: DummyRuleMap = {
   "vitest/no-restricted-vi-methods": [
     "error",
     {
@@ -579,6 +582,7 @@ const profiles: DummyRuleMap[] = [
   },
   next.rules,
   vitestRules,
+  mockEvasionRules,
   queryRules,
   playwrightRules,
 ];
@@ -868,6 +872,22 @@ const scoped: Reasoned[] = [
       ],
       excludeFiles: e2e,
       rules: vitestRules,
+    },
+  },
+  {
+    reason:
+      "Design 4.5: MK-1 mock-evasion checks cover both test suites and imported test helper modules.",
+    override: {
+      files: [
+        "tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/api/tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/auth/**/*.test.ts",
+        "apps/factory-console/tests/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "tests/integration/api-contract/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/{api,auth}/tests/oracles/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+      ],
+      excludeFiles: e2e,
+      rules: mockEvasionRules,
     },
   },
   {

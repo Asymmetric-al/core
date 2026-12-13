@@ -198,7 +198,7 @@ describe("real Sentry browser HTTP context under Core's collection policy", () =
       "push",
     );
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(String(spy.mock.calls[0]![0])).not.toContain(secret);
+    expect(spy.mock.calls[0]![0]).not.toContain(secret);
   });
 
   it.each([

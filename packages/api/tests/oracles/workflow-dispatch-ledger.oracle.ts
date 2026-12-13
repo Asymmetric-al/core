@@ -18,6 +18,8 @@ import {
   type InboxFault,
   type InboxMessage,
 } from "./workflow-ledger-table";
+import { envelopeInvalidMessage } from "../../src/workflows/envelope-guard";
+import { workflowEventEnvelopeSchema } from "../../src/workflows/events";
 import { inngest } from "../../src/workflows/inngest/client";
 import {
   createOrReuseDispatchRequest,
@@ -637,14 +639,25 @@ async function runDispatch(
   let clock = epoch;
   let receipt = 0;
 
-  function isValidationRejection(error: unknown) {
+  function expectedEnvelopeDiagnostic(candidate: unknown): string | null {
+    const parsed = workflowEventEnvelopeSchema.safeParse(candidate);
+
+    return parsed.success ? null : envelopeInvalidMessage(parsed.error);
+  }
+
+  function isValidationRejection(
+    error: unknown,
+    expectedDiagnostic: string | null = null,
+  ) {
     if (error instanceof ZodError)
       return error.issues.some((issue) => issue.path[0] === "context");
     const diagnostic = error instanceof Error ? error.message : error;
 
     return (
       typeof diagnostic === "string" &&
-      /^workflow_envelope_invalid\b/.test(diagnostic)
+      diagnostic.length > 0 &&
+      (/^workflow_envelope_invalid\b/.test(diagnostic) ||
+        (expectedDiagnostic !== null && diagnostic === expectedDiagnostic))
     );
   }
 
@@ -792,6 +805,7 @@ async function runDispatch(
       let returnedContext: unknown;
       let thrown: string | null = null;
       let validationRejected = false;
+      let expectedDiagnostic: string | null = null;
       let scanAnswer: unknown = null;
       let reported: string[] | null = null;
 
@@ -807,20 +821,46 @@ async function runDispatch(
           } else if (command.storedOnly === "future") {
             table.seedStored(input, new Date(clock + 90_000).toISOString());
           } else {
-            const result = command.preexisting
-              ? await dispatchLedgerRequest(
-                  { client, dispatcher },
-                  mapWorkflowDispatchRequestRow(
-                    table.seedStored(input) as WorkflowDispatchRequestRow,
-                  ),
-                )
-              : await requestWorkflowDispatch(
-                  { client, dispatcher },
-                  input as CreateDispatchRequestInput,
-                );
+            let result;
+
+            if (command.preexisting) {
+              const seeded = mapWorkflowDispatchRequestRow(
+                table.seedStored(input) as WorkflowDispatchRequestRow,
+              );
+
+              expectedDiagnostic = expectedEnvelopeDiagnostic({
+                tenantId: seeded.tenantId,
+                workflowName: seeded.workflowName,
+                schemaVersion: 1,
+                subject: seeded.subject,
+                dispatchRequestId: seeded.id,
+                ...(Object.keys(seeded.context).length > 0
+                  ? { context: seeded.context }
+                  : {}),
+              });
+              result = await dispatchLedgerRequest(
+                { client, dispatcher },
+                seeded,
+              );
+            } else {
+              expectedDiagnostic = expectedEnvelopeDiagnostic({
+                tenantId: input.tenantId,
+                workflowName: input.workflowName,
+                schemaVersion: 1,
+                subject: input.subject,
+                ...(input.context ? { context: input.context } : {}),
+              });
+              result = await requestWorkflowDispatch(
+                { client, dispatcher },
+                input as CreateDispatchRequestInput,
+              );
+            }
 
             returnedContext = result.request?.context;
-            validationRejected = isValidationRejection(result.error);
+            validationRejected = isValidationRejection(
+              result.error,
+              expectedDiagnostic,
+            );
             answer = {
               id: result.request?.id,
               tenant: result.request?.tenantId,
@@ -843,7 +883,7 @@ async function runDispatch(
         }
       } catch (error) {
         thrown = String(error);
-        validationRejected = isValidationRejection(error);
+        validationRejected = isValidationRejection(error, expectedDiagnostic);
 
         const aggregate =
           command.kind === "scan" && error instanceof DispatchRecoveryRunError;

@@ -44,6 +44,9 @@ describe("MK-1 module mock inventory", () => {
     expect(classifySpecifier("next/navigation")).toBe("external-boundary");
     expect(classifySpecifier("node:fs")).toBe("external-boundary");
     expect(classifySpecifier("sonner")).toBe("external-boundary");
+    expect(
+      classifySpecifier("../../../../packages/ui/node_modules/recharts"),
+    ).toBe("external-boundary");
     expect(classifySpecifier(null)).toBe("dynamic");
   });
 
@@ -54,7 +57,9 @@ describe("MK-1 module mock inventory", () => {
         import { vi } from "vitest";
 
         vi.mock("next/navigation", () => ({}));
+        vi.mock(import("node:child_process"), () => ({}));
         vi.mock("@asym/auth/context", () => ({}));
+        vi.mock(import("./typed-helper"), () => ({}));
         vi.doMock("./local-helper", () => ({}));
         const target = "./dynamic-target";
         vi.mock(target, () => ({}));
@@ -66,12 +71,12 @@ describe("MK-1 module mock inventory", () => {
     });
 
     expect(report.summary).toMatchObject({
-      total: 6,
-      moduleMocks: 4,
+      total: 8,
+      moduleMocks: 6,
       namespaceSpies: 2,
       byCategory: {
-        "core-internal": 4,
-        "external-boundary": 1,
+        "core-internal": 5,
+        "external-boundary": 2,
         dynamic: 1,
       },
     });
@@ -87,7 +92,21 @@ describe("MK-1 module mock inventory", () => {
         file: "tests/unit/sample.test.ts",
         kind: "module-mock",
         method: "vi.mock",
+        specifier: "node:child_process",
+        category: "external-boundary",
+      },
+      {
+        file: "tests/unit/sample.test.ts",
+        kind: "module-mock",
+        method: "vi.mock",
         specifier: "@asym/auth/context",
+        category: "core-internal",
+      },
+      {
+        file: "tests/unit/sample.test.ts",
+        kind: "module-mock",
+        method: "vi.mock",
+        specifier: "./typed-helper",
         category: "core-internal",
       },
       {
@@ -140,7 +159,7 @@ describe("MK-1 module mock inventory", () => {
       path.resolve(
         "openspec/changes/adopt-ultracite-quality-toolchain/records/module-mock-inventory.json",
       ),
-      "utf8",
+      "utf-8",
     );
 
     const parsed = JSON.parse(raw) as {

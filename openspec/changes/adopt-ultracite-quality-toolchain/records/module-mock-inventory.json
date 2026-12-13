@@ -1,23 +1,24 @@
 {
   "summary": {
-    "total": 2621,
-    "moduleMocks": 2621,
+    "total": 2625,
+    "moduleMocks": 2625,
     "namespaceSpies": 0,
     "byCategory": {
-      "core-internal": 2006,
-      "external-boundary": 600,
-      "dynamic": 15
+      "core-internal": 1982,
+      "external-boundary": 642,
+      "dynamic": 1
     },
-    "byWorkspace": { "tests": 2551, "packages/api": 37, "packages/auth": 33 },
+    "byWorkspace": { "tests": 2555, "packages/api": 37, "packages/auth": 33 },
     "byExternalSpecifier": {
-      "@supabase/ssr": 90,
-      "next/navigation": 84,
+      "@supabase/ssr": 91,
+      "next/navigation": 85,
       "next/headers": 79,
       "sonner": 78,
       "@supabase/supabase-js": 65,
       "next/cache": 42,
       "next/server": 37,
       "next/link": 26,
+      "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 19,
       "pg": 17,
       "next/dynamic": 15,
       "node:fs": 13,
@@ -26,12 +27,28 @@
       "next/image": 5,
       "node:fs/promises": 5,
       "maplibre-gl": 4,
+      "node:child_process": 4,
+      "../../../../apps/admin/node_modules/payload/dist/index.js": 3,
+      "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js": 3,
       "maplibre-gl/dist/maplibre-gl.css": 3,
       "next-themes": 3,
-      "node:child_process": 3,
       "@playwright/test": 2,
       "@stripe/stripe-js": 2,
       "@tiptap/react": 2,
+      "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js": 1,
+      "../../../../../../packages/ui/node_modules/@ui-sdk/react/dist/agent.js": 1,
+      "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js": 1,
+      "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/views.js": 1,
+      "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js": 1,
+      "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Account/index.js": 1,
+      "../../../../packages/ui/node_modules/recharts": 1,
+      "../../../apps/admin/node_modules/@payloadcms/next/dist/exports/layouts.js": 1,
+      "../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js": 1,
+      "../../../apps/admin/node_modules/@payloadcms/ui/dist/elements/RenderServerComponent/index.js": 1,
+      "../../../apps/admin/node_modules/@payloadcms/ui/dist/layouts/Root/getRootLayoutData.js": 1,
+      "../../../apps/admin/node_modules/eve/dist/src/public/next/index.js": 1,
+      "../../../apps/admin/node_modules/payload/dist/index.js": 1,
+      "../../../packages/ui/node_modules/recharts": 1,
       "@next/env": 1,
       "@payloadcms/next/withPayload": 1,
       "@sentry/nextjs/config": 1,
@@ -3148,7 +3165,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 53,
+      "line": 55,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3158,7 +3175,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 63,
+      "line": 65,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3168,7 +3185,7 @@
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-3-p8a-snapshot-retirement.realstack.acceptance.test.ts",
-      "line": 102,
+      "line": 104,
       "column": 1,
       "workspace": "tests",
       "kind": "module-mock",
@@ -3233,8 +3250,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/acceptance/issue-2681/wp8b-receipt-after-profile-change.realstack.acceptance.test.ts",
@@ -3284,7 +3301,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/eve/dist/src/public/next/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/account-recovery-copy.test.tsx",
@@ -4357,6 +4374,26 @@
       "category": "core-internal"
     },
     {
+      "file": "tests/unit/apps/admin/app/feed/review-queue-fixture.tsx",
+      "line": 21,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/mission-control/context",
+      "category": "core-internal"
+    },
+    {
+      "file": "tests/unit/apps/admin/app/feed/review-queue-fixture.tsx",
+      "line": 25,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/lib/hooks/use-locale-format",
+      "category": "core-internal"
+    },
+    {
       "file": "tests/unit/apps/admin/app/mobilize/location-editor-save-focus.test.tsx",
       "line": 24,
       "column": 1,
@@ -5304,7 +5341,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/cms-create-feedback.test.tsx",
@@ -7864,7 +7901,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../../../apps/admin/node_modules/@tanstack/react-query/build/modern/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/features/support-hub/use-support-reports.test.tsx",
@@ -8384,7 +8421,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/publish-ui-controls.test.tsx",
@@ -8594,7 +8631,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-account.test.tsx",
@@ -8604,7 +8641,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Account/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-account.test.tsx",
@@ -8644,7 +8681,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-choice-document-load.test.tsx",
@@ -8734,7 +8771,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-collection-grid.test.tsx",
@@ -8754,7 +8791,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-collection-list-drawer.test.tsx",
@@ -8814,7 +8851,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-create-flow-template.test.tsx",
@@ -8874,7 +8911,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-document-tabs.test.tsx",
@@ -8884,7 +8921,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-edit-view-controls.test.tsx",
@@ -8894,7 +8931,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-edit-view-controls.test.tsx",
@@ -8994,7 +9031,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-media-library.test.tsx",
@@ -9024,7 +9061,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-media-views.test.tsx",
@@ -9064,7 +9101,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-mission-control-links.test.tsx",
@@ -9104,7 +9141,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-not-found.test.tsx",
@@ -9214,7 +9251,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-organization-switch.test.tsx",
@@ -9304,7 +9341,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/next/dist/exports/views.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-page-scope.test.tsx",
@@ -9324,7 +9361,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/payload/dist/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-page-scope.test.tsx",
@@ -9394,7 +9431,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/payload/dist/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-preview-on-name.test.tsx",
@@ -9464,7 +9501,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/payload/dist/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-preview-page.test.tsx",
@@ -9514,7 +9551,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-published-page-link.test.tsx",
@@ -9574,7 +9611,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-retired-scope.test.tsx",
@@ -9594,7 +9631,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-selection-generation.test.ts",
@@ -9734,7 +9771,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-top-bar.test.tsx",
@@ -9804,7 +9841,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/utilities/serverFunctionRegistry.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-your-documents.test.tsx",
@@ -9834,7 +9871,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/apps/admin/web-studio-your-documents.test.tsx",
@@ -10117,6 +10154,26 @@
       "category": "core-internal"
     },
     {
+      "file": "tests/unit/apps/donor/donor-policy-navigation-fixture.tsx",
+      "line": 9,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "next/navigation",
+      "category": "external-boundary"
+    },
+    {
+      "file": "tests/unit/apps/donor/donor-policy-navigation-fixture.tsx",
+      "line": 14,
+      "column": 1,
+      "workspace": "tests",
+      "kind": "module-mock",
+      "method": "vi.mock",
+      "specifier": "@asym/database/document-reload",
+      "category": "core-internal"
+    },
+    {
       "file": "tests/unit/apps/donor/donor-portal-document-scope.test.tsx",
       "line": 36,
       "column": 1,
@@ -10193,8 +10250,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "../../../../packages/api/src/shared/queries",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/apps/donor/donor-routes-donor-class.test.ts",
@@ -10213,8 +10270,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/apps/donor/donor-routes-donor-class.test.ts",
@@ -13863,8 +13920,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "@supabase/ssr",
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/auth/e2e-bypass-implied-organization.test.ts",
@@ -15184,7 +15241,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/@payloadcms/next/dist/exports/layouts.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/auth/staff-idle-limit-mounts.test.tsx",
@@ -15194,7 +15251,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/auth/staff-idle-limit-mounts.test.tsx",
@@ -15204,7 +15261,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/@payloadcms/ui/dist/elements/RenderServerComponent/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/auth/staff-idle-limit-mounts.test.tsx",
@@ -15214,7 +15271,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/@payloadcms/ui/dist/layouts/Root/getRootLayoutData.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/auth/staff-idle-limit-mounts.test.tsx",
@@ -15224,7 +15281,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/payload/dist/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/auth/staff-idle-limit-mounts.test.tsx",
@@ -16224,7 +16281,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/cms/web-studio-nav-rail-semantics.test.tsx",
@@ -16664,7 +16721,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/front/client-base-path.test.tsx",
@@ -17564,7 +17621,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../apps/admin/node_modules/@payloadcms/next/dist/exports/routes.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/front/web-studio-rest-on-core-name.test.ts",
@@ -18143,8 +18200,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "../../../../../packages/api/src/admin/contribution-operations/viewer-projection",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-operations-get-receipt-delivery.test.ts",
@@ -18683,8 +18740,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/admin/contribution-tenant-stripe-key-route.test.ts",
@@ -20533,8 +20590,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-lookup-error.test.ts",
@@ -20553,8 +20610,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-lookup-error.test.ts",
@@ -20583,8 +20640,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
@@ -20603,8 +20660,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "../../../../../packages/api/src/shared/request-session-client",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/donor-portal/billing-unavailable.test.ts",
@@ -20633,8 +20690,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/donor-portal/demo-snapshot-tenant.test.ts",
@@ -20643,8 +20700,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "../../../../../packages/api/src/donor-portal/model",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/donor-portal/patch-avatar-url.test.ts",
@@ -23223,8 +23280,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "@asym/auth/context",
+      "category": "core-internal"
     },
     {
       "file": "tests/unit/packages/api/receipt-files/donor-route.test.ts",
@@ -24714,7 +24771,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../packages/ui/node_modules/recharts",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/packages/ui/comments-custody-avatar.test.tsx",
@@ -24754,7 +24811,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../../../../packages/ui/node_modules/@ui-sdk/react/dist/agent.js",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/packages/ui/components/primitives/map-controls-labels.test.tsx",
@@ -26114,7 +26171,7 @@
       "kind": "module-mock",
       "method": "vi.mock",
       "specifier": "../../../packages/ui/node_modules/recharts",
-      "category": "core-internal"
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/scripts/document-cutover-command-seam.test.ts",
@@ -26233,8 +26290,8 @@
       "workspace": "tests",
       "kind": "module-mock",
       "method": "vi.mock",
-      "specifier": "<dynamic>",
-      "category": "dynamic"
+      "specifier": "node:child_process",
+      "category": "external-boundary"
     },
     {
       "file": "tests/unit/scripts/supabase-env-smoke.test.ts",
