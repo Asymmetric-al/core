@@ -398,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
           ).rows,
         ).toEqual([{ forced: true }, { forced: true }]);
       }));
-    it("seeds five field_policies rows per column with security secrets hidden on every surface (D-18, AL-2678 WP5 rest part B: the column party_id adds its five rows)", () =>
+    it("seeds five field_policies rows per column with security secrets hidden on every surface (D-18, AL-2678 WP5 rest part B: party_id adds five rows; AL-2676: revocation_reason adds five rows)", () =>
       tx(async () => {
         const policies = await db.query<{
           field_key: string;
@@ -414,7 +414,19 @@ describe.skipIf(!ADMIN_URL)(
               and tenant_id is null
             order by field_key, surface`,
         );
-        expect(policies.rows).toHaveLength(28 * 5);
+        expect(policies.rows).toHaveLength(29 * 5);
+        const revocationReasonRows = policies.rows.filter(
+          (r) => r.field_key === "revocation_reason",
+        );
+        expect(revocationReasonRows).toHaveLength(5);
+        for (const r of revocationReasonRows) {
+          expect(r).toMatchObject({
+            visible: r.surface === "mission_control",
+            editable: false,
+            exportable: false,
+            sensitivity_category: "internal",
+          });
+        }
         for (const secretCol of [
           "selector",
           "verifier_digest",
