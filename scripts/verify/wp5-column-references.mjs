@@ -266,6 +266,7 @@ const WRITE_HEAD = new RegExp(
 );
 const INSERT_WORD = /\binsert\s+into\b/gi;
 const CONFLICT_TARGET = /\bon\s+conflict\s*\(/gi;
+const DISTINCT_COMPARISON = /is\s+(?:not\s+)?distinct\s+from\b/iy;
 const DO_UPDATE_SET = /\bdo\s+update\s+set\b/gi;
 const SET_TARGET = new RegExp(`^(\\s*)(${IDENT})(?=\\s*=(?![=>]))`, "i");
 const BODY_TARGET = new RegExp(
@@ -1167,12 +1168,10 @@ function setClauseEnd(text, start, boundary = /^(?:where|from|returning)\b/i) {
       if (depth === 0) return i;
       depth -= 1;
     } else if (depth === 0 && char === ";") return i;
-    else if (
-      depth === 0 &&
-      !/[\w$]/.test(text[i - 1] ?? "") &&
-      boundary.test(text.slice(i, i + 10))
-    ) {
-      return i;
+    else if (depth === 0 && !/[\w$]/.test(text[i - 1] ?? "")) {
+      DISTINCT_COMPARISON.lastIndex = i;
+      if (DISTINCT_COMPARISON.test(text)) i = DISTINCT_COMPARISON.lastIndex - 1;
+      else if (boundary.test(text.slice(i, i + 10))) return i;
     }
   }
   return text.length;

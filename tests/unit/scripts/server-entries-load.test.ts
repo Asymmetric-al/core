@@ -9,7 +9,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 
 import {
   hostingLayout,
@@ -750,14 +750,14 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
 
   it.skipIf(process.platform === "win32")(
     "ends the loader's whole process group when the time runs out, on POSIX",
-    () => {
+    async () => {
       const root = fixture({});
       const pidFile = path.join(root, "grandchild.pid");
       writeFileSync(
         path.join(root, "spawning.ts"),
         `import { spawn } from "node:child_process";\nimport { writeFileSync } from "node:fs";\nconst child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60_000)"], { stdio: "ignore" });\nwriteFileSync(${JSON.stringify(pidFile)}, String(child.pid));\nawait new Promise((resolve) => setTimeout(resolve, 30_000));\nexport const late = true;\n`,
       );
-      outcomeOf(
+      const outcome = outcomeOf(
         inBun(LOAD_WITH_LIMIT, {
           FIXTURE: root,
           ENTRIES: JSON.stringify([
@@ -770,9 +770,20 @@ describe("AL-2671 issue 2874 item 32 final list F5: the report keeps what it kno
           LIMIT: "5000",
         }),
       );
+      expect(outcome.failures).toEqual([
+        expect.objectContaining({ name: "spawning", code: "LOAD_TIMEOUT" }),
+      ]);
       const grandchild = Number(readFileSync(pidFile, "utf8"));
       expect(grandchild).toBeGreaterThan(0);
-      expect(() => process.kill(grandchild, 0)).toThrow();
+      const reapTimeoutMs = 2_000;
+      await vi.waitFor(
+        () => {
+          expect(() => process.kill(grandchild, 0)).toThrow(
+            expect.objectContaining({ code: "ESRCH" }),
+          );
+        },
+        { timeout: reapTimeoutMs },
+      );
     },
     120_000,
   );

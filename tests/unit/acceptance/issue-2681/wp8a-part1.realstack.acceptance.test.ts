@@ -1,7 +1,7 @@
-import { fixtureSessionId } from "../shared/provider-session";
 import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -16,10 +16,9 @@ import {
   runTenantRlsCatalogGate,
 } from "../../../../scripts/verify/tenant-rls-catalog.mjs";
 import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2675/harness";
+import { fixtureSessionId } from "../shared/provider-session";
 
-const REPO_ROOT = path.resolve(
-  new URL("../../../../", import.meta.url).pathname,
-);
+const REPO_ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const LEGAL_ENTITIES_MIGRATION = path.join(
   REPO_ROOT,
   "supabase/migrations/20261123030100_wp8a_legal_entities_and_funds_field_policies.sql",
