@@ -54,7 +54,6 @@ vi.mock("@asym/auth/tenant-navigation", () => ({
   useTenantRouter: () => ({ refresh: vi.fn() }),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-2671: Support Hub page regression at route boundary.
 import SupportTicketsPage from "../../../../../../apps/admin/app/(app)/support/tickets/page";
 import { ApiHttpError } from "../../../../../../packages/api/src/shared/http-errors";
 

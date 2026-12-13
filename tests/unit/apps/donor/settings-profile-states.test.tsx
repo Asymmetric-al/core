@@ -9,7 +9,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1931: The real donor settings page at its app boundary.
 import DonorSettingsPage from "../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client";
 import { renderWithDrafts as render } from "../../fixtures/retained-drafts";
 

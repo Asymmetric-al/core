@@ -11,7 +11,6 @@ import {
 import { setPlatform } from "@ui-sdk/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the actual header with the real shared Button behavior.
 import { EmailStudioHeader } from "../../../../../apps/admin/app/(app)/email/email-studio-header";
 import { TooltipProvider } from "../../../../../packages/ui/components/shadcn/tooltip";
 

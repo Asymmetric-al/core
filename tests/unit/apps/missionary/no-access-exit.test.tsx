@@ -9,7 +9,6 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1976: Exercise the actual app-local escape control and page at the session-action boundary.
 import NoAccessPage from "../../../../apps/missionary/app/no-access/page";
 
 import type {

@@ -3,9 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 
 import type { ComponentProps } from "react";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Chart state regression.
 import { ReportLineChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportLineChart";
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) Chart state regression.
 import { ReportBarChart } from "../../../../../../../apps/admin/features/support-hub/components/reports/ReportBarChart";
 const series = {
   slice: "volume",

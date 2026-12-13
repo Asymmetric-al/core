@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -138,17 +139,19 @@ async function createFixture({
       ),
     );
   }
+  const requireFromRoot = createRequire(path.join(rootDir, "package.json"));
+  const parserUrl = pathToFileURL(
+    requireFromRoot.resolve("@typescript-eslint/parser"),
+  ).href;
   const moduleUrl = pathToFileURL(
     path.join(rootDir, "tooling/eslint-config/design-system.mjs"),
   ).href;
-  const baseUrl = pathToFileURL(
-    path.join(rootDir, "tooling/eslint-config/library.mjs"),
-  ).href;
-  const config = `import { libraryConfig } from ${JSON.stringify(baseUrl)};
+  const config = `import parser from ${JSON.stringify(parserUrl)};
 import { designSystemConfig } from ${JSON.stringify(moduleUrl)};
-export default [...libraryConfig, ...designSystemConfig({ workspace: "apps/donor", rootDir: ${JSON.stringify(fixtureRoot)} })${disabledRule ? ', { rules: { "shadcn/no-restyle": "warn" } }' : ""}];\n`;
+export default [{ files: ["**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"], languageOptions: { parser, parserOptions: { ecmaFeatures: { jsx: true } } } }, ...designSystemConfig({ workspace: "apps/donor", rootDir: ${JSON.stringify(fixtureRoot)} })${disabledRule ? ', { rules: { "shadcn/no-restyle": "warn" } }' : ""}];\n`;
+  await mkdir(path.join(fixtureRoot, "tooling/quality"), { recursive: true });
   await writeFile(
-    path.join(fixtureRoot, "apps/donor/eslint.config.mjs"),
+    path.join(fixtureRoot, "tooling/quality/eslint-ui.config.mjs"),
     config,
   );
   return fixtureRoot;

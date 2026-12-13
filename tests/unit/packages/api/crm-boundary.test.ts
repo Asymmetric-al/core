@@ -158,11 +158,10 @@ describe("Twenty CRM package and app boundary", () => {
     expect(crmIndex).not.toContain("twenty-object-model");
   });
 
-  it("enforces the raw Twenty client import boundary in ESLint and the verifier", () => {
-    expect(
-      readRepoFile("tooling/eslint-config/restricted-imports.mjs"),
-    ).toMatch(/@asym\/api\/crm\/client/);
-    expect(readRepoFile("eslint.config.mjs")).toMatch(/appRestrictedImports\(/);
+  it("enforces the raw Twenty client import boundary in Oxlint and the verifier", () => {
+    const oxlintConfig = readRepoFile("oxlint.config.mts");
+    expect(oxlintConfig).toMatch(/@asym\/api\/crm\/client/);
+    expect(oxlintConfig).toMatch(/twentyClient/);
     expect(readRepoFile("scripts/verify/data-boundary-check.mjs")).toMatch(
       /TWENTY_API_KEY/,
     );

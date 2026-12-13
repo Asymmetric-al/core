@@ -12,10 +12,8 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import { LocationTable } from "../../../../../../../apps/admin/features/mission-control/locations/components/LocationTable";
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the admin module at its public UI boundary.
 import type { Location } from "../../../../../../../apps/admin/features/mission-control/locations/hooks/use-locations";
 
 // Vitest runs from the repository root.

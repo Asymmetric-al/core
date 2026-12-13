@@ -3,7 +3,6 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- TODO(admin-ui-boundary-regression) App regression test at the settings navigation's public UI boundary.
 import {
   SupportSettingsSideNav,
   SupportSubNav,

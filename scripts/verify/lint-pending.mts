@@ -13,7 +13,8 @@ import path from "node:path";
 
 const root = path.resolve(import.meta.dirname, "../..");
 const pendingPath = "tooling/quality/pending.json";
-const parityPath = "tooling/quality/eslint-parity.json";
+const parityPath = "tooling/quality/parity-rules.json";
+const legacyParityPath = "tooling/quality/eslint-parity.json";
 const countsFile = path.join(
   root,
   "openspec/changes/adopt-ultracite-quality-toolchain/lint-counts.json",
@@ -275,15 +276,43 @@ function parityNames(value: unknown) {
   return names;
 }
 
+function isRuleName(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z][\w-]*\/[a-z][\w-]*$/u.test(value);
+}
+
+function readBaseParity(revision: string) {
+  if (!git("ls-tree", "--name-only", revision, "--", parityPath))
+    return git("ls-tree", "--name-only", revision, "--", legacyParityPath)
+      ? parityNames(JSON.parse(git("show", `${revision}:${legacyParityPath}`)))
+      : new Set<string>();
+  const groups: unknown = JSON.parse(git("show", `${revision}:${parityPath}`));
+  if (!Array.isArray(groups))
+    throw new TypeError("Expected parity groups at the merge base");
+  const names = new Set<string>();
+  for (const group of groups) {
+    if (
+      !record(group) ||
+      !Array.isArray(group.rules) ||
+      !Array.isArray(group.files) ||
+      group.files.length === 0
+    )
+      throw new Error("Invalid parity scope at the merge base");
+    for (const name of group.rules) {
+      if (!isRuleName(name) || names.has(name))
+        throw new Error("Invalid parity rule at the merge base");
+      names.add(name);
+    }
+  }
+  return names;
+}
+
 function baseline(ref: string) {
   const revision = git(
     "merge-base",
     "HEAD",
     git("rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`),
   );
-  const parity = git("ls-tree", "--name-only", revision, "--", parityPath)
-    ? parityNames(JSON.parse(git("show", `${revision}:${parityPath}`)))
-    : new Set<string>();
+  const parity = readBaseParity(revision);
   if (git("ls-tree", "--name-only", revision, "--", pendingPath))
     return {
       entries: parsePending(
@@ -407,9 +436,10 @@ async function main(args: string[]) {
     ? undefined
     : baseline(
         args[1] ??
-          (process.env.GITHUB_BASE_REF
-            ? `origin/${process.env.GITHUB_BASE_REF}`
-            : "origin/develop"),
+          (process.env.LINT_PENDING_BASE ||
+            (process.env.GITHUB_BASE_REF
+              ? `origin/${process.env.GITHUB_BASE_REF}`
+              : "origin/develop")),
       );
   const command = ["tooling/quality/lint.mts", "--typed", "--format", "json"];
   const audit = spawnSync(process.execPath, command, {

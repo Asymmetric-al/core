@@ -28,19 +28,8 @@ projections. Do not import `@asym/api/crm/client*` or recreate
 
 ## Enforcement
 
-1. Primary: ESLint `no-restricted-imports` rules in `eslint.config.mjs` (see ticket 2.2.2) catch violations during linting.
-2. Secondary: `scripts/verify/data-boundary-check.mjs` runs in CI as a belt-and-suspenders guard.
-
-In practice item 2 (`bun run verify:data-boundary`, run in CI and
-`bun run ci:preflight`) is the only enforcing check, and item 1 is an editor
-aid: `bun run lint` lints each
-workspace with its own `eslint.config.mjs`, which loads the shared
-`restrictedImports()` rule from `tooling/eslint-config/restricted-imports.mjs`
-(cross-app and `motion/react` bans only). The route-handler and
-component/feature Supabase bans, and the Twenty client ban
-(`appRestrictedImports()`), are declared only in the root `eslint.config.mjs`,
-so they apply to root-config runs and editors, not to `bun run lint` or the CI
-lint job.
+1. Primary: Oxlint `no-restricted-imports` tiers in root `oxlint.config.mts` enforce cross-app, `motion/react`, route-handler/UI Supabase, Twenty CRM, `fulfilSitePublish`, and public-content contract import bans in both `bun run lint` (CI and local) and editor/hook feedback.
+2. Secondary: `scripts/verify/data-boundary-check.mjs` (`bun run verify:data-boundary`, run in CI and `bun run ci:preflight`) enforces the runtime and source boundary checks independently.
 
 `bun run verify:data-boundary` (run in the CI `lint` job and by
 `bun run ci:preflight`) fails when:
@@ -159,8 +148,8 @@ passes `segment="/web-studio"` with an empty prefix, and so inherits the same:
 no scope outside `/web-studio`, a new document when it is left or entered
 without one, and shared links that keep their plain addresses.
 
-ESLint enforces the first rule: `own-api/no-direct-call`
-(`tooling/eslint-config/own-api.mjs`) refuses a direct `fetch`, beacon, event
+Oxlint enforces the first rule through the Core JS plugin `own-api/no-direct-call`
+(`tooling/quality/own-api.mjs` wrapping `tooling/eslint-config/own-api.mjs`), which refuses a direct `fetch`, beacon, event
 source, socket, request object, XMLHttpRequest, axios, ky or ofetch call, or
 navigation to an own-API path. A navigation is a link, a form, media or object
 address, a DOM write of one, `window.open`, a location change, a router push or
@@ -172,7 +161,7 @@ the global `fetch` is only ever called where its address is written, and
 `ownApiFetch` is what code hands over for the app's own API. It runs in the
 workspaces listed in `ownApiWorkspaces.linted` (the three product apps and
 `@asym/auth`, `@asym/database`, `@asym/lib`, `@asym/missionary` and
-`@asym/ui`), through each workspace's own lint config, so `bun run lint` runs
+`@asym/ui`), through root `oxlint.config.mts`, so `bun run lint` runs
 it. Every other workspace is excluded by name, with its reason, in
 `ownApiWorkspaces.excluded`. It has no exemption: a call that cannot move onto
 the wrapper is a finding to raise, not a rule to switch off.

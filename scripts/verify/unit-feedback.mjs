@@ -92,7 +92,7 @@ function findAffectedSourcePath(block, testFile) {
 
 export function stripAnsi(value) {
   return String(value ?? "").replace(
-    // eslint-disable-next-line no-control-regex -- AL-203 strips terminal color escapes from Vitest output.
+    // oxlint-disable-next-line eslint/no-control-regex -- AL-203 strips terminal color escapes from Vitest output.
     /\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])/g,
     "",
   );

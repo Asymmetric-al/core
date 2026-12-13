@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App read-model regression test at its module boundary.
 import {
   contributionDonorDetail,
   contributionDonorLabel,

@@ -6,7 +6,6 @@ import { createElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App loader regression test at its module boundary.
 import {
   ADMIN_CONTRIBUTIONS_LOAD_CEILING,
   ADMIN_CONTRIBUTIONS_PAGE_SIZE,

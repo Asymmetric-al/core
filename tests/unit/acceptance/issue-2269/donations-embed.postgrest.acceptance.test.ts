@@ -160,7 +160,7 @@ const rest = (method: "GET", body?: object) =>
     },
     body: body && JSON.stringify(body),
   });
-// eslint-disable-next-line @typescript-eslint/no-explicit-any -- TODO(#2269): REST returns raw PostgREST rows with no declared contract (OQ2)
+// oxlint-disable-next-line typescript/no-explicit-any -- REST returns raw PostgREST rows with no declared contract (AL-2269)
 type Row = Record<string, any>;
 
 describe.skipIf(!LIVE)("#2269 live PostgREST (P)", () => {

@@ -12,10 +12,7 @@ vi.mock("next/image", () => ({
     alt: string;
     onError?: () => void;
     src: string;
-  }) => (
-    // eslint-disable-next-line @next/next/no-img-element -- AL-1931: Test double for next/image.
-    <img alt={alt} src={src} onError={onError} data-testid="thumb" />
-  ),
+  }) => <img alt={alt} src={src} onError={onError} data-testid="thumb" />,
 }));
 
 const { UpdateRailThumbnail } =

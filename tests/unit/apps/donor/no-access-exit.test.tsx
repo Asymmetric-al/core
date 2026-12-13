@@ -3,7 +3,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 
-// eslint-disable-next-line no-restricted-imports -- AL-2675: exercise the donor app's own refusal page.
 import NoAccessPage from "../../../../apps/donor/app/no-access/page";
 
 afterEach(() => cleanup());

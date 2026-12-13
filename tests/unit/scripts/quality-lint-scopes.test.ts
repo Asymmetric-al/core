@@ -12,13 +12,13 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
+import { countFindings } from "../../../scripts/verify/lint-pending.mts";
 import {
+  policyFiles,
   removeFixture,
   root,
   timeout,
 } from "../../fixtures/quality/launcher.ts";
-
-import { countFindings } from "../../../scripts/verify/lint-pending.mts";
 
 // Fixtures live at lint-scopes/<fail|clean>/<repository path>.txt so the root lint and typecheck never read them.
 const fixtures = path.join(root, "tests/fixtures/quality/lint-scopes");
@@ -390,13 +390,7 @@ function lint(tree: Tree): Run {
 
   directories.push(directory);
 
-  for (const file of [
-    "oxlint.config.mts",
-    "scripts/verify/lint-pending.mts",
-    "tooling/quality/lint.mts",
-    "tooling/quality/eslint-parity.json",
-    "tests/fixtures/base-ui-compliance/tsconfig.json",
-  ]) {
+  for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
     mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
     copyFileSync(path.join(root, file), path.join(directory, file));
   }

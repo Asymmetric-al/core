@@ -102,6 +102,10 @@ const stages = [
     script: "lint",
   },
   {
+    id: "verify-lint-pending",
+    script: "verify:lint-pending",
+  },
+  {
     id: "verify-comments",
     script: "verify:comments",
   },
@@ -257,6 +261,11 @@ const STAGE_INPUTS = {
     "scripts/verify/down-sql-ownership.mjs",
     "scripts/lib/sql-signature.mjs",
   ],
+  "verify-lint-pending": [
+    "oxlint.config.mts",
+    "tooling/quality/",
+    "scripts/verify/lint-pending.mts",
+  ],
   "verify-migration-expand-only": [
     "supabase/migrations/",
     "scripts/verify/migration-expand-only.mjs",
@@ -397,10 +406,9 @@ export function getFastStages({ changedFiles, exists = isExistingFile }) {
               })),
             };
       }
-      if (stage.id === "lint" || stage.id === "typecheck")
+      if (stage.id === "typecheck")
         return {
           id: stage.id,
-          // The same selection pull-request CI uses (ci.yml lint/typecheck).
           runs: [
             {
               args: ["run", "turbo", "run", stage.id, ...AFFECTED_FILTERS],

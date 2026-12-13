@@ -18,7 +18,10 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, expect, it, test, vi } from "vitest";
 
-import { threadSettings } from "../../../tooling/quality/lint.mts";
+import {
+  checkPathCase,
+  threadSettings,
+} from "../../../tooling/quality/lint.mts";
 import {
   bin,
   invoke,
@@ -691,6 +694,44 @@ it(
     });
   },
 );
+test("requires exact spelling at every segment even when directory lookups ignore case", () => {
+  const entries = new Map([
+    ["", ["Apps"]],
+    ["apps", ["Admin"]],
+    ["apps/admin", ["Screen.tsx"]],
+  ]);
+  const lookup = (dir: string) => entries.get(dir.toLowerCase()) ?? [];
+  expect(() => checkPathCase("Apps/Admin/Screen.tsx", lookup)).not.toThrow();
+  for (const name of [
+    "apps/Admin/Screen.tsx",
+    "Apps/ADMIN/Screen.tsx",
+    "Apps/Admin/screen.tsx",
+  ])
+    expect(() => checkPathCase(name, lookup)).toThrow(/case/u);
+});
+
+test(
+  "wrong-case paths cannot bypass scoped rules for files or directories",
+  { timeout },
+  () => {
+    mkdirSync(join(repo, "App"));
+    writeFileSync(join(repo, "App", "Page.js"), "debugger;");
+    config(
+      'export default {categories:{correctness:"off"},overrides:[{files:["App/**/*.js"],rules:{"no-debugger":"error"}}]};',
+    );
+    for (const file of ["App/Page.js", "App"]) {
+      const exact = run(file);
+      expect(exact.status).toBe(1);
+      expect(exact.stdout).toContain("no-debugger");
+    }
+    for (const name of ["app/Page.js", "App/page.js", "app"]) {
+      const wrong = run(name);
+      expect(wrong).toMatchObject({ status: 2, stdout: "" });
+      expect(wrong.stderr).toContain(name);
+    }
+  },
+);
+
 it(
   "ignores nested configs and fails on an explicit path that matches no file",
   { timeout },

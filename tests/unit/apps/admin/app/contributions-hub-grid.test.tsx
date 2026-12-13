@@ -12,7 +12,6 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { makeMobileContribution } from "./contribution-mobile-fixture";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: App grid regression test at its public UI boundary.
 import { ContributionsMainBody } from "../../../../../apps/admin/app/(app)/contributions/main-body";
 
 /**

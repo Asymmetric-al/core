@@ -7,11 +7,8 @@ vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => ({ role: "staff", capabilities: ["care.access"] }),
 }));
 
-// eslint-disable-next-line no-restricted-imports -- AL-1894: Exercise the page at its public UI boundary.
 import CareSettingsPage from "../../../../../../apps/admin/app/(app)/care/settings/page-client";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: The page must state the rule the overview applies.
 import { CHECK_IN_INTERVAL_DAYS } from "../../../../../../apps/admin/features/mission-control/care/components/care-display";
-// eslint-disable-next-line no-restricted-imports -- AL-1894: The page must state the windows the overview applies.
 import {
   RECENT_CHECK_IN_WINDOW_DAYS,
   UPCOMING_BIRTHDAY_WINDOW_DAYS,
