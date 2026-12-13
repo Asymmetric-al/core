@@ -55,7 +55,7 @@ describe.skipIf(!ADMIN_URL)(
           rpc: async (fn: string, args: Record<string, string>) => {
             if (
               fn !== "web_studio_fund_subject" ||
-              Object.keys(args).sort().join() !== "p_fund_id,p_tenant_id"
+              Object.keys(args).sort().join(",") !== "p_fund_id,p_tenant_id"
             ) {
               throw new Error(
                 `the fund reader called ${fn}(${Object.keys(args).join(", ")}), not web_studio_fund_subject(p_tenant_id, p_fund_id)`,

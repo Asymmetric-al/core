@@ -108,7 +108,7 @@ it.each([
   );
 
   expect(result[0]).toBe(expected);
-  expect(result.slice(1).join()).toContain(file);
+  expect(result.slice(1).join(",")).toContain(file);
 });
 
 it("reads the protected terms from the trusted policy and checks removed prose too", () => {

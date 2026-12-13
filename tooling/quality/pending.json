@@ -3330,11 +3330,6 @@
     "count": 8
   },
   {
-    "rule": "unicorn/require-array-join-separator",
-    "task": "RS-unicorn",
-    "count": 16
-  },
-  {
     "rule": "unicorn/require-module-specifiers",
     "task": "RS-unicorn",
     "count": 6

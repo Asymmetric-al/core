@@ -568,7 +568,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       (await tx("service_role", rel("''", ids.a!))).code,
     ];
 
-    expect(codes.join()).toBe("22P02,22P02");
+    expect(codes.join(",")).toBe("22P02,22P02");
   });
 
   it("8: app.current_tenant_id is transaction-local: a fresh transaction on the same pooled connection sees it unset or empty after the guarded call's COMMIT (and ROLLBACK)", async () => {

@@ -67,7 +67,7 @@ describe("#2225 C4 perf budgets", () => {
     expect(spec.tests).toHaveLength(5);
 
     for (const t of spec.tests) {
-      expect(t.describes.join(), t.title).toMatch(/@perf/);
+      expect(t.describes.join(","), t.title).toMatch(/@perf/);
     }
 
     const head = read(PERF).slice(0, read(PERF).indexOf("test.describe("));

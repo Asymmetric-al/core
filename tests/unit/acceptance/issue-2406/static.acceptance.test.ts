@@ -86,7 +86,7 @@ const setsLimits = (sql: string) => {
 
   return (
     size.split("*").reduce((n, f) => n * Number(f), 1) === H.LIMIT &&
-    [...new Set(entries)].sort().join() === H.TYPES.join() &&
+    [...new Set(entries)].sort().join(",") === H.TYPES.join(",") &&
     entries.length === 4
   );
 };

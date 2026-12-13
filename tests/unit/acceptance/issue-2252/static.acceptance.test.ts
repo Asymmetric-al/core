@@ -336,20 +336,20 @@ describe("#2252 C5/C6/12: pure evaluator cases", () => {
       expect(
         evaluate(
           swap(n, (r) => ({ ...r, cols: [r.cols[1]!], refCols: ["id"] })),
-        ).join(),
+        ).join(","),
       ).toContain(`${n}: not composite`);
       expect(evaluate(swap(n, (r) => ({ ...r, validated: false })))).toContain(
         `${n}: NOT VALID`,
       );
       expect(
-        evaluate(swap(n, (r) => ({ ...r, refTable: "profiles" }))).join(),
+        evaluate(swap(n, (r) => ({ ...r, refTable: "profiles" }))).join(","),
       ).toContain(`${n}: does not reference donors(tenant_id, id)`);
     },
   );
 
   it("donations FK without the CHECK and with a nullable tenant_id is not tenant-complete", () => {
     expect(
-      evaluate(swap(NEW_FK, (r) => ({ ...r, checks: [] }))).join(),
+      evaluate(swap(NEW_FK, (r) => ({ ...r, checks: [] }))).join(","),
     ).toContain(`${NEW_FK}: not tenant-complete`);
     expect(
       evaluate(

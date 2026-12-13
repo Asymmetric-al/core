@@ -177,7 +177,7 @@ const isComposite = (r: FkRow) =>
   r.cols.length === 2 &&
   r.cols[0] === "tenant_id" &&
   r.refTable === "donors" &&
-  r.refCols.join() === "tenant_id,id";
+  r.refCols.join(",") === "tenant_id,id";
 
 /**
  * Pure evaluator (criteria 5, 6, 12.2): every problem names its FK; an empty
@@ -202,7 +202,7 @@ export function evaluate(rows: FkRow[]): string[] {
       out.push(`${name}: not composite on (tenant_id, x)`);
     }
 
-    if (r.refTable !== "donors" || r.refCols.join() !== "tenant_id,id") {
+    if (r.refTable !== "donors" || r.refCols.join(",") !== "tenant_id,id") {
       out.push(`${name}: does not reference donors(tenant_id, id)`);
     }
 

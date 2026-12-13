@@ -151,7 +151,7 @@ describe.skipIf(!ADMIN_URL)("#2252 donor spine composite FKs (R)", () => {
     ]);
 
     const single = (await donationFks()).filter(
-      (r) => r.cols.join() === "donor_id",
+      (r) => r.cols.join(",") === "donor_id",
     );
 
     expect(

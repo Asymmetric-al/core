@@ -246,7 +246,7 @@ async function reads(s: H.Stack) {
 
   const names = mine.rows.map((r) => String(r.name)).sort();
 
-  if (mine.code || names.join() !== [legacy, seed].sort().join()) {
+  if (mine.code || names.join(",") !== [legacy, seed].sort().join(",")) {
     issues.push("U does not see exactly own rows");
   }
 

@@ -184,7 +184,7 @@ it("recovers an unrecorded login and attempts every cleanup after a failed opera
         throw new Error("operator cleanup failed");
       },
       removeAudit: async (ids) => {
-        removed.push(`audit:${ids.join()}`);
+        removed.push(`audit:${ids.join(",")}`);
       },
       removeLogin: async (id) => {
         removed.push(`login:${id}`);

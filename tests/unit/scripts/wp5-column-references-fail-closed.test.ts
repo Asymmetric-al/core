@@ -557,7 +557,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
       (variant) =>
         !findings(variant.text).includes(
           `dynamic-sql@${STATEMENT_LINE} ${variant.table}`,
-        ) || siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+        ) || siteClass(variant.text).join(",") !== `${STATEMENT_LINE} constant`,
     );
 
     expect(missed.map((variant) => variant.label)).toEqual([]);
@@ -579,7 +579,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
       (variant) =>
         !findings(variant.text).includes(
           `dynamic-sql@${STATEMENT_LINE} ${variant.table}`,
-        ) || siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+        ) || siteClass(variant.text).join(",") !== `${STATEMENT_LINE} constant`,
     );
 
     expect(missed.map((variant) => variant.label)).toEqual([]);
@@ -588,7 +588,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
   it("calls a site built from values when a literal holds an escape it does not decode exactly, so the site needs a pin", () => {
     const passed = unsupported.filter(
       (variant) =>
-        siteClass(variant.text).join() !==
+        siteClass(variant.text).join(",") !==
         `${STATEMENT_LINE} built from values`,
     );
 
@@ -599,7 +599,7 @@ describe("WP5 scanner, fail closed: an escape in EXECUTE text is decoded as Post
     const wrong = others.execute.filter(
       (variant) =>
         findings(variant.text).length > 0 ||
-        siteClass(variant.text).join() !== `${STATEMENT_LINE} constant`,
+        siteClass(variant.text).join(",") !== `${STATEMENT_LINE} constant`,
     );
 
     expect(wrong.map((variant) => variant.label)).toEqual([]);
@@ -759,7 +759,7 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
           variant.text,
           variant.target.schema,
           variant.target.name,
-        ).join() !== String(variant.target.nargs),
+        ).join(",") !== String(variant.target.nargs),
     );
 
     expect(miscounted.map((variant) => variant.label)).toEqual([]);
@@ -774,7 +774,7 @@ describe("WP5 caller check, fail closed: one lexer blanks every string form and 
       );
 
       return (
-        arities.join() !== String(variant.target.nargs + 1) ||
+        arities.join(",") !== String(variant.target.nargs + 1) ||
         arities.some((arity: number | null) => accepts(variant.target, arity))
       );
     });
