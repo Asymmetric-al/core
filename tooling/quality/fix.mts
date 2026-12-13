@@ -1,7 +1,23 @@
 import { spawnSync } from "node:child_process";
+import { realpathSync } from "node:fs";
 import path from "node:path";
 
-const root = path.resolve(import.meta.dirname, "../..");
+const root = realpathSync(path.resolve(import.meta.dirname, "../.."));
+
+function canonical(target: string): string {
+  const resolved = path.resolve(process.cwd(), target);
+  try {
+    return realpathSync(resolved);
+  } catch {
+    return resolved;
+  }
+}
+
+function isSamePath(left: string, right: string): boolean {
+  return process.platform === "win32"
+    ? left.toLowerCase() === right.toLowerCase()
+    : left === right;
+}
 
 export function runFix(args: string[]): number {
   const paths = args.filter((arg) => arg !== "--");
@@ -15,8 +31,7 @@ export function runFix(args: string[]): number {
       console.error(`Unsupported fix option: ${target}`);
       return 2;
     }
-    const resolved = path.resolve(process.cwd(), target);
-    if (resolved === root) {
+    if (isSamePath(canonical(target), root)) {
       console.error(
         `Refusing broad target "${target}". Name specific files or subdirectories instead.`,
       );
@@ -60,6 +75,6 @@ export function runFix(args: string[]): number {
   return lint.status ?? 2;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) {
+if (import.meta.main) {
   process.exitCode = runFix(process.argv.slice(2));
 }

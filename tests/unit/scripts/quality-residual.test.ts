@@ -256,6 +256,14 @@ test.each(oracles)(
     }
   },
 );
+test("the residual bridge still enforces oracle rules under preset-ignored subfolder names", async () => {
+  const file = "packages/api/tests/oracles/out/law.oracle.ts";
+  await expect(residual.isPathIgnored(file)).resolves.toBe(false);
+  await expect(errors(residual, file, unit)).resolves.toContain(
+    "oracle/no-unit-test",
+  );
+});
+
 test("the residual bridge leaves regular tests alone and skips oracle gap copies", async () => {
   expect(
     effectiveConfig.parse(

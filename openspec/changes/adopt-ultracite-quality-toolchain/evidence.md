@@ -2906,24 +2906,30 @@ crashes, zero stderr output, zero `tsconfig-error` diagnostics and verified `/pr
 | `stock-2-forward-check0-fix1` |      150.97 |        8,661.5 |           8,661.5 |   74,640 |         0 |      29,555 | `6d3d33c6`   | `49200683`   |
 | `fast-2-forward-check0-fix1`  |       43.85 |        1,590.8 |           1,444.2 |   74,640 |         0 |      29,555 | `6d3d33c6`   | `89712e9f`   |
 
-**Comparison findings:**
+**Comparison findings** (`meta.json` records `full: false` for the 15-cell matrix; `complete.json`, `meta.json`
+and `runs.jsonl` are retained in the coordinator's `out/bc1-1df037f244/` record, while field-level diff
+breakdowns, zero-stderr/witness checks, `bwrap --unshare-net` execution and Next typegen prep come from the
+`bc1.py` run log before the scratch export was deleted):
 
-- **Exact finding-set and safe-fix parity:** Across all 12 non-`--type-check` runs, `ref` (`TSRS_FAST=0`),
-  `fast` (`TSRS_FAST=1`) and `stock` (`oxlint-tsgolint@7.0.2008`) matched on every single finding key
-  (197,957 findings, `0` differences in either direction; 26,395 lint frames) and produced byte-identical
-  `safe.patch` diffs across all 4,821 auto-fixed files (74,640 remaining findings, 29,555 lint frames).
+- **Exact finding-set and safe-fix parity:** Across all 9 non-`--type-check`, non-`--fix` runs, `ref`
+  (`TSRS_FAST=0`), `fast` (`TSRS_FAST=1`) and `stock` (`oxlint-tsgolint@7.0.2008`) matched on every finding key
+  (197,957 findings, `0` differences in either direction; 26,395 lint frames). Across all 3 `--fix` runs,
+  all three engines produced byte-identical `safe.patch` diffs across all 4,821 edited files and matched on all
+  74,640 remaining finding keys (29,555 lint frames).
 - **Determinism and resource savings:** TSRS `ref` and `fast` were byte-identical (`full=be85f591`) across
-  forward/reverse file ordering and 1/2 threads, while running 2.3x–3.4x faster and using 3.7x–5.8x less peak
-  RSS than `stock` (1.5–1.7 GiB vs 6.2–8.8 GiB). `stock` differed on `full.gz` across 391 keys solely in
-  long-type ellipsis formatting (`...` vs `{ ...; }` between TS 7.1-beta and TS 7.0) and Go map-iteration order
-  across runs (`0606ce63`, `f8f77747`, `71384478`).
-- **Semantic reporting (`--type-check`):** TSRS `ref` and `fast` matched byte for byte (3,856 compiler frames,
-  26,398 lint frames). `stock` reported 62 additional `typescript(TS2353)` excess-property errors on untyped JS
-  option literals (for example `oxlint.config.mts:915`) because `oxlint-tsgolint@7.0.2008` bundles TypeScript 7.0
-  rather than Core's `@typescript/native@7.1.0-beta`. All three engines emitted the same +3 lint frames
-  (26,398 vs 26,395) in uncompiled central test `tests/unit/scripts/archon-storage.test.ts:78-80` when semantic
-  checking ran; Core does not use `--type-check` and keeps independent whole-project `tsc --noEmit` as the
-  compiler gate. TSRS remains qualified as the pinned backend.
+  forward/reverse file ordering and 1/2 threads. On the non-`--type-check` runs, TSRS ran 2.05x–3.44x faster
+  (up to 3.98x on `--type-check`: 42.26 s vs 168.40 s) and used 3.64x–5.77x less peak RSS than `stock`
+  (1.49–1.67 GiB vs 6.05–8.60 GiB, converting KiB by 1,048,576).
+- **Expected `complete.json` difference entries (7 cells):** Four `stock` non-`--type-check` cells differed on
+  `full` only (391 keys in run-log inspection: long-type ellipsis formatting `...` vs `{ ...; }` between TS
+  7.1-beta and TS 7.0 plus Go map-iteration order across runs `0606ce63`, `f8f77747`, `71384478`, with identical
+  `keys` and `safe.patch`). All three `--type-check` (`check1`) cells differed on `lint-vs-check0` (+3 lint
+  frames, 26,398 vs 26,395, in uncompiled central test `tests/unit/scripts/archon-storage.test.ts:78-80`), while
+  TSRS `ref` and `fast` matched each other byte for byte (`3,856` compiler frames). `stock-2-forward-check1-fix0`
+  additionally differed on `keys`, `full` and `compilerFrames` (+62 `typescript(TS2353)` errors on untyped JS
+  option literals such as `oxlint.config.mts:915` because `oxlint-tsgolint@7.0.2008` bundles TypeScript 7.0
+  rather than Core's `@typescript/native@7.1.0-beta`). Core does not pass `--type-check` and keeps independent
+  whole-project `tsc --noEmit` as the compiler gate. TSRS remains qualified as the pinned backend.
 
 ## E113. Linter cutover, standalone UI bridge, edit hook lint half and test port (LC-1 / WF-2) [X]
 
@@ -2936,10 +2942,11 @@ Integrated on `chore/AL-2728-lint-cutover` (rebased on post-#3220 `develop` `b54
   findings across 84 files (870 `no-restyle`, 142 `no-raw-colors`, 64 `no-arbitrary-values`, 17
   `require-static-classes`, 3 `no-unknown-classes`, 2 `no-inline-styles`, 0 non-shadcn diagnostics, 0 gated
   findings).
-- **Directives (`59de1b608e`):** Converted all 10 authored non-bridge `eslint-disable` hunks to validated
-  `oxlint-disable` directives (0 invalid under `invalidOxlintDirectives`) and pruned 252 dead
-  `eslint-disable-next-line no-restricted-imports` comments across 131 test files while preserving the two
-  `shadcn/no-inline-styles` directives and nine vendored ReUI files.
+- **Directives (`59de1b608e` and review cleanup):** Converted 8 active authored non-bridge `eslint-disable`
+  lines across 6 files to validated `oxlint-disable` directives (0 invalid under `invalidOxlintDirectives`) and
+  pruned 255 dead test directives (252 `no-restricted-imports` across 131 files plus 3 dead
+  `nextjs/no-img-element` lines in root `tests/unit/` files outside the `apps/*` Next preset) while preserving
+  the two `shadcn/no-inline-styles` directives and nine vendored ReUI files.
 - **Edit hook lint half (`972fcd886c`, WF-2):** Switched `scripts/agent-hooks/after-edit.mjs` (0 comments, down
   from 48) and `.codex/hooks.json` to the untyped Oxlint launcher (`tooling/quality/lint.mts --format json`);
   `tests/unit/scripts/agent-hooks.test.ts` passed 78/78 tests including live scratch-checkout verification without

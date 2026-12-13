@@ -40,8 +40,11 @@ narrow ESLint bridges.
     `react-hooks/gating`, `react/no-deprecated`).
 - **Pending migration scopes:** `tooling/quality/pending.json` temporarily tracks
   remaining non-parity rules during active cleanup. `bun run verify:lint-pending`
-  enforces zero growth and requires deleting any entry that reaches zero
-  findings. A rule enforced before cutover is never pending on its parity paths.
+  refuses any new or widened pending scope, enforces ceilings on admitted
+  one-time entries, and requires deleting any entry that reaches zero findings
+  (per `design.md`, count drift inside an existing pending scope is retired
+  when the scope is cleaned). A rule enforced before cutover is never pending on
+  its parity paths.
 
 ## Daily Commands
 
@@ -52,23 +55,28 @@ narrow ESLint bridges.
 | `bun run fix -- <paths...>`                                        | Applies Oxlint `--fix` and Oxfmt `--write` to explicit paths (refuses `.` or repo root). Always run `bun run typecheck` after auto-fixes.                        |
 | `bun run format` / `bun run format:check`                          | Formats or checks formatting with Oxfmt across the repository (or explicit paths).                                                                               |
 | `bun run lint:ui` / `bun run lint:query` / `bun run lint:residual` | Runs an individual ESLint bridge directly.                                                                                                                       |
-| `bun run verify:lint-pending`                                      | Verifies no-growth and clean-entry deletion against `tooling/quality/pending.json`.                                                                              |
+| `bun run verify:lint-pending`                                      | Refuses new or widened pending scopes and requires deleting clean entries in `tooling/quality/pending.json`.                                                     |
 | `bun run verify:eslint`                                            | Verifies retired `eslint.config.mjs` absence, workspace lint scripts, architecture boundary rules, directive syntax, and design-system health.                   |
-| `bun run verify:comments`                                          | Enforces `core/no-comments` and the comment ratchet (`tooling/eslint-config/comment-baseline.json`).                                                             |
+| `bun run verify:comments`                                          | Runs the independent comment-count ratchet (`tooling/eslint-config/comment-baseline.json`); `core/no-comments` runs in Oxlint.                                   |
 | `bun run typecheck` / `bun run typecheck:programs`                 | Independent whole-project native TypeScript compilation (`tsgo`).                                                                                                |
 
 Workspace `lint` scripts invoke `node ../../tooling/quality/lint.mts --typed .`
-so `turbo run lint --filter=<pkg>` continues to work uncached (`cache: false`).
+so `turbo run lint --filter=<pkg>` runs typed Oxlint for that workspace
+uncached (`cache: false`). Workspace scripts do not run `lint:residual`,
+`lint:query`, or `lint:ui`; run root `bun run lint` for the complete gate.
 
 ## Directives, Comments, and Repair Discipline
 
 - **Oxlint directives:** `oxlint.config.mts` sets
-  `respectEslintDisableDirectives: false`. Every `oxlint-disable`,
-  `oxlint-disable-next-line`, or `oxlint-disable-line` directive must name the
-  exact rule and state the invariant plus an `AL-###` issue after `--`.
-- **ESLint directives:** Restricted to the narrow `shadcn/*` exceptions on the
-  UI bridge (never accepted in oracle files or `lint:query`/`lint:residual`,
-  which run with `--no-inline-config`).
+  `respectEslintDisableDirectives: false`. `bun run verify:eslint` checks that
+  every `oxlint-disable`, `oxlint-disable-next-line`, or `oxlint-disable-line`
+  directive names a rule and states the invariant plus an `AL-###` issue after
+  `--`. Unused-directive errors turn on at close-out (`CL-1`) once pending
+  migration scopes are empty.
+- **ESLint directives:** Only the UI bridge (`lint:ui`) reads `eslint-disable`
+  comments (for narrow `shadcn/*` exceptions with a `TODO(...)` or `AL-###`
+  reference); `lint:query` and `lint:residual` run with `--no-inline-config` and
+  Oxlint ignores `eslint-disable` comments.
 - **Comment ban:** Write no new comments in TypeScript or JavaScript source
   (`core/no-comments` and `bun run verify:comments`). Put decisions in
   `docs/adr/`, workarounds in issues, and lint policy rationale as config data.

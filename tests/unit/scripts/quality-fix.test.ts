@@ -76,6 +76,16 @@ describe("tooling/quality/fix.mts", () => {
     expect(result.stderr).toContain("bun run fix -- <paths...>");
   });
 
+  it("executes when invoked through a symlinked directory path", () => {
+    const directory = createFixFixture();
+    const link = `${directory}-link`;
+    symlinkSync(directory, link, "junction");
+    directories.push(link);
+    const result = runFix(link, []);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("bun run fix -- <paths...>");
+  });
+
   it("refuses repository-wide dot targets", () => {
     const directory = createFixFixture();
     const result = runFix(directory, ["."]);

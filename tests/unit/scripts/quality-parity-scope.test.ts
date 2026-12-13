@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -327,7 +328,15 @@ test(
     for (const group of groups) {
       for (const name of group.rules) expected.set(name, group.files);
     }
+    const canonical = JSON.stringify(
+      [...expected.entries()]
+        .map(([name, files]) => [name, [...files].sort()] as const)
+        .sort(([a], [b]) => a.localeCompare(b)),
+    );
     expect(expected.size).toBe(60);
+    expect(createHash("sha256").update(canonical).digest("hex")).toBe(
+      "ead6ab99e5fd0b9485389889f827d861597270e25dea235c91580e8a313224d6",
+    );
     expect(parityPaths).toEqual(expected);
     expect(parityRules).toEqual(new Set(expected.keys()));
     const legacy = groups.map(({ files, rules }) => ({

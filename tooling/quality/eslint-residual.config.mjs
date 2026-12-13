@@ -14,7 +14,12 @@ if (!react) throw new Error("Missing incumbent React lint plugin");
 
 export default [
   {
-    ignores: [...oxlint.ignorePatterns, ...ORACLE_GAP_WORKING_COPIES],
+    ignores: [
+      ...oxlint.ignorePatterns,
+      "!**/tests/oracles/**",
+      "!**/tests/oracles/**/*.oracle.ts",
+      ...ORACLE_GAP_WORKING_COPIES,
+    ],
   },
   ...oraclesConfig.map((block) => ({ ...block, languageOptions: { parser } })),
   {
