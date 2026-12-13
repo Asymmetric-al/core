@@ -431,7 +431,7 @@ DECLARE
            AND v.refund_id IS NULL AND v.amount=r.cents AND o.first_sent_at IS NOT NULL
            AND (o.first_sent_at<=r.first_seen OR o.created_at=r.first_seen)
        ) AS sends FROM distinct_refunds r
-     ), snapshots AS (
+     ), snapshots AS MATERIALIZED (
        -- A complete, reduced snapshot supersedes older evidence for this
        -- charge. A repeated page or an out-of-order delivery cannot add cash.
        SELECT s.charge_id,s.observed_at,s.charge_total,min(s.seen_at) AS first_seen,
@@ -441,15 +441,60 @@ DECLARE
          SELECT 1 FROM evidence newer WHERE newer.charge_id=s.charge_id
            AND newer.settled AND newer.charge_total IS NOT NULL AND newer.observed_at>s.observed_at)
        GROUP BY s.charge_id,s.observed_at,s.charge_total
+     ), failures AS MATERIALIZED (
+       -- Signed failure or cancellation events recorded for this charge exclude
+       -- the refund ID from explaining snapshots at or after the failure even
+       -- when a page omits refunds.data or omits that ID.
+       SELECT item->>'id' AS refund_id,
+         CASE WHEN e.event_type='charge.refunded' THEN obj->>'id' ELSE item->>'charge' END AS charge_id,
+         e.event_created_at AS observed_at,
+         (item->>'amount')::bigint AS cents
+       FROM public.stripe_connect_events e
+       CROSS JOIN LATERAL (SELECT e.raw_payload#>'{data,object}' AS obj) envelope
+       CROSS JOIN LATERAL jsonb_array_elements(CASE
+         WHEN e.event_type<>'charge.refunded' THEN jsonb_build_array(obj)
+         WHEN jsonb_typeof(obj#>'{refunds,data}')='array' THEN obj#>'{refunds,data}' ELSE '[]'::jsonb END) item
+       WHERE EXISTS (SELECT 1 FROM snapshots)
+         AND e.tenant_id=d.tenant_id AND e.provider_account_id=d.provider_account_ref AND e.livemode=d.livemode
+         AND e.processing_status IN ('received','processing','failed','deferred','processed')
+         AND e.event_type IN ('refund.created','refund.updated','refund.failed','charge.refund.updated','charge.refunded')
+         AND e.raw_payload#>>'{data,object,payment_intent}'=d.stripe_payment_intent_id
+         AND e.raw_payload->>'id'=e.stripe_event_id AND e.raw_payload->>'type'=e.event_type
+         AND e.raw_payload->>'account'=e.provider_account_id AND e.raw_payload->'livemode'=to_jsonb(e.livemode)
+         AND (e.event_type<>'charge.refunded' OR (obj->>'object'='charge' AND obj->>'id' ~ '^ch_[A-Za-z0-9]+$'
+           AND (NOT obj?'currency' OR obj->>'currency'=d.currency)
+           AND (NOT obj?'livemode' OR obj->'livemode'=to_jsonb(d.livemode))))
+         AND item->>'object'='refund'
+         AND ((e.event_type='refund.failed' AND item->>'status'='failed')
+           OR (e.event_type<>'refund.failed' AND item->>'status' IN ('failed','canceled')))
+         AND item->>'currency'=d.currency AND item->>'id' ~ '^re_[A-Za-z0-9]+$'
+         AND (NOT item?'payment_intent' OR item->>'payment_intent'=d.stripe_payment_intent_id)
+         AND (NOT item?'livemode' OR item->'livemode'=to_jsonb(d.livemode))
+         AND (NOT item?'created' OR (jsonb_typeof(item->'created')='number' AND item->>'created' ~ '^[0-9]{1,12}$'))
+         AND (NOT item?'charge' OR item->>'charge' ~ '^ch_[A-Za-z0-9]+$')
+         AND (NOT coalesce(item->'metadata'?'asym_operation',false) OR (
+           item#>>'{metadata,asym_intake}'=d.id::text AND EXISTS (
+             SELECT FROM private.posted_refund_reservations v
+             WHERE v.tenant_id=d.tenant_id AND v.donation_id=d.id AND v.operation_id::text=item#>>'{metadata,asym_operation}'
+               AND (v.refund_id IS NULL OR v.refund_id=item->>'id') AND to_jsonb(v.amount)=item->'amount')))
+         AND (e.event_type<>'charge.refunded' OR NOT item?'charge' OR item->>'charge'=obj->>'id')
+         AND jsonb_typeof(item->'amount')='number' AND CASE WHEN item->>'amount' ~ '^[1-9][0-9]{0,14}$'
+           THEN (item->>'amount')::bigint<=d.amount ELSE false END
      ), gaps AS (
        -- An outstanding debit already withholds cash. Once reinstated it can
-       -- explain an older total only if that page did not exclude the ID.
-       -- A duplicate failure can have the same or a later provider timestamp.
+       -- explain an older total only if that page did not exclude the ID and no
+       -- signed failure predates or matches the page.
        SELECT s.charge_total-coalesce(sum(identified.cents) FILTER (WHERE NOT identified.excluded),0) AS missing,
          array_agg(identified.refund_id ORDER BY identified.refund_id) FILTER (WHERE identified.excluded) AS excluded_ids
        FROM snapshots s LEFT JOIN LATERAL (
          SELECT e.refund_id,max(e.cents) AS cents,
-           f.refund_id IS NULL AND array_position(s.excluded_ids,e.refund_id) IS NOT NULL AS excluded
+           bool_or(f.refund_id IS NULL AND (
+             array_position(s.excluded_ids,e.refund_id) IS NOT NULL
+             OR EXISTS (
+               SELECT 1 FROM failures fl
+               WHERE fl.refund_id=e.refund_id AND fl.cents=e.cents
+                 AND (fl.charge_id IS NULL OR fl.charge_id=s.charge_id)
+                 AND fl.observed_at<=s.observed_at))) AS excluded
          FROM evidence e
          LEFT JOIN private.gift_refunds f ON f.tenant_id=d.tenant_id AND f.donation_id=d.id AND f.refund_id=e.refund_id
          LEFT JOIN public.stripe_connect_events terminal ON terminal.tenant_id=f.tenant_id AND terminal.id=f.last_event_id
@@ -460,8 +505,13 @@ DECLARE
            AND (e.created_seconds IS NULL OR e.created_seconds<=extract(epoch FROM s.observed_at))
            AND (NOT e.marked OR v.amount=e.cents OR f.amount=e.cents)
            AND (o.first_sent_at IS NULL OR o.first_sent_at<=s.first_seen OR o.created_at=s.first_seen)
-           AND (f.state IS DISTINCT FROM 'failed' OR (terminal.event_created_at>=s.observed_at
-             AND array_position(s.excluded_ids,e.refund_id) IS NULL))
+           AND (f.state IS DISTINCT FROM 'failed' OR (terminal.event_created_at>s.observed_at
+             AND array_position(s.excluded_ids,e.refund_id) IS NULL
+             AND NOT EXISTS (
+               SELECT 1 FROM failures fl
+               WHERE fl.refund_id=e.refund_id AND fl.cents=e.cents
+                 AND (fl.charge_id IS NULL OR fl.charge_id=s.charge_id)
+                 AND fl.observed_at<=s.observed_at)))
          GROUP BY e.refund_id,f.refund_id
        ) identified ON true
        GROUP BY s.charge_id,s.observed_at,s.charge_total
