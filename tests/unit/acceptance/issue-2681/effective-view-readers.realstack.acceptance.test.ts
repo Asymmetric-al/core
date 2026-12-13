@@ -890,7 +890,8 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           refundable
             .filter((r) => r.posted_gift_id === a.gifts.split.id)
-            .map((r) => [r.line_number, Number(r.cents)]),
+            .map((r) => [Number(r.line_number), Number(r.cents)])
+            .sort((x, y) => x[0]! - y[0]!),
         ).toEqual([
           [1, 5000],
           [2, 4000],
@@ -1107,6 +1108,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         expect(refused).toMatchObject({ ok: false, code: "22004" });
+
+        const refusedNullElem = await attempt(
+          db,
+          "SELECT * FROM private.historic_designated_balances($1,$2,ARRAY[NULL::uuid])",
+          [A.tenant, gift.id],
+        );
+
+        expect(refusedNullElem).toMatchObject({ ok: false, code: "22004" });
       }));
 
     it("restores the predecessor definitions, owners and grants on Down and reapplies Up", () =>

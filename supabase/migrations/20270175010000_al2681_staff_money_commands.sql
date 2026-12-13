@@ -189,7 +189,10 @@ ALTER POLICY tenant_guard_dispatch_insert_allowlist
       AND (subject_type = 'staged_gift'::text)
       AND (status = 'pending'::text)
       AND (dispatch_attempts = 0)
-      AND (idempotency_key ~ '^receipt-resend/[A-Za-z0-9:_./-]{16,200}$'::text)
+      AND (
+        idempotency_key ~ '^receipt-resend/single/[A-Za-z0-9:_./-]{16,200}$'::text
+        OR idempotency_key ~ '^receipt-resend/batch/[A-Za-z0-9:_./-]{16,180}/[0-9]+$'::text
+      )
       AND (context = jsonb_build_object(
         'donationId', (context ->> 'donationId'::text),
         'resendOf', (context -> 'resendOf'::text),
@@ -820,9 +823,9 @@ BEGIN
         USING ERRCODE = '22023';
     END IF;
     IF (p_evidence - 'kind' - 'reference' - 'identifier') <> '{}'::JSONB
-       OR pg_catalog.jsonb_typeof(p_evidence -> 'kind') <> 'string'
-       OR pg_catalog.jsonb_typeof(p_evidence -> 'reference') <> 'string'
-       OR pg_catalog.jsonb_typeof(p_evidence -> 'identifier') <> 'string' THEN
+       OR pg_catalog.jsonb_typeof(p_evidence -> 'kind') IS DISTINCT FROM 'string'
+       OR pg_catalog.jsonb_typeof(p_evidence -> 'reference') IS DISTINCT FROM 'string'
+       OR pg_catalog.jsonb_typeof(p_evidence -> 'identifier') IS DISTINCT FROM 'string' THEN
       RAISE EXCEPTION 'receipt_resend_evidence_invalid'
         USING ERRCODE = '22023';
     END IF;
@@ -847,7 +850,7 @@ BEGIN
     INTO v_existing
     FROM public.workflow_dispatch_requests AS w
    WHERE w.tenant_id = v_ctx.tenant_id
-     AND w.idempotency_key = 'receipt-resend/' || p_request_key;
+     AND w.idempotency_key = 'receipt-resend/single/' || p_request_key;
 
   IF FOUND THEN
     IF v_existing.product_area = 'contributions'
@@ -869,7 +872,7 @@ BEGIN
     p_donation_id,
     p_staged_gift_id,
     p_resend_of,
-    p_request_key,
+    'single/' || p_request_key,
     p_source_surface,
     p_evidence
   );
@@ -950,8 +953,10 @@ DECLARE
   v_succeeded_count INTEGER;
   v_skipped_count INTEGER;
   v_failed_count INTEGER;
+  v_open_count INTEGER;
   v_follow_up_count INTEGER;
   v_batch_status TEXT;
+  v_execution_mode TEXT;
   v_results JSONB;
 BEGIN
   v_ctx := tenant_guard.begin_human_command(p_tenant_id, 'contributions.manage_receipts');
@@ -1061,7 +1066,10 @@ BEGIN
    WHERE b.tenant_id = v_ctx.tenant_id
      AND (
        b.confirmation_snapshot ->> 'batchIdentity' = v_batch_key
-       OR b.confirmation_snapshot ->> 'confirmationToken' = v_batch_key
+       OR (
+         b.confirmation_snapshot ->> 'batchIdentity' IS NULL
+         AND b.confirmation_snapshot ->> 'confirmationToken' = v_batch_key
+       )
      )
    ORDER BY b.started_at DESC NULLS LAST, b.id DESC
    LIMIT 1
@@ -1248,7 +1256,7 @@ BEGIN
               COALESCE(bi.staged_gift_id, NULLIF(bi.payload ->> 'stagedGiftId', '')::UUID),
               bi.record_index
   LOOP
-    v_item_key := v_batch_key || '/' || v_item.record_index::TEXT;
+    v_item_key := 'batch/' || v_batch_key || '/' || v_item.record_index::TEXT;
     v_item_status := NULL;
     v_skip_reason := NULL;
     v_error_code := NULL;
@@ -1358,8 +1366,8 @@ BEGIN
            error_message = v_error_message,
            result = v_item_result,
            task_id = v_task_id,
-           processed_at = v_now,
-           updated_at = v_now
+           processed_at = pg_catalog.clock_timestamp(),
+           updated_at = pg_catalog.clock_timestamp()
      WHERE bi.tenant_id = v_ctx.tenant_id
        AND bi.id = v_item.id;
   END LOOP;
@@ -1368,32 +1376,42 @@ BEGIN
          pg_catalog.count(*) FILTER (WHERE bi.status = 'succeeded')::INTEGER,
          pg_catalog.count(*) FILTER (WHERE bi.status = 'skipped')::INTEGER,
          pg_catalog.count(*) FILTER (WHERE bi.status = 'failed')::INTEGER,
+         pg_catalog.count(*) FILTER (WHERE bi.status IN ('pending', 'running'))::INTEGER,
          pg_catalog.count(*) FILTER (WHERE bi.task_id IS NOT NULL)::INTEGER
     INTO v_processed_count,
          v_succeeded_count,
          v_skipped_count,
          v_failed_count,
+         v_open_count,
          v_follow_up_count
     FROM public.contribution_operation_batch_items AS bi
    WHERE bi.tenant_id = v_ctx.tenant_id
      AND bi.batch_id = v_batch_id;
 
   v_batch_status := CASE
+    WHEN v_open_count > 0 THEN 'running'
     WHEN v_failed_count > 0 THEN 'complete_with_issues'
     ELSE 'complete'
   END;
 
   UPDATE public.contribution_operation_batches AS b
      SET status = v_batch_status,
-         execution_mode = 'immediate',
+         execution_mode = CASE
+           WHEN v_open_count > 0 THEN b.execution_mode
+           ELSE 'immediate'
+         END,
          processed_count = v_processed_count,
          succeeded_count = v_succeeded_count,
          skipped_count = v_skipped_count,
          failed_count = v_failed_count,
          follow_up_task_count = v_follow_up_count,
-         finished_at = v_now
+         finished_at = CASE
+           WHEN v_open_count > 0 THEN NULL
+           ELSE pg_catalog.clock_timestamp()
+         END
    WHERE b.tenant_id = v_ctx.tenant_id
-     AND b.id = v_batch_id;
+     AND b.id = v_batch_id
+  RETURNING b.execution_mode INTO v_execution_mode;
 
   INSERT INTO public.audit_logs (
     tenant_id,
@@ -1446,11 +1464,11 @@ BEGIN
   PERFORM pg_catalog.set_config('lock_timeout', COALESCE(v_prev_lock_timeout, '0'), true);
 
   RETURN pg_catalog.jsonb_build_object(
-    'outcome', 'completed',
+    'outcome', CASE WHEN v_open_count > 0 THEN 'running' ELSE 'completed' END,
     'batch', pg_catalog.jsonb_build_object(
       'id', v_batch_id,
       'status', v_batch_status,
-      'executionMode', 'immediate',
+      'executionMode', v_execution_mode,
       'summary', pg_catalog.jsonb_build_object(
         'processed', v_processed_count,
         'succeeded', v_succeeded_count,

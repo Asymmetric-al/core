@@ -243,8 +243,8 @@ CREATE FUNCTION private.historic_designated_balances(p_tenant uuid,p_gift uuid,p
 RETURNS TABLE(line_id uuid,cents bigint) LANGUAGE plpgsql STABLE PARALLEL UNSAFE SECURITY INVOKER SET search_path='' AS $$
 DECLARE ids uuid[]; original bigint[]; balances bigint[]; weights bigint[]; e record; at_line integer; total bigint; target bigint;
 BEGIN
- IF p_excluded_entries IS NULL THEN
-   RAISE EXCEPTION 'Pass an empty array when no entry is excluded.' USING ERRCODE='22004';
+ IF p_excluded_entries IS NULL OR pg_catalog.array_position(p_excluded_entries, NULL) IS NOT NULL THEN
+   RAISE EXCEPTION 'Pass an empty array when no entry is excluded, with no null elements.' USING ERRCODE='22004';
  END IF;
  SELECT array_agg(l.id ORDER BY l.line_number),array_agg(l.amount ORDER BY l.line_number) INTO ids,original
  FROM public.posted_gift_lines l WHERE l.tenant_id=p_tenant AND l.posted_gift_id=p_gift AND NOT l.is_fee_cover;

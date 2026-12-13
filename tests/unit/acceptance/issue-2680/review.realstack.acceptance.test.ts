@@ -735,7 +735,7 @@ describe.skipIf(!ADMIN_URL)(
         }
       }));
 
-    it("the post tables' migration stops before any change, with the count, when a reaction or comment belongs to a post with no organization", () =>
+    it("the post tables' migration stops before any change, with the count, when a reaction or comment belongs to a post with no organization (D-18, AL-2678 worker-keys expand: clearing tenant_id also clears ministry_assignment_id to satisfy posts_assignment_has_tenant)", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, id.TA, "Loses its tenant");
         await db.query("set local session_replication_role = replica");
@@ -744,7 +744,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, post, id.UDA],
         );
         await db.query(
-          "update public.posts set tenant_id = null where id = $1",
+          "update public.posts set tenant_id = null, ministry_assignment_id = null where id = $1",
           [post],
         );
         await db.query("set local session_replication_role = origin");

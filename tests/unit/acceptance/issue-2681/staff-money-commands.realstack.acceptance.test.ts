@@ -797,6 +797,24 @@ describe.skipIf(!ADMIN_URL)(
           dispatch_request_id: withEvidence.dispatch_request_id,
         });
 
+        const emptyEvidence = await asCaller(
+          db,
+          financeA,
+          "SELECT public.request_receipt_resend($1, $2, $3, $4, $5, $6, $7::jsonb) AS r",
+          [
+            fx.A.tenant,
+            postedA2.intake.donationId,
+            postedA2.gift.id,
+            unknownParent.id,
+            evidenceKey,
+            "contribution_hub",
+            "{}",
+          ],
+        );
+
+        expect(emptyEvidence.ok).toBe(false);
+        expect(emptyEvidence.code).toBe("22023");
+
         const conflictEv = await asCaller(
           db,
           financeA,
@@ -1237,9 +1255,86 @@ describe.skipIf(!ADMIN_URL)(
         expect(conflictBulk.ok).toBe(false);
         expect(conflictBulk.code).toBe("23505");
 
+        const singleSlashZero = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.request_receipt_resend($1, $2, $3, $4, $5, $6, $7) AS r",
+            [
+              fx.A.tenant,
+              postedA1.intake.donationId,
+              postedA1.gift.id,
+              null,
+              `${batchKey}/0`,
+              "contribution_hub",
+              null,
+            ],
+          ),
+        );
+
+        expect(singleSlashZero.outcome).toBe("queued");
+        expect(singleSlashZero.dispatch_request_id).not.toBe(
+          batchObj.results[0]!.dispatchRequestId,
+        );
+
+        const shadowSourceKey = randomUUID();
+        const shadowTargetKey = randomUUID();
+
+        const shadowBatch = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.request_receipt_resends($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb) AS r",
+            [
+              fx.A.tenant,
+              shadowSourceKey,
+              JSON.stringify([
+                {
+                  donation_id: postedA1.intake.donationId,
+                  staged_gift_id: postedA1.gift.id,
+                },
+              ]),
+              "Shadow source batch",
+              "bulk_action",
+              "{}",
+              "{}",
+              JSON.stringify({ confirmationToken: shadowTargetKey }),
+            ],
+          ),
+        );
+
+        const independentTargetBatch = outcomeOf(
+          await asCaller(
+            db,
+            financeA2,
+            "SELECT public.request_receipt_resends($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb) AS r",
+            [
+              fx.A.tenant,
+              shadowTargetKey,
+              JSON.stringify([
+                {
+                  donation_id: postedA1.intake.donationId,
+                  staged_gift_id: postedA1.gift.id,
+                },
+              ]),
+              "Independent target batch",
+              "bulk_action",
+              "{}",
+              "{}",
+              "{}",
+            ],
+          ),
+        );
+
+        expect(independentTargetBatch.outcome).toBe("completed");
+        expect((independentTargetBatch.batch as { id: string }).id).not.toBe(
+          (shadowBatch.batch as { id: string }).id,
+        );
+
         await role(db, null);
         const legacyRunningKey = randomUUID();
         const postedA3 = await createPostedGift(fx.A, financeA);
+        const postedA4 = await createPostedGift(fx.A, financeA);
 
         const creatorProfileId = (
           await db.query(
@@ -1254,13 +1349,12 @@ describe.skipIf(!ADMIN_URL)(
              total_count, reason, confirmation_snapshot, created_by_profile_id, started_at
            )
            VALUES ($1, $2, 'resend_receipt', 'low', 'bulk_action', 'running', 'background',
-                   1, 'Resume earlier batch', $3::jsonb, $4, now())`,
+                   2, 'Resume earlier batch', $3::jsonb, $4, now())`,
           [
             legacyRunningKey,
             fx.A.tenant,
             JSON.stringify({
               confirmationToken: legacyRunningKey,
-              batchIdentity: legacyRunningKey,
             }),
             creatorProfileId,
           ],
@@ -1270,15 +1364,30 @@ describe.skipIf(!ADMIN_URL)(
              batch_id, tenant_id, record_index, resource_type, resource_id,
              donation_id, staged_gift_id, status, payload, result
            )
-           VALUES ($1, $2, 0, 'donation', $3, $3, $4, 'pending', $5::jsonb, '{}'::jsonb)`,
+           VALUES ($1, $2, 0, 'donation', $3, $3, $4, 'running', $5::jsonb, '{}'::jsonb),
+                  ($1, $2, 1, 'donation', $6, $6, $7, 'pending', $8::jsonb, '{}'::jsonb)`,
           [
             legacyRunningKey,
             fx.A.tenant,
             postedA3.intake.donationId,
             postedA3.gift.id,
             JSON.stringify({ stagedGiftId: postedA3.gift.id }),
+            postedA4.intake.donationId,
+            postedA4.gift.id,
+            JSON.stringify({ stagedGiftId: postedA4.gift.id }),
           ],
         );
+
+        const legacyTwoItems = [
+          {
+            donation_id: postedA3.intake.donationId,
+            staged_gift_id: postedA3.gift.id,
+          },
+          {
+            donation_id: postedA4.intake.donationId,
+            staged_gift_id: postedA4.gift.id,
+          },
+        ];
 
         const otherStaffResume = await asCaller(
           db,
@@ -1287,12 +1396,7 @@ describe.skipIf(!ADMIN_URL)(
           [
             fx.A.tenant,
             legacyRunningKey,
-            JSON.stringify([
-              {
-                donation_id: postedA3.intake.donationId,
-                staged_gift_id: postedA3.gift.id,
-              },
-            ]),
+            JSON.stringify(legacyTwoItems),
             "Resume earlier batch",
             "bulk_action",
             "{}",
@@ -1304,7 +1408,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(otherStaffResume.ok).toBe(false);
         expect(otherStaffResume.code).toBe("42501");
 
-        const creatorResume = outcomeOf(
+        const partialResume = outcomeOf(
           await asCaller(
             db,
             financeA,
@@ -1312,12 +1416,7 @@ describe.skipIf(!ADMIN_URL)(
             [
               fx.A.tenant,
               legacyRunningKey,
-              JSON.stringify([
-                {
-                  donation_id: postedA3.intake.donationId,
-                  staged_gift_id: postedA3.gift.id,
-                },
-              ]),
+              JSON.stringify(legacyTwoItems),
               "Resume earlier batch",
               "bulk_action",
               "{}",
@@ -1327,9 +1426,86 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
 
-        expect((creatorResume.batch as { status: string }).status).toBe(
-          "complete",
+        expect(partialResume.outcome).toBe("running");
+        expect(
+          partialResume.batch as {
+            status: string;
+            executionMode: string;
+            summary: { processed: number; succeeded: number };
+          },
+        ).toMatchObject({
+          status: "running",
+          executionMode: "background",
+          summary: { processed: 1, succeeded: 1 },
+        });
+
+        await role(db, null);
+
+        const stillOpenRow = (
+          await db.query(
+            "SELECT status, execution_mode, finished_at FROM public.contribution_operation_batches WHERE id = $1",
+            [legacyRunningKey],
+          )
+        ).rows[0] as {
+          status: string;
+          execution_mode: string;
+          finished_at: string | null;
+        };
+
+        expect(stillOpenRow).toEqual({
+          status: "running",
+          execution_mode: "background",
+          finished_at: null,
+        });
+
+        await db.query(
+          `UPDATE public.contribution_operation_batch_items
+              SET status = 'succeeded', processed_at = clock_timestamp()
+            WHERE batch_id = $1 AND record_index = 0`,
+          [legacyRunningKey],
         );
+
+        const creatorResume = outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.request_receipt_resends($1, $2, $3::jsonb, $4, $5, $6::jsonb, $7::jsonb, $8::jsonb) AS r",
+            [
+              fx.A.tenant,
+              legacyRunningKey,
+              JSON.stringify(legacyTwoItems),
+              "Resume earlier batch",
+              "bulk_action",
+              "{}",
+              "{}",
+              "{}",
+            ],
+          ),
+        );
+
+        expect(creatorResume.outcome).toBe("completed");
+        expect(
+          creatorResume.batch as {
+            status: string;
+            executionMode: string;
+            summary: { processed: number; succeeded: number };
+          },
+        ).toMatchObject({
+          status: "complete",
+          executionMode: "immediate",
+          summary: { processed: 2, succeeded: 2 },
+        });
+
+        await role(db, null);
+
+        const finishedRow = (
+          await db.query(
+            "SELECT finished_at FROM public.contribution_operation_batches WHERE id = $1",
+            [legacyRunningKey],
+          )
+        ).rows[0] as { finished_at: string | null };
+
+        expect(finishedRow.finished_at).not.toBeNull();
       }));
 
     it("bulk receipt resend refuses 50-item batch when membership revocation commits while waiting on locks", () =>
