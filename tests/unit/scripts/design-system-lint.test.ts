@@ -9,6 +9,7 @@ import {
 } from "../../../tooling/eslint-config/design-system.mjs";
 
 const root = process.cwd();
+const uiConfig = path.join(root, "tooling/quality/eslint-ui.config.mjs");
 
 describe("Core design-system lint", () => {
   it("excludes the generated Payload import map without exempting authored CMS modules", async () => {
@@ -21,17 +22,17 @@ describe("Core design-system lint", () => {
       "apps/admin/src/cms-ui/web-studio/generated-boundary-probe.tsx",
     );
     for (const cwd of [root, path.join(root, "apps/admin")]) {
-      const eslint = new ESLint({ cwd });
+      const eslint = new ESLint({ cwd, overrideConfigFile: uiConfig });
       expect(await eslint.isPathIgnored(generated)).toBe(true);
       const config = await eslint.calculateConfigForFile(authored);
-      expect(config.rules["import-x/no-duplicates"][0]).toBe(2);
-      expect(config.rules["no-restricted-imports"][0]).toBe(2);
+      expect(config.rules["shadcn/no-restyle"][0]).toBe(2);
     }
   });
 
   it("accepts existing motion token references and the pinned-table border seam only in its implementation", async () => {
     const eslint = new ESLint({
       cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },
@@ -68,6 +69,7 @@ describe("Core design-system lint", () => {
       for (const cwd of [root, path.join(root, workspace)]) {
         const eslint = new ESLint({
           cwd,
+          overrideConfigFile: uiConfig,
           overrideConfig: {
             languageOptions: { parserOptions: { projectService: false } },
           },
@@ -77,11 +79,6 @@ describe("Core design-system lint", () => {
           "typescript-eslint",
         );
         const [result] = await eslint.lintText(source, { filePath });
-        expect(
-          result.messages.some(
-            (message) => message.ruleId === "no-restricted-imports",
-          ),
-        ).toBe(true);
         decisions.push(
           result.messages
             .filter((message) => message.ruleId?.startsWith("shadcn/"))
@@ -100,7 +97,7 @@ describe("Core design-system lint", () => {
 
   it("enforces the shared design system on the operator Console from the root and lint-staged config", async () => {
     expect(uiWorkspaces).toContain("apps/factory-console");
-    const eslint = new ESLint({ cwd: root });
+    const eslint = new ESLint({ cwd: root, overrideConfigFile: uiConfig });
     const config = await eslint.calculateConfigForFile(
       path.join(root, "apps/factory-console/src/components/console.tsx"),
     );
@@ -116,7 +113,7 @@ describe("Core design-system lint", () => {
   });
 
   it("does not grant new shared feature files primitive authoring privileges", async () => {
-    const eslint = new ESLint({ cwd: root });
+    const eslint = new ESLint({ cwd: root, overrideConfigFile: uiConfig });
     for (const file of [
       "components/dashboard/new-card.tsx",
       "components/shadcn/new-feature.tsx",
@@ -148,25 +145,22 @@ describe("Core design-system lint", () => {
     }
   });
 
-  it("does not apply web styling to backend and email output while preserving their lint", async () => {
-    const eslint = new ESLint({ cwd: root });
+  it("does not apply web styling to backend and email output", async () => {
+    const eslint = new ESLint({ cwd: root, overrideConfigFile: uiConfig });
     for (const file of [
       "packages/api/src/example.ts",
       "packages/email/templates/example.tsx",
       "packages/lib/cms/public-page-renderer.tsx",
     ]) {
       const config = await eslint.calculateConfigForFile(path.join(root, file));
-      expect(config.rules["shadcn/no-inline-styles"]).toBeUndefined();
-      expect(config.rules["no-restricted-imports"][0]).toBe(2);
-      expect(config.languageOptions.parser.meta.name).toContain(
-        "typescript-eslint",
-      );
+      expect(config?.rules?.["shadcn/no-inline-styles"]).toBeUndefined();
     }
   });
 
   it("distinguishes component placement, container composition, and owned controls", async () => {
     const eslint = new ESLint({
       cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },
@@ -201,6 +195,7 @@ describe("Core design-system lint", () => {
   it("keeps token and class checks inside explicit primitive authoring files", async () => {
     const eslint = new ESLint({
       cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },
@@ -228,7 +223,8 @@ describe("Core design-system lint", () => {
 
   it("checks all six rules with the real theme, while accepting semantic classes", async () => {
     const eslint = new ESLint({
-      cwd: path.join(root, "apps/donor"),
+      cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },
@@ -243,7 +239,7 @@ describe("Core design-system lint", () => {
         <div className="bg-not-a-core-token p-[13px] hovr:flex" style={{ width: 13 }} />
       </>;
     `,
-      { filePath: "app/design-system-probe.tsx" },
+      { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
     );
     expect(
       [
@@ -268,7 +264,7 @@ describe("Core design-system lint", () => {
         <Button variant="outline" size="icon-xs" className="mt-4" />
       </div>;
     `,
-      { filePath: "app/design-system-probe.tsx" },
+      { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
     );
     expect(
       positive.messages.filter((m) => m.ruleId?.startsWith("shadcn/")),
@@ -277,14 +273,15 @@ describe("Core design-system lint", () => {
 
   it("protects the real shared Button in the donor workspace", async () => {
     const eslint = new ESLint({
-      cwd: path.join(root, "apps/donor"),
+      cwd: root,
+      overrideConfigFile: uiConfig,
       overrideConfig: {
         languageOptions: { parserOptions: { projectService: false } },
       },
     });
     const [result] = await eslint.lintText(
       'import { Button } from "@asym/ui/components/shadcn/button"; export const Example = () => <Button className="p-8" />;',
-      { filePath: "app/design-system-probe.tsx" },
+      { filePath: path.join(root, "apps/donor/app/design-system-probe.tsx") },
     );
     expect(
       result.messages.filter((m) => m.ruleId === "shadcn/no-restyle"),

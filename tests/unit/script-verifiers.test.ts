@@ -201,6 +201,7 @@ async function createSkillsVerifyRepo() {
 async function createEslintVerifyRepo() {
   const tempRoot = await createTempRepo("eslint-verify");
   await copyScript(tempRoot, "scripts/verify-eslint-config.mjs");
+  await copyScript(tempRoot, "scripts/lib/oxlint-directives.mjs");
   await copyScript(tempRoot, "tooling/eslint-config/no-comments.mjs");
 
   await mkdir(path.join(tempRoot, "apps", "admin"), { recursive: true });
@@ -223,24 +224,40 @@ async function createEslintVerifyRepo() {
 
   await writeJson(path.join(tempRoot, "apps/admin/package.json"), {
     name: "@asym/admin",
+    scripts: { lint: "node ../../tooling/quality/lint.mts --typed ." },
   });
+  await mkdir(path.join(tempRoot, "tooling/quality"), { recursive: true });
+  for (const file of [
+    "lint.mts",
+    "eslint-ui.config.mjs",
+    "eslint-query.config.mjs",
+    "eslint-residual.config.mjs",
+  ]) {
+    await writeFile(
+      path.join(tempRoot, "tooling/quality", file),
+      "export default [];\n",
+    );
+  }
   await writeFile(
-    path.join(tempRoot, "apps/admin/eslint.config.mjs"),
-    "export default [];\n",
-  );
-  await writeFile(
-    path.join(tempRoot, "tooling/eslint-config/base.mjs"),
+    path.join(tempRoot, "oxlint.config.mts"),
     [
       "export default {",
-      '  markers: ["no-restricted-imports", "restrictedImports("],',
-      "};",
-    ].join("\n"),
-  );
-  await writeFile(
-    path.join(tempRoot, "tooling/eslint-config/restricted-imports.mjs"),
-    [
-      "export default {",
-      '  markers: ["../../apps/*", "**/apps/admin/**", "**/apps/donor/**", "**/apps/missionary/**"],',
+      "  overrides: [",
+      "    {",
+      "      rules: {",
+      '        "no-restricted-imports": [',
+      '          "error",',
+      "          {",
+      "            patterns: [",
+      "              {",
+      '                group: ["../../apps/*", "**/apps/admin/**", "**/apps/donor/**", "**/apps/missionary/**", "**/apps/factory-console/**"],',
+      "              },",
+      "            ],",
+      "          },",
+      "        ],",
+      "      },",
+      "    },",
+      "  ],",
       "};",
     ].join("\n"),
   );
@@ -2393,6 +2410,19 @@ describe("verify-eslint-config", () => {
     expect(() =>
       runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
     ).not.toThrow();
+  });
+
+  it("rejects resurrected root or workspace eslint.config.mjs files", async () => {
+    const tempRoot = await createEslintVerifyRepo();
+    await writeFile(
+      path.join(tempRoot, "apps/admin/eslint.config.mjs"),
+      "export default [];\n",
+    );
+    expect(() =>
+      runNodeScript(tempRoot, "scripts/verify-eslint-config.mjs"),
+    ).toThrow(
+      /Retired workspace ESLint config must not exist: apps\/admin\/eslint\.config\.mjs/,
+    );
   });
 });
 

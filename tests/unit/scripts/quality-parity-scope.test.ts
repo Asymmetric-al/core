@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -30,7 +31,6 @@ import {
   oneTimeAdditions,
   readPending,
 } from "../../../scripts/verify/lint-pending.mts";
-import incumbent from "../../../tooling/quality/eslint-parity.json" with { type: "json" };
 import {
   policyFiles,
   removeFixture,
@@ -314,36 +314,22 @@ test(
   "keeps the full rule set and every parity path identical without the incumbent record",
   { timeout },
   () => {
-    const grouped = new Map<string, { files: string[]; rules: string[] }>();
+    expect(
+      existsSync(path.join(root, "tooling/quality/eslint-parity.json")),
+    ).toBe(false);
+    const groups = JSON.parse(
+      readFileSync(
+        path.join(root, "tooling/quality/parity-rules.json"),
+        "utf-8",
+      ),
+    ) as Array<{ files: string[]; rules: string[] }>;
     const expected = new Map<string, string[]>();
-    for (const entry of incumbent.rules) {
-      const { kind, name } = entry.mapping;
-      if (kind !== "oxlint" || !name) continue;
-      const files = [
-        ...new Set(
-          Object.values(entry.scopes)
-            .flat()
-            .filter((file): file is string => file !== undefined),
-        ),
-      ].sort();
-      expected.set(name, files);
-      const key = JSON.stringify(files);
-      const group = grouped.get(key) ?? { files, rules: [] };
-      group.rules.push(name);
-      grouped.set(key, group);
+    for (const group of groups) {
+      for (const name of group.rules) expected.set(name, group.files);
     }
     expect(expected.size).toBe(60);
     expect(parityPaths).toEqual(expected);
     expect(parityRules).toEqual(new Set(expected.keys()));
-    const groups = [...grouped.values()];
-    expect(
-      JSON.parse(
-        readFileSync(
-          path.join(root, "tooling/quality/parity-rules.json"),
-          "utf-8",
-        ),
-      ),
-    ).toEqual(groups);
     const legacy = groups.map(({ files, rules }) => ({
       files,
       excludeFiles: ["**/*.config.mjs"],
@@ -719,14 +705,8 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
     ).toEqual(["react/require-render-return", "typescript/no-require-imports"]);
   });
 
-  it("are checked in the five app config files that ESLint's parity paths leave out", () => {
-    expect(appConfigs).toEqual([
-      "apps/admin/eslint.config.mjs",
-      "apps/donor/eslint.config.mjs",
-      "apps/factory-console/eslint.config.mjs",
-      "apps/factory-console/postcss.config.mjs",
-      "apps/missionary/eslint.config.mjs",
-    ]);
+  it("are checked in the remaining app config file that parity paths leave out", () => {
+    expect(appConfigs).toEqual(["apps/factory-console/postcss.config.mjs"]);
   });
 
   it.each(reactShared)(

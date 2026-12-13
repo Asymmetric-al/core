@@ -21,6 +21,7 @@ export function createUiBridgeConfig({ workspace, rootDir } = {}) {
         "test-results/**",
         "scripts/**",
         "next-env.d.ts",
+        "**/app/(payload)/**/importMap.js",
         "**/public/maplibre/**",
       ],
     },

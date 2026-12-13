@@ -1,11 +1,15 @@
 // @vitest-environment jsdom
 
-import path from "node:path";
-
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ESLint } from "eslint";
+import { tmpdir } from "node:os";
 import { useContext, useRef } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import {
+  lintSamples,
+  policyFixture,
+  removeFixture,
+} from "../../fixtures/quality/launcher.ts";
 
 const routerMock = vi.hoisted(() => ({
   push: vi.fn(),
@@ -429,27 +433,39 @@ describe("Item 6e, 6f, 6g, 6i: ownApiFetch, lint rule, cross-app links, mail red
       OwnApiPathError,
     );
 
-    const eslint = new ESLint({
-      cwd: process.cwd(),
-      overrideConfigFile: path.join(process.cwd(), "eslint.config.mjs"),
-      overrideConfig: {
-        languageOptions: { parserOptions: { projectService: false } },
-      },
-    });
-    const [adminRes] = await eslint.lintText(
-      'export function f() { return fetch("/admin/api/x"); }',
-      { filePath: path.join(process.cwd(), "apps/admin/app/probe.ts") },
-    );
-    expect(
-      adminRes!.messages.some((m) => m.ruleId === "own-api/no-direct-call"),
-    ).toBe(true);
-    const [missRes] = await eslint.lintText(
-      'export function f() { return fetch("/missionary/api/x"); }',
-      { filePath: path.join(process.cwd(), "apps/missionary/app/probe.ts") },
-    );
-    expect(
-      missRes!.messages.some((m) => m.ruleId === "own-api/no-direct-call"),
-    ).toBe(true);
+    const directory = policyFixture();
+    try {
+      const findings = lintSamples(
+        directory,
+        new Map([
+          [
+            "apps/admin/app/probe.ts",
+            'export function f() { return fetch("/admin/api/x"); }',
+          ],
+          [
+            "apps/missionary/app/probe.ts",
+            'export function f() { return fetch("/missionary/api/x"); }',
+          ],
+        ]),
+        1,
+      );
+      expect(
+        findings.some(
+          (row) =>
+            row.filename === "apps/admin/app/probe.ts" &&
+            row.code === "own-api(no-direct-call)",
+        ),
+      ).toBe(true);
+      expect(
+        findings.some(
+          (row) =>
+            row.filename === "apps/missionary/app/probe.ts" &&
+            row.code === "own-api(no-direct-call)",
+        ),
+      ).toBe(true);
+    } finally {
+      removeFixture(tmpdir(), directory);
+    }
   });
 
   it("renders donor items in missionary AppSidebar as plain <a> to /donor-dashboard/* (never prefixed)", () => {

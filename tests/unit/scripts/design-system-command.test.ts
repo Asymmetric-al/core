@@ -21,8 +21,9 @@ describe("workspace-aware design-system lint command", () => {
       args: ["app/global-not-found.tsx", "--format", "json"],
     });
     expect(invocation.cwd).toBe(rootDir);
+    expect(invocation.args).toContain("--no-config-lookup");
     expect(invocation.args).toContain(
-      path.join(rootDir, "apps/donor/eslint.config.mjs"),
+      path.join(rootDir, "tooling/quality/eslint-ui.config.mjs"),
     );
     expect(invocation.args).toContain(
       path.join(rootDir, "apps/donor/app/global-not-found.tsx"),
@@ -137,12 +138,15 @@ describe("workspace-aware design-system lint command", () => {
         recursive: true,
       });
       await mkdir(path.join(temporary, "apps/donor"), { recursive: true });
+      await mkdir(path.join(temporary, "tooling/quality"), {
+        recursive: true,
+      });
       await writeFile(
         path.join(temporary, "tooling/eslint-config/suppressions.json"),
         "{}",
       );
       await writeFile(
-        path.join(temporary, "apps/donor/eslint.config.mjs"),
+        path.join(temporary, "tooling/quality/eslint-ui.config.mjs"),
         "export default [];",
       );
       const report = path.join(temporary, "report.json");

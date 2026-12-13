@@ -10,6 +10,20 @@ export function runFix(args: string[]): number {
     return 2;
   }
 
+  for (const target of paths) {
+    if (target.startsWith("-")) {
+      console.error(`Unsupported fix option: ${target}`);
+      return 2;
+    }
+    const resolved = path.resolve(process.cwd(), target);
+    if (resolved === root) {
+      console.error(
+        `Refusing broad target "${target}". Name specific files or subdirectories instead.`,
+      );
+      return 2;
+    }
+  }
+
   const lint = spawnSync(
     process.execPath,
     [path.join(root, "tooling/quality/lint.mts"), "--fix", ...paths],
@@ -30,6 +44,7 @@ export function runFix(args: string[]): number {
       "--no-error-on-unmatched-pattern",
       "--disable-nested-config",
       "--write",
+      "--",
       ...paths,
     ],
     {

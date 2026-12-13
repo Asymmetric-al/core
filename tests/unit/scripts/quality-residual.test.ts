@@ -83,13 +83,6 @@ async function errors(engine: ESLint, filePath: string, source: string) {
 test("the three JavaScript checks still reject the API workspace seed on the bridge", async () => {
   const file = "packages/api/src/owner.mjs";
   const expected = jsRules.map((rule) => `@typescript-eslint/${rule}`);
-  await expect(
-    errors(
-      new ESLint({ cwd: path.join(root, "packages/api") }),
-      path.join(root, file),
-      javascript,
-    ),
-  ).resolves.toEqual(expected);
   for (const rule of jsRules) {
     expect(codes(file)).not.toContain(`typescript(${rule})`);
     expect(codes("packages/api/src/owner.ts")).toContain(`typescript(${rule})`);
@@ -110,7 +103,7 @@ test.each([
   "tests/unit/probe.cjs",
   "tooling/probe.jsx",
   "probe.js",
-  "eslint.config.mjs",
+  "tooling/quality/eslint-residual.config.mjs",
   "apps/admin/next.config.mjs",
 ])("extends all three JavaScript checks to %s", async (file) => {
   await expect(errors(residual, file, javascript)).resolves.toEqual(
@@ -142,32 +135,21 @@ test("annotation mode is independent of the two compiler lint options", async ()
       /reactCompiler:\s*\{\s*compilationMode:\s*"annotation",?\s*\}/u,
     );
   }
-  const incumbent = new ESLint({
-    cwd: path.join(root, "apps/admin"),
-    overrideConfig: {
-      languageOptions: { parserOptions: { projectService: false } },
-    },
-  });
   for (const file of [
     "apps/admin/src/screen.jsx",
     "apps/admin/next.config.ts",
   ] as const) {
     const target = path.join(root, file);
-    for (const engine of [incumbent, residual]) {
-      const effective = effectiveConfig.parse(
-        await engine.calculateConfigForFile(target),
-      );
-      expect(hooks.map((rule) => effective.rules[rule])).toEqual([[2], [2]]);
-      await expect(errors(engine, target, seeds[file])).resolves.toEqual([]);
-    }
+    const effective = effectiveConfig.parse(
+      await residual.calculateConfigForFile(target),
+    );
+    expect(hooks.map((rule) => effective.rules[rule])).toEqual([[2], [2]]);
+    await expect(errors(residual, target, seeds[file])).resolves.toEqual([]);
     expect(
       codes(file).filter((code) => /\((?:config|gating)\)$/u.test(code)),
     ).toEqual([]);
   }
   const annotated = "apps/admin/src/annotated.tsx";
-  await expect(
-    errors(incumbent, path.join(root, annotated), seeds[annotated]),
-  ).resolves.toContain("react-hooks/purity");
   expect(codes(annotated)).toContain("react(purity)");
 });
 

@@ -436,9 +436,10 @@ async function main(args: string[]) {
     ? undefined
     : baseline(
         args[1] ??
-          (process.env.GITHUB_BASE_REF
-            ? `origin/${process.env.GITHUB_BASE_REF}`
-            : "origin/develop"),
+          (process.env.LINT_PENDING_BASE ||
+            (process.env.GITHUB_BASE_REF
+              ? `origin/${process.env.GITHUB_BASE_REF}`
+              : "origin/develop")),
       );
   const command = ["tooling/quality/lint.mts", "--typed", "--format", "json"];
   const audit = spawnSync(process.execPath, command, {

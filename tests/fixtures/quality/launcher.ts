@@ -13,7 +13,9 @@ import { fileURLToPath } from "node:url";
 
 import { z } from "zod";
 
-export const root = fileURLToPath(new URL("../../../", import.meta.url));
+export const root = import.meta.url.startsWith("file:")
+  ? resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
+  : process.cwd();
 export const policyFiles = [
   "oxlint.config.mts",
   "tooling/quality/parity-rules.json",

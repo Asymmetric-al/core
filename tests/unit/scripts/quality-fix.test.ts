@@ -1,0 +1,107 @@
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+
+import { afterEach, describe, expect, it } from "vitest";
+
+import {
+  policyFiles,
+  removeFixture,
+  root,
+  timeout,
+} from "../../fixtures/quality/launcher.ts";
+
+const directories: string[] = [];
+
+function createFixFixture() {
+  const directory = mkdtempSync(join(tmpdir(), "quality-fix-"));
+  directories.push(directory);
+  symlinkSync(
+    join(root, "node_modules"),
+    join(directory, "node_modules"),
+    "junction",
+  );
+  for (const file of [
+    ...policyFiles,
+    "tooling/quality/lint.mts",
+    "tooling/quality/fix.mts",
+    "tooling/quality/pending.json",
+    "oxfmt.config.mts",
+    "scripts/lib/format-options.mts",
+    ".prettierignore",
+    "package.json",
+  ]) {
+    mkdirSync(dirname(join(directory, file)), { recursive: true });
+    copyFileSync(join(root, file), join(directory, file));
+  }
+  execFileSync("git", ["init", "--quiet"], { cwd: directory });
+  return directory;
+}
+
+function runFix(cwd: string, args: string[]) {
+  const result = spawnSync(
+    process.execPath,
+    [join(cwd, "tooling/quality/fix.mts"), ...args],
+    {
+      cwd,
+      encoding: "utf-8",
+      env: { ...process.env, CORE_LINT_PARALLEL: "1" },
+      shell: false,
+      timeout: timeout - 10_000,
+    },
+  );
+  if (result.error) throw result.error;
+  return result;
+}
+
+afterEach(() => {
+  for (const directory of directories.splice(0)) {
+    removeFixture(tmpdir(), directory);
+  }
+});
+
+describe("tooling/quality/fix.mts", () => {
+  it("refuses an invocation with no target paths", () => {
+    const directory = createFixFixture();
+    const result = runFix(directory, []);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("bun run fix -- <paths...>");
+  });
+
+  it("refuses repository-wide dot targets", () => {
+    const directory = createFixFixture();
+    const result = runFix(directory, ["."]);
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain("Refusing broad target");
+  });
+
+  it(
+    "applies Oxlint safe fixes and Oxfmt formatting to named files",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const relative = "packages/lib/src/fix-probe.ts";
+      const target = join(directory, relative);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(
+        target,
+        "export const   probe = (x: number) => { let y = x + 1; return y; }\n",
+      );
+
+      const result = runFix(directory, [relative]);
+      expect(result.status, result.stderr + result.stdout).toBe(0);
+      const updated = readFileSync(target, "utf-8");
+      expect(updated).toContain("const y = x + 1;");
+      expect(updated).not.toContain("let y");
+      expect(updated).not.toContain("const   probe");
+    },
+  );
+});

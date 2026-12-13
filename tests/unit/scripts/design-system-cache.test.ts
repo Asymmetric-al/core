@@ -42,7 +42,8 @@ const sharedInputs = [
   "tooling/eslint-config/suppressions.json",
   "tooling/eslint-config/lint.mjs",
   "tooling/eslint-config/patches/@shadcn%2Flint@0.1.0.patch",
-  "eslint.config.mjs",
+  "oxlint.config.mts",
+  "tooling/quality/eslint-ui.config.mjs",
   "tsconfig.json",
   "tooling/typescript-config/base.json",
 ];
@@ -281,21 +282,21 @@ describe("design-system lint cache and selection", () => {
       "--filter=@asym/donor",
       "--cache=local:rw",
     ];
-    expect(run(root, process.execPath, command)).toContain("cache miss");
-    expect(run(root, process.execPath, command)).toContain("cache hit");
+    expect(run(root, process.execPath, command)).toContain("cache bypass");
+    expect(run(root, process.execPath, command)).toContain("cache bypass");
     write(
       root,
       "packages/ui/styles/globals.css",
       '@import "tailwindcss"; @theme { --color-background: #ffffff; }',
     );
     const failed = run(root, process.execPath, command, 1);
-    expect(failed).toContain("cache miss");
+    expect(failed).toContain("cache bypass");
     expect(failed).toContain("shadcn/no-raw-colors");
     expect(
       readFileSync(path.join(root, "apps/donor/consumer.tsx"), "utf8"),
     ).toBe('export const Consumer = () => <div className="bg-cache-proof" />;');
   });
-  it("reuses successful unchanged tasks and rechecks after a shared component change", () => {
+  it("always bypasses stale Turbo lint cache and rechecks after a shared component change", () => {
     const root = fixture();
     const command = [
       turboCli,
@@ -304,14 +305,14 @@ describe("design-system lint cache and selection", () => {
       "--filter=@asym/donor",
       "--cache=local:rw",
     ];
-    expect(run(root, process.execPath, command)).toContain("cache miss");
-    expect(run(root, process.execPath, command)).toContain("cache hit");
+    expect(run(root, process.execPath, command)).toContain("cache bypass");
+    expect(run(root, process.execPath, command)).not.toContain("cache hit");
     write(
       root,
       "packages/ui/components/shadcn/button-component.tsx",
       "changed owned component variant\n",
     );
-    expect(run(root, process.execPath, command)).toContain("cache miss");
+    expect(run(root, process.execPath, command)).toContain("cache bypass");
   });
 
   it("invalidates web consumers for shared inputs without invalidating unrelated backend lint", () => {
