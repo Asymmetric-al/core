@@ -151,4 +151,19 @@ describe("tooling/quality/fix.mts", () => {
     const combined = result.stdout + result.stderr;
     expect(combined.match(/no-unused-vars/g)).toHaveLength(1);
   });
+
+  it(
+    "prints pass-1 usage errors once and exits 2 for missing paths",
+    { timeout },
+    () => {
+      const directory = createFixFixture();
+      const missing = "packages/lib/src/missing-fix-probe.ts";
+
+      const result = runFix(directory, [missing]);
+      expect(result.status).toBe(2);
+      const combined = result.stdout + result.stderr;
+      expect(combined).toContain(missing);
+      expect(combined.match(/missing-fix-probe\.ts/g)).toHaveLength(1);
+    },
+  );
 });

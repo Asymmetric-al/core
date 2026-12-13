@@ -3040,4 +3040,6 @@ Applied on `chore/AL-2728-m1-spacing` from post-#3228 `develop` (`69202a4f23`):
   via `bun run skills:sync`, spaced three single-line clean fixtures in `quality-core-rules.test.ts` and
   `quality-tk1-scopes.test.ts`, added two-pass convergence in `tooling/quality/fix.mts` with dedicated convergence
   and single-report tests in `quality-fix.test.ts`, and shortened the new M1 test labels in
-  `quality-lint-scopes.test.ts` so none collide under Vitest truncation.
+  `quality-lint-scopes.test.ts` so none collide under Vitest truncation, refreshed `design-taste-frontend`
+  `treeHash` (`166cabd8da...`) and `adaptedFileHashes` in `docs/ai/skill-source-audit.json` plus
+  `docs/ai/skills-maintenance-log.md`, and added a missing-path pass-1 exit-2 test in `quality-fix.test.ts`.
