@@ -352,5 +352,5 @@ export async function receiptMailPayload(
     }
   }
 
-  return currentReceiptPayload(client, gift);
+  return await currentReceiptPayload(client, gift);
 }

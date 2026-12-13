@@ -105,7 +105,7 @@ vi.mock("@supabase/ssr", () => ({
             getSession: async () => {
               await beforeAfter();
 
-              return origGetSession();
+              return await origGetSession();
             },
           },
         };

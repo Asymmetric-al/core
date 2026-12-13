@@ -94,7 +94,7 @@ export async function runEveStrictAutoMergeTool(input: {
     runId: input.runId,
   } as const;
 
-  return executeEveStrictAutoMerge(mergeInput, {
+  return await executeEveStrictAutoMerge(mergeInput, {
     auditStore: createEveAuditStore(workerClient),
     consultPolicy: ({ identity: verifiedIdentity, targetKey }) =>
       executeEvePolicyTracerAsIdentity({

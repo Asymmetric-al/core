@@ -231,7 +231,7 @@ export async function sendAs(
   claims: Record<string, string>,
   init: { method?: string; body?: unknown } = {},
 ): Promise<Answer> {
-  return page.evaluate(
+  return await page.evaluate(
     async ({ path: target, claims: headers, method, body }) => {
       const response = await fetch(target, {
         method: method ?? "GET",
@@ -303,7 +303,7 @@ export async function recordReloadNotices(context: BrowserContext) {
 }
 
 export async function reloadNoticesSeen(page: Page): Promise<number> {
-  return page.evaluate(() =>
+  return await page.evaluate(() =>
     Number(sessionStorage.getItem("n2-on:notice") ?? "0"),
   );
 }

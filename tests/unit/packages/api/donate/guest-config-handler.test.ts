@@ -265,7 +265,7 @@ describe("AL-2681 part C fix round F6: an over-long name never takes the giving 
 
 describe("AL-2681 part C item zero, item 69: a recipient's name with a control character is never shown", () => {
   const answer = async (recipient: string) =>
-    (
+    await (
       await setup({
         rows: [
           {

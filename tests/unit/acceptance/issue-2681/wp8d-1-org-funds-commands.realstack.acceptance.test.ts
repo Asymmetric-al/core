@@ -85,7 +85,7 @@ describe.skipIf(!ADMIN_URL)(
       visibility: string | null = "hidden",
       publicNote: string | null = null,
     ) {
-      return asCaller(
+      return await asCaller(
         db,
         caller,
         "SELECT public.create_organization_fund($1, $2, $3, $4, $5, $6) AS r",

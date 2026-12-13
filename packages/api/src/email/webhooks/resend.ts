@@ -557,7 +557,7 @@ async function receiveInboundEvent(
   const emailId = getInboundEmailId(event);
 
   if (!emailId) {
-    return holdInbound(supabaseAdmin, input, null, null);
+    return await holdInbound(supabaseAdmin, input, null, null);
   }
 
   const context = { eventType: event.type, emailId };

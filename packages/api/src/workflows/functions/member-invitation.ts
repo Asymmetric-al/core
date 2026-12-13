@@ -92,7 +92,7 @@ export async function processMemberInvitation(
     minted.outcome === "already_minted" ||
     minted.inviter_user_id !== issuer
   ) {
-    return reconcileInvitation(ref);
+    return await reconcileInvitation(ref);
   }
 
   const outcome = await mailInvitationLink({
@@ -110,7 +110,7 @@ export async function processMemberInvitation(
     dispatch: { id: ref.id, host: minted.host },
   });
 
-  return outcome === "sent" ? "sent" : reconcileInvitation(ref);
+  return outcome === "sent" ? "sent" : await reconcileInvitation(ref);
 }
 
 async function reconcileInvitation(ref: ReturnType<typeof dispatchRef>) {
@@ -142,5 +142,5 @@ export const memberInvitationDispatch = inngest.createFunction(
     },
     concurrency: [{ key: "event.data.dispatchRequestId", limit: 1 }],
   },
-  async ({ event }) => processMemberInvitation(event.data, event.id),
+  async ({ event }) => await processMemberInvitation(event.data, event.id),
 );

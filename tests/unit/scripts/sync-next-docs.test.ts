@@ -218,7 +218,7 @@ describe("Next.js fallback docs sync", () => {
       operations,
       fileSystem: {
         mkdir: async (directory: string, options: { recursive: true }) =>
-          mkdir(await physical(directory), options),
+          await mkdir(await physical(directory), options),
         rm: async (file: string) => {
           operations.push(`rm ${label(file)}`);
           await rm(await physical(file));

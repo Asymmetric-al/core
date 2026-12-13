@@ -193,8 +193,8 @@ async function stamped(
   });
 
   return app === "admin"
-    ? adminModule.proxy(request)
-    : missionaryModule.proxy(request);
+    ? await adminModule.proxy(request)
+    : await missionaryModule.proxy(request);
 }
 
 function unstamped(app: "admin" | "missionary", path: string, init: Init = {}) {

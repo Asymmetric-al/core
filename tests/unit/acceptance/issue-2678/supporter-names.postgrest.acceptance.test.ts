@@ -187,7 +187,7 @@ async function api(
     headers?: Record<string, string>;
   } = {},
 ) {
-  return fetch(`${url}/${path}`, {
+  return await fetch(`${url}/${path}`, {
     method: init.method ?? (init.body === undefined ? "GET" : "POST"),
     headers: {
       apikey: init.key ?? anon!,

@@ -300,7 +300,7 @@ async function numberChallenges(page: Page) {
 }
 
 async function issuedTokens(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
+  return await page.evaluate(() => {
     const issued: unknown = Reflect.get(window, "__issuedTokens");
 
     return Array.isArray(issued)
@@ -1547,7 +1547,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
           let answered = 0;
           await page.context().route("**/api/donate", async (route) => {
             if (route.request().method() !== "POST") {
-              return route.continue();
+              return await route.continue();
             }
 
             const repeatCheck = states[Math.min(answered, states.length - 1)];
@@ -1557,7 +1557,7 @@ test.describe("Guest giving with the switch on (Level 1: Stripe.js stubbed at th
               await firstAnswer;
             }
 
-            return route.fulfill({
+            return await route.fulfill({
               status: 200,
               contentType: "application/json",
               body: JSON.stringify({ repeatCheck }),
@@ -2209,7 +2209,7 @@ test.describe("Level 2: the real Payment Element on Stripe TEST accounts", () =>
         await firstHeld;
       }
 
-      return route.continue();
+      return await route.continue();
     });
 
     const firstSent = page.waitForRequest(

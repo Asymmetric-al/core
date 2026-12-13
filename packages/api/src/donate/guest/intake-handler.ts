@@ -485,7 +485,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         return limit;
       }
 
-      return call(rpc, "begin_line_gift", {
+      return await call(rpc, "begin_line_gift", {
         p_host: host,
         p_entry_surface: "website",
         p_client_key: body.key,
@@ -540,13 +540,13 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       ) => {
         const answer = await step(name, extra);
 
-        return isNoDonorAccount(answer.error) ? noAccount() : answer;
+        return isNoDonorAccount(answer.error) ? await noAccount() : answer;
       };
 
       const attempted = await step("limit");
 
       if (isNoDonorAccount(attempted.error)) {
-        return noAccount();
+        return await noAccount();
       }
 
       const limit = limited(attempted);
@@ -569,7 +569,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
         }
 
         if (isNoDonorAccount(asked.error)) {
-          return noAccount();
+          return await noAccount();
         }
 
         if (
@@ -626,7 +626,7 @@ export function createGuestIntakeHandler(deps: GuestIntakeDeps) {
       }
 
       if (checked === "existing") {
-        return begin("begin");
+        return await begin("begin");
       }
 
       const cleared = await begin("checked_begin", { repeat_check: "clear" });

@@ -406,7 +406,7 @@ describe("the publication policy of a missionary path (AL-2680, WP7 pull request
         screen.getByRole("button", { name: "Publication policy for Lee" }),
       );
 
-      return screen.findByRole("dialog");
+      return await screen.findByRole("dialog");
     };
 
     let dialog = await open();

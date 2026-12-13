@@ -267,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
       await client.query("SET LOCAL ROLE tenant_guard");
       await client.query("SELECT tenant_guard.enter($1::uuid)", [tenant]);
 
-      return launch(client, sql, params);
+      return await launch(client, sql, params);
     }
 
     const CORE = "SELECT tenant_guard.money_apply_payment_event($1::uuid) AS r";

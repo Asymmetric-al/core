@@ -171,7 +171,7 @@ async function listUsers(
   sessionRows = memberships;
   const { GET } = await import("../../../../packages/api/src/admin/users");
 
-  return GET(
+  return await GET(
     new NextRequest("http://localhost:3030/api/admin/users", {
       headers: {
         ...scopeHeaders,
@@ -311,7 +311,7 @@ describe("Eve governance operator route", () => {
 
     const identity = await identityCookie([IN_SECOND]);
 
-    return PATCH(
+    return await PATCH(
       new NextRequest("http://localhost:3030/api/eve/governance", {
         method: "PATCH",
         headers: {

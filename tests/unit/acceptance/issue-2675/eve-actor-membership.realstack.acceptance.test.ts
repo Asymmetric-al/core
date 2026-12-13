@@ -171,7 +171,7 @@ describe.skipIf(!ADMIN_URL)("Eve actor checks read membership (R1)", () => {
       "select state_version from public.eve_governance_state where id = 'global'",
     );
 
-    return asService(
+    return await asService(
       `select public.set_eve_release_safety_control($1::uuid, $6::text, $2::bigint,
          'incident drill', gen_random_uuid(), $3::text, $4::uuid, $5::text,
          'authenticated_admin', $3::text)`,

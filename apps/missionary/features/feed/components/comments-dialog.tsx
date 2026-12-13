@@ -88,7 +88,7 @@ export function CommentsDialog({
         throw new Error("Failed to fetch comments");
       }
 
-      return res.json();
+      return await res.json();
     },
     enabled: open,
     staleTime: 30_000,
@@ -106,7 +106,7 @@ export function CommentsDialog({
         throw new Error("Failed to add comment");
       }
 
-      return res.json();
+      return await res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["comments", postId] });

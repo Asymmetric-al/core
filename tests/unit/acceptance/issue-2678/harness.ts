@@ -333,7 +333,7 @@ export async function settlesWithoutWaiting<T>(
 
   for (;;) {
     if (settled) {
-      return tracked;
+      return await tracked;
     }
 
     const r = await observer.query(BLOCKED, [waiter, holder]);

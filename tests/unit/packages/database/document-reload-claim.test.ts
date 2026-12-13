@@ -31,7 +31,7 @@ async function newDocument(how?: NavigationTimingType) {
       : [],
   );
 
-  return import("../../../../packages/database/document-reload-claim");
+  return await import("../../../../packages/database/document-reload-claim");
 }
 
 beforeEach(() => {

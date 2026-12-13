@@ -21,7 +21,7 @@ let javascript: string;
 let css: string;
 
 async function waitForFixtureAnimations(fixture: Locator) {
-  return fixture.evaluate(async (element) => {
+  return await fixture.evaluate(async (element) => {
     let finishedAnimations = 0;
 
     while (true) {
@@ -47,7 +47,7 @@ async function measureTextContrast(
   page: Page,
   selector = '[data-slot="alert-title"], [data-slot="alert-description"], [data-slot="avatar-fallback"], [data-slot="avatar-group-count"], [data-slot="field-label"], [data-slot="field-error"], [data-slot="field-description"], [data-slot="field"] input',
 ) {
-  return page.evaluate((selector) => {
+  return await page.evaluate((selector) => {
     const context = document.createElement("canvas").getContext("2d")!;
 
     const channels = (color: string) => {

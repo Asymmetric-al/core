@@ -208,7 +208,7 @@ async function loadChangedFiles(
     throw new Error("Safe fixes do not support symbolic links.");
   }
 
-  return Promise.all(
+  return await Promise.all(
     expected.map(async (path) => {
       const fileStatus = status.get(path)!;
 
@@ -290,7 +290,7 @@ export async function runEveGithubOperatorTool(input: {
     tenantId,
   });
 
-  return executeEveGithubOperation(
+  return await executeEveGithubOperation(
     {
       accountableTrigger: input.accountableTrigger,
       actorProfileId,

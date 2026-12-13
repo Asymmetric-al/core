@@ -146,7 +146,7 @@ describe("issue #2066 — --help (addendum item 3)", () => {
       inspectSurface: async (surfaceId: string) => {
         calls.push(`${detector.detectorId}:${surfaceId}`);
 
-        return detector.inspectSurface(surfaceId);
+        return await detector.inspectSurface(surfaceId);
       },
     }));
 
@@ -310,7 +310,7 @@ describe("issue #2066 — DC4 stopped output", () => {
     fixture.seedStorageObject("acceptance-bucket/acceptance-object.bin");
     fixture.activeJobs = 1;
 
-    return runCommand({
+    return await runCommand({
       argv: [],
       env: LOCAL_TARGET_ENV,
       detectors: buildFixtureDetectors(fixture),

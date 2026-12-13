@@ -185,7 +185,7 @@ export function serviceClient(url: string, session?: SessionContext) {
             const sets = keys.map((k, i) => `${k} = $${i + 1}`).join(", ");
             const where = whereOf(filters, values);
 
-            return c.query(
+            return await c.query(
               `UPDATE public.${ident(table)} SET ${sets} ${where}${projection}`,
               values,
             );
@@ -207,7 +207,7 @@ export function serviceClient(url: string, session?: SessionContext) {
                 }`
               : "";
 
-          return c.query(
+          return await c.query(
             `INSERT INTO public.${ident(table)} (${keys.join(", ")}) VALUES (${slots})${conflict}${projection}`,
             values,
           );
@@ -487,7 +487,7 @@ export function receiptClockClient(
     rpc: async (name: string, args: Record<string, unknown> = {}) =>
       name === "mail_receipt_clock"
         ? { data: await readClock(), error: null }
-        : client.rpc(name, args),
+        : await client.rpc(name, args),
   };
 }
 
@@ -688,7 +688,7 @@ export function provider(steps: Step[] = []) {
       throw step;
     }
 
-    return typeof step === "function" ? step() : step;
+    return typeof step === "function" ? await step() : step;
   };
 
   return { calls, send };
@@ -713,7 +713,7 @@ export function mailDeps(
       const { evaluateEmailConsentRecord } =
         await import("../../../../packages/api/src/email/consent");
 
-      return evaluateEmailConsentRecord({
+      return await evaluateEmailConsentRecord({
         supabaseAdmin: client as never,
         tenantId: input.tenantId,
         email: input.email,

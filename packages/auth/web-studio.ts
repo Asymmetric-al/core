@@ -235,7 +235,7 @@ async function cookieKey(secret: string): Promise<CryptoKey> {
     ["deriveKey"],
   );
 
-  return crypto.subtle.deriveKey(
+  return await crypto.subtle.deriveKey(
     {
       name: "HKDF",
       hash: "SHA-256",

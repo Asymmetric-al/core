@@ -99,7 +99,7 @@ describe.skipIf(!ADMIN_URL)(
       serverNow: number,
       refuses: boolean,
     ) {
-      return verifyAndRecordLiveProofs({
+      return await verifyAndRecordLiveProofs({
         domain: domainRecordSchema.parse(await w.domainRecord(org)),
         actor: {
           kind: "human",

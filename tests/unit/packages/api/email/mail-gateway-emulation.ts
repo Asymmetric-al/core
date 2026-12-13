@@ -144,7 +144,7 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
       key = `${key}/after/${String(prior.id)}`;
       resendOf = String(prior.id);
     } else if (prior) {
-      return repairAnswer(world, prior);
+      return await repairAnswer(world, prior);
     }
   }
 
@@ -161,7 +161,7 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
       return refuse("23505", "mail_key_conflict");
     }
 
-    return repairAnswer(world, existing);
+    return await repairAnswer(world, existing);
   }
 
   const status =
@@ -221,7 +221,7 @@ async function open(world: MailWorld, args: Row): Promise<Answer> {
       return refuse("23505", "mail_key_conflict");
     }
 
-    return repairAnswer(world, raced);
+    return await repairAnswer(world, raced);
   }
 
   row.id = `mail-${world.logs.length + 1}`;
@@ -560,19 +560,19 @@ export async function mailRpc(
     }
 
     case "mail_delivery_open_anchored": {
-      return open(world, args);
+      return await open(world, args);
     }
 
     case "mail_delivery_claim_anchored": {
-      return claim(world, args);
+      return await claim(world, args);
     }
 
     case "mail_delivery_settle_anchored": {
-      return settle(world, args);
+      return await settle(world, args);
     }
 
     case "mail_delivery_repair_anchored": {
-      return repair(world, args);
+      return await repair(world, args);
     }
 
     case "mail_suppression_key":

@@ -209,7 +209,10 @@ describe("issue #2067 addendum 4 — criterion 9 (m3): --out must resolve inside
 
 describe("issue #2067 addendum 4 — criterion 9 (m3): --verify rejects proof paths outside docs/ops/document-cutover/proofs/", () => {
   async function verify(target: string) {
-    return runCommand({ argv: ["--verify", target], env: LOCAL_TARGET_ENV });
+    return await runCommand({
+      argv: ["--verify", target],
+      env: LOCAL_TARGET_ENV,
+    });
   }
 
   it("criterion 9: an exact copy of a valid proof outside the proofs directory (OS temp dir) fails --verify, while the original passes", async () => {

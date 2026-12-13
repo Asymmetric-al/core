@@ -369,7 +369,7 @@ export async function runProviderOperation({
   const checked = claimedSchema.safeParse(body);
 
   if (!checked.success || !sendable(checked.data, operationId)) {
-    return finish(false, {
+    return await finish(false, {
       result: "not_performed",
       errorCode: "pre_send_refused",
     });
@@ -387,7 +387,7 @@ export async function runProviderOperation({
   const remaining = remainingMs();
 
   if (!(remaining >= MIN_SEND_MS)) {
-    return finish(false, { ...BUDGET_SPENT });
+    return await finish(false, { ...BUDGET_SPENT });
   }
 
   let answer: PaymentProviderAnswer;
@@ -434,7 +434,7 @@ export async function runProviderOperation({
     answer = { result: "unknown", errorCode: "adapter_fault" };
   }
 
-  return finish(
+  return await finish(
     !(
       answer.result === BUDGET_SPENT.result &&
       answer.errorCode === BUDGET_SPENT.errorCode

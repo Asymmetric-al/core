@@ -638,7 +638,7 @@ async function takePageCopies(page: Page) {
       }
     });
 
-  return page.evaluate(() => {
+  return await page.evaluate(() => {
     const store = window as unknown as { __asymReceived?: PageCopy[] };
     const copies = (store.__asymReceived ?? []).map((copy) => ({ ...copy }));
     store.__asymReceived = [];
@@ -2430,7 +2430,7 @@ const CLIPBOARD = "_payloadClipboard";
 async function clipboardOf(page: Page) {
   await page.waitForLoadState("load");
 
-  return page
+  return await page
     .evaluate((key) => localStorage.getItem(key), CLIPBOARD)
     .catch(() => undefined);
 }
@@ -2484,7 +2484,7 @@ async function lockCount(page: Page, id: string) {
 }
 
 async function restoreFrom(page: Page, version: string) {
-  return page.evaluate(async (versionId) => {
+  return await page.evaluate(async (versionId) => {
     const response = await fetch(
       `/web-studio/api/pages/versions/${versionId}?draft=true`,
       { method: "POST", headers: { "content-type": "application/json" } },
@@ -2848,7 +2848,7 @@ test("@cms Payload's copy-and-paste store is empty after a change of organizatio
 });
 
 async function storedIn(tab: Page) {
-  return tab.evaluate((key) => localStorage.getItem(key), CLIPBOARD);
+  return await tab.evaluate((key) => localStorage.getItem(key), CLIPBOARD);
 }
 
 const signInPage = (url: URL) => url.pathname === "/login";
@@ -2866,7 +2866,7 @@ async function holdPageLoads(page: Page, matches: (url: URL) => boolean) {
       await released;
     }
 
-    return route.fallback();
+    return await route.fallback();
   });
 
   return release;
@@ -3103,13 +3103,13 @@ test("@cms what was copied in another tab while the organization choice was on i
     (url) => url.pathname === "/web-studio/organization",
     async (route) => {
       if (route.request().method() !== "POST") {
-        return route.continue();
+        return await route.continue();
       }
 
       posted();
       await held;
 
-      return route.continue();
+      return await route.continue();
     },
   );
 

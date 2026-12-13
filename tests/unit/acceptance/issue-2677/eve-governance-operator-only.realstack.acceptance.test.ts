@@ -230,7 +230,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     const emergencyOff = async (who: Caller, aal: Aal) =>
-      as(
+      await as(
         who,
         aal,
         "SELECT public.engage_eve_emergency_off($1::bigint, 'Incident drill') AS r",

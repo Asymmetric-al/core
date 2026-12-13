@@ -587,14 +587,14 @@ async function encodeImageFormat(
   quality: number,
 ): Promise<Buffer> {
   if (mimeType === "image/jpeg") {
-    return pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
+    return await pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
   }
 
   if (mimeType === "image/webp") {
-    return pipeline.webp({ quality }).toBuffer();
+    return await pipeline.webp({ quality }).toBuffer();
   }
 
-  return pipeline.png({ compressionLevel: 9 }).toBuffer();
+  return await pipeline.png({ compressionLevel: 9 }).toBuffer();
 }
 
 async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
@@ -1146,7 +1146,7 @@ export async function finalizeMediaUpload(
 
   const stagingPath = buildMediaStagingKey(tenantId, assetId);
 
-  return withMediaTransformSlot(async () => {
+  return await withMediaTransformSlot(async () => {
     const current = await fetchMediaAssetRow(admin, tenantId, assetId);
 
     if (!current) {
@@ -1613,14 +1613,14 @@ export async function readMediaVariant(
   const assetId = requireValidUuid(input.assetId);
   await requireReadableMedia(auth, tenantId, assetId, input.sessionClient);
 
-  return readVariantBytes(tenantId, input, "exact");
+  return await readVariantBytes(tenantId, input, "exact");
 }
 
 export async function readPublicMediaVariant(
   tenantId: string,
   input: ReadVariantInput,
 ): Promise<ReadMediaVariantResult> {
-  return readVariantBytes(requireValidUuid(tenantId), input, "at-most");
+  return await readVariantBytes(requireValidUuid(tenantId), input, "at-most");
 }
 
 async function readVariantBytes(
@@ -2112,7 +2112,7 @@ export async function runMediaPurgeAndSweep(options?: {
   limit?: number;
   ttlSeconds?: number;
 }): Promise<MediaPurgeRunSummary> {
-  return executeMediaPurgeAndSweep({
+  return await executeMediaPurgeAndSweep({
     limit: options?.limit,
     ttlSeconds: options?.ttlSeconds,
     disposableTenantId: null,
@@ -2124,7 +2124,7 @@ export async function runDisposableMediaPurgeAndSweep(options: {
   limit?: number;
   ttlSeconds?: number;
 }): Promise<MediaPurgeRunSummary> {
-  return executeMediaPurgeAndSweep({
+  return await executeMediaPurgeAndSweep({
     limit: options.limit,
     ttlSeconds: options.ttlSeconds,
     disposableTenantId: requireValidUuid(options.tenantId),
@@ -2147,7 +2147,7 @@ export async function backfillLegacyDonorAvatars(options?: {
   const { runLegacyDonorAvatarBackfill } =
     await import("./donor-avatar-backfill");
 
-  return runLegacyDonorAvatarBackfill(requireMediaAdminClient(), options);
+  return await runLegacyDonorAvatarBackfill(requireMediaAdminClient(), options);
 }
 
 export async function uploadEveReplayArtifactObject(
@@ -2163,7 +2163,7 @@ export async function uploadEveReplayArtifactObject(
   const { runUploadEveReplayArtifactObject } =
     await import("./eve-replay-artifact-store");
 
-  return runUploadEveReplayArtifactObject(
+  return await runUploadEveReplayArtifactObject(
     requireMediaAdminClient(),
     tenantId,
     input,
@@ -2181,7 +2181,7 @@ export async function removeEveReplayArtifactObject(
   const { runRemoveEveReplayArtifactObject } =
     await import("./eve-replay-artifact-store");
 
-  return runRemoveEveReplayArtifactObject(
+  return await runRemoveEveReplayArtifactObject(
     requireMediaAdminClient(),
     tenantId,
     input,
@@ -2201,7 +2201,7 @@ export async function createEveReplayArtifactSignedUrl(
   const { runCreateEveReplayArtifactSignedUrl } =
     await import("./eve-replay-artifact-store");
 
-  return runCreateEveReplayArtifactSignedUrl(
+  return await runCreateEveReplayArtifactSignedUrl(
     requireMediaAdminClient(),
     tenantId,
     input,
@@ -2215,7 +2215,7 @@ export async function removeExpiredEveReplayArtifactObject(input: {
   const { runRemoveExpiredEveReplayArtifactObject } =
     await import("./eve-replay-artifact-store");
 
-  return runRemoveExpiredEveReplayArtifactObject(
+  return await runRemoveExpiredEveReplayArtifactObject(
     requireMediaAdminClient(),
     input,
   );

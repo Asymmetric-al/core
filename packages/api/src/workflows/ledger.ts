@@ -512,7 +512,7 @@ async function dispatchClaimedRequest(
       isInboundRequest(current) &&
       !(await ownsInboundHandoff(deps.client, current))
     ) {
-      return retireSupersededInbound(deps.client, current);
+      return await retireSupersededInbound(deps.client, current);
     }
 
     if (resume) {

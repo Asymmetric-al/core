@@ -986,7 +986,7 @@ describe("the operator domains panel reads its routes' answers through their sch
         );
       }
 
-      return new Promise((resolve) => {
+      return await new Promise((resolve) => {
         answers.push((body) => resolve(jsonResponse(body)));
       });
     });

@@ -40,7 +40,7 @@ async function correctFund(
   fundId: string,
   idempotencyKey?: string,
 ) {
-  return applyContributionCorrection({
+  return await applyContributionCorrection({
     supabaseAdmin: stub(state),
     tenantId: TENANT_ID,
     contributionId: DONATION_ID,

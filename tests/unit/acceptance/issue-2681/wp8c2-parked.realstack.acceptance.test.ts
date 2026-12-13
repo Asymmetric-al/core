@@ -122,7 +122,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
       )
     ).rows[0];
 
-    return storeEvent(db, side, {
+    return await storeEvent(db, side, {
       pi,
       type,
       amount,
@@ -245,7 +245,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         expect(cleared.ok, cleared.message).toBe(true);
 
         const post = async () =>
-          asCaller(
+          await asCaller(
             db,
             admin,
             "select public.approve_and_post_staged_gift($1,$2,$3,$4,$5) r",
@@ -1311,7 +1311,7 @@ describe.skipIf(!ADMIN_URL)("staff resolution of parked provider work", () => {
         const e = await evidence(A, op.id, pi);
         const lease = await claimEvent(db, e.id);
 
-        return apply(db, e.id, Number(lease.attempt));
+        return await apply(db, e.id, Number(lease.attempt));
       };
 
       const original = await deliver();

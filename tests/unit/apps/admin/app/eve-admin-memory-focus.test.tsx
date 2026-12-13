@@ -171,7 +171,7 @@ describe("Eve memory entry inline edit focus", () => {
       "fetch",
       vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) =>
         init?.method === "DELETE"
-          ? new Promise((resolve) => {
+          ? await new Promise((resolve) => {
               resolveDelete = resolve;
             })
           : ok(createView()),

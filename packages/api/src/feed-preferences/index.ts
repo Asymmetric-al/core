@@ -174,7 +174,7 @@ function donorLookupFailure(lookup: AuthenticatedDonorLookup) {
 }
 
 async function readRequestBody(request: Request) {
-  return readJsonBodyOrNull(request);
+  return await readJsonBodyOrNull(request);
 }
 
 function parseFeedPreferencesUpdate(body: unknown) {

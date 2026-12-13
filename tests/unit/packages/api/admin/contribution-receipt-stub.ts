@@ -1381,7 +1381,7 @@ export function stub(state: State): AdminSupabaseClient {
       }
 
       if (name === "claim_correction_receipt_snapshot") {
-        return runClaimCorrectionReceiptSnapshotStub(state, args);
+        return await runClaimCorrectionReceiptSnapshotStub(state, args);
       }
 
       if (name === "check_correction_receipt_claim_current") {
@@ -1497,7 +1497,7 @@ export async function correct(
   idempotencyKey?: string,
   expectedRevision?: string,
 ) {
-  return applyContributionCorrection({
+  return await applyContributionCorrection({
     supabaseAdmin: stub(state),
     tenantId: TENANT_ID,
     contributionId: DONATION_ID,

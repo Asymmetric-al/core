@@ -287,7 +287,7 @@ function stubStudioFetch(
 
       if (override != null) {
         if (typeof (override as { then?: unknown }).then === "function") {
-          return override as Promise<unknown>;
+          return await (override as Promise<unknown>);
         }
 
         return jsonOk(override);
@@ -367,7 +367,7 @@ async function openMoreActions() {
     screen.getByRole("button", { name: /more email template actions/i }),
   );
 
-  return screen.findByRole("menu");
+  return await screen.findByRole("menu");
 }
 
 async function closeMenu(menu: HTMLElement) {

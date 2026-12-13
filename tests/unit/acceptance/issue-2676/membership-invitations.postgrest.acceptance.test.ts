@@ -61,7 +61,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         headers["x-asym-assignment"] = options.assignment;
       }
 
-      return fetch(`${url}/${path}`, {
+      return await fetch(`${url}/${path}`, {
         method: options?.method ?? (options?.body ? "POST" : "GET"),
         headers,
         body: options?.body ? JSON.stringify(options.body) : undefined,

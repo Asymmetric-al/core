@@ -2467,75 +2467,9 @@
   },
   {
     "rule": "typescript/return-await",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 94
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 4
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 3
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 10
-  },
-  {
-    "rule": "typescript/return-await",
     "workspace": "packages/api",
     "task": "RS-packages-api",
-    "count": 120
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "packages/auth",
-    "task": "RS-packages-auth",
-    "count": 7
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 26
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "packages/eve-runtime",
-    "task": "RS-packages-eve-runtime",
-    "count": 24
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 3
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 1
-  },
-  {
-    "rule": "typescript/return-await",
-    "workspace": "tests",
-    "task": "RS-tests",
-    "count": 185
+    "count": 12
   },
   {
     "rule": "typescript/strict-boolean-expressions",

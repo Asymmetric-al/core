@@ -92,7 +92,7 @@ export function useUpsertLocation() {
         method: "POST",
       });
 
-      return parseJsonResponse<{ location: Location }>(response);
+      return await parseJsonResponse<{ location: Location }>(response);
     },
     onSuccess: () => invalidateAdminLocationCaches(queryClient),
   });

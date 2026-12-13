@@ -55,7 +55,7 @@ async function postContributionOperation(input: {
   expectedRevision?: string | null;
   expectedStagedGiftUpdatedAt?: string | null;
 }) {
-  return writeRouteWithRefusal(
+  return await writeRouteWithRefusal(
     () =>
       ownApiFetch("/api/admin/contribution-operations/actions", {
         body: JSON.stringify({

@@ -294,7 +294,7 @@ async function serveSignedIn(
     return emptyResponse(404);
   }
 
-  return serveVariant(
+  return await serveVariant(
     request,
     authContext as AuthenticatedContext,
     scopedClient,
@@ -310,7 +310,7 @@ async function admitPublicMedia(host: string, assetId: string) {
     return null;
   }
 
-  return withinPublicReadDeadline((signal) =>
+  return await withinPublicReadDeadline((signal) =>
     client
       .rpc("admit_public_media", { p_host: host, p_asset_id: assetId })
       .abortSignal(signal),
@@ -406,7 +406,7 @@ export async function GET(
   routeContext: MediaRouteContext,
 ): Promise<NextResponse> {
   if (isOrganizationNameRequest(request)) {
-    return servePublic(request, routeContext);
+    return await servePublic(request, routeContext);
   }
 
   void request.headers.get("cookie");
@@ -470,7 +470,7 @@ export async function GET(
   const access = parseMediaAccessRow(accessRows);
 
   if (!access) {
-    return serveSignedIn(request, sessionClient, assetId, rawVariant);
+    return await serveSignedIn(request, sessionClient, assetId, rawVariant);
   }
 
   const authContext = await getAuthContext(request, {
@@ -499,5 +499,11 @@ export async function GET(
     return emptyResponse(404);
   }
 
-  return serveVariant(request, authContext, sessionClient, assetId, rawVariant);
+  return await serveVariant(
+    request,
+    authContext,
+    sessionClient,
+    assetId,
+    rawVariant,
+  );
 }

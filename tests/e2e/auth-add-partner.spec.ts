@@ -38,7 +38,7 @@ function onMissionaryProject() {
 }
 
 async function stored() {
-  return withOwner(env!, async (db) => {
+  return await withOwner(env!, async (db) => {
     const donors = await db.query<{
       id: string;
       name: string;
@@ -170,7 +170,7 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
 
     const loseTheAnswer = async (route: Route) => {
       if (route.request().method() !== "POST") {
-        return route.fallback();
+        return await route.fallback();
       }
 
       const reached = await route.fetch();

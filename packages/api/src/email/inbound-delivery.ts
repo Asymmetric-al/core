@@ -180,7 +180,7 @@ export async function dispatchInboundMessage(
     : null;
 
   if (linked) {
-    return dispatchLinkedRequest(client, dispatcher, linked, true);
+    return await dispatchLinkedRequest(client, dispatcher, linked, true);
   }
 
   const earlier = await client
@@ -214,7 +214,7 @@ export async function dispatchInboundMessage(
         ? providerKey
         : `inbound-email-row/${rowId}`;
 
-    return requestWorkflowDispatch(
+    return await requestWorkflowDispatch(
       { client, dispatcher },
       {
         tenantId,
@@ -239,7 +239,7 @@ export async function dispatchInboundMessage(
     throw new Error("inbound_dispatch_history_failed: missing request");
   }
 
-  return dispatchWithWorkClaim(
+  return await dispatchWithWorkClaim(
     { client, dispatcher },
     previous,
     "inbound-email-resume",

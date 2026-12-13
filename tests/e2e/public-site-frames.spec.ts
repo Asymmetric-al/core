@@ -31,7 +31,7 @@ let world: FrameWorld;
 const at = (path: string) => `${releaseOrigin(world.host)}${path}`;
 
 async function giveAddresses(scope: Locator) {
-  return scope
+  return await scope
     .locator('a[href*="/checkout"]')
     .evaluateAll((links) => links.map((link) => link.getAttribute("href")));
 }

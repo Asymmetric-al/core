@@ -609,7 +609,7 @@ describe.skipIf(!ADMIN_URL)(
         });
       }
 
-      const sql = async (text: string) => (await copy.db()).query(text);
+      const sql = async (text: string) => await (await copy.db()).query(text);
 
       it("passes on the migrated chain", () => {
         const r = gate();

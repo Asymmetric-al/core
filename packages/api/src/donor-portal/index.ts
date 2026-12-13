@@ -77,7 +77,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     }
   }
 
-  return getDonorPortal(request);
+  return await getDonorPortal(request);
 }
 
 export const PATCH = withOperation(

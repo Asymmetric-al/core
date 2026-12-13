@@ -36,7 +36,7 @@ function answering(path: string, load: Answer, change?: Answer) {
       const url = input instanceof Request ? input.url : String(input);
 
       if (!url.endsWith(path)) {
-        return new Promise<Response>(() => {});
+        return await new Promise<Response>(() => {});
       }
 
       const method =

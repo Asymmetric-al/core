@@ -75,14 +75,14 @@ export const PUT: RequestHandler = async (request, context) => {
     request.headers.has("x-inngest-signature") ||
     !carriesReleaseProof(request, process.env.VERCEL_AUTOMATION_BYPASS_SECRET)
   ) {
-    return signed.PUT(request, context);
+    return await signed.PUT(request, context);
   }
 
   if (!released || !serveOrigin) {
     return unavailable("job_sync_origin_unset");
   }
 
-  return released.PUT(
+  return await released.PUT(
     new NextRequest(new URL(servePath, serveOrigin), { method: "PUT" }),
     context,
   );

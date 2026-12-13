@@ -122,9 +122,11 @@ describe.skipIf(!ADMIN_URL)(
         const checked = await attempt(db, "SET CONSTRAINTS ALL IMMEDIATE");
 
         return checked.ok
-          ? attempt(db, "SELECT id FROM public.posted_gifts WHERE id = $1", [
-              gift,
-            ])
+          ? await attempt(
+              db,
+              "SELECT id FROM public.posted_gifts WHERE id = $1",
+              [gift],
+            )
           : checked;
       };
 

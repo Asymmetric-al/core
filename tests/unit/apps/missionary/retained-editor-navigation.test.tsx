@@ -163,7 +163,7 @@ it("clears composer content and exposes unavailable read access after a feed den
     target: { value: "Private writing" },
   });
   fetchMock.mockResolvedValueOnce(response({ error: "Access removed" }, 403));
-  await act(async () => feed.reloadPosts());
+  await act(async () => await feed.reloadPosts());
   expect(feed.canRead).toBe(false);
   expect(feed.postContent).toBe("");
   expect(feed.hasUnsavedWriting).toBe(false);
@@ -251,7 +251,7 @@ it("restores missionary profile edits after five routes and a failed save", asyn
     target: { value: "Paris" },
   });
   fetchMock.mockResolvedValueOnce(response({ error: "Conflict" }, 409));
-  await act(async () => profile.handleSave());
+  await act(async () => await profile.handleSave());
 
   for (let route = 1; route <= 5; route += 1) {
     view.rerender(<p>Route {route}</p>);
@@ -353,7 +353,7 @@ it("saves the retained revision when an old profile drain continues after remoun
       patches.push(JSON.parse(String(init.body)));
 
       if (patches.length === 1) {
-        return new Promise<Response>((resolve) => {
+        return await new Promise<Response>((resolve) => {
           resolveFirst = resolve;
         });
       }
@@ -407,7 +407,7 @@ it("does not dispatch a queued publish after the composer is discarded", async (
     if (init?.method === "PATCH") {
       patches.push(JSON.parse(String(init.body)));
 
-      return new Promise<Response>((resolve) => {
+      return await new Promise<Response>((resolve) => {
         resolveAutosave = resolve;
       });
     }

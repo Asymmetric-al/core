@@ -99,7 +99,7 @@ describe("release job: Vercel steps", () => {
     const request = vi.fn(async (input: URL | string) =>
       new URL(String(input)).pathname === PROBE_FIXTURE_PATH
         ? new Response(null, { status: 401 })
-        : health(input),
+        : await health(input),
     );
 
     const outcome = await deployRelease({

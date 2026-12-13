@@ -90,7 +90,7 @@ beforeEach(() => {
         return json(500, { error: "unavailable" });
       }
 
-      return new Promise<Response>((resolve) => {
+      return await new Promise<Response>((resolve) => {
         answerDrafts = resolve;
       });
     }

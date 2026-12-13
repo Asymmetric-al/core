@@ -364,7 +364,9 @@ export async function sessionSignalOfCookies(
 
   const sessionId = sessionIdOf(policy, jar);
 
-  return typeof sessionId === "string" ? sessionSignalFor(sessionId) : null;
+  return typeof sessionId === "string"
+    ? await sessionSignalFor(sessionId)
+    : null;
 }
 
 async function companions(

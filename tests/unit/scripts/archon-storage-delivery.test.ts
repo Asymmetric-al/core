@@ -210,7 +210,7 @@ const publish = async (branch = "factory/12-fixture") => {
   const { publishCandidate } =
     await import("../../../scripts/archon-factory/pack/.shared/publication.mjs");
 
-  return publishCandidate(state.round, { branch, candidate: HEAD });
+  return await publishCandidate(state.round, { branch, candidate: HEAD });
 };
 
 const readiness = () =>

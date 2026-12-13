@@ -103,8 +103,8 @@ export function moneyFixture() {
 
   async function call(c: GiftCase): Promise<Attempt> {
     return c.caller === "guest"
-      ? begin(db, request(c))
-      : signedInStep(db, request(c), "begin");
+      ? await begin(db, request(c))
+      : await signedInStep(db, request(c), "begin");
   }
 
   async function setup() {

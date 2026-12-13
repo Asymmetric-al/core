@@ -208,7 +208,7 @@ describe.skipIf(!ADMIN_URL)(
       const tenant = id[opts.tenant ?? "TA"]!;
       const target = id[row] ?? row;
 
-      return call(
+      return await call(
         who,
         `select public.change_membership_role('${tenant}', '${target}', ${lit(to.role)}, ${lit(to.staff ?? null)}, ${to.admin ?? false}, ${lit(reason)}, ${await tokenOf(target)}) as r`,
         { "x-asym-tenant": tenant },

@@ -29,7 +29,7 @@ export const POST = withNoStore(
       });
 
       if (error) {
-        return commandRefusal(
+        return await commandRefusal(
           "brand",
           error,
           { "23514": "INVALID_NAME", "23502": "INVALID_NAME" },
@@ -40,7 +40,7 @@ export const POST = withNoStore(
       const brand = brandFromCommand(data, auth.tenantId);
 
       if (!brand) {
-        return sitesFailure("brand", null, requestId);
+        return await sitesFailure("brand", null, requestId);
       }
 
       return NextResponse.json({ brand }, { status: 200 });

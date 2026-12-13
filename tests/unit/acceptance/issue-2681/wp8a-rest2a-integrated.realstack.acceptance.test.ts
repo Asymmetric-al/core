@@ -113,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
     async function legacyGift(client: pg.Client, side: Side) {
       await grant(client, HOSTED_SERVICE_GRANTS);
 
-      return legacySagaGift(client, side.tenant);
+      return await legacySagaGift(client, side.tenant);
     }
 
     async function legacyRows(client: pg.Client, tenant: string) {

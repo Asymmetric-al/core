@@ -198,7 +198,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     expect(run.settled(), "still waiting just before the deadline").toBe(false);
     await vi.advanceTimersByTimeAsync(1);
 
-    return run.outcome;
+    return await run.outcome;
   }
 
   it("pins the bound: one deadline of 60 seconds from before the start is asked, which leaves the record a full minute under the two-minute floor and covers the bounded requests (signed probe and the four refusals, each a lookup and a request of 8 seconds)", () => {

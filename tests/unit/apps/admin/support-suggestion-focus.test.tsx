@@ -107,7 +107,7 @@ async function openSuggestions(editor: Editor, editable: HTMLElement) {
     editor.commands.insertContent("@");
   });
 
-  return screen.findByRole("listbox");
+  return await screen.findByRole("listbox");
 }
 
 function ControlledEditor({ capture }: { capture: (editor: Editor) => void }) {

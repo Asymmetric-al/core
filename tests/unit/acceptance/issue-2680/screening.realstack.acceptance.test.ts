@@ -250,7 +250,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       await begin(client, person);
 
-      return finish(client, await attempt(client, sql, params));
+      return await finish(client, await attempt(client, sql, params));
     };
 
     const resOf = (outcome: Outcome) =>
@@ -1999,7 +1999,7 @@ describe.skipIf(!ADMIN_URL)(
         item: ReturnType<typeof escaped>[number],
       ) => {
         if (item.menu !== undefined) {
-          return publish({
+          return await publish({
             site: await newSite("fix 4 menu"),
             nav: { body: navBody([{ label: "Visit", href: item.menu }]) },
           });
@@ -2007,7 +2007,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const slug = `f4-${randomUUID().slice(0, 8)}`;
 
-        return publish({
+        return await publish({
           site,
           page: { slug, body: pageBody(slug, { blocks: item.page }) },
         });

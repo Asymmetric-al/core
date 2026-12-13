@@ -104,7 +104,7 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
   const bearer = getBearerToken(request);
 
   if (bearer) {
-    return verifySession(request, bearer);
+    return await verifySession(request, bearer);
   }
 
   const cookieHeader = request.headers.get("cookie");
@@ -146,7 +146,7 @@ async function resolveRequestAuthContextWithToken(request: Request): Promise<{
   const authHeaders = new Headers(request.headers);
   authHeaders.set("authorization", `Bearer ${accessToken}`);
 
-  return verifySession(
+  return await verifySession(
     new Request(request.url, { headers: authHeaders }),
     accessToken,
   );

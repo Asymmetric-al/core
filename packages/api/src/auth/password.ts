@@ -124,7 +124,7 @@ function passwordSaveWitness() {
         witness.sent = true;
       }
 
-      return fetch(input, init);
+      return await fetch(input, init);
     }) as typeof fetch,
   };
 

@@ -30,7 +30,7 @@ function goApproval() {
 }
 
 async function cleanAssessment(): Promise<DocumentCutoverAssessment> {
-  return assessDocumentCutoverEnvironment(
+  return await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture()),
   );
 }
@@ -39,7 +39,7 @@ async function stoppedAssessment(): Promise<DocumentCutoverAssessment> {
   const fixture = new DocumentEnvironmentFixture();
   fixture.seedRow("pdf_templates", { id: "t1", tenant_id: "tenant-1" });
 
-  return assessDocumentCutoverEnvironment(buildAssessmentInput(fixture));
+  return await assessDocumentCutoverEnvironment(buildAssessmentInput(fixture));
 }
 
 describe("recordDocumentCutoverApproval", () => {

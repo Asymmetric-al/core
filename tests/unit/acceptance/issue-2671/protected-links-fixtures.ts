@@ -161,7 +161,7 @@ export function protectedLinkFixtures(adminUrl: string, label: string) {
     return who;
   }
 
-  const staff = async (tenant = tenantA) => member(await login(), tenant);
+  const staff = async (tenant = tenantA) => await member(await login(), tenant);
 
   async function assignmentOf(who: Login, tenant = tenantA): Promise<string> {
     const { rows } = await admin.query(

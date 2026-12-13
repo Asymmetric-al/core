@@ -898,7 +898,7 @@ async function createDirtyJpeg(width = 1800, height = 1200): Promise<Buffer> {
 }
 
 async function createDirtyPng(width = 2000, height = 1700): Promise<Buffer> {
-  return sharp({
+  return await sharp({
     create: {
       width,
       height,
@@ -958,7 +958,9 @@ async function createTextured25MpJpeg(): Promise<Buffer> {
     tile[i] = (state >>> 24) & 0xff;
   }
 
-  return sharp(tile, { raw: { width: tileW, height: tileH, channels: 3 } })
+  return await sharp(tile, {
+    raw: { width: tileW, height: tileH, channels: 3 },
+  })
     .resize(5000, 5000, { kernel: "lanczos3" })
     .jpeg({ quality: 88 })
     .toBuffer();
@@ -2721,7 +2723,7 @@ describe("AL-2680 WP7 PR 3 R6: contained media asset custody state", () => {
         order.push("prepare_media_upload_token");
       }
 
-      return origRpc ? origRpc(fnName, {}) : null;
+      return origRpc ? await origRpc(fnName, {}) : null;
     };
 
     const res = await issueSignedUpload(authA, { assetId });

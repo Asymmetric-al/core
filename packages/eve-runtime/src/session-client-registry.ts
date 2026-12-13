@@ -181,7 +181,7 @@ export async function resolveGithubWorkerAdminClient(
     return null;
   }
 
-  return githubWorkerAdminClientProvider();
+  return await githubWorkerAdminClientProvider();
 }
 
 export async function resolveSandboxBootstrapNetworkDecision(): Promise<EveSandboxNetworkDecision> {
@@ -189,7 +189,7 @@ export async function resolveSandboxBootstrapNetworkDecision(): Promise<EveSandb
     ? await githubWorkerAdminClientProvider()
     : null;
 
-  return resolveEveSandboxNetworkDecision(
+  return await resolveEveSandboxNetworkDecision(
     client ? { supabaseAdmin: client, workerMode: true } : undefined,
   );
 }

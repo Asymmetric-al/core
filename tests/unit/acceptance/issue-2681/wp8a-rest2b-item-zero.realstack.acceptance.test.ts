@@ -69,7 +69,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
       );
 
-      return launch(session, CLAIM_SQL, [operationId]);
+      return await launch(session, CLAIM_SQL, [operationId]);
     }
 
     describe("item 18: the worker's claim reads the organization and the binding under lock", () => {

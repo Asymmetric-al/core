@@ -147,7 +147,7 @@ async function setHold(assignment: E2EAuthMembership) {
   const { POST } =
     await import("../../../../packages/api/src/eve/retention/route");
 
-  return POST(
+  return await POST(
     new NextRequest("http://localhost:3030/api/admin/eve/retention", {
       method: "POST",
       headers: {

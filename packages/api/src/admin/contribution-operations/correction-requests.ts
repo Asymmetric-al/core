@@ -263,7 +263,7 @@ async function appendDecisionAuditEvent(input: {
     );
   }
 
-  return appendAuditEvent(input.event);
+  return await appendAuditEvent(input.event);
 }
 
 export interface DecideCorrectionRequestInput {

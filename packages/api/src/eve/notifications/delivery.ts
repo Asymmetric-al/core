@@ -627,7 +627,7 @@ async function sendEmailProvider(input: {
     };
   }
 
-  return sendEveNotificationEmail({
+  return await sendEveNotificationEmail({
     record: input.record,
     recipient: input.recipient,
     send: input.send,

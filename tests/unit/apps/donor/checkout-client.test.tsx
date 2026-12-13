@@ -515,7 +515,7 @@ function typeInto(input: HTMLElement, text: string) {
 const donates = () => calls.filter((c) => c.url === "/api/donate");
 
 async function alerted() {
-  return waitFor(() => {
+  return await waitFor(() => {
     const region = screen.getByRole("alert");
     expect(region.textContent).not.toBe("");
 
@@ -1613,7 +1613,7 @@ const keysHeld = storedGiftKeys;
 
 async function giveIn(signedIn: boolean) {
   if (!signedIn) {
-    return fillAndGive();
+    return await fillAndGive();
   }
 
   await screen.findByTestId("payment-element");
@@ -2831,7 +2831,7 @@ describe("AL-2681 part C-3, issue 2857 item 72: a submission whose form went awa
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
         if (url !== "/api/donate") {
-          return original(url, init);
+          return await original(url, init);
         }
 
         const gate = opened[donateCalls] ?? Promise.resolve();
@@ -2880,7 +2880,7 @@ describe("AL-2681 part C-3 fix round R1, issue 2857 item 72: a form that went aw
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
         if (url !== "/api/donate") {
-          return original(url, init);
+          return await original(url, init);
         }
 
         const gate = opened[state.calls] ?? Promise.resolve();
@@ -3066,7 +3066,7 @@ describe("AL-2681 issue 2857 item 61: a signed-in repeat gift is asked about fir
     );
     fireEvent.click(giveButton());
 
-    return openedPanel();
+    return await openedPanel();
   }
 
   it("a recent paid gift: a neutral panel names it, keeps the card field, takes focus, is announced politely, disables Give, and nothing is charged", async () => {
@@ -3288,7 +3288,7 @@ describe("AL-2681 item 61 fix round: whatever changes the gift lets its key and 
     );
     fireEvent.click(giveButton());
 
-    return openedPanel();
+    return await openedPanel();
   }
 
   async function letGo(key: string) {
@@ -3521,7 +3521,7 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
     await ready();
     fireEvent.click(giveButton());
 
-    return openedPanel();
+    return await openedPanel();
   }
 
   function gateFirstDonate() {
@@ -3537,7 +3537,7 @@ describe("AL-2681 item 61 addendum: after Stop nothing is sent, a prompt belongs
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
         if (url !== "/api/donate") {
-          return original(url, init);
+          return await original(url, init);
         }
 
         state.calls += 1;
@@ -3695,7 +3695,7 @@ describe("AL-2681 item 61 last list: a dropped answer forgets no key, the gift's
       "fetch",
       vi.fn(async (url: string, init?: RequestInit) => {
         if (url !== "/api/donate") {
-          return original(url, init);
+          return await original(url, init);
         }
 
         state.calls += 1;

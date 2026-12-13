@@ -652,7 +652,7 @@ async function observe(
   const { observeAdmission } =
     await import("../../../scripts/archon-factory/pack/select/scripts/admission-observations.mjs");
 
-  return observeAdmission({
+  return await observeAdmission({
     github: state.github,
     archon: state.archon,
     config: state.config,

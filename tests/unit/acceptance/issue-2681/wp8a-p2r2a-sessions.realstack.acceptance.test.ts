@@ -202,7 +202,7 @@ describe.skipIf(!ADMIN_URL)(
           await s.query("SET LOCAL ROLE tenant_guard");
           await s.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
 
-          return s.query(
+          return await s.query(
             "SELECT tenant_guard.money_apply_payment_event($1) AS r",
             [eventId],
           );

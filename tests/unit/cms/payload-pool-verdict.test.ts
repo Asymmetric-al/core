@@ -31,7 +31,7 @@ const RUNTIME = { current_user: "cms_runtime", session_user: "cms_runtime" };
 const OWNER = { current_user: "cms_owner", session_user: "cms_owner" };
 
 async function messageOf(run: Promise<unknown>) {
-  return run.then(
+  return await run.then(
     () => "",
     (error: unknown) => (error as Error).message,
   );

@@ -8,7 +8,7 @@ import {
 import { saveBusinessHoursSchema } from "@asym/api/admin/support-hub/schemas";
 
 export async function GET(request: Request) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     try {
       const businessHours = await listSupportBusinessHours();
 
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     const body = await readJsonBody(request, saveBusinessHoursSchema);
 
     if (!body.ok) {

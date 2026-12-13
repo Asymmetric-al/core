@@ -128,7 +128,7 @@ async function openChooserPage(params: Record<string, string>) {
     type: (props: object) => Promise<ReactElement>;
   };
 
-  return choices.type(choices.props);
+  return await choices.type(choices.props);
 }
 
 beforeEach(() => {

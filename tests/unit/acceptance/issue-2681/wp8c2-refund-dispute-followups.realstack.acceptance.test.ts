@@ -162,7 +162,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
   ) {
     const eventId = await queueEvent(f, type, object, created);
 
-    return reduceQueued(eventId, type);
+    return await reduceQueued(eventId, type);
   }
 
   async function reduceQueued(eventId: string, type: string) {
@@ -231,7 +231,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
     after = "",
     limit = 100,
   ) {
-    return machine(
+    return await machine(
       "select coalesce(jsonb_agg(to_jsonb(p) order by gift_key),'[]') r from public.donor_portal_gift_page($1,$2,$3,$4,$5) p",
       [tenant, donor, login, after, limit],
     );

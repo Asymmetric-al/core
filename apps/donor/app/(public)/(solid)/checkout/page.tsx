@@ -121,5 +121,5 @@ async function CheckoutRequest({ searchParams }: CheckoutPageProps) {
     />
   );
 
-  return email ? bindSignedInDocument(checkout) : checkout;
+  return email ? await bindSignedInDocument(checkout) : checkout;
 }

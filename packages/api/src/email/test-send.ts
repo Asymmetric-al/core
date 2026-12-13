@@ -23,7 +23,7 @@ export const POST = withOperation(
   async ({ auth, request }) => {
     const body = sendTestEmailSchema.parse(await ensureJsonBody(request));
 
-    return deliverAuthorizedTestSend({
+    return await deliverAuthorizedTestSend({
       tenantId: auth.tenantId,
       membershipId: auth.assignment?.assignmentId,
       actorUserId: auth.userId,

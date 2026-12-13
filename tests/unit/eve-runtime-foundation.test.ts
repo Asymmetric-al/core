@@ -71,7 +71,7 @@ async function filesUnder(directory: string): Promise<string[]> {
       .map(async (entry) => {
         const entryPath = path.join(directory, entry.name);
 
-        return entry.isDirectory() ? filesUnder(entryPath) : [entryPath];
+        return entry.isDirectory() ? await filesUnder(entryPath) : [entryPath];
       }),
   );
 

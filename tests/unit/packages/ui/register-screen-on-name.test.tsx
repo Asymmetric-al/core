@@ -25,7 +25,7 @@ beforeEach(() => {
         String(input).endsWith("/api/auth/registration") &&
         init?.method === "POST"
       ) {
-        return registrationRoute(JSON.parse(String(init.body)));
+        return await registrationRoute(JSON.parse(String(init.body)));
       }
 
       throw new Error(`Unexpected request from the screen: ${String(input)}`);

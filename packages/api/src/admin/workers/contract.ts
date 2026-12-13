@@ -397,7 +397,7 @@ export async function refusal(
     return workerError(known);
   }
 
-  return workersFailure(
+  return await workersFailure(
     operation,
     typeof error.code === "string" ? error.code : null,
     requestId,
@@ -576,7 +576,7 @@ export async function readWorkerRows(
   pageSize = READ_ALL_PAGE_SIZE,
 ): Promise<WorkerRowsRead> {
   if (assignmentId === null) {
-    return readDirectory(client, pageSize);
+    return await readDirectory(client, pageSize);
   }
 
   const { data, error } = await client.rpc("worker_records", {

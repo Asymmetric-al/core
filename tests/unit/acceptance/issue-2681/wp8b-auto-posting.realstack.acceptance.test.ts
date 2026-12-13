@@ -168,7 +168,7 @@ describe.skipIf(!ADMIN_URL)(
     async function approve(finance: Staff, giftId: string) {
       const rev = (await stateOf(giftId)).updated_at as string;
 
-      return asCaller(
+      return await asCaller(
         db,
         finance,
         "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",
@@ -225,7 +225,7 @@ describe.skipIf(!ADMIN_URL)(
         const email = uniqueEmail("mismatch");
         await existingDonor(db, side, { name: "Ann Lee", email });
 
-        return paidGift(side, {
+        return await paidGift(side, {
           contact: { email, first: "Bob", last: "Lee" },
         });
       }
@@ -237,7 +237,7 @@ describe.skipIf(!ADMIN_URL)(
           address: TWIN_ADDRESS,
         });
 
-        return paidGift(side, {
+        return await paidGift(side, {
           contact: { first: "Ann", last: "Lee", address: OWN_ADDRESS },
         });
       }
@@ -245,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
       if (kind === "large_gift") {
         await setThreshold(db, side, 1000);
 
-        return paidGift(side, { lines: [{ amount: 5000 }] });
+        return await paidGift(side, { lines: [{ amount: 5000 }] });
       }
 
       const w = await worker(
@@ -254,7 +254,7 @@ describe.skipIf(!ADMIN_URL)(
         kind === "high_risk_worker" ? "high_risk" : "restricted",
       );
 
-      return paidGift(side, { lines: [{ missionary: w, amount: 3000 }] });
+      return await paidGift(side, { lines: [{ missionary: w, amount: 3000 }] });
     }
 
     async function orgFund(admin: Staff, side: Side, name: string) {
@@ -1062,7 +1062,7 @@ describe.skipIf(!ADMIN_URL)(
             (await inSavepoint(async () => {
               await outcome(toGeneral.id);
 
-              return factsOf(toGeneral.id);
+              return await factsOf(toGeneral.id);
             })) as Record<string, unknown>[][]
           )[0]![0],
         ).toMatchObject({

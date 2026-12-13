@@ -133,7 +133,7 @@ async function download(caller: ReturnType<typeof callerClient>) {
   const { GET } =
     await import("../../../../../apps/donor/app/api/donor/receipt-files/[postedGiftId]/route");
 
-  return GET(new NextRequest(URL_OF_GIFT, { headers }), {
+  return await GET(new NextRequest(URL_OF_GIFT, { headers }), {
     params: Promise.resolve({ postedGiftId: GIFT }),
   });
 }

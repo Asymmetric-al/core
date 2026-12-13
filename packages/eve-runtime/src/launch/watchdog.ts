@@ -31,7 +31,7 @@ export async function resolveEveProductionGovernanceForBuild() {
     };
   }
 
-  return resolveEveSandboxNetworkDecision({
+  return await resolveEveSandboxNetworkDecision({
     supabaseAdmin: client,
     workerMode: false,
   });

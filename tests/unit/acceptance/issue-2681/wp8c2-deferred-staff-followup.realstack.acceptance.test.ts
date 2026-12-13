@@ -77,7 +77,7 @@ async function read(who: Staff) {
     },
   });
 
-  return listContributionNeedsAttention({
+  return await listContributionNeedsAttention({
     sessionClient,
     tenantId: who.tenant,
   });
@@ -156,7 +156,7 @@ async function reduce(event: Awaited<ReturnType<typeof defer>>, last = false) {
 
   expect(claim.claimed).toBe(true);
 
-  return service(`select public.reduce_deferred_${event.kind}($1,$2) r`, [
+  return await service(`select public.reduce_deferred_${event.kind}($1,$2) r`, [
     event.id,
     claim.attempt,
   ]);
@@ -170,7 +170,7 @@ async function intake(side: Side) {
   const email = `${randomUUID()}@example.test`;
   await existingDonor(db, side, { name: "Ada Giver", email });
 
-  return giftIntake(db, side, {
+  return await giftIntake(db, side, {
     lines: [{ amount: 10_000 }],
     contact: { email, first: "Ada", last: "Giver" },
   });

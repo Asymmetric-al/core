@@ -245,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
       selector: string,
       verifier: string,
     ) {
-      return runAs(
+      return await runAs(
         db,
         "authenticated",
         userId,

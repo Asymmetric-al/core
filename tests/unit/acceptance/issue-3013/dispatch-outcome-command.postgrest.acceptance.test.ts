@@ -320,7 +320,7 @@ describe.skipIf(!ready)(
             dispatcher: async () => {
               sends += 1;
 
-              return accept();
+              return await accept();
             },
           },
           request,

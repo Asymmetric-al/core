@@ -673,7 +673,7 @@ export async function expectedDigest(
   const body = { ...proof };
   delete body.digest;
 
-  return digestCanonicalValue(body);
+  return await digestCanonicalValue(body);
 }
 
 /** Re-seal a modified proof with the addendum rule so its digest is valid. */

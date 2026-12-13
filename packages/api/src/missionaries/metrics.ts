@@ -770,7 +770,7 @@ const getMetricsHandler = withOperation<MetricsParams>(
         );
       }
 
-      return giftHistoryAnswer(
+      return await giftHistoryAnswer(
         request,
         sessionClient,
         workerId,
@@ -803,7 +803,7 @@ const getMetricsHandler = withOperation<MetricsParams>(
       );
     }
 
-    return giftHistoryAnswer(
+    return await giftHistoryAnswer(
       request,
       sessionClient,
       missionary.id,

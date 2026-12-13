@@ -22,7 +22,7 @@ const fixture = vi.hoisted(() => ({
 
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
-  async (importOriginal) => importOriginal(),
+  async (importOriginal) => await importOriginal(),
 );
 
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
@@ -397,7 +397,11 @@ describe("reservation ownership across lifecycle and after-scope", () => {
         async (acquiredName, acquiredValue, acquiredOptions) => {
           receipt = await originalPut(name, value, options);
 
-          return originalPut(acquiredName, acquiredValue, acquiredOptions);
+          return await originalPut(
+            acquiredName,
+            acquiredValue,
+            acquiredOptions,
+          );
         },
       );
       prepareRound(state);
@@ -492,7 +496,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       await claim(state, "retry-run");
       await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
 
-      return originalPut(name, value, options);
+      return await originalPut(name, value, options);
     });
 
     const released = await releaseStaleReservations({
@@ -832,7 +836,7 @@ describe("fresh ownership-aware reservation release", () => {
         options,
       );
 
-      return originalPut(name, value, options);
+      return await originalPut(name, value, options);
     });
 
     await expect(
@@ -856,7 +860,7 @@ describe("fresh ownership-aware reservation release", () => {
         throw new Error("Holder read unavailable");
       }
 
-      return originalGet(name);
+      return await originalGet(name);
     });
 
     await expect(releaseInactiveReservations(state.archon)).rejects.toThrow(

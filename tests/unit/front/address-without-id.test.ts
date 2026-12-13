@@ -182,7 +182,7 @@ async function stamped(
     nextConfig: { basePath: `/${app}` },
   });
 
-  return (app === "admin" ? adminModule.proxy : missionaryModule.proxy)(
+  return await (app === "admin" ? adminModule.proxy : missionaryModule.proxy)(
     request,
   );
 }
@@ -260,7 +260,7 @@ describe("off: every case above is as today (guards)", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
 
-    return adminModule.proxy(
+    return await adminModule.proxy(
       new NextRequest(`http://localhost:3030${path}`, {
         headers: { host: "localhost:3030", [PREFIX]: "", [NAME_GEN]: "6" },
       }),

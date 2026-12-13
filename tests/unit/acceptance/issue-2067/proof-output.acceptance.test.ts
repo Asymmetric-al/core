@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 async function recordNoGo(marker: string) {
-  return runCommand({
+  return await runCommand({
     argv: decisionArgs("no_go", allowlistedOwner(), markedStatement(marker)),
     env: LOCAL_TARGET_ENV,
   });

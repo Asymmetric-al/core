@@ -23,7 +23,7 @@ vi.mock("../../src/shared/with-operation", () => ({
     authState.capturedCapabilities.push(options?.capability);
 
     return async (request: NextRequest) =>
-      handler({
+      await handler({
         auth: { tenantId: authState.tenantId, userId: authState.userId },
         request,
         requestId: "req-source-codes-test",
@@ -63,7 +63,7 @@ function makeFakeSession(options: {
     }),
     rpc: vi.fn(async (fn: string, args: Record<string, unknown>) => {
       if (options.rpcHandler) {
-        return options.rpcHandler(fn, args);
+        return await options.rpcHandler(fn, args);
       }
 
       return { data: null, error: null };

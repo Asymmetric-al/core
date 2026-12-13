@@ -366,7 +366,11 @@ describe.skipIf(!ADMIN_URL)("the restriction re-screen migration", () => {
 
         await add("/", {}, { site, subject: { kind: "project", fund } });
 
-        return add("/listed", { href: "/index" }, { site, reach: "listed" });
+        return await add(
+          "/listed",
+          { href: "/index" },
+          { site, reach: "listed" },
+        );
       };
 
       const closedFundLink = await organizationFundLink(

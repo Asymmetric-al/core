@@ -132,7 +132,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const ownImage = async (caller: Who = missionary, tenant = id.TA) =>
-      ready(await start(caller, tenant));
+      await ready(await start(caller, tenant));
 
     const cmsImage = async () => {
       const r = await db.query(

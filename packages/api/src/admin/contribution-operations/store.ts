@@ -831,7 +831,7 @@ export async function adoptLegacyRefundForReview(input: {
     "Legacy refund requires staff reconciliation against the original payment. Do not resend.";
 
   if (attempt.state === "claimed") {
-    return noteContributionRefundRecovery({
+    return await noteContributionRefundRecovery({
       ...input,
       reason,
       needsPerson: true,
@@ -881,7 +881,7 @@ export async function adoptLegacyRefundForReview(input: {
   const marked = data as unknown as MarkedLegacyRefund;
   const recordedReason = marked.recovery_context?.reason;
 
-  return finishLegacyRefundReviewAudit(
+  return await finishLegacyRefundReviewAudit(
     supabaseAdmin,
     marked,
     typeof recordedReason === "string" ? recordedReason : reason,

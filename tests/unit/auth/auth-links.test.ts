@@ -52,7 +52,7 @@ function stubProvider(
 
       calls.push(call);
 
-      return respond(call);
+      return await respond(call);
     }),
   );
 

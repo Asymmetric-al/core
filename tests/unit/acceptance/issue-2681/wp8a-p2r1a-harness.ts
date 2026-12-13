@@ -544,7 +544,7 @@ export async function tryReport(
 }
 
 export async function expireLease(db: pg.Client, operationId: string) {
-  return replica(
+  return await replica(
     db,
     `UPDATE public.donation_saga_outbox
         SET lease_expires_at = clock_timestamp() - interval '1 second'
@@ -558,7 +558,7 @@ export async function windowEndsIn(
   operationId: string,
   seconds: number,
 ) {
-  return replica(
+  return await replica(
     db,
     `WITH clock AS (SELECT clock_timestamp() + make_interval(secs => $2) AS deadline)
      UPDATE public.donation_saga_outbox
@@ -576,7 +576,7 @@ export async function windowEndsIn(
 }
 
 export async function makeDue(db: pg.Client, operationId: string) {
-  return replica(
+  return await replica(
     db,
     `UPDATE public.donation_saga_outbox
         SET next_attempt_at = LEAST(next_attempt_at, clock_timestamp() - interval '1 second')

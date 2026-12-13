@@ -7,7 +7,7 @@ import { PrivacyPolicyDocument } from "@/components/openpolicy/privacy-policy";
 import openPolicyConfig from "@/openpolicy";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return publicLeafMetadata("privacy");
+  return await publicLeafMetadata("privacy");
 }
 
 export default function PrivacyPolicyPage() {

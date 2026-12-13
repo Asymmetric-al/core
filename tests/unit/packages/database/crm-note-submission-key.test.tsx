@@ -48,7 +48,7 @@ beforeEach(() => {
         throw new Error("no reply queued");
       }
 
-      return next();
+      return await next();
     }),
   );
 });

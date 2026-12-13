@@ -432,7 +432,7 @@ describe.skipIf(!ADMIN_URL)(
     ] as const)(
       "reports a historical stage inconsistency: %s",
       async (reason) =>
-        inTx(db, async () => {
+        await inTx(db, async () => {
           const { A } = await seedTwoTenants(db);
           const caller = await staff(db, A, "finance");
           const intake = await giftIntake(db, A);
@@ -538,7 +538,7 @@ describe.skipIf(!ADMIN_URL)(
     ] as const)(
       "matches the auto-posting settings command for %s",
       async (state) =>
-        inTx(db, async () => {
+        await inTx(db, async () => {
           const caller = await staff(db, fx.A, "admin");
 
           const session = await createProviderSession(

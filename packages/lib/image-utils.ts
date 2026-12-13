@@ -241,7 +241,7 @@ export async function getCroppedImg(
 
   const finalFormat = preserveTransparency ? "image/png" : outputFormat;
 
-  return new Promise((resolve) => {
+  return await new Promise((resolve) => {
     canvas.toBlob(
       (blob) => resolve(blob),
       finalFormat,

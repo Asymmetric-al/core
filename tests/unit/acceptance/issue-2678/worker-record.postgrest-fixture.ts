@@ -128,7 +128,7 @@ export async function api(
   path: string,
   init: { key?: string; bearer?: string; body?: unknown; method?: string } = {},
 ) {
-  return fetch(`${url}/${path}`, {
+  return await fetch(`${url}/${path}`, {
     method: init.method ?? (init.body === undefined ? "GET" : "POST"),
     headers: {
       apikey: init.key ?? anon!,

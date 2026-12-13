@@ -531,7 +531,7 @@ describe.skipIf(!READY)(
             return new Response("{}", { status: 503 });
           }
 
-          return realFetch(input, init);
+          return await realFetch(input, init);
         },
       );
 

@@ -77,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
     async function legacyRow(fx: Fixture) {
       await grant(db, HOSTED_SERVICE_GRANTS);
 
-      return legacySagaGift(db, fx.A.tenant);
+      return await legacySagaGift(db, fx.A.tenant);
     }
 
     async function guardInsertOutbox(

@@ -259,7 +259,7 @@ async function stamped(app: App, path: string, init: Init = {}) {
     nextConfig: { basePath: `/${app}` },
   });
 
-  return proxyOf(app)(request);
+  return await proxyOf(app)(request);
 }
 
 function forwarded(response: Response, name: string) {

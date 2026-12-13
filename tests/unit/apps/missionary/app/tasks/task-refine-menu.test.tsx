@@ -113,7 +113,7 @@ async function refineGroup(name: string) {
     fireEvent.click(screen.getByRole("button", { name: "Refine" }));
   }
 
-  return screen.findByRole("group", { name });
+  return await screen.findByRole("group", { name });
 }
 
 function choiceNames(group: HTMLElement) {

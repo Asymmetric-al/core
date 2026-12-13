@@ -10,7 +10,7 @@ import { saveTeamSchema } from "@asym/api/admin/support-hub/schemas";
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, context: RouteContext) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     const body = await readJsonBody(request, saveTeamSchema);
 
     if (!body.ok) {
@@ -29,7 +29,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(request: Request, context: RouteContext) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     try {
       const { id } = await context.params;
       await deleteSupportTeam(id);

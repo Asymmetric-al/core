@@ -442,7 +442,7 @@ describe.skipIf(!ADMIN_URL)(
       const claimed = await claim(event.id);
       expect(claimed).toMatchObject({ claimed: true, attempt: 1 });
 
-      return applyEvent(event.id, 1, snap);
+      return await applyEvent(event.id, 1, snap);
     }
 
     const bindingFor = async (accountId: string) =>

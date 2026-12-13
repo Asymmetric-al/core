@@ -250,7 +250,7 @@ export function visitorForwardingFetch(
       target.origin !== authUrl.origin ||
       !target.pathname.startsWith(prefix)
     ) {
-      return fetch(input, init);
+      return await fetch(input, init);
     }
 
     const endpoint = target.pathname.slice(prefix.length);
@@ -264,7 +264,7 @@ export function visitorForwardingFetch(
         endpoint,
       )
     ) {
-      return fetch(input, init);
+      return await fetch(input, init);
     }
 
     const headers = new Headers(init?.headers ?? request?.headers);
@@ -277,7 +277,7 @@ export function visitorForwardingFetch(
     headers.set("apikey", key);
     headers.set("sb-forwarded-for", visitor);
 
-    return fetch(request ? new Request(request, { headers }) : input, {
+    return await fetch(request ? new Request(request, { headers }) : input, {
       ...init,
       redirect: "error",
       headers,

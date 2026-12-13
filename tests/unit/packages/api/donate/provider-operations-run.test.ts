@@ -80,7 +80,7 @@ function memoryRpc(
     calls.push({ fn, args });
 
     if (fn === "claim_provider_operation") {
-      return typeof claim === "function" ? claim() : claim;
+      return typeof claim === "function" ? await claim() : claim;
     }
 
     return report;
@@ -510,7 +510,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         now += 85_000;
       }
 
-      return inner(fn as "claim_provider_operation", args as never);
+      return await inner(fn as "claim_provider_operation", args as never);
     };
 
     const { fake, adapter } = fakeAdapter(succeed());
@@ -577,7 +577,7 @@ describe("WP8a part 2 R1b: runProviderOperation, one request from claim to repor
         throw new Error("socket closed");
       }
 
-      return inner(fn as "claim_provider_operation", args as never);
+      return await inner(fn as "claim_provider_operation", args as never);
     };
 
     const { adapter } = stubAdapter({

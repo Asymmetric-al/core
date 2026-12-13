@@ -262,7 +262,7 @@ describe("front runtime variables in @asym/env schema", () => {
       vi.stubEnv(key, value);
     }
 
-    return import("../../../packages/env/src/schema");
+    return await import("../../../packages/env/src/schema");
   }
 
   it("declares the six server variables as optional and never NEXT_PUBLIC_, and no FRONT_NAMES (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone)", async () => {

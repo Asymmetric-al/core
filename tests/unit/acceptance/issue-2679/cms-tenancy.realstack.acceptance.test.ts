@@ -989,7 +989,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("test 7: navigation items", () => {
       const save = async (item: Record<string, unknown>) =>
-        s.settle(
+        await s.settle(
           s.actor.actorCreate(await s.reqFor(editorA), {
             collection: "navigation",
             data: {
@@ -2004,7 +2004,7 @@ describe.skipIf(!ADMIN_URL)(
             });
           }
 
-          return find(args);
+          return await find(args);
         });
 
         try {

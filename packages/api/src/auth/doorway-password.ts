@@ -317,11 +317,11 @@ export function passwordLandingProducer(
 
       if (stop) {
         if (stop.status === 503) {
-          return settle(stop);
+          return await settle(stop);
         }
 
         if (!(await endEarlierLinks())) {
-          return unfinished();
+          return await unfinished();
         }
 
         await session.end();
@@ -344,7 +344,7 @@ export function passwordLandingProducer(
 
       if (answer === false) {
         if (!(await endEarlierLinks())) {
-          return unfinished();
+          return await unfinished();
         }
 
         await session.end();
@@ -369,7 +369,7 @@ export function passwordLandingProducer(
       console.error(`[auth] ${spec.kind}_landing_not_consumed`);
 
       if (!(await endEarlierLinks())) {
-        return unfinished();
+        return await unfinished();
       }
     }
 
@@ -448,7 +448,7 @@ export function passwordLandingProducer(
       return doorwayUnavailable(context.recoveryPath);
     }
 
-    return finish(
+    return await finish(
       context,
       browser,
       held,
@@ -491,7 +491,7 @@ export function passwordLandingProducer(
     const browser = await createClient(null, { fetch: keySet.fetch });
 
     if (opening.status === "open") {
-      return finishHeld(
+      return await finishHeld(
         context,
         browser,
         opening.recipientUserId,
@@ -545,7 +545,7 @@ export function passwordLandingProducer(
         }
 
         if (held === "held") {
-          return finishHeld(
+          return await finishHeld(
             context,
             browser,
             opening.recipientUserId,
@@ -644,13 +644,13 @@ export function passwordLandingProducer(
     const { error: setError } = await verified.auth.setSession(tokens);
 
     if (setError) {
-      return retryable(doorwayUnavailable(context.recoveryPath));
+      return await retryable(doorwayUnavailable(context.recoveryPath));
     }
 
     const { data: read, error: readError } = await verified.auth.getUser();
 
     if (readError && providerUnavailable(readError)) {
-      return retryable(doorwayUnavailable(context.recoveryPath));
+      return await retryable(doorwayUnavailable(context.recoveryPath));
     }
 
     const person = read.user;
@@ -667,7 +667,7 @@ export function passwordLandingProducer(
       });
 
       if (error) {
-        return retryable(doorwayUnavailable(context.recoveryPath));
+        return await retryable(doorwayUnavailable(context.recoveryPath));
       }
     }
 
@@ -676,7 +676,7 @@ export function passwordLandingProducer(
     if (error) {
       const reason = refusalOfSave(error);
 
-      return retryable(
+      return await retryable(
         reason
           ? again(context, reason)
           : doorwayUnavailable(context.recoveryPath),
@@ -684,10 +684,10 @@ export function passwordLandingProducer(
     }
 
     if (data.user?.id !== person.id) {
-      return retryable(doorwayUnavailable(context.recoveryPath));
+      return await retryable(doorwayUnavailable(context.recoveryPath));
     }
 
-    return finish(
+    return await finish(
       context,
       browser,
       session,

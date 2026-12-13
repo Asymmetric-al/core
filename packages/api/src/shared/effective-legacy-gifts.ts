@@ -240,7 +240,7 @@ async function readAdjustmentPages(
   }>,
   onError: (error: { code?: string; message: string }) => never,
 ) {
-  return readAllPages<AdjustmentRow>(async (from, to) => {
+  return await readAllPages<AdjustmentRow>(async (from, to) => {
     const { data, error } = await page(from, to);
 
     if (error) {

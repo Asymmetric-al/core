@@ -1273,7 +1273,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("the lease commands on the narrowed grant (#2776)", () => {
       const lease = async (sql: string, params: unknown[]) =>
-        asRole(
+        await asRole(
           db,
           "service_role",
           async () =>

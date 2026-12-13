@@ -37,7 +37,7 @@ async function sealInitial(
   actor: string,
   sealedAt = "2026-07-22T12:30:00.000Z",
 ): Promise<SealedCandidateSubmission> {
-  return sealCandidateSubmission({
+  return await sealCandidateSubmission({
     charter,
     expected_manifest_digest: charter.manifest_digest,
     candidate_id: candidateId,

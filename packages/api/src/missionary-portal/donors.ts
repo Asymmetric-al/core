@@ -596,7 +596,7 @@ async function readRelatedRows<T>(
   }>,
   fallbackMessage: string,
 ): Promise<T[]> {
-  return readAllPages<T>(async (from, to) => {
+  return await readAllPages<T>(async (from, to) => {
     const { data, error } = await page(from, to);
 
     if (error) {

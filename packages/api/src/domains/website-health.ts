@@ -40,7 +40,7 @@ interface CutoverPorts extends WebsitePorts {
 }
 
 async function inspectCertificate(host: string, address: string) {
-  return new Promise<{ subject: string; expiresAt: string }>(
+  return await new Promise<{ subject: string; expiresAt: string }>(
     (resolve, reject) => {
       const socket = tls.connect({
         host: address,

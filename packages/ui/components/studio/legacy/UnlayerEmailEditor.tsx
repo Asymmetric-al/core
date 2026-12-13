@@ -678,7 +678,7 @@ function useLegacyUnlayerController({
       throw new Error("Editor not ready");
     }
 
-    return new Promise((resolve) => {
+    return await new Promise((resolve) => {
       unlayer.exportHtml(
         (data) => {
           const payload = data as unknown as UnlayerExportHTML;

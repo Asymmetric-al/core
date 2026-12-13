@@ -20,7 +20,7 @@ vi.mock("@asym/database/own-api", () => ({
       answers.getCalls += 1;
 
       if (answers.getHandler) {
-        return answers.getHandler(init);
+        return await answers.getHandler(init);
       }
 
       return new Response(JSON.stringify(answers.getBody), {

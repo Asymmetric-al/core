@@ -210,7 +210,7 @@ describe("Members screen", () => {
         String(url) === "/api/admin/members/invitations" &&
         init?.method === "POST"
       ) {
-        return pendingInvite;
+        return await pendingInvite;
       }
 
       if (String(url).startsWith("/api/admin/members/invitations")) {
@@ -1205,14 +1205,14 @@ describe("a members write whose outcome is unknown is never offered again until 
       const method = init?.method ?? "GET";
 
       if (String(url) === write.url && method === "POST") {
-        return write.answer();
+        return await write.answer();
       }
 
       if (String(url).startsWith("/api/admin/members/invitations")) {
         reads.invitations += 1;
 
         if (reads.invitations > 1 && write.secondInvitations) {
-          return write.secondInvitations;
+          return await write.secondInvitations;
         }
 
         return { ok: true, json: async () => ({ invitations: [pending] }) };
@@ -1221,7 +1221,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       reads.users += 1;
 
       if (reads.users > 1 && write.secondUsers) {
-        return write.secondUsers;
+        return await write.secondUsers;
       }
 
       return { ok: true, json: async () => ({ users: [sam("finance")] }) };
@@ -1339,7 +1339,7 @@ describe("a members write whose outcome is unknown is never offered again until 
       const reads = { users: 0, invitations: 0 };
       fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
         if (String(path) === url && init?.method === "POST") {
-          return cutOff();
+          return await cutOff();
         }
 
         const read = String(path).startsWith("/api/admin/members/invitations")

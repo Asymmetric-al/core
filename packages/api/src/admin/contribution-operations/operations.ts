@@ -977,7 +977,7 @@ export async function loadContributionDetailFromSupabase(input: {
   contributionId: string;
   postedClient?: PostedContributionRowsSourceClient;
 }): Promise<ContributionDetail> {
-  return loadContributionOperationDetail(input);
+  return await loadContributionOperationDetail(input);
 }
 
 function isUuid(value: string): boolean {
@@ -1477,7 +1477,7 @@ export async function applyContributionCorrection(input: {
   };
 
   if (keyed && !input.correctionRequestApproval) {
-    return replay(keyed.id);
+    return await replay(keyed.id);
   }
 
   const rpcResult = await (

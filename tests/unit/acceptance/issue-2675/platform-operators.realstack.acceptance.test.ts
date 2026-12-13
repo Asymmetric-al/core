@@ -76,7 +76,7 @@ describe.skipIf(!ADMIN_URL)(
 
     /** Owner, rights, search path and EXECUTE grantees other than the owner. */
     async function shape(signature: string) {
-      return one(
+      return await one(
         `select p.proowner::regrole::text as owner, p.prosecdef as definer, p.proconfig as config,
                 pg_get_function_result(p.oid) as result,
                 array(select case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end

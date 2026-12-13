@@ -27,7 +27,7 @@ export const generateMetadata = async ({
 }: Args): Promise<Metadata> => {
   await connection();
 
-  return generatePageMetadata({ config, params, searchParams });
+  return await generatePageMetadata({ config, params, searchParams });
 };
 
 const Page = async ({ params, searchParams }: Args) => {

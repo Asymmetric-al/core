@@ -103,7 +103,7 @@ vi.mock("node:fs/promises", async (importOriginal) => {
     readFile: async (target: unknown, options?: unknown) =>
       isScriptedAllowlist(target)
         ? encodeAs(scripted.text as string, options)
-        : (actual.readFile as (...args: unknown[]) => Promise<unknown>)(
+        : await (actual.readFile as (...args: unknown[]) => Promise<unknown>)(
             target,
             options,
           ),

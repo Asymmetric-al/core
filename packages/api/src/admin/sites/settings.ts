@@ -72,13 +72,13 @@ export const GET = withNoStore(
       });
 
       if (error) {
-        return commandRefusal("read", error, {}, requestId);
+        return await commandRefusal("read", error, {}, requestId);
       }
 
       const parsed = siteSettingsRpcSchema.safeParse(data);
 
       if (!parsed.success) {
-        return sitesFailure("read", null, requestId);
+        return await sitesFailure("read", null, requestId);
       }
 
       return NextResponse.json(parsed.data, { status: 200 });
@@ -107,7 +107,7 @@ export function createSitePost(
         });
 
         if (error) {
-          return commandRefusal(
+          return await commandRefusal(
             "create",
             error,
             { "23514": "INVALID_NAME", "23502": "INVALID_NAME" },
@@ -118,7 +118,7 @@ export function createSitePost(
         const site = siteFromCommand(data, auth.tenantId);
 
         if (!site) {
-          return sitesFailure("create", null, requestId);
+          return await sitesFailure("create", null, requestId);
         }
 
         if (afterCreate) {

@@ -852,7 +852,7 @@ describe("shadcn upstream review gate", () => {
               config: { base: "base", style: "base-maia" },
               components,
             })
-          : original(args),
+          : await original(args),
       );
       await expect(runUpstreamReview(input)).rejects.toThrow(
         /component.*coverage/i,
@@ -876,7 +876,7 @@ describe("shadcn upstream review gate", () => {
       input.runCli.mockImplementation(async (args) =>
         args[0] === "add" && args[1] === "button" && args[2] === "--dry-run"
           ? output
-          : original(args),
+          : await original(args),
       );
       await expect(runUpstreamReview(input)).rejects.toThrow(/coverage/i);
     },
@@ -1093,7 +1093,7 @@ describe("shadcn upstream review gate", () => {
       await new Promise((resolve) => setTimeout(resolve, 2));
       active -= 1;
 
-      return original(args);
+      return await original(args);
     });
     await expect(runUpstreamReview(input)).resolves.toMatchObject({ files: 2 });
     expect(maximum).toBe(2);
@@ -1135,7 +1135,9 @@ describe("shadcn upstream review gate", () => {
     const input = fixture();
     const original = input.runCli.getMockImplementation()!;
     input.runCli.mockImplementation(async (args) =>
-      args[0] === "info" ? "opaque-test-only-invalid-json" : original(args),
+      args[0] === "info"
+        ? "opaque-test-only-invalid-json"
+        : await original(args),
     );
     await expect(runUpstreamReview(input)).rejects.toThrow(
       "Invalid CLI info JSON coverage",
@@ -1994,7 +1996,7 @@ describe("split TypeScript public component review", () => {
     let active = 0;
     input.runCli.mockImplementation(async (args) => {
       if (args[2] !== "--dry-run") {
-        return original(args);
+        return await original(args);
       }
 
       active++;
@@ -2007,7 +2009,7 @@ describe("split TypeScript public component review", () => {
         throw new Error("preview failed");
       }
 
-      return original(args);
+      return await original(args);
     });
     await expect(runUpstreamReview(input)).rejects.toThrow(/preview failed/);
     expect(active).toBe(0);

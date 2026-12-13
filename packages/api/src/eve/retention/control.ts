@@ -371,7 +371,7 @@ export async function runEveRetentionExpiry(input: {
     );
   }
 
-  return runEveRetentionSteps({
+  return await runEveRetentionSteps({
     limit: input.limit,
     sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,

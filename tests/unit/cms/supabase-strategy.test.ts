@@ -102,7 +102,7 @@ function payloadFake(
   const create = vi.fn(
     async (options: { collection: string; data: Record<string, unknown> }) =>
       createImpl
-        ? createImpl(options.data)
+        ? await createImpl(options.data)
         : {
             ...options.data,
             createdAt: "2026-11-25T00:00:00.000Z",

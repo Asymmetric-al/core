@@ -123,7 +123,7 @@ async function menuGroup(trigger: string, name: string) {
     fireEvent.click(screen.getByRole("button", { name: trigger }));
   }
 
-  return screen.findByRole("group", { name });
+  return await screen.findByRole("group", { name });
 }
 
 function choiceNames(group: HTMLElement) {

@@ -176,7 +176,7 @@ test("leaving the portal for the public checkout loads one new document, whose o
 
   await page.route("**/api/donor/portal", async (route) => {
     if (route.request().method() !== "GET") {
-      return route.continue();
+      return await route.continue();
     }
 
     const response = await route.fetch();
@@ -215,7 +215,7 @@ test("leaving the portal for the public checkout loads one new document, whose o
   const configHeaders: Record<string, string>[] = [];
   await page.route("**/api/checkout/config", async (route) => {
     if (route.request().method() !== "POST") {
-      return route.continue();
+      return await route.continue();
     }
 
     configHeaders.push(await route.request().allHeaders());

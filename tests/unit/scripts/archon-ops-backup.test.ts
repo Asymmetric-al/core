@@ -186,7 +186,7 @@ function runner(calls: Call[], { integrity = "ok" } = {}) {
 }
 
 async function backup(root: string, calls: Call[] = [], options = {}) {
-  return runBackup({
+  return await runBackup({
     config: config(root),
     now: () => NOW,
     run: runner(calls, options),

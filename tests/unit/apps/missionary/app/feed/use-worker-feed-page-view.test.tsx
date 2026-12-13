@@ -578,10 +578,10 @@ describe("composer autosave", () => {
         init?.method === "PATCH" &&
         JSON.parse(String(init.body)).status === "draft"
       ) {
-        return new Promise<Response>((resolve) => finish.push(resolve));
+        return await new Promise<Response>((resolve) => finish.push(resolve));
       }
 
-      return base(input, init);
+      return await base(input, init);
     });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     act(() => result.current.handleEditDraft(draft));
@@ -626,7 +626,7 @@ describe("composer autosave", () => {
         init?.method === "PATCH"
       ) {
         if (JSON.parse(String(init.body)).status === "draft") {
-          return new Promise<Response>((resolve) => {
+          return await new Promise<Response>((resolve) => {
             finishAutosave = resolve;
           });
         }
@@ -636,7 +636,7 @@ describe("composer autosave", () => {
         });
       }
 
-      return base(input, init);
+      return await base(input, init);
     });
     const first = renderHook(() => useWorkerFeedPageView());
     await waitFor(() => expect(first.result.current.drafts).toHaveLength(1));
@@ -686,10 +686,12 @@ describe("composer autosave", () => {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
 
       if (init?.method === "PATCH" && body?.status === "draft") {
-        return new Promise<Response>((resolve) => (finishAutosave = resolve));
+        return await new Promise<Response>(
+          (resolve) => (finishAutosave = resolve),
+        );
       }
 
-      return base(input, init);
+      return await base(input, init);
     });
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
@@ -890,7 +892,7 @@ describe("drafts loading", () => {
       }
 
       if (url.startsWith("/api/posts?status=draft")) {
-        return new Promise<Response>((resolve) => {
+        return await new Promise<Response>((resolve) => {
           releaseDrafts = resolve;
         });
       }
@@ -1506,7 +1508,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
 
         holdNextAnswer = false;
 
-        return new Promise<Response>((resolve) =>
+        return await new Promise<Response>((resolve) =>
           heldAnswers.push(() => resolve(answer)),
         );
       }
@@ -1546,7 +1548,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const [entry] = deferStatuses.splice(at, 1);
         const snapshot = entry?.atRelease ? null : answer();
 
-        return new Promise<Response>((resolve) =>
+        return await new Promise<Response>((resolve) =>
           deferred.push({
             status,
             release: () => resolve(snapshot ?? answer()),
@@ -1787,7 +1789,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           return jsonResponse(500, { error: "unavailable" });
         }
 
-        return base(input, init);
+        return await base(input, init);
       });
       act(() => result.current.setPostContent("<p>Two</p>"));
       await act(() => result.current.handlePost("draft"));
@@ -1829,7 +1831,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
           return jsonResponse(500, { error: "unavailable" });
         }
 
-        return base(input, init);
+        return await base(input, init);
       });
     }
 
@@ -2612,8 +2614,8 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
         const base = fetchMock.getMockImplementation()!;
         fetchMock.mockImplementation(async (input, init) =>
           init?.method === "PATCH"
-            ? Promise.reject(new TypeError("Failed to fetch"))
-            : base(input, init),
+            ? await Promise.reject(new TypeError("Failed to fetch"))
+            : await base(input, init),
         );
         act(() => view.result.current.setPostContent("<p>Two</p>"));
         await act(() => view.result.current.handlePost("draft"));
@@ -2866,7 +2868,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
             if (gated && mode === "refused") {
               await new Promise((resolve) => setTimeout(resolve, 15));
 
-              return base(input, init);
+              return await base(input, init);
             }
 
             if (
@@ -2877,7 +2879,7 @@ describe("a save whose read-back failed (WP7 1b, item 4)", () => {
               return jsonResponse(500, { error: "unavailable" });
             }
 
-            return base(input, init);
+            return await base(input, init);
           });
 
           return {

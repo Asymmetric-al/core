@@ -139,7 +139,7 @@ async function throughProxy(request: NextRequest): Promise<Response> {
   }
 
   if (request.nextUrl.pathname === "/api/auth/other-sessions") {
-    return signOutOthers(request);
+    return await signOutOthers(request);
   }
 
   return new Response("handler", { status: 299 });

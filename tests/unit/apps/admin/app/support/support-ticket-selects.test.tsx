@@ -422,7 +422,7 @@ describe("an unconfirmed ticket create stays held until a read of the support ti
 
       const next = reads.length > 1 ? reads.shift()! : reads[0]!;
 
-      return next();
+      return await next();
     });
 
     vi.stubGlobal("fetch", fetchMock);

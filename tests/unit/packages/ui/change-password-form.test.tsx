@@ -22,7 +22,7 @@ beforeEach(() => {
         String(input).endsWith("/api/auth/password") &&
         init?.method === "POST"
       ) {
-        return passwordRoute(JSON.parse(String(init.body)));
+        return await passwordRoute(JSON.parse(String(init.body)));
       }
 
       throw new Error(`Unexpected request from the form: ${String(input)}`);

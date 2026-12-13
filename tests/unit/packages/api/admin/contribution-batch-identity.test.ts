@@ -244,7 +244,7 @@ it("calls the selected staff session once per posted batch item with the same ke
     input: Parameters<typeof executePostedBatchItem>[0],
     guess: string | null = BATCH_ID,
   ) =>
-    executePostedBatchItem(
+    await executePostedBatchItem(
       input,
       BATCH_ID,
       async () => guess,

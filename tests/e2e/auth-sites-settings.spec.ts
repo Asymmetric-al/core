@@ -31,7 +31,7 @@ type SiteRow = {
 };
 
 async function sitesOf(tenant: string): Promise<SiteRow[]> {
-  return withOwner(
+  return await withOwner(
     env!,
     async (db) =>
       (
@@ -44,7 +44,7 @@ async function sitesOf(tenant: string): Promise<SiteRow[]> {
 }
 
 async function brandOf(tenant: string): Promise<string | null> {
-  return withOwner(env!, async (db) => {
+  return await withOwner(env!, async (db) => {
     const { rows } = await db.query(
       "select display_name from public.donor_account_brands where tenant_id = $1",
       [tenant],
@@ -55,7 +55,7 @@ async function brandOf(tenant: string): Promise<string | null> {
 }
 
 async function statusOf(siteId: string): Promise<string | null> {
-  return withOwner(env!, async (db) => {
+  return await withOwner(env!, async (db) => {
     const { rows } = await db.query(
       "select status from public.sites where id = $1",
       [siteId],

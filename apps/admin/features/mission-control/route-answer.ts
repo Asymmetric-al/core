@@ -119,7 +119,7 @@ export async function readRoute<Schema extends z.ZodType>(
     throw new Error(words.unread);
   }
 
-  return readRouteAnswer(response, schema, words, readRefusal);
+  return await readRouteAnswer(response, schema, words, readRefusal);
 }
 
 export async function writeRoute<Schema extends z.ZodType>(

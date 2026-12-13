@@ -111,7 +111,7 @@ beforeEach(() => {
     vi.fn(async (input: unknown, init: RequestInit = {}) => {
       upstream.calls.push({ url: String(input), init });
 
-      return upstream.answer();
+      return await upstream.answer();
     }),
   );
   vi.stubEnv("NEXT_PUBLIC_SENTRY_DSN", DSN);

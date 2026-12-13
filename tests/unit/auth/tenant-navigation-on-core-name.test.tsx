@@ -84,7 +84,7 @@ const financeA = {
 async function load() {
   vi.resetModules();
 
-  return import("../../../packages/auth/tenant-navigation");
+  return await import("../../../packages/auth/tenant-navigation");
 }
 
 function navigationEntry(name: string): PerformanceNavigationTiming {

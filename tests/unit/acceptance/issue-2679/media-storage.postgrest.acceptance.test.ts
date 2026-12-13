@@ -43,7 +43,8 @@ vi.mock("next/headers", async (importOriginal) => {
 
   return {
     ...original,
-    cookies: async () => requestScope.getStore()?.cookies ?? original.cookies(),
+    cookies: async () =>
+      await (requestScope.getStore()?.cookies ?? original.cookies()),
   };
 });
 
@@ -157,7 +158,7 @@ async function createDirtyJpeg(
 }
 
 async function createDirtyPng(width = 2000, height = 1700): Promise<Buffer> {
-  return sharp({
+  return await sharp({
     create: {
       width,
       height,
@@ -217,7 +218,9 @@ async function createTextured25MpJpeg(): Promise<Buffer> {
     tile[i] = (state >>> 24) & 0xff;
   }
 
-  return sharp(tile, { raw: { width: tileW, height: tileH, channels: 3 } })
+  return await sharp(tile, {
+    raw: { width: tileW, height: tileH, channels: 3 },
+  })
     .resize(5000, 5000, { kernel: "lanczos3" })
     .jpeg({ quality: 88 })
     .toBuffer();
@@ -599,7 +602,7 @@ describe.skipIf(!required && !configured)(
             headers: requestHeaders,
           });
 
-          return requestScope.run(r, () =>
+          return await requestScope.run(r, () =>
             mediaGet(r, { params: Promise.resolve({ assetId }) }),
           );
         }

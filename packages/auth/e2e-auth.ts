@@ -339,7 +339,7 @@ function decodeBase64Url(value: string): string {
 async function importE2EAuthKey(
   secret: string,
 ): ReturnType<typeof crypto.subtle.importKey> {
-  return crypto.subtle.importKey(
+  return await crypto.subtle.importKey(
     "raw",
     utf8Bytes(secret),
     { name: "HMAC", hash: "SHA-256" },

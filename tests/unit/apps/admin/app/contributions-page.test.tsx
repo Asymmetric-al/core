@@ -441,7 +441,7 @@ async function openFilterChip(label: string): Promise<HTMLElement> {
     fireEvent.click(trigger);
   }
 
-  return within(document.body).findByRole("dialog", {
+  return await within(document.body).findByRole("dialog", {
     name: `Filter by ${label}`,
   });
 }

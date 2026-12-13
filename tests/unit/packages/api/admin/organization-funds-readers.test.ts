@@ -79,14 +79,14 @@ async function getSummary(request: NextRequest): Promise<Response> {
   const { GET } =
     await import("../../../../../packages/api/src/admin/funds/summary");
 
-  return GET(request);
+  return await GET(request);
 }
 
 async function getGifts(request: NextRequest): Promise<Response> {
   const { GET } =
     await import("../../../../../packages/api/src/admin/funds/gifts");
 
-  return GET(request);
+  return await GET(request);
 }
 
 function makeAuthContext(

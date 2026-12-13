@@ -7,7 +7,7 @@ import {
 import { saveSavedViewSchema } from "@asym/api/admin/support-hub/schemas";
 
 export async function GET(request: Request) {
-  return withSupportHubAccess(request, async (context) => {
+  return await withSupportHubAccess(request, async (context) => {
     try {
       const [savedViews, access] = await Promise.all([
         supportHubOwnership.listSavedViews(context),
@@ -22,7 +22,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  return withSupportHubAccess(request, async (context) => {
+  return await withSupportHubAccess(request, async (context) => {
     const body = await readJsonBody(request, saveSavedViewSchema);
 
     if (!body.ok) {

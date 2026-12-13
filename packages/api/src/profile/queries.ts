@@ -4,7 +4,7 @@ export async function findFullProfileById(
   supabase: Pick<RequestSessionClient, "from">,
   profileId: string,
 ) {
-  return supabase
+  return await supabase
     .from("profiles")
     .select("id, email, first_name, last_name, avatar_url")
     .eq("id", profileId)

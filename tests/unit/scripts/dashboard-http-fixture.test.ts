@@ -46,7 +46,7 @@ async function fixtureRequest(
   path: string,
   options: RequestInit = {},
 ) {
-  return fetch(fixture.baseUrl + path, {
+  return await fetch(fixture.baseUrl + path, {
     ...options,
     signal: AbortSignal.timeout(3000),
     headers: {

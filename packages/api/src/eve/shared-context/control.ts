@@ -125,7 +125,7 @@ export async function readEveSharedContext(input: {
   rootSessionId: string;
   store: EveSharedContextStore;
 }): Promise<EveSharedContextSnapshot> {
-  return input.store.loadSnapshot({
+  return await input.store.loadSnapshot({
     rootSessionId: input.rootSessionId,
     tenantId: input.identity.tenantId,
   });

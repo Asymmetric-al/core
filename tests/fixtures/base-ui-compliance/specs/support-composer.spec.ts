@@ -122,7 +122,7 @@ class ComposerApi {
       });
       await this.held;
 
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           message: {
             id: `sent-${this.sent.length}`,
@@ -135,21 +135,26 @@ class ComposerApi {
     // A send invalidates the Support Hub cache, which reads these again.
     if (request.method() === "GET") {
       if (path.endsWith("/agents")) {
-        return route.fulfill({ json: { agents: [AGENT_RECORD] } });
+        return await route.fulfill({ json: { agents: [AGENT_RECORD] } });
       }
 
       if (path.endsWith("/canned-responses")) {
-        return route.fulfill({ json: { cannedResponses: [] } });
+        return await route.fulfill({ json: { cannedResponses: [] } });
       }
 
       if (path.endsWith(`/conversations/${CONVERSATION}`)) {
-        return route.fulfill({ json: { conversation: CONVERSATION_RECORD } });
+        return await route.fulfill({
+          json: { conversation: CONVERSATION_RECORD },
+        });
       }
     }
 
     this.unexpected.push(`${request.method()} ${path}`);
 
-    return route.fulfill({ status: 404, json: { error: "Not in fixture." } });
+    return await route.fulfill({
+      status: 404,
+      json: { error: "Not in fixture." },
+    });
   }
 }
 

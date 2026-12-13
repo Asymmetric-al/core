@@ -29,7 +29,7 @@ async function markDocument(page: Page) {
 }
 
 async function documentMarked(page: Page) {
-  return page.evaluate(
+  return await page.evaluate(
     () => (window as unknown as { __tenantDoc?: boolean }).__tenantDoc === true,
   );
 }

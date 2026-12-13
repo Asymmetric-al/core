@@ -98,7 +98,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
             }
           }
 
-          return real.rpc(name, params);
+          return await real.rpc(name, params);
         },
       },
     };
@@ -243,7 +243,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           },
         );
 
-        return webStudioPublishEndpoint.handler(req as never);
+        return await webStudioPublishEndpoint.handler(req as never);
       };
 
       SERVICE_CLIENT_STATE.failNextFulfil = true;
@@ -498,7 +498,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         ).rows[0].id as string;
 
       const deleteAsActor = async (pageId: string) =>
-        s.settle(
+        await s.settle(
           s.payload.delete({
             collection: "pages",
             id: pageId,

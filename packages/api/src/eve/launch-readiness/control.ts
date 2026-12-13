@@ -63,7 +63,7 @@ export async function createEveLaunchManifest(input: {
 }): Promise<EveLaunchManifestRecord> {
   const normalized = normalizeEveLaunchManifest(input.document);
 
-  return createEveLaunchManifestRecord({
+  return await createEveLaunchManifestRecord({
     contentHash: hashEveLaunchManifest(normalized),
     document: normalized,
     sessionClient: input.sessionClient,

@@ -456,7 +456,7 @@ export async function sendContributionCorrectionNotification(
   }
 
   if (!input.recipient.email.trim()) {
-    return blockNotification(
+    return await blockNotification(
       input,
       "Missing donor email address for contribution correction notification.",
       "missing_recipient_email",
@@ -464,7 +464,7 @@ export async function sendContributionCorrectionNotification(
   }
 
   if (!input.template) {
-    return blockNotification(
+    return await blockNotification(
       input,
       "Missing active contribution correction template.",
       "missing_template",
@@ -472,7 +472,7 @@ export async function sendContributionCorrectionNotification(
   }
 
   if (!input.settings) {
-    return blockNotification(
+    return await blockNotification(
       input,
       "Tenant email sending is not connected for contribution correction notifications.",
       "missing_email_settings",
@@ -480,7 +480,7 @@ export async function sendContributionCorrectionNotification(
   }
 
   if (!input.template.active) {
-    return blockNotification(
+    return await blockNotification(
       input,
       "Contribution correction template is inactive.",
       "inactive_template",
@@ -496,7 +496,7 @@ export async function sendContributionCorrectionNotification(
   });
 
   if (!validation.valid) {
-    return blockNotification(
+    return await blockNotification(
       input,
       validation.errors.join("; "),
       "invalid_template",
@@ -512,7 +512,7 @@ export async function sendContributionCorrectionNotification(
         Object.hasOwn(input.mergeValues, key) && input.mergeValues[key] !== url,
     )
   ) {
-    return blockNotification(
+    return await blockNotification(
       input,
       "A verified Core donor history link is required.",
       "invalid_donor_history_link",
@@ -549,7 +549,7 @@ export async function sendContributionCorrectionNotification(
   })();
 
   if (rendered instanceof Error) {
-    return blockNotification(
+    return await blockNotification(
       input,
       errorMessageFromUnknown(
         rendered,
@@ -576,7 +576,7 @@ export async function sendContributionCorrectionNotification(
   })();
 
   if (renderedSubject instanceof Error) {
-    return blockNotification(
+    return await blockNotification(
       input,
       errorMessageFromUnknown(
         renderedSubject,
@@ -591,7 +591,7 @@ export async function sendContributionCorrectionNotification(
   const mail = input.dependencies?.mail;
 
   if (!mail) {
-    return blockNotification(
+    return await blockNotification(
       input,
       "The mail gateway is not available, so the correction notice was not sent.",
       "mail_gateway_missing",
@@ -601,7 +601,7 @@ export async function sendContributionCorrectionNotification(
   const donorId = input.recipient.donorId;
 
   if (!donorId) {
-    return blockNotification(
+    return await blockNotification(
       input,
       "The correction notice names no donor record, so it was not sent.",
       "recipient_unidentified",
@@ -721,7 +721,7 @@ export async function sendContributionCorrectionNotification(
   }
 
   if (outcome.status === "suppressed") {
-    return suppressForConsent(
+    return await suppressForConsent(
       input,
       outcome.consent,
       policySnapshot,

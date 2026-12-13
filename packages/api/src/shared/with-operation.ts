@@ -364,7 +364,7 @@ export function withOperation<
       }
     }
 
-    return handler({ ...context, sessionClient }, routeContext);
+    return await handler({ ...context, sessionClient }, routeContext);
   }, options);
 }
 
@@ -381,6 +381,6 @@ export function withPlatformOperation<
       return NextResponse.json({ error }, { status: 503 });
     }
 
-    return handler({ ...context, supabaseAdmin }, routeContext);
+    return await handler({ ...context, supabaseAdmin }, routeContext);
   }, options);
 }

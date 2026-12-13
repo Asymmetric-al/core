@@ -459,7 +459,7 @@ export const POST = withPlatformOperation(
 
             const { actionType, payload, ...rest } = actionInput;
 
-            return executeContributionAction({
+            return await executeContributionAction({
               ...rest,
               command: parseContributionCommand(actionType, payload),
               actorPermissions: actionInput.actorPermissions ?? [],
@@ -598,7 +598,7 @@ export const POST_PROCESS_BATCH = withPlatformOperation(
 
           const { actionType, payload, ...rest } = actionInput;
 
-          return executeContributionAction({
+          return await executeContributionAction({
             ...rest,
             command: parseContributionCommand(actionType, payload),
             actorPermissions: actionInput.actorPermissions ?? [],

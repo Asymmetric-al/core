@@ -80,7 +80,7 @@ const finance = { ...bare, addressPrefix: "/~finance" };
 async function load() {
   vi.resetModules();
 
-  return import("../../../packages/auth/tenant-navigation");
+  return await import("../../../packages/auth/tenant-navigation");
 }
 
 function loadDocumentAt(pathname: string) {

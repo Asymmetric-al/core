@@ -567,7 +567,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const link = async (kind: string, email = a.email) =>
-        id(
+        await id(
           "INSERT INTO public.protected_action_links(tenant_id,kind,surface,host,name_generation,recipient_user_id,recipient_email_normalized,recipient_epoch,selector,verifier_digest_version,verifier_digest,expires_at,status) VALUES($1,$2,'staff','example.test',0,$3,$4,0,substr(repeat(replace(gen_random_uuid()::text,'-',''),2),1,43),1,decode(repeat('00',32),'hex'),now()+interval '15 minutes','issued')",
           [a.tenant, kind, user, email],
         );

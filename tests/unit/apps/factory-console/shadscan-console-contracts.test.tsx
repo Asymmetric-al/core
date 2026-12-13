@@ -80,7 +80,7 @@ function serve(
 
       await hold?.(call);
 
-      return dispatch(new Request(url, init), fixture.factory);
+      return await dispatch(new Request(url, init), fixture.factory);
     },
   );
 
@@ -135,7 +135,7 @@ async function openTab(name: string) {
     fireEvent.click(tab);
   });
 
-  return waitFor(() => {
+  return await waitFor(() => {
     const panel = panelOf(tab);
 
     if (

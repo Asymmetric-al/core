@@ -179,7 +179,7 @@ export class Archon {
       );
     }
 
-    return readLimited(response.body, maximum);
+    return await readLimited(response.body, maximum);
   }
 
   private async json<Output>(

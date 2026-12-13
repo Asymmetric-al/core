@@ -9,7 +9,7 @@ import { inngest } from "../inngest/client";
 async function runWithAdminClient() {
   const client = requireWorkflowAdminClient("receipt_file_schedule");
 
-  return runReceiptFileJob({
+  return await runReceiptFileJob({
     client: receiptFileJobClient(client),
     resolveRenderer: () => resolveProductionReceiptRenderer(),
   });
@@ -18,7 +18,7 @@ async function runWithAdminClient() {
 export async function receiptFileScheduleHandler(
   run: () => Promise<unknown> = runWithAdminClient,
 ) {
-  return run();
+  return await run();
 }
 
 export const receiptFileSchedule = inngest.createFunction(
@@ -28,5 +28,5 @@ export const receiptFileSchedule = inngest.createFunction(
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
-  async () => receiptFileScheduleHandler(),
+  async () => await receiptFileScheduleHandler(),
 );

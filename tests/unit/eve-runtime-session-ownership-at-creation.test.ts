@@ -499,7 +499,7 @@ function createFakeArgs(options: {
     sendCalls.push({ input, options: sendOptions });
 
     if (options.onSend) {
-      return options.onSend(input, sendOptions);
+      return await options.onSend(input, sendOptions);
     }
 
     return makeSession("session-1", sendOptions.continuationToken);

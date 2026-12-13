@@ -33,7 +33,7 @@ async function holdRead(page: Page, path: string) {
 }
 
 async function position(locator: Locator) {
-  return locator.evaluate((element) => {
+  return await locator.evaluate((element) => {
     const bounds = element.getBoundingClientRect();
 
     return {

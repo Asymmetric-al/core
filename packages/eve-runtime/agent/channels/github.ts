@@ -233,7 +233,7 @@ async function authorizeTrigger(
     return false;
   }
 
-  return authorizeEveGithubReviewTrigger({
+  return await authorizeEveGithubReviewTrigger({
     accountableTrigger: accountableTrigger(ctx),
     actorProfileId: principal.actorProfileId,
     governanceStore: createWorkerEveGovernanceStore(workerClient),
@@ -258,7 +258,7 @@ async function authorizeAutoMergeTrigger(
     return false;
   }
 
-  return authorizeEveStrictAutoMergeTrigger({
+  return await authorizeEveStrictAutoMergeTrigger({
     accountableTrigger: accountableTrigger(ctx),
     actorProfileId: principal.actorProfileId,
     governanceStore: createWorkerEveGovernanceStore(workerClient),
@@ -463,7 +463,7 @@ async function authorizedSender(
   appProof?: unknown,
   approvedBotAccountIds?: ReadonlySet<number>,
 ): Promise<boolean> {
-  return authorizeEveGithubActor({
+  return await authorizeEveGithubActor({
     actor: ctx.sender,
     appProof,
     approvedBotAccountIds,

@@ -256,14 +256,16 @@ function entries(mode: "off" | "on"): Entry[] {
       app: "admin",
       own: `http://${FRONT}`,
       send: async (path, init) =>
-        admin.proxy(await stamped(ADMIN, "/admin", path, init)),
+        await admin.proxy(await stamped(ADMIN, "/admin", path, init)),
     },
     {
       label: "missionary behind the front",
       app: "missionary",
       own: `http://${FRONT}`,
       send: async (path, init) =>
-        missionary.proxy(await stamped(MISSIONARY, "/missionary", path, init)),
+        await missionary.proxy(
+          await stamped(MISSIONARY, "/missionary", path, init),
+        ),
     },
     {
       label: "the operations address",

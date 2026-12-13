@@ -44,7 +44,10 @@ afterEach(() => {
 });
 
 async function verify(relPath: string) {
-  return runCommand({ argv: ["--verify", relPath], env: LOCAL_TARGET_ENV });
+  return await runCommand({
+    argv: ["--verify", relPath],
+    env: LOCAL_TARGET_ENV,
+  });
 }
 
 /** Write a variant over the minted file (test-side), verify it, then restore. */
@@ -71,7 +74,7 @@ async function resealedWith(
   const modified = structuredClone(minted.proof);
   change(modified);
 
-  return reseal(modified);
+  return await reseal(modified);
 }
 
 function environmentOf(

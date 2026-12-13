@@ -216,7 +216,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const admin = await verifiedOperator(db, store.tenant);
 
-        return asCaller(
+        return await asCaller(
           db,
           admin,
           "SELECT public.set_eve_retention_hold('legal', $1, $2, 'Legal hold') AS r",

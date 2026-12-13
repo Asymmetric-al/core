@@ -58,7 +58,7 @@ async function readSelection() {
   const { readWebStudioSelection } =
     await import("../../../../apps/admin/src/cms/web-studio-access");
 
-  return readWebStudioSelection();
+  return await readWebStudioSelection();
 }
 
 beforeEach(async () => {

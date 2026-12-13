@@ -114,14 +114,14 @@ test("retains a refused retry and submits the reviewed generation on confirmatio
       if (route.request().method() === "POST") {
         decisions.push(route.request().postDataJSON());
 
-        return route.fulfill(
+        return await route.fulfill(
           decisions.length === 1
             ? { status: 409, json: { error: "Review the current evidence." } }
             : { json: { outcome: "retried" } },
         );
       }
 
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           items:
             decisions.length === 2

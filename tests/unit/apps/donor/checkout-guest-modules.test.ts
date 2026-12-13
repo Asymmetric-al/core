@@ -139,7 +139,7 @@ function lockManager(): GiftLocks & { held: Set<string> } {
     async request(name, options, callback) {
       if (held.has(name)) {
         if (options.ifAvailable) {
-          return callback(null);
+          return await callback(null);
         }
 
         await new Promise<void>((resolve) => {

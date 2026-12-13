@@ -426,7 +426,7 @@ export async function sendContributionCorrectionNotificationFromSupabase(input: 
 
   const donor = input.detail.donor;
 
-  return sendContributionCorrectionNotification({
+  return await sendContributionCorrectionNotification({
     tenantId: input.tenantId,
     actionType: input.actionType,
     tenantModeOverride: notificationSettings.mode,

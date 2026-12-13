@@ -460,7 +460,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const readAsA = async (table: string) =>
-          asCaller(
+          await asCaller(
             db,
             adminA,
             `SELECT count(*)::int AS n FROM public.${table} WHERE tenant_id = $1::uuid`,

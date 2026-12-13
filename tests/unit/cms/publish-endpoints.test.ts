@@ -716,7 +716,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         },
       });
 
-      return webStudioPublishEndpoint.handler(
+      return await webStudioPublishEndpoint.handler(
         makeReq(
           "https://admin.test/web-studio/api/web-studio/publish",
           "POST",

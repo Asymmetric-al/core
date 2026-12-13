@@ -812,7 +812,7 @@ describe("Eve retention controls", () => {
     const { runEveRetentionExpiry } =
       await import("../../../../packages/api/src/eve/retention/control");
 
-    return runEveRetentionExpiry({
+    return await runEveRetentionExpiry({
       auth: superAdminAuth,
       limit,
       platformOperator: true,
@@ -1791,7 +1791,7 @@ describe("Eve retention controls", () => {
     const { loadEveRetentionAdminView } =
       await import("../../../../packages/api/src/eve/retention/store");
 
-    return loadEveRetentionAdminView({
+    return await loadEveRetentionAdminView({
       supabaseAdmin: { from } as unknown as AdminSupabaseClient,
       tenantId: T,
       ownerProfileId: auth.profileId!,

@@ -19,7 +19,7 @@ const SCOPE = {
 async function load() {
   vi.resetModules();
 
-  return import("../../../../packages/database/own-api");
+  return await import("../../../../packages/database/own-api");
 }
 
 const fetchMock = vi.fn();

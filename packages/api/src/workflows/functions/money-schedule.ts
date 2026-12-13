@@ -129,7 +129,9 @@ export function scheduleRpc(): MoneyScheduleRpc {
   return async (fn, args, options) => {
     const call = client.rpc(fn, args);
 
-    return options?.signal ? call.abortSignal(options.signal) : call;
+    return options?.signal
+      ? await call.abortSignal(options.signal)
+      : await call;
   };
 }
 
@@ -141,7 +143,7 @@ function scheduleRuntime() {
 }
 
 async function runWithAdminClient() {
-  return runMoneySchedule({
+  return await runMoneySchedule({
     ...scheduleRuntime(),
     accountReader: () => accountReaderFor(testKey()),
     paymentReader: () => paymentReaderFor(testKey()),
@@ -149,7 +151,7 @@ async function runWithAdminClient() {
 }
 
 export async function sendFirstPayment(operationId: string) {
-  return sendOneOperation(scheduleRuntime(), operationId);
+  return await sendOneOperation(scheduleRuntime(), operationId);
 }
 
 export async function sendCancelPayment(operationId: string) {
@@ -229,5 +231,5 @@ export const moneySchedule = inngest.createFunction(
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
-  async ({ step }) => moneyScheduleHandler({ step }),
+  async ({ step }) => await moneyScheduleHandler({ step }),
 );

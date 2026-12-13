@@ -11,7 +11,7 @@ import {
  * stats strip and by smoke tests as a quick "is the API alive" probe.
  */
 export async function GET(request: Request) {
-  return withSupportHubAccess(request, async () => {
+  return await withSupportHubAccess(request, async () => {
     try {
       const conversations = await listSupportConversations({});
 

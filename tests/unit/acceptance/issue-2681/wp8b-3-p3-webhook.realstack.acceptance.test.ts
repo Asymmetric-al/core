@@ -146,10 +146,10 @@ describe.skipIf(!ADMIN_URL)(
       ).rows[0].n as number;
 
     const recordStatus = async (id: unknown, status: string) =>
-      db.query("UPDATE public.email_send_logs SET status = $2 WHERE id = $1", [
-        id,
-        status,
-      ]);
+      await db.query(
+        "UPDATE public.email_send_logs SET status = $2 WHERE id = $1",
+        [id, status],
+      );
 
     beforeAll(async () => {
       vi.stubGlobal("fetch", () => {

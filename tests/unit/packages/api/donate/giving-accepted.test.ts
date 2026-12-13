@@ -149,7 +149,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     const s = deps();
     s.rpc.mockImplementation(async (_fn, args) =>
       args.p_targets.length > 1
-        ? new Promise<never>(() => undefined)
+        ? await new Promise<never>(() => undefined)
         : { data: [ROW], error: null },
     );
 
@@ -185,7 +185,9 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     async (_label, joint) => {
       const s = deps();
       s.rpc.mockImplementation(async (_fn, args) =>
-        args.p_targets.length > 1 ? joint() : { data: [ROW], error: null },
+        args.p_targets.length > 1
+          ? await joint()
+          : { data: [ROW], error: null },
       );
       await expect(
         acceptedGivingTargets(
@@ -284,7 +286,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
 describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of reads, each within the public read deadline", () => {
   function funds(rows: unknown[] | (() => Promise<never>)) {
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () =>
-      typeof rows === "function" ? rows() : { data: rows, error: null },
+      typeof rows === "function" ? await rows() : { data: rows, error: null },
     );
 
     return { rpc, get: () => rpc };
@@ -336,7 +338,7 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
     const giving = deps();
     giving.rpc.mockImplementation(async (_fn, args) =>
       args.p_targets.length > 1
-        ? new Promise<never>(() => undefined)
+        ? await new Promise<never>(() => undefined)
         : { data: [ROW], error: null },
     );
     const list = funds([row(1), row(2), row(3)]);

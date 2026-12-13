@@ -305,7 +305,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO SAVEPOINT r2a_keys");
 
         const unbalanced = async (lines: Parameters<typeof insertLines>[3]) =>
-          atCommit(async () => {
+          await atCommit(async () => {
             const d = await bareIntake(fx.A, 1000);
             await insertLines(db, fx.A, d, lines);
           });

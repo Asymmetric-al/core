@@ -80,7 +80,7 @@ export async function getPdfStudioDocRaptorClient(
 }
 
 export async function loadPdfStudioDocRaptorPreviewModule() {
-  return import("@asym/pdf-renderer/docraptor-preview");
+  return await import("@asym/pdf-renderer/docraptor-preview");
 }
 
 function resolveDocRaptorClientConfig(

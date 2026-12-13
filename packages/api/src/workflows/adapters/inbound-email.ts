@@ -197,7 +197,7 @@ async function inboundKey(
       throw new Error("inbound_email_connection_unavailable");
     }
 
-    return provider.tenantKey(row.tenant_id);
+    return await provider.tenantKey(row.tenant_id);
   }
 
   if (!provider.apiKey) {

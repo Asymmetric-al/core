@@ -214,7 +214,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!isServeUnderPathsEnabled()) {
-    return authProxy(withoutFrontHeaders(request));
+    return await authProxy(withoutFrontHeaders(request));
   }
 
   const operationsSignIn = await admitOperationsSignIn(request, process.env);
@@ -236,7 +236,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (admission.kind === "exempt") {
-    return admitExemptRequest(request, admission.pathname, "staff");
+    return await admitExemptRequest(request, admission.pathname, "staff");
   }
 
   if (!isCoreFrontOrigin(admission.origin, process.env)) {

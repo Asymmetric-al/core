@@ -259,7 +259,7 @@ async function sendReplyFrom(requests: ReturnType<typeof planRequests>) {
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith(UNKNOWN_CHANGE));
   await waitFor(() => expect(editor.isEditable).toBe(true));
 
-  return screen.findByRole("button", { name: "Retry" });
+  return await screen.findByRole("button", { name: "Retry" });
 }
 
 /** Tiptap moves focus a frame after it is asked to. */

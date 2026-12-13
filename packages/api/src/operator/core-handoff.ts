@@ -205,6 +205,6 @@ export const POST = withOperatorOperation(
       return fail(400);
     }
 
-    return issueHandoff(sessionClient, input.data);
+    return await issueHandoff(sessionClient, input.data);
   },
 );

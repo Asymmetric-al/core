@@ -64,7 +64,7 @@ async function enterWebStudio(page: Page) {
 async function createDraftPage(page: Page, title: string): Promise<string> {
   await documentFetchInPlace(page);
 
-  return page.evaluate(async (pageTitle) => {
+  return await page.evaluate(async (pageTitle) => {
     const sites = await fetch(
       "/admin/web-studio/api/site-presentations?limit=1&depth=0&sort=id",
     );
@@ -197,7 +197,7 @@ test("a choice in Web Studio's chooser enters by a document load; the API tab sh
 });
 
 async function createFromTemplate(page: Page, stamp: string) {
-  return page.evaluate(async (suffix) => {
+  return await page.evaluate(async (suffix) => {
     const response = await fetch(
       "/admin/web-studio/api/web-studio/create-from-template",
       {

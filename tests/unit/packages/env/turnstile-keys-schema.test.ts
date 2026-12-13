@@ -32,7 +32,7 @@ async function loadWith(overrides: Record<string, string>) {
     vi.stubEnv(key, value);
   }
 
-  return import("../../../../packages/env/src/schema");
+  return await import("../../../../packages/env/src/schema");
 }
 
 describe("AL-2681 WP8c addendum A3: a protected deployment with a published Turnstile testing key does not start", () => {

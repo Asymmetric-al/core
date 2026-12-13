@@ -61,7 +61,7 @@ vi.mock("@asym/database/supabase/admin", async () => {
                   data: null,
                   error: { message: "connection reset by peer" },
                 }
-              : client.rpc(name, params),
+              : await client.rpc(name, params),
         },
         error: null,
       };

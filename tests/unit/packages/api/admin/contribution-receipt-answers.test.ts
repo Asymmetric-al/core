@@ -38,7 +38,7 @@ vi.mock("./contribution-receipt-stub", async (orig) => {
       return Object.assign(client, {
         rpc: async (name: string, args: Record<string, unknown> = {}) => {
           if (name !== "record_mail_suppression_audit") {
-            return rpc(name, args);
+            return await rpc(name, args);
           }
 
           await auditMock(args);
@@ -155,7 +155,7 @@ async function correctWith(
   const choice = options.choice ?? "email";
   const actionType = options.actionType ?? "amount_correction";
 
-  return applyContributionCorrection({
+  return await applyContributionCorrection({
     supabaseAdmin: stub(state),
     tenantId: TENANT_ID,
     contributionId: DONATION_ID,

@@ -346,7 +346,7 @@ export async function refundContributionThroughStripe(
 
     // Provider-outcome honesty: return the failure so the executor records
     // the failed correction and audit event instead of losing the attempt.
-    return finalizeAttempt({
+    return await finalizeAttempt({
       provider: "stripe",
       status: "failed",
       errorCode: described.errorCode,
@@ -377,7 +377,7 @@ export async function refundContributionThroughStripe(
     } catch (error) {
       // The provider refund succeeded but the local record did not converge.
       // Keep the reference id so staff can reconcile against Stripe.
-      return finalizeAttempt({
+      return await finalizeAttempt({
         provider: "stripe",
         status: "local_update_failed",
         referenceId: refund.id,
@@ -394,7 +394,7 @@ export async function refundContributionThroughStripe(
     // throwing. Those are local-update failures, not successes: money moved
     // at Stripe while refund_amount stayed untouched.
     if (NON_CONVERGING_LOCAL_UPDATE_ACTIONS.has(localOutcome.action)) {
-      return finalizeAttempt({
+      return await finalizeAttempt({
         provider: "stripe",
         status: "local_update_failed",
         referenceId: refund.id,
@@ -403,7 +403,7 @@ export async function refundContributionThroughStripe(
       });
     }
 
-    return finalizeAttempt({
+    return await finalizeAttempt({
       provider: "stripe",
       status: "succeeded",
       referenceId: refund.id,
@@ -413,7 +413,7 @@ export async function refundContributionThroughStripe(
   const providerStatus = refund.status ?? "pending";
 
   if (providerStatus === "pending") {
-    return finalizeAttempt({
+    return await finalizeAttempt({
       provider: "stripe",
       status: "pending",
       referenceId: refund.id,
@@ -422,7 +422,7 @@ export async function refundContributionThroughStripe(
 
   // failed / canceled / requires_action — surface the provider status
   // honestly with no local write.
-  return finalizeAttempt({
+  return await finalizeAttempt({
     provider: "stripe",
     status: providerStatus,
     referenceId: refund.id,

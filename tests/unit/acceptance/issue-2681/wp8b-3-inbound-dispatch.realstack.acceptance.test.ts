@@ -231,7 +231,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
           await resume.promise;
         }
 
-        return client.rpc(name, args);
+        return await client.rpc(name, args);
       },
     };
 
@@ -329,7 +329,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
                 await ended;
               }
 
-              return target.rpc(name, args);
+              return await target.rpc(name, args);
             }
           : Reflect.get(target, key),
     });
@@ -459,7 +459,7 @@ describe.skipIf(!ADMIN_URL)("scheduled inbound dispatch on PostgreSQL", () => {
             throw new Error("release unavailable");
           }
 
-          return rpc(name, args);
+          return await rpc(name, args);
         });
 
       const warning = vi.spyOn(console, "warn").mockImplementation(() => {});

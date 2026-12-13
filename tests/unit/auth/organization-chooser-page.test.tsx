@@ -59,7 +59,7 @@ async function streamedPart(
 
   const choices = element.props.children;
 
-  return choices.type(choices.props);
+  return await choices.type(choices.props);
 }
 
 beforeEach(() => {

@@ -276,7 +276,7 @@ export async function uploadMediaFile(
     };
   }
 
-  return registerUploadedMedia(assetId, details);
+  return await registerUploadedMedia(assetId, details);
 }
 
 export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {

@@ -41,7 +41,7 @@ describe("resolve shortcuts", () => {
     } as SupportConversation;
 
     const { result } = renderHook(useResolveSupportConversation);
-    await act(async () => result.current(conversation));
+    await act(async () => await result.current(conversation));
     expect(mocks.mutateAsync).toHaveBeenCalledWith({
       conversationId: "conv-1",
       status: "resolved",
@@ -62,13 +62,21 @@ describe("resolve shortcuts", () => {
 
   it("does nothing for resolved conversations and reports resolve failure", async () => {
     const { result } = renderHook(useResolveSupportConversation);
-    await act(async () =>
-      result.current({ id: "conv", status: "resolved" } as SupportConversation),
+    await act(
+      async () =>
+        await result.current({
+          id: "conv",
+          status: "resolved",
+        } as SupportConversation),
     );
     expect(mocks.mutateAsync).not.toHaveBeenCalled();
     mocks.mutateAsync.mockRejectedValueOnce(new Error("offline"));
-    await act(async () =>
-      result.current({ id: "conv", status: "open" } as SupportConversation),
+    await act(
+      async () =>
+        await result.current({
+          id: "conv",
+          status: "open",
+        } as SupportConversation),
     );
     expect(mocks.error).toHaveBeenCalledWith(
       "Couldn’t resolve the conversation. Try again.",

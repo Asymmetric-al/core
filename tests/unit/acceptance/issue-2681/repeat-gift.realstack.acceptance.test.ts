@@ -620,7 +620,7 @@ describe.skipIf(!ADMIN_URL)(
         const login = await donorLogin(db, w.A);
         const r = signed(w.hostsA.home, w.A.fund, login);
         await prior(db, w.A, r, "succeeded", 60);
-        const counts = async () => intakeCounts(db, w.A.tenant);
+        const counts = async () => await intakeCounts(db, w.A.tenant);
 
         let before = await counts();
         expect(refusal(await checked(db, r, "confirmed_repeat"))).toBe(
@@ -728,7 +728,7 @@ describe.skipIf(!ADMIN_URL)(
       await s.query("BEGIN");
       await s.query("SET LOCAL ROLE service_role");
 
-      return launch(s, CHECKED, checkedArgs(r, decision));
+      return await launch(s, CHECKED, checkedArgs(r, decision));
     };
 
     it("two sessions, the same key in two tabs: two Continues at once begin one gift and write one audit row", () =>

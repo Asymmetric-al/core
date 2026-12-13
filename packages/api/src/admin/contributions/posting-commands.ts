@@ -277,7 +277,7 @@ async function commandErrorResponse(
     return refusalResponse(refusal.status, refusal.message, requestId);
   }
 
-  return reportedFailureResponse(operation, error, fallback, requestId);
+  return await reportedFailureResponse(operation, error, fallback, requestId);
 }
 
 async function reportedFailureResponse(
@@ -604,7 +604,7 @@ export const resolveHoldPOST = withOperation(
         requestId,
       } satisfies GiftHoldResolutionAnswer);
     } catch (error) {
-      return unexpectedFailureResponse(
+      return await unexpectedFailureResponse(
         "resolveGiftHold",
         error,
         RESOLVE_HOLD_FAILED,
@@ -666,7 +666,7 @@ export const largeGiftThresholdPATCH = withOperation(
         requestId,
       } satisfies LargeGiftThresholdAnswer);
     } catch (error) {
-      return unexpectedFailureResponse(
+      return await unexpectedFailureResponse(
         "setLargeGiftThreshold",
         error,
         THRESHOLD_FAILED,

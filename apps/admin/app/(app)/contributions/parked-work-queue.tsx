@@ -103,7 +103,7 @@ async function pageOf(
     throw new Error("Could not load parked payments.");
   }
 
-  return response.json();
+  return await response.json();
 }
 
 function allocations(rows: AllocationDraft[], item: ParkedProviderWorkItem) {

@@ -178,7 +178,7 @@ describe("on: the chooser page reads no from", () => {
       type: (props: object) => Promise<ReactElement>;
     };
 
-    return choices.type(choices.props);
+    return await choices.type(choices.props);
   }
 
   it("shows the same chooser with ?from=<A> as without it (base: a notice naming A)", async () => {

@@ -471,7 +471,7 @@ describe.skipIf(!ADMIN_URL)(
             funds: [closed],
           });
 
-          return site(hosts.a3);
+          return await site(hosts.a3);
         });
 
         expect(answer).toEqual({

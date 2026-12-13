@@ -51,7 +51,7 @@ const secondsAgo = (seconds: number) =>
   new Date(Date.now() - seconds * 1000).toISOString();
 
 async function restore(req: unknown, operation = "restoreVersion") {
-  return refuseRestoreUnderLock({
+  return await refuseRestoreUnderLock({
     args: { id: VERSION, draft: true },
     collection: { slug: "pages" },
     context: {},

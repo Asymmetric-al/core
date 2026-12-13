@@ -494,7 +494,7 @@ export async function admitOperationsSignIn(
   }
 
   if (step === "sign-in") {
-    return signInPage(request);
+    return await signInPage(request);
   }
 
   if (step === "sign-out" || step === "core-sign-in") {

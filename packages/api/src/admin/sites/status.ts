@@ -30,7 +30,7 @@ export const POST = withNoStore(
       });
 
       if (error) {
-        return commandRefusal(
+        return await commandRefusal(
           "status",
           error,
           { P0002: "SITE_NOT_FOUND", "23514": "DEFAULT_SITE_ALWAYS_ACTIVE" },
@@ -41,7 +41,7 @@ export const POST = withNoStore(
       const site = siteFromCommand(data, auth.tenantId);
 
       if (!site) {
-        return sitesFailure("status", null, requestId);
+        return await sitesFailure("status", null, requestId);
       }
 
       return NextResponse.json({ site }, { status: 200 });

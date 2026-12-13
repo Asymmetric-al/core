@@ -179,7 +179,7 @@ describe.skipIf(!ADMIN_URL)(
       donor: string | null = null,
       updatedDays: number = ageDays,
     ) {
-      return replica(
+      return await replica(
         async () =>
           (
             await db.query(
@@ -344,7 +344,7 @@ describe.skipIf(!ADMIN_URL)(
             "a legacy saga outbox row not completed",
             /legacy saga outbox rows not completed: 1;/,
             async () =>
-              legacyOutbox(
+              await legacyOutbox(
                 w.A,
                 await legacyGift(w.A, "completed", 90),
                 await donorOf(w.A),
@@ -398,7 +398,7 @@ describe.skipIf(!ADMIN_URL)(
             "an outbox row with another organization's donor",
             /outbox rows with another or no organization's donor: 1;/,
             async () =>
-              legacyOutbox(
+              await legacyOutbox(
                 w.A,
                 await legacyGift(w.A, "completed", 90),
                 await donorOf(w.B),
@@ -409,7 +409,7 @@ describe.skipIf(!ADMIN_URL)(
             "an outbox row whose donor is in no organization (its donor id names no donor; a donor row without one cannot exist, donors_party_requires_tenant)",
             /outbox rows with another or no organization's donor: 1;/,
             async () =>
-              legacyOutbox(
+              await legacyOutbox(
                 w.A,
                 await legacyGift(w.A, "completed", 90),
                 randomUUID(),
@@ -420,7 +420,7 @@ describe.skipIf(!ADMIN_URL)(
             "an outbox row of one organization naming another organization's gift",
             /outbox rows naming another organization's gift: 1\./,
             async () =>
-              legacyOutbox(
+              await legacyOutbox(
                 w.B,
                 await legacyGift(w.A, "completed", 90),
                 await donorOf(w.B),
@@ -450,7 +450,7 @@ describe.skipIf(!ADMIN_URL)(
           await legacyGift(w.A, "pending", 31);
           await legacyGift(w.A, "processing", 300);
 
-          return runBody();
+          return await runBody();
         });
 
         expect(passed.code).toMatch(

@@ -97,5 +97,8 @@ export async function ensureSitePresentation(
     return existing;
   }
 
-  return createSitePresentation(payload, { siteId: id, tenantId: tenant });
+  return await createSitePresentation(payload, {
+    siteId: id,
+    tenantId: tenant,
+  });
 }

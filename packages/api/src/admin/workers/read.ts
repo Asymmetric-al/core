@@ -24,7 +24,7 @@ export const GET = withNoStore(
     const read = await readWorkerRows(rpcClient(sessionClient), null);
 
     if (!read.ok) {
-      return workersFailure("list", codeOf(read.error), requestId);
+      return await workersFailure("list", codeOf(read.error), requestId);
     }
 
     return NextResponse.json({ workers: read.rows.map(toWorker) });
@@ -40,11 +40,11 @@ export const GET_UNREVIEWED_COUNT = withNoStore(
     );
 
     if (error) {
-      return workersFailure("count", codeOf(error), requestId);
+      return await workersFailure("count", codeOf(error), requestId);
     }
 
     if (typeof count !== "number" || !Number.isInteger(count) || count < 0) {
-      return workersFailure("count", null, requestId);
+      return await workersFailure("count", null, requestId);
     }
 
     return NextResponse.json({ count });
@@ -62,7 +62,7 @@ export const GET_RECORD = withNoStore(
     const read = await readWorkerRows(rpcClient(sessionClient), assignmentId);
 
     if (!read.ok) {
-      return workersFailure("record", codeOf(read.error), requestId);
+      return await workersFailure("record", codeOf(read.error), requestId);
     }
 
     const [row] = read.rows;
@@ -86,13 +86,13 @@ export const GET_LEGAL_ENTITIES = withNoStore(
         .order("id", { ascending: true });
 
       if (error) {
-        return workersFailure("entities", codeOf(error), requestId);
+        return await workersFailure("entities", codeOf(error), requestId);
       }
 
       const parsed = legalEntitySchema.array().safeParse(data);
 
       if (!parsed.success) {
-        return workersFailure("entities", null, requestId);
+        return await workersFailure("entities", null, requestId);
       }
 
       return NextResponse.json({ legalEntities: parsed.data });

@@ -31,7 +31,7 @@ export const POST = withNoStore(
       });
 
       if (error) {
-        return commandRefusal(
+        return await commandRefusal(
           "identity",
           error,
           {
@@ -47,7 +47,7 @@ export const POST = withNoStore(
       const site = siteIdentityFromCommand(data, auth.tenantId);
 
       if (!site) {
-        return sitesFailure("identity", null, requestId);
+        return await sitesFailure("identity", null, requestId);
       }
 
       return NextResponse.json({ site }, { status: 200 });

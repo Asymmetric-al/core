@@ -361,7 +361,7 @@ function authOf(person: Person) {
 }
 
 async function route() {
-  return import("../../../../../packages/api/src/receipt-files/donor-route");
+  return await import("../../../../../packages/api/src/receipt-files/donor-route");
 }
 
 async function download(input: {

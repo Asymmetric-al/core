@@ -113,7 +113,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(differences).toEqual([]);
       await db.query("ROLLBACK TO compare_reads; RELEASE compare_reads");
 
-      return read(who, sql, params);
+      return await read(who, sql, params);
     }
 
     async function nestedPlans(run: () => Promise<unknown>) {

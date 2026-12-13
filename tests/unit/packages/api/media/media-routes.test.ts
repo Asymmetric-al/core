@@ -1335,7 +1335,9 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
     which: "start" | "finalize",
     body: unknown,
   ): Promise<Response> =>
-    (await routes())[which](
+    await (
+      await routes()
+    )[which](
       new NextRequest(`http://localhost:3002/api/updates/media/${which}`, {
         method: "POST",
         headers: {

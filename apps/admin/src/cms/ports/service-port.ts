@@ -215,7 +215,7 @@ export async function createSitePresentation(
   payload: PayloadStore,
   site: { siteId: string; tenantId: string },
 ): Promise<Doc> {
-  return createOwnedRow(payload, "site-presentations", {
+  return await createOwnedRow(payload, "site-presentations", {
     id: site.siteId,
     tenant: site.tenantId,
   });
@@ -233,7 +233,7 @@ export async function registerMediaRecord(
   payload: PayloadStore,
   media: MediaRecordInput,
 ): Promise<Doc> {
-  return createOwnedRow(payload, "media", {
+  return await createOwnedRow(payload, "media", {
     id: media.id,
     tenant: media.tenantId,
     alt: media.alt,

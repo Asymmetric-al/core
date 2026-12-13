@@ -495,10 +495,10 @@ class SupportApiStub {
         await this.held;
       }
 
-      return route.fulfill({ json: this.write(method, path, body) });
+      return await route.fulfill({ json: this.write(method, path, body) });
     }
 
-    return route.fulfill({ json: this.read(path) });
+    return await route.fulfill({ json: this.read(path) });
   }
 
   private conversation(id: string) {

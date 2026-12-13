@@ -161,7 +161,7 @@ async function openHeader(name = "Person name") {
   const trigger = screen.getByRole("button", { name, exact: true });
   fireEvent.click(trigger);
 
-  return screen.findByRole("menu");
+  return await screen.findByRole("menu");
 }
 
 async function clickAction(

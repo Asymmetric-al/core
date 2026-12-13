@@ -158,7 +158,7 @@ const cache = () =>
 async function openDialog(name: RegExp) {
   fireEvent.click(await screen.findByRole("button", { name }));
 
-  return screen.findByRole("dialog");
+  return await screen.findByRole("dialog");
 }
 
 function fillReason(dialog: HTMLElement, value = "Field security") {

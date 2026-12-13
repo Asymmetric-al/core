@@ -150,7 +150,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
     const claim = await rpc("select public.claim_deferred_refund($1) r", [id]);
     expect(claim).toMatchObject({ claimed: true });
 
-    return rpc("select public.reduce_deferred_refund($1,$2) r", [
+    return await rpc("select public.reduce_deferred_refund($1,$2) r", [
       id,
       claim.attempt,
     ]);
@@ -602,11 +602,12 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
       const opened = Promise.withResolvers<void>();
 
       const refund = () =>
-        commit(async () =>
-          drain(
-            (await event(f.A, f.pi, variant === "fresh void" ? 10_000 : 4000))
-              .event,
-          ),
+        commit(
+          async () =>
+            await drain(
+              (await event(f.A, f.pi, variant === "fresh void" ? 10_000 : 4000))
+                .event,
+            ),
         );
 
       if (variant !== "pending") {
@@ -632,7 +633,7 @@ describe.skipIf(!ADMIN_URL)("deferred refund accounting", () => {
               await gate.promise;
             }
 
-            return client.rpc(name, args);
+            return await client.rpc(name, args);
           },
         } as never,
         tenantId: f.A.tenant,

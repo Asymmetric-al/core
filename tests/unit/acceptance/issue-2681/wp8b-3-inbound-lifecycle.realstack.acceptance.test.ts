@@ -422,7 +422,7 @@ describe.skipIf(!ADMIN_URL)(
                   await ended;
                 }
 
-                return target.rpc(name, args);
+                return await target.rpc(name, args);
               }
             : Reflect.get(target, key),
       });
@@ -646,7 +646,7 @@ describe.skipIf(!ADMIN_URL)(
       wire.route.mockImplementationOnce(async (message) => {
         await status(held, "closed");
 
-        return router.routeInboundToSupportHub(message);
+        return await router.routeInboundToSupportHub(message);
       });
       const { result } = await work(envelope!);
       expect(result).toEqual({ held: true });

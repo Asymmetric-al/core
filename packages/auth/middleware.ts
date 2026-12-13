@@ -464,7 +464,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
     const addressPathname = request.nextUrl.pathname;
 
     if (isPolicyReportAddress(request)) {
-      return anonymousPassThrough(request, addressPathname, roleClass, name);
+      return await anonymousPassThrough(
+        request,
+        addressPathname,
+        roleClass,
+        name,
+      );
     }
 
     const refusal = await admitApiMutation(request, addressPathname, roleClass);
@@ -559,7 +564,12 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions = {}) {
         return refusedAddress();
       }
 
-      return refreshWebStudioApiSession(request, pathname, roleClass, name);
+      return await refreshWebStudioApiSession(
+        request,
+        pathname,
+        roleClass,
+        name,
+      );
     }
 
     if (webStudio && !address && isStrayWebStudioChooserPath(pathname)) {

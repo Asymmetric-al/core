@@ -306,7 +306,7 @@ describe.skipIf(!ADMIN_URL)(
       snapshotId: string,
       deps: ReturnType<typeof mailDeps>,
     ) =>
-      sendLegacySnapshotReceiptFixture({
+      await sendLegacySnapshotReceiptFixture({
         supabaseAdmin: serviceClient(replay.url) as never,
         tenantId: s.tenant,
         stagedGiftId: s.gift,
@@ -658,7 +658,7 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe(1);
             }
 
-            return client.rpc(name, args);
+            return await client.rpc(name, args);
           },
         });
 
@@ -706,7 +706,7 @@ describe.skipIf(!ADMIN_URL)(
               ).toBe(1);
             }
 
-            return sql.rpc(name, args);
+            return await sql.rpc(name, args);
           },
         };
 
@@ -748,7 +748,7 @@ describe.skipIf(!ADMIN_URL)(
             await correct(s, 1780);
           }
 
-          return client.rpc(name, args);
+          return await client.rpc(name, args);
         },
       };
 
@@ -784,7 +784,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const send = async () =>
           first
-            ? sendLegacySnapshotReceiptFixture({
+            ? await sendLegacySnapshotReceiptFixture({
                 supabaseAdmin: serviceClient(replay.url) as never,
                 tenantId: s.tenant,
                 stagedGiftId: s.gift,
@@ -792,7 +792,7 @@ describe.skipIf(!ADMIN_URL)(
                 content: await storedContent(first.snapshotId),
                 mail: mailDeps(replay.url, p.send),
               })
-            : priorBuildSend(s, mailDeps(replay.url, p.send));
+            : await priorBuildSend(s, mailDeps(replay.url, p.send));
 
         const result = await send();
         expect(result.status).toBe("in_progress");
@@ -1203,7 +1203,7 @@ describe.skipIf(!ADMIN_URL)(
               }
             }
 
-            return sql.rpc(name, args);
+            return await sql.rpc(name, args);
           },
         };
 
@@ -1262,7 +1262,7 @@ describe.skipIf(!ADMIN_URL)(
             : await (async () => {
                 const first = await correctWithReceipt(gift, 2000);
 
-                return sendCorrected(
+                return await sendCorrected(
                   gift,
                   first.adjustment,
                   first.snapshotId,
@@ -1690,7 +1690,7 @@ describe.skipIf(!ADMIN_URL)(
             from: base.from,
             rpc: async (name: string, params: Record<string, unknown> = {}) => {
               if (name !== "mail_delivery_claim_anchored") {
-                return base.rpc(name, params);
+                return await base.rpc(name, params);
               }
 
               const res = await rpcIn(claim, name, params);
@@ -2027,7 +2027,7 @@ describe.skipIf(!ADMIN_URL)(
             from: base.from,
             rpc: async (name: string, args: Record<string, unknown>) => {
               if (name !== "mail_delivery_claim_anchored") {
-                return base.rpc(name, args);
+                return await base.rpc(name, args);
               }
 
               await refundGift(refund, s);
@@ -2035,7 +2035,7 @@ describe.skipIf(!ADMIN_URL)(
               waited = (await waitersOn(refund)) > 0;
               await refund.query("COMMIT");
 
-              return claiming;
+              return await claiming;
             },
           };
 
@@ -2140,7 +2140,7 @@ describe.skipIf(!ADMIN_URL)(
               );
             }
 
-            return deps.evaluateConsent(input);
+            return await deps.evaluateConsent(input);
           },
         });
         expect(callsFor(part, s)).toHaveLength(0);

@@ -204,7 +204,7 @@ export async function saveCrmUserRowActionPin(input: {
   tableId: string;
   pinnedActionId: string | null;
 }): Promise<CrmTableRowActionPreference> {
-  return saveCrmUserTablePreference(input);
+  return await saveCrmUserTablePreference(input);
 }
 
 export async function saveCrmTenantTableDefault(
@@ -253,5 +253,5 @@ export async function saveCrmTenantRowActionDefault(input: {
   tableId: string;
   pinnedActionId: string | null;
 }): Promise<CrmTableRowActionPreference> {
-  return saveCrmTenantTableDefault(input);
+  return await saveCrmTenantTableDefault(input);
 }

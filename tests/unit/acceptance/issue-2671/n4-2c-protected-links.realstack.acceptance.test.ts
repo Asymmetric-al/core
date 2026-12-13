@@ -110,7 +110,7 @@ describe.skipIf(!ADMIN_URL)(
       to: string,
       epoch: number,
     ) =>
-      c.query(
+      await c.query(
         "select public.issue_address_change($1, 'staff', $2, $3, $4, $5, $6, $7, $8, $9, $10, 3600, true, $11) as r",
         [
           await f.assignmentOf(who),

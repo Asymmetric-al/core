@@ -240,7 +240,7 @@ async function storageSnapshot(
 }
 
 async function ownerTextScan(stack: AuthMailEnv) {
-  return withOwner(stack, async (db) => {
+  return await withOwner(stack, async (db) => {
     await db.query(`
       create or replace function pg_temp.operator_area_text_scan()
       returns table (place text, value text, unreadable boolean)
@@ -365,8 +365,9 @@ test.describe("AL-2675 WP2c part 2a, T6: the operator area in the browser", () =
     await warmUpRoutes(ADMIN_ORIGIN, ["/login"]);
   });
 
-  test.afterEach(async ({ page }, testInfo) =>
-    closePagesAfterFailure(testInfo, page.context()),
+  test.afterEach(
+    async ({ page }, testInfo) =>
+      await closePagesAfterFailure(testInfo, page.context()),
   );
 
   test.afterAll(async () => {

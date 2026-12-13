@@ -40,7 +40,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       body?: object,
       method?: string,
     ) {
-      return fetch(`${url}/${path}`, {
+      return await fetch(`${url}/${path}`, {
         method: method ?? (body ? "POST" : "GET"),
         headers: {
           apikey: key,

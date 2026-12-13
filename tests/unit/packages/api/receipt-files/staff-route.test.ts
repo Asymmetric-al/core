@@ -200,7 +200,7 @@ function staffAuth(tenantId = TENANT_A) {
 }
 
 async function routes() {
-  return import("../../../../../packages/api/src/receipt-files/staff-route");
+  return await import("../../../../../packages/api/src/receipt-files/staff-route");
 }
 
 async function call(
@@ -218,7 +218,7 @@ async function call(
     routeContext: { params: Promise<Record<string, string>> };
   }) => Promise<Response>;
 
-  return run({
+  return await run({
     supabaseAdmin: input.client,
     auth: input.auth ?? staffAuth(),
     requestId: "req_1",

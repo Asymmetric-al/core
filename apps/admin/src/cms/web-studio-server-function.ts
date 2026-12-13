@@ -103,5 +103,5 @@ export async function runForWebStudioDocument<T>(
     throw new WebStudioServerFunctionRefusal(refusal);
   }
 
-  return run();
+  return await run();
 }

@@ -1221,7 +1221,7 @@ describe("freeze cleanup settlement", () => {
         Object.assign(holder, replacement, { revision: holder.revision + 1 });
       }
 
-      return originalPut(name, value, options);
+      return await originalPut(name, value, options);
     });
     const fire = vi.fn(async () => ({ ok: true }));
 
@@ -2248,7 +2248,7 @@ describe("terminal rounds release the issue's reservations", () => {
         state.doc("core/reservations")!.revision += 1;
       }
 
-      return originalPut(name, value, options);
+      return await originalPut(name, value, options);
     });
     const fire = vi.fn();
 

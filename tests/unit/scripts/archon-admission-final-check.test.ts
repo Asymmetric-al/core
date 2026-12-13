@@ -134,7 +134,7 @@ afterEach(() => {
 });
 
 const run = async () =>
-  expect(
+  await expect(
     import("../../../scripts/archon-factory/pack/select/scripts/admit.ts"),
   ).rejects.toThrow(stopped);
 

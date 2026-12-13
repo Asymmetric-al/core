@@ -161,7 +161,7 @@ async function createInviteFromMembersScreen(
 async function linkStatus(stack: AuthMailEnv, path: string) {
   const selector = path.slice(path.lastIndexOf("/") + 1);
 
-  return withOwner(stack, async (db) => {
+  return await withOwner(stack, async (db) => {
     const { rows } = await db.query<{ status: string }>(
       "select status from public.protected_action_links where selector = $1",
       [selector],

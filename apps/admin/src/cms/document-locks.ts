@@ -249,7 +249,7 @@ export function withOrganizationLocks<Args extends object, Result>(
     const lock = args as FormStateLockArgs;
 
     if (!lock.returnLockStatus && !lock.updateLastEdited) {
-      return handler(args);
+      return await handler(args);
     }
 
     const inOrganization =
@@ -259,7 +259,7 @@ export function withOrganizationLocks<Args extends object, Result>(
       lock.id !== null &&
       (await canLockDocument(lock.req!, lock.collectionSlug!, lock.id));
 
-    return handler(
+    return await handler(
       inOrganization
         ? args
         : { ...args, returnLockStatus: false, updateLastEdited: false },

@@ -45,7 +45,7 @@ import { sweepAgedPendingContributionRefunds } from "../../../../../packages/api
 import { dispatchRecoveryScan } from "../../../../../packages/api/src/workflows/functions/dispatch-recovery-scan";
 
 async function oneTick() {
-  return new InngestTestEngine({ function: dispatchRecoveryScan })
+  return await new InngestTestEngine({ function: dispatchRecoveryScan })
     .execute()
     .catch((error: unknown) => ({ result: undefined, error }));
 }

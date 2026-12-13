@@ -576,7 +576,7 @@ export async function runMoneySchedule(
     try {
       const page = await withinDeadline(async () => {
         if (plan.kind === "page") {
-          return reader.list(plan.account, {
+          return await reader.list(plan.account, {
             createdGte: plan.created_gte,
             ...(plan.cursor ? { startingAfter: plan.cursor } : {}),
           });
@@ -893,7 +893,7 @@ export async function runMoneySchedule(
         }
 
         if (row.kind === "payment_event") {
-          return settleEvent(row, async (attempt) => {
+          return await settleEvent(row, async (attempt) => {
             const applied = await bounded(
               isDeferredEventType(row.detail ?? "")
                 ? "defer_payment_event"
@@ -920,7 +920,7 @@ export async function runMoneySchedule(
           }
         }
 
-        return settleEvent(row, async (attempt) => {
+        return await settleEvent(row, async (attempt) => {
           let snapshot: unknown = null;
 
           try {
@@ -936,7 +936,7 @@ export async function runMoneySchedule(
             }
           }
 
-          return bounded("apply_account_event", {
+          return await bounded("apply_account_event", {
             p_event_id: row.id,
             p_attempt: attempt,
             p_snapshot: snapshot,
@@ -982,7 +982,7 @@ export async function runMoneySchedule(
       ["account", "ended_account"],
       async (row) => {
         if (row.kind === "ended_account") {
-          return compareEndedBinding(row.id);
+          return await compareEndedBinding(row.id);
         }
 
         let snapshot: unknown;
@@ -1035,7 +1035,11 @@ export async function runMoneySchedule(
           return true;
         }
 
-        return compareAccountPayments(row.id, row.detail ?? "", reconciled);
+        return await compareAccountPayments(
+          row.id,
+          row.detail ?? "",
+          reconciled,
+        );
       },
       undefined,
       (row) =>

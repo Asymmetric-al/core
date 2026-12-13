@@ -614,7 +614,7 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
         url.hostname === "js.stripe.com" &&
         url.pathname.endsWith("/stripe.js")
       ) {
-        return route.fulfill({
+        return await route.fulfill({
           status: 200,
           contentType: "application/javascript",
           body: STRIPE_JS_STUB,
@@ -623,7 +623,7 @@ export async function stubStripeAtTheNetwork(page: Page): Promise<string[]> {
 
       escaped.push(`${url.hostname}${url.pathname}`);
 
-      return route.abort();
+      return await route.abort();
     },
   );
 

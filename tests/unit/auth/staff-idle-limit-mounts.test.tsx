@@ -234,7 +234,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
       const { default: AppLayout } =
         await import("../../../apps/admin/app/(app)/layout");
 
-      return resolveAsyncElement(AppLayout({ children: page }));
+      return await resolveAsyncElement(AppLayout({ children: page }));
     },
   ],
   [
@@ -244,7 +244,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
       const { default: PayloadLayout } =
         await import("../../../apps/admin/app/(payload)/layout");
 
-      return resolveAsyncElement(<PayloadLayout>{page}</PayloadLayout>);
+      return await resolveAsyncElement(<PayloadLayout>{page}</PayloadLayout>);
     },
   ],
   [
@@ -262,7 +262,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
         MissionaryLayoutShell,
       );
 
-      return resolveAsyncElement(
+      return await resolveAsyncElement(
         shell &&
           MissionaryLayoutShell(
             shell.props as Parameters<typeof MissionaryLayoutShell>[0],
@@ -282,7 +282,7 @@ const surfaces: [string, string, () => Promise<ReactNode>][] = [
         Suspense,
       );
 
-      return resolveAsyncElement(boundary?.props.children as ReactNode);
+      return await resolveAsyncElement(boundary?.props.children as ReactNode);
     },
   ],
 ];

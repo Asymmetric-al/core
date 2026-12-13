@@ -40,7 +40,7 @@ export function claimedCallsOnly<Args>(
 ): RouteHandler<Args> {
   return async (request, args) => {
     if (!isServeUnderPathsEnabled()) {
-      return handler(request, args);
+      return await handler(request, args);
     }
 
     const caller = await resolveCaller({
@@ -53,7 +53,7 @@ export function claimedCallsOnly<Args>(
       (caller.generation.kind === "valid" ||
         readNameTenantState(request.headers).kind === "off")
     ) {
-      return handler(request, args);
+      return await handler(request, args);
     }
 
     if (caller.kind === "unavailable") {
@@ -194,6 +194,6 @@ export function sameOriginWrites<Args>(
       }
     }
 
-    return handler(request, args);
+    return await handler(request, args);
   };
 }

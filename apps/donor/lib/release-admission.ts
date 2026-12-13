@@ -118,7 +118,7 @@ export async function admitOnOrganizationName(
 
   if (admission.kind === "refused") {
     return admission.site && !codeOwned
-      ? siteNotFound(request, host, resolved, admission.site)
+      ? await siteNotFound(request, host, resolved, admission.site)
       : frontNotFound();
   }
 

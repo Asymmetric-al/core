@@ -107,7 +107,7 @@ describe("client session auth state", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => (answers.shift() ?? answers[0]!)()),
+      vi.fn(async () => await (answers.shift() ?? answers[0]!)()),
     );
     await setSignal(firstUser.id);
     const states = vi.fn();
@@ -194,7 +194,7 @@ describe("client session auth state", () => {
 
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => answers.shift()!()),
+      vi.fn(async () => await answers.shift()!()),
     );
     await setSignal(user.id);
     const states: unknown[] = [];

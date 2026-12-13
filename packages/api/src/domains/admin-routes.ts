@@ -607,7 +607,7 @@ export function createAdminDomainRouteHandlers(options?: {
 
         const client = sessionClient as unknown as DomainRpcClient;
 
-        return executeAdminActivateDomain({
+        return await executeAdminActivateDomain({
           auth: {
             tenantId: auth.tenantId,
             userId: auth.userId,

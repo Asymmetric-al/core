@@ -19,7 +19,11 @@ export async function findProfileByUserId(
   supabase: AdminSupabaseClient,
   userId: string,
 ) {
-  return supabase.from("profiles").select("id").eq("user_id", userId).single();
+  return await supabase
+    .from("profiles")
+    .select("id")
+    .eq("user_id", userId)
+    .single();
 }
 
 /** A profile by id; with a tenant, only when it is a live member there (AL-2675). */
@@ -35,7 +39,11 @@ export async function findProfileById(
     return NOT_A_MEMBER;
   }
 
-  return supabase.from("profiles").select("*").eq("id", profileId).single();
+  return await supabase
+    .from("profiles")
+    .select("*")
+    .eq("id", profileId)
+    .single();
 }
 
 export function findWorkspaceRecord(

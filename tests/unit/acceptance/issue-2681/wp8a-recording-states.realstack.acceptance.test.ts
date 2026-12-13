@@ -77,7 +77,7 @@ describe.skipIf(!ADMIN_URL)(
     async function paid(side: Side, pi: string) {
       const event = await storeEvent(db, side, { pi, amount: AMOUNT });
 
-      return work(db, event.id);
+      return await work(db, event.id);
     }
 
     for (const state of ["suspended organization", "restricted account"]) {
@@ -426,7 +426,7 @@ describe.skipIf(!ADMIN_URL)(
       await s.query("SET LOCAL ROLE service_role");
       await s.query("SET LOCAL lock_timeout = '3s'");
 
-      return launch(s, CHECKED, [
+      return await launch(s, CHECKED, [
         r.lines[0]!.fund,
         JSON.stringify(signedInRequest(r, { repeat_check: "clear" })),
       ]);

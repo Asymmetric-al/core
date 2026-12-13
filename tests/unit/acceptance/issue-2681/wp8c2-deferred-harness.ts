@@ -161,7 +161,7 @@ export function deferredFixtures(db: pg.Client) {
     const got = await claim(e);
     expect(got.claimed).toBe(true);
 
-    return reduce(e, got.attempt);
+    return await reduce(e, got.attempt);
   }
 
   async function due(ids: string[]) {
@@ -234,7 +234,7 @@ from public.stripe_connect_events s left join public.mission_control_tasks t on 
     const email = `${randomUUID()}@example.test`;
     await existingDonor(db, side, { name: "Ada Giver", email });
 
-    return giftIntake(db, side, {
+    return await giftIntake(db, side, {
       lines: [{ amount: 10_000 }],
       contact: { email, first: "Ada", last: "Giver" },
     });

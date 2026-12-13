@@ -359,7 +359,7 @@ async function invoke(
   audit.active = true;
 
   try {
-    return await validateHostedStartup({
+    return validateHostedStartup({
       ...f,
       nativeTools,
       expectedNodeVersion: "24.15.0",

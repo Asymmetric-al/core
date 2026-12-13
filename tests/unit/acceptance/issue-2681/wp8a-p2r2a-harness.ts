@@ -335,7 +335,7 @@ export async function work(db: pg.Client, eventId: string) {
     throw new Error(`claim answered ${JSON.stringify(claimed)}`);
   }
 
-  return apply(db, eventId, claimed.attempt as number);
+  return await apply(db, eventId, claimed.attempt as number);
 }
 
 export async function core(db: pg.Client, tenant: string, eventId: string) {

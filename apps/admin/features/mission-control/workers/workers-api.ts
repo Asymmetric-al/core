@@ -282,7 +282,7 @@ export async function revealWorkerIdentity(
   assignmentId: string,
   reason: string,
 ): Promise<RevealedIdentity> {
-  return postJson(
+  return await postJson(
     `/api/admin/workers/${encodeURIComponent(assignmentId)}/reveal`,
     { reason },
     revealEnvelopeSchema,

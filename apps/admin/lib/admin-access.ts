@@ -107,11 +107,11 @@ export async function requireAdminAccess(pathname: string) {
   );
 
   if (refused || !auth.userId) {
-    return redirectInTenant(refused ?? "/no-access");
+    return await redirectInTenant(refused ?? "/no-access");
   }
 
   if (!auth.tenantId || !hasAnyContextRole(auth, [...ADMIN_ALLOWED_ROLES])) {
-    return redirectInTenant("/no-access");
+    return await redirectInTenant("/no-access");
   }
 
   return { auth, tenantId: auth.tenantId, userId: auth.userId };
@@ -133,7 +133,7 @@ export async function getTenantShell(pathname: string): Promise<{
   const scope = await readDocumentScope(auth);
 
   if (!scope) {
-    return redirectInTenant(
+    return await redirectInTenant(
       `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
     );
   }
@@ -209,7 +209,7 @@ async function loadShellState(
       (tenantError && isAuthoritativeAccessError(tenantError)) ||
       (profileError && isAuthoritativeAccessError(profileError))
     ) {
-      return redirectInTenant("/no-access");
+      return await redirectInTenant("/no-access");
     }
 
     throw new AdminShellUnavailableError();
@@ -223,7 +223,7 @@ async function loadShellState(
       : null;
 
   if (!tenant || tenant.id !== tenantId) {
-    return redirectInTenant("/no-access");
+    return await redirectInTenant("/no-access");
   }
 
   return createMCBootstrapState({

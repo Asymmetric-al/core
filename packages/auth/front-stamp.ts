@@ -184,7 +184,7 @@ export async function verifyFrontStamp(
   }
 
   if (hasValidStampKey(keys.previousKey)) {
-    return crypto.subtle.verify(
+    return await crypto.subtle.verify(
       "HMAC",
       await hmacKey(keys.previousKey),
       bytes,

@@ -406,7 +406,7 @@ describe.skipIf(!ADMIN_URL)(
       const p = provider();
 
       const send = async (to: string) =>
-        deliverMail(
+        await deliverMail(
           mailClient(serviceClient(ADMIN_URL)),
           await testSend(s, randomUUID(), to),
           mailDeps(ADMIN_URL, p.send),

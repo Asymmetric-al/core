@@ -265,7 +265,7 @@ export class Stack {
       .r as string | null;
   }
   async privileges(table: string) {
-    return this.rows(
+    return await this.rows(
       `select r as role, p as privilege from unnest(array['anon','authenticated','service_role']) r,
        unnest(array['SELECT','INSERT','UPDATE','DELETE']) p where has_table_privilege(r::name, $1::text, p)`,
       [table],

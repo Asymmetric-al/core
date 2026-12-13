@@ -152,7 +152,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0].updated_at as string;
 
-      return asCaller(
+      return await asCaller(
         db,
         finance,
         "SELECT public.approve_and_post_staged_gift($1, $2, $3::timestamptz, $4, $5) AS r",

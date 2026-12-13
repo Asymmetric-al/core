@@ -291,15 +291,15 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
 
   switch (request.operation) {
     case "create_issue": {
-      return createIssue(input, request);
+      return await createIssue(input, request);
     }
 
     case "create_branch": {
-      return createBranch(input, request);
+      return await createBranch(input, request);
     }
 
     case "open_pull_request": {
-      return openPullRequest(input, request);
+      return await openPullRequest(input, request);
     }
 
     case "add_labels": {
@@ -354,7 +354,7 @@ export async function performEveGithubOperation(input: EveGithubOperatorInput) {
     }
 
     case "push_safe_fix": {
-      return pushSafeFix(input, request);
+      return await pushSafeFix(input, request);
     }
   }
 }

@@ -214,7 +214,7 @@ export async function executeEveStrictAutoMerge(
       }
 
       if (decision.outcome === "escalate") {
-        return escalateAndAudit({
+        return await escalateAndAudit({
           audit: {
             ...evidenceAudit,
             decision: {
@@ -235,7 +235,7 @@ export async function executeEveStrictAutoMerge(
       const merged = await dependencies.merge({ evidence, request: input });
 
       if (!merged.merged) {
-        return escalateAndAudit({
+        return await escalateAndAudit({
           audit: {
             ...evidenceAudit,
             decision: {

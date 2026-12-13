@@ -253,7 +253,7 @@ export const invitationProducer: DoorwayProducer = {
     }
 
     if (route.to === "new") {
-      return newPerson.landing(context, error);
+      return await newPerson.landing(context, error);
     }
 
     return (await signedInAs(route.recipientUserId))
@@ -268,9 +268,9 @@ export const invitationProducer: DoorwayProducer = {
     }
 
     if (route.to === "new") {
-      return newPerson.act(context, form);
+      return await newPerson.act(context, form);
     }
 
-    return acceptExisting(context, route, form);
+    return await acceptExisting(context, route, form);
   },
 };

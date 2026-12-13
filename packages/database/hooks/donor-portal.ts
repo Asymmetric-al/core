@@ -424,7 +424,7 @@ export function useUpdateDonorPortal() {
         method: "PATCH",
       });
 
-      return parseJsonResponse<{
+      return await parseJsonResponse<{
         portal: DonorPortalSnapshot | null;
         saved: true;
         refreshError?: string;

@@ -150,5 +150,5 @@ export async function loadPortalFieldPolicy(
   surface: Surface,
   recordType: string,
 ): Promise<FieldPolicySet> {
-  return loadFieldPolicies({ sessionClient, surface, recordType });
+  return await loadFieldPolicies({ sessionClient, surface, recordType });
 }

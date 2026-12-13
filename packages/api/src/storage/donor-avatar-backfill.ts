@@ -303,14 +303,14 @@ async function encodeImageFormat(
   quality: number,
 ): Promise<Buffer> {
   if (mimeType === "image/jpeg") {
-    return pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
+    return await pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
   }
 
   if (mimeType === "image/webp") {
-    return pipeline.webp({ quality }).toBuffer();
+    return await pipeline.webp({ quality }).toBuffer();
   }
 
-  return pipeline.png({ compressionLevel: 9 }).toBuffer();
+  return await pipeline.png({ compressionLevel: 9 }).toBuffer();
 }
 
 async function sanitizeMasterImage(rawBytes: Buffer): Promise<{

@@ -819,17 +819,17 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           );
 
           if (operation === "preferences") {
-            return preferences(req);
+            return await preferences(req);
           }
 
           if (operation === "views") {
-            return views(req);
+            return await views(req);
           }
 
           const headers = new Headers(req.headers);
           headers.set("content-type", "application/json");
 
-          return setDefault(
+          return await setDefault(
             new NextRequest(req.url, {
               method: "PUT",
               headers,
@@ -1107,7 +1107,7 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
         const req = request(path + query, person, tenant);
         req.headers.set("user-agent", auditMarker);
 
-        return download(req);
+        return await download(req);
       };
 
       const audit = async () =>

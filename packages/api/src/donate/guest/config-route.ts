@@ -14,7 +14,7 @@ export const POST = createGivingConfigHandler({
 
     const rpc: GivingConfigRpc = async (fn, args, signal) => {
       if (fn === "checkout_giving_config") {
-        return anonymous(fn, args, signal);
+        return await anonymous(fn, args, signal);
       }
 
       const service = serviceGivingRpc();
@@ -23,7 +23,7 @@ export const POST = createGivingConfigHandler({
         return { data: null, error: { message: "no_client" } };
       }
 
-      return service(fn, args);
+      return await service(fn, args);
     };
 
     return rpc;

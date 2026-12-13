@@ -1837,7 +1837,7 @@ describe("ContributionOperationShell", () => {
     // The action request never settles, so the shell stays submitting.
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (url.includes("/actions")) {
-        return new Promise(() => {});
+        return await new Promise(() => {});
       }
 
       return {

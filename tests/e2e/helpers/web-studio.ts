@@ -389,7 +389,7 @@ async function json(response: APIResponse) {
     throw new Error(`${response.status()} ${await response.text()}`);
   }
 
-  return response.json();
+  return await response.json();
 }
 
 export async function siteOf(
@@ -476,7 +476,7 @@ export async function restoreMediaAlt(
   id: string,
   alt: string,
 ) {
-  return page.request.patch(`${baseURL}/web-studio/api/media/${id}`, {
+  return await page.request.patch(`${baseURL}/web-studio/api/media/${id}`, {
     headers: { ...(await writeHeaders(page, baseURL)), ...NO_IDLE_CONNECTION },
     data: { alt },
   });
@@ -510,8 +510,14 @@ export async function deleteDocument(
   id: string,
   { maxRetries = 0 }: { maxRetries?: number } = {},
 ) {
-  return page.request.delete(`${baseURL}/web-studio/api/${collection}/${id}`, {
-    headers: { ...(await writeHeaders(page, baseURL)), ...NO_IDLE_CONNECTION },
-    maxRetries,
-  });
+  return await page.request.delete(
+    `${baseURL}/web-studio/api/${collection}/${id}`,
+    {
+      headers: {
+        ...(await writeHeaders(page, baseURL)),
+        ...NO_IDLE_CONNECTION,
+      },
+      maxRetries,
+    },
+  );
 }

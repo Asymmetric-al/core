@@ -609,7 +609,7 @@ async function readHeld(
     return null;
   }
 
-  return retrieve(stripe, held.clientSecret);
+  return await retrieve(stripe, held.clientSecret);
 }
 
 function WayBackLink(props: { wayBack: NonNullable<WayBack> }) {

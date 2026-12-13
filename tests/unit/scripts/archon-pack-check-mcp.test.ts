@@ -570,7 +570,7 @@ describe("runCheck records a receipt", () => {
     return vi.fn(async (input: Json) => {
       vi.setSystemTime(END);
 
-      return inner(input);
+      return await inner(input);
     });
   }
 

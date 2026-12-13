@@ -56,7 +56,7 @@ async function approvalFor(tool: typeof bashTool, toolInput: unknown) {
     throw new Error("Expected an authored approval policy.");
   }
 
-  return tool.approval({ toolInput } as never);
+  return await tool.approval({ toolInput } as never);
 }
 
 describe("Eve sandbox authored controls", () => {

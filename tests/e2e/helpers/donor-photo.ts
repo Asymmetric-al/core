@@ -12,13 +12,13 @@ export async function installDonorPhotoFixture(page: Page) {
   const avatarUrl = `data:image/png;base64,${image.toString("base64")}`;
   await page.route("**/api/donor/portal", async (route) => {
     if (route.request().method() !== "GET") {
-      return route.fallback();
+      return await route.fallback();
     }
 
     const response = await route.fetch();
 
     if (!response.ok()) {
-      return route.fulfill({ response });
+      return await route.fulfill({ response });
     }
 
     const payload = await response.json();

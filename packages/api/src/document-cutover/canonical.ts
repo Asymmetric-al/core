@@ -65,5 +65,5 @@ export async function sha256HexOfText(text: string): Promise<string> {
 }
 
 export async function digestCanonicalValue(value: unknown): Promise<string> {
-  return sha256HexOfText(canonicalStringify(value));
+  return await sha256HexOfText(canonicalStringify(value));
 }

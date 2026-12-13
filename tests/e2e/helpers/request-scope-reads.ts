@@ -78,7 +78,7 @@ export async function ownerIds(
   sql: string,
   params: unknown[],
 ): Promise<string[]> {
-  return withOwner(env, async (db) =>
+  return await withOwner(env, async (db) =>
     (await db.query(sql, params)).rows
       .map((row) => String(Object.values(row)[0]))
       .sort(),
@@ -187,7 +187,7 @@ export async function seededRows(
   env: AuthMailEnv,
   userId: string,
 ): Promise<Record<string, string>> {
-  return withOwner(env, async (db) => {
+  return await withOwner(env, async (db) => {
     const { rows } = await db.query<{
       id: string;
       tenant_id: string;

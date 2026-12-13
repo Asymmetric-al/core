@@ -190,7 +190,7 @@ describe("Eve approval budget overrides", () => {
 
     const fetchMock = vi.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) =>
-        init?.method === "POST" ? pendingResponse : response(twoBudgets),
+        init?.method === "POST" ? await pendingResponse : response(twoBudgets),
     );
 
     vi.stubGlobal("fetch", fetchMock);

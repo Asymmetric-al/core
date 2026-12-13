@@ -48,7 +48,7 @@ export async function executeCorrection<TContribution>(
           })
         : undefined;
 
-    return createPendingCorrectionRequest(
+    return await createPendingCorrectionRequest(
       {
         ...input,
         command: withCommandPayload(input.command, sanitizedPayload),

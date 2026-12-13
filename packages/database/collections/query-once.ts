@@ -437,13 +437,13 @@ export async function querySupabaseCollectionOnce<
   }
 
   if (!isSimpleSupabaseRead(query)) {
-    return supabaseQueryOnce(
+    return await (supabaseQueryOnce(
       callback,
       client as QueryOnceSupabaseClient,
-    ) as Promise<Awaited<ReturnType<typeof supabaseQueryOnce<TCallback>>>>;
+    ) as Promise<Awaited<ReturnType<typeof supabaseQueryOnce<TCallback>>>>);
   }
 
-  return executeSimpleSupabaseRead<TCallback>(
+  return await executeSimpleSupabaseRead<TCallback>(
     query,
     client as QueryOnceSupabaseClient,
   );

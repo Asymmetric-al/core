@@ -21,7 +21,7 @@ async function loadWith(overrides: Record<string, string>) {
     vi.stubEnv(key, value);
   }
 
-  return import("../../../../packages/env/src/schema");
+  return await import("../../../../packages/env/src/schema");
 }
 
 async function refusalLog(value: string): Promise<string> {

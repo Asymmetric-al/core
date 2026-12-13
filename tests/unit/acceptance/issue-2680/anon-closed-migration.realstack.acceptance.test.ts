@@ -288,7 +288,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const bodyRefusal = async () =>
-      db.query(BODY).then(
+      await db.query(BODY).then(
         () => null,
         (error: { code?: string; message?: string }) => error,
       );

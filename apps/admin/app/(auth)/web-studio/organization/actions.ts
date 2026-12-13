@@ -34,7 +34,9 @@ import { webStudioTenantCookie } from "@/src/cms/web-studio-tenant-cookie";
 export async function chooseWebStudioOrganization(
   formData: FormData,
 ): Promise<never> {
-  return redirectFromActionInTenant(await setChosenOrganization(formData));
+  return await redirectFromActionInTenant(
+    await setChosenOrganization(formData),
+  );
 }
 
 export async function chooseWebStudioOrganizationToLoad(
@@ -47,7 +49,7 @@ export async function chooseWebStudioOrganizationToLoad(
     return { load: withAppBasePath(next) };
   }
 
-  return redirectFromActionInTenant(next);
+  return await redirectFromActionInTenant(next);
 }
 
 async function setChosenOrganization(formData: FormData): Promise<string> {
@@ -56,19 +58,19 @@ async function setChosenOrganization(formData: FormData): Promise<string> {
 
   if (signedIn.kind === "signed_out") {
     // Back to this choice, and then to the page, once signed in.
-    return redirectFromActionInTenant(
+    return await redirectFromActionInTenant(
       `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
     );
   }
 
   if (signedIn.kind === "unavailable") {
-    return redirectFromActionInTenant(webStudioChooserAddress(next));
+    return await redirectFromActionInTenant(webStudioChooserAddress(next));
   }
 
   const name = await readServerNameTenantState();
 
   if (isNameTenantRefused(name)) {
-    return redirectFromActionInTenant("/no-access");
+    return await redirectFromActionInTenant("/no-access");
   }
 
   const decision = decideWebStudioAccess({
@@ -84,7 +86,7 @@ async function setChosenOrganization(formData: FormData): Promise<string> {
   });
 
   if (decision.kind !== "allow") {
-    return redirectFromActionInTenant(
+    return await redirectFromActionInTenant(
       webStudioChooserAddress(next, { refused: true }),
     );
   }

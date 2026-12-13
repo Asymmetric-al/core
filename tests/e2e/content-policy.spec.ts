@@ -63,7 +63,7 @@ async function showsStorageImage(page: Page) {
     const image = new Image();
     image.src = source;
 
-    return image.decode().then(
+    return await image.decode().then(
       () => true,
       () => false,
     );
@@ -84,7 +84,7 @@ async function showsAvatar(page: Page) {
 }
 
 async function uploadsToStorage(page: Page) {
-  return page.evaluate(async (address) => {
+  return await page.evaluate(async (address) => {
     const response = await fetch(address, {
       method: "PUT",
       body: new Blob(["proof"], { type: "image/png" }),

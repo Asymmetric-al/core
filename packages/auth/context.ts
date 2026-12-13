@@ -559,7 +559,11 @@ export async function getAuthContext(
   const supabase = await createAuthContextClient(request);
 
   if (!supabase) {
-    return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
+    return await resolveUnauthenticatedOrE2EContext(
+      bearerToken,
+      request,
+      narrowing,
+    );
   }
 
   const answer = await supabase.auth
@@ -582,7 +586,11 @@ export async function getAuthContext(
       return createUnauthenticatedContext();
     }
 
-    return resolveUnauthenticatedOrE2EContext(bearerToken, request, narrowing);
+    return await resolveUnauthenticatedOrE2EContext(
+      bearerToken,
+      request,
+      narrowing,
+    );
   }
 
   const email = typeof user.email === "string" ? user.email : null;

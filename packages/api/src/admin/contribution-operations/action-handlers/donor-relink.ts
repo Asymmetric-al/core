@@ -34,7 +34,7 @@ export async function executeDonorRelink<TContribution>(
   const donorId = requireNonEmptyString(input.command.donorId, "donorId");
 
   if (requiresCorrectionApproval(input)) {
-    return createPendingCorrectionRequest(input);
+    return await createPendingCorrectionRequest(input);
   }
 
   assertCanExecuteDirectly(

@@ -75,7 +75,7 @@ export async function uploadToCloudinary(
     throw new Error(error.error?.message || "Cloudinary upload failed");
   }
 
-  return uploadResponse.json();
+  return await uploadResponse.json();
 }
 
 export const isCloudinaryEnabled = clientEnv.NEXT_PUBLIC_CLOUDINARY_ENABLED;

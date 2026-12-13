@@ -101,7 +101,7 @@ describe.skipIf(!ADMIN_URL)(
     }
 
     async function settingOn(admin: Staff) {
-      return committed(async () =>
+      return await committed(async () =>
         outcomeOf(
           await asCaller(
             db,
@@ -245,7 +245,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, financeA);
 
-                return launch(s2, APPROVE, [
+                return await launch(s2, APPROVE, [
                   fx.A.tenant,
                   gift.id,
                   gift.rev,
@@ -277,7 +277,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -332,7 +332,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, financeA);
 
-                return relink(s2);
+                return await relink(s2);
               },
             );
 
@@ -353,7 +353,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -396,7 +396,7 @@ describe.skipIf(!ADMIN_URL)(
             const split = async (c: pg.Client) => {
               await prepareCallerTx(c, manager);
 
-              return launch(
+              return await launch(
                 c,
                 "SELECT public.review_staged_gift_allocations($1,$2,$3::jsonb,$4,$5) AS r",
                 [
@@ -412,7 +412,7 @@ describe.skipIf(!ADMIN_URL)(
             const restrict = async (c: pg.Client) => {
               await prepareCallerTx(c, admin);
 
-              return launch(
+              return await launch(
                 c,
                 "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,NULL,'Risk changed') AS r",
                 [fx.A.tenant, party],
@@ -470,7 +470,7 @@ describe.skipIf(!ADMIN_URL)(
             const approve = async (c: pg.Client) => {
               await prepareCallerTx(c, manager);
 
-              return launch(c, APPROVE, [
+              return await launch(c, APPROVE, [
                 fx.A.tenant,
                 gift.id,
                 gift.rev,
@@ -482,7 +482,7 @@ describe.skipIf(!ADMIN_URL)(
             const restrict = async (c: pg.Client) => {
               await prepareCallerTx(c, admin);
 
-              return launch(
+              return await launch(
                 c,
                 "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,true,'Field restriction') AS r",
                 [fx.A.tenant, party],
@@ -582,7 +582,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, financeA);
 
-                return review(s2);
+                return await review(s2);
               },
             );
 
@@ -602,7 +602,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -684,7 +684,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -710,7 +710,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, adminA);
 
-                return restrict(s2);
+                return await restrict(s2);
               },
             );
 
@@ -781,7 +781,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -807,7 +807,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return defer(s2, claim);
+                return await defer(s2, claim);
               },
               async () => {
                 claim = await storeAndClaimRefund();
@@ -852,7 +852,7 @@ describe.skipIf(!ADMIN_URL)(
       const restrict = async (client: pg.Client) => {
         await prepareCallerTx(client, admin);
 
-        return launch(
+        return await launch(
           client,
           "SELECT public.restrict_worker_publication($1,$2,'high_risk',NULL,true,'Safety review') AS r",
           [side.tenant, receipt.party],
@@ -884,7 +884,7 @@ describe.skipIf(!ADMIN_URL)(
           const finish = async (client: pg.Client) => {
             await prepareServiceTx(client);
 
-            return launch(
+            return await launch(
               client,
               "SELECT public.gift_receipt_file_finish($1,$2,$3,50) AS r",
               [file.id, file.claim_token, "b".repeat(64)],
@@ -950,7 +950,7 @@ describe.skipIf(!ADMIN_URL)(
               [receipt.posted],
             );
 
-            return launch(
+            return await launch(
               client,
               `INSERT INTO public.gift_receipt_facts(tenant_id,posted_gift_id,legal_entity_id,donor_id,receipt_number,
               facts_version,fact_reason,donor_legal_name,donor_address,issuer_legal_name,issuer_country_code,issuer_tax_id,
@@ -967,7 +967,7 @@ describe.skipIf(!ADMIN_URL)(
           const process = async (client: pg.Client) => {
             await client.query("BEGIN");
 
-            return launch(
+            return await launch(
               client,
               "SELECT private.process_receipt_reissues(25)",
             );
@@ -1062,7 +1062,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareServiceTx(s2);
 
-                return launch(s2, AUTO_POST, [gift.id]);
+                return await launch(s2, AUTO_POST, [gift.id]);
               },
             );
 
@@ -1087,7 +1087,7 @@ describe.skipIf(!ADMIN_URL)(
               async () => {
                 await prepareCallerTx(s2, adminA);
 
-                return off(s2);
+                return await off(s2);
               },
             );
 

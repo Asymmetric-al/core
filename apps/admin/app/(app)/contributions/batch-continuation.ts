@@ -173,7 +173,7 @@ export async function sendContributionBatchRequest(
       throw new UnknownOutcomeError(unknownMessage);
     }
 
-    return readContributionBatchResponse(response, unknownMessage);
+    return await readContributionBatchResponse(response, unknownMessage);
   })();
 
   try {

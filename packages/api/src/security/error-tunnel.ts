@@ -318,7 +318,7 @@ export function createErrorTunnel(app: AppSurface) {
       return answer(403);
     }
 
-    return forward(configured, body);
+    return await forward(configured, body);
   };
 
   return {

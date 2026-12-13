@@ -401,7 +401,7 @@ async function readSummaryAfterStaleRecovery(input: {
     reason: "Batch item processing timed out before a result was recorded.",
   });
 
-  return readBatchItemSummary(input);
+  return await readBatchItemSummary(input);
 }
 
 async function updateBatchProgress(input: {

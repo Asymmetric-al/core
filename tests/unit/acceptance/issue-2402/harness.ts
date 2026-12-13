@@ -110,7 +110,7 @@ export class Stack {
     return (await this.db.query(sql, params)).rows as Record<string, unknown>[];
   }
   async catalog(schema = "public", names = FNS) {
-    return this.rows(
+    return await this.rows(
       `select p.proname, pg_get_function_identity_arguments(p.oid) as args,
       pg_get_functiondef(p.oid) as definition, p.prosecdef, p.proowner::regrole::text as owner, p.proconfig,
       array(select distinct case when a.grantee=0 then 'PUBLIC' else a.grantee::regrole::text end
@@ -307,7 +307,7 @@ export class Stack {
     }
   }
   async snapshot() {
-    return Promise.all(
+    return await Promise.all(
       TABLES.map((t) =>
         this.rows(
           `select to_jsonb(t) as row from public.${t} t order by (to_jsonb(t)-'id'-'created_at'-'updated_at')::text`,

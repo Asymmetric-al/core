@@ -203,7 +203,7 @@ async function count(who: Person) {
 async function record(who: Person | null, assignmentId: string) {
   const { GET_RECORD } = await routes.list();
 
-  return GET_RECORD(
+  return await GET_RECORD(
     request(who, "GET", `/api/admin/workers/${assignmentId}`),
     params(assignmentId),
   );
@@ -227,7 +227,7 @@ async function command(
     reveal: handlers.POST_REVEAL,
   }[name];
 
-  return handler(
+  return await handler(
     request(
       who,
       "POST",
@@ -986,7 +986,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const who = as("A");
       const { POST_INVITE } = await routes.commands();
 
-      return POST_INVITE(
+      return await POST_INVITE(
         request(who, "POST", `/api/admin/workers/${assignmentId}/invite`, {
           email,
           reason: "Sign in to your record",
@@ -1015,7 +1015,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const { POST } =
         await import("../../../../packages/api/src/invitations/accept");
 
-      return POST(
+      return await POST(
         new NextRequest("http://localhost/api/invitations/accept", {
           method: "POST",
           headers: {

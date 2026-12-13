@@ -253,7 +253,7 @@ export async function deliverAuthorizedTestSend(
 
   const composed = await input.compose(sender);
 
-  return deliverTestSend({
+  return await deliverTestSend({
     supabaseAdmin: client,
     tenantId: input.tenantId,
     askerId: input.askerId,

@@ -373,10 +373,9 @@ describe.skipIf(!ADMIN_URL)("#2258 current_user_assignments() (R)", () => {
       roleClass: RoleClass,
       extra: { proposedAssignmentId?: string; expectedTenantId?: string } = {},
     ) =>
-      (await resolver())(
-        { userId: id[sub]!, roleClass, ...extra },
-        reader(sub),
-      );
+      await (
+        await resolver()
+      )({ userId: id[sub]!, roleClass, ...extra }, reader(sub));
 
     const pick = (r: Awaited<ReturnType<typeof resolve>>) =>
       r.ok

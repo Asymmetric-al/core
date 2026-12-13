@@ -286,7 +286,7 @@ describe.skipIf(!ADMIN_URL)(
         throw new Error(`${wait}: no answer within ${ms} ms`);
       }
 
-      return pending;
+      return await pending;
     }
 
     async function holdPause() {

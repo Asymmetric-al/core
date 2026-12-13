@@ -556,7 +556,7 @@ describe("a renewal", () => {
 
     h.ownApiFetch.mockImplementation(async (_path, init) =>
       init?.method === "GET"
-        ? new Promise<Response>((resolve) => {
+        ? await new Promise<Response>((resolve) => {
             answerRead = resolve;
           })
         : answer(at(110)),

@@ -66,13 +66,13 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
 
   if (choices.kind === "signed_out") {
     // Back to this choice, and then to the page, once signed in.
-    return redirectInTenant(
+    return await redirectInTenant(
       `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
     );
   }
 
   if (choices.kind === "unavailable") {
-    return bindSignedInDocument(
+    return await bindSignedInDocument(
       <main className="flex min-h-dvh items-center justify-center bg-muted px-4 py-8">
         <div className="w-full max-w-md">
           <Alert variant="destructive">
@@ -88,7 +88,7 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
   }
 
   if (choices.organizations.length === 0) {
-    return redirectInTenant("/no-access");
+    return await redirectInTenant("/no-access");
   }
 
   // A link from Mission Control named this organization, and Web Studio
@@ -107,7 +107,7 @@ async function Choices({ searchParams }: WebStudioOrganizationPageProps) {
 
   // Shown even with one option: a person whose earlier choice no longer
   // holds confirms the one that is left, so nothing is ever picked for them.
-  return bindSignedInDocument(
+  return await bindSignedInDocument(
     <OrganizationChooser
       organizations={organizations}
       choose={{

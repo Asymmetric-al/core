@@ -176,7 +176,12 @@ export async function authMailConsent(input: {
   purpose: AuthMailPurpose;
   email: string;
 }): Promise<EmailConsentRecord> {
-  return consentFor(adminClient(), input.purpose, input.tenantId, input.email);
+  return await consentFor(
+    adminClient(),
+    input.purpose,
+    input.tenantId,
+    input.email,
+  );
 }
 
 export async function refuseAuthMail(
@@ -200,7 +205,7 @@ export async function refuseAuthMail(
     return null;
   }
 
-  return refuseMail(
+  return await refuseMail(
     mailClient(client),
     await refusalOf(client, request, anchor),
     dependencies(client, request.purpose),
@@ -250,7 +255,7 @@ export async function deliverAuthMail(
     return { ...unaddressableMail(), errorCode: "mail_source_unavailable" };
   }
 
-  return deliverMail(
+  return await deliverMail(
     mailClient(client),
     {
       ...source,
@@ -402,7 +407,7 @@ async function readDispatchState(
 }
 
 export async function readInvitationDispatch(ref: InvitationDispatchRef) {
-  return readDispatchState(adminClient(), ref);
+  return await readDispatchState(adminClient(), ref);
 }
 
 type InvitationFailure =

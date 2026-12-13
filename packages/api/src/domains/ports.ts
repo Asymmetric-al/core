@@ -583,7 +583,7 @@ export function createDefaultProbeTransportPort(
         return { ok: false, reason: DEADLINE_PASSED_REASON };
       }
 
-      return new Promise<SignedProbeResponse>((resolve) => {
+      return await new Promise<SignedProbeResponse>((resolve) => {
         let settled = false;
 
         const finish = (answer: SignedProbeResponse) => {
@@ -756,7 +756,7 @@ export function createDefaultProbeTransportPort(
         return { kind: "failed", reason: DEADLINE_PASSED_REASON };
       }
 
-      return new Promise<RefusalProbeAnswer>((resolve) => {
+      return await new Promise<RefusalProbeAnswer>((resolve) => {
         let settled = false;
 
         const finish = (answer: RefusalProbeAnswer) => {

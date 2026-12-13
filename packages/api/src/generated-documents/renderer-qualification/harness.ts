@@ -957,7 +957,7 @@ export async function recordHeldBackEvaluationAccess(
     evidence_digest: digestQualificationValue(payload),
   };
 
-  return appendHeldBackEvaluationAccess(input.store, record, request);
+  return await appendHeldBackEvaluationAccess(input.store, record, request);
 }
 
 export interface RecordRemediationCycleInput {
@@ -1133,5 +1133,5 @@ export async function recordRemediationCycle(
     evidence_digest: digestQualificationValue(payload),
   };
 
-  return appendRemediationCycle(input.store, record, request);
+  return await appendRemediationCycle(input.store, record, request);
 }

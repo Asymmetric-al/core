@@ -197,7 +197,7 @@ async function post(mount: Mount, req: Request) {
     )
   );
 
-  return (mod as { POST: (r: Request) => Promise<Response> }).POST(req);
+  return await (mod as { POST: (r: Request) => Promise<Response> }).POST(req);
 }
 
 async function rejected(mount: Mount, req: Request, status: number) {

@@ -207,6 +207,6 @@ export const accountClaimProducer: DoorwayProducer = {
       return refused(context);
     }
 
-    return claim(context, route, form);
+    return await claim(context, route, form);
   },
 };

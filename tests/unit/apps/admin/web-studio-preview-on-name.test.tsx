@@ -60,7 +60,7 @@ vi.mock("../../../../apps/admin/node_modules/payload/dist/index.js", () => ({
     user?: unknown;
   }) => ({ context: {}, ...req, user: user ?? null }),
   executeAuthStrategies: async (args: Record<string, unknown>) =>
-    runStrategies(args),
+    await runStrategies(args),
 }));
 
 const payloadStore = {
@@ -80,7 +80,7 @@ vi.mock("../../../../apps/admin/src/cms/get-payload", () => ({
     ...payloadStore,
     authStrategies: state.strategies,
     auth: async ({ headers, req }: { headers: Headers; req?: object }) =>
-      runStrategies({
+      await runStrategies({
         headers,
         payload: payloadStore,
         req: { context: {}, ...(req ?? { headers }) },

@@ -403,7 +403,7 @@ export async function restrictWorker(db: pg.Client, world: ReleaseWorld) {
 }
 
 export async function databaseReads(db: pg.Client) {
-  return publicReadCounts(db, [
+  return await publicReadCounts(db, [
     "admit_public_request",
     "read_public_release",
   ] as const);

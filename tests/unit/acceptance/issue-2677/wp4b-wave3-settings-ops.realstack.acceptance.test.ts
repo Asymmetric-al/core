@@ -267,7 +267,7 @@ describe.skipIf(!ADMIN_URL)(
     async function asService(sql: string, params: unknown[] = []) {
       await db.query("SELECT set_config('app.current_tenant_id', '', true)");
 
-      return asRoleInTx(db, "service_role", sql, params);
+      return await asRoleInTx(db, "service_role", sql, params);
     }
 
     async function detailOf(

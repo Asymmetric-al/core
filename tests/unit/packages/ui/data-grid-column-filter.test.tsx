@@ -91,7 +91,7 @@ function Grid() {
 async function openFilter() {
   fireEvent.click(screen.getByRole("button", { name: "City" }));
 
-  return screen.findByRole("dialog", { name: "Filter by City" });
+  return await screen.findByRole("dialog", { name: "Filter by City" });
 }
 
 function option(popup: HTMLElement, name: RegExp) {

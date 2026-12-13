@@ -480,7 +480,7 @@ describe("AL-2678 r2b1: the workers' directory", () => {
       if (String(url).endsWith("/api/admin/workers/legal-entities")) {
         entityReads += 1;
 
-        return entitiesReply();
+        return await entitiesReply();
       }
 
       return reply(200, { workers: [] });

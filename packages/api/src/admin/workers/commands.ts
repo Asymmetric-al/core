@@ -125,7 +125,7 @@ async function answerAfterCommand(
   result: { data: unknown; error: RpcError | null },
 ): Promise<NextResponse> {
   if (result.error) {
-    return refusal(operation, result.error, requestId);
+    return await refusal(operation, result.error, requestId);
   }
 
   const parsed = commandResultSchema.safeParse(result.data);
@@ -135,19 +135,23 @@ async function answerAfterCommand(
     !sameId(parsed.data.tenant_id, tenantId) ||
     !sameId(parsed.data.party_id, prepared.row.party_id)
   ) {
-    return workersOutcomeUnknown(operation, null, requestId);
+    return await workersOutcomeUnknown(operation, null, requestId);
   }
 
   const reread = await readWorkerRows(prepared.client, prepared.assignmentId);
 
   if (!reread.ok) {
-    return workersOutcomeUnknown(operation, codeOf(reread.error), requestId);
+    return await workersOutcomeUnknown(
+      operation,
+      codeOf(reread.error),
+      requestId,
+    );
   }
 
   const [row] = reread.rows;
 
   if (!row || reread.rows.length !== 1) {
-    return workersOutcomeUnknown(operation, null, requestId);
+    return await workersOutcomeUnknown(operation, null, requestId);
   }
 
   return NextResponse.json({ worker: toWorker(row) });
@@ -178,7 +182,7 @@ export const POST_RESTRICT = withWorkersWrite(
         p_reason: reason,
       });
 
-      return answerAfterCommand(
+      return await answerAfterCommand(
         "restrict",
         prepared,
         auth.tenantId,
@@ -213,7 +217,7 @@ export const POST_LIFT = withWorkersWrite(
         p_reason: reason,
       });
 
-      return answerAfterCommand(
+      return await answerAfterCommand(
         "lift",
         prepared,
         auth.tenantId,
@@ -258,7 +262,7 @@ export const POST_CONFIRM = withWorkersWrite(
         },
       );
 
-      return answerAfterCommand(
+      return await answerAfterCommand(
         "confirm",
         prepared,
         auth.tenantId,
@@ -293,7 +297,7 @@ export const POST_REVEAL = withWorkersWrite(
       );
 
       if (error) {
-        return refusal("reveal", error, requestId);
+        return await refusal("reveal", error, requestId);
       }
 
       const parsed = revealResultSchema.safeParse(data);
@@ -302,7 +306,7 @@ export const POST_REVEAL = withWorkersWrite(
         !parsed.success ||
         !sameId(parsed.data.party_id, prepared.row.party_id)
       ) {
-        return workersOutcomeUnknown("reveal", null, requestId);
+        return await workersOutcomeUnknown("reveal", null, requestId);
       }
 
       return NextResponse.json({
@@ -354,25 +358,29 @@ export const POST_CREATE = withWorkersWrite(
     });
 
     if (result.error) {
-      return refusal("create", result.error, requestId);
+      return await refusal("create", result.error, requestId);
     }
 
     const parsed = createResultSchema.safeParse(result.data);
 
     if (!parsed.success || !sameId(parsed.data.tenant_id, auth.tenantId)) {
-      return workersOutcomeUnknown("create", null, requestId);
+      return await workersOutcomeUnknown("create", null, requestId);
     }
 
     const reread = await readWorkerRows(client, parsed.data.assignment_id);
 
     if (!reread.ok) {
-      return workersOutcomeUnknown("create", codeOf(reread.error), requestId);
+      return await workersOutcomeUnknown(
+        "create",
+        codeOf(reread.error),
+        requestId,
+      );
     }
 
     const [row] = reread.rows;
 
     if (!row || reread.rows.length !== 1) {
-      return workersOutcomeUnknown("create", null, requestId);
+      return await workersOutcomeUnknown("create", null, requestId);
     }
 
     return NextResponse.json({ worker: toWorker(row) }, { status: 201 });
@@ -437,7 +445,7 @@ export const POST_INVITE = withWorkersWrite(
       }
 
       if (error) {
-        return refusal("invite", error, requestId);
+        return await refusal("invite", error, requestId);
       }
 
       const parsed = inviteResultSchema.safeParse(data);
@@ -447,7 +455,7 @@ export const POST_INVITE = withWorkersWrite(
         !sameId(parsed.data.tenant_id, auth.tenantId) ||
         !sameId(parsed.data.party_id, prepared.row.party_id)
       ) {
-        return workersOutcomeUnknown("invite", null, requestId);
+        return await workersOutcomeUnknown("invite", null, requestId);
       }
 
       const invitation = {

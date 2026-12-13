@@ -77,17 +77,17 @@ async function MissionaryWorkspace({
   );
 
   if (authRedirectPath) {
-    return redirectInTenant(authRedirectPath);
+    return await redirectInTenant(authRedirectPath);
   }
 
   if (!hasAnyContextRole(authContext, [...MISSIONARY_ALLOWED_ROLES])) {
-    return redirectInTenant("/no-access");
+    return await redirectInTenant("/no-access");
   }
 
   const scope = await readDocumentScope(authContext);
 
   if (!scope) {
-    return redirectInTenant(
+    return await redirectInTenant(
       `${CHOOSER_PATH}?next=${encodeURIComponent(pathname)}`,
     );
   }

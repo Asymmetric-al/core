@@ -386,7 +386,7 @@ describeLive("tenant isolation through the Data API", (stack) => {
       const read = await readKeys(caller, relation, "id", true);
 
       if ("values" in read) {
-        return judgeKeys(caller, relation, "id", read.values, "table");
+        return await judgeKeys(caller, relation, "id", read.values, "table");
       }
 
       refusal = read.error;
@@ -440,7 +440,13 @@ describeLive("tenant isolation through the Data API", (stack) => {
       };
     }
 
-    return judgeKeys(caller, relation, key.column, read.values, "columns");
+    return await judgeKeys(
+      caller,
+      relation,
+      key.column,
+      read.values,
+      "columns",
+    );
   }
 
   /** Rows the database holds that `caller` must not read. */

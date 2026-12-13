@@ -124,7 +124,7 @@ async function siteChromeHmacKey(secret: string) {
     siteChromeEncoder.encode(`asym-site-chrome-key-v1\0${secret}`),
   );
 
-  return crypto.subtle.importKey(
+  return await crypto.subtle.importKey(
     "raw",
     derived,
     { name: "HMAC", hash: "SHA-256" },

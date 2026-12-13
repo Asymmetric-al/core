@@ -22,7 +22,7 @@ async function cleanProof(): Promise<DocumentCutoverEnvironmentProof> {
     buildAssessmentInput(new DocumentEnvironmentFixture()),
   );
 
-  return recordDocumentCutoverApproval({
+  return await recordDocumentCutoverApproval({
     assessment,
     owner: { ownerId: "owner-blake", ownerRole: "platform_owner" },
     approval: {

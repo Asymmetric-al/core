@@ -214,7 +214,7 @@ describe.skipIf(!ADMIN_URL)(
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
 
-      return storeEvent(db, fx.A, { pi, amount: intake.amount });
+      return await storeEvent(db, fx.A, { pi, amount: intake.amount });
     }
 
     async function coreIn(s: pg.Client, tenant: string, eventId: string) {
@@ -308,7 +308,7 @@ describe.skipIf(!ADMIN_URL)(
       }));
 
     async function heldGiftCommitted(fx: Fixture, reasons = 1) {
-      return commit(async () => {
+      return await commit(async () => {
         const lines = [];
 
         for (let i = 0; i < reasons; i += 1) {
@@ -797,7 +797,7 @@ describe.skipIf(!ADMIN_URL)(
           (async () => {
             await recorder.query("BEGIN");
 
-            return report(recorder, op, 1, {
+            return await report(recorder, op, 1, {
               result: "succeeded",
               provider_object_id: pi,
             });
@@ -1114,7 +1114,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
 
-          return staff(db, fx.A, "admin");
+          return await staff(db, fx.A, "admin");
         });
 
         const setIn = async (s: pg.Client, cents: number) => {

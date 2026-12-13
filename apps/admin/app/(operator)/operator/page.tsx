@@ -22,7 +22,7 @@ export default async function OperatorAreaPage() {
     notFound();
   }
 
-  return bindSignedInDocument(
+  return await bindSignedInDocument(
     <main data-slot="operator-area" className="mx-auto w-full max-w-3xl">
       <PageShell title="Operator area">
         <OperatorAreaClient />

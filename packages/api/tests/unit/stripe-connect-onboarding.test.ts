@@ -37,7 +37,7 @@ vi.mock("../../src/shared/with-operation", () => ({
       }) => Promise<Response>,
     ) =>
     async (request: NextRequest) =>
-      handler({
+      await handler({
         auth: { tenantId: authState.tenantId, userId: authState.userId },
         request,
         requestId: "req-connect-test",
@@ -737,7 +737,7 @@ describe("Mission Control onboarding route (R31, finding 8)", () => {
                   message: "Staff verification required.",
                 },
               }
-            : rpc(fn, args),
+            : await rpc(fn, args),
       };
       const { handlers, createStripe } = handlersWith(fake);
 

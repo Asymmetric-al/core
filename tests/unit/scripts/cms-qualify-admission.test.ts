@@ -36,7 +36,7 @@ async function qualify(adminUrl: string) {
   vi.stubEnv("PAYLOAD_QUALIFICATION_ADMIN_URL", adminUrl);
   const { main } = await import("../../../scripts/cms/qualify-payload-pin.mjs");
 
-  return main(["--database=r4_never_created"]);
+  return await main(["--database=r4_never_created"]);
 }
 
 describe("Payload qualification admission", () => {

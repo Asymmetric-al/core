@@ -95,7 +95,9 @@ async function renderPage() {
     </DraftTestProvider>,
   );
 
-  return screen.findByRole<HTMLInputElement>("textbox", { name: "Phone" });
+  return await screen.findByRole<HTMLInputElement>("textbox", {
+    name: "Phone",
+  });
 }
 
 function patchCount() {
@@ -224,7 +226,7 @@ function holdPatch() {
   let finish!: (response: Response) => void;
   fetchMock.mockImplementation(async (_input, init) => {
     if (init?.method === "PATCH") {
-      return new Promise<Response>((resolve) => {
+      return await new Promise<Response>((resolve) => {
         finish = resolve;
       });
     }

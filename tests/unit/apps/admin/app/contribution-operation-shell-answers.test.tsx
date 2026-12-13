@@ -92,7 +92,7 @@ function stubRoutes(answerAction: () => Promise<Response>) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes("/actions")) {
-        return answerAction();
+        return await answerAction();
       }
 
       detailReads += 1;

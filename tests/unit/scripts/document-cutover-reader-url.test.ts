@@ -66,7 +66,7 @@ function captureOutput() {
 }
 
 async function runAssessOnly(databaseUrl: string): Promise<number> {
-  return runDocumentCutoverCommand({
+  return await runDocumentCutoverCommand({
     argv: [],
     env: {
       SUPABASE_URL: "http://127.0.0.1:54321",

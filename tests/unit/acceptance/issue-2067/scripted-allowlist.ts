@@ -69,7 +69,7 @@ export function mockFsPromises(
     readFile: async (target: unknown, options?: unknown) =>
       isScripted(target)
         ? encodeAs(scriptedAllowlist.text as string, options)
-        : readFile(target, options),
+        : await readFile(target, options),
   };
 
   return { ...wrapped, default: wrapped };

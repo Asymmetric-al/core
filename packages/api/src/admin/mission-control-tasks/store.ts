@@ -64,7 +64,7 @@ export async function createMissionControlTaskInSupabase(input: {
     name: "Finance Operations",
   });
 
-  return createMissionControlTask({
+  return await createMissionControlTask({
     tenantId: input.tenantId,
     source: "contribution_operations",
     issueType: input.issueType,

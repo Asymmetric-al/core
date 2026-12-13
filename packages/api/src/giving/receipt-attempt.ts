@@ -31,10 +31,10 @@ export async function readReceiptAttempt(
   };
 
   if (key) {
-    return read(scoped().eq("idempotency_key", key));
+    return await read(scoped().eq("idempotency_key", key));
   }
 
-  return latestInChain((parent) =>
+  return await latestInChain((parent) =>
     read(parent ? scoped().eq("resend_of", parent) : scoped()),
   );
 }
@@ -100,7 +100,7 @@ export async function readGiftReceiptAttempt(
     return data;
   };
 
-  return id ? read() : latestInChain(read);
+  return id ? await read() : await latestInChain(read);
 }
 
 export function isLinkedReceiptReplay(

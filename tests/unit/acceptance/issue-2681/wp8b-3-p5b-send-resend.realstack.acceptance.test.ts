@@ -93,7 +93,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
       context: Partial<PlatformOperationContext>,
     ) => Promise<Response>;
 
-    return route({
+    return await route({
       supabaseAdmin: client() as never,
       auth: {
         isAuthenticated: true,
@@ -316,7 +316,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
             retained.set(key, bytes);
           }
 
-          return send(sender, options);
+          return await send(sender, options);
         };
 
       const sink = provider([noAnswer()]);
@@ -491,7 +491,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         ...store,
         rpc: async (name: string, args: Record<string, unknown>) => {
           if (name !== "mail_delivery_claim_anchored") {
-            return store.rpc(name, args);
+            return await store.rpc(name, args);
           }
 
           if (restrictionFirst) {
@@ -1032,7 +1032,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           accepted = true;
         }
 
-        return store.rpc(name, args);
+        return await store.rpc(name, args);
       },
     };
 
@@ -1317,7 +1317,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
         const followUp = Promise.allSettled([
           send(async (name, args = {}) => {
             if (name !== "mail_delivery_open_anchored") {
-              return store.rpc(name, args);
+              return await store.rpc(name, args);
             }
 
             expect(args.p_request).toMatchObject({
@@ -1395,7 +1395,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
             request = args.p_request as Record<string, unknown>;
           }
 
-          return store.rpc(name, args);
+          return await store.rpc(name, args);
         },
       } as never,
       mail: mailDeps(replay.url, provider([refused()]).send),
@@ -1456,7 +1456,7 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           request = args.p_request;
         }
 
-        return store.rpc(name, args);
+        return await store.rpc(name, args);
       },
     };
 

@@ -155,7 +155,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(revision).toEqual(expect.any(Number));
 
-      return asCaller(db, who, APPLY_ITEM, [
+      return await asCaller(db, who, APPLY_ITEM, [
         f.gift,
         randomUUID(),
         JSON.stringify({ amountCents: cents }),
@@ -205,10 +205,10 @@ describe.skipIf(!ADMIN_URL)(
         [e.id],
       );
 
-      return machine("SELECT public.reduce_deferred_dispute($1,$2) AS r", [
-        e.id,
-        job.attempt,
-      ]);
+      return await machine(
+        "SELECT public.reduce_deferred_dispute($1,$2) AS r",
+        [e.id, job.attempt],
+      );
     }
 
     async function openDisputes(f: Posted) {

@@ -117,7 +117,7 @@ async function serveScopedMemberCare(
     if (!scope || scope.tenant !== tenant) {
       call.refused = Boolean(tenant || assignment);
 
-      return route.fulfill({
+      return await route.fulfill({
         status: 401,
         json: { error: "Unauthorized" },
         headers: call.refused
@@ -127,11 +127,11 @@ async function serveScopedMemberCare(
     }
 
     if (!scope.rows) {
-      return route.fulfill({ status: 403, json: { error: "Forbidden" } });
+      return await route.fulfill({ status: 403, json: { error: "Forbidden" } });
     }
 
     if (url.pathname.endsWith("/dashboard")) {
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           lastContacts: {},
           personnelTotal: scope.rows.length,
@@ -146,7 +146,7 @@ async function serveScopedMemberCare(
     const id = url.pathname.split("/").pop();
     const person = scope.rows.find((row) => row.id === id) ?? null;
 
-    return route.fulfill({
+    return await route.fulfill({
       status: person ? 200 : 404,
       json: {
         personnel: person,
@@ -453,7 +453,7 @@ async function serveCareBySession(
         : undefined;
 
     if (!row) {
-      return route.fulfill({
+      return await route.fulfill({
         status: 401,
         json: { error: "Unauthorized" },
         headers: named
@@ -465,10 +465,10 @@ async function serveCareBySession(
     const care = rows[row.id];
 
     if (!care) {
-      return route.fulfill({ status: 403, json: { error: "Forbidden" } });
+      return await route.fulfill({ status: 403, json: { error: "Forbidden" } });
     }
 
-    return route.fulfill({
+    return await route.fulfill({
       json: {
         lastContacts: {},
         personnelTotal: care.length,
@@ -590,7 +590,7 @@ test("two tabs, every run: after a second-tab sign-in, the first tab sends its o
 
   const holdDocument = async (route: Route) => {
     if (!route.request().isNavigationRequest()) {
-      return route.fallback();
+      return await route.fallback();
     }
 
     heldDocuments += 1;

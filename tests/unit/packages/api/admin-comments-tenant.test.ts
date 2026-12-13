@@ -270,7 +270,7 @@ describe("admin comments tenant isolation", () => {
               data: { id: "c-1", content: "Edited", user_id: "author" },
               error: null,
             }
-          : authors(),
+          : await authors(),
       ),
     };
 

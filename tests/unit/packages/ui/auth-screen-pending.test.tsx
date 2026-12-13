@@ -54,7 +54,7 @@ function renderRegistration() {
 function answerRegistration(answer: () => Promise<Response>) {
   vi.mocked(fetch).mockImplementation(async (input) =>
     String(input).endsWith("/api/auth/registration")
-      ? answer()
+      ? await answer()
       : Response.json({ roles: {} }),
   );
 }
@@ -139,7 +139,7 @@ describe("auth form pending submissions", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
         String(input).endsWith("/api/auth/sign-in")
-          ? signIn(JSON.parse(String(init?.body)))
+          ? await signIn(JSON.parse(String(init?.body)))
           : String(input).endsWith("/api/auth/session")
             ? Response.json({ user: null })
             : Response.json({ roles: {} }),

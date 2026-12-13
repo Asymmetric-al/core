@@ -155,7 +155,7 @@ const handlers: [string, Call][] = [
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences/index");
 
-      return GET(
+      return await GET(
         new Request("http://localhost/api/feed-preferences", { headers }),
       );
     },
@@ -166,7 +166,7 @@ const handlers: [string, Call][] = [
       const { GET } =
         await import("../../../../packages/api/src/posts/comments");
 
-      return GET(
+      return await GET(
         new NextRequest(`http://localhost/api/posts/${POST_ID}/comments`, {
           headers,
         }),
@@ -192,7 +192,7 @@ const handlers: [string, Call][] = [
         remove: config,
       });
 
-      return POST(
+      return await POST(
         new NextRequest(`http://localhost/api/posts/${POST_ID}/like`, {
           method: "POST",
           headers,
@@ -207,7 +207,7 @@ const handlers: [string, Call][] = [
       const { GET } =
         await import("../../../../packages/api/src/missionaries/metrics");
 
-      return GET(
+      return await GET(
         new NextRequest("http://localhost/api/missionaries/m-1/metrics", {
           headers,
         }),

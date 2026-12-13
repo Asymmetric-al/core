@@ -28,7 +28,7 @@ import {
 const COMPLETED_AT = new Date("2026-10-20T12:00:00.000Z");
 
 async function cleanAssessment() {
-  return assessDocumentCutoverEnvironment(
+  return await assessDocumentCutoverEnvironment(
     buildAssessmentInput(new DocumentEnvironmentFixture(), {
       now: () => COMPLETED_AT,
     }),

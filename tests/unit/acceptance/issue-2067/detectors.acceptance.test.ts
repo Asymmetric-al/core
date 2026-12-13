@@ -124,7 +124,7 @@ async function recordedEvidence(): Promise<{
 }
 
 async function assessOnly() {
-  return runCommand({ argv: [], env: LOCAL_TARGET_ENV });
+  return await runCommand({ argv: [], env: LOCAL_TARGET_ENV });
 }
 
 describe("issue #2067 — DC5 users, reports and integrations detectors", () => {

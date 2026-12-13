@@ -58,7 +58,7 @@ async function isAuthorizedGithubSender(
     return false;
   }
 
-  return authorizeEveGithubActor({
+  return await authorizeEveGithubActor({
     actor: { id: Number(id), login, type: userType },
     appProof:
       appId && appSlug ? { id: Number(appId), slug: appSlug } : undefined,
@@ -138,7 +138,7 @@ export default defineDynamic({
         async execute(request, toolCtx) {
           const sandbox = await toolCtx.getSandbox();
 
-          return runEveGithubOperatorTool({
+          return await runEveGithubOperatorTool({
             accountablePrincipalId: auth.principalId,
             accountableTrigger: `${auth.principalId}:delivery:${deliveryId}`,
             auth,

@@ -47,7 +47,7 @@ export async function runWorker(
     );
   };
 
-  return runProviderOperation({
+  return await runProviderOperation({
     rpc,
     adapter: createStripePaymentAdapter({
       secretKey: "sk_test_provider_fake",

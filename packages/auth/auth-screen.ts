@@ -27,7 +27,7 @@ export async function requireAnonymousVisitor(params: {
   } = await supabase.auth.getUser();
 
   if (user) {
-    return redirectInTenant(
+    return await redirectInTenant(
       nextPath ?? getDefaultPostLoginPathForApp(params.appId),
     );
   }

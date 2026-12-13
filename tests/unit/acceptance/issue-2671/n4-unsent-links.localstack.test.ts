@@ -113,7 +113,7 @@ vi.mock(
           await h.suppress(request.tenantId, request.recipient.email);
         }
 
-        return actual.deliverAuthMail(request, mail, anchor);
+        return await actual.deliverAuthMail(request, mail, anchor);
       },
     };
   },
@@ -346,7 +346,7 @@ describe.skipIf(!READY)(
         f.trackWindowKey(address);
         f.trackLeaseAccount(email);
 
-        return issueRecovery({
+        return await issueRecovery({
           email,
           tenantId: f.tenantA,
           anchor: { site },

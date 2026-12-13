@@ -254,7 +254,7 @@ describe.each([
           tenantId: TENANT_B,
         });
 
-        return ask(recovery);
+        return await ask(recovery);
       })(),
     );
 

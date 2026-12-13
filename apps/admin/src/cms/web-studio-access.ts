@@ -141,19 +141,21 @@ export async function requireWebStudioAccess(
   // Slice A's tenant-safe redirect: Web Studio's addresses carry no tenant
   // prefix, so each one is sent unchanged.
   if (signedIn.kind === "signed_out") {
-    return redirectInTenant(`/login?next=${encodeURIComponent(pathname)}`);
+    return await redirectInTenant(
+      `/login?next=${encodeURIComponent(pathname)}`,
+    );
   }
 
   if (signedIn.kind === "unavailable") {
-    return redirectInTenant(webStudioChooserAddress(pathname));
+    return await redirectInTenant(webStudioChooserAddress(pathname));
   }
 
   if (decision === null || decision.kind === "refuse") {
-    return redirectInTenant("/no-access");
+    return await redirectInTenant("/no-access");
   }
 
   if (decision.kind === "choose") {
-    return redirectInTenant(
+    return await redirectInTenant(
       `${WEB_STUDIO_CHOOSER_PATH}?next=${encodeURIComponent(pathname)}${
         decision.refused ? `&${WEB_STUDIO_REFUSED_PARAM}=1` : ""
       }`,

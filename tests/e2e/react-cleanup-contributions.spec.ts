@@ -142,7 +142,7 @@ for (const surface of ["Hub", "CRM"]) {
         if (url.hostname !== "localhost") {
           blocked.push(request.url());
 
-          return route.abort();
+          return await route.abort();
         }
 
         if (url.pathname.endsWith("/actions")) {
@@ -151,7 +151,7 @@ for (const surface of ["Hub", "CRM"]) {
           actionSent = true;
 
           if (mode.scenario === "failure") {
-            return route.fulfill({
+            return await route.fulfill({
               status: posts.length === 1 ? 500 : 422,
               json: {
                 error: "Synthetic provider failure",
@@ -163,13 +163,13 @@ for (const surface of ["Hub", "CRM"]) {
           if (mode.scenario === "stale") {
             detail.revision = "2026-05-26T00:00:00.000Z#1";
 
-            return route.fulfill({
+            return await route.fulfill({
               status: 409,
               json: { error: "Gift changed during editing" },
             });
           }
 
-          return route.fulfill({
+          return await route.fulfill({
             json: {
               requestId: "req-action-fixture",
               result: {
@@ -194,19 +194,19 @@ for (const surface of ["Hub", "CRM"]) {
           }
 
           if (actionSent && mode.scenario === "refresh-failure") {
-            return route.fulfill({
+            return await route.fulfill({
               status: 503,
               json: { error: "Synthetic refresh failure" },
             });
           }
 
-          return route.fulfill({
+          return await route.fulfill({
             json: { ...detailAnswer, contribution: detail },
           });
         }
 
         if (url.pathname === "/react-cleanup-fixture") {
-          return route.fulfill({
+          return await route.fulfill({
             contentType: "text/html",
             body: `<!doctype html><html lang="en" class="${mode.theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Core cleanup verification</title></head><body><div id="root"></div></body></html>`,
           });
@@ -214,7 +214,7 @@ for (const surface of ["Hub", "CRM"]) {
 
         blocked.push(request.url());
 
-        return route.abort();
+        return await route.abort();
       });
 
       try {
@@ -383,7 +383,7 @@ test("posted approval shows the stored decision even when another approver won",
     const pathname = new URL(route.request().url()).pathname;
 
     if (pathname === "/react-cleanup-fixture") {
-      return route.fulfill({
+      return await route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
       });
@@ -398,10 +398,10 @@ test("posted approval shows the stored decision even when another approver won",
         });
         status = "refused";
 
-        return route.fulfill({ json: { id: requestId, status } });
+        return await route.fulfill({ json: { id: requestId, status } });
       }
 
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           giftId: id,
           currency: "USD",
@@ -425,7 +425,7 @@ test("posted approval shows the stored decision even when another approver won",
     }
 
     if (pathname.startsWith("/api/admin/contribution-operations/")) {
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           requestId: "req-posted-detail",
           contribution: {
@@ -437,7 +437,7 @@ test("posted approval shows the stored decision even when another approver won",
       });
     }
 
-    return route.abort();
+    return await route.abort();
   });
   await page.goto("http://localhost:48329/react-cleanup-fixture");
   await page.addStyleTag({ content: css });
@@ -464,7 +464,7 @@ test("applies the reviewed posted amount from the contribution detail", async ({
     const path = new URL(route.request().url()).pathname;
 
     if (path === "/react-cleanup-fixture") {
-      return route.fulfill({
+      return await route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
       });
@@ -474,10 +474,10 @@ test("applies the reviewed posted amount from the contribution detail", async ({
       if (route.request().method() === "POST") {
         commands.push(route.request().postDataJSON());
 
-        return route.fulfill({ json: { id, status: "applied" } });
+        return await route.fulfill({ json: { id, status: "applied" } });
       }
 
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           giftId: id,
           currency: "usd",
@@ -494,7 +494,7 @@ test("applies the reviewed posted amount from the contribution detail", async ({
     }
 
     if (path.startsWith("/api/admin/contribution-operations/")) {
-      return route.fulfill({
+      return await route.fulfill({
         json: {
           requestId: "req-posted-detail",
           contribution: {
@@ -506,7 +506,7 @@ test("applies the reviewed posted amount from the contribution detail", async ({
       });
     }
 
-    return route.abort();
+    return await route.abort();
   });
   await page.goto("http://localhost:48329/react-cleanup-fixture");
   await page.addStyleTag({ content: css });

@@ -126,7 +126,7 @@ export async function runEveEngineeringMonitorFollowup(input: {
       return { executed: false, reason: "comment_target_is_not_pr" } as const;
     }
 
-    return publishEveGithubMonitorComment(
+    return await publishEveGithubMonitorComment(
       {
         accountableTrigger,
         body: `Eve observed a governed engineering-health finding (${input.finding.signalType}, ${input.finding.severity}).\n\n${input.finding.decisionSummary}`,
@@ -156,7 +156,7 @@ export async function runEveEngineeringMonitorFollowup(input: {
     );
   }
 
-  return executeEveGithubOperation(
+  return await executeEveGithubOperation(
     {
       accountableTrigger,
       identity,

@@ -123,7 +123,7 @@ async function openGate(gate: ReactElement<{ children: ReactNode }>) {
     children: ReactNode;
   }) => Promise<ReactElement>;
 
-  return render(gate.props);
+  return await render(gate.props);
 }
 
 beforeEach(() => {

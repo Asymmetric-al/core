@@ -369,7 +369,7 @@ export async function enrolPOST(request: Request) {
     return early;
   }
 
-  return inFactorSection(operator, async () => {
+  return await inFactorSection(operator, async () => {
     for (let round = 0; round < MOST_PENDING_FACTORS; round += 1) {
       const current = await readFactors(operator.client);
 
@@ -428,7 +428,7 @@ export async function verifyPOST(request: Request) {
     return early;
   }
 
-  return inFactorSection(operator, async () => {
+  return await inFactorSection(operator, async () => {
     const current = await readFactors(operator.client);
 
     if (!current) {
@@ -526,7 +526,7 @@ export async function removePOST(request: Request) {
     return early;
   }
 
-  return inFactorSection(operator, async () => {
+  return await inFactorSection(operator, async () => {
     const current = await readFactors(operator.client);
 
     if (!current) {

@@ -213,7 +213,7 @@ describe.skipIf(!ADMIN_URL)(
         sourceSite: string | null,
         more: Partial<GiftRequest> = {},
       ) {
-        return signedInStep(
+        return await signedInStep(
           db,
           {
             host: CORE,

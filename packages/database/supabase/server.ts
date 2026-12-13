@@ -96,7 +96,7 @@ export async function readSessionSignal(): Promise<string | null> {
     return null;
   }
 
-  return sessionSignalOfCookies(policy, (await cookies()).getAll());
+  return await sessionSignalOfCookies(policy, (await cookies()).getAll());
 }
 
 export function createAnonymousClient(

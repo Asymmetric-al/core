@@ -6,7 +6,7 @@ import { inngest } from "../inngest/client";
 async function runWithAdminClient() {
   const client = requireWorkflowAdminClient("mail_schedule");
 
-  return runMailPart({
+  return await runMailPart({
     supabaseAdmin: client,
     deps: defaultMailDependencies(client),
   });
@@ -36,5 +36,5 @@ export const mailSchedule = inngest.createFunction(
     retries: 0,
     concurrency: [{ limit: 1 }],
   },
-  async () => mailScheduleHandler(),
+  async () => await mailScheduleHandler(),
 );

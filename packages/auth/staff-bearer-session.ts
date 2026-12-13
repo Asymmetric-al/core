@@ -17,5 +17,5 @@ export async function readBearerStaffSession(
 
   const client = createClient(url, key, { accessToken: async () => token });
 
-  return readStaffSession(client, tenantId, touch);
+  return await readStaffSession(client, tenantId, touch);
 }

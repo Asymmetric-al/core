@@ -88,7 +88,7 @@ function serving(path: string, replies: Record<string, Reply[]>) {
       const url = input instanceof Request ? input.url : String(input);
 
       if (!url.endsWith(path)) {
-        return new Promise<Response>(() => {});
+        return await new Promise<Response>(() => {});
       }
 
       const method =
@@ -99,10 +99,10 @@ function serving(path: string, replies: Record<string, Reply[]>) {
       const reply = queue.length > 1 ? queue.shift() : queue[0];
 
       if (!reply) {
-        return new Promise<Response>(() => {});
+        return await new Promise<Response>(() => {});
       }
 
-      return answerWith(reply);
+      return await answerWith(reply);
     }),
   );
 
@@ -245,7 +245,7 @@ describe("a budget grant whose answer cannot be read is never offered again unti
         throw new TypeError("Failed to fetch");
       }
 
-      return answer!(input, init);
+      return await answer!(input, init);
     });
     show(EveApprovalBudgetPanel);
     fireEvent.click(await screen.findByRole("button", { name: GRANT }));
@@ -429,17 +429,17 @@ function grantRoute(
       const url = input instanceof Request ? input.url : String(input);
 
       if (!url.endsWith(path)) {
-        return new Promise<Response>(() => {});
+        return await new Promise<Response>(() => {});
       }
 
       if ((init?.method ?? "GET") === "GET") {
-        return answerWith({ body: read(sent) });
+        return await answerWith({ body: read(sent) });
       }
 
       const body = JSON.parse(String(init?.body)) as Sent;
       sent.push(body);
 
-      return answerWith(write(body, sent));
+      return await answerWith(write(body, sent));
     }),
   );
 
@@ -1425,7 +1425,7 @@ function throwingOn(method: string) {
       throw new TypeError("Failed to fetch");
     }
 
-    return answer!(input, init);
+    return await answer!(input, init);
   });
 }
 

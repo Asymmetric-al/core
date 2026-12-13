@@ -160,10 +160,10 @@ export const test = base.extend<{ contentPolicy: ContentPolicyRecorder }>({
           return violations.take();
         },
         async reportsAnswered() {
-          return Promise.all(answers.splice(0));
+          return await Promise.all(answers.splice(0));
         },
         async reportEvidence() {
-          return Promise.all(evidence.splice(0));
+          return await Promise.all(evidence.splice(0));
         },
       });
       await settle(context);

@@ -381,7 +381,7 @@ export async function buildCleanProof(
     }),
   );
 
-  return recordDocumentCutoverApproval({
+  return await recordDocumentCutoverApproval({
     assessment,
     owner: ACCEPTANCE_OWNER,
     approval: {

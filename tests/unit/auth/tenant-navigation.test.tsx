@@ -90,7 +90,7 @@ const scopeA = {
 async function load() {
   vi.resetModules();
 
-  return import("../../../packages/auth/tenant-navigation");
+  return await import("../../../packages/auth/tenant-navigation");
 }
 
 /** The address the browser loaded the document at (navigation timing). */

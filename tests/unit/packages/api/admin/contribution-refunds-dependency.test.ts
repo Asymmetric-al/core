@@ -1820,7 +1820,7 @@ describe("contribution refundContribution dependency", () => {
           }
         }
 
-        return origRpc(name as never, args as never);
+        return await origRpc(name as never, args as never);
       };
 
       let retrieveCalls = 0;
@@ -1921,7 +1921,7 @@ describe("contribution refundContribution dependency", () => {
           return { data: false, error: null };
         }
 
-        return origRpc(name as never, args as never);
+        return await origRpc(name as never, args as never);
       };
 
       const stripe = createStripeStub(() => stripeRefund(), {

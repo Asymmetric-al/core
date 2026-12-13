@@ -87,7 +87,7 @@ describe.skipIf(!ADMIN_URL)(
     let saved: Record<string, unknown> | undefined;
 
     const spend = async (tenant: string, left: number) =>
-      db.query(
+      await db.query(
         `INSERT INTO public.eve_budget_usage_windows
            (tenant_id, budget_id, window_started_at, used_requests)
          SELECT $1, b.id, w.started, b.max_requests - $2

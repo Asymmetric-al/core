@@ -61,7 +61,7 @@ async function signOutDuringCheck(
     await other.query("commit");
   }
 
-  return checking;
+  return await checking;
 }
 
 describe.skipIf(!ADMIN_URL)(

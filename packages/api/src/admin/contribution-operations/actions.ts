@@ -56,19 +56,19 @@ export async function executeContributionAction<TContribution = unknown>(
 
   switch (input.command.type) {
     case "resend_receipt": {
-      return executeResendReceipt(input);
+      return await executeResendReceipt(input);
     }
 
     case "approve_staged_gift": {
-      return executeApproveStagedGift(input);
+      return await executeApproveStagedGift(input);
     }
 
     case "donor_relink": {
-      return executeDonorRelink(input);
+      return await executeDonorRelink(input);
     }
 
     case "refund": {
-      return executeRefund(input);
+      return await executeRefund(input);
     }
 
     case "amount_correction":
@@ -78,7 +78,7 @@ export async function executeContributionAction<TContribution = unknown>(
     case "receipt_correction":
     case "statement_correction":
     case "payment_state_correction": {
-      return executeCorrection(input);
+      return await executeCorrection(input);
     }
 
     default: {

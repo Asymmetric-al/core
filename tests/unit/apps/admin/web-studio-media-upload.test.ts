@@ -117,8 +117,8 @@ describe("the media library's upload adapter (WP6 rest, pull request 2, invarian
   it("uses the document's fetch as it is when the call is made, so Web Studio's wrapper adds the organization's claims", async () => {
     happyPath();
 
-    const wrapped = vi.fn<typeof fetch>(async (input, init) =>
-      documentFetch(input, init),
+    const wrapped = vi.fn<typeof fetch>(
+      async (input, init) => await documentFetch(input, init),
     );
 
     vi.stubGlobal("fetch", wrapped);
@@ -291,7 +291,7 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
       () => {
         happyPath();
         own.fetch.mockImplementation(async (path: string) =>
-          path === "/api/cms/media/start" ? started() : offline(),
+          path === "/api/cms/media/start" ? started() : await offline(),
         );
       },
       { stage: "finalize", assetId: ASSET },
@@ -303,7 +303,7 @@ describe("every stage of an upload or a delete ends in an outcome, even when its
         documentFetch.mockImplementation(async (input) =>
           String(input) === SIGNED
             ? new Response(null, { status: 200 })
-            : offline(),
+            : await offline(),
         );
       },
       { stage: "register", assetId: ASSET },

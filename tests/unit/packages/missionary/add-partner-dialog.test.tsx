@@ -86,7 +86,7 @@ function ControlledDialog({ onChange }: { onChange: (open: boolean) => void }) {
 async function openDialog(trigger = "Open partner") {
   fireEvent.click(screen.getByRole("button", { name: trigger, exact: true }));
 
-  return screen.findByRole("dialog", { name: "Add partner" });
+  return await screen.findByRole("dialog", { name: "Add partner" });
 }
 
 function fillValidFields(name = "Fixture partner") {

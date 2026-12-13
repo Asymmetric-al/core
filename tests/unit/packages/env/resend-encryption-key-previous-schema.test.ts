@@ -33,7 +33,7 @@ async function loadWith(overrides: Record<string, string>) {
     vi.stubEnv(key, value);
   }
 
-  return import("../../../../packages/env/src/schema");
+  return await import("../../../../packages/env/src/schema");
 }
 
 describe("issue 2760: the optional previous tenant email encryption key", () => {

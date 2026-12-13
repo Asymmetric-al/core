@@ -406,7 +406,7 @@ describe("AL-2681 PR 2a: the money schedule, one step-free function on the */30 
         now += 60_000;
       }
 
-      return rpc(fn, args);
+      return await rpc(fn, args);
     });
 
     const result = await runMoneySchedule(
@@ -1207,7 +1207,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
             },
             error: null,
           }
-        : rpc(fn, args),
+        : await rpc(fn, args),
     );
 
     const result = await runMoneySchedule(deps({}, busy as never));
@@ -1234,7 +1234,7 @@ describe("AL-2681 WP8c pull request 1, issue 2857 items 20, 21, 27, 28 and 29: t
             data: { claimed: false, terminal: true, outcome: "processed" },
             error: null,
           }
-        : rpc(fn, args),
+        : await rpc(fn, args),
     );
 
     const result = await runMoneySchedule(deps({}, final as never));
@@ -1671,7 +1671,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
             },
             error: null,
           }
-        : rpc(fn, args),
+        : await rpc(fn, args),
     );
 
     const result = await runMoneySchedule(deps({}, unknown as never));
@@ -1709,7 +1709,7 @@ describe("AL-2681 WP8c fix round: the schedule's comparison, access loss and can
     const traced = vi.fn(async (fn: string, args: Record<string, unknown>) => {
       order.push(fn);
 
-      return rpc(fn, args);
+      return await rpc(fn, args);
     });
 
     const runOperation = vi.fn(
@@ -2688,7 +2688,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 3): the 
     return vi.fn(
       async (fn: string, args: Record<string, unknown>, options?: Options) => {
         if (fn !== slowFn) {
-          return base.rpc(fn, args);
+          return await base.rpc(fn, args);
         }
 
         if (options?.signal) {
@@ -3072,7 +3072,7 @@ describe("AL-2681 the payments comparison pass (PR 2901 review, outcome 2): one 
           now = 31_000;
         }
 
-        return world.list(account, page);
+        return await world.list(account, page);
       },
     );
 

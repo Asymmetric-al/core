@@ -59,7 +59,7 @@ describeLive("tenant fixture cleanup", (stack) => {
             throw new Error(`injected failure at ${failAt}`);
           }
 
-          return target.query(sql as string, values);
+          return await target.query(sql as string, values);
         };
       },
     });

@@ -66,7 +66,7 @@ async function invokeDonorProxy(
 ) {
   const { proxy } = await import("../../../apps/donor/proxy");
 
-  return proxy(createMockRequest(url, cookieMap, hostHeader) as never);
+  return await proxy(createMockRequest(url, cookieMap, hostHeader) as never);
 }
 
 describe("apps/donor/proxy (auth middleware)", () => {

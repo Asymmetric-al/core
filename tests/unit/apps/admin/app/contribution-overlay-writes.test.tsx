@@ -102,7 +102,7 @@ function stubRoutes(answerAction: () => Promise<Response>) {
 
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     if (String(input).includes("/actions")) {
-      return answerAction();
+      return await answerAction();
     }
 
     detailReads += 1;

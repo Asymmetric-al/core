@@ -176,7 +176,7 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
         }
       }
 
-      return adapter.notificationPreferences.save(parsed);
+      return await adapter.notificationPreferences.save(parsed);
     },
 
     async listSavedViews(context: SupportHubContext) {
@@ -216,7 +216,7 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
 
         requireTenantAgent(actor, ownerAgentId);
 
-        return adapter.savedViews.save({ ...parsed, ownerAgentId });
+        return await adapter.savedViews.save({ ...parsed, ownerAgentId });
       }
 
       if (!actor.agentId) {
@@ -255,7 +255,7 @@ export function createSupportOwnershipService(adapter: OwnershipAdapter) {
         return updated;
       }
 
-      return adapter.savedViews.save({
+      return await adapter.savedViews.save({
         ...parsed,
         ownerAgentId: actor.agentId,
       });

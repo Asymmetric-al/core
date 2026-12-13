@@ -331,9 +331,12 @@ export async function hasLiveSiteHead(
   docKind: "page" | "navigation",
   docId: string,
 ): Promise<"live" | "publishing" | "clear" | "unreadable"> {
-  return readHasLiveSiteHead(session.client as unknown as PublishReadClient, {
-    tenantId: session.tenantId,
-    docKind,
-    docId,
-  });
+  return await readHasLiveSiteHead(
+    session.client as unknown as PublishReadClient,
+    {
+      tenantId: session.tenantId,
+      docKind,
+      docId,
+    },
+  );
 }

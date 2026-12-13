@@ -89,7 +89,7 @@ async function existingPage(
   field: "missionaryId" | "fundId",
   value: string,
 ) {
-  return actorFindOne(req, {
+  return await actorFindOne(req, {
     collection: "pages",
     draft: true,
     where: { [field]: { equals: value } },

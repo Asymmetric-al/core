@@ -119,7 +119,7 @@ function answerProbe(request: NextRequest) {
 
 async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
-    return answerProbe(request);
+    return await answerProbe(request);
   }
 
   const resolved = resolvePublicSitePath(request.nextUrl.pathname);
@@ -139,7 +139,9 @@ async function organizationName(request: NextRequest) {
 
     const host = publicRequestHost(request.headers);
 
-    return host ? answerHomeAlias(request, host) : organizationNameRefusal();
+    return host
+      ? await answerHomeAlias(request, host)
+      : organizationNameRefusal();
   }
 
   const onPaths = isServeUnderPathsEnabled();
@@ -165,7 +167,7 @@ async function organizationName(request: NextRequest) {
   }
 
   if (resolved.pathname.startsWith(PUBLIC_MEDIA_PREFIX)) {
-    return anonymousPassThrough(cleaned, resolved.pathname, "donor");
+    return await anonymousPassThrough(cleaned, resolved.pathname, "donor");
   }
 
   const host = publicRequestHost(request.headers);
@@ -175,7 +177,7 @@ async function organizationName(request: NextRequest) {
   }
 
   if (isPublicReleaseAdmissionOn()) {
-    return admitOnOrganizationName(cleaned, host, resolved, onPaths);
+    return await admitOnOrganizationName(cleaned, host, resolved, onPaths);
   }
 
   if (isCatchAllOnlyPath(resolved.pathname)) {
@@ -192,7 +194,7 @@ async function organizationName(request: NextRequest) {
     return frontNotFound();
   }
 
-  return anonymousPassThrough(
+  return await anonymousPassThrough(
     cleaned,
     resolved.pathname,
     "donor",
@@ -352,7 +354,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (isOrganizationNameRequest(request, process.env)) {
-    return organizationName(request);
+    return await organizationName(request);
   }
 
   const onPaths = isServeUnderPathsEnabled();
@@ -366,7 +368,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
-    return answerProbe(request);
+    return await answerProbe(request);
   }
 
   const resolved = resolveDonorPath(request.nextUrl.pathname);
@@ -388,7 +390,7 @@ export async function proxy(request: NextRequest) {
     return applicationNotFound(request, resolved, onPaths);
   }
 
-  return authProxy(
+  return await authProxy(
     withoutFrontHeaders(request, { stripForwardedHost: onPaths }),
   );
 }

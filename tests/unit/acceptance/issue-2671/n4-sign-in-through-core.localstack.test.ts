@@ -144,10 +144,11 @@ describe.skipIf(!READY)(
     }
 
     const tryPassword = (email: string, password: string, from = address()) =>
-      inFreshBrowser(async () =>
-        answer(
-          await post(signIn, "/api/auth/sign-in", { email, password }, from),
-        ),
+      inFreshBrowser(
+        async () =>
+          await answer(
+            await post(signIn, "/api/auth/sign-in", { email, password }, from),
+          ),
       );
 
     async function liveSessions(userId: string) {

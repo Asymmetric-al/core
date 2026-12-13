@@ -525,7 +525,7 @@ export const POST = withPlatformOperation(
             }
           }
 
-          return appendAudit({
+          return await appendAudit({
             ...event,
             downstreamEffects: {
               ...event.downstreamEffects,

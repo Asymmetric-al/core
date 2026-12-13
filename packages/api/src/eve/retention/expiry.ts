@@ -175,7 +175,7 @@ async function askOnceMore(
   const first = await ask();
 
   return first.error && !refusesEveRun(first.error) && mayRepeat()
-    ? ask()
+    ? await ask()
     : first;
 }
 

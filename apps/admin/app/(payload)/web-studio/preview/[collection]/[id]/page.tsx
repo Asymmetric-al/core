@@ -65,7 +65,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
   const auth = await executeAuthStrategies({ headers: headerStore, payload });
 
   if (!auth.user) {
-    return redirectInTenant(
+    return await redirectInTenant(
       `/login?next=${encodeURIComponent(
         `/web-studio/preview/${collection}/${id}`,
       )}`,

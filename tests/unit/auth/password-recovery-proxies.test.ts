@@ -66,7 +66,7 @@ function request(path: string, method: string) {
 async function visit(app: App, path: string, method = "GET") {
   const { proxy } = await PROXIES[app]();
 
-  return proxy(request(path, method));
+  return await proxy(request(path, method));
 }
 
 beforeEach(() => {

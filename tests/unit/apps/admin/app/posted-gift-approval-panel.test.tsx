@@ -46,7 +46,7 @@ function panel(id: string) {
 function show(write: () => Promise<Response>, read: unknown = gift) {
   const fetcher = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
     init?.method === "POST" || init?.method === "PATCH"
-      ? write()
+      ? await write()
       : Response.json(read),
   );
 
@@ -367,7 +367,7 @@ it("preserves the newly opened gift's draft when a previous gift's send finishes
     "fetch",
     vi.fn(async (url: RequestInfo | URL, init?: RequestInit) =>
       init?.method === "POST"
-        ? gate.write()
+        ? await gate.write()
         : Response.json({
             ...gift,
             giftId: String(url).includes(nextId) ? nextId : giftId,

@@ -38,7 +38,7 @@ type GuardModule = {
 const guard = () => import(/* @vite-ignore */ GUARD) as Promise<GuardModule>;
 
 const run = async (id: unknown, fn: (g: Guarded) => unknown) =>
-  (await guard()).withTenant(id, fn, client);
+  await (await guard()).withTenant(id, fn, client);
 
 /** The client answers every RPC with this jsonb (or the PostgREST error). */
 const answer = (data: unknown, error: unknown = null) =>

@@ -22,7 +22,7 @@ async function parseEnvWith(overrides: Record<string, string>) {
     vi.stubEnv(key, value);
   }
 
-  return import("../../../../packages/env/src/schema");
+  return await import("../../../../packages/env/src/schema");
 }
 
 describe("AL-2675 WP2c part 2a, T7: OPERATIONS_NAMES in the @asym/env schema", () => {

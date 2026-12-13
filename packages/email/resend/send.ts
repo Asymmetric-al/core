@@ -440,7 +440,7 @@ export async function sendTestEmail(
   fromName: string,
   options: SendTestEmailOptions = {},
 ): Promise<EmailSendResult> {
-  return sendEmail(apiKey, {
+  return await sendEmail(apiKey, {
     to: { email: toEmail },
     from: { email: fromEmail, name: fromName },
     ...testEmailContent({ fromEmail, fromName, toEmail }),

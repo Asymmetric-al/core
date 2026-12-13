@@ -31,14 +31,14 @@ beforeEach(() => {
         String(input).endsWith("/api/auth/password") &&
         init?.method === "POST"
       ) {
-        return passwordRoute(JSON.parse(String(init.body)));
+        return await passwordRoute(JSON.parse(String(init.body)));
       }
 
       if (
         String(input).endsWith("/api/auth/recovery") &&
         init?.method === "POST"
       ) {
-        return recoveryRoute(JSON.parse(String(init.body)));
+        return await recoveryRoute(JSON.parse(String(init.body)));
       }
 
       throw new Error(`Unexpected request from the screen: ${String(input)}`);
@@ -420,7 +420,7 @@ describe("choosing a new password", () => {
         screen.getByRole("button", { name: "Save new password" }),
       );
 
-      return screen.findByRole("alert");
+      return await screen.findByRole("alert");
     }
 
     it("an answer from in front of Core's route (404) is a known failure, never 'couldn't confirm'", async () => {

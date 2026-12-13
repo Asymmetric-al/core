@@ -325,21 +325,23 @@ const supportPages = [
   [
     "the tickets page",
     mocks.loadSupportTicketList,
-    async () => SupportTicketsPage({ searchParams: Promise.resolve({}) }),
+    async () => await SupportTicketsPage({ searchParams: Promise.resolve({}) }),
   ],
   [
     "a ticket's page",
     mocks.loadSupportTicketDetail,
     async () =>
-      SupportTicketDetailPage({ params: Promise.resolve({ id: "SUP-1" }) }),
+      await SupportTicketDetailPage({
+        params: Promise.resolve({ id: "SUP-1" }),
+      }),
   ],
   [
     "the contacts page",
     mocks.loadSupportContacts,
     async () =>
-      (await resolveAsyncElement(
+      await ((await resolveAsyncElement(
         SupportContactsPage({ searchParams: Promise.resolve({}) }),
-      )) as ReactNode,
+      )) as ReactNode),
   ],
 ] as const;
 

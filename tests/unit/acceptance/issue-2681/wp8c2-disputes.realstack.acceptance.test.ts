@@ -184,7 +184,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
 
     expect(claim.claimed).toBe(true);
 
-    return command(c, `select public.reduce_deferred_${kind}($1,$2) r`, [
+    return await command(c, `select public.reduce_deferred_${kind}($1,$2) r`, [
       id,
       claim.attempt,
     ]);
@@ -384,7 +384,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const id = disputeId();
 
       const change = async (status: string) =>
-        drain(db, (await defer(f.A, f.pi, id, status, 10_000)).id);
+        await drain(db, (await defer(f.A, f.pi, id, status, 10_000)).id);
 
       await change("lost");
       await change("lost");
@@ -510,7 +510,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
     const id = `du_${randomUUID().replaceAll("-", "")}`;
     await committed(async () => {
       const change = async (status: string) =>
-        drain(db, (await defer(f.A, f.pi, id, status, 6500)).id);
+        await drain(db, (await defer(f.A, f.pi, id, status, 6500)).id);
 
       await expect(change("needs_response")).resolves.toMatchObject({
         outcome: "applied",
@@ -805,7 +805,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const created = 1_736_000_000;
 
       const change = async (status: string, time = created) =>
-        drain(
+        await drain(
           db,
           (
             await defer(
@@ -864,7 +864,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
         const two = disputeId();
 
         const change = async (id: string, status: string) =>
-          drain(db, (await defer(f.A, f.pi, id, status, 2000)).id);
+          await drain(db, (await defer(f.A, f.pi, id, status, 2000)).id);
 
         if (held) {
           outcomeOf(
@@ -1096,7 +1096,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const id = disputeId();
 
       const change = async (status: string, created: number) =>
-        drain(
+        await drain(
           db,
           (
             await defer(
@@ -1280,8 +1280,12 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
       const resume = Promise.withResolvers<void>();
 
       const lose = () =>
-        committed(async () =>
-          drain(db, (await defer(f.A, f.pi, disputeId(), "lost", 3500)).id),
+        committed(
+          async () =>
+            await drain(
+              db,
+              (await defer(f.A, f.pi, disputeId(), "lost", 3500)).id,
+            ),
         );
 
       if (variant === "fresh") {
@@ -1307,7 +1311,7 @@ describe.skipIf(!ADMIN_URL)("connected dispute accounting", () => {
               await resume.promise;
             }
 
-            return client.rpc(name, args);
+            return await client.rpc(name, args);
           },
         } as never,
         tenantId: f.A.tenant,

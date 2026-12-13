@@ -19,7 +19,7 @@ export async function canManageEveModelPolicy(input: {
     return true;
   }
 
-  return hasEveAiSettingsGrant({
+  return await hasEveAiSettingsGrant({
     sessionClient: input.sessionClient,
     supabaseAdmin: input.supabaseAdmin,
     profileId: input.auth.profileId,

@@ -110,5 +110,5 @@ export async function withTenant<T>(
     },
   };
 
-  return fn(guarded);
+  return await fn(guarded);
 }

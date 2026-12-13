@@ -286,7 +286,7 @@ describe.skipIf(!ADMIN_URL)(
     };
 
     const emergencyOff = async (who: Caller, options: Options = {}) =>
-      asOperator(
+      await asOperator(
         who,
         "SELECT public.engage_eve_emergency_off($1::bigint, 'Incident drill') AS r",
         [(await governance()).version],
@@ -298,7 +298,7 @@ describe.skipIf(!ADMIN_URL)(
       mode: string,
       options: Options = {},
     ) =>
-      asOperator(
+      await asOperator(
         who,
         "SELECT public.set_eve_release_control($1, $2::bigint, 'Release safety review') AS r",
         [mode, (await governance()).version],
@@ -364,7 +364,7 @@ describe.skipIf(!ADMIN_URL)(
           options.runtime ?? launchTarget(target),
         ));
 
-      return asOperator(
+      return await asOperator(
         who,
         `SELECT public.activate_eve_launch_manifest($1::uuid, $2, $3::uuid, $4::bigint,
            'Every readiness check passed.') AS r`,

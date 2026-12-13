@@ -415,7 +415,7 @@ function checkPatternScript() {
       { cwd: process.cwd(), stdio: "pipe", timeout: 120_000 },
     );
 
-    return readFile(bundle, "utf-8");
+    return await readFile(bundle, "utf-8");
   })();
 
   return checkPatternBundle;
@@ -436,7 +436,7 @@ async function checkPattern(page: Page, selector: string, pattern: string) {
     await page.addScriptTag({ content: await checkPatternScript() });
   }
 
-  return page.evaluate(
+  return await page.evaluate(
     ([root, name]) => (window as SpecWindow).__checkPattern!(root, name),
     [selector, pattern] as const,
   );
@@ -557,7 +557,7 @@ function readCascadeLayers(page: Page) {
 // Shortcut help rows
 
 async function readHelpRows(help: Locator) {
-  return help.locator("li").evaluateAll((items) =>
+  return await help.locator("li").evaluateAll((items) =>
     items.map((item) => {
       const spoken = item.querySelector(".sr-only");
       const kbd = item.querySelector("kbd");

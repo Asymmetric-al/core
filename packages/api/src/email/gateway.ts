@@ -395,7 +395,7 @@ async function openForDelivery(
       throw error;
     }
 
-    return open();
+    return await open();
   }
 }
 

@@ -61,7 +61,7 @@ function createLegacyFixture() {
 }
 
 async function createResolver(root: string, pinned: boolean) {
-  return createViteServer({
+  return await createViteServer({
     configFile: false,
     root,
     plugins: pinned ? [pinWorkspacePackages(root)] : [],

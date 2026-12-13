@@ -112,7 +112,7 @@ function panel(
 function answerDecision(answer: () => Promise<Response>) {
   vi.stubGlobal(
     "fetch",
-    vi.fn(async () => answer()),
+    vi.fn(async () => await answer()),
   );
 }
 

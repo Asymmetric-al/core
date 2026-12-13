@@ -175,7 +175,7 @@ export async function commandRefusal(
     return siteError(refusal);
   }
 
-  return sitesFailure(operation, code, requestId);
+  return await sitesFailure(operation, code, requestId);
 }
 
 export function sameTenant(left: string, right: string): boolean {

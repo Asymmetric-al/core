@@ -16,7 +16,7 @@ import { FooterPortalSection } from "./website-portal-link";
 import type { Metadata } from "next";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return publicLayoutMetadata();
+  return await publicLayoutMetadata();
 }
 
 export default function PublicLayout({

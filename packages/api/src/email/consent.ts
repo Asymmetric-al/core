@@ -234,7 +234,7 @@ async function loadDonorConsentFlags(
   normalizedEmail: string,
 ): Promise<DonorConsentFlags | null> {
   if (!input.donorId && input.everyDonorAtAddress === true) {
-    return loadEveryDonorAtAddress(input, normalizedEmail);
+    return await loadEveryDonorAtAddress(input, normalizedEmail);
   }
 
   const baseQuery = input.supabaseAdmin

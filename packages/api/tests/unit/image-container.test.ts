@@ -70,7 +70,7 @@ function vp8x(flags: number, width: number, height: number): Buffer {
 }
 
 async function stillPng(): Promise<Buffer> {
-  return sharp({
+  return await sharp({
     create: { width: 16, height: 12, channels: 3, background: "#2c70b8" },
   })
     .png()

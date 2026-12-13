@@ -285,7 +285,7 @@ describe.skipIf(!ADMIN_URL)(SUITE_TITLE, () => {
 
     const m = asMembership(input.role);
 
-    return asCaller(
+    return await asCaller(
       input.actor,
       input.tenant,
       `select public.change_membership_role('${input.tenant}', '${row}', ${lit(m.role)}, ${lit(m.staff)}, ${m.admin}, 'WP0 case', ${await tokenOf(row)}) as result`,

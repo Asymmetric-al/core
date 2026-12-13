@@ -128,7 +128,7 @@ describe("admin Payload schema push (NA-04, NX-05)", () => {
 
 describe("resolvePayloadSchemaPush", () => {
   async function load() {
-    return import("../../../apps/admin/src/cms/payload-schema-push");
+    return await import("../../../apps/admin/src/cms/payload-schema-push");
   }
 
   it.each(NON_LOOPBACK_URLS)("returns false for %s", async (url) => {

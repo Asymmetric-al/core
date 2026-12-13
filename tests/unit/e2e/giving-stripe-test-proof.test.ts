@@ -1271,7 +1271,7 @@ describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waite
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
       url.includes("/v2/core/accounts/") && refusals-- > 0
         ? notYet()
-        : usual(url, init),
+        : await usual(url, init),
     );
     await expect(
       main([], opted(), { ...h.deps, accountWaitMs: 5000 }),
@@ -1282,7 +1282,7 @@ describe("AL-2681 first real runs N5: an account Stripe cannot read yet is waite
     const h = green();
     const usual = h.fetch.getMockImplementation()!;
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
-      url.includes("/v2/core/accounts/") ? notYet() : usual(url, init),
+      url.includes("/v2/core/accounts/") ? notYet() : await usual(url, init),
     );
     await expect(
       main([], opted(), { ...h.deps, accountWaitMs: 30 }),
@@ -1473,7 +1473,7 @@ describe("AL-2674: every Stripe answer the proof reads is parsed with a schema",
     h.fetch.mockImplementation(async (url: string, init: RequestInit) =>
       url.endsWith("/v1/account")
         ? answer({ object: "account" })
-        : usual(url, init),
+        : await usual(url, init),
     );
     await expect(main([], opted(), h.deps)).rejects.toThrow(
       "Stripe's answer to GET /v1/account is not the shape the proof reads (id)",

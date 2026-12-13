@@ -47,11 +47,11 @@ function coreRoutes(answers: {
     });
 
     if (url.endsWith("/api/auth/sign-in") && method === "POST") {
-      return (answers.signIn ?? (() => Response.json({ ok: true })))();
+      return await (answers.signIn ?? (() => Response.json({ ok: true })))();
     }
 
     if (url.endsWith("/api/auth/session")) {
-      return (answers.session ?? (() => Response.json({ user: null })))();
+      return await (answers.session ?? (() => Response.json({ user: null })))();
     }
 
     if (url.endsWith("/api/auth/session?profile=1")) {

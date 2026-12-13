@@ -35,7 +35,7 @@ function deniedGithub() {
 }
 
 async function authorizeBot(id: number): Promise<boolean> {
-  return authorizeEveGithubActor({
+  return await authorizeEveGithubActor({
     actor: { id, login: "automation[bot]", type: "Bot" },
     approvedBotAccountIds: APPROVED_PR_AUTOMATION_BOT_IDS,
     request: deniedGithub(),

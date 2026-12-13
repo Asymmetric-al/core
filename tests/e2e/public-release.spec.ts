@@ -370,7 +370,7 @@ test("a page load reads admission once, each prefetch that reaches the Site read
     const url = new URL(route.request().url());
 
     if (url.pathname.startsWith("/_next/")) {
-      return route.continue();
+      return await route.continue();
     }
 
     if (
@@ -378,7 +378,7 @@ test("a page load reads admission once, each prefetch that reaches the Site read
       url.pathname !== "/privacy" &&
       !url.pathname.startsWith("/about-us")
     ) {
-      return route.abort();
+      return await route.abort();
     }
 
     passed.push({
@@ -386,7 +386,7 @@ test("a page load reads admission once, each prefetch that reaches the Site read
       prefetch: route.request().headers()["next-router-prefetch"] === "1",
     });
 
-    return route.continue();
+    return await route.continue();
   });
 
   const reached = (path: string) =>

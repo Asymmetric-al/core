@@ -39,7 +39,7 @@ export async function runSupportMacroOnServer(
   input: RunMacroInput,
 ): Promise<RunMacroResult> {
   if (supportHubAdapter.macros.run) {
-    return supportHubAdapter.macros.run({
+    return await supportHubAdapter.macros.run({
       conversationId: input.conversationId,
       macroId: input.macroId,
     });

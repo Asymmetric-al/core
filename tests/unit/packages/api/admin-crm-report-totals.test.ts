@@ -288,7 +288,7 @@ async function report(
   tables: Record<string, Row[]>,
   options: { search?: string | null; maxDonations?: number } = {},
 ) {
-  return buildAdminCrmReport({
+  return await buildAdminCrmReport({
     maxDonations: options.maxDonations,
     params: params(slice, options.search ?? null),
     sessionClient: createSupabaseFixture({

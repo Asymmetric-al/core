@@ -137,7 +137,7 @@ function heldSend() {
   const dispatcher = vi.fn(async () => {
     entered();
 
-    return result;
+    return await result;
   });
 
   return { dispatcher, started, answer };

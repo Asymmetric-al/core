@@ -57,7 +57,7 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
         throw new Error("Failed to create post");
       }
 
-      return res.json();
+      return await res.json();
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["posts"] });

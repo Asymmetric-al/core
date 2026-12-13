@@ -109,7 +109,7 @@ function stubRoutes({
           throw new Error("Unexpected resolve-hold request");
         }
 
-        return resolve(JSON.parse(String(init?.body)));
+        return await resolve(JSON.parse(String(init?.body)));
       }
 
       const answer =
@@ -146,7 +146,7 @@ function renderOverlay() {
 }
 
 async function holdsRegion(view: ReturnType<typeof renderOverlay>) {
-  return view.findByRole("region", { name: "Gift holds" });
+  return await view.findByRole("region", { name: "Gift holds" });
 }
 
 beforeEach(() => {

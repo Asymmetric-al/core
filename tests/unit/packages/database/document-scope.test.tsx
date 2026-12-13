@@ -40,7 +40,7 @@ const B = {
 async function load() {
   vi.resetModules();
 
-  return import("../../../../packages/database/document-scope");
+  return await import("../../../../packages/database/document-scope");
 }
 
 function ScopeProbe({

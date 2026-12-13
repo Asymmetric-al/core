@@ -125,7 +125,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     } = suspendedHandlersFixture();
 
     async function connected(o: Org) {
-      return ok(
+      return await ok(
         "connect POST",
         connect(
           call(o.admin, "POST", "/api/email/connect", {

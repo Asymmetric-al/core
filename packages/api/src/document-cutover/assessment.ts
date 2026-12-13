@@ -426,7 +426,7 @@ export async function assessDocumentCutoverEnvironment(
             timeoutMs,
           );
 
-          return buildSurfaceEvidence(detector, surfaceId, inspection);
+          return await buildSurfaceEvidence(detector, surfaceId, inspection);
         }),
     ),
   );

@@ -39,8 +39,8 @@ function answerReads(read: (url: string) => Response | undefined) {
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) =>
       (init?.method ?? "GET") === "GET"
-        ? (read(url) ?? fetcher(url, init))
-        : fetcher(url, init),
+        ? await (read(url) ?? fetcher(url, init))
+        : await fetcher(url, init),
     ),
   );
 }

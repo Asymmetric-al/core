@@ -163,7 +163,7 @@ async function loadDocument(
     );
   }
 
-  return import("../../../../packages/database/own-api");
+  return await import("../../../../packages/database/own-api");
 }
 
 describe("a person in two organizations calls the app's own API", () => {

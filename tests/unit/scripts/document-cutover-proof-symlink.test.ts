@@ -174,7 +174,7 @@ describe("#2067 review r4341709686 — proof writes are realpath-contained", () 
           symlinkOut(out.absolute);
         }
 
-        return detector.inspectSurface(surfaceId);
+        return await detector.inspectSurface(surfaceId);
       },
     }));
 

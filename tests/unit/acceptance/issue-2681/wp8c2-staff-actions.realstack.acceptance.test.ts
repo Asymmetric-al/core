@@ -2472,7 +2472,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     expect(canRefund).toBe(true);
     expect(directActions).toContain("refund");
 
-    return committed(() =>
+    return await committed(() =>
       asCaller(
         db,
         f.admin,
@@ -3600,7 +3600,7 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         base: object = {},
         type = "refund.updated",
       ) =>
-        storeEvent(db, f.A, {
+        await storeEvent(db, f.A, {
           type,
           payload: (event) => ({ ...event, ...base, data: { object } }),
         });
@@ -4174,13 +4174,14 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
     expect((await dispute("lost")).outcome).toBe("applied");
     expect((await booked(f)).facts).toEqual([10_000, 3500, 10_000]);
 
-    const correction = await committed(async () =>
-      asCaller(
-        db,
-        f.admin,
-        "select public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'Reviewed total',true) r",
-        [f.gift, await revision(f), randomUUID(), { amountCents: 3999 }],
-      ),
+    const correction = await committed(
+      async () =>
+        await asCaller(
+          db,
+          f.admin,
+          "select public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'Reviewed total',true) r",
+          [f.gift, await revision(f), randomUUID(), { amountCents: 3999 }],
+        ),
     );
 
     expect(correction).toMatchObject({ ok: false, code: "22023" });

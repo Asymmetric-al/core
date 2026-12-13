@@ -46,7 +46,7 @@ export async function resolveEveGithubInstallationToken(
   const supplied = eveGithubCredentials?.installationToken;
 
   if (supplied) {
-    return typeof supplied === "function" ? supplied() : supplied;
+    return typeof supplied === "function" ? await supplied() : supplied;
   }
 
   const appId = process.env.GITHUB_APP_ID?.trim();

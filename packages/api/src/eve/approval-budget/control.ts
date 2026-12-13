@@ -186,7 +186,7 @@ export async function executeEvePolicyTracer(input: {
     throw new Error("Eve approval budget store client is unavailable.");
   }
 
-  return executeEvePolicyTracerAsIdentity({
+  return await executeEvePolicyTracerAsIdentity({
     actionId: input.actionId,
     approvalId: input.approvalId,
     identity: createAdminEveAuditIdentity(input.auth, {

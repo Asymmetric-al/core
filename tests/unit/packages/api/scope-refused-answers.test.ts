@@ -90,7 +90,7 @@ const answers: [string, Answer][] = [
       const { GET } =
         await import("../../../../packages/api/src/admin/member-care/dashboard");
 
-      return GET(request("/api/admin/member-care/dashboard"));
+      return await GET(request("/api/admin/member-care/dashboard"));
     },
   ],
   [
@@ -136,7 +136,7 @@ const answers: [string, Answer][] = [
     async () => {
       const { POST } = await import("../../../../packages/api/src/posts/like");
 
-      return POST(
+      return await POST(
         request("/api/posts/11111111-2222-4333-8444-555555555555/like", {
           method: "POST",
         }),
@@ -154,7 +154,7 @@ const answers: [string, Answer][] = [
       const { GET } =
         await import("../../../../packages/api/src/missionaries/metrics");
 
-      return GET(request("/api/missionaries/m-1/metrics"), {
+      return await GET(request("/api/missionaries/m-1/metrics"), {
         params: Promise.resolve({ id: "m-1" }),
       });
     },
@@ -164,7 +164,7 @@ const answers: [string, Answer][] = [
     async () => {
       const { PATCH } = await import("../../../../packages/api/src/posts/post");
 
-      return PATCH(
+      return await PATCH(
         request("/api/posts/11111111-2222-4333-8444-555555555555", {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -188,7 +188,7 @@ const answers: [string, Answer][] = [
       const { GET } =
         await import("../../../../packages/api/src/posts/comments");
 
-      return GET(
+      return await GET(
         request("/api/posts/11111111-2222-4333-8444-555555555555/comments"),
         {
           params: Promise.resolve({
@@ -204,7 +204,7 @@ const answers: [string, Answer][] = [
       const { GET } =
         await import("../../../../packages/api/src/feed-preferences");
 
-      return GET(request("/api/donor/feed-preferences"));
+      return await GET(request("/api/donor/feed-preferences"));
     },
   ],
   // JR8's sweep: three routes threw the shared refusal from their guard and
@@ -215,7 +215,7 @@ const answers: [string, Answer][] = [
       const { GET } =
         await import("../../../../packages/api/src/admin/posts/post");
 
-      return GET(request("/api/admin/posts/p-1"), {
+      return await GET(request("/api/admin/posts/p-1"), {
         params: Promise.resolve({ postId: "p-1" }),
       });
     },
@@ -226,7 +226,7 @@ const answers: [string, Answer][] = [
       const { PATCH } =
         await import("../../../../packages/api/src/admin/comments/comment");
 
-      return PATCH(
+      return await PATCH(
         request("/api/admin/comments/c-1", {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -242,7 +242,7 @@ const answers: [string, Answer][] = [
       const { PATCH } =
         await import("../../../../packages/api/src/follower-requests/request");
 
-      return PATCH(
+      return await PATCH(
         request("/api/follower-requests/r-1", {
           method: "PATCH",
           headers: { "content-type": "application/json" },
@@ -258,7 +258,7 @@ const answers: [string, Answer][] = [
       const { POST } =
         await import("../../../../packages/api/src/feed-preferences");
 
-      return POST(
+      return await POST(
         request("/api/donor/feed-preferences", {
           method: "POST",
           headers: { "content-type": "application/json" },

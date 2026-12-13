@@ -776,7 +776,7 @@ describe("factory storage guard", () => {
             throw new Error("reopen unavailable");
           }
 
-          return original(filename, flags, mode);
+          return await original(filename, flags, mode);
         });
       }
 
@@ -929,7 +929,7 @@ describe("factory storage guard", () => {
           current.state.children.set(filename.split("/").at(-1)!, replacement);
         }
 
-        return original(filename);
+        return await original(filename);
       });
 
       await expect(current.checkStorage(current.request)).resolves.toEqual({

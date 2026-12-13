@@ -501,7 +501,7 @@ async function findProviderRefundForClaimedAttempt(params: {
             `${params.attempt.idempotencyKey}:refund` &&
           candidates.has(event.data.object.id)
         ) {
-          return params.stripe.refunds.retrieve(event.data.object.id, {
+          return await params.stripe.refunds.retrieve(event.data.object.id, {
             expand: ["charge"],
           });
         }
@@ -697,7 +697,7 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
       );
     }
   } catch {
-    return waiting(
+    return await waiting(
       "The provider outcome could not be confirmed. Recovery will check again. Posting remains blocked.",
       false,
     );
@@ -846,7 +846,7 @@ export async function retrieveLiveChargeForRefund(
   input: RetrieveLiveChargeForRefundInput,
 ): Promise<Stripe.Charge | null> {
   if (input.chargeId) {
-    return input.stripe.charges.retrieve(input.chargeId);
+    return await input.stripe.charges.retrieve(input.chargeId);
   }
 
   if (!input.paymentIntentId) {

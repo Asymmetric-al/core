@@ -138,7 +138,7 @@ async function post(req: Request) {
   );
   const { POST } = await import(/* @vite-ignore */ handler);
 
-  return POST(req) as Promise<Response>;
+  return await (POST(req) as Promise<Response>);
 }
 
 async function rejected(req: Request, status: number) {
@@ -270,12 +270,12 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
 
   it.each(["avatars/../covers", "other-user"])(
     "C4: client path %s cannot reach the object key",
-    async (path) => rejected(request({ path }), 400),
+    async (path) => await rejected(request({ path }), 400),
   );
 
   it.each(["email-assets", "arbitrary-bucket"])(
     "C5: bucket %s is rejected",
-    async (bucket) => rejected(request({ bucket }), 400),
+    async (bucket) => await rejected(request({ bucket }), 400),
   );
 
   it("C5: missing bucket defaults to profiles", async () => {

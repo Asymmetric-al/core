@@ -71,5 +71,5 @@ export async function readAdminPayloadPoolVerdict(): Promise<PayloadPoolVerdict>
     return verdictOf(error, "unavailable");
   }
 
-  return pool ? readPayloadPoolVerdict(pool) : "unavailable";
+  return pool ? await readPayloadPoolVerdict(pool) : "unavailable";
 }

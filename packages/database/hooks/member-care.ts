@@ -141,7 +141,7 @@ async function fetchMemberCareDashboard(): Promise<MemberCareDashboardResponse> 
     method: "GET",
   });
 
-  return parseJsonResponse<MemberCareDashboardResponse>(response);
+  return await parseJsonResponse<MemberCareDashboardResponse>(response);
 }
 
 async function fetchMemberCareDetail(
@@ -168,7 +168,7 @@ async function fetchMemberCareDetail(
     };
   }
 
-  return parseJsonResponse<MemberCareDetailResponse>(response);
+  return await parseJsonResponse<MemberCareDetailResponse>(response);
 }
 
 async function requestMutation<TInput>(
@@ -186,7 +186,7 @@ async function requestMutation<TInput>(
     method,
   });
 
-  return parseJsonResponse<MutationResponse>(response);
+  return await parseJsonResponse<MutationResponse>(response);
 }
 
 export function useMemberCareDashboardQuery(options?: { enabled?: boolean }) {

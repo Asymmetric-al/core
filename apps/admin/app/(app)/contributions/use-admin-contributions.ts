@@ -54,7 +54,7 @@ async function readListPage(
     params.set("after", cursor);
   }
 
-  return readRoute(
+  return await readRoute(
     () =>
       ownApiFetch(`/api/admin/contributions?${params.toString()}`, {
         headers: { accept: "application/json" },

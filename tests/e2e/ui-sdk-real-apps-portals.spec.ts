@@ -273,7 +273,7 @@ async function tabTo(
 
 /** The `tabindex` of each item, by accessible name. */
 async function tabStops(items: Locator) {
-  return items.evaluateAll((nodes) =>
+  return await items.evaluateAll((nodes) =>
     nodes.map((node) => ({
       name: node.getAttribute("aria-label") ?? node.textContent?.trim() ?? "",
       tabIndex: node.getAttribute("tabindex"),
@@ -1119,27 +1119,31 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
           const request = route.request();
 
           if (request.method() === "GET") {
-            return json(route, { portal: portalSnapshot(profile) });
+            return await json(route, { portal: portalSnapshot(profile) });
           }
 
           if (request.method() !== "PATCH") {
-            return route.continue();
+            return await route.continue();
           }
 
           const body = requestBody(route);
           patches.push({ method: "PATCH", url: request.url(), body });
 
           if (refuse) {
-            return json(route, { error: "Forbidden" }, 403);
+            return await json(route, { error: "Forbidden" }, 403);
           }
 
           if (!body || typeof body !== "object" || Array.isArray(body)) {
-            return json(route, { error: "Expected a profile patch" }, 400);
+            return await json(
+              route,
+              { error: "Expected a profile patch" },
+              400,
+            );
           }
 
           profile = { ...profile, ...body };
 
-          return json(route, { portal: portalSnapshot(profile) });
+          return await json(route, { portal: portalSnapshot(profile) });
         },
       );
       await open(page, DONOR_APP, "/donor-dashboard/settings");
@@ -1265,7 +1269,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         (url) => url.pathname === "/api/posts",
         async (route) => {
           if (route.request().method() !== "GET") {
-            return route.continue();
+            return await route.continue();
           }
 
           feedRequests.push(route.request().url());
@@ -1276,8 +1280,8 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
           }
 
           return loads
-            ? json(route, { posts: DONOR_FEED })
-            : json(route, { error: "Service unavailable" }, 503);
+            ? await json(route, { posts: DONOR_FEED })
+            : await json(route, { error: "Service unavailable" }, 503);
         },
       );
       await open(page, DONOR_APP, "/donor-dashboard");
@@ -2253,13 +2257,13 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           const request = route.request();
 
           if (request.method() !== "GET") {
-            return route.continue();
+            return await route.continue();
           }
 
           const status = new URL(request.url()).searchParams.get("status");
 
           if (status !== "draft") {
-            return json(route, { posts: [PUBLISHED_UPDATE] });
+            return await json(route, { posts: [PUBLISHED_UPDATE] });
           }
 
           draftRequests.push(request.url());
@@ -2270,8 +2274,8 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           }
 
           return loads
-            ? json(route, { posts: DRAFT_UPDATES })
-            : json(route, { error: "Unable to load posts" }, 500);
+            ? await json(route, { posts: DRAFT_UPDATES })
+            : await json(route, { error: "Unable to load posts" }, 500);
         },
       );
       await page.route(

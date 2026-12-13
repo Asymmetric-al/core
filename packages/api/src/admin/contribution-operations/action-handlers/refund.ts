@@ -32,7 +32,7 @@ export async function executeRefund<TContribution>(
   const amount = requirePositiveSafeInteger(input.command.amount, "amount");
 
   if (requiresCorrectionApproval(input)) {
-    return createPendingCorrectionRequest(input);
+    return await createPendingCorrectionRequest(input);
   }
 
   assertCanExecuteDirectly(

@@ -1035,7 +1035,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
             page,
           ),
         setFiles: async (files: unknown) =>
-          w.handleFiles(toFiles(w, files), "chooser"),
+          await w.handleFiles(toFiles(w, files), "chooser"),
       },
       "fileChooser",
     );
@@ -2384,7 +2384,7 @@ export async function runFresh(
 ) {
   const reg = loadSpec(opts);
 
-  return runTest(reg, choose(reg), cfg);
+  return await runTest(reg, choose(reg), cfg);
 }
 
 /* Unit-file mutants (criterion 8) -------------------------------------- */
@@ -2507,7 +2507,7 @@ export async function runUnitFile(
     "--coverage.enabled=false",
   ];
 
-  return new Promise((res) => {
+  return await new Promise((res) => {
     const child = spawn(process.execPath, args, { cwd: ROOT, env });
     let output = "";
     child.stdout.on("data", (b) => (output += b));

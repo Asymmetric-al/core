@@ -1037,7 +1037,7 @@ describe("applyContributionCorrection", () => {
           args: Record<string, unknown>,
         ) => {
           if (name !== "apply_contribution_adjustment_locked") {
-            return previous(name as never, args as never);
+            return await previous(name as never, args as never);
           }
 
           expect(args.p_expected_receipt_decision).toBe("replace_first");

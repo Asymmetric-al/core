@@ -291,7 +291,7 @@ describe.skipIf(!ADMIN_URL)(
           recordId: string,
           relationship: string,
         ) =>
-          attempt(
+          await attempt(
             db,
             `INSERT INTO public.mission_control_task_links (tenant_id, task_id, record_type, record_id, relationship, metadata)
              SELECT tenant_id, task_id, record_type, record_id, relationship, metadata FROM public.mission_control_task_links

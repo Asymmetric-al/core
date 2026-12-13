@@ -82,7 +82,7 @@ function vercelThen(
     const url = new URL(String(input));
 
     if (url.host !== "api.vercel.com") {
-      return deployments(input, init);
+      return await deployments(input, init);
     }
 
     const body = await call(

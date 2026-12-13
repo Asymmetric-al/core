@@ -133,7 +133,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       const version = (await versionOf(db, post)) ?? 1;
 
-      return act(
+      return await act(
         caller,
         command === "approve"
           ? approveSql(tenant, post, version)

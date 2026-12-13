@@ -10,7 +10,7 @@ const TTFB_THRESHOLD_MS = 1000;
 const FCP_THRESHOLD_MS = 1800;
 
 async function measureWebVitals(page: Page) {
-  return page.evaluate(
+  return await page.evaluate(
     () =>
       new Promise<{
         lcp: number | null;

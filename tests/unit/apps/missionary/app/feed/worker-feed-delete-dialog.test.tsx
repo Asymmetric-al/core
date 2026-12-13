@@ -104,7 +104,7 @@ beforeEach(() => {
     }
 
     if (url.startsWith("/api/posts/") && method === "DELETE") {
-      return deleteResponse();
+      return await deleteResponse();
     }
 
     throw new Error(`unexpected ${method} ${url}`);

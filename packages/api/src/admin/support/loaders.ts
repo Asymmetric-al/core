@@ -52,7 +52,7 @@ async function getSupportLoaderContext(): Promise<SupportLoaderContext> {
 export async function loadSupportHubReadModel(): Promise<SupportHubReadModel> {
   const { supabase, tenantId } = await getSupportLoaderContext();
 
-  return getSupportSummary(supabase, tenantId);
+  return await getSupportSummary(supabase, tenantId);
 }
 
 export async function loadSupportTicketList(
@@ -95,7 +95,7 @@ export async function loadSupportTicketDetail(
 export async function loadSupportContacts(): Promise<SupportContact[]> {
   const { supabase, tenantId } = await getSupportLoaderContext();
 
-  return listSupportContacts(supabase, tenantId);
+  return await listSupportContacts(supabase, tenantId);
 }
 
 export async function loadSupportTicketIntake() {

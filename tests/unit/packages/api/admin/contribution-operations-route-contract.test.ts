@@ -332,7 +332,7 @@ vi.mock("../../../../../packages/api/src/donor-portal/route-helpers", () => ({
       auth: { profileId: string; tenantId: string };
     }) => Promise<Response>,
   ) =>
-    handler({
+    await handler({
       supabaseAdmin: {},
       auth: { profileId: "profile-1", tenantId: "tenant-1" },
     }),
