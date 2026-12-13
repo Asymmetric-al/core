@@ -1,16 +1,3 @@
-/**
- * AL-2675 real-stack acceptance (WP2b first release; council on the joined
- * release, JB11): `public.post_comment_authors(post)` names the people who
- * commented on a published public post, through a definer read of their
- * profiles' display name and avatar and nothing else, so the comments route
- * names commenters without reading other people's `profiles` rows (which the
- * second release stops). The profile is matched by the login, preferring
- * `profiles.user_id`.
- *
- * Runs against TENANT_GUARD_IT_ADMIN_DATABASE_URL (see ./harness.ts): skips
- * without it, except in CI's `migrate` job, where it fails. Every check runs
- * in one transaction that is always rolled back.
- */
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
@@ -23,6 +10,10 @@ import {
   fixtureIds,
   fixtureSql,
 } from "./harness";
+import {
+  commentAuthorsOf,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "the migrate job sets TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
@@ -30,7 +21,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 describe.skipIf(!ADMIN_URL)(
-  "AL-2675 the commenters' names on a post (real stack)",
+  "AL-2675 the commenters' names on a post, as a member reads them through post_comments_for_reader since AL-2671 (real stack)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
@@ -76,9 +67,9 @@ describe.skipIf(!ADMIN_URL)(
       UB: ["TB", "mB"],
       UREV: ["TA", "mRev"],
     };
-    const call = (sub = "UDON") => {
+    const call = async (sub = "UDON") => {
       const [tenant, assignment] = SCOPES[sub]!;
-      return as(
+      const r = await as(
         "authenticated",
         {
           sub,
@@ -87,8 +78,9 @@ describe.skipIf(!ADMIN_URL)(
             "x-asym-assignment": id[assignment]!,
           },
         },
-        `select * from public.post_comment_authors('${post}') order by user_id`,
+        commentsForReaderSql(post),
       );
+      return { ...r, rows: await commentAuthorsOf(db, r.rows ?? []) };
     };
     const byUser = (
       rows: {
@@ -168,14 +160,23 @@ describe.skipIf(!ADMIN_URL)(
         expect(await answer()).toEqual([]);
       }));
 
-    it("is refused to anon, and (since AL-2680 WP7 2a, issue 2850 item 12) is an invoker owned by postgres with an empty search path over the definer authz.post_comment_author_names, each executable by authenticated only", () =>
+    it("is refused to anon; since AL-2671 the member read post_comments_for_reader is a definer owned by postgres with an empty search path executable by authenticated only, authz.post_comment_author_names is executable by no API role, and post_comment_authors, which the build before AL-2671 calls, answers no row", () =>
       tx(async () => {
-        const anon = await as(
-          "anon",
-          {},
+        const anon = await as("anon", {}, commentsForReaderSql(post));
+        expect(anon.code).toBe("42501");
+        const retired = await as(
+          "authenticated",
+          {
+            sub: "UDON",
+            headers: {
+              "x-asym-tenant": id.TA!,
+              "x-asym-assignment": id.mDonA!,
+            },
+          },
           `select * from public.post_comment_authors('${post}')`,
         );
-        expect(anon.code).toBe("42501");
+        expect(retired.code, retired.message).toBeNull();
+        expect(retired.rows).toEqual([]);
         const { rows } = await db.query(
           `select p.oid::regprocedure::text as fn, p.prosecdef, p.proconfig, pg_get_userbyid(p.proowner) as owner,
                   array(
@@ -186,6 +187,7 @@ describe.skipIf(!ADMIN_URL)(
                   ) as grantees
              from pg_proc p
             where p.oid in ('public.post_comment_authors(uuid)'::regprocedure,
+                            'public.post_comments_for_reader(uuid)'::regprocedure,
                             'authz.post_comment_author_names(uuid)'::regprocedure)
             order by 1`,
         );
@@ -195,11 +197,18 @@ describe.skipIf(!ADMIN_URL)(
             prosecdef: true,
             proconfig: ['search_path=""'],
             owner: "postgres",
-            grantees: ["authenticated"],
+            grantees: [],
           },
           {
             fn: "post_comment_authors(uuid)",
             prosecdef: false,
+            proconfig: ['search_path=""'],
+            owner: "postgres",
+            grantees: ["authenticated"],
+          },
+          {
+            fn: "post_comments_for_reader(uuid)",
+            prosecdef: true,
             proconfig: ['search_path=""'],
             owner: "postgres",
             grantees: ["authenticated"],

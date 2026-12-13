@@ -18,6 +18,10 @@ import {
   withdrawSql,
 } from "./harness";
 import { UPDATE_IMAGE_FIXTURES } from "./update-image-fixtures";
+import {
+  asCommentAuthors,
+  commentsForReaderSql,
+} from "../shared/comments-for-reader";
 
 import type { Ids, Who } from "./harness";
 
@@ -892,7 +896,7 @@ describe.skipIf(!ADMIN_URL)(
           [post, id.UDA, id.TA],
         );
         const candidates = `select exists(select 1 from authz.media_asset_candidates(${lit(asset)})) as visible`;
-        const names = `select exists(select 1 from authz.post_comment_author_names(${lit(post)})) as visible`;
+        const names = `select exists(select 1 from public.post_comments_for_reader(${lit(post)})) as visible`;
         for (const [caller, sql, visible] of [
           [follower, candidates, true],
           [staffB, candidates, false],
@@ -920,13 +924,13 @@ describe.skipIf(!ADMIN_URL)(
         expect(stored.rows).toEqual([{ status: "ready" }]);
       }));
 
-    const commentAuthors = (caller: Who | null, post: string) =>
-      read(
-        caller,
-        `select user_id::text, display_name from public.post_comment_authors(${lit(post)}) order by user_id`,
-      );
+    const commentAuthors = async (caller: Who | null, post: string) =>
+      asCommentAuthors(db, await read(caller, commentsForReaderSql(post)), [
+        "user_id",
+        "display_name",
+      ]);
 
-    it("item 12: whoever may read an approved partners-only update reads its commenters' names; nobody else does", () =>
+    it("item 12: whoever may read an approved partners-only update reads its commenters' names; nobody else does (AL-2671: through post_comments_for_reader, so the update's worker and its reviewer, who may read a waiting update, read its comments with no name)", () =>
       inSavepoint(async () => {
         const partners = await submit("For partners", {
           visibility: "partners_only",
@@ -964,10 +968,13 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.code, r.message).toBeNull();
           expect(r.rows).toEqual([]);
         }
-        for (const caller of [follower, missionary, reviewer]) {
+        const notYet = await commentAuthors(follower, waiting);
+        expect(notYet.code, notYet.message).toBeNull();
+        expect(notYet.rows).toEqual([]);
+        for (const caller of [missionary, reviewer]) {
           const r = await commentAuthors(caller, waiting);
           expect(r.code, r.message).toBeNull();
-          expect(r.rows).toEqual([]);
+          expect(r.rows).toEqual([{ user_id: id.UDA, display_name: null }]);
         }
         const r = await commentAuthors(nonFollower, pub);
         expect(r.rows).toEqual([{ user_id: id.UDA, display_name: "Ana Lee" }]);
@@ -991,9 +998,9 @@ describe.skipIf(!ADMIN_URL)(
           [partners, id.UM2, id.TA],
         );
         await restrict(id.pM2, "restricted");
-        const r = await read(
-          follower,
-          `select user_id::text, display_name, avatar_url from public.post_comment_authors(${lit(partners)})`,
+        const r = await asCommentAuthors(
+          db,
+          await read(follower, commentsForReaderSql(partners)),
         );
         expect(r.code, r.message).toBeNull();
         expect(r.rows).toEqual([

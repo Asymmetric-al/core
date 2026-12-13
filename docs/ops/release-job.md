@@ -2948,6 +2948,45 @@ the ability to request another user's interactions also remain. The new
 GET returns no login ID and has no legacy fallback. Staff retain their
 separate moderation read throughout.
 
+**Contract in a later release only.** Before merging the contract, attach
+the expansion evidence above to the release record. Recheck it immediately
+before the release trigger. Compare each serving deployment's commit, ID,
+project and `/api/health/migrations` result with the recorded successful release.
+Verify the applied migration list includes `20270158000000` and the
+recorded Supabase head is at least that version. Identify a tested reader
+deployment for each app as its rollback target. Stop on any mismatch.
+
+Migration `20270158040000_al2671_engagement_privacy.sql` requires the
+authenticated reader and rejects an older recorded head. Only a disposable
+replay with no recorded heads can start without a previous release. The job
+records heads **before** app promotion, so the SQL check cannot prove that
+a deployment succeeded or that an old client retired. Never advance a head
+by hand to satisfy this check. A refusal (`55000`) requires investigating
+the missing prerequisite before retrying.
+
+- On an isolated database, apply the contract and check the previously
+  promoted reader builds, the release candidate and the rollback builds
+  before dispatching Release or pushing to `production`. Repeat the signed-in
+  thread, 404 and moderation checks above. Confirm a non-staff reader gets
+  no comment table or old naming RPC rows, no naming-helper execution and
+  only permitted reactions. Check counts and a current Member Care session's
+  own editor folder. Stop the release if the rehearsal fails.
+- Immediately after promotion, repeat these checks on every serving build,
+  including any the release skipped. If no apps need promotion, check them
+  as soon as the migration and release gates finish. Record the results
+  against the actual deployment IDs and database head. Hold privacy sign-off
+  until all checks pass. On failure, recover using the tested reader builds
+  or a forward fix and recheck the serving deployments.
+- For failed promotion or application rollback keep the contract and serve
+  only the tested reader builds. A pre-reader build would silently lose
+  comments. If the database change itself must be reversed, use
+  `rollback_20270158040000_al2671_engagement_privacy.sql` through the
+  reviewed database recovery procedure. It keeps the reader and its grant,
+  restores the prior member and naming access, and reopens the reaction and
+  login exposure. Withdraw privacy sign-off and recheck populated reads
+  and moderation. Keep the expansion installed. Any return to pre-reader
+  builds requires this database reversal first and a new retirement review.
+
 ### Pausing refund reduction (WP8c part 2: `20261231030000`)
 
 To pause deferred refund reduction, run

@@ -581,7 +581,7 @@ describe.skipIf(!ADMIN_URL)(
         await anonRefused(unknown!.id);
       }));
 
-    it("each atomic_* reaction takes its post's tenant; a reaction keyed to another tenant's post fails; the four tables force row security and a reaction is read only where its post is, and never by anon (42501, WP7 part 4b)", () =>
+    it("each atomic_* reaction takes its post's tenant; a reaction keyed to another tenant's post fails; the four tables force row security and deny anon (42501, WP7 part 4b). Members read comments only through post_comments_for_reader where they can read the post (AL-2671)", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, id.TA, "Reactions");
         expect((await decide(reviewer, "approve", post)).code).toBe(null);
@@ -628,15 +628,22 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect(forced.rows[0].relforcerowsecurity, table).toBe(true);
           const reactions = `select post_id from public.${table} where post_id = any(array[${lit(post)}, ${lit(pending)}]::uuid[])`;
-          const seen = async (caller: Who) => {
-            const r = await read(caller, reactions);
+          const seen = async (caller: Who, sql = reactions) => {
+            const r = await read(caller, sql);
             expect(r.code, `${table}: ${r.message}`).toBeNull();
             return r.rows.map((row) => row.post_id);
           };
           await refusedToAnon(reactions);
-          expect(await seen(follower), table).toEqual([post]);
-          expect(await seen(followerInB), table).toEqual([]);
-          expect((await seen(missionary)).sort(), table).toEqual(
+          let memberRead = reactions;
+          if (table === "post_comments") {
+            for (const caller of [follower, followerInB, missionary])
+              expect(await seen(caller), table).toEqual([]);
+            memberRead = `select post_id from public.post_comments_for_reader(${lit(post)})
+                          union all select post_id from public.post_comments_for_reader(${lit(pending)})`;
+          }
+          expect(await seen(follower, memberRead), table).toEqual([post]);
+          expect(await seen(followerInB, memberRead), table).toEqual([]);
+          expect((await seen(missionary, memberRead)).sort(), table).toEqual(
             [post, pending].sort(),
           );
         }

@@ -1439,7 +1439,7 @@
   "tests/unit/acceptance/issue-2675/own-api-request-scope.acceptance.test.ts": 6,
   "tests/unit/acceptance/issue-2675/platform-operator-script.realstack.acceptance.test.ts": 4,
   "tests/unit/acceptance/issue-2675/platform-operators.realstack.acceptance.test.ts": 4,
-  "tests/unit/acceptance/issue-2675/post-comment-authors.realstack.acceptance.test.ts": 7,
+  "tests/unit/acceptance/issue-2675/post-comment-authors.realstack.acceptance.test.ts": 6,
   "tests/unit/acceptance/issue-2675/profile-role-writes.acceptance.test.ts": 12,
   "tests/unit/acceptance/issue-2675/request-scope-chain.acceptance.test.ts": 6,
   "tests/unit/acceptance/issue-2675/request-scope-headers.realstack.acceptance.test.ts": 24,
