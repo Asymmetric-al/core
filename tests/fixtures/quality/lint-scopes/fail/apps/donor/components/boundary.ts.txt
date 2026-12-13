@@ -5,6 +5,6 @@ export { getAdminClient } from "@asym/database/supabase/admin";
 
 export type Client = ServerClient;
 
-export const connect = createClient;
+export const connect = () => createClient;
 
 export const loadSsr = () => import("@supabase/ssr/dist/module");

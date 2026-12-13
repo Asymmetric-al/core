@@ -40,7 +40,7 @@ export {
 export const WEBSITE_SURFACES = ["website"] as const;
 export const websiteSurfacesSchema = z.tuple([z.literal("website")]);
 
-export { isWebsiteName };
+export { isWebsiteName } from "./website-name";
 
 export const tenantDomainOnboardingRpcSchema = z.object({
   onboarding_enabled: z.boolean().optional().default(false),

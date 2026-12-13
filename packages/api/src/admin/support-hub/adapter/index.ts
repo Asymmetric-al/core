@@ -6,9 +6,7 @@
  * the Support Hub unit tests.
  */
 
-import { supabaseSupportHubAdapter } from "./supabase";
-
-export const supportHubAdapter = supabaseSupportHubAdapter;
+export { supabaseSupportHubAdapter as supportHubAdapter } from "./supabase";
 
 export type { SupportHubAdapter } from "./types";
 export type {

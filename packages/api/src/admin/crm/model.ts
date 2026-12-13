@@ -2,7 +2,7 @@ import { custodyImagePath } from "@asym/database/media-address";
 
 import type { CrmGridRow } from "@asym/database/types";
 
-export type { CrmGridRow };
+export type { CrmGridRow } from "@asym/database/types";
 
 type DonorRow = {
   id: string;

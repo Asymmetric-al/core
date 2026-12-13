@@ -137,7 +137,10 @@ function operationCopy(
  * contribution operation contract as contribution detail.
  */
 
-export type { OperationDefinition, OperationFieldValues };
+export type {
+  OperationDefinition,
+  OperationFieldValues,
+} from "@asym/api/admin/contribution-operations/catalog";
 
 type OperationDetail = ReturnType<typeof useContributionDetail>["data"];
 

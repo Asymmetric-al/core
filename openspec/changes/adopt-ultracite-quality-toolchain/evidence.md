@@ -2974,3 +2974,35 @@ Integrated on `chore/AL-2728-lint-cutover` (rebased on post-#3220 `develop` `b54
     tests), 10 Sub-batch 5C Oxlint/residual suites (627 tests), `packages/api/tests/verify-cms-public-boundary.mjs`,
     and all 18 `quality-*` / `typescript-*` / `agent-hooks` / `motion-contract` / `ci-build-policy` suites (945
     tests).
+
+## E114. Direct exports and class instance assignments (task 7.3, RS-up1-rules) [X]
+
+Integrated on `chore/AL-2728-up1-rules` from post-#3225 `develop` (`c3c0126123`, code tip `2a2926175e`):
+
+- **Adaptation removed (`753e21fe55`):** Removed the temporary decision 6.15 adaptation block in
+  `oxlint.config.mts` so `unicorn/prefer-export-from` and `typescript/no-unsafe-class-instance-assignment`
+  are enforced repository-wide. Preserved all 34 import-boundary fixtures and added failing seeds + clean twins
+  for both rules in `tests/unit/scripts/quality-lint-scopes.test.ts` (47/47 passing, including the typed
+  plain-object vs class-instance check).
+- **Direct re-exports (`526d4ffa8f`–`1faea07a8a`):** Converted re-exported bindings across shared UI/icons
+  (retaining all 347 runtime icon exports and both types, with `packages/ui/components/shadcn/icons/index.tsx`
+  matching its refreshed `proofSources` SHA-256 in `tooling/shadcn/upstream-review-baseline.json`), auth,
+  database, motion, API contracts, app contracts/donor fallback routes, scripts, and test helpers while
+  keeping local imports and original module evaluation order.
+- **Native class instances in tests (`07236e8bf6`, `85be9d6e42`–`bdcc245b08`, `2a2926175e`):** Replaced plain-object
+  stand-ins with real `NextRequest`, HTTP/stream, child-process, extension, and Supabase client/transport
+  instances across the affected route, transport, permission, and query tests (including transport-level
+  assertions for all three post-reaction query paths in `tests/unit/packages/api/posts/queries.test.ts`).
+- **Verification on Ubuntu at `2a2926175e`:**
+  - `CORE_LINT_PARALLEL=1 node tooling/quality/lint.mts --typed`: 0 warnings, 0 errors across 5,924 files
+    and 728 rules.
+  - `CORE_LINT_PARALLEL=1 CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json`:
+    **0 findings** for either `unicorn/prefer-export-from` or `typescript/no-unsafe-class-instance-assignment`
+    across the entire repository.
+  - `CORE_LINT_PARALLEL=1 bun run verify:lint-pending -- --base origin/develop`: 769 pending scopes verified
+    (unchanged, none added or widened).
+  - `bun run lint:ui`, `bun run verify:eslint`, `bun run verify:comments -- --base origin/develop`
+    (2,306 files, 18,435 comments, none new), and `bun run format:check` (9,413 files): all passed.
+  - Uncached `bunx turbo run typecheck`: 15/15 tasks passed in 17.8s.
+  - Focused suites: all 31 changed non-realstack unit test files (509 tests) plus quality/policy/scope/contract
+    suites (8 files, 485 tests) passed.

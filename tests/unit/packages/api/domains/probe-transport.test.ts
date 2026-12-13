@@ -1,4 +1,6 @@
-import { EventEmitter } from "node:events";
+import { ClientRequest, IncomingMessage } from "node:http";
+import { Socket } from "node:net";
+import { PassThrough } from "node:stream";
 
 import { describe, expect, it, vi } from "vitest";
 
@@ -16,7 +18,6 @@ import {
   type ProbeLookupFn,
 } from "../../../../../packages/api/src/domains/ports";
 
-import type { ClientRequest, IncomingMessage } from "node:http";
 import type { RequestOptions } from "node:https";
 import type { TLSSocket } from "node:tls";
 
@@ -33,34 +34,42 @@ function makeFakeHttpsRequest(
 } {
   const calls: RequestOptions[] = [];
   const destroyedRequests: number[] = [];
-  const fn: ProbeHttpsRequestFn = ((
-    options: RequestOptions,
-    callback?: (res: IncomingMessage) => void,
-  ) => {
+
+  const fn: ProbeHttpsRequestFn = (options, callback) => {
     const idx = calls.length;
     calls.push(options);
-    const req = new EventEmitter() as ClientRequest;
+
+    const req = new ClientRequest({
+      createConnection: () => new PassThrough(),
+    });
+
     let destroyed = false;
-    req.destroy = ((error?: Error) => {
+    req.destroy = (error) => {
       if (!destroyed) {
         destroyed = true;
         destroyedRequests.push(idx);
       }
+
       if (error) {
         req.emit("error", error);
       }
+
       return req;
-    }) as ClientRequest["destroy"];
-    req.end = (() => {
+    };
+
+    req.end = () => {
       queueMicrotask(() => {
         if (callback) {
           behavior(options, callback, req);
         }
       });
+
       return req;
-    }) as ClientRequest["end"];
+    };
+
     return req;
-  }) as ProbeHttpsRequestFn;
+  };
+
   return { fn, calls, destroyedRequests };
 }
 
@@ -74,10 +83,11 @@ function makeFakeResponse(input: {
   res: IncomingMessage;
   wasDestroyed: () => boolean;
 } {
-  const res = new EventEmitter() as IncomingMessage;
+  const res = new IncomingMessage(new Socket());
   let destroyed = false;
   res.statusCode = input.statusCode;
   res.headers = input.headers ?? {};
+
   const fakeSocket = {
     authorized: input.tlsAuthorized ?? true,
     getPeerCertificate: () =>
@@ -88,21 +98,25 @@ function makeFakeResponse(input: {
           }
         : {},
   } as unknown as TLSSocket;
+
   Object.defineProperty(res, "socket", {
     value: fakeSocket,
     configurable: true,
   });
-  res.destroy = (() => {
+  res.destroy = () => {
     destroyed = true;
+
     return res;
-  }) as IncomingMessage["destroy"];
-  res.resume = (() => res) as IncomingMessage["resume"];
+  };
+
+  res.resume = () => res;
 
   queueMicrotask(() => {
     for (const chunk of input.chunks ?? []) {
       if (destroyed) return;
       res.emit("data", chunk);
     }
+
     if (!destroyed) {
       res.emit("end");
     }
@@ -410,10 +424,10 @@ describe("R5 domain probe transport: single public resolution, pinned address, b
         certCn: "hope-missions.org",
       });
       const origDestroy = res.destroy.bind(res);
-      res.destroy = (() => {
+      res.destroy = () => {
         responseDestroyed = true;
         return origDestroy();
-      }) as IncomingMessage["destroy"];
+      };
       onResponse(res);
       queueMicrotask(() => {
         if (wasDestroyed()) responseDestroyed = true;

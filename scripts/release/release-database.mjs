@@ -85,7 +85,11 @@ const repoRoot = path.resolve(
   "..",
 );
 
-export { RELEASE_ENVIRONMENTS, ReleaseStop, readDatabaseCa };
+export {
+  RELEASE_ENVIRONMENTS,
+  ReleaseStop,
+  readDatabaseCa,
+} from "./lib/release-environment.mjs";
 
 export const CMS_ROLES = Object.freeze({
   cms_owner: "RELEASE_CMS_OWNER_PASSWORD",

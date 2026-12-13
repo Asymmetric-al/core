@@ -1,6 +1,5 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-
-import type { NextRequest } from "next/server";
 
 const getAdminClientMock = vi.fn();
 const getAuthContextMock = vi.fn();
@@ -58,14 +57,14 @@ vi.mock(
 );
 
 function createDecisionRequest(): NextRequest {
-  return new Request(
+  return new NextRequest(
     "https://admin.example.test/api/admin/contribution-operations/correction-requests/request-1/decision",
     {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ decision: "approve" }),
     },
-  ) as NextRequest;
+  );
 }
 
 async function loadDecisionRoute() {

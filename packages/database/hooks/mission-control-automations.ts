@@ -6,7 +6,7 @@ import { ownApiFetch } from "@asym/database/own-api";
 
 import type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
 
-export type { MissionControlAutomationActivationStatus };
+export type { MissionControlAutomationActivationStatus } from "@asym/database/mission-control-automations";
 
 export interface MissionControlAutomationRuleDto {
   id?: string;

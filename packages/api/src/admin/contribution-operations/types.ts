@@ -4,7 +4,7 @@ import type { CorrectionApprovalPolicy } from "./approval-policy";
 import type { ContributionCommand } from "./command";
 import type { ReceiptDeliveryOutcome } from "./receipt-delivery";
 
-export type { ReceiptDeliveryOutcome };
+export type { ReceiptDeliveryOutcome } from "./receipt-delivery";
 
 export const CONTRIBUTION_ACTION_TYPES = [
   "resend_receipt",

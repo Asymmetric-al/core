@@ -7,7 +7,7 @@ import {
   runLegacyDonorAvatarBackfill,
 } from "../../packages/api/src/storage/donor-avatar-backfill.ts";
 
-export { assertMatchingDonorAvatarTarget };
+export { assertMatchingDonorAvatarTarget } from "../../packages/api/src/storage/donor-avatar-backfill.ts";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

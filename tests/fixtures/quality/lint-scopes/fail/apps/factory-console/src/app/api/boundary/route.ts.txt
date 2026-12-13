@@ -5,6 +5,6 @@ export { createServerClient } from "@supabase/ssr";
 
 export type Options = CookieOptions;
 
-export const connect = createClient;
+export const connect = () => createClient;
 
 export const loadServer = () => import("@asym/database/supabase/server");

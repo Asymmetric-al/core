@@ -11,14 +11,10 @@ import type {
   CellContext,
   CellData,
   ColumnDef,
-  ColumnFiltersState,
   ColumnVisibilityState,
   HeaderContext,
-  PaginationState,
   Row,
   RowData,
-  RowSelectionState,
-  SortingState,
   Table,
 } from "@tanstack/react-table";
 
@@ -64,4 +60,4 @@ export type {
   RowSelectionState,
   SortingState,
   Table,
-};
+} from "@tanstack/react-table";

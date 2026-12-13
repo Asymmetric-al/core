@@ -316,7 +316,7 @@ async function recordCorrectionDecisionOutcome(input: {
   });
 }
 
-export { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE };
+export { DONOR_RELINK_DECISION_UNSUPPORTED_MESSAGE } from "./answers";
 
 /**
  * Approves or rejects a pending correction request (ADR-CD-027).

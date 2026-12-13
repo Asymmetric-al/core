@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { type NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 import sharp from "sharp";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -137,11 +137,11 @@ function createUploadRequest(
   formData.append("file", file);
   formData.append("templateId", templateId);
 
-  return new Request("https://example.com/api/email/assets/upload", {
+  return new NextRequest("https://example.com/api/email/assets/upload", {
     method: "POST",
     headers: { authorization: "Bearer fixture" },
     body: formData,
-  }) as NextRequest;
+  });
 }
 
 function resetEnv() {

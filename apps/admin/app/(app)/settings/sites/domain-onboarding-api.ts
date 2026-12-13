@@ -1,4 +1,4 @@
-import { isWebsiteName } from "@asym/api/domains/website-name";
+import "@asym/api/domains/website-name";
 import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
@@ -16,7 +16,7 @@ export const DOMAIN_SURFACES = [
 
 export type DomainSurface = (typeof DOMAIN_SURFACES)[number];
 
-export { isWebsiteName };
+export { isWebsiteName } from "@asym/api/domains/website-name";
 
 const pointingRecordSchema = z.object({
   type: z.enum(["A", "CNAME"]),

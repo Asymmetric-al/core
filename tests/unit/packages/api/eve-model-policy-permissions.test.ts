@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AuthenticatedContext } from "@asym/auth/context";
@@ -8,6 +9,17 @@ const hasGrantMock = vi.fn();
 vi.mock("../../../../packages/api/src/eve/model-policy/store", () => ({
   hasEveAiSettingsGrant: hasGrantMock,
 }));
+
+function createPermissionClient() {
+  return createClient("https://example.test", "unit-test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: {
+      fetch: async () => {
+        throw new Error("Unexpected database request");
+      },
+    },
+  });
+}
 
 function createAuditInsertClient(insertResult: {
   error: { message: string } | null;
@@ -46,7 +58,7 @@ describe("Eve model-policy permission", () => {
       canManageEveModelPolicy({
         auth: auth("admin"),
         platformOperator: true,
-        supabaseAdmin: {} as AdminSupabaseClient,
+        supabaseAdmin: createPermissionClient(),
       }),
     ).resolves.toBe(true);
     expect(hasGrantMock).not.toHaveBeenCalled();
@@ -60,7 +72,7 @@ describe("Eve model-policy permission", () => {
     await expect(
       canManageEveModelPolicy({
         auth: auth("super_admin"),
-        supabaseAdmin: {} as AdminSupabaseClient,
+        supabaseAdmin: createPermissionClient(),
       }),
     ).resolves.toBe(false);
     expect(hasGrantMock).toHaveBeenCalledTimes(1);
@@ -70,7 +82,7 @@ describe("Eve model-policy permission", () => {
     hasGrantMock.mockResolvedValue(true);
     const { canManageEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/permissions");
-    const client = {} as AdminSupabaseClient;
+    const client = createPermissionClient();
 
     await expect(
       canManageEveModelPolicy({ auth: auth("admin"), supabaseAdmin: client }),

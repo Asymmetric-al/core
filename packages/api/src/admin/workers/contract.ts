@@ -174,7 +174,7 @@ export const WORKER_ERRORS = {
   EMAIL_REQUIRED: { status: 400, text: "Give a valid e-mail address." },
 } as const satisfies Record<WorkerErrorCode, { status: number; text: string }>;
 
-export type { WorkerErrorCode };
+export type { WorkerErrorCode } from "./envelopes";
 
 export const INVITE_CAPABILITIES = [
   "people.manage_members",

@@ -1,3 +1,4 @@
+import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { hashEveLaunchManifest } from "../../../../packages/api/src/eve/launch-readiness/manifest-hash";
@@ -14,7 +15,6 @@ import type {
   EveLaunchManifestDocument,
   EveLaunchTarget,
 } from "../../../../packages/api/src/eve/launch-readiness/types";
-import type { NextRequest } from "next/server";
 
 const { confirmed, governance, loadManifest, rpc, sessionRpc } = vi.hoisted(
   () => ({
@@ -200,11 +200,11 @@ function post(body: Record<string, unknown>) {
   return POST(
     // Typed as the browser sends it: the shared JSON reader refuses an
     // untyped or text/plain body (AL-2677, fix check G1).
-    new Request("https://example.test/launch", {
+    new NextRequest("https://example.test/launch", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(body),
-    }) as NextRequest,
+    }),
   );
 }
 

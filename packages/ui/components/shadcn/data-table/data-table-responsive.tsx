@@ -97,4 +97,4 @@ export function DataTableResponsive<TData extends RowData, TValue>({
   return <DataTableResponsiveBody {...shared} />;
 }
 
-export type { DataTableResponsiveProps };
+export type { DataTableResponsiveProps } from "./data-table-responsive-types";

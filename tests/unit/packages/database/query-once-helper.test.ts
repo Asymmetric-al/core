@@ -2,6 +2,7 @@ import { readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const supabaseQueryOnceMock = vi.hoisted(() => vi.fn());
@@ -25,48 +26,58 @@ type QueryCall =
 
 function createSupabaseStub(data: unknown[]) {
   const calls: QueryCall[] = [];
-  const builder = {
-    select(columns: string) {
-      calls.push(["select", columns]);
-      return this;
-    },
-    eq(column: string, value: unknown) {
-      calls.push(["eq", column, value]);
-      return this;
-    },
-    in(column: string, value: readonly unknown[]) {
-      calls.push(["in", column, value]);
-      return this;
-    },
-    order(column: string, options: { ascending: boolean }) {
-      calls.push(["order", column, options]);
-      return this;
-    },
-    limit(value: number) {
-      calls.push(["limit", value]);
-      return this;
-    },
-    range(from: number, to: number) {
-      calls.push(["range", from, to]);
-      return this;
-    },
-    then(
-      resolve: (result: { data: unknown[]; error: null }) => unknown,
-      reject?: (reason: unknown) => unknown,
-    ) {
-      return Promise.resolve({ data, error: null }).then(resolve, reject);
-    },
+  const client = createClient("https://example.test", "unit-test", {
+    auth: { persistSession: false, autoRefreshToken: false },
+    global: { fetch: async () => Response.json(data) },
+  });
+  const table = client.from("posts");
+  const query = table.select("*");
+
+  vi.spyOn(client, "from").mockImplementation((tableName) => {
+    calls.push(["from", tableName]);
+
+    return table;
+  });
+  vi.spyOn(table, "select").mockImplementation((columns) => {
+    if (columns === undefined) {
+      throw new Error("Expected an explicit projection");
+    }
+
+    calls.push(["select", columns]);
+
+    return query;
+  });
+  query.eq = (column, value) => {
+    calls.push(["eq", column, value]);
+
+    return query;
+  };
+  query.in = (column, value) => {
+    calls.push(["in", column, value]);
+
+    return query;
+  };
+  vi.spyOn(query, "order").mockImplementation((column, options) => {
+    if (options?.ascending === undefined) {
+      throw new Error("Expected an explicit order direction");
+    }
+
+    calls.push(["order", column, { ...options, ascending: options.ascending }]);
+
+    return query;
+  });
+  query.limit = (value) => {
+    calls.push(["limit", value]);
+
+    return query;
+  };
+  query.range = (from, to) => {
+    calls.push(["range", from, to]);
+
+    return query;
   };
 
-  return {
-    calls,
-    client: {
-      from(tableName: string) {
-        calls.push(["from", tableName]);
-        return builder;
-      },
-    },
-  };
+  return { calls, client };
 }
 
 function createQueryCallback(
