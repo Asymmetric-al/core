@@ -3221,20 +3221,25 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
       });
       expect((await booked(f)).confirmed).toBe(0);
       const item = await queuedRefund(f, id);
-      expect(await refundRoom(f)).toBe(3000);
+      expect(await refundRoom(f)).toBe(2800);
       expect((await abandon(f.admin, id, item.generation)).ok).toBe(true);
-      expect.soft(await refundRoom(f)).toBe(3000);
+      expect.soft(await refundRoom(f)).toBe(2800);
       expect(await refund(f.admin, f.gift, 4000)).toMatchObject({
         ok: false,
         code: "22023",
         message: "Refund exceeds available balance",
       });
+      expect(await refund(f.admin, f.gift, 2801)).toMatchObject({
+        ok: false,
+        code: "22023",
+        message: "Refund exceeds available balance",
+      });
       expect(await booked(f)).toMatchObject({ refunded: 0, entries: null });
-      await retryOutside(f, event.eventId, 3000);
+      await retryOutside(f, event.eventId, 2800);
       await signed(f, "refund", outside.id, "succeeded", 7000);
       expect(await booked(f)).toEqual(once);
-      expect(await refundRoom(f)).toBe(3000);
-      const next = await refund(f.admin, f.gift, 3000);
+      expect(await refundRoom(f)).toBe(2800);
+      const next = await refund(f.admin, f.gift, 2800);
       expect(next.ok, next.message).toBe(true);
       expect(next.rows[0].r.status).toBe("queued");
       expect(await refundRoom(f)).toBe(0);
@@ -3245,6 +3250,115 @@ describe.skipIf(!ADMIN_URL)("staff execution of posted changes", () => {
         provider_object_id: null,
       });
     }));
+  it("AL-2681: retains dead-lettered signed refund events in dispute_cash_margin and failed-refund exclusions", () =>
+    inTx(db, async () => {
+      const f = await fixture();
+      await enable(f.A.tenant);
+      await setPolicy(f.admin, "one_approver");
+      const outside = providerRefund(f, null, 7000);
+      const deadLettered = await storeEvent(db, f.A, {
+        type: "refund.updated",
+        payload: (base) => ({ ...base, data: { object: outside } }),
+      });
+      await db.query(
+        "update public.stripe_connect_events set processing_status='dead_letter', dead_letter_at=clock_timestamp() where id=$1",
+        [deadLettered.id],
+      );
+      expect(await refundRoom(f)).toBe(3000);
+      expect(await refund(f.admin, f.gift, 4000)).toMatchObject({
+        ok: false,
+        code: "22023",
+        message: "Refund exceeds available balance",
+      });
+      const tooLow = await asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'Reviewed total',true) r",
+        [f.gift, await revision(f), randomUUID(), { amountCents: 6999 }],
+      );
+      expect(tooLow).toMatchObject({ ok: false, code: "22023" });
+      const exactFloor = await asCaller(
+        db,
+        f.admin,
+        "select public.correct_posted_gift($1,$2,$3,'amount_correction',$4,'Reviewed total',true) r",
+        [f.gift, await revision(f), randomUUID(), { amountCents: 7000 }],
+      );
+      expect(exactFloor.ok, exactFloor.message).toBe(true);
+      expect(exactFloor.rows[0]?.r.status).toBe("applied");
+
+      const g = await fixture();
+      await enable(g.A.tenant);
+      await setPolicy(g.admin, "one_approver");
+      const { member, page } = chargeTimeline(g);
+      const a = member(4000, 10);
+      await storeEvent(db, g.A, {
+        type: "refund.created",
+        created: a.created,
+        payload: (base) => ({ ...base, data: { object: a } }),
+      });
+      const deadFailure = await storeEvent(db, g.A, {
+        type: "refund.failed",
+        created: a.created + 10,
+        payload: (base) => ({
+          ...base,
+          data: { object: { ...a, status: "failed" } },
+        }),
+      });
+      await db.query(
+        "update public.stripe_connect_events set processing_status='dead_letter', dead_letter_at=clock_timestamp() where id=$1",
+        [deadFailure.id],
+      );
+      const baseCharge = page([], 4000);
+      await storeEvent(db, g.A, {
+        type: "charge.refunded",
+        created: a.created + 20,
+        payload: (base) => ({
+          ...base,
+          data: {
+            object: {
+              id: baseCharge.id,
+              object: baseCharge.object,
+              payment_intent: baseCharge.payment_intent,
+              currency: baseCharge.currency,
+              livemode: baseCharge.livemode,
+              amount: baseCharge.amount,
+              amount_refunded: baseCharge.amount_refunded,
+            },
+          },
+        }),
+      });
+      expect(await refundRoom(g)).toBe(6000);
+    }));
+  it("AL-2681: retains provider-confirmed succeeded refunds from a parked read after abandonment without double subtraction once booked", async () => {
+    const f = await committed(() => fixture());
+    const id = await committed(() => parkRefund(f, 7000));
+    const outside = providerRefund(f, null, 7000);
+    await releaseAfterRead(f, id, [outside]);
+    expect(await booked(f)).toMatchObject({ refunded: 0, entries: null });
+    expect(await refundRoom(f)).toBe(3000);
+    expect(await panelRefund(f, 4000)).toMatchObject({
+      ok: false,
+      code: "22023",
+      message: "Refund exceeds available balance",
+    });
+    expect(await panelRefund(f, 10000)).toMatchObject({
+      ok: false,
+      code: "22023",
+      message: "Refund exceeds available balance",
+    });
+
+    const settled = await committed(() =>
+      signed(f, "refund", outside.id, "succeeded", 7000),
+    );
+    expect(settled.outcome).toBe("applied");
+    expect(await booked(f)).toEqual(once);
+    expect(await refundRoom(f)).toBe(3000);
+
+    const remaining = await panelRefund(f, 3000);
+    expect(remaining.ok, remaining.message).toBe(true);
+    expect(remaining.rows[0]?.r.status).toBe("queued");
+    expect(await refundRoom(f)).toBe(0);
+  });
   it("counts distinct equal dashboard refunds once each when the read precedes their events", () =>
     inTx(db, async () => {
       const f = await fixture(),

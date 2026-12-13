@@ -1,4 +1,6 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
 
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -282,9 +284,17 @@ describe.skipIf(!ADMIN_URL)(
           },
         );
 
+        await role(db, null);
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
+          [w.A.entity, TAX_ID],
+        );
+        const adminA = await staff(db, w.A, "admin");
+        await enableAutoPost(adminA);
+
         for (const blankName of [null, "   ", " \t\u00A0 "]) {
           const linkedUnnamed = await giver(db, [w.A]);
-          await linkDonorToLogin(
+          const { donorId } = await linkDonorToLogin(
             w.A,
             linkedUnnamed.user,
             blankName,
@@ -293,7 +303,29 @@ describe.skipIf(!ADMIN_URL)(
           expect(
             await signedInConfig({ fund: w.A.fund }, linkedUnnamed),
             JSON.stringify(blankName),
-          ).toMatchObject({ needs_legal_name: true });
+          ).toMatchObject({ needs_legal_name: false });
+
+          const begun = await signedInBegin(w.A, linkedUnnamed, {
+            contact: { email: linkedUnnamed.email },
+            amount: 3100,
+            isAnonymous: false,
+          });
+          const settled = await settledDonor(db, w.A, begun);
+          expect(settled.outcome).toBe("applied");
+          expect(settled.donor).toBe(donorId);
+          const staged = (await giftOf(db, begun.donation_id as string))!;
+          expect(
+            await autoPost(staged.id as string),
+            JSON.stringify(blankName),
+          ).toMatchObject({
+            outcome: "held",
+            recorded: ["donor_legal_name_missing"],
+            staged_gift_id: staged.id,
+          });
+          expect(
+            reasons(await holdsOf(db, staged.id as string)),
+            JSON.stringify(blankName),
+          ).toEqual(["donor_legal_name_missing"]);
         }
       }));
 
@@ -537,6 +569,78 @@ describe.skipIf(!ADMIN_URL)(
           receipt_number: null,
         });
         expect(await holdsOf(db, anonStaged.id as string)).toEqual([]);
+      }));
+
+    it("rollback completes cleanly even when an immutable donor_legal_name_missing hold row exists", () =>
+      inTx(db, async () => {
+        const w = await world(db);
+        await role(db, null);
+        await db.query(
+          "UPDATE public.legal_entities SET tax_id = $2 WHERE id = $1",
+          [w.A.entity, TAX_ID],
+        );
+        const adminA = await staff(db, w.A, "admin");
+        const financeA = await staff(db, w.A, "finance");
+        await enableAutoPost(adminA);
+
+        const g = await giver(db, [w.A]);
+        const begun = await signedInBegin(w.A, g, {
+          contact: { email: g.email },
+          amount: 4200,
+          isAnonymous: false,
+        });
+        await settledDonor(db, w.A, begun);
+        const staged = (await giftOf(db, begun.donation_id as string))!;
+        expect(await autoPost(staged.id as string)).toMatchObject({
+          outcome: "held",
+          recorded: ["donor_legal_name_missing"],
+        });
+        const holds = await holdsOf(db, staged.id as string);
+        expect(holds).toHaveLength(1);
+        outcomeOf(
+          await asCaller(
+            db,
+            financeA,
+            "SELECT public.resolve_gift_hold($1, $2, $3) AS r",
+            [
+              financeA.tenant,
+              holds[0]!.id,
+              "Resolved historical hold before rollback",
+            ],
+          ),
+        );
+
+        await role(db, null);
+        const rollbackPath = path.resolve(
+          process.cwd(),
+          "supabase/migrations/rollback_20270161010000_al2681_unlinked_checkout_legal_name.sql",
+        );
+        const rollbackSql = readFileSync(rollbackPath, "utf8")
+          .replace(/^\s*BEGIN;\s*$/m, "")
+          .replace(/^\s*COMMIT;\s*$/m, "");
+        await db.query(rollbackSql);
+
+        const constraint = (
+          await db.query(
+            `SELECT c.convalidated,
+                    pg_catalog.pg_get_constraintdef(c.oid) AS def
+               FROM pg_catalog.pg_constraint AS c
+              WHERE c.conrelid = 'public.staged_gift_holds'::regclass
+                AND c.conname = 'staged_gift_holds_reason_check'`,
+          )
+        ).rows[0] as { convalidated: boolean; def: string };
+        expect(constraint.convalidated).toBe(true);
+        expect(constraint.def).toContain("donor_legal_name_missing");
+        expect(reasons(await holdsOf(db, staged.id as string))).toEqual([
+          "donor_legal_name_missing",
+        ]);
+
+        const freshUnlinked = await giver(db, [w.A]);
+        const afterRollbackConfig = await signedInConfig(
+          { fund: w.A.fund },
+          freshUnlinked,
+        );
+        expect(afterRollbackConfig).not.toHaveProperty("needs_legal_name");
       }));
   },
 );

@@ -192,6 +192,8 @@ describe("AL-2681: resolving an open gift hold from the contribution detail", ()
 
     const region = await holdsRegion(view);
     const card = within(region).getByRole("group", { name: "Large gift" });
+    expect(card.getAttribute("data-slot")).toBe("card");
+    expect(card.querySelector('[data-slot="card-content"]')).not.toBeNull();
     expect(within(region).queryByText("Married name confirmed")).toBeNull();
     expect(within(region).queryByRole("group", { name: /name/i })).toBeNull();
 
