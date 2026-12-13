@@ -98,7 +98,7 @@ import type { DocumentCutoverRoute } from "./document-cutover-contract";
 
 type Row = Record<string, unknown>;
 
-export { READER_ROLE };
+export { READER_ROLE } from "./document-cutover-contract";
 
 export interface FakePgRole {
   rolsuper: boolean;

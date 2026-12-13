@@ -4,7 +4,7 @@ import {
 } from "../../packages/auth/policy-pages.mjs";
 import { APP_BASE_PATHS } from "../release/serve-under-paths.mjs";
 
-export { POLICY_REPORT_PATH };
+export { POLICY_REPORT_PATH } from "../../packages/auth/policy-pages.mjs";
 
 export const STORAGE_PATHS = Object.freeze({
   images: "/storage/v1/object/public/",

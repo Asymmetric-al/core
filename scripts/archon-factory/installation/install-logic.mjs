@@ -5,12 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { hasUnconfirmedCleanup } from "../pack/.shared/cleanup-state.mjs";
-import {
-  MANAGED_POLICY_DIR,
-  ROLE_SETTING_FILES,
-  managedPolicyFiles,
-  settingsDigest,
-} from "../pack/.shared/identity.mjs";
+import "../pack/.shared/identity.mjs";
 import {
   hasNativeFaultHold,
   validWorkItem,
@@ -21,7 +16,7 @@ export {
   ROLE_SETTING_FILES,
   managedPolicyFiles,
   settingsDigest,
-};
+} from "../pack/.shared/identity.mjs";
 
 const posix = path.posix;
 
