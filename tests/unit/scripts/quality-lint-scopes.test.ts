@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   symlinkSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,7 +15,9 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { countFindings } from "../../../scripts/verify/lint-pending.mts";
 import {
+  invoke,
   policyFiles,
+  policyFixture,
   removeFixture,
   root,
   timeout,
@@ -218,6 +221,13 @@ const cases: Case[] = [
     count: 1,
     clean: "tests/integration/playwright-scope.spec.ts",
   })),
+  {
+    scope: "an imported binding exported through a local alias",
+    rule: "unicorn/prefer-export-from",
+    fail: "packages/lib/reexport.ts",
+    count: 1,
+    clean: "packages/lib/reexport.ts",
+  },
   {
     scope: "a redundant undefined (decision 6.14)",
     rule: "unicorn/no-useless-undefined",
@@ -451,6 +461,51 @@ describe("lint scopes through the real root config", () => {
       removeFixture(tmpdir(), directory);
     }
   });
+
+  it(
+    "rejects a plain object in place of a class instance under typed lint",
+    () => {
+      const directory = policyFixture();
+
+      directories.push(directory);
+
+      const file = "instance.ts";
+      const launcher = path.join(directory, "tooling/quality/lint.mts");
+
+      const check = (initializer: string) => {
+        writeFileSync(
+          path.join(directory, file),
+          `class Counter { value = 0; }\n\nexport const counter: Counter = ${initializer};\n`,
+        );
+
+        const result = invoke(
+          ["--typed", "--format", "json", file],
+          directory,
+          launcher,
+        );
+
+        return report(result.stdout, result.status);
+      };
+
+      expect(check("{ value: 0 }")).toEqual({
+        status: 1,
+        files: 1,
+        findings: [
+          {
+            file,
+            rule: "typescript/no-unsafe-class-instance-assignment",
+            line: 3,
+          },
+        ],
+      });
+      expect(check("new Counter()")).toEqual({
+        status: 0,
+        files: 1,
+        findings: [],
+      });
+    },
+    2 * timeout,
+  );
 
   it("has a fixture for every case and a case for every fixture", () => {
     expect(treeFiles("fail")).toEqual(

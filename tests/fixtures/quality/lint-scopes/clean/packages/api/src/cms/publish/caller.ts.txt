@@ -5,6 +5,6 @@ export { readReleaseHead as head } from "@asym/api/cms/publish/reads";
 
 export type Head = ReleaseHead;
 
-export const read = readReleaseHead;
+export const read = () => readReleaseHead;
 
 export const loadReads = () => import("@asym/api/src/cms/publish/reads");

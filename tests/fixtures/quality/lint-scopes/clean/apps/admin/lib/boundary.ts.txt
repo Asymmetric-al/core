@@ -5,7 +5,7 @@ export { m } from "@asym/lib/motion";
 
 export type Options = DevtoolsOptions;
 
-export const connect = createServerClient;
+export const connect = () => createServerClient;
 
 export const loadTable = () =>
   import("@asym/ui/components/shadcn/data-table/tanstack");
