@@ -22,25 +22,27 @@ import { expectSecondDonorRefused } from "../shared/donor-party";
 
 const MIGRATION =
   "supabase/migrations/20270150010000_al2671_annual_activity_names.sql";
+const ADJUSTMENTS =
+  "supabase/migrations/20270171010000_al2681_annual_activity_adjustments.sql";
 const FUNCTION = "public.donor_annual_activity(integer)";
 const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";
 
-function block(name: "Check" | "Down") {
-  if (!existsSync(MIGRATION))
-    throw new Error(`${MIGRATION} is missing: develop has no such migration`);
-  const lines = readFileSync(MIGRATION, "utf8").split(/\r?\n/);
+function block(name: "Check" | "Down", file = MIGRATION) {
+  if (!existsSync(file))
+    throw new Error(`${file} is missing: develop has no such migration`);
+  const lines = readFileSync(file, "utf8").split(/\r?\n/);
   const start = lines.indexOf(`-- ${name} begins`);
   const end = lines.indexOf(`-- ${name} ends`);
-  if (start < 0 || end < start)
-    throw new Error(`${MIGRATION} has no ${name} block`);
+  if (start < 0 || end < start) throw new Error(`${file} has no ${name} block`);
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
     .join("\n");
 }
 
-function transactionBody(text: string) {
+function transactionBody(source: string) {
+  const text = source.replace(/\r\n/g, "\n");
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
   if (start < 0 || end < start)
@@ -423,6 +425,38 @@ describe.skipIf(!ADMIN_URL)(
           large.work,
           `the plan visited ${large.work} rows for ${large.inputs} gifts, lines, refunds, funds and workers`,
         ).toBeLessThanOrEqual(40 * large.inputs);
+      }));
+
+    it("the combined fund-first and ledger-adjustments migration identifies its own changes, restores the 20270150010000 definition exactly on Down, and reapplies cleanly", () =>
+      inTx(db, async () => {
+        const definition = async () =>
+          (
+            await db.query(
+              "SELECT pg_catalog.pg_get_functiondef($1::regprocedure) AS body, p.proowner, p.proacl::text FROM pg_catalog.pg_proc p WHERE p.oid = $1::regprocedure",
+              [FUNCTION],
+            )
+          ).rows[0];
+        const check = async () =>
+          (await db.query(block("Check", ADJUSTMENTS))).rows[0];
+        const deployed = await definition();
+        expect(await check()).toEqual({
+          skips_legacy_fund_workers: true,
+          applies_ledger_adjustments: true,
+        });
+        await db.query(transactionBody(block("Down", ADJUSTMENTS)));
+        expect(await check()).toEqual({
+          skips_legacy_fund_workers: false,
+          applies_ledger_adjustments: false,
+        });
+        const restored = await definition();
+        await db.query(transactionBody(readFileSync(MIGRATION, "utf8")));
+        expect(restored).toEqual(await definition());
+        await db.query(transactionBody(readFileSync(ADJUSTMENTS, "utf8")));
+        expect(await check()).toEqual({
+          skips_legacy_fund_workers: true,
+          applies_ledger_adjustments: true,
+        });
+        expect(await definition()).toEqual(deployed);
       }));
 
     it("keeps develop's signature, result columns, owner, grants and marks, and its Check block is false on develop's definition and true on the new one, whatever white space separates worker_names, AS and MATERIALIZED", () =>
@@ -934,9 +968,30 @@ describe.skipIf(!ADMIN_URL)(
             "Field partner, Project, Field partner, Direct label, Relief fund",
           ]),
         );
+        await db.query(transactionBody(block("Down", ADJUSTMENTS)));
+        const previous = await read();
         await db.query(transactionBody(block("Down")));
         await db.query("SET LOCAL statement_timeout = 0");
-        expect(await read()).toEqual(current);
+        expect(
+          await read(),
+          "20270150010000 still matches the 20270131010000 baseline on every viewer and year",
+        ).toEqual(previous);
+        const expectedCurrent = structuredClone(previous) as Record<
+          string,
+          Array<{
+            gifts: Array<{ id: string; gross: number; refunded: number }>;
+          }>
+        >;
+        for (const page of expectedCurrent["posted 2024"] ?? []) {
+          for (const item of page.gifts) {
+            if (item.id === imported.id) item.refunded = 1900;
+            if (item.id === corrected.id) item.gross = 800;
+          }
+        }
+        expect(
+          current,
+          "D-18, AL-2681: 20270171010000 matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected",
+        ).toEqual(expectedCurrent);
       }));
   },
 );
