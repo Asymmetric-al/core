@@ -92,6 +92,10 @@ describe.skipIf(!ADMIN_URL)(
       tenant: string,
       fn: () => Promise<T>,
     ): Promise<T> {
+      await role(db, null);
+      await db.query(
+        "select pg_catalog.set_config('app.current_tenant_id','',true)",
+      );
       await role(db, "tenant_guard");
       let failed = false;
 
@@ -445,7 +449,7 @@ describe.skipIf(!ADMIN_URL)(
                 p.provolatile,
                 p.proparallel,
                 p.proconfig,
-                array_agg(pg_get_userbyid(a.grantee) order by pg_get_userbyid(a.grantee)) grantees
+                array_agg(pg_get_userbyid(a.grantee)::text order by pg_get_userbyid(a.grantee)) grantees
            from pg_proc p
            cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
           where p.oid=$1::regprocedure and a.privilege_type='EXECUTE'
@@ -1323,10 +1327,52 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint pending_refund");
 
         await db.query("savepoint unresolved_hold");
+        await asGuard(B.tenant, async () => {
+          await db.query(
+            `insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details)
+             values($1,$2,$3,$4,'large_gift','{}'::jsonb)`,
+            [B.tenant, sGated.stageId, sGated.donation, B.entity],
+          );
+          expect(
+            await attempt(
+              db,
+              "select * from private.finalize_preposted_gift_effects($1,$2)",
+              [B.tenant, gatedGift],
+            ),
+          ).toMatchObject({
+            ok: false,
+            code: "23514",
+            message: "staged_gift_held",
+          });
+        });
+        await db.query("rollback to savepoint unresolved_hold");
+
+        await db.query("savepoint refund_reservation");
+        const sRes = await stage(B, "ReservedRefund", await split(B));
+        await rpc(
+          "select to_jsonb(a) r from public.claim_contribution_refund_attempt_locked($1,$2,$3,$4) a",
+          [B.tenant, sRes.donation, 1000, randomUUID()],
+        );
+        const { gift: resGift } = await insertPostedHeaderAndLines(sRes);
+        expect(
+          await asGuard(B.tenant, () =>
+            attempt(
+              db,
+              "select * from private.finalize_preposted_gift_effects($1,$2)",
+              [B.tenant, resGift],
+            ),
+          ),
+        ).toMatchObject({
+          ok: false,
+          code: "23514",
+          message: "staged_gift_refund_reserved",
+        });
+        await db.query("rollback to savepoint refund_reservation");
+
+        await db.query("savepoint unmatched_refund_total");
         await db.query(
-          `insert into public.staged_gift_holds(tenant_id,staged_gift_id,donation_id,legal_entity_id,reason,details)
-           values($1,$2,$3,$4,'large_gift','{}'::jsonb)`,
-          [B.tenant, sGated.stageId, sGated.donation, B.entity],
+          "update public.donations set refund_amount=1500 where tenant_id=$1 and id=$2",
+          [B.tenant, sGated.donation],
         );
         expect(
           await asGuard(B.tenant, () =>
@@ -1337,17 +1383,105 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ),
         ).toMatchObject({ ok: false, code: "23514" });
-        await db.query("rollback to savepoint unresolved_hold");
+        await db.query("rollback to savepoint unmatched_refund_total");
 
-        await db.query("savepoint rollback_atomicity");
+        await db.query("savepoint entries_validation");
+        await asGuard(B.tenant, async () => {
+          expect(
+            await attempt(
+              db,
+              "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
+              [
+                B.tenant,
+                gatedGift,
+                sGated.donation,
+                "re_bad",
+                100,
+                null,
+                "bogus",
+                false,
+              ],
+            ),
+          ).toMatchObject({ ok: false, code: "22023" });
+          expect(
+            await attempt(
+              db,
+              "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
+              [
+                B.tenant,
+                gatedGift,
+                sGated.donation,
+                "re_missing",
+                100,
+                null,
+                "refund",
+                true,
+              ],
+            ),
+          ).toMatchObject({ ok: false, code: "55000" });
+
+          const booked = await attempt(
+            db,
+            "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8) changes",
+            [
+              B.tenant,
+              gatedGift,
+              sGated.donation,
+              "re_direct",
+              1000,
+              null,
+              "refund",
+              false,
+            ],
+          );
+
+          expect(booked.ok, booked.message).toBe(true);
+          expect(
+            await attempt(
+              db,
+              "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
+              [
+                B.tenant,
+                gatedGift,
+                sGated.donation,
+                "re_direct",
+                1000,
+                null,
+                "refund",
+                false,
+              ],
+            ),
+          ).toMatchObject({ ok: false, code: "23505" });
+          expect(
+            await attempt(
+              db,
+              "select private.book_gift_effect_entries($1,$2,$3,$4,$5,$6,$7,$8)",
+              [
+                B.tenant,
+                gatedGift,
+                sGated.donation,
+                "re_direct",
+                999,
+                null,
+                "refund",
+                true,
+              ],
+            ),
+          ).toMatchObject({ ok: false, code: "23514" });
+        });
+        await db.query("rollback to savepoint entries_validation");
+
+        const sRoll = await stage(B, "RollbackAtom", await split(B));
         await change(
-          sGated,
+          sRoll,
           "refund",
           2000,
           "succeeded",
           undefined,
           "awaiting_staff_posting",
         );
+        await db.query("savepoint rollback_atomicity");
+        const { gift: rollGift } = await insertPostedHeaderAndLines(sRoll);
 
         const rolled = await asGuard(
           B.tenant,
@@ -1355,7 +1489,7 @@ describe.skipIf(!ADMIN_URL)(
             (
               await db.query(
                 "select net_amount_cents::int from private.finalize_preposted_gift_effects($1,$2)",
-                [B.tenant, gatedGift],
+                [B.tenant, rollGift],
               )
             ).rows,
         );
@@ -1363,15 +1497,22 @@ describe.skipIf(!ADMIN_URL)(
         expect(rolled.map((r) => r.net_amount_cents)).toEqual([4800, 3120, 80]);
         await db.query("rollback to savepoint rollback_atomicity");
 
-        expect(await entriesOf(B.tenant, gatedGift)).toEqual([]);
         expect(
           (
             await db.query(
-              "select count(*)::int n from private.gift_refunds where tenant_id=$1 and donation_id=$2",
-              [B.tenant, sGated.donation],
+              "select count(*)::int n from public.posted_gifts where tenant_id=$1 and donation_id=$2",
+              [B.tenant, sRoll.donation],
             )
           ).rows[0].n,
         ).toBe(0);
+        expect(
+          (
+            await db.query(
+              "select posted from private.gift_refunds where tenant_id=$1 and donation_id=$2",
+              [B.tenant, sRoll.donation],
+            )
+          ).rows,
+        ).toEqual([{ posted: false }]);
       }));
 
     it("restores exact prior definitions and drops new helpers when Down SQL runs in a rolled-back transaction", () =>

@@ -1,0 +1,9 @@
+{
+  "reasons": [
+    "D-18, AL-2681: posted-gift entry allocation and pre-post finalization run inside tenant_guard commands under the entered tenant's RLS and gift advisory lock."
+  ],
+  "entries": [
+    "private.book_gift_effect_entries(uuid,uuid,uuid,text,bigint,jsonb,text,boolean) EXECUTE",
+    "private.finalize_preposted_gift_effects(uuid,uuid) EXECUTE"
+  ]
+}
