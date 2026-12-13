@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "@asym/api/admin/contribution-operations/catalog";
 import { QueryProvider } from "@asym/database/providers";
-import * as localeFormat from "@asym/lib/hooks/use-locale-format";
+import {
+  createLocaleFormatters,
+  LocaleFormatProvider,
+} from "@asym/lib/hooks/use-locale-format";
 import {
   cleanup,
   fireEvent,
@@ -100,33 +103,27 @@ describe("ContributionDetailSheet gift calendar date", () => {
   it.each(["UTC", "America/Los_Angeles", "Asia/Bangkok"])(
     "keeps the gift day when the visitor formats dates in %s",
     (timeZone) => {
-      const formatters = localeFormat.createLocaleFormatters(
+      const formatters = createLocaleFormatters(
         { locale: "en-US", timeZone },
         true,
       );
 
-      const formatSpy = vi
-        .spyOn(localeFormat, "useLocaleFormat")
-        .mockReturnValue(formatters);
+      const contribution = {
+        ...boneyardContributionsFixture[0]!,
+        date: "2026-07-01",
+      };
 
-      try {
-        const contribution = {
-          ...boneyardContributionsFixture[0]!,
-          date: "2026-07-01",
-        };
-
-        const view = render(
+      const view = render(
+        <LocaleFormatProvider value={formatters}>
           <ContributionDetailSheet
             contribution={contribution}
             onClose={vi.fn()}
-          />,
-        );
+          />
+        </LocaleFormatProvider>,
+      );
 
-        expect(view.getByText("Wed, Jul 1, 2026")).toBeTruthy();
-        expect(view.queryByText("Tue, Jun 30, 2026")).toBeNull();
-      } finally {
-        formatSpy.mockRestore();
-      }
+      expect(view.getByText("Wed, Jul 1, 2026")).toBeTruthy();
+      expect(view.queryByText("Tue, Jun 30, 2026")).toBeNull();
     },
   );
 });

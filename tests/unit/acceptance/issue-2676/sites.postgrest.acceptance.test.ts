@@ -2,7 +2,7 @@ import { proveOnlyProviderSession } from "../shared/provider-session";
 import { randomUUID } from "node:crypto";
 
 import pg from "pg";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { ALL_SURFACES, HOME_SURFACES, claimSql } from "./site-fixture";
 
@@ -541,7 +541,6 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     async function loadRoutes() {
       if (routes) return routes;
-      const { vi } = await import("vitest");
       vi.doMock("@asym/auth/context", async (original) => ({
         ...(await original<Record<string, unknown>>()),
         getAuthContext: async () =>

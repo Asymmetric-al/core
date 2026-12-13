@@ -13,7 +13,7 @@ import {
 } from "../../src/stripe/connect";
 import { closeStripeTestAccount } from "../fixtures/stripe-test-account-close";
 
-const secret = process.env.STRIPE_SECRET_KEY ?? "";
+const secret = process.env.STRIPE_LIVE_TEST_SECRET_KEY ?? "";
 const optedIn = process.env.STRIPE_LIVE_TESTS === "1";
 
 describe.skipIf(!secret || !optedIn)(

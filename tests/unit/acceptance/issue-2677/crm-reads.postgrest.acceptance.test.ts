@@ -9,8 +9,11 @@ import {
   GET as notes,
   POST as createNote,
 } from "../../../../packages/api/src/admin/crm/notes";
-import * as exportProjection from "../../../../packages/api/src/admin/crm/reports/export-projection";
-import { GET as download } from "../../../../packages/api/src/admin/crm/reports/export";
+import { serializeAdminCrmReportCsv } from "../../../../packages/api/src/admin/crm/reports/export-projection";
+import {
+  createAdminCrmReportExportHandler,
+  GET as download,
+} from "../../../../packages/api/src/admin/crm/reports/export";
 import { GET as report } from "../../../../packages/api/src/admin/crm/reports";
 import { GET as detail } from "../../../../packages/api/src/admin/crm/detail";
 import { GET as relationships } from "../../../../packages/api/src/admin/crm/relationships";
@@ -1423,12 +1426,13 @@ describe.skipIf(!url && process.env.CRM_READ_IT_REQUIRED !== "1")(
           ]);
           const before = await exportAuditCount();
 
-          using serialize = vi.spyOn(
-            exportProjection,
-            "serializeAdminCrmReportCsv",
-          );
+          const serialize = vi.fn(serializeAdminCrmReportCsv);
 
-          const refused = await download(
+          const downloadWithSpy = createAdminCrmReportExportHandler({
+            serialize,
+          });
+
+          const refused = await downloadWithSpy(
             request(
               `/api/admin/crm/reports/export?slice=${slice}&dateFrom=2038-01-10&dateTo=2038-01-10`,
             ),

@@ -1,9 +1,7 @@
-import * as email from "@asym/email";
 import { describe, expect, it, vi } from "vitest";
 
 import { TENANT_A, TENANT_B, recoverableRow } from "./recovery-fixtures";
-import * as crypto from "../../../../../packages/api/src/email/crypto";
-import * as delivery from "../../../../../packages/api/src/email/inbound-delivery";
+import type { storeInboundMessage } from "../../../../../packages/api/src/email/inbound-delivery";
 import { EMAIL_INBOUND_PROCESS_EVENT } from "../../../../../packages/api/src/workflows/events";
 import {
   HandoffAndReleaseError,
@@ -16,7 +14,7 @@ const CLAIM_ID = "55555555-5555-4555-8555-555555555555";
 
 function storedMessage(
   tenant: string,
-): Awaited<ReturnType<typeof delivery.storeInboundMessage>> {
+): Awaited<ReturnType<typeof storeInboundMessage>> {
   return {
     success: true,
     error: null,
@@ -409,35 +407,36 @@ describe("dispatch recovery scan (#289)", () => {
       deferredOutcomeFails: true,
     });
 
-    using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+    const decrypt = vi.fn(() => "");
+    const active = vi.fn(async () => true);
+    const list = vi.fn(async () => [recoveredMail]);
 
-    using active = vi
-      .spyOn(delivery, "isInboundTenantActive")
-      .mockResolvedValue(true);
-
-    using list = vi
-      .spyOn(email, "listReceivedEmails")
-      .mockResolvedValue([recoveredMail]);
-
-    using store = vi
-      .spyOn(delivery, "storeInboundMessage")
+    const store = vi
+      .fn()
       .mockResolvedValueOnce(storedMessage(TENANT_A))
       .mockResolvedValueOnce(storedMessage(TENANT_B));
 
-    using dispatch = vi
-      .spyOn(delivery, "dispatchInboundMessage")
-      .mockImplementation(async (_client, tenant) => ({
-        outcome: "dispatched",
-        request: mapWorkflowDispatchRequestRow(
-          recoverableRow({ id: tenant, tenant_id: tenant }),
-        ),
-        reused: true,
-        error: null,
-        claimReleaseFailed: "refused",
-      }));
+    const dispatch = vi.fn(async (_client: unknown, tenant: string) => ({
+      outcome: "dispatched" as const,
+      request: mapWorkflowDispatchRequestRow(
+        recoverableRow({ id: tenant, tenant_id: tenant }),
+      ),
+      reused: true,
+      error: null,
+      claimReleaseFailed: "refused" as const,
+    }));
 
     await expect(
-      runDispatchRecoveryScan({ client: mock.client }),
+      runDispatchRecoveryScan({
+        client: mock.client,
+        inboundRecovery: {
+          decryptResendApiKey: decrypt,
+          isInboundTenantActive: active,
+          listReceivedEmails: list,
+          storeInboundMessage: store,
+          dispatchInboundMessage: dispatch,
+        },
+      }),
     ).rejects.toHaveProperty("failures", [
       { operation: "release-claim", requestId: TENANT_A },
       { operation: "record-inbound-outcome", settingsId: TENANT_A },
@@ -513,32 +512,33 @@ describe("dispatch recovery scan (#289)", () => {
       deferredInboxes: true,
     });
 
-    using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+    const decrypt = vi.fn(() => "");
+    const active = vi.fn(async () => true);
+    const list = vi.fn(async () => [recoveredMail]);
 
-    using active = vi
-      .spyOn(delivery, "isInboundTenantActive")
-      .mockResolvedValue(true);
-
-    using list = vi
-      .spyOn(email, "listReceivedEmails")
-      .mockResolvedValue([recoveredMail]);
-
-    using store = vi
-      .spyOn(delivery, "storeInboundMessage")
+    const store = vi
+      .fn()
       .mockResolvedValueOnce(storedMessage(TENANT_A))
       .mockResolvedValueOnce(storedMessage(TENANT_B));
 
-    using dispatch = vi
-      .spyOn(delivery, "dispatchInboundMessage")
-      .mockImplementation(async (_client, tenant) => {
-        throw new HandoffAndReleaseError(
-          "request-" + tenant,
-          new Error("handoff unavailable"),
-        );
-      });
+    const dispatch = vi.fn(async (_client: unknown, tenant: string) => {
+      throw new HandoffAndReleaseError(
+        "request-" + tenant,
+        new Error("handoff unavailable"),
+      );
+    });
 
     await expect(
-      runDispatchRecoveryScan({ client: mock.client }),
+      runDispatchRecoveryScan({
+        client: mock.client,
+        inboundRecovery: {
+          decryptResendApiKey: decrypt,
+          isInboundTenantActive: active,
+          listReceivedEmails: list,
+          storeInboundMessage: store,
+          dispatchInboundMessage: dispatch,
+        },
+      }),
     ).rejects.toHaveProperty(
       "failures",
       [TENANT_A, TENANT_B].flatMap((tenant) => [
@@ -562,27 +562,30 @@ describe("dispatch recovery scan (#289)", () => {
       deferredInboxes: true,
     });
 
-    using decrypt = vi.spyOn(crypto, "decryptResendApiKey").mockReturnValue("");
+    const decrypt = vi.fn(() => "");
+    const active = vi.fn(async () => true);
+    const list = vi.fn(async () => [recoveredMail]);
 
-    using active = vi
-      .spyOn(delivery, "isInboundTenantActive")
-      .mockResolvedValue(true);
-
-    using list = vi
-      .spyOn(email, "listReceivedEmails")
-      .mockResolvedValue([recoveredMail]);
-
-    using store = vi
-      .spyOn(delivery, "storeInboundMessage")
+    const store = vi
+      .fn()
       .mockResolvedValueOnce(storedMessage(TENANT_A))
       .mockResolvedValueOnce(storedMessage(TENANT_B));
 
-    using dispatch = vi
-      .spyOn(delivery, "dispatchInboundMessage")
+    const dispatch = vi
+      .fn()
       .mockRejectedValue(new Error("inbound_dispatch_history_failed"));
 
     await expect(
-      runDispatchRecoveryScan({ client: mock.client }),
+      runDispatchRecoveryScan({
+        client: mock.client,
+        inboundRecovery: {
+          decryptResendApiKey: decrypt,
+          isInboundTenantActive: active,
+          listReceivedEmails: list,
+          storeInboundMessage: store,
+          dispatchInboundMessage: dispatch,
+        },
+      }),
     ).rejects.toHaveProperty("failures", [
       { operation: "dispatch-message", messageId: TENANT_A },
       { operation: "dispatch-message", messageId: TENANT_B },

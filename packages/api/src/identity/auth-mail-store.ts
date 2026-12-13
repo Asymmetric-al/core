@@ -204,15 +204,17 @@ export function deliverAuthMail(
   mail: AuthMail,
   anchor: AuthMailAnchor,
   onProviderCall?: () => void,
+  clientOverride?: AdminClient,
 ): Promise<MailOutcome>;
 export async function deliverAuthMail(
   request: AuthMailRequest,
   mail: AuthMail,
   anchor?: AuthMailAnchor,
   onProviderCall?: () => void,
+  clientOverride?: AdminClient,
 ): Promise<MailOutcome> {
   if (!isBareMailbox(request.recipient.email)) return unaddressableMail();
-  const client = adminClient();
+  const client = clientOverride ?? adminClient();
   let source: MailRefusal;
 
   try {
@@ -273,7 +275,10 @@ function invitationDispatchRow(
     .maybeSingle();
 }
 
-export async function handOffMemberInvitation(ref: InvitationDispatchRef) {
+export async function handOffMemberInvitation(
+  ref: InvitationDispatchRef,
+  deps?: { dispatchWithWorkClaim?: typeof dispatchWithWorkClaim },
+) {
   try {
     const client = adminClient();
     const { data, error } = await invitationDispatchRow(client, ref);
@@ -283,7 +288,9 @@ export async function handOffMemberInvitation(ref: InvitationDispatchRef) {
     if (!data || (data.status !== "pending" && data.status !== "failed"))
       return;
 
-    const handoff = await dispatchWithWorkClaim(
+    const dispatchClaim = deps?.dispatchWithWorkClaim ?? dispatchWithWorkClaim;
+
+    const handoff = await dispatchClaim(
       { client },
       mapWorkflowDispatchRequestRow(data as WorkflowDispatchRequestRow),
       "members",

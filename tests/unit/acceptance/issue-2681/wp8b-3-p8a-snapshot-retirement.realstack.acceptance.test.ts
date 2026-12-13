@@ -5,7 +5,6 @@ import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 
-import * as mailProvider from "@asym/email";
 import {
   getRedirectUrl,
   getRewrittenUrl,
@@ -15,6 +14,8 @@ import {
 import { NextRequest } from "next/server";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { encryptResendApiKey } from "../../../../packages/api/src/email/crypto";
 
 import {
   ADMIN_URL,
@@ -39,14 +40,12 @@ import { applyContributionCorrection } from "../../../../packages/api/src/admin/
 import * as receiptDeliveryModule from "../../../../packages/api/src/admin/contribution-operations/receipt-delivery";
 import * as contributionOperationsRoute from "../../../../packages/api/src/admin/contribution-operations/route";
 import * as viewerProjectionModule from "../../../../packages/api/src/admin/contribution-operations/viewer-projection";
-import * as emailCrypto from "../../../../packages/api/src/email/crypto";
 import {
   deliverMail,
   mailClient,
   requestDigest,
 } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
-import * as emailSettingsStore from "../../../../packages/api/src/email/settings-store";
 import * as givingReceipts from "../../../../packages/api/src/giving/receipts";
 import { sessionCookiePolicy } from "../../../../packages/database/session-cookie";
 
@@ -417,6 +416,13 @@ describe.skipIf(!ADMIN_URL)(
             throw error;
           }
 
+          if (sides.length > 0) {
+            await db.query(
+              "DELETE FROM public.tenant_email_settings WHERE tenant_id = ANY($1::uuid[])",
+              [sides.map((side) => side.tenant)],
+            );
+          }
+
           await removeMailSides(db, sides);
         } finally {
           await db.end();
@@ -429,6 +435,17 @@ describe.skipIf(!ADMIN_URL)(
     async function newLegacyGift(label: string) {
       const s = await mailSide(db, label);
       sides.push(s);
+
+      if (!process.env.RESEND_ENCRYPTION_KEY) {
+        process.env.RESEND_ENCRYPTION_KEY = "0123456789abcdef".repeat(4);
+      }
+
+      await db.query(
+        `INSERT INTO public.tenant_email_settings
+           (tenant_id, is_connected, resend_api_key_encrypted, default_from_email, default_from_name)
+         VALUES ($1, true, $2, 'receipts@example.test', 'Org')`,
+        [s.tenant, encryptResendApiKey("re_test_key")],
+      );
       await setReceipt(db, s.gift, "sent");
 
       return s;
@@ -445,35 +462,15 @@ describe.skipIf(!ADMIN_URL)(
 
     function spyMail() {
       const sendSpy = vi
-        .spyOn(mailProvider, "sendEmail")
-        .mockImplementation(async () => ({
-          success: true,
-          messageId: `msg-unexpected-${randomUUID()}`,
-          correlationId: `corr-unexpected-${randomUUID()}`,
-          recipientCount: 1,
-          retryCount: 0,
-        }));
-
-      const settingsSpy = vi
-        .spyOn(emailSettingsStore, "readTenantEmailSettings")
-        .mockResolvedValue({
-          is_connected: true,
-          resend_api_key_encrypted: "enc",
-          default_from_email: "receipts@example.test",
-          default_from_name: "Org",
-          reply_to_email: null,
-        } as never);
-
-      const decryptSpy = vi
-        .spyOn(emailCrypto, "decryptResendApiKey")
-        .mockReturnValue("re_test_key");
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async () => {
+          throw new Error("unexpected provider send");
+        });
 
       return {
         sendSpy,
         restore: () => {
           sendSpy.mockRestore();
-          settingsSpy.mockRestore();
-          decryptSpy.mockRestore();
         },
       };
     }
