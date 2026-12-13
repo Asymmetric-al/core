@@ -10,8 +10,11 @@ interface HostReader {
 
 export function requestHost(request: HostReader): string {
   const header = request.headers.get("host")?.trim();
+
   if (header) return header;
+
   if (request.nextUrl?.host) return request.nextUrl.host;
+
   try {
     return request.url ? new URL(request.url).host : "";
   } catch {
@@ -69,6 +72,7 @@ const ANONYMOUS_API_PATHS = [
   "/api/health/migrations",
   "/api/playwright-ready",
 ] as const;
+
 const GIVING_API_PATHS = ["/api/checkout/config", "/api/donate"] as const;
 const ANONYMOUS_API_PREFIXES = ["/api/media/"] as const;
 
@@ -77,14 +81,19 @@ export function isAnonymousDonorPath(
   givingOpen: boolean,
 ): boolean {
   if (isSessionRootPath(pathname)) return false;
+
   if (underRoot(pathname, "/checkout")) return givingOpen;
+
   if (!underRoot(pathname, "/api")) return true;
+
   if ((ANONYMOUS_API_PATHS as readonly string[]).includes(pathname)) {
     return true;
   }
+
   if ((GIVING_API_PATHS as readonly string[]).includes(pathname)) {
     return givingOpen;
   }
+
   return ANONYMOUS_API_PREFIXES.some(
     (prefix) => pathname.startsWith(prefix) && pathname.length > prefix.length,
   );
@@ -99,11 +108,13 @@ export function isSessionCookie(name: string): boolean {
 
 export function withoutSessionCookies(cookie: string | null): string | null {
   if (!cookie) return null;
+
   const kept = cookie
     .split(";")
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
     .filter((part) => !isSessionCookie(part.split("=")[0] ?? ""));
+
   return kept.length > 0 ? kept.join("; ") : null;
 }
 
@@ -111,15 +122,19 @@ export function anonymousRequest(request: NextRequest): NextRequest {
   const cookie = request.headers.get("cookie");
   const kept = withoutSessionCookies(cookie);
   const bearer = request.headers.has("authorization");
+
   if (kept === cookie && !bearer) return request;
   const headers = new Headers(request.headers);
+
   if (kept === null) headers.delete("cookie");
   else headers.set("cookie", kept);
   headers.delete("authorization");
+
   const hasBody =
     request.method !== "GET" &&
     request.method !== "HEAD" &&
     request.body !== null;
+
   return new NextRequest(request.url, {
     method: request.method,
     headers,

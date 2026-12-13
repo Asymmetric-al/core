@@ -21,6 +21,7 @@ describe("admin sign-in guidance", () => {
       ),
       "utf8",
     );
+
     expect(source).toContain("Access is by invitation.");
     expect(source).not.toContain("reset your password");
     expect(source).toContain(

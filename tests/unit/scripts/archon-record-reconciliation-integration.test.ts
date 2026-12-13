@@ -32,17 +32,21 @@ const state = vi.hoisted(() => ({
   fire: vi.fn(),
   emit: vi.fn(),
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   openRound: () => state.round,
   emit: (value: unknown) => state.emit(value),
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/webhook.mjs", () => ({
   fireRound: (input: unknown) => state.fire(input),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/cleanup-reconciliation.mjs",
   async (importOriginal) => {
     const actual = await importOriginal<typeof cleanupReconciliation>();
+
     return {
       ...actual,
       createCleanupReconciler: (trusted: unknown) =>
@@ -55,12 +59,14 @@ const runId = "run-record-12345678";
 const assignment = "a12-0123456789ab";
 const policyRevision = "c".repeat(64);
 const now = "2026-11-12T02:00:00Z";
+
 const labels = {
   "core.archon.executor": "candidate-check",
   "core.archon.attempt": "01234567-89ab-4cde-8fab-0123456789ab",
   "core.archon.run": runId,
   "core.archon.issue": "12",
 };
+
 const roots: string[] = [];
 
 beforeEach(() => {
@@ -71,8 +77,10 @@ beforeEach(() => {
     deliveryId: "record-integration-delivery",
   });
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
+
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
@@ -81,6 +89,7 @@ function fixture() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-record-integration-")),
   );
+
   roots.push(root);
   const artifacts = path.join(root, "artifacts", runId);
   mkdirSync(path.join(artifacts, "round"), { recursive: true });
@@ -94,6 +103,7 @@ function fixture() {
     JSON.stringify({ run_id: runId, first_failed_node: null, nodes: [] }),
   );
   vi.stubEnv("NODE_OUTCOMES_FILE", outcomesFile);
+
   const value = createAssignment({
     issue: 12,
     assignmentId: assignment,
@@ -106,6 +116,7 @@ function fixture() {
     by: "selector:run-0",
     now,
   });
+
   const claimed = planClaim(
     {
       name: "core/issues/12",
@@ -115,16 +126,19 @@ function fixture() {
     },
     { runId, assignmentId: assignment, policyRevision, now },
   );
+
   const document = {
     name: "core/issues/12",
     revision: 11,
     value: claimed.value,
     lease: { runId, live: true },
   };
+
   const raw = vi.fn(async (): Promise<{ code: number; json: unknown }> => ({
     code: 0,
     json: { id: runId, status: "running", metadata: {}, events: [] },
   }));
+
   const archon = {
     raw,
     get: vi.fn(async (name: string) =>
@@ -147,16 +161,20 @@ function fixture() {
         expect(options.ifRevision).toBe(document.revision);
         document.revision += 1;
         document.value = structuredClone(next);
+
         if (options.lease === "release") document.lease.live = false;
+
         return structuredClone(document);
       },
     ),
   };
+
   const ledger: Record<string, unknown> = {
     claim: { proceed: true },
     "claim-lease": { taken: true },
     context: { ok: true },
   };
+
   state.round = {
     archon,
     issue: 12,
@@ -170,6 +188,7 @@ function fixture() {
     now: () => now,
     ledger: { all: () => ledger, write: vi.fn() },
   };
+
   return { root, artifacts, candidate, document, ledger, raw, outcomesFile };
 }
 
@@ -182,16 +201,21 @@ function docker(
       stderr: new PassThrough(),
       kill: vi.fn(() => true),
     });
+
     queueMicrotask(() => {
       const step = steps.shift();
+
       if (!step || args[4] !== step.operation) {
         child.emit("error", new Error("Missing exact Docker command evidence"));
+
         return;
       }
+
       child.stdout.end(step.stdout ?? "");
       child.stderr.end();
       child.emit("close", step.code ?? 0, null);
     });
+
     return child;
   });
 }
@@ -200,14 +224,17 @@ it.each(["inline", "reference"])(
   "settles %s cleanup through record, the real adapter and the real executor",
   async (source) => {
     const current = fixture();
+
     const receipt = {
       labels,
       stdout: "unchanged receipt",
       cleanupConfirmed: false,
     };
+
     const content = Buffer.from(JSON.stringify(receipt, null, 2) + "\n");
     const file = path.join(current.artifacts, "round", "cleanup-state.json");
     writeFileSync(file, content);
+
     const cleanup = {
       runId,
       assignment,
@@ -224,6 +251,7 @@ it.each(["inline", "reference"])(
             },
           }),
     };
+
     current.ledger["executor-cleanup"] = { cleanup };
     docker([{ operation: "ps" }]);
 
@@ -334,6 +362,7 @@ it.each([false, true])(
   "retains a persisted native hold after a fault-free read (compact: %s)",
   async (compact) => {
     const current = fixture();
+
     const nativeFaults = {
       schema: "core-native-faults/v1",
       runId,
@@ -353,6 +382,7 @@ it.each([false, true])(
           }
         : {}),
     };
+
     current.document.value.nativeFaults = nativeFaults;
 
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
@@ -371,10 +401,13 @@ it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
   "retains native ownership and views for %s real reader evidence",
   async (mode) => {
     const current = fixture();
+
     if (mode === "unavailable")
       current.raw.mockRejectedValue(new Error("offline transport"));
+
     if (mode === "malformed")
       current.raw.mockResolvedValue({ code: 0, json: {} });
+
     if (mode === "wrong-run")
       current.raw.mockResolvedValue({
         code: 0,
@@ -385,6 +418,7 @@ it.each(["unavailable", "malformed", "wrong-run", "malformed-outcomes"])(
           events: [],
         },
       });
+
     if (mode === "malformed-outcomes")
       writeFileSync(current.outcomesFile, "null");
 
@@ -434,6 +468,7 @@ it.each([false, true])(
       }),
     );
     const receipts: unknown[] = [];
+
     for (let index = 0; index < 2; index++) {
       await runCheck({
         config: {
@@ -455,17 +490,21 @@ it.each([false, true])(
             stdout: "complete MCP output",
             stderr: "original diagnostic",
           };
+
           receipts.push(receipt);
+
           return receipt;
         },
       });
     }
+
     for (const file of readdirSync(path.join(current.artifacts, "round")))
       current.ledger[file.slice(0, -5)] = JSON.parse(
         readFileSync(path.join(current.artifacts, "round", file), "utf8"),
       );
     docker(confirmed ? [{ operation: "ps" }, { operation: "ps" }] : []);
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+
     if (confirmed) {
       expect(state.fire).toHaveBeenCalledOnce();
       expect(current.document.lease.live).toBe(false);
@@ -487,6 +526,7 @@ it.each([false, true])(
   "merges a new uncertain attempt into stored cleanup and proves every attempt (%s)",
   async (proveAll) => {
     const current = fixture();
+
     const attempt = (id: string) => ({
       step: "mcp:review",
       runId,
@@ -501,6 +541,7 @@ it.each([false, true])(
         stdout: `original ${id}`,
       },
     });
+
     const first = attempt(labels["core.archon.attempt"]);
     const second = attempt("11234567-89ab-4cde-8fab-0123456789ab");
     current.document.value.cleanup = first;
@@ -516,6 +557,7 @@ it.each([false, true])(
         : [{ operation: "ps" }],
     );
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
+
     if (proveAll) {
       expect(state.spawn).toHaveBeenCalledTimes(2);
       expect(state.fire).toHaveBeenCalledOnce();
@@ -536,6 +578,7 @@ it.each([null, false, 0, "", [], "invalid"])(
   "retains malformed nested cleanup evidence and ownership (%j)",
   async (malformed) => {
     const current = fixture();
+
     const attempt = (id: string) => ({
       step: "mcp:review",
       runId,
@@ -550,11 +593,14 @@ it.each([null, false, 0, "", [], "invalid"])(
         stdout: `original ${id}`,
       },
     });
+
     const second = attempt("11234567-89ab-4cde-8fab-0123456789ab");
+
     const retained = {
       ...attempt(labels["core.archon.attempt"]),
       additionalCleanups: [second, malformed],
     };
+
     current.document.value.cleanup = structuredClone(retained);
     current.document.value.blocker = {
       code: "cleanup-unconfirmed",
@@ -582,6 +628,7 @@ it.each([
   "retains digest-matching but malformed archive evidence (%s/%s)",
   async (source, invalid) => {
     const current = fixture();
+
     const receipt = {
       labels,
       status: "failed",
@@ -589,6 +636,7 @@ it.each([
       reusable: false,
       stdout: "complete original output",
     };
+
     const original = {
       step: "mcp:review",
       runId,
@@ -596,10 +644,12 @@ it.each([
       issue: 12,
       receipt,
     };
+
     const content = Buffer.from(JSON.stringify(receipt, null, 2));
     const file = path.join(current.artifacts, "round", "cleanup-state.json");
     writeFileSync(file, content);
     const { receipt: _receipt, ...identity } = original;
+
     const reference = {
       ...identity,
       receiptReference: {
@@ -615,6 +665,7 @@ it.each([
             : labels,
       },
     };
+
     current.document.value.cleanup =
       source === "stored"
         ? { ...original, additionalCleanups: [reference] }
@@ -623,6 +674,7 @@ it.each([
       code: "cleanup-unconfirmed",
       route: "oracle",
     };
+
     if (source === "incoming") current.ledger.freeze = { cleanup: reference };
     docker([{ operation: "ps" }, { operation: "ps" }]);
     await import("../../../scripts/archon-factory/pack/deliver/scripts/record.ts");
@@ -637,6 +689,7 @@ it.each([
 
 it("confirms both inline and valid archived evidence before advancing", async () => {
   const current = fixture();
+
   const receipt = {
     labels,
     status: "failed",
@@ -644,6 +697,7 @@ it("confirms both inline and valid archived evidence before advancing", async ()
     reusable: false,
     stdout: "complete original output",
   };
+
   const original = {
     step: "mcp:review",
     runId,
@@ -651,10 +705,12 @@ it("confirms both inline and valid archived evidence before advancing", async ()
     issue: 12,
     receipt,
   };
+
   const content = Buffer.from(JSON.stringify(receipt, null, 2));
   const file = path.join(current.artifacts, "round", "cleanup-state.json");
   writeFileSync(file, content);
   const { receipt: _receipt, ...identity } = original;
+
   const reference = {
     ...identity,
     receiptReference: {
@@ -664,6 +720,7 @@ it("confirms both inline and valid archived evidence before advancing", async ()
       labels,
     },
   };
+
   current.document.value.cleanup = original;
   current.ledger.freeze = { cleanup: reference };
   docker([{ operation: "ps" }, { operation: "ps" }]);
@@ -678,6 +735,7 @@ it.each(["labels", "path", "bytes"])(
   "keeps an oversized cleanup held when its inline receipt conflicts with its own reference (%s)",
   async (invalid) => {
     const current = fixture();
+
     const receipt = {
       labels,
       status: "failed",
@@ -685,7 +743,9 @@ it.each(["labels", "path", "bytes"])(
       reusable: false,
       stdout: "x".repeat(70_000),
     };
+
     const content = Buffer.from(JSON.stringify(receipt, null, 2));
+
     const conflicting = {
       path:
         invalid === "path"
@@ -701,6 +761,7 @@ it.each(["labels", "path", "bytes"])(
             }
           : labels,
     };
+
     current.ledger.freeze = {
       cleanup: {
         step: "freeze",

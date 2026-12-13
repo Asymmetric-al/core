@@ -151,6 +151,7 @@ function adminClientWithResult(
   error: { message: string } | null,
 ) {
   const rpc = vi.fn().mockResolvedValue({ data, error });
+
   return {
     rpc,
     supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
@@ -225,9 +226,11 @@ describe("Eve model-policy blocked mutation sentinels", () => {
     const { supabaseAdmin } = adminClientWithResult(null, {
       message: "eve_model_policy_changes_blocked",
     });
+
     const activation = mutationCases().find(
       ({ rpcName }) => rpcName === "activate_eve_model_policy",
     );
+
     if (!activation) throw new Error("missing activation mutation test case");
 
     const rejection = await activation

@@ -10,10 +10,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument,
@@ -27,6 +29,7 @@ const A = {
   assignmentId: "00000000-0000-4000-8000-000000000101",
   addressPrefix: "/00000000-0000-0000-0000-000000000001",
 };
+
 const B = {
   ...A,
   tenantId: "00000000-0000-0000-0000-000000000002",
@@ -36,6 +39,7 @@ const B = {
 
 async function load() {
   vi.resetModules();
+
   return import("../../../../packages/database/document-scope");
 }
 
@@ -45,6 +49,7 @@ function ScopeProbe({
   useDocumentScope: () => { tenantId: string } | null;
 }) {
   const scope = useDocumentScope();
+
   return <p>{`tenant ${scope?.tenantId ?? "none"}`}</p>;
 }
 
@@ -65,6 +70,7 @@ describe("DocumentScopeProvider", () => {
   it("gives the subtree, and module code in the browser, the document's scope", async () => {
     const { DocumentScopeProvider, getDocumentScope, useDocumentScope } =
       await load();
+
     expect(getDocumentScope()).toBeNull();
 
     render(
@@ -90,6 +96,7 @@ describe("DocumentScopeProvider", () => {
     async (_label, changed) => {
       const { DocumentScopeProvider, getDocumentScope, useDocumentScope } =
         await load();
+
       const { rerender } = render(
         <DocumentScopeProvider scope={A}>
           <ScopeProbe useDocumentScope={useDocumentScope} />
@@ -111,11 +118,13 @@ describe("DocumentScopeProvider", () => {
 
   it("does the same when a later mount in the document brings another scope", async () => {
     const { DocumentScopeProvider, useDocumentScope } = await load();
+
     const first = render(
       <DocumentScopeProvider scope={A}>
         <ScopeProbe useDocumentScope={useDocumentScope} />
       </DocumentScopeProvider>,
     );
+
     first.unmount();
 
     render(
@@ -136,6 +145,7 @@ describe("the scope belongs to its tenant segment", () => {
   it("getDocumentScope returns null once the address leaves the segment, as useDocumentScope does there", async () => {
     const { DocumentScopeProvider, getDocumentScope, isDocumentScopeFixed } =
       await load();
+
     render(
       <DocumentScopeProvider scope={A}>
         <p>page</p>
@@ -164,6 +174,7 @@ describe("the scope belongs to its tenant segment", () => {
       window.history.pushState(null, "", inside);
       expect(getDocumentScope(), inside).toEqual(A);
     }
+
     expect(reloadDocument).not.toHaveBeenCalled();
   });
 
@@ -183,12 +194,15 @@ describe("the scope belongs to its tenant segment", () => {
 describe("on the server", () => {
   it("renders with the scope it is given and fixes nothing shared between requests", async () => {
     const { DocumentScopeProvider, useDocumentScope } = await load();
+
     const windowDescriptor = Object.getOwnPropertyDescriptor(
       globalThis,
       "window",
     );
+
     // Server rendering has no window.
     Reflect.deleteProperty(globalThis, "window");
+
     try {
       expect(
         renderToString(
@@ -207,6 +221,7 @@ describe("on the server", () => {
     } finally {
       Object.defineProperty(globalThis, "window", windowDescriptor!);
     }
+
     expect(reloadDocument).not.toHaveBeenCalled();
   });
 });

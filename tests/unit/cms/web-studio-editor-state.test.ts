@@ -128,10 +128,12 @@ describe("Web Studio editor state adapter", () => {
         previewURL: "/web-studio/preview/pages/42",
         ...input,
       });
+
       const editing = items.find((item) => item.id === "editing")!;
       const publication = items.find((item) => item.id === "publication")!;
       expect(publication.label).not.toBe(editing.label);
       expect(publication.description).not.toMatch(/depends on/);
+
       return publication;
     };
 
@@ -208,6 +210,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     });
+
     expect(
       glanceNativeDocumentStateItems(published).map((item) => item.label),
     ).toEqual(["Public"]);
@@ -221,6 +224,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: null,
       unpublishedVersionCount: 0,
     });
+
     expect(
       glanceNativeDocumentStateItems(unsaved).map((item) => item.label),
     ).toEqual(["Editors only", "Save first"]);
@@ -234,6 +238,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: null,
       unpublishedVersionCount: 0,
     });
+
     expect(glanceNativeDocumentStateItems(direct)).toEqual([]);
   });
 
@@ -254,6 +259,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: null,
       unpublishedVersionCount: 0,
     } as never);
+
     expect(editedNav.find((item) => item.id === "publication")).toMatchObject({
       label: "Older version public",
       tone: "warning",
@@ -275,6 +281,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: null,
       unpublishedVersionCount: 0,
     } as never);
+
     expect(currentNav.find((item) => item.id === "publication")).toMatchObject({
       label: "Public",
       tone: "success",
@@ -294,6 +301,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     });
+
     const pub = autoWithdrawn.find((item) => item.id === "publication");
     expect(pub).toMatchObject({
       label: "Withdrawn automatically",
@@ -315,6 +323,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     });
+
     expect(
       manualWithdrawn.find((item) => item.id === "publication"),
     ).toMatchObject({
@@ -329,6 +338,7 @@ describe("Web Studio editor state adapter", () => {
       coreHead: { status: "live", reach: "listed", sourceVersionId: "v1" },
       coreHeadStatus: "unavailable",
     });
+
     expect(primary.label).not.toBe("Published");
     expect(primary.label).toBe("Publication state unconfirmed");
     expect(primary.tone).toBe("warning");
@@ -343,6 +353,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 1,
     });
+
     const editing = items.find((item) => item.id === "editing")!;
     const publication = items.find((item) => item.id === "publication")!;
     expect(editing.label).not.toBe("Published");
@@ -363,12 +374,15 @@ describe("Web Studio editor state adapter", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     });
+
     const withdrawnEditing = withdrawnItems.find(
       (item) => item.id === "editing",
     )!;
+
     const withdrawnPublication = withdrawnItems.find(
       (item) => item.id === "publication",
     )!;
+
     expect(withdrawnEditing).toMatchObject({
       label: withdrawnPublication.label,
       tone: withdrawnPublication.tone,
@@ -385,12 +399,15 @@ describe("Web Studio editor state adapter", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     });
+
     const noHeadPageEditing = noHeadPageItems.find(
       (item) => item.id === "editing",
     )!;
+
     const noHeadPagePublication = noHeadPageItems.find(
       (item) => item.id === "publication",
     )!;
+
     expect(noHeadPageEditing).toMatchObject({
       label: noHeadPagePublication.label,
       tone: noHeadPagePublication.tone,
@@ -410,12 +427,15 @@ describe("Web Studio editor state adapter", () => {
       previewURL: null,
       unpublishedVersionCount: 0,
     });
+
     const noHeadNavEditing = noHeadNavItems.find(
       (item) => item.id === "editing",
     )!;
+
     const noHeadNavPublication = noHeadNavItems.find(
       (item) => item.id === "publication",
     )!;
+
     expect(noHeadNavEditing).toMatchObject({
       label: noHeadNavPublication.label,
       tone: noHeadNavPublication.tone,
@@ -434,6 +454,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: null,
       unpublishedVersionCount: 0,
     });
+
     expect(directItems.find((item) => item.id === "editing")?.label).toBe(
       "Saved",
     );
@@ -450,6 +471,7 @@ describe("Web Studio editor state adapter", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     });
+
     expect(loadingItems.find((item) => item.id === "editing")?.label).toBe(
       "Draft saved",
     );
@@ -478,12 +500,15 @@ describe("describeUnpublishedVersions", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     } as never);
+
     expect(unavailable.find((item) => item.id === "editing")?.label).toBe(
       "Autosaved draft",
     );
+
     const unavailablePub = unavailable.find(
       (item) => item.id === "publication",
     )!;
+
     expect(unavailablePub.label).toBe("Publication state unavailable");
     expect(unavailablePub.tone).toBe("warning");
     expect(unavailablePub.label).not.toBe("Editors only");
@@ -498,6 +523,7 @@ describe("describeUnpublishedVersions", () => {
       previewURL: "/web-studio/preview/pages/42",
       unpublishedVersionCount: 0,
     } as never);
+
     const loadingPub = loading.find((item) => item.id === "publication")!;
     expect(loadingPub.label).toBe("Checking publication state");
     expect(loadingPub.label).not.toBe("Editors only");

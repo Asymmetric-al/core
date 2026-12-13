@@ -12,6 +12,7 @@ describe("applyCrmViewSettingsPatch", () => {
       columns: { designation: false },
       filtersSort: { sortDirection: "asc" as const },
     };
+
     expect(applyCrmViewSettingsPatch(existing, {})).toEqual(existing);
   });
 
@@ -20,6 +21,7 @@ describe("applyCrmViewSettingsPatch", () => {
       { columns: { designation: false, statusLine: true } },
       { columns: { designation: true } },
     );
+
     expect(result.columns).toEqual({ designation: true });
   });
 
@@ -31,6 +33,7 @@ describe("applyCrmViewSettingsPatch", () => {
       },
       { filtersSort: null },
     );
+
     expect(result).toEqual({ columns: { designation: false } });
     expect("filtersSort" in result).toBe(false);
   });
@@ -39,11 +42,13 @@ describe("applyCrmViewSettingsPatch", () => {
     const set = applyCrmViewSettingsPatch(null, {
       delegatedManagerProfileIds: ["lead-1", "lead-2"],
     });
+
     expect(set.delegatedManagerProfileIds).toEqual(["lead-1", "lead-2"]);
 
     const cleared = applyCrmViewSettingsPatch(set, {
       delegatedManagerProfileIds: null,
     });
+
     expect("delegatedManagerProfileIds" in cleared).toBe(false);
   });
 

@@ -97,6 +97,7 @@ describe("donor portal gift recipient", () => {
       pledges: [],
       feedPreferences: null,
     } as unknown as SnapshotInput);
+
     expect(snapshot.donations[0]?.missionary).toEqual({
       id: "m",
       name: "Nairobi Water Wells",
@@ -111,6 +112,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
     worker_public_name: name,
     profile: { id: "worker-profile", avatar_url: null },
   });
+
   const pledgeRow = (id: string, missionary: ReturnType<typeof worker>) => ({
     id,
     amount: 1_000,
@@ -173,6 +175,7 @@ describe("donor portal worker names (AL-2678 r1)", () => {
       ],
       feedPreferences: null,
     } as unknown as SnapshotInput);
+
     expect(
       snapshot.donations.map((g) => [
         g.id,
@@ -381,6 +384,7 @@ describe("donor portal model", () => {
       fund: null,
       missionary: null,
     };
+
     const snapshot = buildDonorPortalSnapshot({
       now: new Date("2026-05-15T00:00:00.000Z"),
       profile: {
@@ -516,6 +520,7 @@ describe("donor portal model", () => {
         email: "   ",
       },
     });
+
     expect(partsFallback.profile.displayName).toBe("Ada");
     expect(partsFallback.profile.email).toBeNull();
 
@@ -533,6 +538,7 @@ describe("donor portal model", () => {
         email: "   ",
       },
     });
+
     expect(defaultFallback.profile.displayName).toBe("Donor");
     expect(defaultFallback.profile.email).toBeNull();
   });

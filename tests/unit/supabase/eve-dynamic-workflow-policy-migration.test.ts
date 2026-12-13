@@ -7,14 +7,17 @@ const migrationPath = path.resolve(
   import.meta.dirname,
   "../../../supabase/migrations/20260718074651_eve_dynamic_workflow_policy.sql",
 );
+
 const activeRunsGuardPath = path.resolve(
   import.meta.dirname,
   "../../../supabase/migrations/20260802160104_eve_runtime_active_runs_guard.sql",
 );
+
 const unclassifiedConstraintsPath = path.resolve(
   import.meta.dirname,
   "../../../supabase/migrations/20260802160053_eve_policy_decision_unclassified_constraints.sql",
 );
+
 const migrationsDirectory = path.resolve(
   import.meta.dirname,
   "../../../supabase/migrations",
@@ -76,9 +79,11 @@ describe("Eve dynamic workflow policy migration", () => {
     const activeRunsCheck = sql.indexOf(
       "governance.kill_switch_state ->> 'active_runs'",
     );
+
     const budgetConsumption = sql.indexOf(
       "used_requests = used_requests + action_row.request_cost",
     );
+
     expect(activeRunsCheck).toBeGreaterThan(-1);
     expect(budgetConsumption).toBeGreaterThan(activeRunsCheck);
     expect(sql).toContain("tenant_id, budget_id, window_started_at");
@@ -113,12 +118,15 @@ describe("Eve dynamic workflow policy migration", () => {
 
   it("accepts unclassified decisions before the RPC and validates later", async () => {
     const migrationNames = await readdir(migrationsDirectory);
+
     const constraintMigration = migrationNames.find((name) =>
       name.endsWith("_eve_policy_decision_unclassified_constraints.sql"),
     );
+
     const rpcMigration = migrationNames.find((name) =>
       name.endsWith("_eve_runtime_active_runs_guard.sql"),
     );
+
     const validationMigration = migrationNames.find((name) =>
       name.endsWith(
         "_eve_policy_decision_unclassified_constraint_validation.sql",
@@ -135,10 +143,12 @@ describe("Eve dynamic workflow policy migration", () => {
       path.join(migrationsDirectory, constraintMigration!),
       "utf8",
     );
+
     const rpcSql = await readFile(
       path.join(migrationsDirectory, rpcMigration!),
       "utf8",
     );
+
     const validationSql = await readFile(
       path.join(migrationsDirectory, validationMigration!),
       "utf8",

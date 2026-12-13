@@ -111,6 +111,7 @@ function buildSupabaseMock(
   const mock = {
     from: vi.fn((table: string) => {
       const handler = tableHandlers[table];
+
       if (!handler) {
         throw new Error(`Unexpected table in mock: ${table}`);
       }
@@ -118,6 +119,7 @@ function buildSupabaseMock(
       if (!insertCalls[table]) {
         insertCalls[table] = [];
       }
+
       if (!selectCalls[table]) {
         selectCalls[table] = [];
       }
@@ -128,6 +130,7 @@ function buildSupabaseMock(
       chain.select = vi.fn(() => chain);
       chain.insert = vi.fn((row: unknown) => {
         insertCalls[table].push(row as unknown[]);
+
         return chain;
       });
       chain.update = vi.fn(() => chain);
@@ -162,14 +165,17 @@ describe("stageGiftFromStripeDonation resilience", () => {
           if (table === "staged_gift_allocations") {
             allocationsInsertCount += 1;
           }
+
           return chain;
         });
 
         chain.single = vi.fn(() => {
           if (table === "staged_gifts") {
             stagedGiftsCallCount += 1;
+
             return Promise.resolve({ data: stagedGiftDbRow, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -178,14 +184,18 @@ describe("stageGiftFromStripeDonation resilience", () => {
             // The retry finds the gift the first delivery staged.
             return Promise.resolve({ data: stagedGiftDbRow, error: null });
           }
+
           if (table === "staged_gift_allocations") {
             allocationsCallCount += 1;
+
             // No allocation rows exist yet — repair needed
             return Promise.resolve({ data: null, error: null });
           }
+
           if (table === "staged_gift_audit_events") {
             return Promise.resolve({ data: null, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -216,6 +226,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
           if (table === "staged_gift_allocations") {
             allocationsInsertCount += 1;
           }
+
           return chain;
         });
 
@@ -228,6 +239,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
             // Gift already exists
             return Promise.resolve({ data: stagedGiftDbRow, error: null });
           }
+
           if (table === "staged_gift_allocations") {
             // Allocation already exists
             return Promise.resolve({
@@ -235,6 +247,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
               error: null,
             });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -264,6 +277,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
           if (table === "staged_gift_allocations") {
             allocationsInsertCount += 1;
           }
+
           return chain;
         });
 
@@ -275,12 +289,14 @@ describe("stageGiftFromStripeDonation resilience", () => {
           if (table === "staged_gifts") {
             return Promise.resolve({ data: stagedGiftDbRow, error: null });
           }
+
           if (table === "staged_gift_allocations") {
             return Promise.resolve({
               data: { id: "alloc-reviewed-split" },
               error: null,
             });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -310,6 +326,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
           if (table === "staged_gift_allocations") {
             allocationsInsertCount += 1;
           }
+
           return chain;
         });
 
@@ -320,6 +337,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
               error: null,
             });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -330,10 +348,13 @@ describe("stageGiftFromStripeDonation resilience", () => {
               error: null,
             });
           }
+
           if (table === "staged_gift_allocations") {
             allocationsCallCount += 1;
+
             return Promise.resolve({ data: null, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -342,6 +363,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
     } as never;
 
     const zeroDonation = { ...baseDonation, amount: 0 };
+
     const result = await stageGiftFromStripeDonation({
       ...baseStageInput,
       donation: zeroDonation,
@@ -365,13 +387,16 @@ describe("stageGiftFromStripeDonation resilience", () => {
         chain.insert = vi.fn(() => {
           if (table === "staged_gift_audit_events") {
             auditInsertAttempted = true;
+
             // The audit insert is awaited directly, not chained.
             const failResult = {
               data: null,
               error: { message: "audit write failed" },
             };
+
             return Promise.resolve(failResult);
           }
+
           return chain;
         });
 
@@ -379,6 +404,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
           if (table === "staged_gifts") {
             return Promise.resolve({ data: stagedGiftDbRow, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -387,10 +413,12 @@ describe("stageGiftFromStripeDonation resilience", () => {
             // No existing gift — fresh insert path
             return Promise.resolve({ data: null, error: null });
           }
+
           if (table === "staged_gift_allocations") {
             // No existing allocation
             return Promise.resolve({ data: null, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -427,6 +455,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
               error: { message: "duplicate key value", code: "23505" },
             });
           }
+
           return chain;
         });
 
@@ -434,6 +463,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
           if (table === "staged_gifts") {
             return Promise.resolve({ data: stagedGiftDbRow, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -442,10 +472,12 @@ describe("stageGiftFromStripeDonation resilience", () => {
             // Gift already exists (concurrent winner inserted it).
             return Promise.resolve({ data: stagedGiftDbRow, error: null });
           }
+
           if (table === "staged_gift_allocations") {
             // No allocation visible yet — both workers pass the read check.
             return Promise.resolve({ data: null, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -476,6 +508,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
             // Insert succeeded (no error) but returned null data
             return Promise.resolve({ data: null, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 
@@ -484,6 +517,7 @@ describe("stageGiftFromStripeDonation resilience", () => {
             // No existing gift
             return Promise.resolve({ data: null, error: null });
           }
+
           return Promise.resolve({ data: null, error: null });
         });
 

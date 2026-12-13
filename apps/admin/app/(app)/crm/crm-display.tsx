@@ -45,9 +45,11 @@ const NETWORK_FAILURE_MESSAGE =
  */
 export function crmLoadErrorMessage(error: Error): string {
   const message = error.message.trim();
+
   if (NETWORK_FAILURE_MESSAGE.test(message)) {
     return "Check your connection, then retry.";
   }
+
   return !message || /^failed to load\b/i.test(message)
     ? CRM_LOAD_ERROR_NEXT_STEP
     : message;
@@ -56,6 +58,7 @@ export function crmLoadErrorMessage(error: Error): string {
 /** A read the server refused for lack of staff CRM access. */
 export function isCrmPermissionError(error: Error | null | undefined) {
   const message = error?.message.toLowerCase() ?? "";
+
   return message.includes("forbidden") || message.includes("unauthorized");
 }
 
@@ -69,6 +72,7 @@ export function crmPanelError(
   { resource, onRetry }: { resource: string; onRetry: () => void },
 ): { title: string; message: string; onRetry?: () => void } | null {
   if (!error) return null;
+
   if (isCrmPermissionError(error)) {
     return {
       title: "Access required",
@@ -76,6 +80,7 @@ export function crmPanelError(
         "Your account doesn't have staff access to this organization's CRM. Ask an administrator for access.",
     };
   }
+
   return {
     title: `Couldn't load ${resource}`,
     message: crmLoadErrorMessage(error),
@@ -87,22 +92,26 @@ export function crmPanelError(
 export function formatCrmDate(value: string | null | undefined): string | null {
   if (!value) return null;
   const date = parseISO(value);
+
   return isValid(date) ? format(date, "MMM d, yyyy") : null;
 }
 
 /** "individual" -> "Individual", "at_risk" -> "At risk". */
 export function toCrmLabel(value: string): string {
   const spaced = value.replace(/[_-]+/g, " ").trim();
+
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
 /** Two-letter initials for avatar fallbacks. */
 export function crmInitials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
+
   const letters =
     parts.length > 1
       ? `${parts[0]![0]}${parts[parts.length - 1]![0]}`
       : (parts[0]?.slice(0, 2) ?? "");
+
   return letters.toUpperCase() || "?";
 }
 
@@ -123,6 +132,7 @@ export function normalizeCrmVocabulary(
     .split(/[\s_-]+/)
     .filter(Boolean)
     .join("_");
+
   return key || null;
 }
 
@@ -171,7 +181,9 @@ export function CrmStatusBadge({
   status: string | null | undefined;
 }) {
   const key = normalizeCrmVocabulary(status);
+
   if (!key) return <CrmEmptyValue />;
+
   return (
     <Badge variant={LIFECYCLE_BADGE_VARIANT[key] ?? "outline"}>
       {toCrmLabel(key)}
@@ -253,7 +265,9 @@ export type CrmRecordOwner =
 
 export function crmRecordOwner(record: CrmGridRow): CrmRecordOwner {
   const name = record.assignedMissionaryName?.trim();
+
   if (name) return { status: "named", label: name };
+
   return record.ownerAssignmentId?.trim()
     ? { status: "unavailable", label: "Assigned (name unavailable)" }
     : { status: "none", label: null };
@@ -293,17 +307,21 @@ export function CrmSkipLink({
 }) {
   const skip = (event: MouseEvent<HTMLAnchorElement>) => {
     const frame = document.getElementById(targetId);
+
     if (!frame) return;
     event.preventDefault();
+
     const target =
       frame.querySelector<HTMLElement>(
         `[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}], [${CRM_RECORD_OPEN_ATTRIBUTE}]`,
       ) ??
       frame.querySelector<HTMLElement>('input[role="searchbox"]') ??
       frame;
+
     frame.scrollIntoView?.({ block: "start" });
     target.focus({ preventScroll: true });
   };
+
   return (
     <a
       href={`#${targetId}`}

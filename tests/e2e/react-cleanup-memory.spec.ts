@@ -10,9 +10,11 @@ import { expect, test } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string;
 let javascript: string;
 let css: string;
@@ -55,9 +57,11 @@ for (const width of [320, 1280])
       }, testInfo) => {
         const errors: string[] = [],
           requests: string[] = [];
+
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", (route) => {
           requests.push(route.request().url());
+
           return route.abort();
         });
         await page.setViewportSize({ width, height: 900 });
@@ -68,6 +72,7 @@ for (const width of [320, 1280])
         await page.addStyleTag({ content: css });
         await page.evaluate(() => {
           const timestamp = "2026-10-06T00:00:00.000Z";
+
           const view = {
             requestId: "synthetic",
             entries: [
@@ -89,17 +94,20 @@ for (const width of [320, 1280])
             history: [],
             settings: [],
           };
+
           Reflect.set(globalThis, "__MEMORY_VIEW__", view);
           Reflect.set(globalThis, "__MEMORY_REQUESTS__", []);
           globalThis.fetch = async (input, init) => {
             if (String(input) !== "/api/admin/eve/admin-memory")
               throw new Error("Unexpected fixture request");
+
             if (!init?.method)
               return Response.json(Reflect.get(globalThis, "__MEMORY_VIEW__"));
             Reflect.get(globalThis, "__MEMORY_REQUESTS__").push({
               method: init.method,
               body: JSON.parse(String(init.body)),
             });
+
             return await new Promise<Response>((resolve) =>
               Reflect.set(globalThis, "__MEMORY_RESOLVE__", resolve),
             );
@@ -120,10 +128,12 @@ for (const width of [320, 1280])
         await page
           .getByLabel("Advisory context", { exact: true })
           .fill("Use the shared design system.");
+
         const add = page.getByRole("button", {
           name: "Add private memory",
           exact: true,
         });
+
         await add.focus();
         await page.keyboard.press("Enter");
         await expect(
@@ -158,9 +168,11 @@ for (const width of [320, 1280])
         ).toBeVisible();
         await page.evaluate(() => {
           const view = Reflect.get(globalThis, "__MEMORY_VIEW__");
+
           const submitted = Reflect.get(globalThis, "__MEMORY_REQUESTS__")
             .filter((x: { method: string }) => x.method === "POST")
             .at(-1).body;
+
           const entry = {
             ...view.entries[0],
             id: "entry-2",
@@ -168,6 +180,7 @@ for (const width of [320, 1280])
             content: submitted.content,
             category: submitted.category,
           };
+
           const stored = { ...view, entries: [entry, ...view.entries] };
           Reflect.set(globalThis, "__MEMORY_VIEW__", stored);
           Reflect.get(
@@ -179,16 +192,20 @@ for (const width of [320, 1280])
           page.getByText("Private memory change saved.", { exact: true }),
         ).toBeVisible();
         await expect(page.getByLabel("Title", { exact: true })).toHaveValue("");
+
         const remove = page.getByRole("button", {
           name: "Delete: Shared conventions",
           exact: true,
         });
+
         await remove.focus();
         await page.keyboard.press("Enter");
+
         const confirm = page.getByRole("button", {
           name: "Confirm delete",
           exact: true,
         });
+
         await expect(confirm).toBeVisible();
         await confirm.focus();
         await page.keyboard.press("Enter");

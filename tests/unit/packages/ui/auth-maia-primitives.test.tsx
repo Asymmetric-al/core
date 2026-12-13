@@ -46,6 +46,7 @@ describe("auth primitives on base-maia owners", () => {
         <AuthMessage tone="error">Wrong password</AuthMessage>
       </AuthCard>,
     );
+
     expect(container.querySelector('[data-slot="card"]')).not.toBeNull();
     expect(container.querySelector('[data-slot="input"]')).not.toBeNull();
     expect(container.querySelector('[data-slot="label"]')).not.toBeNull();
@@ -97,6 +98,7 @@ describe("sign-in card", () => {
     renderFullLogin({ error: "Invalid login credentials" });
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toBe("Invalid login credentials");
+
     for (const field of [
       screen.getByLabelText("Email"),
       screen.getByLabelText("Password"),
@@ -124,6 +126,7 @@ describe("demo-only card", () => {
     const { container } = render(
       <DemoOnlyLoginCard title="Sign in" onDemoLogin={vi.fn()} />,
     );
+
     expect(screen.getByRole("button", { name: "Demo access" })).toBeTruthy();
     expect(container.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
   });

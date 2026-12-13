@@ -165,6 +165,7 @@ describe("Mission Control payment accounts screen", () => {
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
+
     mocks.ownApiFetch
       .mockResolvedValueOnce(accounts())
       .mockResolvedValueOnce(
@@ -344,12 +345,15 @@ describe("Mission Control payment accounts screen", () => {
     render(<PaymentAccountsPage />);
 
     await screen.findByText("GiveHope Organization");
+
     const taxIdInput = screen.getByLabelText(
       "Tax identifier",
     ) as HTMLInputElement;
+
     const taxReasonInput = screen.getByLabelText(
       "Tax ID audit reason",
     ) as HTMLInputElement;
+
     const saveButton = screen.getByRole("button", { name: "Save tax ID" });
 
     expect(taxIdInput.value).toBe("11-1111111");

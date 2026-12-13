@@ -34,6 +34,7 @@ function renderItem(isActive: boolean) {
       onDelete={() => {}}
     />,
   );
+
   return { onSelect };
 }
 
@@ -59,17 +60,21 @@ describe("SavedViewItem", () => {
     expect(apply.hasAttribute("aria-current")).toBe(false);
     expect(apply.getAttribute("data-variant")).toBe("outline");
     expect(apply.getAttribute("data-size")).toBe("sm");
+
     const actions = screen.getByRole("button", {
       name: "Saved view actions for Open receipts",
     });
+
     expect(actions.getAttribute("data-size")).toBe("icon-sm");
   });
 
   it("gives the actions trigger a 44px touch target on coarse pointers only", async () => {
     renderItem(false);
+
     const actions = screen.getByRole("button", {
       name: "Saved view actions for Open receipts",
     });
+
     const group = actions.closest("[data-slot='button-group']")!;
     const sizes = await touchTargetSizes(actions, group);
     expect(sizes.coarse.minWidth).toBeGreaterThanOrEqual(44);

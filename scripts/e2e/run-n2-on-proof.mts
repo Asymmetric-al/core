@@ -32,6 +32,7 @@ export interface ProofPorts {
 
 export function proofPorts(env: NodeJS.ProcessEnv = process.env): ProofPorts {
   const front = Number(env.N2_ON_FRONT_PORT ?? 25410);
+
   return {
     front,
     admin: Number(env.N2_ON_ADMIN_PORT ?? front + 1),
@@ -53,10 +54,13 @@ export function stackValuesFromStatus(
   workdirVariable = "N2_ON_SUPABASE_WORKDIR",
 ): StackValues {
   const reported: Record<string, string> = {};
+
   for (const line of output.split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
+
     if (match) reported[match[1]!] = match[2]!;
   }
+
   const missing = [
     "API_URL",
     "ANON_KEY",
@@ -64,11 +68,13 @@ export function stackValuesFromStatus(
     "SECRET_KEY",
     "DB_URL",
   ].filter((name) => !reported[name]);
+
   if (missing.length > 0) {
     throw new Error(
       `the local Supabase stack did not report ${missing.join(", ")}; start it with \`bun run supabase -- start --workdir <scratch copy>\` and set ${workdirVariable}`,
     );
   }
+
   const values = {
     apiUrl: reported.API_URL!,
     anonKey: reported.ANON_KEY!,
@@ -76,12 +82,15 @@ export function stackValuesFromStatus(
     secretKey: reported.SECRET_KEY!,
     dbUrl: reported.DB_URL!,
   };
+
   if (!isLoopbackDatabaseUrl(values.dbUrl)) {
     throw new Error("the stack's database is not on this machine");
   }
+
   if (!["127.0.0.1", "localhost"].includes(new URL(values.apiUrl).hostname)) {
     throw new Error("the stack's API is not on this machine");
   }
+
   return values;
 }
 
@@ -110,6 +119,7 @@ export function appEnvironment(
   base: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
   const front = `http://${NAME_A}:${ports.front}`;
+
   return {
     ...base,
     CORE_SERVE_UNDER_PATHS: "1",
@@ -150,6 +160,7 @@ export function serverEnvironment(
       FRONT_STAMP_KEY_MISSIONARY: secrets.missionaryStampKey,
     };
   }
+
   if (app === "admin") {
     return {
       ...env,
@@ -157,6 +168,7 @@ export function serverEnvironment(
       OPERATIONS_NAMES: new URL(env.FRONT_ADMIN_ORIGIN ?? "").host,
     };
   }
+
   return { ...env, FRONT_STAMP_KEY: secrets.missionaryStampKey };
 }
 
@@ -227,13 +239,16 @@ export function readProofSeed(query: (statement: string) => string): ProofSeed {
   const seed = {} as ProofSeed;
   SEED_LOOKUPS.forEach(([key, what], index) => {
     const value = values[index]?.trim();
+
     if (!value) {
       throw new Error(
         `the scratch database has no ${what}; reset the stack from the seed`,
       );
     }
+
     seed[key] = value;
   });
+
   return seed;
 }
 
@@ -247,12 +262,14 @@ export function scratchRowsSql(seed: ProofSeed): string {
     [seed.tenantB, "staff", "development"],
     [seed.tenantB, "missionary", null],
   ];
+
   const values = rows
     .map(
       ([tenant, role, staffRole]) =>
         `('${seed.personP}', '${tenant}', '${role}', ${staffRole ? `'${staffRole}'` : "NULL"}, true, now(), now())`,
     )
     .join(", ");
+
   return `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active, created_at, updated_at) VALUES ${values} ON CONFLICT DO NOTHING RETURNING id`;
 }
 
@@ -283,9 +300,11 @@ export async function prepareRows(
     .split("\n")
     .filter(Boolean)
     .map((line) => line.split("|") as [string, string]);
+
   for (const id of database.query(scratchRowsSql(seed)).split("\n")) {
     if (id) restore.scratchRowIds.push(id);
   }
+
   for (const userId of [seed.personP, seed.personQ]) {
     await database.setPassword(userId, password);
   }
@@ -297,6 +316,7 @@ export function restoreRows(database: ProofDatabase, restore: Restore): void {
       `DELETE FROM authz.memberships WHERE id IN (${restore.scratchRowIds.map((id) => `'${id}'`).join(", ")})`,
     );
   }
+
   for (const [id, hash] of restore.passwordHashes) {
     database.query(
       `UPDATE auth.users SET encrypted_password = '${hash.replace(/'/g, "''")}' WHERE id = '${id}'`,
@@ -329,6 +349,7 @@ async function setPassword(
       body: JSON.stringify({ password }),
     },
   );
+
   if (!response.ok) {
     throw new Error(`could not set the proof's password (${response.status})`);
   }
@@ -352,18 +373,23 @@ export async function waitForQuietMachine(
   loadReadable: () => boolean = () => os.platform() === "linux",
 ): Promise<void> {
   const ended = stopped?.then(() => true);
+
   while (loadReadable() && load() >= limit) {
     process.stdout.write(
       `[n2-on] one-minute load is at or above ${limit}; waiting\n`,
     );
     let timer: NodeJS.Timeout | undefined;
+
     const paused = new Promise<boolean>((resolve) => {
       timer = setTimeout(resolve, 20_000, false);
     });
+
     const stop = await Promise.race(
       ended === undefined ? [paused] : [paused, ended],
     );
+
     clearTimeout(timer);
+
     if (stop) return;
   }
 }
@@ -374,12 +400,14 @@ function run(
   options: { cwd: string; env: NodeJS.ProcessEnv; log: string },
 ) {
   const log = createWriteStream(options.log, { flags: "a" });
+
   return new Promise<number>((resolve, reject) => {
     const child = spawn(command, args, {
       cwd: options.cwd,
       env: options.env,
       stdio: ["ignore", "pipe", "pipe"],
     });
+
     child.stdout.pipe(log, { end: false });
     child.stderr.pipe(log, { end: false });
     child.on("error", reject);
@@ -394,11 +422,13 @@ async function build(env: NodeJS.ProcessEnv, logDir: string): Promise<void> {
   for (const app of ["donor", "missionary", "admin"] as const) {
     await waitForQuietMachine(10);
     process.stdout.write(`[n2-on] building ${app} with the switch on\n`);
+
     const code = await run("bun", ["run", "build"], {
       cwd: path.join(REPO_ROOT, "apps", app),
       env,
       log: path.join(logDir, `build-${app}.log`),
     });
+
     if (code !== 0) throw new Error(`the ${app} build failed; see ${logDir}`);
   }
 }
@@ -412,6 +442,7 @@ function startServer(
   const log = createWriteStream(path.join(logDir, `server-${app}.log`), {
     flags: "a",
   });
+
   const child = spawn(
     path.join(REPO_ROOT, "apps", app, "node_modules", ".bin", "next"),
     ["start", "-p", String(port), "-H", "localhost"],
@@ -421,8 +452,10 @@ function startServer(
       stdio: ["ignore", "pipe", "pipe"],
     },
   );
+
   child.stdout?.pipe(log);
   child.stderr?.pipe(log);
+
   return child;
 }
 
@@ -462,14 +495,17 @@ export function watchServers(
 ): { failure(): string | null; failed(): Promise<string> } {
   let failure: string | null = null;
   let announce: (message: string) => void = () => {};
+
   const failed = new Promise<string>((resolve) => {
     announce = resolve;
   });
+
   const fail = (message: string) => {
     if (failure !== null) return;
     failure = message;
     announce(message);
   };
+
   for (const { name, process: child } of servers) {
     child.once("exit", (code, signal) => {
       fail(`${name} exited (code ${code ?? signal ?? "unknown"})`);
@@ -478,6 +514,7 @@ export function watchServers(
       fail(`${name} could not start: ${error.message}`);
     });
   }
+
   return { failure: () => failure, failed: () => failed };
 }
 
@@ -489,7 +526,9 @@ export async function serveUntilStopped(
     interrupts.wait().then(() => null),
     watch.failed(),
   ]);
+
   if (failure !== null) throw new Error(failure);
+
   return 0;
 }
 
@@ -502,14 +541,19 @@ export function holdInterrupts(): {
 } {
   let received: NodeJS.Signals | null = null;
   const waiting: ((signal: NodeJS.Signals) => void)[] = [];
+
   const handlers = HELD_SIGNALS.map((name) => {
     const handler = () => {
       received ??= name;
+
       for (const resolve of waiting.splice(0)) resolve(name);
     };
+
     process.on(name, handler);
+
     return [name, handler] as const;
   });
+
   return {
     signal: () => received,
     wait: () =>
@@ -531,8 +575,10 @@ export async function waitForServers(
 ): Promise<number | null> {
   const stopped = () =>
     watch.failure() ?? (interrupts.signal() ? "interrupted" : null);
+
   for (const port of ports) {
     if (interrupts.signal()) return 130;
+
     try {
       await waitForServer(port, stopped);
     } catch (error) {
@@ -540,6 +586,7 @@ export async function waitForServers(
       throw error;
     }
   }
+
   return interrupts.signal() ? 130 : null;
 }
 
@@ -572,20 +619,25 @@ export async function runProofSpecs(
     ],
     { cwd: REPO_ROOT, env, stdio: "inherit" },
   );
+
   const exited = new Promise<number>((resolve) => {
     child.once("exit", (code) => resolve(code ?? 1));
     child.once("error", () => resolve(1));
   });
+
   const outcome = await Promise.race([
     exited.then((code) => ({ kind: "exited" as const, code })),
     interrupts.wait().then(() => ({ kind: "interrupted" as const })),
     watch.failed().then((failure) => ({ kind: "failed" as const, failure })),
   ]);
+
   if (outcome.kind === "exited") {
     return interrupts.signal() ? 130 : outcome.code;
   }
+
   child.kill("SIGTERM");
   await exited;
+
   if (outcome.kind === "interrupted") return 130;
   throw new Error(outcome.failure);
 }
@@ -596,11 +648,15 @@ export async function waitForServer(
   timeoutMs = 180_000,
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
+
   while (Date.now() < deadline) {
     const failed = failure();
+
     if (failed) throw new Error(failed);
+
     try {
       await fetch(`http://localhost:${port}/`, { redirect: "manual" });
+
       return;
     } catch {
       await new Promise((resolve) => {
@@ -608,6 +664,7 @@ export async function waitForServer(
       });
     }
   }
+
   throw new Error(`no server answered on localhost:${port}`);
 }
 
@@ -620,10 +677,13 @@ export interface Options {
 export function parseOptions(argv: readonly string[]): Options {
   const separator = argv.indexOf("--");
   const own = separator === -1 ? argv : argv.slice(0, separator);
+
   const unknown = own.filter(
     (arg) => !["--skip-build", "--serve-only"].includes(arg),
   );
+
   if (unknown.length > 0) throw new Error(`unknown option ${unknown[0]}`);
+
   return {
     build: !own.includes("--skip-build"),
     serveOnly: own.includes("--serve-only"),
@@ -636,11 +696,13 @@ export async function main(
 ): Promise<number> {
   const options = parseOptions(argv);
   const workdir = process.env.N2_ON_SUPABASE_WORKDIR?.trim();
+
   if (!workdir) {
     throw new Error(
       "set N2_ON_SUPABASE_WORKDIR to the scratch copy of supabase/ the local stack runs from",
     );
   }
+
   const status = spawnSync(
     "bun",
     ["run", "supabase", "--", "status", "-o", "env", "--workdir", workdir],
@@ -650,6 +712,7 @@ export async function main(
       shell: false,
     },
   );
+
   const stack = stackValuesFromStatus(status.stdout ?? "");
   requireDisposableDatabase({
     databaseUrl: stack.dbUrl,
@@ -665,18 +728,22 @@ export async function main(
   mkdirSync(logDir, { recursive: true });
 
   if (options.build) await build(env, logDir);
+
   const migrated = await run("bun", ["run", "cms:migrate"], {
     cwd: REPO_ROOT,
     env,
     log: path.join(logDir, "cms-migrate.log"),
   });
+
   if (migrated !== 0)
     throw new Error(`the CMS migration failed; see ${logDir}`);
+
   const seeded = await run("bun", ["run", "cms:local:seed"], {
     cwd: REPO_ROOT,
     env,
     log: path.join(logDir, "cms-seed.log"),
   });
+
   if (seeded !== 0) throw new Error(`the CMS seed failed; see ${logDir}`);
 
   const servers: ChildProcess[] = [];
@@ -688,8 +755,10 @@ export async function main(
     ports.mail,
   ]);
   const interrupts = holdInterrupts();
+
   try {
     const started: { name: string; process: ChildProcess }[] = [];
+
     for (const [app, port] of [
       ["donor", ports.front],
       ["admin", ports.admin],
@@ -701,30 +770,40 @@ export async function main(
         serverEnvironment(app, env, secrets),
         logDir,
       );
+
       servers.push(server);
       started.push({ name: app, process: server });
     }
+
     const watch = watchServers(started);
+
     const interrupted = await waitForServers(
       [ports.front, ports.admin, ports.missionary],
       watch,
       interrupts,
     );
+
     if (interrupted !== null) return interrupted;
     await prepareRows(database, seed, secrets.password, restore);
+
     if (options.serveOnly) {
       process.stdout.write(
         `[n2-on] serving at http://${NAME_A}:${ports.front}; stop with Ctrl-C\n`,
       );
+
       return await serveUntilStopped(interrupts, watch);
     }
+
     await waitForQuietMachine(
       10,
       Promise.race([interrupts.wait(), watch.failed()]),
     );
     const failed = watch.failure();
+
     if (failed) throw new Error(failed);
+
     if (interrupts.signal()) return 130;
+
     return await runProofSpecs(
       ["test", "-c", PROOF_CONFIG, ...options.playwrightArgs],
       proofEnvironment(stack, ports, secrets),

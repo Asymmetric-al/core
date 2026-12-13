@@ -26,12 +26,15 @@ it("retains gift currency in home cards and thank-you prompts", () => {
         },
       ],
     });
+
     expect(recentGifts(source)[0]?.currency).toBe(currency);
+
     const title = buildNeedsYou({
       snapshot: source,
       followRequestCount: 0,
       now: NOW,
     }).find((item) => item.kind === "thank")?.title;
+
     expect(title).toContain(expected);
     expect(title).not.toContain("$");
   }
@@ -162,6 +165,7 @@ describe("buildNeedsYou", () => {
       followRequestCount: 2,
       now: NOW,
     });
+
     expect(items.map((item) => item.id)).toEqual([
       "overdue-tasks",
       "behind-grace",
@@ -239,6 +243,7 @@ describe("buildNeedsYou", () => {
       followRequestCount: 0,
       now: NOW,
     });
+
     const thanks = items.filter((item) => item.kind === "thank");
     expect(thanks.map((item) => item.title)).toEqual([
       "Thank Casey Brooks for their first monthly gift of $25.00",
@@ -251,6 +256,7 @@ describe("buildNeedsYou", () => {
       followRequestCount: 0,
       now: NOW,
     });
+
     expect(items.some((item) => item.id === "behind-recent")).toBe(false);
   });
 
@@ -271,6 +277,7 @@ describe("buildNeedsYou", () => {
       followRequestCount: 1,
       now: NOW,
     });
+
     expect(one.map((item) => item.title)).toEqual([
       "1 overdue task",
       "1 person wants to follow your updates",
@@ -292,6 +299,7 @@ describe("buildNeedsYou when follow requests couldn’t be checked", () => {
       followRequestCount: null,
       now: NOW,
     });
+
     expect(items).toEqual([
       expect.objectContaining({
         kind: "follow-requests",
@@ -347,6 +355,7 @@ describe("date-only gift dates west of UTC", () => {
 
   it("reads a date-only last gift as that calendar day for the late check", () => {
     const now = new Date(2026, 10, 10, 20);
+
     const items = buildNeedsYou({
       snapshot: snapshot({
         donorRelationships: [
@@ -363,11 +372,13 @@ describe("date-only gift dates west of UTC", () => {
       followRequestCount: 0,
       now,
     });
+
     expect(items.filter((item) => item.kind === "behind")).toEqual([]);
   });
 
   it("thanks a date-only gift on the first day of the window", () => {
     const now = new Date(2026, 10, 10, 20);
+
     const items = buildNeedsYou({
       snapshot: snapshot({
         donorRelationships: [
@@ -387,6 +398,7 @@ describe("date-only gift dates west of UTC", () => {
       followRequestCount: 0,
       now,
     });
+
     expect(items.some((item) => item.kind === "thank")).toBe(true);
   });
 });

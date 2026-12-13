@@ -50,6 +50,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function savepoint(fn: () => Promise<void>) {
       await db.query("savepoint proof_case");
+
       try {
         await fn();
       } finally {
@@ -78,12 +79,14 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("select set_config('app.current_tenant_id', $1, true)", [
         id[tenant],
       ]);
+
       const party = (
         await db.query(
           "select public.donor_party_for_insert($1, null, 'New giver', $2) as p",
           [id[tenant], email],
         )
       ).rows[0].p as string;
+
       id[k] = (
         await db.query(
           "select private.insert_giver_donor($1, $2, 'New giver', $3, null) as d",
@@ -112,18 +115,21 @@ describe.skipIf(!ADMIN_URL)(
       sub,
       headers: { "x-asym-tenant": id[header] },
     });
+
     const start = (sub: string, tenant = "TA") =>
       act(
         "authenticated",
         inOrg(sub, tenant) as never,
         `select public.start_account_claim('${id[tenant]}') as r`,
       );
+
     const redeem = (sub: string, t: string, tenant = "TA", header = tenant) =>
       act(
         "authenticated",
         inOrg(sub, header) as never,
         `select public.redeem_account_claim('${id[tenant]}', '${t}') as r`,
       );
+
     const claims = async (user: string, tenant = "TA") =>
       (
         await db.query(
@@ -131,14 +137,18 @@ describe.skipIf(!ADMIN_URL)(
           [id[tenant], id[user]],
         )
       ).rows;
+
     const issue = async (claim: string, t: string) => {
       const issued = await db.query(
         "select public.issue_account_claim_token($1, $2) as r",
         [claim, digest(t)],
       );
+
       await db.query("select set_config('app.current_tenant_id', '', true)");
+
       return issued.rows[0].r as Record<string, unknown>;
     };
+
     const links = async (user: string, tenant = "TA") =>
       (
         await db.query(
@@ -146,6 +156,7 @@ describe.skipIf(!ADMIN_URL)(
           [id[tenant], id[user]],
         )
       ).rows.map((r) => r.party_id as string);
+
     const partyOf = async (k: string) =>
       (
         await db.query("select party_id from public.donors where id = $1", [
@@ -164,32 +175,39 @@ describe.skipIf(!ADMIN_URL)(
           [action, id[user]],
         )
       ).rows.map((r) => r.id as string);
+
       const out = await call();
       expect(out.code, `${action}: ${out.message}`).toBeNull();
+
       const after = (
         await db.query(
           "select coalesce(details->>'reason', details->>'outcome') as why from public.audit_logs where action = $1 and user_id = $2 and not (id::text = any($3::text[]))",
           [action, id[user], before],
         )
       ).rows.map((r) => r.why as string);
+
       return { rows: out.rows, why: after };
     }
 
     async function openAndIssue(user: string, tenant = "TA") {
       expect((await start(user, tenant)).rows).toEqual(RECEIVED);
+
       const open = (await claims(user, tenant)).filter(
         (c) => c.status === "pending" && c.token_sha256 === null,
       );
+
       expect(open, `${user}: one new claim`).toHaveLength(1);
       const t = token();
       expect(await issue(open[0].id as string, t)).toMatchObject({
         issued: true,
       });
+
       return { claim: open[0].id as string, t };
     }
 
     async function planted(user: string, donor: string, withToken = true) {
       const t = token();
+
       const claim = (
         await db.query(
           `insert into public.account_claim_requests
@@ -204,12 +222,14 @@ describe.skipIf(!ADMIN_URL)(
           [id[donor], id[user], withToken ? digest(t) : null],
         )
       ).rows[0].id as string;
+
       return { claim, t };
     }
 
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
+
       for (const t of ["TA", "TB"]) {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'claim proof', 'claim-proof-' || $1::text)",
@@ -244,6 +264,7 @@ describe.skipIf(!ADMIN_URL)(
           savepoint(async () => {
             const email = mail("transfer");
             await giverDonor("transferDonor", "TA", email);
+
             if (source === "staff") await staffProves("transferDonor", "TA");
             expect(await proof("transferDonor")).toEqual({
               source,
@@ -257,12 +278,15 @@ describe.skipIf(!ADMIN_URL)(
                 where id = $1 returning id`,
               [id.transferDonor, id.TB, email],
             );
+
             expect(moved.rows).toEqual([{ id: id.transferDonor }]);
+
             const provenance = await db.query(
               `select tenant_id, email_source, email_revision::int as revision
                  from ${PROVENANCE} where donor_id = $1`,
               [id.transferDonor],
             );
+
             expect(provenance.rows).toEqual([
               { tenant_id: id.TB, email_source: "unproven", revision: 2 },
             ]);
@@ -283,6 +307,7 @@ describe.skipIf(!ADMIN_URL)(
       it("(B2) authenticated, service_role and tenant_guard can neither read nor write the private table; a donors write the guard is granted moves the address through the trigger and leaves it unproven", () =>
         savepoint(async () => {
           await giverDonor("dW", "TA", mail("W"));
+
           for (const role of [
             "authenticated",
             "service_role",
@@ -300,25 +325,30 @@ describe.skipIf(!ADMIN_URL)(
                 [id.TA],
               );
               await db.query(`set local role ${role}`);
+
               const code = await db.query(sql).then(
                 () => "done",
                 (e: { code?: string }) => e.code,
               );
+
               await db.query("rollback to savepoint direct");
               expect(code, `${role}: ${sql}`).toBe("42501");
             }
           }
+
           expect(await proof("dW")).toEqual({ source: "giver", revision: 1 });
 
           await db.query(
             "grant update (email), insert (id, tenant_id, party_id, name, email) on public.donors to tenant_guard",
           );
+
           const party = (
             await db.query(
               "select public.donor_party_for_insert($1, null, 'Guard typed', $2) as p",
               [id.TA, mail("WI")],
             )
           ).rows[0].p as string;
+
           await db.query(
             "select set_config('app.current_tenant_id', $1, true)",
             [id.TA],
@@ -391,6 +421,7 @@ describe.skipIf(!ADMIN_URL)(
               [id.TA, id.L],
             )
           ).rows[0].id as string;
+
           const asDonor = (sql: string) =>
             act(
               "authenticated",
@@ -403,9 +434,11 @@ describe.skipIf(!ADMIN_URL)(
               } as never,
               sql,
             );
+
           const row = await asDonor(
             `select * from public.donors where id = '${id.dL}'`,
           );
+
           expect(row.code, row.message).toBeNull();
           expect(row.rows.map((r) => r.id)).toEqual([id.dL]);
           expect(
@@ -413,6 +446,7 @@ describe.skipIf(!ADMIN_URL)(
               ["email_source", "email_revision"].includes(k),
             ),
           ).toEqual([]);
+
           for (const column of ["email_source", "email_revision"])
             expect(
               (
@@ -448,9 +482,11 @@ describe.skipIf(!ADMIN_URL)(
         savepoint(async () => {
           await login("U");
           await staffEntered("dU", "TA", mail("U"));
+
           const opened = await reasons("account_claim_started", "U", () =>
             start("U"),
           );
+
           expect(opened).toEqual({ rows: RECEIVED, why: ["email_unproven"] });
           expect(await claims("U")).toEqual([]);
           const stale = await planted("U", "dU", false);
@@ -517,11 +553,13 @@ describe.skipIf(!ADMIN_URL)(
               redeem("FO", own.t),
             ),
           ).toEqual({ rows: REFUSED, why: ["wrong_user"] });
+
           const direct = await act(
             "authenticated",
             inOrg("FO") as never,
             `select public.issue_account_claim_token('${own.claim}', '\\x${digest(token()).toString("hex")}'::bytea) as r`,
           );
+
           expect(direct.code).toBe("42501");
           expect(
             await reasons("account_claim_refused", "F", () =>
@@ -702,6 +740,7 @@ describe.skipIf(!ADMIN_URL)(
               redeem("O", forged.t),
             ),
           ).toEqual({ rows: REFUSED, why: ["platform_operator"] });
+
           for (const user of ["G", "O"])
             expect(await links(user), user).toEqual([]);
         }));
@@ -725,9 +764,11 @@ describe.skipIf(!ADMIN_URL)(
       t: string;
       gift?: Record<string, unknown>;
     };
+
     type Scene = Ready & { gift: Record<string, unknown> };
 
     const lines = (w: World) => [{ fund: w.A.fund, amount: 2500 }];
+
     const begin = async (w: World, g: Giver) =>
       answer(
         await step(db, { fund: w.A.fund }, "begin", {
@@ -749,6 +790,7 @@ describe.skipIf(!ADMIN_URL)(
         user,
         tenant,
       );
+
       await client.query("set local role authenticated");
       await client.query(
         "select set_config('request.jwt.claims', $1, true), set_config('request.headers', $2, true)",
@@ -761,6 +803,7 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ "x-asym-tenant": tenant }),
         ],
       );
+
       try {
         return (await client.query(sql, params)).rows[0].r as Record<
           string,
@@ -778,19 +821,23 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("select set_config('app.current_tenant_id', $1, true)", [
         tenant,
       ]);
+
       const party = (
         await db.query(
           "select public.donor_party_for_insert($1, null, 'Address owner', $2) as p",
           [tenant, email],
         )
       ).rows[0].p as string;
+
       const donor = (
         await db.query(
           "select private.insert_giver_donor($1, $2, 'Address owner', $3, null) as d",
           [tenant, party, email],
         )
       ).rows[0].d as string;
+
       await db.query("select set_config('app.current_tenant_id', '', true)");
+
       return donor;
     }
 
@@ -802,6 +849,7 @@ describe.skipIf(!ADMIN_URL)(
         "select public.start_account_claim($1) as r",
         [w.A.tenant],
       );
+
     const pendingClaim = async (claimant: string, w: World) =>
       (
         await db.query(
@@ -809,12 +857,15 @@ describe.skipIf(!ADMIN_URL)(
           [w.A.tenant, claimant],
         )
       ).rows[0].id as string;
+
     async function issueToken(claim: string, t = token()) {
       const issued = await db.query(
         "select public.issue_account_claim_token($1, $2) as r",
         [claim, digest(t)],
       );
+
       await db.query("select set_config('app.current_tenant_id', '', true)");
+
       return issued.rows[0].r as Record<string, unknown>;
     }
 
@@ -824,6 +875,7 @@ describe.skipIf(!ADMIN_URL)(
       const donor = await provenDonor(w.A.tenant, address);
       let claimant = g.user;
       let gift: Record<string, unknown> | undefined;
+
       if (claimantGives) gift = await begin(w, g);
       else {
         claimant = randomUUID();
@@ -835,16 +887,19 @@ describe.skipIf(!ADMIN_URL)(
           claimant,
         ]);
       }
+
       expect(await startClaim(claimant, w)).toEqual({ status: "received" });
       const t = token();
       expect(
         await issueToken(await pendingClaim(claimant, w), t),
       ).toMatchObject({ issued: true });
+
       return { w, g, giverLogin: g.user, claimant, donor, t, gift };
     }
 
     async function scene(w: World, claimantGives = false): Promise<Scene> {
       const r = await ready(w, claimantGives);
+
       return { ...r, gift: r.gift ?? (await begin(w, r.g)) };
     }
 
@@ -865,6 +920,7 @@ describe.skipIf(!ADMIN_URL)(
                    from public.audit_logs where tenant_id = $2 and user_id = $3 and action = 'account_claim_refused') as refused`,
         [gift?.donation_id ?? null, s.w.A.tenant, s.claimant],
       );
+
       return read.rows[0] as {
         gift_donor: string | null;
         links: number;
@@ -882,6 +938,7 @@ describe.skipIf(!ADMIN_URL)(
       await s2.connect();
       let w: World | undefined;
       const users: string[] = [];
+
       try {
         w = await committedWorld(db);
         await db.query("begin");
@@ -892,6 +949,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await Promise.all([s1, s2].map((c) => c.end().catch(() => undefined)));
         await db.query("rollback").catch(() => undefined);
+
         if (w) {
           await db.query("begin");
           await db.query("set local session_replication_role = replica");
@@ -924,6 +982,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         await caller.query("begin");
         const result = redemption(caller, { ...s, claimant: s.g.user });
+
         try {
           await waitsOn(db, waiter, holder);
           expect(
@@ -951,12 +1010,15 @@ describe.skipIf(!ADMIN_URL)(
         const tenant = s.w.A.tenant;
         const anchor = { fund: s.w.A.fund };
         const request = { giver: s.g, key: randomUUID(), lines: lines(s.w) };
+
         const scopedKey =
           "login:" + s.g.user + ":" + digest(request.key).toString("hex");
+
         const holder = await pidOf(writer);
         const waiter = await pidOf(caller);
         await writer.query("begin");
         expect(await redemption(writer, s)).toEqual({ status: "linked" });
+
         const decision = await db.query(
           `insert into public.signed_in_repeat_checks
              (tenant_id,key_digest,actor_user_id,terms_digest,outcome,checked_at,expires_at)
@@ -970,10 +1032,12 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(stepRequest(request).lines),
           ],
         );
+
         const result = stepIn(caller, anchor, "checked_begin", {
           ...request,
           repeatCheck: "confirmed_unchecked",
         });
+
         try {
           await waitsOn(db, waiter, holder);
           expect(decision.rowCount).toBe(1);
@@ -1044,10 +1108,12 @@ describe.skipIf(!ADMIN_URL)(
       committedRace(ready, async (s, s1, s2) => {
         const [p1, p2] = [await pidOf(s1), await pidOf(s2)];
         await s1.query("begin");
+
         const begun = await stepIn(s1, { fund: s.w.A.fund }, "begin", {
           giver: s.g,
           lines: lines(s.w),
         });
+
         expect(begun.ok, JSON.stringify(begun)).toBe(true);
         const gift = (begun as { r: Record<string, unknown> }).r;
         await s2.query("begin");
@@ -1075,12 +1141,15 @@ describe.skipIf(!ADMIN_URL)(
         await s2.query("begin");
         expect(await redemption(s2, s)).toEqual({ status: "linked" });
         const key = randomUUID();
+
         const beginning = stepIn(s1, { fund: s.w.A.fund }, "begin", {
           key,
           giver: s.g,
           lines: lines(s.w),
         });
+
         expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+
         const probe = await db.query(
           "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
           [
@@ -1092,6 +1161,7 @@ describe.skipIf(!ADMIN_URL)(
               ).toString("hex"),
           ],
         );
+
         await s2.query("commit");
         expect(await beginning).toMatchObject({
           ok: false,
@@ -1119,11 +1189,14 @@ describe.skipIf(!ADMIN_URL)(
         ).toMatchObject({ ok: true, r: { state: "clear" } });
         await s2.query("begin");
         expect(await redemption(s2, s)).toEqual({ status: "linked" });
+
         const beginning = stepIn(s1, { fund: s.w.A.fund }, "checked_begin", {
           ...request,
           repeatCheck: "clear",
         });
+
         expect(await waitsOrSettles(db, beginning, p1, p2)).toBe("waiting");
+
         const probe = await db.query(
           "select pg_try_advisory_xact_lock(hashtextextended($1,0)) as available",
           [
@@ -1135,6 +1208,7 @@ describe.skipIf(!ADMIN_URL)(
               ).toString("hex"),
           ],
         );
+
         await s2.query("commit");
         expect(await beginning).toMatchObject({
           ok: false,
@@ -1158,11 +1232,13 @@ describe.skipIf(!ADMIN_URL)(
         const w = await world(db);
         const s = await ready(w);
         const gift = await begin(w, s.g);
+
         const party = (
           await db.query("select party_id from public.donors where id = $1", [
             s.donor,
           ])
         ).rows[0].party_id as string;
+
         for (const [how, sql, params] of [
           [
             "account link",
@@ -1181,6 +1257,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ] as const) {
           await db.query("savepoint held");
+
           try {
             expect((await db.query(sql, [...params])).rowCount, how).toBe(1);
             expect(await settledDonor(db, w.A, gift), how).toMatchObject({
@@ -1188,11 +1265,13 @@ describe.skipIf(!ADMIN_URL)(
               donor: null,
             });
             expect((await outcome(s, gift)).gift_donor, how).toBeNull();
+
             const staged = await db.query(
               `select donor_id, donor_match_status from public.staged_gifts
                 where tenant_id = $1 and donation_id = $2`,
               [w.A.tenant, gift.donation_id],
             );
+
             expect(staged.rows, how).toEqual([
               { donor_id: null, donor_match_status: "needs_review" },
             ]);
@@ -1200,6 +1279,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("rollback to savepoint held");
           }
         }
+
         expect(await settledDonor(db, w.A, gift)).toMatchObject({
           outcome: "applied",
           donor: s.donor,

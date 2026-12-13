@@ -73,9 +73,11 @@ export function TaskPartnerSelect({
   const labelId = useId();
   const hintId = useId();
   const triggerRef = useRef<HTMLButtonElement>(null);
+
   const selectedDonor =
     donors.find((donor) => donor.id === value) ??
     (selectedPartner?.id === value ? selectedPartner : undefined);
+
   const items = useMemo(
     () =>
       createComboboxItems(donors, {

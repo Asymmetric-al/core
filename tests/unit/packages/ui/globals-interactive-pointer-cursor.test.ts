@@ -32,25 +32,32 @@ const POINTER_RULE_SELECTORS = [
 /** Full `:where(...) { ... }` rule, with balanced `()` for selectors like `:not(:disabled)`. */
 function extractPointerWhereRule(css: string): string {
   const start = css.indexOf(":where(");
+
   if (start === -1) {
     return "";
   }
+
   const open = start + ":where(".length - 1;
   let depth = 0;
+
   for (let p = open; p < css.length; p++) {
     if (css[p] === "(") {
       depth++;
     } else if (css[p] === ")") {
       depth--;
+
       if (depth === 0) {
         const endDecl = css.indexOf("}", p);
+
         if (endDecl === -1) {
           return "";
         }
+
         return css.slice(start, endDecl + 1);
       }
     }
   }
+
   return "";
 }
 
@@ -78,10 +85,12 @@ describe("packages/ui interactive pointer cursor (globals.css)", () => {
 
   it("does not use broad onclick or universal pointer on all elements for this pattern", () => {
     const css = readFileSync(globalsCssPath, "utf8");
+
     // Allow [onclick] in comments only — strip line comments and block comments crudely for this assertion
     const noComments = css
       .replace(/\/\*[\s\S]*?\*\//g, "")
       .replace(/(^|\s)\/\/.*$/gm, "");
+
     expect(noComments).not.toMatch(/\[\s*onclick/);
     expect(noComments).not.toMatch(/\*\s*\{[^}]*cursor:\s*pointer/);
   });

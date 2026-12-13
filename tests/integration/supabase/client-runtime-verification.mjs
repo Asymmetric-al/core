@@ -42,12 +42,15 @@ function successful(result) {
       ? code
       : "unclassified";
   }
+
   assert.equal(result.error, null, `Provider check failed: ${step}`);
+
   return result.data;
 }
 
 function bounded(operation, label) {
   let timer;
+
   return Promise.race([
     operation,
     new Promise((_, reject) => {
@@ -68,18 +71,22 @@ async function verify(input) {
     input.simulateLostTableCreationResponse === undefined ||
       ["tenants", "funds"].includes(input.simulateLostTableCreationResponse),
   );
+
   const { url, endpoint, databaseId } = await verifyLocalFixtureTarget(input, {
     requireDatabase: true,
   });
+
   checks.push("local-target-bound-to-owned-gateway");
 
   const require = createRequire(
     new URL("../../../packages/database/package.json", import.meta.url),
   );
+
   const { createClient } = require("@supabase/supabase-js");
   const { createServerClient } = require("@supabase/ssr");
   let simulateLostResponse = input.simulateLostUserCreationResponse === true;
   let simulateLostTableResponse = input.simulateLostTableCreationResponse;
+
   const global = {
     fetch: async (request, init) => {
       const response = await fetch(request, {
@@ -87,9 +94,11 @@ async function verify(input) {
         redirect: "error",
         signal: AbortSignal.timeout(15_000),
       });
+
       const requestUrl = new URL(
         request instanceof Request ? request.url : String(request),
       );
+
       if (
         simulateLostResponse &&
         init?.method === "POST" &&
@@ -101,6 +110,7 @@ async function verify(input) {
         checks.push("simulated-committed-user-creation-response-loss");
         throw new TypeError("Synthetic fixture creation response loss");
       }
+
       if (
         simulateLostTableResponse &&
         init?.method === "POST" &&
@@ -113,9 +123,11 @@ async function verify(input) {
         checks.push(`simulated-committed-${table}-creation-response-loss`);
         throw new TypeError("Synthetic fixture table response loss");
       }
+
       return response;
     },
   };
+
   const options = {
     global,
     auth: {
@@ -124,6 +136,7 @@ async function verify(input) {
       detectSessionInUrl: false,
     },
   };
+
   const admin = createClient(url.href, input.SERVICE_ROLE_KEY, options);
   const browser = createClient(url.href, input.PUBLIC_KEY, options);
   const anonymous = createClient(url.href, input.PUBLIC_KEY, options);
@@ -135,6 +148,7 @@ async function verify(input) {
   const membershipId = randomUUID();
   let entityAttempted = false;
   let membershipUserId;
+
   function entityQuery(sql) {
     const invocation = ownedDatabaseCommand({
       endpoint,
@@ -147,6 +161,7 @@ async function verify(input) {
         user_id: membershipUserId ?? randomUUID(),
       },
     });
+
     const result = spawnSync(invocation.command, invocation.args, {
       env: invocation.env,
       input: sql,
@@ -154,18 +169,22 @@ async function verify(input) {
       timeout: 12000,
       stdio: ["pipe", "pipe", "pipe"],
     });
+
     assert.equal(
       result.status,
       0,
       "Local legal entity fixture statement failed",
     );
+
     return result.stdout.trim();
   }
+
   const tenantRows = tenantIds.map((id) => ({
     id,
     name: `SDK qualification fixture ${runId}`,
     slug: `sdk-qualification-${id}`,
   }));
+
   const fundRows = [
     {
       id: fundId,
@@ -176,6 +195,7 @@ async function verify(input) {
       currency: "USD",
     },
   ];
+
   const tableJournal = [
     ...tenantRows.map((row) => ({ table: "tenants", row })),
     ...fundRows.map((row) => ({ table: "funds", row })),
@@ -184,7 +204,9 @@ async function verify(input) {
     creationAttempted: false,
     creationAcknowledged: false,
   }));
+
   const cookies = new Map();
+
   const server = () =>
     createServerClient(url.href, input.PUBLIC_KEY, {
       global,
@@ -198,6 +220,7 @@ async function verify(input) {
         },
       },
     });
+
   const census = async (validate = successful) => {
     const counts = {};
     await Promise.all(
@@ -206,15 +229,19 @@ async function verify(input) {
           count: "exact",
           head: true,
         });
+
         validate(result);
         counts[table] = result.count;
       }),
     );
+
     return counts;
   };
+
   const before = await census();
   let verificationFailed = false;
   let cleaningUp = false;
+
   try {
     step = "create-owned-fixtures";
     successful(
@@ -227,9 +254,11 @@ async function verify(input) {
     );
     entityAttempted = true;
     assert.equal(entityQuery(LEGAL_ENTITY_FIXTURE_INSERT), legalEntityId);
+
     for (const tenantId of tenantIds) {
       const email = `sdk-${randomUUID()}@example.invalid`;
       const password = randomBytes(32).toString("base64url");
+
       const { user } = successful(
         await createTrackedFixtureUser(admin.auth.admin, users, {
           id: randomUUID(),
@@ -239,12 +268,14 @@ async function verify(input) {
           runId,
         }),
       );
+
       assert.ok(user);
       check(
         user.app_metadata.tenant_id === tenantId &&
           user.app_metadata.sdk_qualification_run === runId,
         "fixture-user-tenant-metadata",
       );
+
       // Provision the domain fixture explicitly; Auth metadata is not a
       // substitute for verifying the profile's actual tenant assignment.
       const profile = successful(
@@ -255,8 +286,10 @@ async function verify(input) {
           .select("tenant_id")
           .single(),
       );
+
       check(profile.tenant_id === tenantId, "fixture-profile-tenant-assigned");
     }
+
     membershipUserId = users[0].id;
     assert.equal(entityQuery(MEMBERSHIP_FIXTURE_INSERT), membershipId);
 
@@ -267,17 +300,21 @@ async function verify(input) {
       successful(await browser.auth.getUser()).user.id === users[0].id,
       "verified-user",
     );
+
     const own = successful(
       await browser
         .from("profiles")
         .select("id,tenant_id,role")
         .eq("id", users[0].id),
     );
+
     check(own.length === 1, "own-profile-visible");
     check(own[0].tenant_id === tenantIds[0], "own-profile-tenant-preserved");
+
     const other = successful(
       await browser.from("profiles").select("id").eq("id", users[1].id),
     );
+
     check(other.length === 0, "cross-tenant-profile-denied");
     const anon = await anonymous.from("profiles").select("id");
     check(
@@ -289,11 +326,13 @@ async function verify(input) {
       tenantSecrets.error?.code === "42501" && !tenantSecrets.data,
       "tenant-secret-table-denied",
     );
+
     const roleUpdate = await browser
       .from("profiles")
       .update({ role: "super_admin" })
       .eq("id", users[0].id)
       .select("id,role");
+
     const unchanged = successful(
       await admin
         .from("profiles")
@@ -301,6 +340,7 @@ async function verify(input) {
         .eq("id", users[0].id)
         .single(),
     );
+
     check(
       isDeniedSelfRoleUpdate(roleUpdate, unchanged.role),
       "self-role-escalation-denied",
@@ -308,15 +348,19 @@ async function verify(input) {
 
     step = "authenticated-realtime-and-money-contract";
     let acceptChange;
+
     const changed = new Promise((resolve) => {
       acceptChange = resolve;
     });
+
     let acceptSubscription;
     let rejectSubscription;
+
     const subscribed = new Promise((resolve, reject) => {
       acceptSubscription = resolve;
       rejectSubscription = reject;
     });
+
     const channel = browser
       .channel(`sdk-qualification-${fundId}`, {
         config: { broadcast: { self: true, ack: true } },
@@ -326,7 +370,9 @@ async function verify(input) {
       )
       .subscribe((status, error) => {
         if (cleaningUp) return;
+
         if (/^[A-Z_]{1,30}$/.test(status)) realtimeStatus = status;
+
         if (status === "SUBSCRIBED") acceptSubscription();
         else if (["CHANNEL_ERROR", "TIMED_OUT"].includes(status)) {
           failedCheck = "realtime-subscription";
@@ -336,12 +382,15 @@ async function verify(input) {
           rejectSubscription(new Error("Realtime subscription failed"));
         }
       });
+
     await bounded(subscribed, "Realtime subscription deadline");
     successful(
       await createTrackedFixtureRows(admin, tableJournal, "funds", fundRows),
     );
+
     const token = successful(await browser.auth.getSession()).session
       .access_token;
+
     const asCaller = (tenantId) =>
       createClient(url.href, input.PUBLIC_KEY, {
         ...options,
@@ -354,12 +403,14 @@ async function verify(input) {
           },
         },
       });
+
     const funds = successful(
       await asCaller(tenantIds[0])
         .from("funds")
         .select("id,tenant_id,legal_entity_id,goal_amount,currency")
         .eq("id", fundId),
     );
+
     check(
       funds.length === 1 &&
         funds[0].tenant_id === tenantIds[0] &&
@@ -368,10 +419,12 @@ async function verify(input) {
         funds[0].currency === "usd",
       "caller-token-reads-minor-units-and-currency",
     );
+
     const elsewhere = await asCaller(tenantIds[1])
       .from("funds")
       .select("id")
       .eq("id", fundId);
+
     check(
       elsewhere.error
         ? elsewhere.error.code === "42501"
@@ -379,9 +432,11 @@ async function verify(input) {
       "caller-token-denied-under-other-tenant",
     );
     const outsider = createClient(url.href, input.PUBLIC_KEY, options);
+
     const outsiderToken = successful(
       await outsider.auth.signInWithPassword(users[1]),
     ).session.access_token;
+
     const nonMember = await createClient(url.href, input.PUBLIC_KEY, {
       ...options,
       global: {
@@ -395,6 +450,7 @@ async function verify(input) {
       .from("funds")
       .select("id")
       .eq("id", fundId);
+
     check(
       nonMember.error
         ? nonMember.error.code === "42501"
@@ -440,12 +496,16 @@ async function verify(input) {
       providerErrorCode,
       realtimeStatus,
     };
+
     cleaningUp = true;
     step = "remove-owned-fixtures";
+
     const cleanupSuccessful = (result) => {
       assert.equal(result.error, null, "Fixture cleanup request failed");
+
       return result.data;
     };
+
     const failures = await runFixtureCleanup(
       orderFixtureCleanup({
         channels: {
@@ -483,8 +543,11 @@ async function verify(input) {
         },
       }),
     );
+
     if (failures.length === 0) checks.push("fixture-census-restored");
+
     if (failures.length > 0) cleanupFailures = failures;
+
     if (verificationFailed) {
       ({ step, failedCheck, providerErrorCode, realtimeStatus } =
         primaryFailure);
@@ -501,10 +564,12 @@ async function verify(input) {
 
 try {
   let body = "";
+
   for await (const chunk of process.stdin) {
     body += chunk;
     assert.ok(Buffer.byteLength(body) <= 64 * 1024, "Input exceeds limit");
   }
+
   await verify(JSON.parse(body));
   console.log(
     JSON.stringify({ passed: true, checks, productionTouched: false }),

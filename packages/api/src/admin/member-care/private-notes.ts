@@ -26,6 +26,7 @@ export const POST = withOperation(
         auth.tenantId,
         parsed.data,
       );
+
       return NextResponse.json(result, { status: 201 });
     } catch (error) {
       return toMutationErrorResponse(error, "Internal error");

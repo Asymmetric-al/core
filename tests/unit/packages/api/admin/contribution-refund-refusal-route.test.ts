@@ -23,6 +23,7 @@ vi.mock("../../../../../packages/api/src/identity/require-fresh-proof", () => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: { from: vi.fn() }, error: null }),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: getAuthContextMock,
@@ -32,14 +33,18 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   requireTenantAdministrator: gateMock,
   requireRoleClass: gateMock,
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: () => ({}),
 }));
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn() }));
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/actions",
   () => ({ executeContributionAction: executeContributionActionMock }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/correction-requests",
   () => ({
@@ -48,10 +53,12 @@ vi.mock(
     loadCorrectionApprovalPolicy: loadCorrectionApprovalPolicyMock,
   }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/dependencies",
   () => ({ createContributionActionDependencies: () => ({}) }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/approval-notifications",
   () => ({ recordCorrectionApprovalOutcome: vi.fn() }),

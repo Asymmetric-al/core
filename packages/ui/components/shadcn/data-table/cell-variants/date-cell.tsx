@@ -30,11 +30,15 @@ export function DateCell<TData extends RowData>({
 
   const dateValue = useMemo(() => {
     if (!value) return undefined;
+
     if (value instanceof Date) return value;
+
     if (typeof value === "string") {
       const parsed = new Date(value);
+
       return isValid(parsed) ? parsed : undefined;
     }
+
     return undefined;
   }, [value]);
 
@@ -42,6 +46,7 @@ export function DateCell<TData extends RowData>({
 
   const formattedValue = useMemo(() => {
     if (!dateValue) return null;
+
     try {
       return formatDate(dateValue, displayFormat);
     } catch {
@@ -56,6 +61,7 @@ export function DateCell<TData extends RowData>({
       } else {
         onValueChange?.(null);
       }
+
       setOpen(false);
       onEditComplete?.();
     },
@@ -87,7 +93,9 @@ export function DateCell<TData extends RowData>({
             onSelect={handleSelect}
             disabled={(date) => {
               if (minDate && date < minDate) return true;
+
               if (maxDate && date > maxDate) return true;
+
               return false;
             }}
             autoFocus

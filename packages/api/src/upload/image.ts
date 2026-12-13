@@ -77,16 +77,21 @@ export async function validateImageFile(
   if (!(value instanceof File)) {
     throw new ApiHttpError(400, "Image file is required.");
   }
+
   if (!isProfileImageType(value.type)) {
     throw new ApiHttpError(415, "Unsupported image type.");
   }
+
   if (value.size > MAX_PROFILE_IMAGE_BYTES) {
     throw new ApiHttpError(413, IMAGE_TOO_LARGE);
   }
+
   const head = new Uint8Array(await value.slice(0, 12).arrayBuffer());
+
   if (!matchesImageSignature(head, value.type)) {
     throw new ApiHttpError(415, "Image content does not match its type.");
   }
+
   return value as File & { type: ProfileImageType };
 }
 
@@ -99,23 +104,28 @@ export async function uploadOnce(
   file: File & { type: ProfileImageType },
 ) {
   let failed: boolean;
+
   try {
     const { error } = await storage.upload(path, file, {
       contentType: file.type,
       upsert: false,
     });
+
     failed = Boolean(error);
   } catch {
     failed = true;
   }
+
   if (failed) throw new ApiResponseContractError(502, UPLOAD_FAILED);
 }
 
 export function assertUploadSession(request: Request): void {
   const { url, key } = getSupabasePublicConfig();
+
   if (!url || !key) {
     throw new ApiHttpError(503, "Image upload is not configured.");
   }
+
   if (!requestCarriesSupabaseSession(request)) {
     throw new ApiHttpError(401, "Unauthorized");
   }
@@ -130,19 +140,23 @@ export async function POST(request: Request) {
     const form = await readForm(request);
     const purpose = parseUploadPurpose(form.get("path"));
     assertProfilesBucket(form.get("bucket"));
+
     if (purpose === "covers") {
       throw new ApiHttpError(
         403,
         "Cover photos are not supported on this upload endpoint.",
       );
     }
+
     if (!hasContextRoleClass(ctx, "donor")) {
       throw new ApiHttpError(
         403,
         "Donor access is required to upload an avatar.",
       );
     }
+
     const file = await validateImageFile(form.get("file"));
+
     if (file.type === "image/gif") {
       throw new ApiHttpError(415, "Use a JPG, PNG, or WebP image.");
     }
@@ -151,7 +165,9 @@ export async function POST(request: Request) {
       request,
       requestScopeOf(ctx),
     );
+
     const rpcClient = commandClient(client);
+
     const { data: started, error: startError } = await rpcClient.rpc(
       "start_donor_avatar_upload",
       {
@@ -160,29 +176,36 @@ export async function POST(request: Request) {
         p_mime_type: file.type,
       },
     );
+
     if (startError) {
       if (startError.code === "22023") {
         throw new ApiHttpError(400, startError.message ?? UPLOAD_FAILED);
       }
+
       if (startError.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
+
     const assetId =
       started && typeof started === "object" && "asset_id" in started
         ? (started as { asset_id?: unknown }).asset_id
         : null;
+
     if (typeof assetId !== "string" || !assetId) {
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
 
     const signed = await issueSignedUpload(ctx, { assetId });
+
     const { error: stageError } = await client.storage
       .from(MEDIA_BUCKET)
       .uploadToSignedUrl(signed.stagingPath, signed.token, file, {
         contentType: file.type,
       });
+
     if (stageError) {
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
@@ -194,10 +217,12 @@ export async function POST(request: Request) {
         p_asset_id: assetId,
       },
     );
+
     if (admitError) {
       if (admitError.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       throw new ApiResponseContractError(502, UPLOAD_FAILED);
     }
 
@@ -207,7 +232,9 @@ export async function POST(request: Request) {
       sessionClient: rpcClient,
       signal: request.signal,
     });
+
     const url = `/api/media/${asset.id}`;
+
     return NextResponse.json(
       { url, path: url, assetId: asset.id },
       { status: 201 },

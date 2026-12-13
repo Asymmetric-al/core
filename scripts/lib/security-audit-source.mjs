@@ -3,6 +3,7 @@ import path from "node:path";
 
 export const SECURITY_AUDIT_REVIEWED_COMMIT =
   "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8";
+
 export const SECURITY_AUDIT_FILES = [
   "AI-AND-LLM.md",
   "ATTACK-CLASSES.md",
@@ -72,25 +73,32 @@ or requested report artifacts starts the complete audit workflow.
 
 export async function assertSecurityAuditSource(skillRoot, cloneRoot) {
   const rootEntry = await lstat(skillRoot);
+
   if (!rootEntry.isDirectory() || rootEntry.isSymbolicLink())
     throw new Error("Security audit source must be a real directory");
   const entries = await readdir(skillRoot);
   const actual = entries.sort();
+
   if (JSON.stringify(actual) !== JSON.stringify(SECURITY_AUDIT_FILES))
     throw new Error(
       "Incompatible security-audit source inventory; review every required companion before refreshing",
     );
+
   for (const name of actual) {
     const entry = await lstat(path.join(skillRoot, name));
+
     if (!entry.isFile() || entry.isSymbolicLink())
       throw new Error(
         "Security audit source must contain only regular files: " + name,
       );
   }
+
   const license = await lstat(path.join(cloneRoot, "LICENSE"));
+
   if (!license.isFile() || license.isSymbolicLink())
     throw new Error("Security audit license must be a regular file");
   const skill = await readFile(path.join(skillRoot, "SKILL.md"), "utf8");
+
   for (const required of [
     "name: security-audit",
     "This skill is guidance by default.",

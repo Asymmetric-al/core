@@ -28,6 +28,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 const db = new pg.Client({ connectionString: ADMIN_URL });
+
 const {
   service,
   defer,
@@ -52,6 +53,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
     twoSessions(db, ADMIN_URL, async (worker, locker, { A }) => {
       await db.query("begin");
       const pi = paymentIntent();
+
       const { id } = await storeEvent(db, A, {
         type: "refund.updated",
         payload: (base) => ({
@@ -69,6 +71,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           },
         }),
       });
+
       const next = await claimEvent(db, id);
       await db.query("commit");
       await locker.query("begin");
@@ -84,11 +87,13 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         "update public.stripe_connect_events set lease_expires_at=clock_timestamp()+interval '2 seconds' where id=$1",
         [id],
       );
+
       const pending = service(
         worker,
         "select public.defer_payment_event($1,$2) r",
         [id, next.attempt],
       ).catch((error: unknown) => error);
+
       const waiting = await blockedBy(db, pid);
       await db.query(
         "select pg_sleep(greatest(0,extract(epoch from lease_expires_at-clock_timestamp()))) from public.stripe_connect_events where id=$1",
@@ -147,6 +152,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         const { A } = await seedTwoTenants(db),
           pi = paymentIntent(),
           first = await defer(A, pi, "refund", { status: "failed" });
+
         await age(first, 7);
         await drain(first);
         const [parked] = await cases(A);
@@ -160,20 +166,26 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         );
         const second = await defer(A, pi, "dispute", { status: "won" });
         expect(second.task).not.toBe(first.task);
+
         if (exhaust) {
           await age(second, 7);
           await drain(second);
         }
+
         expect(await openTasks(A)).toMatchObject([{ id: second.task }]);
+
         const third = await defer(A, pi, "dispute", {
           status: "won",
           objectId: second.objectId,
         });
+
         expect(third.task).toBe(second.task);
+
         if (exhaust) {
           await age(third, 7);
           await drain(third);
         }
+
         for (const e of [second, third])
           expect(await fields(e)).toMatchObject({
             task: second.task,
@@ -198,6 +210,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
             }),
           ]),
         );
+
         const attention = async () =>
           (
             await db.query(
@@ -205,15 +218,18 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
               [A.tenant],
             )
           ).rows;
+
         expect(await attention()).toEqual([
           { task_id: second.task, status: "open" },
         ]);
         const gift = await intake(A);
         await pay(db, gift, pi);
+
         const [one, two] =
           order === "old"
             ? ([first, second] as const)
             : ([second, first] as const);
+
         await drain(one);
         expect(await openTasks(A)).toHaveLength(1);
         expect(await cases(A)).toEqual(
@@ -256,8 +272,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
   it("attaches a refund to the gift paid after the claim and before reduction", () =>
     twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
       await db.query("begin");
+
       const gift = await intake(A),
         pi = paymentIntent();
+
       const event = await defer(A, pi, "refund");
       await db.query("commit");
       await worker.query("begin");
@@ -300,10 +318,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
          values ($1,$2,'donation',$3,'payment_event_deferred')`,
         [A.tenant, older.task, gift.donationId],
       );
+
       const chosen = await db.query(
         "select private.deferred_payment_task($1,$2,$3,$4) as task",
         [A.tenant, local.id, gift.donationId, pi],
       );
+
       expect(chosen.rows).toEqual([{ task: local.task }]);
       expect(
         (
@@ -321,16 +341,20 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         pi = paymentIntent(),
         a = await defer(A, pi, "dispute", { status: "lost" }),
         b = await defer(B, pi, "refund");
+
       for (const e of [a, b]) {
         await age(e, 41);
         await claim(e);
       }
+
       const [one] = await cases(A),
         [two] = await cases(B);
+
       expect(one).toMatchObject({ pi, status: "open" });
       expect(two).toMatchObject({ pi, status: "open" });
       expect(one.task).not.toBe(two.task);
       const admin = await staff(db, B, "admin");
+
       const page = outcomeOf(
         await asCaller(
           db,
@@ -338,20 +362,25 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           "select public.parked_provider_work(null,null,25) r",
         ),
       );
+
       expect(page.items).toMatchObject([{ id: two.id, kind: "event_case" }]);
+
       const read = await asCaller(
         db,
         admin,
         "select id from public.mission_control_tasks where id=$1",
         [one.task],
       );
+
       expect(read.code).toBe("42501");
+
       const decision = await asCaller(
         db,
         admin,
         "select public.resolve_parked_provider_work('event_case',$1,0,'adopt','Review signed evidence',true,$2,null) r",
         [one.id, a.id],
       );
+
       expect(decision.code).toBe("P0002");
       await pay(db, await intake(A), pi);
       expect(await due([a.id, b.id])).toEqual([a.id]);
@@ -382,26 +411,33 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         const { A } = await seedTwoTenants(db);
         const pi = paymentIntent();
         const open = await defer(A, pi, "dispute");
+
         const won = await defer(A, pi, "dispute", {
           status: "won",
           amount: 2456,
         });
+
         const repeat = await defer(A, pi, "dispute", {
           status: "under_review",
           objectId: open.objectId,
         });
+
         expect([won.task, repeat.task]).toEqual([open.task, open.task]);
         expect(await openTasks(A)).toHaveLength(1);
+
         const order =
           first === "open" ? [open, won, repeat] : [won, repeat, open];
+
         if (park)
           for (const e of order) {
             await age(e, 7);
             await drain(e);
           }
+
         expect(await cases(A)).toHaveLength(park ? 1 : 0);
         const gift = await intake(A);
         await pay(db, gift, pi);
+
         for (const e of order) expect((await drain(e)).outcome).toBe("applied");
         expect(await disputes(A)).toMatchObject([
           {
@@ -412,8 +448,10 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           },
           { dispute_id: won.objectId, status: "won", cents: 2456, reserved: 0 },
         ]);
+
         const a = await fields(open),
           b = await fields(won);
+
         expect(a.task).not.toBe(b.task);
         expect((await fields(repeat)).task).toBe(a.task);
         expect(a.description).toMatch(/dispute open.*1,327.*reserved 1,327/i);
@@ -421,6 +459,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         expect((await openTasks(A)).map((t) => t.id).sort()).toEqual(
           [a.task, b.task].sort(),
         );
+
         const links = (
           await db.query(
             `select t.id, t.status, t.issue_type,
@@ -432,6 +471,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
             [A.tenant],
           )
         ).rows;
+
         expect(links).toContainEqual({
           id: a.task,
           status: "open",
@@ -454,6 +494,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
             events: order.map((e) => e.id).sort(),
           }),
         );
+
         if (park)
           expect(await cases(A)).toMatchObject([
             { task: open.task, resolution: "matched", status: "completed" },
@@ -482,9 +523,11 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
     ({ initial, next, final }) =>
       twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
         await db.query("begin");
+
         const gift = await intake(A),
           pi = paymentIntent(),
           first = await defer(A, pi, "dispute", { status: initial });
+
         await db.query("commit");
         await worker.query("begin");
         const got = await claim(first, worker);
@@ -494,15 +537,19 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         await db.query("commit");
         await inTx(db, async () => {
           expect((await reduce(first, got.attempt)).outcome).toBe("applied");
+
           const second = await defer(A, pi, "dispute", {
             status: next,
             objectId: first.objectId,
           });
+
           await drain(second);
+
           const repeat = await defer(A, pi, "dispute", {
             status: next,
             objectId: first.objectId,
           });
+
           await drain(repeat);
           expect(await openTasks(A)).toMatchObject([{ id: second.task }]);
           expect((await fields(first)).task).toBe(second.task);
@@ -537,10 +584,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       expect((await drain(loss)).outcome).toBe("needs_review");
       const gift = await intake(A);
       await pay(db, gift, pi);
+
       const win = await defer(A, pi, "dispute", {
         status: "won",
         objectId: loss.objectId,
       });
+
       expect((await drain(win)).outcome).toBe("applied");
       expect(await due([loss.id])).toEqual([loss.id]);
       await drain(loss);
@@ -581,6 +630,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
       const { A } = await seedTwoTenants(db),
         pi = paymentIntent(),
         first = await defer(A, pi, "refund");
+
       await db.query(
         "update public.mission_control_tasks set status='completed' where id=$1",
         [first.task],
@@ -591,6 +641,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         "update public.mission_control_tasks set status='open' where id=$1",
         [first.task],
       );
+
       for (const e of [first, second]) {
         await age(e, 41);
         expect(await claim(e)).toMatchObject({
@@ -598,6 +649,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           terminal: true,
         });
       }
+
       expect(await cases(A)).toHaveLength(1);
       expect(await openTasks(A)).toHaveLength(1);
       await pay(db, await intake(A), pi);
@@ -622,9 +674,11 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
     (mode) =>
       twoSessions(db, ADMIN_URL, async (left, right, { A }) => {
         await db.query("begin");
+
         const pi = paymentIntent(),
           first = await defer(A, pi, "refund"),
           second = await defer(A, pi, "dispute");
+
         await age(first, 7);
         await drain(first);
         await age(second, 7);
@@ -634,6 +688,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           "update public.mission_control_tasks set status='completed',completed_at=clock_timestamp() where id=$1",
           [first.task],
         );
+
         const { id } = await storeEvent(db, A, {
           type: "refund.updated",
           payload: (base) => ({
@@ -651,10 +706,12 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
             },
           }),
         });
+
         const next = await claimEvent(db, id);
         await db.query("commit");
         await left.query("begin");
         await right.query("begin");
+
         if (mode === "case lock") {
           await right.query(
             `select pg_advisory_xact_lock(hashtextextended(
@@ -665,11 +722,13 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           const pid = await pidOf(left);
           const result = reduce(second, got.attempt, left);
           const waiting = await blockedBy(db, pid);
+
           const lock = await attempt(
             right,
             "select id from public.payment_event_cases where id=$1 for no key update nowait",
             [parked.id],
           );
+
           await right.query("commit");
           await result;
           await left.query("commit");
@@ -678,11 +737,13 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
         } else {
           await reduce(second, got.attempt, left);
           const pid = await pidOf(right);
+
           const result = service(
             right,
             "select public.defer_payment_event($1,$2) r",
             [id, next.attempt],
           );
+
           const waiting = await blockedBy(db, pid);
           await left.query("commit");
           const arrived = await result;
@@ -690,6 +751,7 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
           expect(waiting).toBe(true);
           expect(arrived.task_id).toBe((await fields(second)).task);
         }
+
         expect(await openTasks(A)).toHaveLength(1);
         expect(await cases(A)).toHaveLength(2);
       }),
@@ -697,13 +759,17 @@ describe.skipIf(!ADMIN_URL)("deferred payment task ownership", () => {
   it("coalesces competing final reducers on distinct event rows", () =>
     twoSessions(db, ADMIN_URL, async (left, right, { A }) => {
       await db.query("begin");
+
       const pi = paymentIntent(),
         refund = await defer(A, pi, "refund"),
         dispute = await defer(A, pi, "dispute");
+
       await age(refund, 7);
       await age(dispute, 7);
+
       const one = await claim(refund),
         two = await claim(dispute);
+
       await db.query("commit");
       await left.query("begin");
       await right.query("begin");

@@ -90,7 +90,9 @@ const ALLOWED_FUNCTIONS = [
   "mail_delivery_settle_anchored",
   "mail_read_tenant_sender",
 ];
+
 const LINK = "https://staff.example.test/auth/link/selector#v1.verifier";
+
 const SELF_SERVICE: AuthMailPurpose[] = [
   "auth_recovery",
   "auth_registration",
@@ -107,10 +109,12 @@ function recording(inner: ReturnType<typeof serviceClient>) {
     reads: [] as Read[],
     writes: [] as string[],
   };
+
   const client = {
     rpc: (name: string, args: Record<string, unknown>) => {
       log.functions.push(name);
       log.calls.push([name, args]);
+
       return inner.rpc(name, args);
     },
     from: (table: string) => {
@@ -118,26 +122,35 @@ function recording(inner: ReturnType<typeof serviceClient>) {
         string,
         (...args: unknown[]) => unknown
       >;
+
       const read: Read = { table, select: "", filters: [] };
       log.reads.push(read);
+
       const proxy: Record<string, unknown> = new Proxy(target, {
         get(chain, prop: string) {
           const value = chain[prop];
+
           if (typeof value !== "function") return value;
+
           return (...args: unknown[]) => {
             if (["insert", "update", "upsert", "delete"].includes(prop))
               log.writes.push(`${prop} ${table}`);
+
             if (prop === "select") read.select = String(args[0]);
+
             if (["eq", "neq", "ilike", "in", "is"].includes(prop))
               read.filters.push([prop, ...args]);
             const out = value.apply(chain, args);
+
             return out === chain ? proxy : out;
           };
         },
       });
+
       return proxy;
     },
   };
+
   return { log, client };
 }
 
@@ -162,8 +175,10 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, true, true, 'accounts@example.test', $2, $3)`,
         [made.tenant, `Org ${label}`, encryptResendApiKey("fixture-not-a-key")],
       );
+
       return made;
     };
+
     const login = async (email: string) => {
       const user = randomUUID();
       users.push(user);
@@ -175,14 +190,19 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO public.profiles (id, email) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING",
         [user, email],
       );
+
       return user;
     };
+
     const useProvider = (steps: Parameters<typeof provider>[0] = []) => {
       const p = provider(steps);
       wiring.send = p.send as (...args: unknown[]) => Promise<unknown>;
+
       return p;
     };
+
     const inviterLogin = () => login(`staff-${randomUUID()}@example.test`);
+
     const ask = async (
       s: MailSide,
       purpose: "auth_recovery" | "auth_invitation" | "auth_account_claim",
@@ -203,6 +223,7 @@ describe.skipIf(!ADMIN_URL)(
               recipient.email,
               purpose === "auth_account_claim" ? "account_claim" : "recovery",
             );
+
       return {
         tenantId: s.tenant,
         purpose,
@@ -212,6 +233,7 @@ describe.skipIf(!ADMIN_URL)(
         storedSourceId: source.id,
       };
     };
+
     const appliedChange = async (s: MailSide, user: string) =>
       (
         await storedMailChange(
@@ -222,11 +244,13 @@ describe.skipIf(!ADMIN_URL)(
           `new-${randomUUID()}@example.test`,
         )
       ).id;
+
     const suppress = (s: MailSide, email: string, type: string) =>
       db.query(
         "INSERT INTO public.email_suppressions (tenant_id, email, suppression_type, source) VALUES ($1, $2, $3, 'resend')",
         [s.tenant, email, type],
       );
+
     const auditsOf = async (tenant: string) =>
       (
         await db.query(
@@ -251,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(async () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
+
       try {
         if (sides.length > 0) {
           await db.query(
@@ -276,6 +301,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await removeMailSides(db, sides);
         }
+
         if (users.length > 0) {
           await db.query(
             "DELETE FROM public.profiles WHERE id = ANY($1::uuid[])",
@@ -295,6 +321,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const typed = "chosen-recipient@example.test";
+
     const submitTest = (
       client: ReturnType<typeof serviceClient>,
       tenantId: string,
@@ -322,36 +349,45 @@ describe.skipIf(!ADMIN_URL)(
       const own = await side("TestSender");
       const other = await side("OtherTestSender");
       const user = await login(own.email);
+
       const memberships = await db.query(
         "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin) SELECT $1,org,'staff','finance',true FROM unnest($2::uuid[]) org RETURNING id,tenant_id",
         [user, [own.tenant, other.tenant]],
       );
+
       const ownMembership = memberships.rows.find(
         (r) => r.tenant_id === own.tenant,
       )!.id;
+
       const setting = (
         await db.query(
           "SELECT id FROM public.tenant_email_settings WHERE tenant_id=$1",
           [other.tenant],
         )
       ).rows[0]!.id;
+
       const recorder = useProvider();
       const client = serviceClient(ADMIN_URL);
+
       const submit = (settingsId?: string | null) =>
         submitTest(client, own.tenant, user, settingsId);
+
       for (const badId of [setting, randomUUID()]) {
         const response = await submit(badId);
         expect(response.status).toBe(503);
         expect(await response.json()).not.toHaveProperty("correlationId");
       }
+
       expect(recorder.calls).toHaveLength(0);
       expect(await recordsOf(db, own.tenant)).toEqual([]);
       expect(await recordsOf(db, other.tenant)).toEqual([]);
+
       const requests = () =>
         db.query(
           "SELECT id,membership_id FROM private.mail_test_requests WHERE tenant_id=$1",
           [own.tenant],
         );
+
       expect((await requests()).rows).toEqual([]);
       const template = await submit();
       expect(await template.json()).toMatchObject({
@@ -387,6 +423,7 @@ describe.skipIf(!ADMIN_URL)(
       const stored = (await requests()).rows;
       expect(stored).toHaveLength(2);
       const records = await recordsOf(db, own.tenant);
+
       for (const r of records)
         expect(stored).toContainEqual({
           id: r.source_id,
@@ -407,15 +444,18 @@ describe.skipIf(!ADMIN_URL)(
       const recorder = useProvider();
       const client = serviceClient(ADMIN_URL);
       const rpc = vi.spyOn(client, "rpc");
+
       for (const [label, admin, active] of [
         ["staff", false, true],
         ["revoked", true, false],
       ] as const) {
         const asker = await login(label + "-" + own.email);
+
         const inserted = await db.query(
           "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role,is_tenant_admin,is_active,revoked_at) VALUES($1,$2,'staff','finance',$3,$4,CASE WHEN $4 THEN NULL ELSE now() END) RETURNING id",
           [asker, own.tenant, admin, active],
         );
+
         expect(inserted.rowCount).toBe(1);
         rpc.mockClear();
         const response = await submitTest(client, own.tenant, asker, null);
@@ -456,11 +496,13 @@ describe.skipIf(!ADMIN_URL)(
     it("a complete sign-in link from the other organization answers like a missing link on both send and refusal", async () => {
       const own = await side("LinkOwner"),
         other = await side("LinkCaller");
+
       const user = await login(own.email);
       await db.query(
         "INSERT INTO authz.memberships(user_id,tenant_id,role) SELECT $1,org,'donor' FROM unnest($2::uuid[]) org",
         [user, [own.tenant, other.tenant]],
       );
+
       const source = await storedMailLink(
         db,
         own.tenant,
@@ -468,6 +510,7 @@ describe.skipIf(!ADMIN_URL)(
         own.email,
         "recovery",
       );
+
       const requests = [source.selector, "unissued-selector"].map(
         (selector) => ({
           tenantId: other.tenant,
@@ -477,9 +520,12 @@ describe.skipIf(!ADMIN_URL)(
           anchor: { selector },
         }),
       );
+
       const recorder = useProvider();
+
       for (const request of requests)
         expect(await refuseIssuedMail(request)).toBeNull();
+
       for (const request of requests)
         await expect(
           deliverIssuedMail(request, recoveryMail("Org", LINK)),
@@ -488,6 +534,7 @@ describe.skipIf(!ADMIN_URL)(
           message: "mail_anchor_not_found",
         });
       await suppress(other, own.email, "bounce");
+
       for (const request of requests)
         await expect(refuseIssuedMail(request)).rejects.toMatchObject({
           code: "42501",
@@ -502,15 +549,18 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("Recovery");
       const user = await login(s.email);
       const p = useProvider();
+
       const request = await ask(s, "auth_recovery", {
         kind: "login",
         id: user,
         email: s.email,
       });
+
       const outcome = await deliverIssuedMail(
         request,
         recoveryMail("Org Recovery", LINK),
       );
+
       expect(outcome).toMatchObject({ status: "sent", called: true });
       const records = await recordsOf(db, s.tenant);
       expect(records).toHaveLength(1);
@@ -538,15 +588,18 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("AccountClaim");
       const user = await login(s.email);
       const p = useProvider();
+
       const request = await ask(s, "auth_account_claim", {
         kind: "login",
         id: user,
         email: s.email,
       });
+
       const outcome = await deliverIssuedMail(
         request,
         accountClaimMail("Org Account Claim", LINK),
       );
+
       expect(outcome).toMatchObject({ status: "sent", called: true });
       const records = await recordsOf(db, s.tenant);
       expect(records).toHaveLength(1);
@@ -570,6 +623,7 @@ describe.skipIf(!ADMIN_URL)(
         const s = await side(`Hard${type}`);
         await suppress(s, s.email.toUpperCase(), type);
         const p = useProvider();
+
         for (const purpose of SELF_SERVICE) {
           expect(
             await authMailConsent({
@@ -583,6 +637,7 @@ describe.skipIf(!ADMIN_URL)(
             suppression_type: type,
           });
         }
+
         expect(p.calls).toHaveLength(0);
         expect(await recordsOf(db, s.tenant)).toEqual([]);
         expect(JSON.stringify(await auditsOf(s.tenant))).not.toContain(s.email);
@@ -597,6 +652,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       const user = await login(s.email);
       const p = useProvider();
+
       for (const purpose of SELF_SERVICE) {
         expect(
           await authMailConsent({
@@ -606,6 +662,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ).toMatchObject({ allowed: true });
       }
+
       const outcome = await deliverIssuedMail(
         await ask(s, "auth_recovery", {
           kind: "login",
@@ -614,6 +671,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
         recoveryMail("Org", LINK),
       );
+
       expect(outcome.status).toBe("sent");
       expect(p.calls).toHaveLength(1);
     });
@@ -625,6 +683,7 @@ describe.skipIf(!ADMIN_URL)(
       "an invitation is refused with reason %s when %s: a suppressed record names the inviting staff member, no address and no call; once the flag is lifted, a new invitation is mailed",
       async (reason) => {
         const s = await side(`Invite${reason}`);
+
         if (reason === "do_not_contact") {
           await db.query(
             "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
@@ -633,13 +692,16 @@ describe.skipIf(!ADMIN_URL)(
         } else {
           await suppress(s, s.email, "bounce");
         }
+
         const inviter = await inviterLogin();
         const p = useProvider();
+
         const first = await ask(s, "auth_invitation", {
           kind: "typed",
           id: inviter,
           email: s.email,
         });
+
         const refusal = await refuseIssuedMail(first);
         expect(refusal).toMatchObject({
           status: "suppressed",
@@ -674,16 +736,20 @@ describe.skipIf(!ADMIN_URL)(
             [s.tenant],
           );
         }
+
         const again = await ask(s, "auth_invitation", {
           kind: "typed",
           id: inviter,
           email: s.email,
         });
+
         expect(await refuseIssuedMail(again)).toBeNull();
+
         const sent = await deliverIssuedMail(
           again,
           invitationMail("Org", LINK, "staff"),
         );
+
         expect(sent).toMatchObject({ status: "sent", called: true });
         expect(p.calls).toHaveLength(1);
         expect(await recordsOf(db, s.tenant)).toHaveLength(2);
@@ -700,6 +766,7 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Elsewhere')",
         [party, elsewhere.tenant],
       );
+
       const donor = (
         await db.query(
           `INSERT INTO public.donors (tenant_id, party_id, name, email, profile_id, do_not_contact)
@@ -707,6 +774,7 @@ describe.skipIf(!ADMIN_URL)(
           [elsewhere.tenant, party, address, user],
         )
       ).rows[0].id as string;
+
       await db.query(
         `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
          SELECT d.tenant_id, $2, d.party_id, 'account_claim'
@@ -714,22 +782,27 @@ describe.skipIf(!ADMIN_URL)(
         [donor, user],
       );
       useProvider();
+
       const request = await ask(here, "auth_invitation", {
         kind: "typed",
         id: await inviterLogin(),
         email: address,
       });
+
       expect(await refuseIssuedMail(request)).toBeNull();
+
       const withLogin = await authMailConsent({
         tenantId: here.tenant,
         purpose: "auth_invitation",
         email: address,
       });
+
       const noDonor = await authMailConsent({
         tenantId: here.tenant,
         purpose: "auth_invitation",
         email: `p3b2a-none-${randomUUID().slice(0, 8)}@example.test`,
       });
+
       expect(withLogin).toEqual(noDonor);
       expect(JSON.stringify(withLogin)).not.toContain(user);
       expect(await recordsOf(db, here.tenant)).toEqual([]);
@@ -739,6 +812,7 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("Bare");
       const user = await login(s.email);
       const p = useProvider();
+
       const odd = [
         "x<oddone@example.com>",
         "oddtwo@example.com>",
@@ -749,6 +823,7 @@ describe.skipIf(!ADMIN_URL)(
         "oddseven\u0007@example.com",
         "odd@eight@example.com",
       ];
+
       for (const email of odd) {
         for (const [purpose, kind] of [
           ["auth_invitation", "typed"],
@@ -762,6 +837,7 @@ describe.skipIf(!ADMIN_URL)(
             recipient: { kind, id: user, email },
             anchor: { selector: "unused" },
           };
+
           expect(await refuseIssuedMail(request), email).toMatchObject({
             status: "not_sent",
             called: false,
@@ -772,6 +848,7 @@ describe.skipIf(!ADMIN_URL)(
             email,
           ).toMatchObject({ status: "not_sent", called: false, recordId: "" });
         }
+
         const gift = await deliverMail(
           mailClient(serviceClient(ADMIN_URL)),
           {
@@ -797,17 +874,21 @@ describe.skipIf(!ADMIN_URL)(
           },
           mailDeps(ADMIN_URL, p.send),
         );
+
         expect(gift, email).toMatchObject({
           status: "not_sent",
           called: false,
           recordId: "",
         });
       }
+
       expect(p.calls).toHaveLength(0);
+
       const stored = JSON.stringify([
         await recordsOf(db, s.tenant),
         await auditsOf(s.tenant),
       ]);
+
       expect(stored).not.toMatch(/odd/);
     });
 
@@ -818,13 +899,16 @@ describe.skipIf(!ADMIN_URL)(
       await suppress(s, fresh, "spam");
       const p = useProvider();
       const requestId = randomUUID();
+
       const membership = (
         await db.query(
           "INSERT INTO authz.memberships(user_id,tenant_id,role) VALUES($1,$2,'donor') RETURNING id",
           [user, s.tenant],
         )
       ).rows[0].id as string;
+
       const source = await storedMailChange(db, s.tenant, user, s.email, fresh);
+
       const current: IssuerFixture = {
         tenantId: s.tenant,
         purpose: "auth_address_change_current",
@@ -832,6 +916,7 @@ describe.skipIf(!ADMIN_URL)(
         requestId,
         recipient: { kind: "login", id: user, email: s.email },
       };
+
       const next: IssuerFixture = {
         tenantId: s.tenant,
         purpose: "auth_address_change_new",
@@ -839,6 +924,7 @@ describe.skipIf(!ADMIN_URL)(
         requestId,
         recipient: { kind: "typed", id: user, email: fresh },
       };
+
       expect(await refuseIssuedMail(current)).toBeNull();
       expect(await refuseIssuedMail(next)).toMatchObject({
         status: "suppressed",
@@ -873,12 +959,14 @@ describe.skipIf(!ADMIN_URL)(
       const user = await login(s.email);
       const p = useProvider();
       const changeId = await appliedChange(s, user);
+
       const notice = (): AuthMailRequest<"auth_address_changed"> => ({
         tenantId: s.tenant,
         purpose: "auth_address_changed",
         requestId: changeId,
         recipient: { kind: "login", id: user, email: s.email },
       });
+
       const first = await deliverAuthMail(notice(), addressChangedMail("Org"));
       const second = await deliverAuthMail(notice(), addressChangedMail("Org"));
       expect(first).toMatchObject({ status: "sent", created: true });
@@ -900,6 +988,7 @@ describe.skipIf(!ADMIN_URL)(
     it("fix 8: a notice whose attempt failed is tried once more when the change is confirmed again; a sent notice is answered as it is, and a submitting one gets no call while its claim is under ten minutes old", async () => {
       const s = await side("NoticeAgain");
       const user = await login(s.email);
+
       const notice = (
         changeId: string,
       ): AuthMailRequest<"auth_address_changed"> => ({
@@ -908,9 +997,11 @@ describe.skipIf(!ADMIN_URL)(
         requestId: changeId,
         recipient: { kind: "login", id: user, email: s.email },
       });
+
       const failedOnce = await appliedChange(s, user);
       const unanswered = await appliedChange(s, user);
       const p = useProvider([refused(422), accepted(), noAnswer()]);
+
       const press = (changeId: string) =>
         deliverAuthMail(notice(changeId), addressChangedMail("Org"));
 
@@ -953,6 +1044,7 @@ describe.skipIf(!ADMIN_URL)(
       const user = await login(s.email);
       const changeId = await appliedChange(s, user);
       const p = useProvider([noAnswer(), accepted()]);
+
       const press = () =>
         deliverAuthMail(
           {
@@ -1013,6 +1105,7 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("NoTakeUp");
       const user = await login(s.email);
       useProvider([noAnswer()]);
+
       const outcome = await deliverIssuedMail(
         await ask(s, "auth_recovery", {
           kind: "login",
@@ -1021,6 +1114,7 @@ describe.skipIf(!ADMIN_URL)(
         }),
         recoveryMail("Org", LINK),
       );
+
       expect(outcome).toMatchObject({ called: true, status: "submitting" });
       const [record] = await recordsOf(db, s.tenant);
       await db.query(
@@ -1072,6 +1166,7 @@ describe.skipIf(!ADMIN_URL)(
         const s = await side("ErrorText");
         const typed = s.email;
         const address = named(typed);
+
         const answer: EmailSendResult = {
           ...refused(422),
           errors: [
@@ -1081,7 +1176,9 @@ describe.skipIf(!ADMIN_URL)(
             },
           ],
         };
+
         useProvider([answer]);
+
         const outcome = await deliverIssuedMail(
           await ask(s, "auth_invitation", {
             kind: "typed",
@@ -1090,6 +1187,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
           invitationMail("Org", LINK, "missionary"),
         );
+
         expect(outcome.status).toBe("failed");
         const [record] = await recordsOf(db, s.tenant);
         expect(String(record!.error_message)).toContain("[address]");
@@ -1103,6 +1201,7 @@ describe.skipIf(!ADMIN_URL)(
       const s = await side("Apostrophe");
       const selector = `sel${randomUUID().replace(/-/g, "")}`;
       const verifier = `ver${randomUUID().replace(/-/g, "")}`;
+
       const answer: EmailSendResult = {
         ...refused(422),
         errors: [
@@ -1112,7 +1211,9 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       };
+
       useProvider([answer]);
+
       const outcome = await deliverIssuedMail(
         await ask(s, "auth_invitation", {
           kind: "typed",
@@ -1121,9 +1222,11 @@ describe.skipIf(!ADMIN_URL)(
         }),
         invitationMail("Org", LINK, "missionary"),
       );
+
       expect(outcome.status).toBe("failed");
       const [record] = await recordsOf(db, s.tenant);
       expect(String(record!.error_message)).toContain("[address]");
+
       for (const kept of [
         JSON.stringify(await recordsOf(db, s.tenant)),
         JSON.stringify(outcome),
@@ -1161,13 +1264,16 @@ describe.skipIf(!ADMIN_URL)(
         ).rows,
       ).toEqual([{ email: before }]);
       const p = useProvider();
+
       const consentAt = (email: string) =>
         authMailConsent({
           tenantId: s.tenant,
           purpose: "auth_invitation",
           email,
         });
+
       const inviter = await inviterLogin();
+
       const invite = (email: string) =>
         ask(s, "auth_invitation", { kind: "typed", id: inviter, email });
 
@@ -1207,6 +1313,7 @@ describe.skipIf(!ADMIN_URL)(
            JOIN pg_catalog.pg_namespace AS n ON n.oid = p.pronamespace
           WHERE n.nspname = 'public' AND p.proname = 'login_ids_at_address'`,
       );
+
       expect(rows).toEqual([
         {
           definer: true,
@@ -1234,8 +1341,10 @@ describe.skipIf(!ADMIN_URL)(
       );
       const recorder = recording(serviceClient(ADMIN_URL));
       wiring.client = recorder.client;
+
       try {
         useProvider([accepted(), refused(422), accepted()]);
+
         for (const purpose of [...SELF_SERVICE, "auth_invitation" as const])
           await authMailConsent({
             tenantId: s.tenant,
@@ -1262,6 +1371,7 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.donors SET do_not_contact = true WHERE id = $1",
           [s.donor],
         );
+
         const refusal = await refuseIssuedMail(
           await ask(s, "auth_invitation", {
             kind: "typed",
@@ -1269,17 +1379,21 @@ describe.skipIf(!ADMIN_URL)(
             email: s.email,
           }),
         );
+
         expect(refusal?.status).toBe("suppressed");
         expect(JSON.stringify(refusal)).not.toContain(user);
       } finally {
         wiring.client = serviceClient(ADMIN_URL);
       }
+
       const { log } = recorder;
       expect(new Set(log.functions)).toEqual(new Set(ALLOWED_FUNCTIONS));
       expect(log.writes).toEqual([]);
+
       const senderReads = log.calls.filter(
         ([name]) => name === "mail_read_tenant_sender",
       );
+
       expect(senderReads.length).toBeGreaterThan(0);
       expect(
         new Set(senderReads.map(([, args]) => JSON.stringify(args))),
@@ -1288,6 +1402,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(tables).toEqual(
         new Set(["email_suppressions", "donors", "account_links"]),
       );
+
       for (const read of log.reads) {
         expect(read.filters, read.table).toContainEqual([
           "eq",
@@ -1295,6 +1410,7 @@ describe.skipIf(!ADMIN_URL)(
           s.tenant,
         ]);
       }
+
       const records = await recordsOf(db, s.tenant);
       expect(JSON.stringify(records)).not.toContain(s.email);
       expect(

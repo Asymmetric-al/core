@@ -34,6 +34,7 @@ const BILLING_UNAVAILABLE_SENTENCE =
 
 const ACTIVE = new Set(["active", "processing", "trialing"]);
 const PAUSED = new Set(["paused"]);
+
 const CANONICAL_HOST =
   /^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -41,12 +42,14 @@ function organizationGivingHref(
   host: string | null | undefined,
 ): string | null {
   const normalized = host?.trim().toLowerCase() ?? "";
+
   if (
     !normalized ||
     normalized.length > 253 ||
     !CANONICAL_HOST.test(normalized)
   )
     return null;
+
   return `https://${normalized}/#support-our-ministry`;
 }
 
@@ -80,8 +83,11 @@ type GiftStanding = "Active" | "Paused" | "Stopped";
 
 function standing(status: string): GiftStanding {
   const normalized = status.toLowerCase();
+
   if (ACTIVE.has(normalized)) return "Active";
+
   if (PAUSED.has(normalized)) return "Paused";
+
   return "Stopped";
 }
 
@@ -99,8 +105,10 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
   const activeGifts = gifts.filter(
     (gift) => standing(gift.status) === "Active",
   );
+
   const currencyGifts = activeGifts.length > 0 ? activeGifts : gifts;
   const currency = giftCurrency(currencyGifts[0]?.currency);
+
   if (
     !currency ||
     currencyGifts.some((gift) => giftCurrency(gift.currency) !== currency)
@@ -109,8 +117,10 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
   }
 
   let annualMinorUnits = 0n;
+
   for (const gift of activeGifts) {
     const periodsPerYear = schedule(gift.frequency).periodsPerYear;
+
     if (
       !Number.isSafeInteger(gift.amountCents) ||
       gift.amountCents < 0 ||
@@ -118,9 +128,12 @@ export function monthlyEquivalent(gifts: DonorPortalRecurringGift[]) {
     ) {
       return null;
     }
+
     annualMinorUnits += BigInt(gift.amountCents) * BigInt(periodsPerYear);
   }
+
   const amountCents = Number((annualMinorUnits + 6n) / 12n);
+
   return Number.isSafeInteger(amountCents) ? { amountCents, currency } : null;
 }
 
@@ -150,6 +163,7 @@ function brandName(brand: string) {
     amex: "American Express",
     discover: "Discover",
   };
+
   return (
     names[brand.toLowerCase()] ?? brand.charAt(0).toUpperCase() + brand.slice(1)
   );
@@ -166,14 +180,18 @@ function GiftRow({
   const avatar = gift.missionary?.avatarUrl ?? gift.designation.avatarUrl;
   const giftStanding = standing(gift.status);
   const currency = giftCurrency(gift.currency);
+
   const amount =
     currency && Number.isSafeInteger(gift.amountCents) && gift.amountCents >= 0
       ? formatMoney(gift.amountCents, currency, "en-US")
       : "Amount unavailable";
+
   const nameId = `recurring-gift-${gift.id}`;
+
   // An unnamed missionary is shown by its fund; don't repeat it below.
   const fundLine =
     gift.fund?.name === name ? null : (gift.fund?.name ?? "General support");
+
   const when =
     giftStanding === "Active"
       ? gift.nextChargeAt
@@ -225,10 +243,12 @@ export default function DonorPledgesPage() {
   const snapshot = useDonorPortalSnapshot();
   const wallet = useDonorWallet();
   const pageRef = useRef<HTMLDivElement>(null);
+
   // Offline, a first load waits for the connection without fetching; it is
   // still loading, not empty.
   const loading =
     snapshot.isLoading || (snapshot.isPending && snapshot.isPaused);
+
   // However the gifts recover, focus on the error view moves to the heading.
   const { failureView, ...giftsRetry } = useLoadRetry({
     error: snapshot.error,
@@ -238,32 +258,41 @@ export default function DonorPledgesPage() {
   });
 
   const gifts = snapshot.data?.recurringGifts ?? [];
+
   // Active and paused first, then stopped gifts for the record.
   const ordered = [...gifts].sort(
     (a, b) =>
       Number(standing(a.status) === "Stopped") -
       Number(standing(b.status) === "Stopped"),
   );
+
   const methods = wallet.data?.status === "linked" ? wallet.data.methods : [];
+
   const paidWith = (gift: DonorPortalRecurringGift) => {
     const method = methods.find((candidate) =>
       candidate.recurringGiftIds.includes(gift.id),
     );
+
     if (!method) return gift.paymentMethodLabel;
+
     return method.kind === "bank"
       ? `Bank account ending in ${method.last4}`
       : `${brandName(method.brand)} ending in ${method.last4}`;
   };
+
   const activeGifts = gifts.filter(
     (gift) => standing(gift.status) === "Active",
   );
+
   const activeCount = activeGifts.length;
   // Only the newest recurring gifts load; an older active gift may be
   // missing, so a total over them would be understated.
   const giftsComplete = snapshot.data?.recurringGiftsComplete !== false;
   const monthlyTotal = giftsComplete ? monthlyEquivalent(gifts) : null;
+
   const spreadsGifts = activeGifts.some((gift) => {
     const periodsPerYear = schedule(gift.frequency).periodsPerYear;
+
     return periodsPerYear > 0 && periodsPerYear < 12;
   });
 

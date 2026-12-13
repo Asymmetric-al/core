@@ -13,6 +13,7 @@ import { Input } from "../shadcn/input";
 const MIN_LENGTH = 8;
 
 type Field = "current" | "next" | "confirm";
+
 type Errors = Partial<Record<Field, string>>;
 
 const FIELD_NAMES: Record<Field, string> = {
@@ -23,15 +24,19 @@ const FIELD_NAMES: Record<Field, string> = {
 
 function validate(values: Record<Field, string>): Errors {
   const errors: Errors = {};
+
   if (!values.current) errors.current = "Enter your current password.";
+
   if (values.next.length < MIN_LENGTH) {
     errors.next = `Use at least ${MIN_LENGTH} characters.`;
   } else if (values.next === values.current) {
     errors.next = "Choose a password you haven’t used here.";
   }
+
   if (values.confirm !== values.next) {
     errors.confirm = "The passwords don’t match.";
   }
+
   return errors;
 }
 
@@ -63,12 +68,15 @@ async function changePasswordThroughCore(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ currentPassword, newPassword }),
     });
+
     const { ok, status, body } = await readJsonBody<{
       ok?: boolean;
       code?: unknown;
       error?: unknown;
     }>(response);
+
     if (ok && body?.ok === true) return { kind: "saved" };
+
     if (
       typeof body?.code !== "string" ||
       typeof body.error !== "string" ||
@@ -79,6 +87,7 @@ async function changePasswordThroughCore(
         message: status >= 400 && status < 500 ? NOT_CHANGED : SAVE_FALLBACK,
       };
     const field = FIELD_REFUSALS[body.code];
+
     return field
       ? { kind: "field", field, message: body.error }
       : { kind: "form", message: body.error };
@@ -93,6 +102,7 @@ export function ChangePasswordForm({ className }: { className?: string }) {
     next: "",
     confirm: "",
   });
+
   const [errors, setErrors] = React.useState<Errors>({});
   const [formError, setFormError] = React.useState<string | null>(null);
   const [saved, setSaved] = React.useState(false);
@@ -101,12 +111,14 @@ export function ChangePasswordForm({ className }: { className?: string }) {
 
   const focusField = (field: Field) => {
     const control = formRef.current?.elements.namedItem(FIELD_NAMES[field]);
+
     if (control instanceof HTMLElement) control.focus();
   };
 
   const update = (field: Field, value: string) => {
     setValues((current) => ({ ...current, [field]: value }));
     setSaved(false);
+
     if (errors[field]) setErrors((current) => ({ ...current, [field]: "" }));
   };
 
@@ -115,41 +127,52 @@ export function ChangePasswordForm({ className }: { className?: string }) {
   const submitRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
     if (isSaving) return;
+
     if (document.activeElement === formRef.current) submitRef.current?.focus();
   }, [isSaving]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (isSaving) return;
     setFormError(null);
     setSaved(false);
 
     const nextErrors = validate(values);
     setErrors(nextErrors);
+
     const firstInvalid = (["current", "next", "confirm"] as const).find(
       (field) => nextErrors[field],
     );
+
     if (firstInvalid) {
       focusField(firstInvalid);
+
       return;
     }
 
     if (document.activeElement === submitRef.current) {
       formRef.current?.focus({ preventScroll: true });
     }
+
     setIsSaving(true);
+
     try {
       const outcome = await changePasswordThroughCore(
         values.current,
         values.next,
       );
+
       if (outcome.kind === "field") {
         setErrors({ [outcome.field]: outcome.message });
         focusField(outcome.field);
+
         return;
       }
+
       if (outcome.kind === "form") {
         setFormError(outcome.message);
+
         return;
       }
 

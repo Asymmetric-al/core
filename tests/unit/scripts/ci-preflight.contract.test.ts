@@ -262,6 +262,7 @@ function fastStages(changedFiles: string[] | null, exists = everyFileExists) {
 function stage(stages: Stage[], id: string): Stage {
   const found = stages.find((candidate) => candidate.id === id);
   expect(found, id).toBeDefined();
+
   return found as Stage;
 }
 
@@ -273,9 +274,11 @@ function jobSteps(job: string) {
   const lines = readFileSync(".github/workflows/ci.yml", "utf8").split(/\r?\n/);
   const start = lines.indexOf(`  ${job}:`);
   expect(start).toBeGreaterThanOrEqual(0);
+
   const end = lines.findIndex(
     (line, index) => index > start && /^  \S[^:]*:\s*$/.test(line),
   );
+
   return lines
     .slice(start + 1, end < 0 ? undefined : end)
     .join("\n")
@@ -291,6 +294,7 @@ describe("ci-preflight contract", () => {
       branch: "feature/example",
       changedFiles: ["apps/donor/app/page.tsx"],
     });
+
     expect(selected.map((stage: Stage) => stage.script)).toEqual(
       EXPECTED_STAGES.filter((stage) => stage.id !== "build").map(
         (stage) => stage.script,
@@ -313,6 +317,7 @@ describe("ci-preflight contract", () => {
       branch: "feature/example",
       changedFiles: ["apps/factory-console/src/app/page.tsx"],
     }).map((stage: Stage) => stage.script);
+
     expect(scripts).toContain("build:factory-console");
     expect(scripts).not.toContain("build");
     expect(scripts.indexOf("build:factory-console")).toBe(
@@ -327,6 +332,7 @@ describe("ci-preflight contract", () => {
     })
       .map((stage: Stage) => stage.script)
       .filter((script: string) => script.startsWith("build"));
+
     expect(builds).toEqual(["build", "build:factory-console"]);
   });
 
@@ -343,6 +349,7 @@ describe("ci-preflight contract", () => {
     const ids = getPreflightStages(FULL_DOCS_CHANGE).map(
       (stage: Stage) => stage.id,
     );
+
     expect(ids.at(-3)).toBe("test-unit");
     expect(ids.at(-2)).toBe("acceptance");
     expect(ids.at(-1)).toBe("oracles");
@@ -350,9 +357,11 @@ describe("ci-preflight contract", () => {
 
   it("checks that every oracle law cites accepted text in the blocking integrity job", () => {
     const steps = integritySteps();
+
     const oracles = steps.findIndex((step) =>
       step.includes("run: bun run verify:oracles"),
     );
+
     expect(oracles).toBeGreaterThanOrEqual(0);
     expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
   });
@@ -361,6 +370,7 @@ describe("ci-preflight contract", () => {
     const oracles = integritySteps().find((step) =>
       step.includes("run: bun run verify:oracles"),
     );
+
     expect(oracles).toContain("ORACLE_REVIEW_BASE:");
     expect(oracles).toContain("format('origin/{0}', github.base_ref)");
     expect(oracles).toContain("github.event.merge_group.base_sha");
@@ -368,9 +378,11 @@ describe("ci-preflight contract", () => {
 
   it("runs the oracle laws in the required acceptance job, without a condition", () => {
     const steps = jobSteps("acceptance-tests");
+
     const oracles = steps.findIndex((step) =>
       /run: bun run test:oracles\s*$/.test(step.trimEnd()),
     );
+
     expect(oracles).toBeGreaterThanOrEqual(0);
     expect(steps[oracles]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     expect(steps[oracles]).not.toContain("--explore");
@@ -381,12 +393,15 @@ describe("ci-preflight contract", () => {
 
   it("checks Phase 27 projections in the blocking integrity job", () => {
     const steps = integritySteps();
+
     const phase25 = steps.findIndex((step) =>
       step.includes("run: bun run verify:phase25-spec"),
     );
+
     const phase27 = steps.findIndex((step) =>
       step.includes("run: bun run verify:phase27-spec"),
     );
+
     expect(phase25).toBeGreaterThanOrEqual(0);
     expect(phase27).toBe(phase25 + 1);
     expect(steps[phase27]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
@@ -394,12 +409,15 @@ describe("ci-preflight contract", () => {
 
   it("checks Phase 28 projections and evidence in the blocking integrity job", () => {
     const steps = integritySteps();
+
     const phase27 = steps.findIndex((step) =>
       step.includes("run: bun run verify:phase27-spec"),
     );
+
     const phase28 = steps.findIndex((step) =>
       step.includes("run: bun run verify:phase28-spec"),
     );
+
     expect(phase28).toBe(phase27 + 1);
     expect(steps[phase28]).not.toMatch(/(?:^|\n)\s*(?:if|continue-on-error):/);
     const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
@@ -418,6 +436,7 @@ describe("ci-preflight contract", () => {
 
   it("does not run deployment-discipline inside preflight", () => {
     expect(source).not.toContain("verify:deployment-discipline");
+
     for (const stages of [
       getPreflightStages(FULL_DOCS_CHANGE),
       fastStages(null),
@@ -447,6 +466,7 @@ describe("ci-preflight contract", () => {
         "NEXT_PUBLIC_SUPABASE_ANON_KEY",
       ]),
     );
+
     for (const id of ["test-unit", "acceptance", "oracles"])
       expect(Object.keys(stage(stages, id).env ?? {})).toEqual(
         expect.arrayContaining([
@@ -471,6 +491,7 @@ describe("fast pre-push profile", () => {
         s.script ?? "",
         ...(s.runs ?? []).map((run) => run.args.join(" ")),
       ]);
+
       for (const forbidden of [
         "test:unit",
         "test:acceptance",
@@ -502,6 +523,7 @@ describe("fast pre-push profile", () => {
       ),
       "format",
     );
+
     expect(format.script).toBeUndefined();
     expect(format.runs).toEqual([
       {
@@ -522,6 +544,7 @@ describe("fast pre-push profile", () => {
       fastStages(["docs/removed.md"], () => false),
       "format",
     );
+
     expect(format.runs).toEqual([]);
     expect(format.skip).toMatch(/no changed file/i);
   });
@@ -531,8 +554,10 @@ describe("fast pre-push profile", () => {
       { length: 400 },
       (_, index) => `apps/admin/features/example/very/long/path/${index}.tsx`,
     );
+
     const chunks = formatChunks(files) as string[][];
     expect(chunks.flat()).toEqual(files);
+
     for (const chunk of chunks)
       expect(chunk.join(" ").length).toBeLessThanOrEqual(6000);
     expect(chunks.length).toBeGreaterThan(1);
@@ -552,6 +577,7 @@ describe("fast pre-push profile", () => {
 
   it("treats an empty change list as uncertain and runs every scoped stage", () => {
     const stages = fastStages([]);
+
     for (const id of SCOPED_STAGE_IDS) {
       expect(stage(stages, id).skip, id).toBeUndefined();
       expect(stage(stages, id).script, id).toBeDefined();
@@ -563,6 +589,7 @@ describe("fast pre-push profile", () => {
     expect(stage(stages, "format").script).toBe("format:check");
     expect(stage(stages, "lint").script).toBe("lint");
     expect(stage(stages, "typecheck").script).toBe("typecheck");
+
     for (const id of SCOPED_STAGE_IDS) {
       expect(stage(stages, id).skip, id).toBeUndefined();
       expect(stage(stages, id).script, id).toBeDefined();
@@ -584,15 +611,18 @@ describe("fast profile stages scoped to their inputs", () => {
 
   it("skips each scoped stage with a printed reason when no input changed", () => {
     const stages = fastStages(unrelated);
+
     for (const id of SCOPED_STAGE_IDS) {
       const skipped = stage(stages, id);
       expect(skipped.runs, id).toEqual([]);
       expect(skipped.skip, id).toMatch(/no change to its inputs/);
     }
+
     // A product code change leaves the document and spec projections out.
     const code = fastStages([
       "apps/admin/features/mission-control/care/care-contact-trend.ts",
     ]);
+
     for (const id of [
       "verify-phase25-spec",
       "verify-phase27-spec",
@@ -601,6 +631,7 @@ describe("fast profile stages scoped to their inputs", () => {
       "verify-openspec-deltas",
     ])
       expect(stage(code, id).skip, id).toMatch(/no change to its inputs/);
+
     for (const id of ["verify-data-boundary", "verify-cms-public-sole-entry"])
       expect(stage(code, id).skip, id).toBeUndefined();
   });
@@ -608,6 +639,7 @@ describe("fast profile stages scoped to their inputs", () => {
   it("runs every scoped stage when a shared input changes", () => {
     for (const file of SHARED_INPUT_SAMPLES) {
       const stages = fastStages([file]);
+
       for (const id of SCOPED_STAGE_IDS)
         expect(stage(stages, id).skip, `${id} for ${file}`).toBeUndefined();
     }
@@ -617,41 +649,55 @@ describe("fast profile stages scoped to their inputs", () => {
     const lines = readFileSync(".github/workflows/ci.yml", "utf8").split(
       /\r?\n/,
     );
+
     const jobLines = (job: string) => {
       const start = lines.indexOf(`  ${job}:`);
       expect(start, job).toBeGreaterThanOrEqual(0);
+
       const end = lines.findIndex(
         (line, index) => index > start && /^  \S[^:]*:\s*$/.test(line),
       );
+
       return lines.slice(start + 1, end < 0 ? undefined : end).join("\n");
     };
+
     // The jobs ci-gate (the check develop requires) waits for.
     const needs = /^ {4}needs:\s*\[([^\]]*)\]/m.exec(jobLines("ci-gate"));
     expect(needs).not.toBeNull();
+
     const gated = (needs?.[1] ?? "")
       .split(",")
       .map((job) => job.trim())
       .filter(Boolean);
+
     expect(gated.length).toBeGreaterThan(1);
+
     const required = gated.flatMap((job) => {
       const [header, ...steps] = jobLines(job).split(/^ {6}- /m);
+
       // A job that can skip itself or report success after failing does not
       // count, whatever its steps run.
       if (/^ {4}(?:if|continue-on-error):/m.test(header)) return [];
+
       return steps.filter(
         (step) => !/(?:^|\n)\s*(?:if|continue-on-error):/.test(step),
       );
     });
+
     const scoped = fastStages(["README.md"]).filter(
       (candidate) => candidate.skip && candidate.id !== "format",
     );
+
     expect(scoped.map((candidate) => candidate.id)).toEqual(SCOPED_STAGE_IDS);
     const full = getPreflightStages(FULL_DOCS_CHANGE) as Stage[];
+
     for (const { id } of scoped) {
       const { script } = stage(full, id);
+
       const inCi = required.some((step) =>
         step.includes(`run: bun run ${script}`),
       );
+
       expect(inCi, id).toBe(true);
     }
   });
@@ -723,12 +769,14 @@ describe("preflight arguments and output", () => {
 
   it("ends a failure with the stage, its re-run command and the last lines of its output", () => {
     const output = Array.from({ length: 60 }, (_, index) => `line ${index}`);
+
     const lines = failureLines({
       stage: { id: "lint", script: "lint" },
       profile: "full",
       exit: 1,
       tail: output.join("\n"),
     }) as string[];
+
     expect(lines[0]).toBe("==> FAIL lint (exit 1)");
     expect(lines).toContain("==> Re-run this stage alone: bun run lint");
     expect(lines).toContain("line 59");
@@ -758,6 +806,7 @@ describe("preflight arguments and output", () => {
       seconds: 9,
       only: "test-unit",
     });
+
     expect(only.join("\n")).not.toContain(FULL_PASS_LINE);
   });
 
@@ -768,6 +817,7 @@ describe("preflight arguments and output", () => {
       skipped: 9,
       seconds: 19,
     });
+
     expect(lines.join("\n")).toMatch(
       /PASS fast pre-push profile: 6 stages ran and 9 were skipped/,
     );
@@ -780,6 +830,7 @@ describe("preflight arguments and output", () => {
       skipped: 9,
       seconds: 19,
     }).join("\n");
+
     expect(text).not.toMatch(/run the full preflight/);
     expect(text).not.toMatch(/build stages on every pull request/);
     expect(text).toMatch(
@@ -791,6 +842,7 @@ describe("preflight arguments and output", () => {
 
   it("says a skipped --only stage did not run instead of passing it", () => {
     const skipped = stage(fastStages(["README.md"]), "verify-phase25-spec");
+
     const lines = completionLines({
       profile: "fast",
       ran: 0,
@@ -799,6 +851,7 @@ describe("preflight arguments and output", () => {
       only: "verify-phase25-spec",
       onlySkipped: skipped,
     }) as string[];
+
     expect(lines.join("\n")).not.toMatch(/PASS/);
     expect(lines.join("\n")).toMatch(
       /verify-phase25-spec did not run \(no change to its inputs; .*\)/,
@@ -812,15 +865,18 @@ function createFakeChild() {
     stdout: new PassThrough(),
     stderr: new PassThrough(),
   });
+
   return child;
 }
 
 function createSink() {
   const chunks: string[] = [];
+
   return {
     chunks,
     write(chunk: Uint8Array | string) {
       chunks.push(chunk.toString());
+
       return true;
     },
   };
@@ -934,6 +990,7 @@ describe("runTeed child completion", () => {
     );
 
     child.emit("exit", 0, null);
+
     const noise = setInterval(() => {
       if (!child.stdout.destroyed) child.stdout.write("tick\n");
     }, 10);
@@ -958,6 +1015,7 @@ describe("runTeed child completion", () => {
         },
       },
     );
+
     expect(result).toEqual({
       status: null,
       error: "spawn ENOENT",

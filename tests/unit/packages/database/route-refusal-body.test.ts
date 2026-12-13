@@ -38,6 +38,7 @@ describe("pull request 2884 F9: one named runtime schema for a route's refusal b
     expect(
       await readRouteRefusal(answer({ error: "Refused", code: 5 }), "fallback"),
     ).toEqual({ error: "Refused", code: undefined });
+
     for (const body of ["not json", "null", "[1]", '"text"'])
       expect(await readRouteRefusal(answer(body), "fallback")).toEqual({
         error: "fallback",

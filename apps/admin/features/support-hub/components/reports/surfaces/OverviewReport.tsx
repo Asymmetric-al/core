@@ -27,17 +27,21 @@ export function OverviewReport() {
   const activeSplit = React.useMemo(() => {
     const count = (key: string) =>
       openCount.data.buckets.find((bucket) => bucket.key === key)?.value ?? 0;
+
     return `${count("open").toLocaleString("en-US")} open · ${count("pending").toLocaleString("en-US")} pending`;
   }, [openCount.data.buckets]);
 
   const responded =
     firstResponse.data.buckets.find((bucket) => bucket.key === "responded")
       ?.value ?? 0;
+
   const resolved =
     resolution.data.buckets.find((bucket) => bucket.key === "resolved")
       ?.value ?? 0;
+
   const sample = (count: number) =>
     `Average of ${count} conversation${count === 1 ? "" : "s"} started in this range`;
+
   const cards = [
     {
       label: "Created",
@@ -63,6 +67,7 @@ export function OverviewReport() {
       helper: resolved ? sample(resolved) : "None resolved in this range",
     },
   ];
+
   const currentCards = [
     {
       label: "Open or pending",
@@ -75,6 +80,7 @@ export function OverviewReport() {
     customerWaiting.data.buckets.find(
       (bucket) => bucket.key === "conversations-waiting",
     )?.value ?? 0;
+
   // The aggregation names wait rows "Average wait (min)"; the table shows
   // them as durations (h, d), so the unit leaves the name.
   const waiting = React.useMemo(
@@ -87,6 +93,7 @@ export function OverviewReport() {
     }),
     [customerWaiting.data],
   );
+
   // Plotted in hours (one decimal), as the cards and table read; the
   // series itself stays in minutes.
   const waitTimes = React.useMemo(
@@ -109,6 +116,7 @@ export function OverviewReport() {
     { label: "Resolution", series: resolution.data },
     { label: "Customer waiting (minutes)", series: customerWaiting.data },
   ];
+
   const { rootRef, ...reportStatus } = useReportStatus([
     volume,
     openCount,
@@ -116,6 +124,7 @@ export function OverviewReport() {
     resolution,
     customerWaiting,
   ]);
+
   if (reportStatus.isError || reportStatus.isLoading)
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
@@ -147,6 +156,7 @@ export function OverviewReport() {
         )}
       </div>
     );
+
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
       <ReportFilters trailing={<ReportExportMenu items={exports} />} />

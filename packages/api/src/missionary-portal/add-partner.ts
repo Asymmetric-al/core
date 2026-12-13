@@ -38,14 +38,17 @@ export type AddPartnerResult = {
 
 function readSubmissionKey(request: Request): string {
   const sent = request.headers.get("idempotency-key")?.trim();
+
   if (!sent || !SUBMISSION_KEY.test(sent)) {
     throw new ApiHttpError(400, "Idempotency-Key must be a UUID.");
   }
+
   return sent.toLowerCase();
 }
 
 function readResult(data: unknown): AddPartnerResult {
   const result = (data ?? {}) as Partial<AddPartnerResult>;
+
   if (
     typeof result.donorId !== "string" ||
     typeof result.partyId !== "string" ||
@@ -54,6 +57,7 @@ function readResult(data: unknown): AddPartnerResult {
   ) {
     throw new Error("add_partner answered without the stored pair.");
   }
+
   return {
     donorId: result.donorId,
     partyId: result.partyId,
@@ -81,18 +85,22 @@ export const POST = withOperation(
     if (error) {
       if (error.hint === WORKER_RECORD_NOT_SET_UP_HINT)
         throw toApiHttpError(error);
+
       if (error.code === "23505" && error.hint === KEY_CONFLICT_HINT) {
         throw new ApiHttpError(
           409,
           "This form was already used for a different partner. Press Add Partner again.",
         );
       }
+
       const refusal = error.code ? REFUSALS[error.code] : undefined;
+
       if (refusal) throw new ApiHttpError(refusal[0], refusal[1]);
       throw new Error(error.message || "add_partner failed.");
     }
 
     const result = readResult(data);
+
     return NextResponse.json(
       { ...result, requestId },
       { status: result.duplicate ? 200 : 201 },

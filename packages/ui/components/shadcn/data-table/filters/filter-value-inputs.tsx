@@ -56,6 +56,7 @@ export function FilterNumberInput({
       min: number | null;
       max: number | null;
     } | null;
+
     return (
       <div className={cn("flex items-center gap-2", className)}>
         <Input
@@ -126,6 +127,7 @@ export function FilterCurrencyInput({
       min: number | null;
       max: number | null;
     } | null;
+
     return (
       <div className={cn("flex items-center gap-2", className)}>
         <div className="relative">
@@ -205,6 +207,7 @@ export function FilterDateInput({
 
   if (isBetween) {
     const rangeValue = value as { from: Date | null; to: Date | null } | null;
+
     return (
       <div className={cn("flex items-center gap-2", className)}>
         <DatePickerButton

@@ -41,6 +41,7 @@ describe("issue #2206: code-point order in the host process", () => {
     const ids = buildDocumentPurposeCatalogManifest().entries.map(
       (entry) => `${entry.purpose_key}@${entry.purpose_version}`,
     );
+
     expect(ids).toEqual([...CODE_POINT_PURPOSE_ORDER]);
   });
 

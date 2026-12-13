@@ -32,17 +32,21 @@ const root = process.cwd();
 
 it("does not let external marker allowances hide misspelled variants", async () => {
   const engine = eslint();
+
   const [result] = await engine.lintText(
     'export const Example = () => <div className="not-prose hovr:not-prose payload-admin-wrapper hovr:payload-admin-wrapper" />;',
     {
       filePath: path.join(root, "apps/admin/src/cms-ui/root/Header.tsx"),
     },
   );
+
   const messages = result.messages.filter(
     (message) => message.ruleId === "shadcn/no-unknown-classes",
   );
+
   expect(messages).toHaveLength(2);
 });
+
 const runtimeCases = [
   {
     file: "packages/ui/components/shadcn/data-grid/data-grid.tsx",
@@ -88,6 +92,7 @@ const runtimeCases = [
     properties: ["height"],
   },
 ];
+
 const libraryCases = [
   {
     file: "apps/donor/components/openpolicy/cookie-policy.tsx",
@@ -122,7 +127,9 @@ async function findings(file: string, source: string) {
   const [result] = await eslint().lintText(source, {
     filePath: path.join(root, file),
   });
+
   expect(result.fatalErrorCount).toBe(0);
+
   return result.messages;
 }
 
@@ -202,15 +209,19 @@ describe("scoped design-system runtime boundaries", () => {
   it("exempts only the known ImageResponse renderer while preserving unrelated lint", async () => {
     const source =
       'debugger; export const Icon = () => <div className="bg-red-500" style={{ background: "#fff", width: 180 }} />;';
+
     const rendered = await findings(
       "apps/missionary/app/apple-icon.tsx",
       source,
     );
+
     expect(rendered.map((message) => message.ruleId)).toEqual(["no-debugger"]);
+
     const adjacent = await findings(
       "apps/missionary/app/ordinary-icon.tsx",
       source,
     );
+
     expect(adjacent).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ ruleId: "shadcn/no-inline-styles" }),
@@ -232,9 +243,11 @@ describe("scoped design-system runtime boundaries", () => {
         `${scope}/typography-probe.tsx`,
         'export const Probe = () => <div className="not-prose not-prooze" />;',
       );
+
       const unknown = messages.filter(
         (message) => message.ruleId === "shadcn/no-unknown-classes",
       );
+
       expect(unknown).toHaveLength(1);
       expect(unknown[0].message).toContain("not-prooze");
     }
@@ -276,6 +289,7 @@ describe("scoped design-system runtime boundaries", () => {
         ]),
       );
     }
+
     expect(
       await findings(
         "apps/admin/src/cms-ui/root/Header.tsx",
@@ -293,6 +307,7 @@ describe("scoped design-system runtime boundaries", () => {
     expect(compiler.build(["bg-(--legend-color)"])).toContain(
       "background-color: var(--legend-color)",
     );
+
     for (const value of ["var(--chart-1)", "var(--chart-2)"]) {
       const surfaces = [
         createElement(ChartLegend, {
@@ -309,6 +324,7 @@ describe("scoped design-system runtime boundaries", () => {
           }),
         }),
       ];
+
       for (const surface of surfaces) {
         const rendered = renderToStaticMarkup(surface);
         expect(rendered).toContain("bg-(--legend-color)");
@@ -316,6 +332,7 @@ describe("scoped design-system runtime boundaries", () => {
         expect(rendered).not.toContain("background-color:");
       }
     }
+
     const file = "packages/ui/components/shadcn/chart.tsx";
     expect(
       await findings(
@@ -353,10 +370,12 @@ describe("scoped design-system runtime boundaries", () => {
             message.message.startsWith("A <style>"),
         ),
       ).toEqual([]);
+
       const expanded = await findings(
         file,
         `${source}\nexport const UnapprovedStyle = () => <style>{"div { color: red }"}</style>;`,
       );
+
       expect(
         expanded.filter(
           (message) =>

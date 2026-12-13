@@ -20,14 +20,17 @@ const boundary = vi.hoisted(() => ({
   success: vi.fn(),
   error: vi.fn(),
 }));
+
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: boundary.fetch,
 }));
+
 vi.mock("sonner", () => ({
   toast: { success: boundary.success, error: boundary.error },
 }));
 
 const KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const NOT_ADDED = [
   "The partner wasn't added.",
   {
@@ -35,6 +38,7 @@ const NOT_ADDED = [
       "Something went wrong on our side, so nothing was saved. Your details are still in the form.",
   },
 ] as const;
+
 const UNCONFIRMED = [
   "We couldn't confirm the partner was added.",
   {
@@ -55,6 +59,7 @@ const ADDED = { donorId: "d-1", partyId: "p-1", duplicate: false };
 function sent(call: number) {
   const [path, init] = boundary.fetch.mock.calls[call] as [string, RequestInit];
   const headers = new Headers(init.headers);
+
   return {
     path,
     method: init.method,
@@ -65,6 +70,7 @@ function sent(call: number) {
 
 function ControlledDialog({ onChange }: { onChange: (open: boolean) => void }) {
   const [open, setOpen] = useState(false);
+
   return (
     <AddPartnerDialog
       open={open}
@@ -79,6 +85,7 @@ function ControlledDialog({ onChange }: { onChange: (open: boolean) => void }) {
 
 async function openDialog(trigger = "Open partner") {
   fireEvent.click(screen.getByRole("button", { name: trigger, exact: true }));
+
   return screen.findByRole("dialog", { name: "Add partner" });
 }
 
@@ -94,6 +101,7 @@ async function submit() {
     name: "Add Partner",
     exact: true,
   });
+
   await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
   fireEvent.click(button);
 }
@@ -118,6 +126,7 @@ describe("AddPartnerDialog public form behavior", () => {
       fireEvent.change(screen.getByLabelText("Name"), {
         target: { value: "Unsaved partner" },
       });
+
       if (action === "escape") fireEvent.keyDown(dialog, { key: "Escape" });
       else
         fireEvent.click(
@@ -203,9 +212,11 @@ describe("AddPartnerDialog public form behavior", () => {
     boundary.fetch.mockResolvedValueOnce(
       answer(403, { error: "tenant_guard: only a missionary assignment" }),
     );
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
+
     const onSuccess = vi.fn();
     render(
       <AddPartnerDialog
@@ -264,9 +275,11 @@ describe("AddPartnerDialog public form behavior", () => {
       }),
     );
     const onNotSetUp = vi.fn();
+
     function Page() {
       const [open, setOpen] = React.useState(false);
       const [notSetUp, setNotSetUp] = React.useState(false);
+
       return (
         <>
           <button type="button" onClick={() => setNotSetUp(false)}>
@@ -284,6 +297,7 @@ describe("AddPartnerDialog public form behavior", () => {
         </>
       );
     }
+
     render(<Page />);
     await openDialog();
     fillValidFields("Unconnected partner");
@@ -359,10 +373,12 @@ describe("AddPartnerDialog public form behavior", () => {
     await openDialog();
     fillValidFields("Pending partner");
     await submit();
+
     const pending = await screen.findByRole("button", {
       name: "Adding partner",
       exact: true,
     });
+
     expect(pending.getAttribute("aria-busy")).toBe("true");
     expect(pending.hasAttribute("disabled")).toBe(true);
     fireEvent.click(pending);
@@ -389,10 +405,12 @@ describe("AddPartnerDialog public form behavior", () => {
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     const dialog = await openDialog();
     fillValidFields("Focus partner");
+
     const save = screen.getByRole("button", {
       name: "Add Partner",
       exact: true,
     });
+
     await waitFor(() => expect(save.hasAttribute("disabled")).toBe(false));
     save.focus();
     fireEvent.click(save);
@@ -413,10 +431,12 @@ describe("AddPartnerDialog public form behavior", () => {
   it("moves focus to the first invalid field when validation stops the save", async () => {
     render(<AddPartnerDialog trigger={<Button>Open partner</Button>} />);
     await openDialog();
+
     const save = screen.getByRole("button", {
       name: "Add Partner",
       exact: true,
     });
+
     save.focus();
     fireEvent.click(save);
     await waitFor(() =>

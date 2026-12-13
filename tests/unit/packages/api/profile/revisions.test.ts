@@ -33,6 +33,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 
 function fieldPoliciesQuery() {
   const filters: Record<string, string> = {};
+
   const byRecord: Record<string, readonly string[]> = {
     profiles: ["email", "first_name", "last_name", "avatar_url"],
     missionaries: [
@@ -44,10 +45,12 @@ function fieldPoliciesQuery() {
       "social_links",
     ],
   };
+
   const chain = {
     select: () => chain,
     eq: (col: string, val: string) => {
       filters[col] = val;
+
       return chain;
     },
     is: async () => ({
@@ -64,6 +67,7 @@ function fieldPoliciesQuery() {
       error: null,
     }),
   };
+
   return chain;
 }
 
@@ -76,6 +80,7 @@ vi.mock(
     createRequestSessionClient: async () => ({
       from: (table: string) => {
         if (table === "field_policies") return fieldPoliciesQuery();
+
         if (table === "profiles") {
           return {
             select: () => ({
@@ -92,9 +97,11 @@ vi.mock(
             }),
           };
         }
+
         if (table !== "ministry_profile_revisions") {
           throw new Error(`Unexpected session table: ${table}`);
         }
+
         const query = {
           select: () => query,
           eq: () => query,
@@ -105,6 +112,7 @@ vi.mock(
             error: null,
           }),
         };
+
         return query;
       },
       rpc: (fn: string, args: Record<string, unknown> = {}) => {
@@ -118,23 +126,28 @@ vi.mock(
             }),
           };
         }
+
         if (fn === "update_own_profile") {
           const profilePatch = (args.p_profile_patch ?? {}) as Record<
             string,
             unknown
           >;
+
           const missionaryPatch = (args.p_missionary_patch ?? {}) as Record<
             string,
             unknown
           >;
+
           if (Object.keys(profilePatch).length > 0) {
             state.profileUpdates.push(profilePatch);
             Object.assign(state.profileRow, profilePatch);
           }
+
           if (Object.keys(missionaryPatch).length > 0) {
             state.missionaryPatches.push(missionaryPatch);
             Object.assign(state.missionaryRow, missionaryPatch);
           }
+
           return Promise.resolve({
             data: {
               profile: { ...state.profileRow },
@@ -143,12 +156,16 @@ vi.mock(
             error: null,
           });
         }
+
         state.rpcCalls.push({ fn, args });
+
         if (state.rpcError) {
           return Promise.resolve({ data: null, error: state.rpcError });
         }
+
         if (fn === "submit_profile_revision") {
           const nextId = `70000000-0000-4000-8000-00000000000${state.revisions.length + 1}`;
+
           const next: ProfileRevision = {
             id: nextId,
             story: (args.p_story as string | null) ?? null,
@@ -158,9 +175,12 @@ vi.mock(
             review_state:
               state.policyMode === "automatic" ? "approved" : "submitted",
           };
+
           state.revisions.push(next);
+
           return Promise.resolve({ data: nextId, error: null });
         }
+
         throw new Error(`Unexpected session RPC: ${fn}`);
       },
     }),
@@ -173,6 +193,7 @@ import { submitProfileChanges } from "../../../../../packages/api/src/profile/re
 function missionaryAuth() {
   const memberships = membershipsForRole("missionary", TENANT_ID);
   const membership = memberships[0]!;
+
   return {
     isAuthenticated: true,
     email: "worker@example.test",
@@ -276,12 +297,14 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
           social_links: {},
         },
       ]);
+
       const body = (await response.json()) as {
         profile: {
           public_revision: { id: string; state: string };
           missionary: { phone: string };
         };
       };
+
       expect(body.profile.public_revision).toEqual({
         id: withdrawnRevision.id,
         state: "withdrawn",
@@ -305,6 +328,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         avatarUrl: null,
       },
     );
+
     expect(unchanged?.review_state).toBe("withdrawn");
     expect(state.rpcCalls).toEqual([]);
 
@@ -320,11 +344,13 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         submitPublicProfile: true,
       },
     );
+
     expect(state.rpcCalls).toHaveLength(1);
     expect(explicit?.review_state).toBe("submitted");
 
     state.revisions = [{ ...withdrawnRevision }];
     state.rpcCalls = [];
+
     const edited = await submitProfileChanges(
       patchRequest({}),
       auth as never,
@@ -336,6 +362,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         avatarUrl: `/api/media/${NEW_PHOTO_ID}`,
       },
     );
+
     expect(state.rpcCalls).toHaveLength(1);
     expect(edited?.story).toBe("Revised story for review");
     expect(edited?.photo_asset_id).toBe(NEW_PHOTO_ID);
@@ -345,6 +372,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     const storedStory = Array.from({ length: 400 }, (_, i) => `word${i}`).join(
       " ",
     );
+
     state.missionaryRow.bio = storedStory;
     state.missionaryRow.tagline = "Existing tagline";
 
@@ -353,13 +381,16 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         headers: { authorization: "Bearer test-token" },
       }),
     );
+
     expect(loaded.status).toBe(200);
+
     const loadedBody = (await loaded.json()) as {
       profile: {
         public_revision: unknown;
         missionary: { bio: string | null; tagline: string | null };
       };
     };
+
     expect(loadedBody.profile.public_revision).toBeNull();
     expect(loadedBody.profile.missionary.bio).toBe(storedStory);
     expect(loadedBody.profile.missionary.tagline).toBe("Existing tagline");
@@ -377,6 +408,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         socialLinks: {},
       }),
     );
+
     expect(phoneOnly.status).toBe(200);
     expect(state.rpcCalls).toEqual([]);
     expect(state.missionaryRow.phone).toBe("+15559990000");
@@ -395,6 +427,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         submitPublicProfile: true,
       }),
     );
+
     expect(explicitSubmit.status).toBe(200);
     expect(state.rpcCalls).toHaveLength(1);
     expect(state.rpcCalls[0]).toEqual({
@@ -428,7 +461,9 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         headers: { authorization: "Bearer test-token" },
       }),
     );
+
     expect(loaded.status).toBe(200);
+
     const loadedBody = (await loaded.json()) as {
       profile: {
         public_revision: { id: string; state: string } | null;
@@ -436,6 +471,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         missionary: { bio: string | null; tagline: string | null };
       };
     };
+
     expect(loadedBody.profile.public_revision).toEqual({
       id: "50000000-0000-4000-8000-000000000099",
       state: "withdrawn",
@@ -459,6 +495,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         socialLinks: {},
       }),
     );
+
     expect(phoneOnly.status).toBe(200);
     expect(state.rpcCalls).toEqual([]);
     expect(state.missionaryRow.phone).toBe("+15559990000");
@@ -484,6 +521,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         socialLinks: {},
       }),
     );
+
     expect(mixed.status).toBe(200);
     expect(state.missionaryPatches).toEqual([
       {
@@ -492,11 +530,13 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         social_links: {},
       },
     ]);
+
     const mixedBody = (await mixed.json()) as {
       profile: { missionary: { phone: string } };
       public_profile_notice?: string;
       code?: string;
     };
+
     expect(mixedBody.profile.missionary.phone).toBe("+15559990000");
     expect(mixedBody.code).toBe("PROFILE_RESTRICTED");
     expect(mixedBody.public_profile_notice).toMatch(/public profile/i);
@@ -505,11 +545,14 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     const publicOnly = await PATCH(
       patchRequest({ bio: "Only public change while restricted" }),
     );
+
     expect(publicOnly.status).toBe(409);
+
     const publicOnlyBody = (await publicOnly.json()) as {
       error: string;
       code?: string;
     };
+
     expect(publicOnlyBody.code).toBe("PROFILE_RESTRICTED");
     expect(publicOnlyBody.error).toMatch(/public profile/i);
   });
@@ -534,6 +577,7 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         socialLinks: {},
       }),
     );
+
     expect(mixed.status).toBe(200);
     expect(state.missionaryPatches).toEqual([
       {
@@ -542,11 +586,13 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
         social_links: {},
       },
     ]);
+
     const mixedBody = (await mixed.json()) as {
       profile: { missionary: { phone: string } };
       public_profile_notice?: string;
       code?: string;
     };
+
     expect(mixedBody.profile.missionary.phone).toBe("+15558887777");
     expect(mixedBody.code).toBe("PROFILE_REVISION_PENDING_OTHER_AUTHOR");
     expect(mixedBody.public_profile_notice).toMatch(/personal details/i);
@@ -555,11 +601,14 @@ describe("submitProfileChanges and unmocked PATCH /api/profile (R1)", () => {
     const publicOnly = await PATCH(
       patchRequest({ bio: "Second login public-only change" }),
     );
+
     expect(publicOnly.status).toBe(409);
+
     const publicOnlyBody = (await publicOnly.json()) as {
       error: string;
       code?: string;
     };
+
     expect(publicOnlyBody.code).toBe("PROFILE_REVISION_PENDING_OTHER_AUTHOR");
     expect(publicOnlyBody.error).toMatch(/another sign-in/i);
   });

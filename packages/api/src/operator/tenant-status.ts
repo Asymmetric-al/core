@@ -44,6 +44,7 @@ async function extractTenantId(
 ): Promise<string> {
   const params = routeContext?.params ? await routeContext.params : undefined;
   const raw = params?.tenantId;
+
   return typeof raw === "string" ? raw : "";
 }
 
@@ -61,6 +62,7 @@ function mapTenantStatusRpcError(
       { status: 403 },
     );
   }
+
   if (error.code === "P0002") {
     return NextResponse.json(
       {
@@ -71,6 +73,7 @@ function mapTenantStatusRpcError(
       { status: 404 },
     );
   }
+
   if (error.code === "22023") {
     return NextResponse.json(
       {
@@ -81,6 +84,7 @@ function mapTenantStatusRpcError(
       { status: 400 },
     );
   }
+
   if (error.code === "40001") {
     if (error.message?.includes("tenant_has_active_obligations")) {
       return NextResponse.json(
@@ -93,6 +97,7 @@ function mapTenantStatusRpcError(
         { status: 409 },
       );
     }
+
     if (error.message?.includes("tenant_closed_is_terminal")) {
       return NextResponse.json(
         {
@@ -103,6 +108,7 @@ function mapTenantStatusRpcError(
         { status: 409 },
       );
     }
+
     return NextResponse.json(
       {
         error: "Organization status transition conflict.",
@@ -112,6 +118,7 @@ function mapTenantStatusRpcError(
       { status: 409 },
     );
   }
+
   return NextResponse.json(
     {
       error: "Failed to update organization status.",
@@ -126,6 +133,7 @@ export const POST = withOperatorOperation(
   async ({ request, sessionClient, requestId }, routeContext) => {
     const rawTenantId = await extractTenantId(routeContext);
     const parsedTenantId = tenantIdSchema.safeParse(rawTenantId);
+
     if (!parsedTenantId.success) {
       return NextResponse.json(
         {
@@ -138,6 +146,7 @@ export const POST = withOperatorOperation(
     }
 
     let rawBody: unknown;
+
     try {
       rawBody = await request.json();
     } catch {
@@ -152,6 +161,7 @@ export const POST = withOperatorOperation(
     }
 
     const parsedBody = setTenantStatusBodySchema.safeParse(rawBody);
+
     if (!parsedBody.success) {
       return NextResponse.json(
         {
@@ -166,16 +176,19 @@ export const POST = withOperatorOperation(
     }
 
     const client = sessionClient as unknown as OperatorTenantStatusClient;
+
     const { data, error } = await client.rpc("set_tenant_status", {
       p_tenant_id: parsedTenantId.data,
       p_status: parsedBody.data.status,
       p_reason: parsedBody.data.reason,
     });
+
     if (error) {
       return mapTenantStatusRpcError(error, requestId);
     }
 
     const parsedAnswer = setTenantStatusAnswerSchema.safeParse(data);
+
     if (!parsedAnswer.success) {
       return NextResponse.json(
         {

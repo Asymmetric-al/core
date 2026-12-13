@@ -12,8 +12,10 @@ it("compiles collection block references without generated Payload augmentation 
   const scratch = mkdtempSync(
     path.join(tmpdir(), "core-payload-type-boundary-"),
   );
+
   const source = path.join(repoRoot, "apps/admin/src/cms/collections/pages.ts");
   const sourceBefore = readFileSync(source);
+
   try {
     const config = path.join(scratch, "tsconfig.json");
     writeFileSync(
@@ -25,11 +27,13 @@ it("compiles collection block references without generated Payload augmentation 
         compilerOptions: { incremental: false },
       }),
     );
+
     const result = spawnSync(
       "bun",
       ["run", "--cwd", "apps/admin", "tsc", "--noEmit", "--project", config],
       { cwd: repoRoot, encoding: "utf8", shell: false, timeout: 15_000 },
     );
+
     expect(result.error).toBeUndefined();
     expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
     expect(readFileSync(source)).toEqual(sourceBefore);

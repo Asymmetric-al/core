@@ -22,10 +22,12 @@ export function CheckoutRepeatPrompt(props: {
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     const node = panel.current;
+
     if (!node) return;
     node.focus();
     node.scrollIntoView?.({ block: "nearest" });
   }, []);
+
   return (
     <section
       ref={panel}

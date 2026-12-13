@@ -47,6 +47,7 @@ describe.skipIf(!ADMIN_URL)(
       confirmed = true,
     ) {
       const login = await person(db, w.A, { confirmed });
+
       return {
         user_id: login.user,
         email: login.email,
@@ -69,12 +70,15 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
       );
       await role(db, "service_role");
+
       const a = await attempt(
         db,
         "SELECT tenant_guard.begin_line_gift($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10::jsonb, $11::jsonb, $12::uuid) AS r",
         [tenant, ...args],
       );
+
       await role(db, null);
+
       return a;
     }
 
@@ -89,19 +93,23 @@ describe.skipIf(!ADMIN_URL)(
           [claimedHost, w.A.tenant, w.hostsA.siteId],
         );
         const readyHost = await readyOnlyHost(db, w.A);
+
         const ok: GiftRequest = {
           host: w.hostsA.site,
           lines: [{ fund: w.A.fund, amount: 1000 }],
         };
+
         const actor = {
           user_id: randomUUID(),
           email: "a@example.test",
           email_confirmed: true,
         };
+
         const before = [
           await intakeCounts(db, w.A.tenant),
           await intakeCounts(db, w.B.tenant),
         ];
+
         for (const [label, request] of [
           ["claimed", { ...ok, host: claimedHost }],
           ["ready", { ...ok, host: readyHost }],
@@ -115,6 +123,7 @@ describe.skipIf(!ADMIN_URL)(
             "42501 host_not_admitted",
           );
         }
+
         expect([
           await intakeCounts(db, w.A.tenant),
           await intakeCounts(db, w.B.tenant),
@@ -124,14 +133,17 @@ describe.skipIf(!ADMIN_URL)(
     it("another organization's host with this organization's fund is target_not_found, and neither organization changes", () =>
       inTx(db, async () => {
         const w = await world();
+
         const before = [
           await intakeCounts(db, w.A.tenant),
           await intakeCounts(db, w.B.tenant),
         ];
+
         const a = await begin(db, {
           host: w.hostsB.site,
           lines: [{ fund: w.A.fund, amount: 1000 }],
         });
+
         expect(`${a.code} ${a.message}`).toBe("22023 target_not_found");
         expect([
           await intakeCounts(db, w.A.tenant),
@@ -143,26 +155,32 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const w = await world();
         const lines = [{ fund: w.A.fund, amount: 1000 }];
+
         const actor = {
           user_id: randomUUID(),
           email: "a@example.test",
           email_confirmed: true,
         };
+
         const before = [
           await intakeCounts(db, w.A.tenant),
           await intakeCounts(db, w.B.tenant),
         ];
+
         const site = await guardDirect(w.B.tenant, w.hostsA.site, "website", {
           host: "",
           lines,
         });
+
         expect(`${site.code} ${site.message}`).toBe("42501 host_not_admitted");
+
         const home = await guardDirect(
           w.B.tenant,
           w.hostsA.home,
           "donor_account",
           { host: "", lines, actor },
         );
+
         expect(`${home.code} ${home.message}`).toBe(
           "42501 donor_assignment_required",
         );
@@ -171,12 +189,14 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
           [w.B.tenant],
         );
+
         const suspended = await guardDirect(
           w.B.tenant,
           w.hostsA.site,
           "website",
           { host: "", lines },
         );
+
         expect(`${suspended.code} ${suspended.message}`).toBe(
           "42501 host_not_admitted",
         );
@@ -249,12 +269,14 @@ describe.skipIf(!ADMIN_URL)(
       it("a guest gift on a Site's checkout and a signed-in gift that kept that Site stay distinguishable by entry surface (:1152)", () =>
         inTx(db, async () => {
           const w = await world();
+
           const guest = begun(
             await begin(db, {
               host: w.hostsA.site,
               lines: [{ fund: w.A.fund, amount: 2000 }],
             }),
           );
+
           const signed = begun(await signedIn(w, w.hostsA.siteId));
           expect(
             [
@@ -270,33 +292,43 @@ describe.skipIf(!ADMIN_URL)(
       it("a hand-off's targets and amounts are judged as for any gift; the reserved fund cannot be the designation; a source Site on a Site's own checkout is refused", () =>
         inTx(db, async () => {
           const w = await world();
+
           const anchor = await signedIn(w, w.hostsA.siteId, {
             lines: [{ fund: w.feeA, amount: 2000 }],
           });
+
           expect(refusal(anchor)).toBe("22023 target_not_found");
+
           const reserved = await signedIn(w, w.hostsA.siteId, {
             lines: [
               { fund: w.A.fund, amount: 2000 },
               { fund: w.feeA, amount: 2000 },
             ],
           });
+
           expect(refusal(reserved)).toBe("22023 reserved_fund_line");
+
           const foreignFund = await signedIn(w, w.hostsA.siteId, {
             lines: [
               { fund: w.A.fund, amount: 2000 },
               { fund: w.B.fund, amount: 2000 },
             ],
           });
+
           expect(refusal(foreignFund)).toBe("22023 target_not_found");
+
           const zero = await signedIn(w, w.hostsA.siteId, {
             lines: [{ fund: w.A.fund, amount: 0 }],
           });
+
           expect(refusal(zero)).toBe("22023 lines_invalid");
+
           const onSite = await begin(db, {
             host: w.hostsA.site,
             lines: [{ fund: w.A.fund, amount: 2000 }],
             sourceSite: w.hostsA.siteId,
           });
+
           expect(refusal(onSite)).toBe("22023 source_site_not_admitted");
         }));
     });
@@ -305,11 +337,13 @@ describe.skipIf(!ADMIN_URL)(
       it("the guest-only constant is retired: no private.site_checkout_serves_guests() remains", () =>
         inTx(db, async () => {
           await role(db, null);
+
           const left = (
             await db.query(
               "SELECT to_regprocedure('private.site_checkout_serves_guests()') AS f",
             )
           ).rows[0].f;
+
           expect(left).toBeNull();
         }));
 
@@ -318,11 +352,13 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           const host = await dualHost(db, w.A, w.hostsA);
           const before = await intakeCounts(db, w.A.tenant);
+
           const a = await begin(db, {
             host,
             lines: [{ fund: w.A.fund, amount: 1500 }],
             actor: verifiedActor(),
           });
+
           expect(refusal(a)).toBe("22023 actor_not_admitted");
           expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
         }));
@@ -331,6 +367,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const w = await world();
           const host = await dualHost(db, w.A, w.hostsA);
+
           for (const name of [host, w.hostsA.site]) {
             const r = begun(
               await begin(db, {
@@ -338,6 +375,7 @@ describe.skipIf(!ADMIN_URL)(
                 lines: [{ fund: w.A.fund, amount: 1500 }],
               }),
             );
+
             expect(await intake(r.donation_id), name).toMatchObject({
               site_id: w.hostsA.siteId,
               entry_surface: "website",
@@ -354,6 +392,7 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           const host = await dualHost(db, w.A, w.hostsA);
           const before = await intakeCounts(db, w.A.tenant);
+
           for (const sourceSite of [w.hostsA.siteId, w.hostsB.siteId, null]) {
             const a = await begin(db, {
               host,
@@ -362,10 +401,12 @@ describe.skipIf(!ADMIN_URL)(
               actor: verifiedActor(),
               sourceSite,
             });
+
             expect(refusal(a), String(sourceSite)).toBe(
               "42501 host_not_admitted",
             );
           }
+
           expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
         }));
 
@@ -374,11 +415,13 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           await dualHost(db, w.A, w.hostsA);
           const before = await intakeCounts(db, w.A.tenant);
+
           const elsewhere = await begin(db, {
             host: w.hostsA.site,
             lines: [{ fund: w.A.fund, amount: 1500 }],
             actor: verifiedActor(),
           });
+
           expect(`${elsewhere.code} ${elsewhere.message}`).toBe(
             "22023 actor_not_admitted",
           );
@@ -390,6 +433,7 @@ describe.skipIf(!ADMIN_URL)(
           const w = await world();
           const host = await dualHost(db, w.A, w.hostsA);
           const before = await intakeCounts(db, w.A.tenant);
+
           for (const actor of [
             { user_id: randomUUID(), email: "x@example.test" },
             {
@@ -404,9 +448,11 @@ describe.skipIf(!ADMIN_URL)(
               lines: [{ fund: w.A.fund, amount: 1500 }],
               actor,
             });
+
             expect(refusal(onName), JSON.stringify(actor)).toBe(
               "22023 actor_not_admitted",
             );
+
             const onCore = await signedInStep(
               db,
               {
@@ -416,22 +462,27 @@ describe.skipIf(!ADMIN_URL)(
               },
               "begin",
             );
+
             expect(refusal(onCore), JSON.stringify(actor)).toBe(
               "22023 actor_required",
             );
           }
+
           const withActor = await begin(db, {
             host,
             lines: [{ fund: w.A.fund, amount: 1500 }],
             actor: verifiedActor(),
             sourceSite: w.hostsA.siteId,
           });
+
           expect(refusal(withActor)).toBe("22023 actor_not_admitted");
+
           const source = await begin(db, {
             host,
             lines: [{ fund: w.A.fund, amount: 1500 }],
             sourceSite: w.hostsA.siteId,
           });
+
           expect(refusal(source)).toBe("22023 source_site_not_admitted");
           expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
         }));
@@ -451,12 +502,14 @@ describe.skipIf(!ADMIN_URL)(
             [w.A.tenant],
           );
           const before = await intakeCounts(db, w.A.tenant);
+
           const a = await begin(db, {
             host,
             surface: "donor_account",
             lines: [{ fund: w.A.fund, amount: 1500 }],
             actor: verifiedActor(),
           });
+
           expect(`${a.code} ${a.message}`).toBe("42501 host_not_admitted");
           expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
         }));
@@ -467,6 +520,7 @@ describe.skipIf(!ADMIN_URL)(
           const host = await dualHost(db, w.A, w.hostsA);
           const unconfirmed = await giver(w, false);
           const before = await intakeCounts(db, w.A.tenant);
+
           const none = await signedInStep(
             db,
             {
@@ -476,17 +530,21 @@ describe.skipIf(!ADMIN_URL)(
             },
             "begin",
           );
+
           expect(refusal(none)).toBe("42501 donor_assignment_required");
           expect(await intakeCounts(db, w.A.tenant)).toEqual(before);
+
           const linked = await person(db, w.A, {
             confirmed: false,
             link: true,
           });
+
           const own = {
             user_id: linked.user,
             email: linked.email,
             email_confirmed: false,
           };
+
           const r = begun(
             await signedInStep(
               db,
@@ -498,11 +556,13 @@ describe.skipIf(!ADMIN_URL)(
               "begin",
             ),
           );
+
           expect(await contactOf(r.donation_id)).toMatchObject({
             actor_user_id: own.user_id,
             actor_email_confirmed: false,
           });
           const after = await intakeCounts(db, w.A.tenant);
+
           for (const surface of ["website", "donor_account"]) {
             const a = await begin(db, {
               host,
@@ -510,12 +570,14 @@ describe.skipIf(!ADMIN_URL)(
               lines: [{ fund: w.A.fund, amount: 1500 }],
               actor: { ...verifiedActor(), email_confirmed: false },
             });
+
             expect(refusal(a), surface).toBe(
               surface === "website"
                 ? "22023 actor_not_admitted"
                 : "42501 host_not_admitted",
             );
           }
+
           expect(await intakeCounts(db, w.A.tenant)).toEqual(after);
         }));
     });

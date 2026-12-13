@@ -50,10 +50,12 @@ export function initialsOf(nameOrEmail: string) {
     .split("@")[0]!
     .split(/[\s._-]+/)
     .filter(Boolean);
+
   const initials = words
     .slice(0, 2)
     .map((word) => word.charAt(0).toUpperCase())
     .join("");
+
   return initials;
 }
 

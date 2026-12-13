@@ -6,6 +6,7 @@ const root = realpathSync(path.resolve(import.meta.dirname, "../.."));
 
 function canonical(target: string): string {
   const resolved = path.resolve(process.cwd(), target);
+
   try {
     return realpathSync(resolved);
   } catch {
@@ -21,20 +22,25 @@ function isSamePath(left: string, right: string): boolean {
 
 export function runFix(args: string[]): number {
   const paths = args.filter((arg) => arg !== "--");
+
   if (paths.length === 0) {
     console.error("Run: bun run fix -- <paths...>");
+
     return 2;
   }
 
   for (const target of paths) {
     if (target.startsWith("-")) {
       console.error(`Unsupported fix option: ${target}`);
+
       return 2;
     }
+
     if (isSamePath(canonical(target), root)) {
       console.error(
         `Refusing broad target "${target}". Name specific files or subdirectories instead.`,
       );
+
       return 2;
     }
   }
@@ -48,6 +54,7 @@ export function runFix(args: string[]): number {
       shell: false,
     },
   );
+
   if (lint.error || lint.signal || lint.status === 2) {
     return 2;
   }
@@ -68,6 +75,7 @@ export function runFix(args: string[]): number {
       shell: false,
     },
   );
+
   if (format.error || format.signal || format.status !== 0) {
     return 2;
   }

@@ -25,6 +25,7 @@ const roots: string[] = [];
 
 async function rawTree(name: string, target: string, relative = "") {
   await mkdir(path.join(target, relative), { recursive: true });
+
   for (const entry of await readdir(path.join(fixtureRoot, name, relative), {
     withFileTypes: true,
   })) {
@@ -32,6 +33,7 @@ async function rawTree(name: string, target: string, relative = "") {
       await rawTree(name, target, path.join(relative, entry.name));
       continue;
     }
+
     await cp(
       path.join(fixtureRoot, name, relative, entry.name),
       path.join(target, relative, entry.name.replace(/\.raw$/u, "")),
@@ -44,6 +46,7 @@ async function restoredSkill(name: string) {
   const root = await mkdtemp(path.join(repo, ".tmp/explicit-policy-test-"));
   roots.push(root);
   await rawTree(name, root);
+
   return root;
 }
 
@@ -63,10 +66,12 @@ ${frontmatter}
 # Fixture
 `,
   );
+
   if (openaiYaml !== undefined) {
     await mkdir(path.join(root, "agents"), { recursive: true });
     await writeFile(path.join(root, "agents/openai.yaml"), openaiYaml);
   }
+
   return root;
 }
 
@@ -188,6 +193,7 @@ describe("native policy derived from the final frontmatter", () => {
   it("ignores the key text inside another field's block scalar", async () => {
     const upstream =
       "interface:\n  short_description: |\n    allow_implicit_invocation: true\n";
+
     const root = await skillTree(explicitOnly, upstream);
 
     await ensureExplicitOnlyNativePolicy(root);
@@ -224,14 +230,18 @@ describe("native policy derived from the final frontmatter", () => {
     "refuses to write through a symlinked %s",
     async (linked) => {
       const root = await skillTree(explicitOnly);
+
       const outside = await mkdtemp(
         path.join(repo, ".tmp/explicit-policy-outside-"),
       );
+
       roots.push(outside);
       const outsideFile = path.join(outside, "openai.yaml");
       await writeFile(outsideFile, "owner: someone-else\n");
       const isDirectoryLink = linked === "agents";
+
       if (!isDirectoryLink) await mkdir(path.join(root, "agents"));
+
       try {
         await symlink(
           isDirectoryLink ? outside : outsideFile,
@@ -255,6 +265,7 @@ describe("native policy derived from the final frontmatter", () => {
     const real = await skillTree(explicitOnly);
     const linkedRoot = real + "-link";
     roots.push(linkedRoot);
+
     try {
       await symlink(real, linkedRoot, "dir");
     } catch (error) {
@@ -363,6 +374,7 @@ describe("native policy derived from the final frontmatter", () => {
     async (_label, frontmatter) => {
       const upstream =
         "interface:\n  display_name: Fixture\npolicy:\n  allow_implicit_invocation: false\n";
+
       const root = await skillTree(frontmatter, upstream);
 
       await expect(ensureExplicitOnlyNativePolicy(root)).rejects.toThrow(
@@ -388,6 +400,7 @@ describe("native policy derived from the final frontmatter", () => {
   it("leaves other policy metadata on a model-invocable skill untouched", async () => {
     const upstream =
       "interface:\n  display_name: Fixture\npolicy:\n  allow_implicit_invocation: true\n";
+
     const root = await skillTree(
       "name: fixture\ndescription: Fixture.",
       upstream,
@@ -501,13 +514,16 @@ describe("staged skill entrypoint", () => {
 
   it("rejects a linked SKILL.md without touching its target", async () => {
     const root = await skillTree("name: fixture\ndescription: Fixture.");
+
     const outside = await mkdtemp(
       path.join(repo, ".tmp/explicit-policy-outside-"),
     );
+
     roots.push(outside);
     const outsideFile = path.join(outside, "SKILL.md");
     await writeFile(outsideFile, "owner: someone-else\n");
     await rm(path.join(root, "SKILL.md"));
+
     try {
       await symlink(outsideFile, path.join(root, "SKILL.md"), "file");
     } catch (error) {
@@ -527,18 +543,22 @@ describe("staged skill entrypoint", () => {
       path.join(repo, "scripts/refresh-upstream-skills.mjs"),
       "utf8",
     );
+
     const start = source.indexOf("async function prepareGithubSkillRefresh(");
     expect(start).toBeGreaterThanOrEqual(0);
     const body = source.slice(start, source.indexOf("\n}\n", start));
+
     const at = (needle: string) => {
       const index = body.indexOf(needle);
       expect(index, needle).toBeGreaterThanOrEqual(0);
+
       return index;
     };
 
     const copy = at("await cp(upstreamSkillDir, staging");
     const check = at("await assertRegularSkillEntrypoint(staging)");
     expect(check).toBeGreaterThan(copy);
+
     for (const transform of [
       "await copySkillExtraFiles(",
       "await formatSkillTarget(staging)",

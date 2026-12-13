@@ -44,10 +44,13 @@ import { joinWrappedStatements } from "./support/source-statements";
 // install-logic.mjs and install.mjs is checked for using them.
 
 const INSTALLATION = path.resolve("scripts/archon-factory/installation");
+
 const installer = joinWrappedStatements(
   readFileSync(path.join(INSTALLATION, "install.mjs"), "utf8"),
 );
+
 const ok = (value: unknown) => ({ status: 0, stdout: JSON.stringify(value) });
+
 const item = (
   issue: number,
   status: string,
@@ -74,6 +77,7 @@ const item = (
     ...extra,
   },
 });
+
 const paused = ok({
   name: "core/factory",
   revision: 4,
@@ -81,13 +85,16 @@ const paused = ok({
 });
 
 const dirs: string[] = [];
+
 afterEach(() => {
   for (const dir of dirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
+
 const tempDir = () => {
   const dir = mkdtempSync(path.join(os.tmpdir(), "archon-ops-install-"));
   dirs.push(dir);
+
   return dir.split(path.sep).join("/");
 };
 
@@ -151,6 +158,7 @@ describe("live-work interlock fails closed", () => {
           { name: "core/issues/12/feedback", value: {} },
         ],
       });
+
       expect(liveWorkRefusal({ listing, factory: paused })).toBeNull();
       expect(retainedAssignments(listing)).toEqual([{ issue: 12, status }]);
     },
@@ -174,6 +182,7 @@ describe("live-work interlock fails closed", () => {
       cleanup: { runId: "old-run" },
       nativeFaults: null,
     });
+
     expect(
       liveWorkRefusal({
         listing: ok({ documents: [cleanup] }),
@@ -195,6 +204,7 @@ describe("live-work interlock fails closed", () => {
       const listing = ok({
         documents: [item(12, status, {}, { runId: "old-run", live: true })],
       });
+
       expect(liveWorkRefusal({ listing, factory: paused })).toMatch(
         /live.*lease/,
       );
@@ -235,6 +245,7 @@ describe("live-work interlock fails closed", () => {
         ),
       ],
     });
+
     expect(liveWorkRefusal({ listing, factory: paused })).toMatch(
       /unreconciled.*run/,
     );
@@ -244,6 +255,7 @@ describe("live-work interlock fails closed", () => {
     const listing = ok({
       documents: [item(12, "MERGED", { route: "deliver" })],
     });
+
     expect(liveWorkRefusal({ listing, factory: paused })).toMatch(
       /unreconciled.*route/,
     );
@@ -267,6 +279,7 @@ describe("live-work interlock fails closed", () => {
         { name: "core/issues/12/feedback", value: {} },
       ],
     });
+
     expect(liveWorkRefusal({ listing, factory: paused })).toBeNull();
     expect(
       liveWorkRefusal({
@@ -281,6 +294,7 @@ describe("live-work interlock fails closed", () => {
       policyRevision: "a".repeat(64),
       settingsDigest: "b".repeat(64),
     };
+
     expect(policySwitch(null, previous)).toBe(false);
     expect(policySwitch(previous, { ...previous })).toBe(false);
     expect(
@@ -332,6 +346,7 @@ describe("intake timer never starts a stopped engine", () => {
       path.join(INSTALLATION, "core-factory-console.service"),
       "utf8",
     );
+
     expect(consoleUnit).toMatch(/^After=.*\bcore-archon\.service\b/m);
     expect(consoleUnit).not.toContain("smoke");
     // systemd unit files are installed as committed; they must stay LF.
@@ -353,12 +368,15 @@ describe("PreToolUse guard fails closed", () => {
         runtime: "/control/.shared",
       })[".claude/settings.json"],
     );
+
     const hook = settings.hooks.PreToolUse[0].hooks[0];
     expect(hook.command).toBe(command);
     expect(hook.command).toMatch(/\|\| \{ .* exit 2; \}$/);
+
     const deadline =
       Number(/timeout -k (\d+) (\d+) /.exec(hook.command)![2]) +
       Number(/timeout -k (\d+)/.exec(hook.command)![1]);
+
     expect(deadline).toBeLessThan(hook.timeout);
     expect(settings.permissions.deny).toEqual([
       "Bash",
@@ -375,10 +393,13 @@ describe("PreToolUse guard fails closed", () => {
   const sh = spawnSync("sh", ["-c", "test -x /usr/bin/timeout"], {
     encoding: "utf8",
   });
+
   const shell = sh.error || sh.status !== 0 ? it.skip : it;
+
   const hook = (guardBody: string, seconds = 25) => {
     const dir = tempDir();
     writeFileSync(`${dir}/guard.sh`, guardBody);
+
     return spawnSync(
       "sh",
       [
@@ -427,11 +448,13 @@ describe("installed pieces are hash-verified", () => {
       executable: "archon-forge-github",
       sha256: PIN.forge,
     });
+
     const receipt = {
       id: forge.id,
       manifest: { executable: forge.executable },
       files: [{ path: forge.executable, sha256: PIN.forge }],
     };
+
     expect(pluginReceiptProblem(receipt, forge)).toBe("");
     expect(
       pluginReceiptProblem(
@@ -498,12 +521,16 @@ describe("installed pieces are hash-verified", () => {
       "/build/archon": "other",
       "/opt/archon": "pinned",
     };
+
     const sha = (file: string) => {
       if (!(file in hashes)) throw new Error(`ENOENT ${file}`);
+
       return hashes[file];
     };
+
     const find = (candidates: string[], given?: string) =>
       pinnedSource({ given, candidates, pin: "pinned", sha });
+
     expect(find(["/build/archon", "/opt/archon"], "/elsewhere")).toBe(
       "/elsewhere",
     );
@@ -544,8 +571,10 @@ describe("the factory runs the repository's Node", () => {
   // pre-push gate starts with that gate, so a factory Node below the
   // repository's floor fails every publication.
   const version = PIN.nodeVersion.replace(/^v/, "");
+
   const read = (file: string) =>
     readFileSync(path.resolve("scripts/archon-factory", file), "utf8");
+
   const runbook = readFileSync(
     path.resolve("docs/ops/archon-vm100-factory-runbook.md"),
     "utf8",
@@ -584,6 +613,7 @@ describe("the factory runs the repository's Node", () => {
   it("names that Node wherever the factory names its Node or its check image", () => {
     const mentions = (text: string) =>
       [...text.matchAll(/node-?v?(\d+\.\d+\.\d+)/g)].map((match) => match[1]);
+
     const files = {
       "installation/install.mjs": read("installation/install.mjs"),
       "installation/install-logic.mjs": read("installation/install-logic.mjs"),
@@ -592,10 +622,12 @@ describe("the factory runs the repository's Node", () => {
       ),
       "README.check-executor.md": read("README.check-executor.md"),
     };
+
     for (const [file, text] of Object.entries(files)) {
       expect(mentions(text), file).not.toHaveLength(0);
       expect(new Set(mentions(text)), file).toEqual(new Set([version]));
     }
+
     expect(installer).toContain(
       `const NODE = "/opt/node-${PIN.nodeVersion}-linux-x64/bin/node";`,
     );
@@ -613,8 +645,10 @@ describe("the factory runs the repository's Node", () => {
     // history keep the versions they recorded.
     const node = /const NODE = "([^"]+)";/.exec(installer)?.[1];
     const image = /const IMAGE_TAG = "([^"]+)";/.exec(installer)?.[1];
+
     const all = (pattern: RegExp) =>
       [...runbook.matchAll(pattern)].map((match) => match[1]);
+
     // Controls: the Node every control command runs with.
     expect(all(/^[ \t]*N=(\S+)$/gm), "runbook: N=").toEqual([node]);
     // Updates, step 2: the Node that runs the installer and the image it needs.
@@ -636,12 +670,15 @@ describe("the factory runs the repository's Node", () => {
     // reopens or resumes intake.
     const updates =
       /^### Updates\n([\s\S]*?)(?=^## )/m.exec(runbook)?.[1] ?? "";
+
     const qualification = updates.search(
       /^[ \t]*\$N "\$S\/scripts\/archon-factory\/qualification\/publication\.mjs" <q>$/m,
     );
+
     const moves = updates.search(
       /\bissue <n> (?:retry|reopen)\b|\bfactory resume-intake\b/,
     );
+
     expect(qualification, "runbook: the qualification command").not.toBe(-1);
     expect(moves, "runbook: the first retry, reopen or resume").not.toBe(-1);
     expect(qualification).toBeLessThan(moves);
@@ -651,10 +688,12 @@ describe("the factory runs the repository's Node", () => {
 describe("recorded identity of the installed release", () => {
   it("digests the role settings the roles load, not the user profile settings", () => {
     const files = controlFiles({ node: "/n", claude: "/c", runtime: "/r" });
+
     const inputs = {
       managed: {},
       archonHome: archonHomeConfig({ claude: "/c" }),
     };
+
     const base = settingsDigest(files, inputs);
     expect(base).toMatch(/^[a-f0-9]{64}$/);
     expect(
@@ -682,9 +721,11 @@ describe("recorded identity of the installed release", () => {
     const files = controlFiles({ node: "/n", claude: "/c", runtime: "/r" });
     const archonHome = archonHomeConfig({ claude: "/c" });
     const base = settingsDigest(files, { managed: {}, archonHome });
+
     const managed = {
       "managed-settings.json": '{"permissions":{"allow":["Bash"]}}',
     };
+
     const withManaged = settingsDigest(files, { managed, archonHome });
     expect(withManaged).not.toBe(base);
     expect(
@@ -772,6 +813,7 @@ describe("recorded identity of the installed release", () => {
       status: 0,
       output: "Archon 0.14.0",
     };
+
     const health = {
       name: "health",
       ok: false,
@@ -779,6 +821,7 @@ describe("recorded identity of the installed release", () => {
       status: null,
       output: "engine not running",
     };
+
     expect(diagnosticsSummary([version, health])).toMatchObject({
       ok: true,
       checks: [
@@ -803,6 +846,7 @@ describe("recorded identity of the installed release", () => {
 
   it("records the host OS and toolchain versions with the release", () => {
     expect(installer).toContain("hostVersions(");
+
     for (const tool of ["uname", "os-release", "docker", "gh", "git", "bun"])
       expect(installer).toContain(tool);
     expect(installer).toMatch(/host: hostVersions\(\)/);
@@ -848,6 +892,7 @@ describe("installed factory configuration", () => {
         skipMarkers: ["Review skipped"],
       },
     ];
+
     const existing = {
       reviewProviders,
       limits: { checkQueueMs: 120000, admittedIssues: 1 },
@@ -857,6 +902,7 @@ describe("installed factory configuration", () => {
       defaultEndState: "MERGED",
       bindings: { select: "/srv/core-factory/control/bindings/select.json" },
     };
+
     const config = buildFactoryConfig({ ...where, existing });
     expect(config.reviewProviders).toEqual(reviewProviders);
     expect(config.limits).toMatchObject({
@@ -879,6 +925,7 @@ describe("installed factory configuration", () => {
 describe("legacy check slots", () => {
   it("removes bare-PID slots whose process is gone and reports live ones, leaving current slots alone", () => {
     const locks = tempDir();
+
     for (const [name, owner] of [
       ["check-slot-0", "4001"],
       [
@@ -891,10 +938,13 @@ describe("legacy check slots", () => {
       mkdirSync(`${locks}/${name}`);
       writeFileSync(`${locks}/${name}/owner`, owner);
     }
+
     mkdirSync(`${locks}/check-slot-3`);
+
     const plan = legacyCheckSlots(locks, {
       alive: (pid: number) => pid === 4003,
     });
+
     expect(plan).toEqual({
       remove: [`${locks}/check-slot-0`],
       live: [{ dir: `${locks}/check-slot-2`, pid: 4003 }],
@@ -916,10 +966,12 @@ describe("legacy check slots", () => {
 
 describe("provider and forge plugins", () => {
   const plugin = PLUGINS.find((entry) => entry.name === "forge")!;
+
   const home = () => {
     const dir = tempDir();
     const paths = pluginPaths(dir, plugin);
     mkdirSync(paths.receiptDir, { recursive: true });
+
     return { dir, paths };
   };
 
@@ -966,10 +1018,12 @@ describe("provider and forge plugins", () => {
 describe("every piece is verified before anything changes", () => {
   const section = (from: string, to: string) =>
     installer.slice(installer.indexOf(from), installer.indexOf(to));
+
   const verification = section("// --- Preflight", "// --- Layout");
 
   it("checks plugins, engine pieces, settings inputs, configuration and check slots before the layout", () => {
     expect(installer.indexOf("// --- Preflight")).toBeGreaterThan(0);
+
     for (const check of [
       "pluginProblem(",
       "enginePieceAction(",
@@ -990,14 +1044,18 @@ describe("every piece is verified before anything changes", () => {
 
   it("changes nothing but the temporary home until the layout", () => {
     const lines = verification.split("\n");
+
     const mutations = lines.filter(
       (line) =>
         /\b(mkdirSync|cpSync|copyFileSync|renameSync|writeFileSync|rmSync|chmodSync|chownSync|own|writeControl)\(/.test(
           line,
         ) || /run\("\/usr\/bin\/(chown|systemctl)"/.test(line),
     );
+
     expect(mutations.length).toBeGreaterThan(0);
+
     for (const line of mutations) expect(line).toContain("verifyHome");
+
     for (const line of lines.filter((entry) => entry.includes("asAdmin([")))
       expect(line).toMatch(
         /verifyHome|"state", "(list|get)"|\[CLAUDE, "auth", "status", "--json"\]/,

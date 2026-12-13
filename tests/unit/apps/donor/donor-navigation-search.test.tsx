@@ -22,16 +22,20 @@ const navigation = vi.hoisted(() => ({
   push: vi.fn(),
   signOut: vi.fn(),
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => navigation.pathname,
   useRouter: () => ({ push: navigation.push }),
 }));
+
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: navigation.signOut,
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({
     user: null,
@@ -67,6 +71,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+
   if (scrollDescriptor)
     Object.defineProperty(
       HTMLElement.prototype,
@@ -79,10 +84,12 @@ afterEach(() => {
 
 it("names every portal section once and marks the current one", () => {
   render(<DonorPortalHeader />);
+
   // Desktop tabs and the phone tab bar share one name; only one shows per width.
   const [tabs, phone] = screen.getAllByRole("navigation", {
     name: "Donor workspace",
   });
+
   // Below xl a tab shows its short name; its full name is the xl one.
   expect(
     within(tabs!)
@@ -117,6 +124,7 @@ it("names every portal section once and marks the current one", () => {
 
 it("keeps the account menu in the header, with sign-out inside the menu and no link to a deleted page", async () => {
   let finish = () => {};
+
   navigation.signOut.mockImplementation(
     () => new Promise<void>((resolve) => (finish = resolve)),
   );
@@ -149,9 +157,11 @@ it("keeps the account menu in the header, with sign-out inside the menu and no l
 it("searches owned donor routes and navigates through the app router", async () => {
   render(<DonorPortalHeader />);
   fireEvent.click(screen.getByRole("button", { name: "Search donor pages" }));
+
   const dialog = await screen.findByRole("dialog", {
     name: "Donor navigation",
   });
+
   expect(
     within(dialog)
       .getAllByRole("option")
@@ -164,9 +174,11 @@ it("searches owned donor routes and navigates through the app router", async () 
     "Payment methods",
     "Settings",
   ]);
+
   const search = within(dialog).getByRole("combobox", {
     name: "Search donor navigation",
   });
+
   await waitFor(() => expect(document.activeElement).toBe(search));
   fireEvent.change(search, { target: { value: "settings" } });
   await waitFor(() =>
@@ -196,9 +208,11 @@ it.each([
     expect(fireEvent.keyDown(trigger, { key: "k", [modifier]: true })).toBe(
       false,
     );
+
     const search = await screen.findByRole("combobox", {
       name: "Search donor navigation",
     });
+
     await waitFor(() => expect(document.activeElement).toBe(search));
     fireEvent.keyDown(search, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

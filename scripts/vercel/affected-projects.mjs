@@ -70,6 +70,7 @@ export function runVercelApi({
   }
 
   const options = {};
+
   if (body !== undefined) {
     args.push("--input", "-");
     options.input =
@@ -185,7 +186,9 @@ export function writeSnapshotFile(statuses, options) {
   const timestamp = options.now
     ? options.now.toISOString()
     : new Date().toISOString();
+
   const safeTimestamp = timestamp.replaceAll(/[:.]/g, "-");
+
   const snapshotPath = path.join(
     "/tmp",
     `asym-vercel-affected-projects-${options.action}-${safeTimestamp}.json`,
@@ -208,6 +211,7 @@ export function setAffectedProjectDeployments({
 }) {
   const action = enabled ? "enable" : "disable";
   const before = readAllProjectStatuses({ scope, runCommand });
+
   const snapshotPath = writeSnapshot(before, {
     action: `before-${action}`,
     scope,
@@ -238,6 +242,7 @@ export function buildReport({
   const projects = statuses.map((status) =>
     publicProjectStatus(status, { expectEnabled }),
   );
+
   const ok = projects.every((project) => project.ok);
 
   return {
@@ -265,11 +270,13 @@ export function formatReport(report) {
 
   for (const project of report.projects) {
     const status = project.ok ? "PASS" : "FAIL";
+
     const details = [
       `id=${project.id}`,
       `root=${project.rootDirectory}`,
       `affected=${String(project.enableAffectedProjectsDeployments)}`,
     ].join("; ");
+
     const suffix =
       project.problems.length > 0 ? ` (${project.problems.join("; ")})` : "";
 
@@ -340,17 +347,21 @@ function printOutput(report, json) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
+
   if (args.help) {
     printHelp();
+
     return;
   }
 
   if (args.action === "enable" || args.action === "disable") {
     const enabled = args.action === "enable";
+
     const result = setAffectedProjectDeployments({
       enabled,
       scope: args.scope,
     });
+
     const report = buildReport({
       action: result.action,
       scope: result.scope,
@@ -361,10 +372,12 @@ function main() {
 
     printOutput(report, args.json);
     process.exitCode = report.ok ? 0 : 1;
+
     return;
   }
 
   const statuses = readAllProjectStatuses({ scope: args.scope });
+
   const report = buildReport({
     action: "check",
     scope: args.scope,

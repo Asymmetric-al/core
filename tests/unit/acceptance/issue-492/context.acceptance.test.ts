@@ -20,11 +20,13 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
       const hats = { memberships: [financeHat], profileRole: "super_admin" };
       const args = [{ ...H.ctx(selected), ...hats }, undefined, hats];
       let out: unknown = own;
+
       try {
         out = Reflect.apply(resolve, undefined, args);
       } catch (e) {
         expect(H.CODES).toContain((e as { code?: string }).code);
       }
+
       expect(out).toEqual(own);
       expect(resolve.length).toBeLessThanOrEqual(2);
     },
@@ -41,6 +43,7 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
       'import type { AuthenticatedContext } from "../context";',
       "declare const auth: AuthenticatedContext;",
     ];
+
     const cases = {
       "acc492-auth.ts": "export const a = r(auth);",
       "acc492-mem.ts":
@@ -49,13 +52,16 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
         'export const a = r({ tenantId: "t", sources: [], profileRole: "admin" });',
       "acc492-ok.ts": 'export const a = r({ tenantId: "t", sources: [] });',
     };
+
     const diags = H.typecheck(
       Object.fromEntries(
         Object.entries(cases).map(([f, l]) => [f, [...head, l].join("\n")]),
       ),
     );
+
     const lines = (f: string) =>
       diags.filter((d) => d.file.endsWith(f)).map((d) => d.line);
+
     for (const f of Object.keys(cases))
       expect(lines(f), f).toEqual(f.endsWith("ok.ts") ? [] : [4]);
     expect(
@@ -66,6 +72,7 @@ describe("#492 criterion 6: multi-hat resolves only the selected context", () =>
 
 const [A, N, F] = [H.assignment, H.named, { tenantId: H.T2 }];
 const [off, gone, fin] = [{ isActive: false }, { active: false }, financeHat];
+
 /** code -> label -> context, for forged, foreign, revoked and empty inputs. */
 const BAD: Record<string, Record<string, unknown>> = {
   foreign_tenant: {
@@ -107,6 +114,7 @@ const BAD: Record<string, Record<string, unknown>> = {
     "unknown source kind": H.ctx({ ...fin, kind: "hat" }),
   },
 };
+
 const CASES = Object.entries(BAD).flatMap(([code, cases]) =>
   Object.entries(cases).map(([label, c]) => [label, c, code] as const),
 );
@@ -126,8 +134,10 @@ describe("#492 criterion 8: errors disclose only the code", () => {
     const err = await H.thrown(c);
     expect(err.message).toBe(code);
     const own = Object.values(err).map(String);
+
     for (const v of own) expect([code, err.name]).toContain(v);
     const surface = `${err.message} ${String(err)} ${JSON.stringify(err)} ${own}`;
+
     for (const s of SECRETS) expect(surface, `leaks ${s}`).not.toContain(s);
   });
 });

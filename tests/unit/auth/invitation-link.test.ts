@@ -18,9 +18,11 @@ vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   admitLinkRecipient: h.admit,
   issueInvitationLink: h.issue,
@@ -29,6 +31,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   releaseLinkIssuanceLease: h.release,
   endUnsentProtectedLink: h.end,
 }));
+
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   refuseAuthMail: h.refuse,
   deliverAuthMail: h.deliver,
@@ -50,17 +53,21 @@ const STAFF = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const ADDRESS = "invitee@example.test";
+
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
 };
+
 const INVITATION = {
   selector: "i".repeat(43),
   verifier: "v".repeat(43),
 };
+
 const DAY = 24 * 60 * 60;
+
 const inDays = (days: number) =>
   new Date(Date.now() + days * DAY * 1000).toISOString();
 
@@ -89,6 +96,7 @@ const logs: string[] = [];
 
 beforeEach(() => {
   logs.length = 0;
+
   for (const fn of Object.values(h)) fn.mockReset();
   h.admit.mockResolvedValue(true);
   h.refuse.mockResolvedValue(null);
@@ -103,11 +111,13 @@ beforeEach(() => {
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
   h.deliver.mockResolvedValue({ status: "sent", called: true });
   h.end.mockResolvedValue(true);
+
   for (const level of ["log", "info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
     });
 });
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -118,12 +128,15 @@ it("uses the dispatch identity and frozen Core invite address for queued Members
     "sent",
   );
   expect(h.deliver.mock.calls[0]?.[0].requestId).toBe(id);
+
   const url = String(h.deliver.mock.calls[0]?.[1].text).match(
     /https?:\/\/[^\s]+/u,
   )?.[0];
+
   expect(new URL(url!).pathname).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
   expect(new URL(url!).hash.startsWith("#v1.")).toBe(true);
 });
+
 it("does not submit a dispatched invitation when its Core mapping has moved", async () => {
   expect(
     await deliver({
@@ -132,6 +145,7 @@ it("does not submit a dispatched invitation when its Core mapping has moved", as
   ).toBe("unavailable");
   expect(h.deliver).not.toHaveBeenCalled();
 });
+
 describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2681 P3b-2a): mailing an invitation on the organization's name", () => {
   it("answers unavailable for a Unicode recipient domain before issuing an invitation link", async () => {
     expect(await deliver({ email: "reader@bücher.de" })).toBe("unavailable");
@@ -188,6 +202,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     expect(
       issued.verifierDigest.equals(verifierDigest(issued.selector, verifier)),
     ).toBe(true);
+
     const sealed = openWithVerifier(issued.sealedCredential, verifier, {
       tenantId: TENANT,
       nameGeneration: 0,
@@ -195,12 +210,14 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
       kind: "invitation",
       selector: issued.selector,
     });
+
     expect(JSON.parse(sealed!)).toEqual({
       ...INVITATION,
       email: ADDRESS,
     });
     expect(sealed).not.toContain(HASH);
     expect(JSON.stringify(request)).not.toContain(issued.selector);
+
     for (const line of logs) {
       expect(line).not.toContain(verifier);
       expect(line).not.toContain(INVITATION.verifier);
@@ -217,9 +234,11 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
       surface: "missionary",
       recipientUserId: null,
     });
+
     const url = /open this link: (\S+)/.exec(
       h.deliver.mock.calls[0]![1].text,
     )![1]!;
+
     expect(new URL(url).pathname).toBe(
       `/missionary/auth/link/${issued.selector}`,
     );
@@ -276,10 +295,12 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
       () => h.admit.mockResolvedValueOnce(false),
       () => h.lease.mockResolvedValueOnce(null),
     ];
+
     for (const arrange of cases) {
       arrange();
       expect(await deliver()).toBe("unavailable");
     }
+
     expect(h.token).not.toHaveBeenCalled();
     expect(h.issue).not.toHaveBeenCalled();
     expect(h.deliver).not.toHaveBeenCalled();
@@ -289,25 +310,30 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
     h.token.mockResolvedValueOnce("unavailable");
     expect(await deliver()).toBe("unavailable");
     expect(h.issue).not.toHaveBeenCalled();
+
     for (const status of ["failed", "unknown", "submitting", "not_sent"]) {
       h.deliver.mockResolvedValueOnce({ status, called: true });
       expect(await deliver()).toBe("unavailable");
     }
+
     h.deliver.mockRejectedValueOnce(new Error(`no record for ${ADDRESS}`));
     expect(await deliver()).toBe("unavailable");
     h.issue.mockRejectedValueOnce(new Error("store down"));
     expect(await deliver()).toBe("unavailable");
     expect(h.release).toHaveBeenCalledTimes(7);
+
     for (const call of h.release.mock.calls)
       expect(call).toEqual([ADDRESS, LEASE]);
     h.refuse.mockRejectedValueOnce(new Error(`consent for ${ADDRESS}`));
     expect(await deliver()).toBe("unavailable");
+
     for (const line of logs) expect(line).not.toContain(ADDRESS);
   });
 
   describe("a link whose mail certainly did not go is ended in the same request (review of pull request 2993)", () => {
     const issuedLink = () => {
       const issued = h.issue.mock.calls.at(-1)![0];
+
       return [issued.selector, issued.verifierDigest];
     };
 
@@ -378,6 +404,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
         h.deliver.mockResolvedValueOnce(refusal("suppressed"));
         expect(await deliver()).toBe("suppressed");
         expect(logs.join("\n")).toContain("invitation_link_not_ended");
+
         for (const line of logs) expect(line).not.toContain(ADDRESS);
       },
     );
@@ -385,6 +412,7 @@ describe("AL-2671 N4 2b (invariants 5, 7 and 12), through the mail gateway (AL-2
 
   it("answers staff the delivery and, when nothing was mailed, the reason, which is a fact of the organization's own records", () => {
     expect(deliveryOf("sent")).toEqual({ delivery: "mailed" });
+
     for (const reason of [
       "suppressed",
       "do_not_contact",

@@ -19,6 +19,7 @@ export function SafeHtml({ html, imagePolicy, ...divProps }: SafeHtmlProps) {
     () => sanitizeRichTextHtml(html, { imagePolicy }),
     [html, imagePolicy],
   );
+
   const parsedHtml = useMemo(() => parse(sanitizedHtml), [sanitizedHtml]);
 
   return <div {...divProps}>{parsedHtml}</div>;

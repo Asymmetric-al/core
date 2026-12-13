@@ -42,25 +42,31 @@ export async function chooseWebStudioOrganizationToLoad(
   formData: FormData,
 ): Promise<OrganizationChoiceLoad> {
   const next = await setChosenOrganization(formData);
+
   if ((await headers()).has("next-action")) {
     return { load: withAppBasePath(next) };
   }
+
   return redirectFromActionInTenant(next);
 }
 
 async function setChosenOrganization(formData: FormData): Promise<string> {
   const next = safeWebStudioNext(String(formData.get("next") ?? ""));
   const signedIn = await getSignedInAssignments();
+
   if (signedIn.kind === "signed_out") {
     // Back to this choice, and then to the page, once signed in.
     return redirectFromActionInTenant(
       `/login?next=${encodeURIComponent(webStudioChooserAddress(next))}`,
     );
   }
+
   if (signedIn.kind === "unavailable") {
     return redirectFromActionInTenant(webStudioChooserAddress(next));
   }
+
   const name = await readServerNameTenantState();
+
   if (isNameTenantRefused(name)) {
     return redirectFromActionInTenant("/no-access");
   }
@@ -76,6 +82,7 @@ async function setChosenOrganization(formData: FormData): Promise<string> {
       },
     },
   });
+
   if (decision.kind !== "allow") {
     return redirectFromActionInTenant(
       webStudioChooserAddress(next, { refused: true }),
@@ -90,5 +97,6 @@ async function setChosenOrganization(formData: FormData): Promise<string> {
     }),
   );
   cookieStore.set(clipboardResetCookie());
+
   return next;
 }

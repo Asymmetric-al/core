@@ -15,6 +15,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const ALL = ["website", "donor_account", "staff", "missionary"];
+
 describe.skipIf(!ADMIN_URL)(
   "domain commands are limited to website names (AL-2671 N5 part 2 PR 1b, test 9)",
   () => {
@@ -30,20 +31,25 @@ describe.skipIf(!ADMIN_URL)(
       stage: "claimed" | "ready",
     ): Promise<Org> {
       const org = await w.seedOrganization(label);
+
       const proofs =
         stage === "ready"
           ? "control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at"
           : "control_proved_at";
+
       const times = proofs
         .split(",")
         .map(() => "clock_timestamp()")
         .join(",");
+
       const inserted = await observer.query<{ generation: string }>(
         `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,${proofs})
          values ($1,$2,$3,$4::text[],'donor',${times}) returning generation`,
         [org.host, org.tenantId, org.siteId, ALL],
       );
+
       org.generation = Number(inserted.rows[0]!.generation);
+
       return org;
     }
 
@@ -55,6 +61,7 @@ describe.skipIf(!ADMIN_URL)(
       startedBy: "human" | "operator" = "human",
     ): Promise<string> {
       const token = `asym-verify=${randomBytes(32).toString("hex")}`;
+
       const inserted = await observer.query<{ id: string }>(
         `insert into public.site_domain_verification_attempts(
            tenant_id,environment,host,site_id,surfaces,expected_project,
@@ -78,6 +85,7 @@ describe.skipIf(!ADMIN_URL)(
           startedBy,
         ],
       );
+
       return inserted.rows[0]!.id;
     }
 
@@ -86,6 +94,7 @@ describe.skipIf(!ADMIN_URL)(
         "select to_jsonb(a) as row from public.site_domain_verification_attempts a where a.id=$1",
         [attemptId],
       );
+
       return res.rows[0]!.row;
     }
 
@@ -99,15 +108,18 @@ describe.skipIf(!ADMIN_URL)(
         stage === "ready"
           ? "control_proved_at,attached_at,routing_proved_at,https_proved_at,sign_in_ready_at"
           : "control_proved_at";
+
       const times = proofs
         .split(",")
         .map(() => "clock_timestamp()")
         .join(",");
+
       const inserted = await observer.query<{ generation: string }>(
         `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project,${proofs})
          values ($1,$2,$3,$4::text[],$5,${times}) returning generation`,
         [org.host, org.tenantId, org.siteId, surfaces, project],
       );
+
       org.generation = Number(inserted.rows[0]!.generation);
     }
 
@@ -116,6 +128,7 @@ describe.skipIf(!ADMIN_URL)(
         "select attempt_status, last_checked_at, consumed_at, cancelled_at, updated_at from public.site_domain_verification_attempts where id=$1",
         [attemptId],
       );
+
       return res.rows[0];
     }
 
@@ -126,6 +139,7 @@ describe.skipIf(!ADMIN_URL)(
            from public.site_domains d where d.tenant_id=$1 and d.host=$2`,
         [org.tenantId, org.host],
       );
+
       return res.rows[0];
     }
 
@@ -134,9 +148,11 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<string | null> {
       try {
         await work;
+
         return null;
       } catch (error) {
         const { code, message } = error as { code?: string; message?: string };
+
         return /Core serves only website names/.test(message ?? "")
           ? `${code} website only`
           : `${code} ${message}`;
@@ -188,10 +204,12 @@ describe.skipIf(!ADMIN_URL)(
           `claim ${label}`,
         ).toBe("23514 website only");
         expect(await attemptState(attemptId)).toEqual(before);
+
         const names = await observer.query(
           "select count(*)::int as c from public.site_domains where tenant_id=$1",
           [org.tenantId],
         );
+
         expect(names.rows[0]!.c).toBe(0);
       },
     );
@@ -234,11 +252,13 @@ describe.skipIf(!ADMIN_URL)(
       "an older pending attempt %s can still be cancelled by staff, and an expired one is marked expired when a website challenge for its name starts",
       async (_label, surfaces, project) => {
         const cancelled = await w.seedOrganization(`older-cancel-${project}`);
+
         const cancelId = await seedOlderAttempt(
           cancelled,
           [...surfaces],
           project,
         );
+
         expect(
           await codeOf(
             w.inTx(
@@ -254,12 +274,14 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const lapsed = await w.seedOrganization(`older-expiry-${project}`);
+
         const lapsedId = await seedOlderAttempt(
           lapsed,
           [...surfaces],
           project,
           true,
         );
+
         expect(
           await codeOf(
             w.inTx(
@@ -276,11 +298,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a live website attempt for another project is not resumed: both first challenges refuse it with 23514 and leave it unchanged", async () => {
       const staffOrg = await w.seedOrganization("resume-staff");
+
       const staffAttempt = await seedOlderAttempt(
         staffOrg,
         ["website"],
         "admin",
       );
+
       const staffBefore = await attemptRow(staffAttempt);
       expect(
         await websiteOnlyRefusal(
@@ -296,6 +320,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await attemptRow(staffAttempt)).toEqual(staffBefore);
 
       const opOrg = await w.seedOrganization("resume-op");
+
       const opAttempt = await seedOlderAttempt(
         opOrg,
         ["website"],
@@ -303,6 +328,7 @@ describe.skipIf(!ADMIN_URL)(
         false,
         "operator",
       );
+
       const opBefore = await attemptRow(opAttempt);
       expect(
         await websiteOnlyRefusal(
@@ -321,6 +347,7 @@ describe.skipIf(!ADMIN_URL)(
         "select count(*)::int as c from public.site_domain_verification_attempts where tenant_id = any($1::uuid[])",
         [[staffOrg.tenantId, opOrg.tenantId]],
       );
+
       expect(attempts.rows[0]!.c).toBe(2);
     });
 
@@ -416,6 +443,7 @@ describe.skipIf(!ADMIN_URL)(
     it("both home commands refuse with 42501, on a ready website name and on an old name that serves every surface", async () => {
       const website = await w.seedReady("home-website");
       const legacy = await seedLegacyName("home-legacy", "ready");
+
       for (const org of [website, legacy]) {
         expect(
           await codeOf(
@@ -437,16 +465,19 @@ describe.skipIf(!ADMIN_URL)(
             ),
           ),
         ).toBe("42501");
+
         const home = await observer.query(
           "select primary_domain from public.donor_portal_hosts where tenant_id=$1",
           [org.tenantId],
         );
+
         expect(home.rows[0]!.primary_domain).toBeNull();
       }
     });
 
     it("the three operator actions need AAL2: the first challenge, attachment and the check are refused at AAL1 with 42501 and admitted at AAL2", async () => {
       const org = await w.seedOrganization("aal");
+
       const start = (aal: string) =>
         w.inTx<{ result: { attempt: { id: string } } }>(
           s1,
@@ -454,9 +485,11 @@ describe.skipIf(!ADMIN_URL)(
           "select public.start_first_domain_verification($1,$2,$3,array['website']::text[],'production','first name') as result",
           [org.tenantId, org.host, org.siteId],
         );
+
       expect(await codeOf(start("aal1"))).toBe("42501");
       const started = await start("aal2");
       const attemptId = started.result.attempt.id;
+
       const touch = (aal: string) =>
         w.inTx(
           s1,
@@ -464,8 +497,10 @@ describe.skipIf(!ADMIN_URL)(
           "select public.touch_operator_domain_verification_check($1,$2)",
           [org.tenantId, attemptId],
         );
+
       expect(await codeOf(touch("aal1"))).toBe("42501");
       expect(await codeOf(touch("aal2"))).toBeNull();
+
       const claimed = await w.inTx<{
         result: { domain: { generation: number } };
       }>(
@@ -474,7 +509,9 @@ describe.skipIf(!ADMIN_URL)(
         "select public.claim_verified_domain($1, null, '{}'::jsonb) as result",
         [attemptId],
       );
+
       org.generation = claimed.result.domain.generation;
+
       const attach = (aal: string) =>
         w.inTx(
           s1,
@@ -482,6 +519,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.record_domain_attachment($1,$2,'attached')",
           [org.tenantId, org.host],
         );
+
       expect(await codeOf(attach("aal1"))).toBe("42501");
       expect(await codeOf(attach("aal2"))).toBeNull();
     });
@@ -507,12 +545,14 @@ describe.skipIf(!ADMIN_URL)(
         [org.tenantId],
       );
       await s1.query("set local role authenticated");
+
       const stale = await codeOf(
         s1.query("select public.activate_domain($1,$2)", [
           org.tenantId,
           org.host,
         ]),
       );
+
       await s1.query("rollback").catch(() => {});
       expect(stale).toBe("42501");
 

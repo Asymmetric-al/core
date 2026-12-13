@@ -33,12 +33,14 @@ type Dependencies = {
 
 function parseCookieHeader(header: string | null | undefined) {
   if (!header) return [];
+
   return header
     .split(";")
     .map((cookie) => cookie.trim())
     .filter(Boolean)
     .map((cookie) => {
       const [name, ...value] = cookie.split("=");
+
       return { name: name ?? "", value: value.join("=") };
     })
     .filter((cookie) => cookie.name.length > 0);
@@ -59,15 +61,20 @@ export async function openCoreSession(
   const actor = readEditingActor(req);
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
   if (!actor || !url || !anonKey) return null;
   const cookies = parseCookieHeader(req.headers?.get("cookie"));
+
   if (cookies.length === 0 || !req.headers) return null;
+
   const policy = sessionCookiePolicyForHeaders(
     req.headers,
     requestAddress(req),
     { url },
   );
+
   if (!policy) return null;
+
   const client = (dependencies.createClient ?? createServerClient)(
     url,
     anonKey,
@@ -81,8 +88,11 @@ export async function openCoreSession(
       },
     },
   );
+
   const { data } = await client.auth.getSession();
+
   if (data.session?.user?.id !== actor.userId) return null;
+
   return { client, tenantId: actor.tenantId };
 }
 
@@ -112,9 +122,12 @@ export async function readMediaCustody(
     .eq("id", assetId)
     .eq("tenant_id", session.tenantId)
     .maybeSingle();
+
   if (error) return { kind: "unreadable" };
+
   if (!data) return { kind: "missing" };
   const row = data as Partial<MediaCustody>;
+
   if (
     typeof row.id !== "string" ||
     typeof row.tenant_id !== "string" ||
@@ -123,6 +136,7 @@ export async function readMediaCustody(
   ) {
     return { kind: "unreadable" };
   }
+
   return {
     kind: "found",
     asset: {
@@ -150,6 +164,7 @@ export async function readMissionary(
   securityLevelSource: string | null;
 } | null> {
   const target = missionaryId.toLowerCase();
+
   const { data, error } = await session.client.rpc(
     "web_studio_missionary_subject",
     {
@@ -157,12 +172,16 @@ export async function readMissionary(
       p_missionary_id: target,
     },
   );
+
   if (error) throw new Error("Core could not check the missionary.");
+
   const row = ((data ?? []) as MissionarySubjectRow[]).find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
+
   if (!row) return null;
   const name = row.public_name?.trim() ?? "";
+
   return {
     id: row.id.toLowerCase(),
     name: name || "Missionary",
@@ -192,15 +211,20 @@ export async function readFund(
   missionaryId: string | null;
 } | null> {
   const target = fundId.toLowerCase();
+
   const { data, error } = await session.client.rpc("web_studio_fund_subject", {
     p_tenant_id: session.tenantId,
     p_fund_id: target,
   });
+
   if (error) throw new Error("Core could not check the fund.");
+
   const row = ((data ?? []) as FundSubjectRow[]).find(
     (candidate) => candidate.id.toLowerCase() === target,
   );
+
   if (!row) return null;
+
   return {
     id: row.id.toLowerCase(),
     name: typeof row.public_name === "string" ? row.public_name : null,
@@ -220,19 +244,24 @@ export async function readPublishHosts(
   session: CoreSession,
 ): Promise<ReadonlySet<string>> {
   const hosts = new Set<string>(CORE_SHARED_HOSTS);
+
   const { data, error } = await session.client.rpc("web_studio_publish_hosts", {
     p_tenant_id: session.tenantId,
   });
+
   if (error) {
     throw new Error("Core could not read verified organization hosts.");
   }
+
   if (Array.isArray(data)) {
     for (const row of data as Array<{ host?: unknown }>) {
       const normalized =
         typeof row?.host === "string" ? normalizeCoreHost(row.host) : null;
+
       if (normalized) hosts.add(normalized);
     }
   }
+
   return hosts;
 }
 
@@ -249,10 +278,13 @@ export async function readLiveSitePages(
       p_locale: locale,
     },
   );
+
   if (error) {
     throw new Error("Core could not read live site pages.");
   }
+
   const paths = new Map<string, string>();
+
   if (Array.isArray(data)) {
     for (const row of data as Array<{ doc_id?: unknown; path?: unknown }>) {
       if (
@@ -265,6 +297,7 @@ export async function readLiveSitePages(
       }
     }
   }
+
   return paths;
 }
 

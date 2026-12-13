@@ -20,6 +20,7 @@ describe("response caching", () => {
         rule.headers.map((header) => [header.key, header.value]),
       ),
     }));
+
   // Next applies every matching rule in order; the last value for a key wins.
   const header = async (pathname: string, key: string) =>
     (await rules())

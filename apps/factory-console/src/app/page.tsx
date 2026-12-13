@@ -9,12 +9,15 @@ import { configuration } from "../server/security";
 async function ScopedConsole() {
   await connection();
   const config = configuration();
+
   const identity = {
     instance: config.storeId,
     operator: config.owner,
     codebase: config.codebaseId,
   };
+
   const scope = consoleScope(identity);
+
   return (
     <Console
       key={scope}

@@ -23,6 +23,7 @@ export const dispatchRecoveryScan = inngest.createFunction(
     return await step.run("scan-dispatch-ledger", async () => {
       try {
         const client = requireWorkflowAdminClient("workflow_recovery");
+
         const [dispatch, refunds] = await Promise.all([
           runDispatchRecoveryScan({ client }).then(
             (value) => ({ ok: true as const, value }),
@@ -30,7 +31,9 @@ export const dispatchRecoveryScan = inngest.createFunction(
           ),
           sweepAgedPendingContributionRefunds({ supabaseAdmin: client }),
         ]);
+
         if (!dispatch.ok) throw dispatch.error;
+
         return { ...dispatch.value, refunds };
       } finally {
         await trimEndedSignInWindows();

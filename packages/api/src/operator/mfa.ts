@@ -66,11 +66,14 @@ function withDeadline(
 
 function providerDeadline(): AbortSignal {
   const controller = new AbortController();
+
   const timer = setTimeout(
     () => controller.abort(new Error("operator_provider_deadline")),
     PROVIDER_DEADLINE_MS,
   );
+
   (timer as { unref?: () => void }).unref?.();
+
   return controller.signal;
 }
 
@@ -83,6 +86,7 @@ export async function operatorSession(
   ) {
     return noStoreJson({ error: "Not found" }, 404);
   }
+
   try {
     const supabase = await createClient(null, {
       fetch: withDeadline(
@@ -90,24 +94,33 @@ export async function operatorSession(
         providerDeadline(),
       ),
     });
+
     const {
       data: { user },
       error: userError,
     } = await supabase.auth.getUser().catch(rejectedUserRead);
+
     if (!user && providerDidNotAnswer(userError)) {
       console.error("[operator] the operator's session read failed.");
+
       return noStoreJson({ error: "Unavailable" }, 503);
     }
+
     if (!user) return noStoreJson({ error: "Unauthorized" }, 401);
     const { data, error } = await supabase.rpc("caller_is_platform_operator");
+
     if (error || typeof data !== "boolean") {
       console.error("[operator] the operator list read failed.");
+
       return noStoreJson({ error: "Unavailable" }, 503);
     }
+
     if (!data) return noStoreJson({ error: "Not found" }, 404);
+
     return { client: supabase as unknown as OperatorMfaClient, user };
   } catch {
     console.error("[operator] the operator's session read failed.");
+
     return noStoreJson({ error: "Unavailable" }, 503);
   }
 }
@@ -120,8 +133,11 @@ async function readFactorBody(
       factorId?: unknown;
       code?: unknown;
     } | null;
+
     const factorId = body?.factorId;
+
     if (typeof factorId !== "string" || !FACTOR_ID.test(factorId)) return null;
+
     return { factorId, code: body?.code };
   } catch {
     return null;
@@ -149,9 +165,12 @@ async function readFactors(
 ): Promise<FactorList | null> {
   try {
     const listed = await client.auth.mfa.listFactors();
+
     if (listed.error || !listed.data) return null;
     const level = await client.auth.mfa.getAuthenticatorAssuranceLevel();
+
     if (level.error || !level.data) return null;
+
     return {
       factors: listed.data.all
         .filter((factor) => factor.factor_type === "totp")
@@ -179,11 +198,13 @@ function refusal(status: number, message: string): Response {
     reread: true,
     mismatch: false,
   };
+
   return noStoreJson(body, status);
 }
 
 const higherLevelRequired = () =>
   noStoreJson(operatorMfaFailure({ code: "insufficient_aal" }), 403);
+
 const unknownFactor = () => refusal(404, OPERATOR_MFA_MESSAGES.generic);
 const keepOneFactor = () => refusal(409, OPERATOR_MFA_MESSAGES.generic);
 const sectionBusy = () => refusal(409, OPERATOR_MFA_MESSAGES.generic);
@@ -194,15 +215,20 @@ async function inFactorSection(
   work: () => Promise<Response>,
 ): Promise<Response> {
   const account = operator.user.email;
+
   if (!account) return factorsUnavailable();
   let lease: string | null;
+
   try {
     lease = await takeLinkIssuanceLease(account);
   } catch {
     console.error("[operator] mfa_lease_unavailable");
+
     return factorsUnavailable();
   }
+
   if (!lease) return sectionBusy();
+
   try {
     return await work();
   } finally {
@@ -218,6 +244,7 @@ async function unenrolPending(
 ): Promise<Response | null> {
   try {
     const removed = await client.auth.mfa.unenroll({ factorId });
+
     return removed.error
       ? noStoreJson(operatorMfaFailure(removed.error))
       : null;
@@ -232,13 +259,18 @@ async function dropPendingBesides(
 ): Promise<void> {
   for (let round = 0; round < MOST_PENDING_FACTORS; round += 1) {
     const current = await readFactors(client);
+
     if (!current) break;
+
     const pending = current.factors.find(
       (factor) => !factor.verified && factor.id !== keep,
     );
+
     if (!pending) return;
+
     if (await unenrolPending(client, pending.id)) break;
   }
+
   console.error("[operator] mfa_pending_cleanup_failed");
 }
 
@@ -248,17 +280,24 @@ function enrolRefusal(current: FactorList): Response | null {
 
 function verifyRefusal(current: FactorList, factorId: string): Response | null {
   const target = current.factors.find((factor) => factor.id === factorId);
+
   if (!target) return unknownFactor();
+
   if (!target.verified && needsHigherLevel(current))
     return higherLevelRequired();
+
   return null;
 }
 
 function removeRefusal(current: FactorList, factorId: string): Response | null {
   const target = current.factors.find((factor) => factor.id === factorId);
+
   if (!target) return unknownFactor();
+
   if (needsHigherLevel(current)) return higherLevelRequired();
+
   if (target.verified && verifiedCount(current) < 2) return keepOneFactor();
+
   return null;
 }
 
@@ -267,68 +306,91 @@ async function precheck(
   refusalOf: (current: FactorList) => Response | null,
 ): Promise<Response | null> {
   const current = await readFactors(operator.client);
+
   return current ? refusalOf(current) : factorsUnavailable();
 }
 
 export async function GET(request: Request) {
   const operator = await operatorSession(request);
+
   if (operator instanceof Response) return operator;
+
   return noStoreJson(await readFactorState(operator.client));
 }
 
 export async function enrolPOST(request: Request) {
   const operator = await operatorSession(request);
+
   if (operator instanceof Response) return operator;
   const early = await precheck(operator, enrolRefusal);
+
   if (early) return early;
+
   return inFactorSection(operator, async () => {
     for (let round = 0; round < MOST_PENDING_FACTORS; round += 1) {
       const current = await readFactors(operator.client);
+
       if (!current) return factorsUnavailable();
       const refused = enrolRefusal(current);
+
       if (refused) return refused;
       const pending = current.factors.find((factor) => !factor.verified);
+
       if (!pending) return noStoreJson(await enrolFactor(operator.client));
       const failed = await unenrolPending(operator.client, pending.id);
+
       if (failed) return failed;
     }
+
     return factorsUnavailable();
   });
 }
 
 export async function verifyPOST(request: Request) {
   const operator = await operatorSession(request);
+
   if (operator instanceof Response) return operator;
   const body = await readFactorBody(request);
+
   if (!body || typeof body.code !== "string" || !CODE.test(body.code))
     return noStoreJson(operatorMfaFailure(null), 400);
   const code = body.code;
   const address = signInClientAddress(request);
+
   if (!address) return noStoreJson(operatorMfaFailure(null), 503);
+
   const early = await precheck(operator, (current) =>
     verifyRefusal(current, body.factorId),
   );
+
   if (early) return early;
 
   return inFactorSection(operator, async () => {
     const current = await readFactors(operator.client);
+
     if (!current) return factorsUnavailable();
     const refused = verifyRefusal(current, body.factorId);
+
     if (refused) return refused;
+
     const wasPending = !current.factors.some(
       (factor) => factor.id === body.factorId && factor.verified,
     );
 
     let room: boolean;
+
     try {
       room = await operatorCodesLeft(operator.user.id);
     } catch {
       console.error("[operator] mfa_ledger_unavailable");
+
       return noStoreJson(operatorMfaFailure(null), 503);
     }
+
     if (!room) return noStoreJson(operatorMfaFailure({ status: 429 }), 429);
 
     let reservation: SignInReservation | null;
+
     try {
       reservation = await takeSignInAttempt({
         account: `${TOTP_BUCKET}${operator.user.id}`,
@@ -336,8 +398,10 @@ export async function verifyPOST(request: Request) {
       });
     } catch {
       console.error("[operator] Core's sign-in limits are unavailable.");
+
       return noStoreJson(operatorMfaFailure(null), 503);
     }
+
     if (!reservation)
       return noStoreJson(operatorMfaFailure({ status: 429 }), 429);
 
@@ -346,11 +410,15 @@ export async function verifyPOST(request: Request) {
       code,
       operator.client,
     );
+
     if (outcome.ok) {
       await settle(reservation, "accepted");
+
       if (wasPending) await dropPendingBesides(operator.client, body.factorId);
+
       return noStoreJson(outcome);
     }
+
     if (judged) {
       await settle(reservation, "refused");
       await recordRefusedCode(operator.user.id, address).catch(() => {
@@ -359,24 +427,33 @@ export async function verifyPOST(request: Request) {
     } else {
       await settle(reservation, "provider_failed");
     }
+
     return noStoreJson(outcome);
   });
 }
 
 export async function removePOST(request: Request) {
   const operator = await operatorSession(request);
+
   if (operator instanceof Response) return operator;
   const body = await readFactorBody(request);
+
   if (!body) return noStoreJson(operatorMfaFailure(null), 400);
+
   const early = await precheck(operator, (current) =>
     removeRefusal(current, body.factorId),
   );
+
   if (early) return early;
+
   return inFactorSection(operator, async () => {
     const current = await readFactors(operator.client);
+
     if (!current) return factorsUnavailable();
     const refused = removeRefusal(current, body.factorId);
+
     if (refused) return refused;
+
     return noStoreJson(await removeFactor(body.factorId, operator.client));
   });
 }

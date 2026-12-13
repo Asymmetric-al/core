@@ -19,6 +19,7 @@ export const operatorDomainsAnswerSchema = z.object({
 });
 
 export type OperatorDomainsAnswer = z.input<typeof operatorDomainsAnswerSchema>;
+
 export type OperatorDomains = z.output<typeof operatorDomainsAnswerSchema>;
 
 export const operatorFirstChallengeAnswerSchema = z.object({

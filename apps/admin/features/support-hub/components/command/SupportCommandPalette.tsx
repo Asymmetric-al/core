@@ -92,7 +92,9 @@ export function SupportCommandPalette({
 
   const selectedConversation = React.useMemo(() => {
     const id = state.selectedConversationId;
+
     if (!id) return null;
+
     return conversations.data.find((row) => row.id === id) ?? null;
   }, [conversations.data, state.selectedConversationId]);
 
@@ -102,6 +104,7 @@ export function SupportCommandPalette({
     <T,>(action: () => T) => {
       const result = action();
       close();
+
       return result;
     },
     [close],
@@ -134,13 +137,16 @@ export function SupportCommandPalette({
   const ensureSelected = () => {
     if (!selectedConversation) {
       toast.info("Pick a conversation first.");
+
       return null;
     }
+
     return selectedConversation;
   };
 
   const handleStatus = async (status: "open" | "pending" | "resolved") => {
     const target = ensureSelected();
+
     if (!target) return;
     close();
     await settleWrite(
@@ -151,6 +157,7 @@ export function SupportCommandPalette({
 
   const handleSnooze = async (hours: number) => {
     const target = ensureSelected();
+
     if (!target) return;
     close();
     await settleWrite(
@@ -164,11 +171,15 @@ export function SupportCommandPalette({
 
   const handleAssignSelf = async () => {
     const target = ensureSelected();
+
     if (!target) return;
+
     if (!currentAgentId) {
       toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
       return;
     }
+
     close();
     await settleWrite(
       assign.mutateAsync({
@@ -181,6 +192,7 @@ export function SupportCommandPalette({
 
   const handleUnassign = async () => {
     const target = ensureSelected();
+
     if (!target) return;
     close();
     await settleWrite(
@@ -194,13 +206,16 @@ export function SupportCommandPalette({
 
   const handleRoundRobin = async () => {
     const target = ensureSelected();
+
     if (!target) return;
     close();
+
     try {
       const next = await roundRobin.mutateAsync({
         conversationId: target.id,
         authorAgentId: currentAgentId ?? undefined,
       });
+
       if (!next) toast.info("No other agent is available.");
     } catch (error) {
       toastSupportWriteFailure(
@@ -212,15 +227,21 @@ export function SupportCommandPalette({
 
   const handleRunMacro = async (macro: SupportMacro) => {
     const target = ensureSelected();
+
     if (!target) return;
+
     if (!currentAgentId) {
       toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
       return;
     }
+
     if (macroNeedsComposerInsert(macro)) {
       toast.error("Open the reply composer to insert canned responses.");
+
       return;
     }
+
     close();
     await settleWrite(
       runMacro.mutateAsync({

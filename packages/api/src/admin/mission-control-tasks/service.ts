@@ -53,12 +53,14 @@ export async function createMissionControlTask(
     defaultQueueId: input.queueId,
     mode: input.assignmentMode,
   });
+
   const urgency =
     input.urgency ??
     getSuggestedAttentionUrgency({
       issueType: input.issueType,
       firstSeenAt: new Date().toISOString(),
     });
+
   const taskId = await input.dependencies.insertTask({
     tenantId: input.tenantId,
     source: input.source,

@@ -8,6 +8,7 @@ export async function insertSameDocumentRelease(
 ): Promise<string> {
   const intent = randomUUID();
   const next = randomUUID();
+
   const copied = await db.query(
     `insert into public.publish_intents
        (id, tenant_id, site_id, requested_by, assignment_id, resolved_reach, locale,
@@ -25,6 +26,7 @@ export async function insertSameDocumentRelease(
       where r.id = $1 and r.doc_kind = 'page'`,
     [release, intent],
   );
+
   if (copied.rowCount !== 1)
     throw new Error(`no page release ${release} to republish`);
   await db.query(
@@ -44,6 +46,7 @@ export async function insertSameDocumentRelease(
     [release, intent, next],
   );
   await db.query("set local session_replication_role = replica");
+
   const moved = await db.query(
     `update public.site_release_heads as h
         set release_id = $2, head_revision = h.head_revision + 1
@@ -54,8 +57,11 @@ export async function insertSameDocumentRelease(
         and h.release_id = $1`,
     [release, next],
   );
+
   await db.query("set local session_replication_role = origin");
+
   if (moved.rowCount !== 1)
     throw new Error(`the head of release ${release} is not live on it`);
+
   return next;
 }

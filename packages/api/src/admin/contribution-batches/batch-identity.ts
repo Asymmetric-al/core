@@ -24,6 +24,7 @@ const batchIdSchema = z.guid();
  */
 export function contributionBatchIdFromToken(token: string): string | null {
   const trimmed = token.trim();
+
   return batchIdSchema.safeParse(trimmed).success
     ? trimmed.toLowerCase()
     : null;
@@ -38,16 +39,20 @@ export function isUniqueViolation(
 function recordIdsOf(snapshot: unknown): string[] | null {
   if (!snapshot || typeof snapshot !== "object") return null;
   const records = (snapshot as { records?: unknown }).records;
+
   if (!Array.isArray(records)) return null;
   const ids: string[] = [];
+
   for (const record of records) {
     const id =
       record && typeof record === "object"
         ? (record as { id?: unknown }).id
         : undefined;
+
     if (typeof id !== "string") return null;
     ids.push(id.toLowerCase());
   }
+
   return ids;
 }
 
@@ -70,6 +75,7 @@ function batchItemInputs(snapshot: unknown) {
       ),
     })
     .safeParse(snapshot);
+
   return rows.success
     ? rows.data.records.map((row) => [
         row.id.toLowerCase(),
@@ -78,6 +84,7 @@ function batchItemInputs(snapshot: unknown) {
       ])
     : null;
 }
+
 /**
  * The response for a batch this token already created in the tenant, or null
  * when there is none. A token reused for another action, other gifts or
@@ -105,11 +112,14 @@ export async function replayContributionBatch(input: {
     .eq("tenant_id", input.tenantId)
     .eq("id", input.batchId)
     .maybeSingle();
+
   if (error) throw new Error(error.message);
+
   if (!data) return null;
   const row = data as Record<string, unknown>;
 
   const storedIds = recordIdsOf(row.selection_snapshot);
+
   if (
     row.operation !== input.actionType ||
     row.created_by_profile_id !== input.actorProfileId ||
@@ -129,8 +139,10 @@ export async function replayContributionBatch(input: {
   }
 
   const status = String(row.status) as ContributionBatchStatus;
+
   const executionMode =
     row.execution_mode === "background" ? "background" : "immediate";
+
   if (executionMode === "immediate" && status === "running") {
     throw new ApiHttpError(
       409,
@@ -145,7 +157,9 @@ export async function replayContributionBatch(input: {
     failed: Number(row.failed_count ?? 0),
     followUpTasksCreated: Number(row.follow_up_task_count ?? 0),
   };
+
   const id = String(row.id);
+
   return {
     batch:
       executionMode === "background"
@@ -191,18 +205,23 @@ export async function executePostedBatchItem(
   staffSession: () => Promise<StaffItemSession>,
 ): Promise<boolean> {
   const { actionType, payload } = input;
+
   if (!isPostedBatchAction(actionType)) return false;
   const giftId = await findGift(input.contributionId);
+
   if (!giftId) return false;
+
   if (!batchIdentity || !input.confirmationToken || !input.reason)
     throw new ApiHttpError(400, "Confirm this batch and give a reason.");
   const revision = z.number().int().nonnegative().safeParse(payload.revision);
+
   if (!revision.success)
     throw new ApiHttpError(
       400,
       "Review the posted gift revision before continuing.",
     );
   const session = await staffSession();
+
   const hash = createHash("sha256")
     .update(
       JSON.stringify([
@@ -212,6 +231,7 @@ export async function executePostedBatchItem(
       ]),
     )
     .digest("hex");
+
   const key = [
     hash.slice(0, 8),
     hash.slice(8, 12),
@@ -219,12 +239,15 @@ export async function executePostedBatchItem(
     "b" + hash.slice(17, 20),
     hash.slice(20, 32),
   ].join("-");
+
   const action =
     actionType === "designation_correction" &&
     !hasNonEmptyString(payload.designation)
       ? "fund_correction"
       : actionType;
+
   const line = payload.lineId === undefined ? {} : { lineId: payload.lineId };
+
   const proposal =
     action === "refund" || action === "amount_correction"
       ? {
@@ -236,6 +259,7 @@ export async function executePostedBatchItem(
       : action === "designation_correction"
         ? { designation: payload.designation, ...line }
         : { fundId: payload.fundId, ...line };
+
   const { data, error } = await session.rpc("apply_posted_gift_item", {
     p_gift_id: giftId,
     p_command: key,
@@ -245,6 +269,7 @@ export async function executePostedBatchItem(
     p_reason: input.reason,
     p_confirmed: true,
   });
+
   if (error) {
     if (error.code === "42501")
       throw new ApiHttpError(
@@ -258,10 +283,12 @@ export async function executePostedBatchItem(
       "The posted gift could not be changed. Refresh the gift before retrying.",
     );
   }
+
   if (!postedExecutionResult.safeParse(data).success)
     throw new ApiHttpError(
       502,
       "Could not confirm the posted change. Retry the same batch.",
     );
+
   return true;
 }

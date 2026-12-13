@@ -27,6 +27,7 @@ describe("support new ticket page", () => {
         ),
       );
     }
+
     expect(source).toContain("Create ticket");
   });
 });

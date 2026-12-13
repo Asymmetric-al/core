@@ -49,7 +49,9 @@ async function command(
   args: Record<string, unknown>,
 ): Promise<unknown> {
   const { data, error } = await commandClient(sessionClient).rpc(fn, args);
+
   if (error) launchRefusal(error);
+
   return data;
 }
 
@@ -58,6 +60,7 @@ export async function createEveLaunchManifest(input: {
   sessionClient: RequestSessionClient;
 }): Promise<EveLaunchManifestRecord> {
   const normalized = normalizeEveLaunchManifest(input.document);
+
   return createEveLaunchManifestRecord({
     contentHash: hashEveLaunchManifest(normalized),
     document: normalized,
@@ -81,6 +84,7 @@ export async function grantEveLaunchPermission(input: {
       "Only a platform owner may grant Eve launch permissions.",
     );
   }
+
   await command(input.sessionClient, "grant_eve_launch_permission", {
     p_profile_id: input.profileId,
     p_permission: input.permission,
@@ -107,6 +111,7 @@ export async function reviewEveLaunchManifest(input: {
       p_summary: input.summary,
     },
   );
+
   return reviewResultSchema.parse(data);
 }
 
@@ -122,35 +127,43 @@ export async function activateEveLaunchManifest(input: {
     sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
+
   if (!governance || governance.stateVersion !== input.expectedStateVersion) {
     throw new ApiHttpError(
       409,
       "Eve governance state changed. Refresh before activation.",
     );
   }
+
   const activeModelPolicy = await loadActiveEveModelPolicyBinding({
     sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
+
   const runtimeTarget = resolveEveLaunchRuntimeTarget({
     activeModelPolicy,
     governanceStateVersion: governance.stateVersion,
   });
+
   if (!runtimeTarget) {
     throw new ApiHttpError(
       503,
       "The deployed Eve launch target is not completely configured.",
     );
   }
+
   const manifest = await loadEveLaunchManifest({
     manifestId: input.manifestId,
     sessionClient: input.sessionClient,
     tenantId: input.auth.tenantId,
   });
+
   if (!manifest) throw new ApiHttpError(404, "Launch manifest was not found.");
+
   const evaluation = evaluateEveLaunchReadiness({
     document: manifest.document,
   });
+
   if (
     !evaluation.ready ||
     manifest.status !== "ready" ||
@@ -162,6 +175,7 @@ export async function activateEveLaunchManifest(input: {
       "The exact deployed Eve target does not have current passing readiness.",
     );
   }
+
   const attestation = await input.attestationClient.rpc(
     "attest_eve_launch_runtime",
     {
@@ -171,12 +185,15 @@ export async function activateEveLaunchManifest(input: {
       p_target: runtimeTarget,
     },
   );
+
   if (attestation.error || typeof attestation.data !== "string") {
     if (attestation.error && "code" in attestation.error) {
       launchRefusal(attestation.error);
     }
+
     throw new Error("eve_launch_runtime_attestation_failed");
   }
+
   const data = await command(
     input.sessionClient,
     "activate_eve_launch_manifest",
@@ -188,6 +205,7 @@ export async function activateEveLaunchManifest(input: {
       p_justification: input.justification,
     },
   );
+
   return activationResultSchema.parse(data);
 }
 
@@ -200,6 +218,7 @@ export async function engageEveEmergencyOff(input: {
     p_expected_state_version: input.expectedStateVersion,
     p_reason: input.reason,
   });
+
   return stateVersionResultSchema.parse(data);
 }
 
@@ -214,6 +233,7 @@ export async function setEveReleaseControl(input: {
     p_expected_state_version: input.expectedStateVersion,
     p_reason: input.reason,
   });
+
   return stateVersionResultSchema.parse(data);
 }
 

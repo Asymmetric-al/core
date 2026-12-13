@@ -89,9 +89,12 @@ export async function readyToInvite(
   if (isOrganizationNameRequest(request))
     return refuseInvitation(404, INVITATION_SENDER_REFUSALS.organizationName);
   const sender = await readInvitationSender(tenantId);
+
   if (sender === "unavailable")
     return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unavailable);
+
   if (!sender) return refuseInvitation(503, INVITATION_SENDER_REFUSALS.unready);
+
   return { sender };
 }
 
@@ -126,6 +129,7 @@ const refusedFor = (outcome: {
 
 function lifetimeOf(expiresAt: string): number {
   const left = Math.floor((Date.parse(expiresAt) - Date.now()) / 1000);
+
   return Number.isFinite(left)
     ? Math.min(INVITATION_LINK_MAX_SECONDS, left)
     : 0;
@@ -136,19 +140,25 @@ export async function mailInvitationLink(
 ): Promise<InvitationMailOutcome> {
   const surface = delivery.role === "staff" ? "staff" : "missionary";
   const lifetimeSeconds = lifetimeOf(delivery.invitation.expiresAt);
+
   if (lifetimeSeconds < 60) return "unavailable";
   const mailbox = typedMailbox(delivery.email);
+
   if (!mailbox) return "unavailable";
   const anchor = { selector: delivery.invitation.selector };
+
   const request: AuthMailRequest = {
     tenantId: delivery.tenantId,
     purpose: "auth_invitation",
     requestId: delivery.dispatch?.id ?? randomUUID(),
     recipient: { kind: "typed", id: delivery.inviterId, email: mailbox },
   };
+
   try {
     const refused = await refuseAuthMail(request, anchor);
+
     if (refused) return refusedFor(refused);
+
     if (
       !(await admitLinkRecipient(
         { invitation: delivery.invitation.selector },
@@ -159,19 +169,24 @@ export async function mailInvitationLink(
     )
       return "unavailable";
     const lease = await takeLinkIssuanceLease(delivery.email);
+
     if (!lease) return "unavailable";
+
     try {
       const login = await generateProviderToken(
         "signup",
         delivery.email,
         delivery.visitor,
       );
+
       if (login === "unavailable") return "unavailable";
       const { selector, verifier } = newLinkSecrets();
+
       const link = {
         selector,
         verifierDigest: verifierDigest(selector, verifier),
       };
+
       const issued = await issueInvitationLink({
         surface,
         recipientUserId: login?.userId ?? null,
@@ -196,18 +211,24 @@ export async function mailInvitationLink(
         ),
         lifetimeSeconds,
       });
+
       if (!issued) return "unavailable";
+
       if (delivery.dispatch && issued.host !== delivery.dispatch.host) {
         await endUnsentLink(link, "invitation");
+
         return "unavailable";
       }
+
       const base = !isServeUnderPathsEnabled()
         ? ""
         : surface === "staff"
           ? APP_BASE_PATHS.admin
           : APP_BASE_PATHS.missionary;
+
       const url = `${linkOrigin(issued.host)}${base}/${delivery.dispatch ? "invite" : "auth/link"}/${selector}#v1.${verifier}`;
       let asked = false;
+
       try {
         if (
           !(await extendLinkIssuanceLease(
@@ -218,13 +239,17 @@ export async function mailInvitationLink(
         )
           return "unavailable";
         asked = true;
+
         const mailed = await deliverAuthMail(
           request,
           invitationMail(delivery.sender.fromName, url, delivery.role),
           anchor,
         );
+
         if (mailed.status === "sent") return "sent";
+
         if (mailNotSent(mailed)) await endUnsentLink(link, "invitation");
+
         return refusedFor(mailed);
       } finally {
         if (!asked) await endUnsentLink(link, "invitation");
@@ -238,6 +263,7 @@ export async function mailInvitationLink(
     }
   } catch {
     console.error("[auth] invitation_link_unavailable");
+
     return "unavailable";
   }
 }

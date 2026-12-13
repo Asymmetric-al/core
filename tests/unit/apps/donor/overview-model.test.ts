@@ -129,6 +129,7 @@ describe("donor overview", () => {
       wallet: wallet(12, 2026),
       now: NOW,
     });
+
     expect(alerts).toEqual([
       {
         id: "failed-d2",
@@ -155,6 +156,7 @@ describe("donor overview", () => {
       wallet: { status: "unavailable", methods: [] },
       now: NOW,
     });
+
     expect(alerts).toEqual([
       {
         id: "failed-d2",
@@ -171,6 +173,7 @@ describe("donor overview", () => {
       wallet: undefined,
       now: NOW,
     });
+
     expect(alerts).toEqual([
       {
         id: "failed-d2",
@@ -189,6 +192,7 @@ describe("donor overview", () => {
         wallet: { status, methods: [] },
         now: NOW,
       });
+
       expect(alerts[0]).toMatchObject({
         href: "/donor-dashboard/wallet",
         action: "Update payment method",
@@ -216,6 +220,7 @@ describe("donor overview", () => {
       wallet: wallet(4, 2029),
       now: NOW,
     });
+
     expect(alerts).toEqual([]);
   });
 
@@ -226,6 +231,7 @@ describe("donor overview", () => {
       status: "Failed",
       missionary: team,
     });
+
     const alertsAfter = (later: Record<string, unknown>) =>
       overviewAlerts({
         snapshot: snapshot({
@@ -262,12 +268,14 @@ describe("donor overview", () => {
         fund: { id: "fund-water", name: "Water" },
         designation: { id: "fund-water", name: "Water", type: "fund" },
       });
+
       const later = donation({
         id: "paid-books",
         date: "2026-11-01T15:00:00.000Z",
         fund: { id: paidFundId, name: "Fund" },
         designation: { id: paidFundId, name: "Fund", type: "fund" },
       });
+
       const alerts = (paid: Record<string, unknown>) =>
         overviewAlerts({
           snapshot: snapshot({ donations: [paid, failed] }),
@@ -290,6 +298,7 @@ describe("donor overview", () => {
   it("says why there is no next gift without calling active gifts paused", () => {
     const only = (status: string) =>
       snapshot({ recurringGifts: [recurring({ status, nextChargeAt: null })] });
+
     expect(noNextGiftNote(only("active"))).toBe(
       "Your next gift date isn’t set yet.",
     );
@@ -343,6 +352,7 @@ describe("givenThisYear completeness", () => {
       { donationsComplete: false, donations: [thisYear("a")] } as never,
       NOW,
     );
+
     expect(year).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 5000 }],
       paidCount: 1,
@@ -358,6 +368,7 @@ describe("givenThisYear completeness", () => {
       } as never,
       NOW,
     );
+
     expect(year).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 5000 }],
       paidCount: 1,
@@ -388,6 +399,7 @@ describe("givenThisYear refunds", () => {
       }),
       NOW,
     );
+
     expect(year.totals).toEqual([
       { currency: "JPY", paidUnits: 1250, processingUnits: 800 },
       { currency: "USD", paidUnits: 4500, processingUnits: 0 },
@@ -415,6 +427,7 @@ describe("givenThisYear refunds", () => {
       } as never,
       NOW,
     );
+
     expect(year).toMatchObject({
       totals: [{ currency: "USD", paidUnits: 6000 }],
       paidCount: 1,

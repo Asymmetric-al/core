@@ -37,6 +37,7 @@ const PAGE_SIZE = 20;
 
 function workerHref(worker: Worker, unreviewedOnly: boolean) {
   const path = `/workers/${encodeURIComponent(worker.assignmentId)}`;
+
   return unreviewedOnly ? `${path}?review=unreviewed` : path;
 }
 
@@ -84,6 +85,7 @@ function WorkerCard({
 }) {
   const nameId = `worker-name-${worker.assignmentId}`;
   const detailsId = `worker-details-${worker.assignmentId}`;
+
   return (
     <Item
       size="sm"
@@ -123,6 +125,7 @@ function WorkerCard({
 }
 
 export const WORKERS_TITLE = "Workers";
+
 export const WORKERS_DESCRIPTION =
   "Workers of this organization and their security level.";
 
@@ -172,12 +175,15 @@ function ReviewFilter({ unreviewedOnly }: { unreviewedOnly: boolean }) {
 
 export function WorkersDirectory() {
   const unreviewedOnly = useSearchParams().get("review") === "unreviewed";
+
   const columns = useMemo(
     () => workerColumns(unreviewedOnly),
     [unreviewedOnly],
   );
+
   const workers = useWorkers();
   const { capabilities } = useMC();
+
   const shown = (workers.data ?? []).filter(
     (worker) => !unreviewedOnly || isUnreviewed(worker),
   );

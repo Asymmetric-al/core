@@ -37,6 +37,7 @@ const auditRowSchema = z.object({
 
 function toAuditEventRecord(row: unknown): EveAuditEventRecord {
   const parsed = auditRowSchema.parse(row);
+
   return {
     id: parsed.id,
     runId: parsed.run_id ?? undefined,
@@ -73,9 +74,11 @@ export async function appendEveAuditEvent(input: {
 }): Promise<void> {
   if (input.sessionClient) {
     const tenantId = input.tenantId ?? input.record.tenantId;
+
     if (!tenantId) {
       throw new Error("Audit tenant scope is required for session writes.");
     }
+
     const { error } = await commandClient(input.sessionClient).rpc(
       "append_eve_audit_event_for_session",
       {
@@ -100,9 +103,11 @@ export async function appendEveAuditEvent(input: {
         },
       },
     );
+
     if (error) {
       throw new Error(error.message);
     }
+
     return;
   }
 
@@ -174,6 +179,7 @@ export async function loadRecentEveAuditEvents(input: {
   }
 
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) {
     throw new Error("Eve audit store client is unavailable.");
   }

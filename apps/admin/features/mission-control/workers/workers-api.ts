@@ -78,12 +78,14 @@ function workerRefusal(status: number, payload: unknown): WorkerRequestError {
   const parsed = workerRefusalSchema.safeParse(payload);
   const refusal = parsed.success ? parsed.data : null;
   const code = refusal && "code" in refusal ? refusal.code : null;
+
   const message =
     status === 403 && code !== "FRESH_PROOF_REQUIRED"
       ? refusal && code === "NOT_PERMITTED"
         ? refusal.error
         : NOT_PERMITTED_TEXT
       : (refusal?.error ?? FAILURE_TEXT);
+
   return new WorkerRequestError(status, code, message);
 }
 
@@ -92,14 +94,17 @@ async function getJson<T>(path: string, schema: z.ZodType<T>): Promise<T> {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
+
   if (!response.ok)
     throw workerRefusal(
       response.status,
       await response.json().catch(() => null),
     );
   const parsed = schema.safeParse(await response.json().catch(() => null));
+
   if (!parsed.success)
     throw new WorkerRequestError(response.status, null, FAILURE_TEXT);
+
   return parsed.data;
 }
 
@@ -179,6 +184,7 @@ export type WorkerCommand =
 
 export function useWorkerCommand(assignmentId: string) {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: async (command: WorkerCommand) => {
       const { worker } = await postJson(
@@ -186,8 +192,10 @@ export function useWorkerCommand(assignmentId: string) {
         command.body,
         workerEnvelopeSchema,
       );
+
       if (worker.assignmentId !== assignmentId)
         throw new UnknownOutcomeError(OUTCOME_UNKNOWN_TEXT);
+
       return worker;
     },
     onSettled: () => {
@@ -227,6 +235,7 @@ export function useWorkerLegalEntities(
 
 export function useCreateWorker() {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: async (body: CreateWorkerBody) =>
       (await postJson("/api/admin/workers", body, workerEnvelopeSchema)).worker,
@@ -243,11 +252,13 @@ export async function readInvitations(): Promise<
     "/api/admin/members/invitations",
     membershipInvitationListSchema,
   );
+
   return answer.invitations;
 }
 
 export function useInviteWorker(assignmentId: string) {
   const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: (body: { email: string; reason: string }) =>
       postJson(

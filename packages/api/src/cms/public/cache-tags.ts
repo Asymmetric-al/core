@@ -127,11 +127,13 @@ export function buildPublishedReadCacheTags(
   }
 
   const siteTag = publicSiteCacheTag(context);
+
   if (siteTag !== null) {
     tags.push(siteTag);
   }
 
   const localeTag = publicLocaleCacheTag(context, locale ?? null);
+
   if (localeTag !== null) {
     tags.push(localeTag);
   }
@@ -142,6 +144,7 @@ export function buildPublishedReadCacheTags(
 /** Structural validity check used by tests and the invalidation endpoint. */
 export function isValidPublicCacheTag(tag: string): boolean {
   const byteLength = new TextEncoder().encode(tag).length;
+
   if (byteLength === 0 || byteLength > PUBLIC_CACHE_TAG_MAX_BYTES) {
     return false;
   }
@@ -153,5 +156,6 @@ export function isValidPublicCacheTag(tag: string): boolean {
   // Every segment between the `:` delimiters must be non-empty sanitized
   // output — this is what makes delimiter forgery structurally impossible.
   const segments = tag.split(":");
+
   return segments.every((segment) => /^[a-z0-9_-]+$/.test(segment));
 }

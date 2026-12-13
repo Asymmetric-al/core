@@ -20,6 +20,7 @@ beforeAll(async () => {
   const mod = (await import(
     new URL("apps/admin/app/(app)/support/support-hub.derived.ts", root).href
   )) as DerivedHelpers;
+
   deriveSupportQueueSummaries = mod.deriveSupportQueueSummaries;
   filterSupportTickets = mod.filterSupportTickets;
   formatSupportRelativeTime = mod.formatSupportRelativeTime;

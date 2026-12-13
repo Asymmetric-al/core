@@ -51,7 +51,9 @@ import type {
 } from "../lib/factory";
 
 type FactoryValue = Availability<FactoryState> | undefined;
+
 type EngineValue = Availability<EngineState> | undefined;
+
 type FactoryAction = (typeof FACTORY_ACTIONS)[number];
 
 const FACTORY_LABEL = "factory state";
@@ -59,12 +61,14 @@ const FACTORY_LABEL = "factory state";
 /** Milliseconds for sorting; unparseable or missing stamps sort last. */
 function time(value: string | null | undefined) {
   const parsed = value ? Date.parse(value) : Number.NaN;
+
   return Number.isFinite(parsed) ? parsed : 0;
 }
 
 function scopeLabel(scope: string) {
   if (scope === "factory") return "Whole factory";
   const match = /^issue:(\d+)$/.exec(scope);
+
   return match ? `Issue #${match[1]}` : scope;
 }
 
@@ -82,11 +86,14 @@ export function Overview({ loading }: { loading: boolean }) {
   const factory = snapshot?.factory;
   const engine = snapshot?.engine;
   const responsesId = useId();
+
   const [feedbackTarget, setFeedbackTarget] = useState<HTMLDivElement | null>(
     null,
   );
+
   const awaitingSnapshot = loading && !snapshot;
   const hasControls = factory?.state === "available" && factory.data.factory;
+
   return (
     <div className="flex min-w-0 flex-col gap-6">
       <Counts factory={factory} loading={loading} />
@@ -181,6 +188,7 @@ function Counts({
   loading: boolean;
 }) {
   const headingId = useId();
+
   return (
     <section
       aria-labelledby={headingId}
@@ -291,11 +299,14 @@ function FactoryControls({
   const hintId = useId();
   const [reason, setReason] = useState("");
   const trimmed = reason.trim();
+
   const act = (action: FactoryAction): ControlAction =>
     trimmed
       ? { kind: "factory", action, reason: trimmed }
       : { kind: "factory", action };
+
   const stopped = doc.mode === "stop";
+
   return (
     <>
       <Facts>
@@ -425,11 +436,13 @@ function Lanes({
   engine: EngineValue;
 }) {
   const engineData = engine?.state === "available" ? engine.data : null;
+
   const lanes = deriveLanes(
     issues,
     engineData?.details ?? {},
     engineData?.detailErrors ?? {},
   ).filter((lane) => lane.runId !== null);
+
   if (!lanes.length)
     return (
       <>
@@ -437,6 +450,7 @@ function Lanes({
         <Observed what="Work items" at={observedAt} />
       </>
     );
+
   return (
     <>
       {engine?.state === "unavailable" ? (
@@ -470,6 +484,7 @@ function Lanes({
 function LaneItem({ lane, engineUp }: { lane: Lane; engineUp: boolean }) {
   const { issue, runId, detail, returnedFrom } = lane;
   const route = issue.run?.route ?? issue.route;
+
   return (
     <li className="flex min-w-0 flex-col gap-3 rounded-lg border p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -532,12 +547,14 @@ function RunningSteps({ lane }: { lane: Lane }) {
       </p>
     );
   const running = lane.steps.filter((step) => step.state === "running");
+
   if (!running.length)
     return (
       <p className="text-sm text-muted-foreground">
         The engine reports no step running at this instant.
       </p>
     );
+
   return (
     <ul
       aria-label={`Running steps for issue #${lane.issue.issue}`}
@@ -557,6 +574,7 @@ function RunningStep({ step }: { step: RoundStep }) {
     : [...step.roles, ...step.scripts].filter(
         (member) => member.state === "running",
       );
+
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-md border p-3 text-sm">
       <p className="font-medium">
@@ -585,6 +603,7 @@ function RunningStep({ step }: { step: RoundStep }) {
 
 function RoleLine({ role }: { role: StepRole }) {
   const timing = role.timing;
+
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <StatusBadge value={role.state} />
@@ -613,6 +632,7 @@ function RoleLine({ role }: { role: StepRole }) {
 
 function isNext(issue: IssueSummary) {
   if (issue.status === "queued") return true;
+
   return (
     (issue.status === "pending" || issue.status === "waiting") &&
     issue.control === "run" &&
@@ -649,12 +669,16 @@ function NextPanel({
 function intakeNote(doc: FactoryDoc | null) {
   if (!doc)
     return "The factory document is not installed, so nothing is admitted.";
+
   if (doc.mode === "stop")
     return "The factory is stopped: nothing is admitted and no new round starts; a round already past its context check runs to its end without merging. After Resume, intake stays paused until you also choose Resume intake.";
+
   if (doc.mode === "drain")
     return "The factory is draining: admitted issues continue without merging, and nothing new is admitted.";
+
   if (doc.intake !== "open")
     return "Intake is paused: nothing new is admitted until it resumes.";
+
   return null;
 }
 
@@ -667,6 +691,7 @@ function NextList({
 }) {
   const next = data.issues.filter(isNext).sort(byPriority);
   const note = intakeNote(data.factory);
+
   return (
     <>
       {note ? <p className="text-sm font-medium">{note}</p> : null}
@@ -730,6 +755,7 @@ function BlockedPanel({
           const blocked = data.issues.filter(
             (issue) => issue.status === "BLOCKED",
           );
+
           return (
             <>
               {blocked.length ? (
@@ -752,6 +778,7 @@ function BlockedPanel({
 
 function BlockedItem({ issue }: { issue: IssueSummary }) {
   const { blocker } = issue;
+
   return (
     <li className="flex min-w-0 flex-col gap-2 rounded-lg border p-3">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -813,10 +840,12 @@ type Need = {
 
 function issueNeeds(issues: IssueSummary[]): Need[] {
   const needs: Need[] = [];
+
   for (const issue of issues) {
     const open = (
       <IssueButton issue={issue.issue}>Open issue #{issue.issue}</IssueButton>
     );
+
     if (issue.control === "hold")
       needs.push({
         key: `hold-${issue.issue}`,
@@ -825,6 +854,7 @@ function issueNeeds(issues: IssueSummary[]): Need[] {
         todo: "Release it from the issue view when it may continue; the next claim refuses while it is held.",
         action: open,
       });
+
     if (issue.status === "stopped" || issue.control === "stop")
       needs.push({
         key: `stop-${issue.issue}`,
@@ -833,6 +863,7 @@ function issueNeeds(issues: IssueSummary[]): Need[] {
         todo: "A stopped issue stays stopped until an operator reopens it from the issue view.",
         action: open,
       });
+
     if (issue.status === "BLOCKED")
       needs.push({
         key: `blocked-${issue.issue}`,
@@ -844,6 +875,7 @@ function issueNeeds(issues: IssueSummary[]): Need[] {
         action: open,
       });
   }
+
   return needs;
 }
 
@@ -860,8 +892,10 @@ function NeedsYou({
   const factoryData = factory?.state === "available" ? factory.data : null;
   const engineData = engine?.state === "available" ? engine.data : null;
   const needs: Need[] = [];
+
   if (factoryData) {
     needs.push(...issueNeeds(factoryData.issues));
+
     for (const item of factoryData.attention.filter(
       (entry) => entry.status === "open",
     )) {
@@ -892,6 +926,7 @@ function NeedsYou({
         ),
       });
     }
+
     for (const entry of factoryData.malformed)
       needs.push({
         key: `malformed-${entry.name}`,
@@ -905,7 +940,9 @@ function NeedsYou({
         action: null,
       });
   }
+
   if (engineData) needs.push(...runNeeds(engineData.runs));
+
   return (
     <Panel
       title="Needs you"
@@ -972,6 +1009,7 @@ function runNeeds(runs: Run[]): Need[] {
     .map((run) => {
       const failed = run.status === "failed";
       const at = run.completed_at ?? run.last_activity_at ?? run.started_at;
+
       return {
         key: `run-${run.id}`,
         badge: failed
@@ -1019,6 +1057,7 @@ function CompletedPanel({
             )
             .sort((left, right) => time(right.updatedAt) - time(left.updatedAt))
             .slice(0, 6);
+
           return (
             <>
               {done.length ? (
@@ -1090,9 +1129,11 @@ function SelectionPanel({
 
 function Selection({ decisions }: { decisions: SelectionDecision[] }) {
   const last = decisions.at(-1);
+
   if (!last)
     return <EmptyNote>No selection decision has been recorded yet.</EmptyNote>;
   const earlier = decisions.slice(0, -1).slice(-5).reverse();
+
   return (
     <>
       <Decision decision={last} />
@@ -1129,6 +1170,7 @@ function Selection({ decisions }: { decisions: SelectionDecision[] }) {
 
 function Frontier({ items }: { items: string[] }) {
   if (!items.length) return <>Not recorded</>;
+
   return (
     <ul
       aria-label="Eligible frontier"
@@ -1136,6 +1178,7 @@ function Frontier({ items }: { items: string[] }) {
     >
       {items.map((item, index) => {
         const match = /^#([1-9][0-9]{0,7})$/.exec(item.trim());
+
         return (
           <li key={`${index}-${item}`} className="min-w-0">
             {match ? (
@@ -1152,6 +1195,7 @@ function Frontier({ items }: { items: string[] }) {
 
 function Decision({ decision }: { decision: SelectionDecision }) {
   const reason = decision.reason;
+
   return (
     <Facts>
       <Fact term="Decided at">

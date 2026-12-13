@@ -51,9 +51,11 @@ async function readListPage(
   const params = new URLSearchParams({
     limit: String(ADMIN_CONTRIBUTIONS_PAGE_SIZE),
   });
+
   if (cursor) {
     params.set("after", cursor);
   }
+
   return readRoute(
     () =>
       ownApiFetch(`/api/admin/contributions?${params.toString()}`, {
@@ -74,16 +76,19 @@ function mergeListPages(
   pages: readonly AdminContributionsListAnswer[],
 ): Contribution[] {
   const rowsById = new Map<string, Contribution>();
+
   for (const page of pages) {
     for (const row of page.rows ?? []) {
       if (rowsById.size >= ADMIN_CONTRIBUTIONS_LOAD_CEILING) {
         return [...rowsById.values()];
       }
+
       if (!rowsById.has(row.id)) {
         rowsById.set(row.id, cloneContribution(row));
       }
     }
   }
+
   return [...rowsById.values()];
 }
 
@@ -103,9 +108,11 @@ function nextListCursor(
   ) {
     return undefined;
   }
+
   if (mergeListPages(pages).length >= ADMIN_CONTRIBUTIONS_LOAD_CEILING) {
     return undefined;
   }
+
   return lastPage.nextCursor;
 }
 
@@ -166,6 +173,7 @@ export function useAdminContributions(): AdminContributionsList {
     retry: PAGE_RETRY_COUNT,
     retryDelay: PAGE_RETRY_DELAY_MS,
   });
+
   const {
     fetchNextPage,
     hasNextPage,
@@ -174,6 +182,7 @@ export function useAdminContributions(): AdminContributionsList {
     isFetchNextPageError,
     refetch,
   } = query;
+
   const pages = query.data?.pages;
   // Keyed on the page count too: a fast page can start and finish between
   // two renders, leaving every other dependency unchanged.
@@ -196,6 +205,7 @@ export function useAdminContributions(): AdminContributionsList {
   const retryOlder = useCallback(() => {
     void fetchNextPage({ cancelRefetch: false });
   }, [fetchNextPage]);
+
   const retryRefresh = useCallback(() => {
     void refetch();
   }, [refetch]);
@@ -206,8 +216,10 @@ export function useAdminContributions(): AdminContributionsList {
     if (!queryFailed || !hasRows || isFetching) {
       return null;
     }
+
     const message =
       query.error?.message?.trim() || "Could not load contributions.";
+
     return isFetchNextPageError
       ? { kind: "older", message, onRetry: retryOlder }
       : { kind: "refresh", message, onRetry: retryRefresh };

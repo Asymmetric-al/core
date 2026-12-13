@@ -26,6 +26,7 @@ vi.mock("sonner", () => ({
 // Loaded by path: tests may not import app modules statically.
 const { useProfilePageView } =
   await import("../../../../../../apps/missionary/app/profile/use-profile-page-view");
+
 type ProfileData = ReturnType<typeof useProfilePageView>["profile"];
 
 const fetchMock = vi.fn<typeof fetch>();
@@ -40,6 +41,7 @@ function jsonResponse(status: number, body: unknown): Response {
 function patchInits(): RequestInit[] {
   return fetchMock.mock.calls.flatMap((call) => {
     const init = call[1];
+
     if (
       typeof init === "object" &&
       init !== null &&
@@ -48,6 +50,7 @@ function patchInits(): RequestInit[] {
     ) {
       return [init];
     }
+
     return [];
   });
 }
@@ -128,9 +131,11 @@ describe("useProfilePageView", () => {
 
   it("stops unload protection when edits return to the saved profile", async () => {
     fetchMock.mockResolvedValueOnce(jsonResponse(200, apiProfile));
+
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => result.current.updateProfile("location", "Paris"));
@@ -153,6 +158,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => {
@@ -184,9 +190,11 @@ describe("useProfilePageView", () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, apiProfile))
       .mockResolvedValueOnce(jsonResponse(200, { ok: true }));
+
     const { result, unmount } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     vi.useFakeTimers();
     const schedule = vi.spyOn(globalThis, "setTimeout");
@@ -197,9 +205,11 @@ describe("useProfilePageView", () => {
       await result.current.handleSave();
     });
     expect(result.current.saveSuccess).toBe(true);
+
     const timeoutIndex = schedule.mock.calls.findIndex(
       ([, delay]) => delay === 2000,
     );
+
     expect(timeoutIndex).toBeGreaterThanOrEqual(0);
     const timeoutHandle = schedule.mock.results[timeoutIndex]?.value;
 
@@ -212,9 +222,11 @@ describe("useProfilePageView", () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, apiProfile))
       .mockResolvedValueOnce(jsonResponse(200, { ok: true }));
+
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     vi.useFakeTimers();
 
@@ -234,9 +246,11 @@ describe("useProfilePageView", () => {
       .mockResolvedValueOnce(jsonResponse(200, apiProfile))
       .mockResolvedValueOnce(jsonResponse(200, { ok: true }))
       .mockResolvedValueOnce(jsonResponse(200, { ok: true }));
+
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     vi.useFakeTimers();
 
@@ -261,6 +275,7 @@ describe("useProfilePageView", () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, apiProfile))
       .mockResolvedValueOnce(jsonResponse(400, { error: "Bio is too short" }));
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
@@ -268,6 +283,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => {
@@ -298,6 +314,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.notSetUp).toBe(false);
 
@@ -319,6 +336,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
@@ -348,6 +366,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
@@ -380,6 +399,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
@@ -396,6 +416,7 @@ describe("useProfilePageView", () => {
           patchResolvers.push(resolve);
         });
       }
+
       return Promise.resolve(jsonResponse(200, apiProfile));
     });
 
@@ -451,6 +472,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     let resolveSave!: (value: Response) => void;
@@ -509,6 +531,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
@@ -525,6 +548,7 @@ describe("useProfilePageView", () => {
           patchResolvers.push(resolve);
         });
       }
+
       return Promise.resolve(jsonResponse(200, apiProfile));
     });
 
@@ -579,6 +603,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const firstAvatar = "/api/media/11111111-1111-4111-8111-111111111112";
@@ -595,6 +620,7 @@ describe("useProfilePageView", () => {
           patchResolvers.push(resolve);
         });
       }
+
       return Promise.resolve(jsonResponse(200, apiProfile));
     });
 
@@ -645,6 +671,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
@@ -661,8 +688,10 @@ describe("useProfilePageView", () => {
           patchResolvers.push(resolve);
         });
       }
+
       return Promise.resolve(jsonResponse(200, apiProfile));
     });
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
@@ -712,6 +741,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     let resolveSave!: (value: Response) => void;
@@ -753,6 +783,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     let resolveSave!: (value: Response) => void;
@@ -819,6 +850,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     const loaded = result.current.profile;
 
@@ -844,6 +876,7 @@ describe("useProfilePageView", () => {
         </RetainedDraftProvider>
       ),
     });
+
     expect(signedOut.result.current.canRead).toBe(false);
     expect(signedOut.result.current.readRevoked).toBe(false);
     expect(signedOut.result.current.isLoading).toBe(true);
@@ -852,9 +885,11 @@ describe("useProfilePageView", () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse(401, { error: "Unauthorized" }),
     );
+
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     expect(result.current.readRevoked).toBe(false);
     await waitFor(() => expect(result.current.readRevoked).toBe(true));
     expect(result.current.canRead).toBe(false);
@@ -870,9 +905,11 @@ describe("useProfilePageView", () => {
             answer = resolve;
           }),
       );
+
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.isFetching).toBe(false);
 
@@ -895,6 +932,7 @@ describe("useProfilePageView", () => {
       .mockResolvedValueOnce(jsonResponse(200, apiProfile))
       .mockResolvedValueOnce(jsonResponse(200, apiProfile));
     const effectRuns = vi.fn();
+
     const { result, rerender } = renderHook(
       () => {
         const view = useProfilePageView();
@@ -902,10 +940,12 @@ describe("useProfilePageView", () => {
         React.useEffect(() => {
           effectRuns(handleWithdraw, checkWithdrawStatus);
         }, [handleWithdraw, checkWithdrawStatus]);
+
         return view;
       },
       { wrapper: createWrapper() },
     );
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     const runsWhenLoaded = effectRuns.mock.calls.length;
 
@@ -923,6 +963,7 @@ describe("useProfilePageView", () => {
   it("withdraws a submitted profile revision, clears its photo and refreshes the profile", async () => {
     const revisionId = "50000000-0000-4000-8000-000000000001";
     const avatarUrl = "/api/media/11111111-1111-4111-8111-111111111110";
+
     const submittedProfile = {
       profile: {
         ...apiProfile.profile,
@@ -931,6 +972,7 @@ describe("useProfilePageView", () => {
         public_revision: { id: revisionId, state: "submitted" },
       },
     };
+
     const withdrawnProfile = {
       profile: {
         ...apiProfile.profile,
@@ -939,6 +981,7 @@ describe("useProfilePageView", () => {
         public_revision: { id: revisionId, state: "withdrawn" },
       },
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
       .mockResolvedValueOnce(jsonResponse(200, { success: true }))
@@ -947,6 +990,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.profile.reviewState).toBe("submitted");
     expect(result.current.profile.avatarUrl).toBe(avatarUrl);
@@ -971,12 +1015,14 @@ describe("useProfilePageView", () => {
 
   it("handles withdraw not-set-up and write-revoked responses without a misleading toast", async () => {
     const revisionId = "50000000-0000-4000-8000-000000000001";
+
     const submittedProfile = {
       profile: {
         ...apiProfile.profile,
         public_revision: { id: revisionId, state: "submitted" },
       },
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
       .mockResolvedValueOnce(
@@ -989,6 +1035,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     await act(async () => {
@@ -1001,6 +1048,7 @@ describe("useProfilePageView", () => {
   it("R8: saves personal fields and announces a restriction notice without making the page read-only", async () => {
     const notice =
       "Your personal details were saved, but your public profile can’t be changed while a publication restriction is in place.";
+
     const savedProfile = {
       profile: {
         ...apiProfile.profile,
@@ -1012,6 +1060,7 @@ describe("useProfilePageView", () => {
       code: "PROFILE_RESTRICTED",
       public_profile_notice: notice,
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, apiProfile))
       .mockResolvedValueOnce(jsonResponse(200, savedProfile));
@@ -1019,6 +1068,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => {
@@ -1040,8 +1090,10 @@ describe("useProfilePageView", () => {
   it("A4: keeps write access and announces why the public profile was not changed when another sign-in has a waiting revision", async () => {
     const partialNotice =
       "Your personal details were saved, but your public profile can’t be changed while another sign-in’s revision is waiting for review.";
+
     const publicOnlyMessage =
       "Your public profile can’t be changed while another sign-in’s revision is waiting for review.";
+
     const savedProfile = {
       profile: {
         ...apiProfile.profile,
@@ -1053,6 +1105,7 @@ describe("useProfilePageView", () => {
       code: "PROFILE_REVISION_PENDING_OTHER_AUTHOR",
       public_profile_notice: partialNotice,
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, apiProfile))
       .mockResolvedValueOnce(jsonResponse(200, savedProfile))
@@ -1067,6 +1120,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     act(() => {
@@ -1095,18 +1149,21 @@ describe("useProfilePageView", () => {
 
   it("R10: reports a lost withdrawal answer as unconfirmed with a check-again action, never as a failure toast", async () => {
     const revisionId = "50000000-0000-4000-8000-000000000001";
+
     const submittedProfile = {
       profile: {
         ...apiProfile.profile,
         public_revision: { id: revisionId, state: "submitted" },
       },
     };
+
     const withdrawnProfile = {
       profile: {
         ...apiProfile.profile,
         public_revision: { id: revisionId, state: "withdrawn" },
       },
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, submittedProfile))
       .mockRejectedValueOnce(new TypeError("Failed to fetch"))
@@ -1115,6 +1172,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     await act(async () => {
@@ -1137,6 +1195,7 @@ describe("useProfilePageView", () => {
   it("A2: Submit for review sends a PATCH with submitPublicProfile and says what happened even with no unsaved edits (withdrawn and pre-release states)", async () => {
     const withdrawnRevisionId = "50000000-0000-4000-8000-000000000011";
     const submittedRevisionId = "50000000-0000-4000-8000-000000000012";
+
     const withdrawnProfile = {
       profile: {
         ...apiProfile.profile,
@@ -1149,12 +1208,14 @@ describe("useProfilePageView", () => {
         },
       },
     };
+
     const submittedProfile = {
       profile: {
         ...withdrawnProfile.profile,
         public_revision: { id: submittedRevisionId, state: "submitted" },
       },
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile))
       .mockResolvedValueOnce(jsonResponse(200, submittedProfile));
@@ -1162,6 +1223,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.hasChanges).toBe(false);
 
@@ -1196,6 +1258,7 @@ describe("useProfilePageView", () => {
         },
       },
     };
+
     const approvedProfile = {
       profile: {
         ...preReleaseProfile.profile,
@@ -1205,6 +1268,7 @@ describe("useProfilePageView", () => {
         },
       },
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, preReleaseProfile))
       .mockResolvedValueOnce(jsonResponse(200, approvedProfile));
@@ -1212,6 +1276,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     await act(async () => {
@@ -1240,6 +1305,7 @@ describe("useProfilePageView", () => {
         },
       },
     };
+
     const resubmittedProfile = {
       profile: {
         ...rejectedProfile.profile,
@@ -1254,6 +1320,7 @@ describe("useProfilePageView", () => {
         },
       },
     };
+
     fetchMock.mockReset();
     getQueryClient().clear();
     fetchMock
@@ -1263,6 +1330,7 @@ describe("useProfilePageView", () => {
     const second = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(second.result.current.isLoading).toBe(false));
     act(() => {
       second.result.current.updateProfile("phone", "+1 555 0200");
@@ -1297,6 +1365,7 @@ describe("useProfilePageView", () => {
         },
       },
     };
+
     const phoneSavedProfile = {
       profile: {
         ...withdrawnProfile.profile,
@@ -1306,6 +1375,7 @@ describe("useProfilePageView", () => {
         },
       },
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, withdrawnProfile))
       .mockResolvedValueOnce(
@@ -1321,6 +1391,7 @@ describe("useProfilePageView", () => {
     const { result } = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     await act(async () => {
@@ -1345,6 +1416,7 @@ describe("useProfilePageView", () => {
 
     fetchMock.mockReset();
     getQueryClient().clear();
+
     const alreadySubmitted = {
       profile: {
         ...apiProfile.profile,
@@ -1359,6 +1431,7 @@ describe("useProfilePageView", () => {
         },
       },
     };
+
     fetchMock
       .mockResolvedValueOnce(jsonResponse(200, alreadySubmitted))
       .mockResolvedValueOnce(jsonResponse(200, alreadySubmitted));
@@ -1366,6 +1439,7 @@ describe("useProfilePageView", () => {
     const waiting = renderHook(() => useProfilePageView(), {
       wrapper: createWrapper(),
     });
+
     await waitFor(() => expect(waiting.result.current.isLoading).toBe(false));
 
     await act(async () => {

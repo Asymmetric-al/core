@@ -55,15 +55,20 @@ async function readSiteLiveHost(
   input: { tenantId: string; siteId: string; docKind: "page" | "navigation" },
 ): Promise<{ ok: true; host: string | null } | { ok: false }> {
   if (input.docKind !== "page") return { ok: true, host: null };
+
   if (typeof client.rpc !== "function") return { ok: false };
+
   const answer = await client.rpc("web_studio_site_live_host", {
     p_tenant_id: input.tenantId,
     p_site_id: input.siteId,
   });
+
   if (!answer || answer.error || !Array.isArray(answer.data)) {
     return { ok: false };
   }
+
   const host = (answer.data[0] as { host?: unknown } | undefined)?.host;
+
   return {
     ok: true,
     host: typeof host === "string" && host !== "" ? host : null,
@@ -133,15 +138,18 @@ export async function readWebStudioReleaseHead(
       .eq("tenant_id", input.tenantId)
       .eq("id", rawHead.release_id)
       .maybeSingle();
+
     if (relRes.error) {
       return { ok: false };
     }
+
     const rel = relRes.data as {
       reach?: string;
       doc_version_id?: string | null;
       doc_updated_at?: string | null;
       published_at?: string | null;
     } | null;
+
     if (rel) {
       releaseInfo = {
         reach:
@@ -161,6 +169,7 @@ export async function readWebStudioReleaseHead(
   }
 
   const rawDefault = defaultRes.data as { default_reach?: string } | null;
+
   const orgDefaultReach =
     rawDefault?.default_reach === "listed" ||
     rawDefault?.default_reach === "link_only"
@@ -207,14 +216,18 @@ export async function readHasLiveSiteHead(
   },
 ): Promise<"live" | "publishing" | "clear" | "unreadable"> {
   if (typeof client.rpc !== "function") return "unreadable";
+
   const { data, error } = await client.rpc("web_studio_publish_hold", {
     p_tenant_id: input.tenantId,
     p_doc_kind: input.docKind,
     p_doc_id: input.docId.toLowerCase(),
   });
+
   if (error) return "unreadable";
+
   if (data === "live" || data === "publishing" || data === "clear") {
     return data;
   }
+
   return "unreadable";
 }

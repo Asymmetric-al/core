@@ -11,11 +11,13 @@ describe("collectReads", () => {
     "records status %i before a response body finishes",
     (status) => {
       const page = new EventEmitter();
+
       const reads = collectReads(
         page as unknown as Page,
         /^\/api\/admin\/users$/,
         "status",
       );
+
       const json = vi.fn(() => new Promise<unknown>(() => {}));
       page.emit("response", {
         request: () => ({ method: () => "GET", headers: () => ({}) }),
@@ -31,10 +33,12 @@ describe("collectReads", () => {
   );
   it("keeps the response body for readers that check the returned data", async () => {
     const page = new EventEmitter();
+
     const reads = collectReads(
       page as unknown as Page,
       /^\/api\/donor\/portal$/,
     );
+
     const body = { portal: { donor: { id: "donor-1" } } };
     page.emit("response", {
       request: () => ({ method: () => "GET", headers: () => ({}) }),

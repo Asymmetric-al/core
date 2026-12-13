@@ -110,11 +110,14 @@ export function expandContributionStatusFilters(
     if (status === "pending") {
       return [...PENDING_STATUSES];
     }
+
     if (status === "completed") {
       return [...SETTLED_DONATION_STATUSES];
     }
+
     return [status];
   });
+
   return Array.from(new Set(expanded));
 }
 
@@ -147,6 +150,7 @@ async function resolveMatchingDonorIds(
   }
 
   const term = escapeSearchValue(search);
+
   // AL-2675 (NR-68): a donor of this tenant matches on their own fields or
   // on their linked profile's names. The profile is reached through the
   // tenant's donor row, never through a filter on the profile's tenant column, which
@@ -170,6 +174,7 @@ async function resolveMatchingDonorIds(
   const donorIds = new Set<string>(
     ((donorsResult.data ?? []) as { id: string }[]).map((row) => row.id),
   );
+
   for (const id of linkedDonorIds) {
     donorIds.add(id);
   }
@@ -278,6 +283,7 @@ function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
   params: AdminContributionsParams,
 ): TQuery {
   const { cursor, sort } = params;
+
   if (!cursor) {
     return query;
   }
@@ -293,6 +299,7 @@ function applyCursor<TQuery extends ContributionQueryBuilder<TQuery>>(
     typeof cursor.value === "number"
       ? String(cursor.value)
       : cursor.value.replace(/,/g, " ");
+
   const valueComparator = sort.direction === "desc" ? "lt" : "gt";
 
   return query.or(
@@ -352,21 +359,25 @@ async function fetchContributionRelations(
   if (donorsResult.error) {
     throw new ApiHttpError(500, donorsResult.error.message);
   }
+
   if (stagedGiftsResult.error) {
     throw new ApiHttpError(500, stagedGiftsResult.error.message);
   }
 
   const donorRows = (donorsResult.data ?? []) as DonorRow[];
+
   const loginByParty = await linkedLoginsByParty(
     supabaseAdmin,
     tenantId,
     donorRows.map((donor) => donor.party_id ?? ""),
   );
+
   for (const donor of donorRows) {
     donor.login_id = donor.party_id
       ? (loginByParty.get(donor.party_id) ?? null)
       : null;
   }
+
   const profileIds = normalizeSearchIds(
     donorRows.map((donor) => donor.login_id || ""),
   );
@@ -417,6 +428,7 @@ async function fetchFilteredDonationRows(
   if (params.search && matchingDonorIds.length === 0) {
     const transactionSearchOnly =
       params.search.startsWith("pi_") || params.search.startsWith("ch_");
+
     if (!transactionSearchOnly) {
       return [] as DonationRow[];
     }
@@ -443,6 +455,7 @@ async function fetchFilteredDonationRows(
   query = applyCursor(query, params);
 
   const { data, error } = await query.limit(limit);
+
   if (error) {
     throw new ApiHttpError(500, error.message);
   }
@@ -465,6 +478,7 @@ export async function listAdminContributions(
 
   const pageRows = rows.slice(0, params.limit);
   const hasMore = rows.length > params.limit;
+
   const relationData = await fetchContributionRelations(
     supabaseAdmin,
     tenantId,
@@ -486,14 +500,18 @@ export async function listAdminContributions(
       donationRow,
       sharedInputs.effectiveByDonationId,
     );
+
     const isPosted = sharedInputs.postedDonationIds.has(donationRow.id);
+
     const donor = donation.donor_id
       ? (relationData.donorsById.get(donation.donor_id) ?? null)
       : null;
+
     const donorProfile =
       donor?.login_id != null
         ? (relationData.profilesById.get(donor.login_id) ?? null)
         : null;
+
     const fund =
       donation.fund_id != null
         ? {
@@ -501,6 +519,7 @@ export async function listAdminContributions(
             name: sharedInputs.fundNamesById.get(donation.fund_id) ?? null,
           }
         : null;
+
     const missionary =
       donation.missionary_id != null
         ? {
@@ -510,6 +529,7 @@ export async function listAdminContributions(
               null,
           }
         : null;
+
     const stagedGift = relationData.stagedGiftsByDonationId.get(donation.id);
 
     return buildContributionGridRow({

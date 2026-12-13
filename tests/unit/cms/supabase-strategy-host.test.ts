@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createWebStudioCallerResolver } from "../../../apps/admin/src/cms/auth/supabase-strategy";
 
 const names: string[] = [];
+
 const createSupabaseClient = vi.fn(
   (_url: string, _key: string, options: unknown) => {
     names.push(
       (options as { cookieOptions: { name: string } }).cookieOptions.name,
     );
+
     return {
       auth: {
         getUser: async () => ({ data: { user: null }, error: null }),
@@ -44,6 +46,7 @@ describe("AL-2671 N6 PR 1 addendum 1, A8(b): Web Studio's two server-client site
         createSupabaseClient: createSupabaseClient as never,
         readWebStudioCookie: async () => null,
       });
+
       await resolve({
         headers: new Headers({ cookie: `${name}=base64-e30` }),
         request: { method: "GET", url },

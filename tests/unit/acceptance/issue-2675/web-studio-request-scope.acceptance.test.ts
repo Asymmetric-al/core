@@ -24,6 +24,7 @@ import { WEB_STUDIO_SEGMENT } from "../../../../packages/auth/web-studio";
  */
 
 const USER = "00000000-0000-4000-8000-0000000e2e30";
+
 const ORGANIZATIONS = {
   "00000000-0000-0000-0000-000000000001": {
     assignmentId: "00000000-0000-4000-8000-0000000e2e31",
@@ -36,28 +37,35 @@ const ORGANIZATIONS = {
     funds: [{ id: "f-second", name: "Harbor Fund" }],
   },
 } as const;
+
 type TenantId = keyof typeof ORGANIZATIONS;
 
 function missionControlApi(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   const tenant = headers.get("x-asym-tenant") as TenantId | null;
   const organization = tenant ? ORGANIZATIONS[tenant] : undefined;
+
   if (
     !organization ||
     headers.get("x-asym-assignment") !== organization.assignmentId
   ) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
+
   const url = new URL(path, "http://localhost:3030");
+
   if (url.pathname === "/api/admin/missionaries") {
     const offset = Number(url.searchParams.get("offset") ?? 0);
+
     return Response.json({
       missionaries: offset === 0 ? organization.missionaries : [],
     });
   }
+
   if (url.pathname === "/api/admin/funds") {
     return Response.json({ funds: organization.funds });
   }
+
   return Response.json({ error: "Not found" }, { status: 404 });
 }
 
@@ -73,8 +81,10 @@ async function loadStudioDocument(tenant: TenantId) {
   vi.resetModules();
   vi.stubGlobal("fetch", vi.fn(missionControlApi));
   window.history.replaceState(null, "", "/web-studio/pages");
+
   const { DocumentScopeProvider } =
     await import("../../../../packages/database/document-scope");
+
   render(
     createElement(
       DocumentScopeProvider,
@@ -90,11 +100,13 @@ async function loadStudioDocument(tenant: TenantId) {
       null,
     ),
   );
+
   const [missionaries, funds, labels] = await Promise.all([
     import("../../../../apps/admin/src/cms-ui/web-studio/flows/studio-missionaries"),
     import("../../../../apps/admin/src/cms-ui/web-studio/flows/studio-funds"),
     import("../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/reference-labels"),
   ]);
+
   return { ...missionaries, ...funds, ...labels };
 }
 
@@ -123,9 +135,11 @@ describe("Web Studio's pickers and labels for a person in two organizations", ()
       const missionaryNames = (await studio.fetchStudioMissionaries()).map(
         studio.studioMissionaryName,
       );
+
       const fundNames = (await studio.fetchStudioFunds()).map(
         (fund) => fund.name,
       );
+
       const labels = await studio.loadReferenceLabels({
         accessors: ["missionaryId", "fundId"],
       });

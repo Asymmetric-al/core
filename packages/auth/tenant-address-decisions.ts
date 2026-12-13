@@ -46,20 +46,26 @@ export function decideTenantAddress<Row extends AddressRow>(input: {
   subRole: StaffSubrole | null;
 }): TenantAddressDecision<Row> {
   const rows = rowsInTenant(input.assignments, input.roleClass, input.tenantId);
+
   if (rows.length === 0) return { kind: "refuse", reason: "no_assignment" };
+
   if (rows.length === 1) {
     const prefix = buildTenantPrefix(input.tenantId, null);
+
     return input.subRole === null
       ? { kind: "allow", assignment: rows[0]!, prefix }
       : { kind: "canonical", prefix };
   }
+
   if (input.roleClass !== "staff") {
     return { kind: "refuse", reason: "ambiguous" };
   }
+
   const named =
     input.subRole === null
       ? undefined
       : rows.find((row) => row.staffRole === input.subRole);
+
   return named
     ? {
         kind: "allow",
@@ -81,10 +87,14 @@ export function decideLanding(input: {
   const rows = input.assignments.filter(
     (a) => a.membershipRole === input.roleClass,
   );
+
   if (rows.length === 0) return { kind: "refuse" };
   const tenants = new Set(rows.map((row) => row.tenantId));
+
   if (tenants.size > 1) return { kind: "choose", tenantId: null };
+
   if (rows.length > 1) return { kind: "choose", tenantId: rows[0]!.tenantId };
+
   return { kind: "enter", prefix: buildTenantPrefix(rows[0]!.tenantId, null) };
 }
 
@@ -109,8 +119,10 @@ export function listAddressChoices(input: {
   ]
     .filter((tenantId) => !input.tenantId || tenantId === input.tenantId)
     .sort();
+
   return tenants.flatMap((tenantId) => {
     const rows = rowsInTenant(input.assignments, input.roleClass, tenantId);
+
     return rows.map((row) => ({
       tenantId,
       assignmentId: row.assignmentId,
@@ -137,17 +149,22 @@ export function decideNameAddress<Row extends AddressRow>(input: {
     input.roleClass,
     input.nameTenantId,
   );
+
   if (rows.length === 0) return { kind: "refuse" };
+
   if (rows.length === 1 || input.roleClass !== "staff") {
     if (input.subRole !== null) return { kind: "without_sub_role" };
+
     return rows.length === 1
       ? { kind: "allow", assignment: rows[0]!, prefix: "" }
       : { kind: "refuse" };
   }
+
   const named =
     input.subRole === null
       ? undefined
       : rows.find((row) => row.staffRole === input.subRole);
+
   return named
     ? {
         kind: "allow",
@@ -167,6 +184,7 @@ export function listNameAddressChoices(input: {
     input.roleClass,
     input.nameTenantId,
   );
+
   return rows.map((row) => ({
     tenantId: row.tenantId,
     assignmentId: row.assignmentId,

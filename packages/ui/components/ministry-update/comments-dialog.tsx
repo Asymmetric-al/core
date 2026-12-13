@@ -84,6 +84,7 @@ function commentAuthorName(comment: UpdateComment): string {
 function commentInitials(comment: UpdateComment): string | null {
   const first = comment.user?.first_name?.charAt(0) ?? "";
   const last = comment.user?.last_name?.charAt(0) ?? "";
+
   return `${first}${last}`.trim() || null;
 }
 
@@ -125,10 +126,14 @@ export function CommentsDialog({
   React.useLayoutEffect(() => {
     if (!retrying.current) return;
     const active = document.activeElement;
+
     const parked =
       !active || active === document.body || active === titleRef.current;
+
     if (!isFetching) retrying.current = false;
+
     if (!parked) return;
+
     if (!isFetching && isError) retryRef.current?.focus();
     else titleRef.current?.focus();
   }, [isError, isFetching]);
@@ -138,6 +143,7 @@ export function CommentsDialog({
     onMutate: async (text: string) => {
       await queryClient.cancelQueries({ queryKey });
       const previous = queryClient.getQueryData<UpdateComment[]>(queryKey);
+
       const optimistic: UpdateComment = {
         id: `local-comment-${Date.now()}`,
         content: text,
@@ -149,21 +155,25 @@ export function CommentsDialog({
           avatar_url: null,
         },
       };
+
       queryClient.setQueryData<UpdateComment[]>(queryKey, (rows = []) => [
         ...rows,
         optimistic,
       ]);
+
       return { previous };
     },
     onError: (_error, _text, context) => {
       if (context?.previous) {
         queryClient.setQueryData(queryKey, context.previous);
       }
+
       toast.error("Couldn't add your comment. Please try again.");
     },
     onSuccess: (result) => {
       setContent("");
       onCommentAdded?.();
+
       if (result.persisted) {
         // Replace the optimistic row with the server's copy.
         void queryClient.invalidateQueries({ queryKey });
@@ -181,24 +191,30 @@ export function CommentsDialog({
   const returnFocusTo = React.useRef<HTMLElement | null>(null);
   React.useLayoutEffect(() => {
     const target = returnFocusTo.current;
+
     if (addComment.isPending || !target) return;
     returnFocusTo.current = null;
+
     if (document.activeElement !== formRef.current) return;
     (addComment.isError ? target : inputRef.current)?.focus();
   }, [addComment.isPending, addComment.isError]);
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (addComment.isPending) return;
     const trimmed = content.trim();
+
     if (!trimmed) return;
     const form = event.currentTarget;
     const active = document.activeElement;
+
     if (active instanceof HTMLElement && form.contains(active)) {
       // Safari focuses the form, not the button, on a click on Send.
       returnFocusTo.current = active === form ? sendRef.current : active;
       form.focus({ preventScroll: true });
     }
+
     addComment.mutate(trimmed);
   };
 

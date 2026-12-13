@@ -26,11 +26,15 @@ import type {
 } from "@asym/auth/operator-mfa";
 
 const TITLE = "Changes with no organization";
+
 const DESCRIPTION =
   "Changes to the assistant that apply to every organization, such as the global kill switch, newest first. Changes made in an organization are not listed here.";
+
 const EMPTY_TEXT = "No change has been recorded with no organization.";
+
 const REFUSED_TEXT =
   "The database refused this history. Sign out and sign in again.";
+
 const FAILED_TEXT = "The history could not be loaded.";
 
 type View = { kind: "loading" } | PlatformHistory;
@@ -38,12 +42,15 @@ type View = { kind: "loading" } | PlatformHistory;
 function loadedAnnouncement(view: View): string {
   if (view.kind !== "rows") return "";
   const count = view.rows.length;
+
   if (count === 0) return "History loaded: no changes.";
+
   return `History loaded: ${count} ${count === 1 ? "change" : "changes"}.`;
 }
 
 function recordedAt(createdAt: string): string {
   const date = new Date(createdAt);
+
   return Number.isNaN(date.getTime())
     ? createdAt
     : new Intl.DateTimeFormat(undefined, {
@@ -140,6 +147,7 @@ export function PlatformHistoryPanel() {
 
   useEffect(() => {
     read();
+
     return () => {
       reads.current += 1;
     };

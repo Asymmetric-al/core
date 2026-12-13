@@ -31,6 +31,7 @@ export { isPublicReleaseAdmissionOn } from "@asym/auth/release-admission";
 export function homeRedirect(request: NextRequest): NextResponse {
   const home = request.nextUrl.clone();
   home.pathname = "/";
+
   return NextResponse.redirect(home, {
     status: 308,
     headers: { "cache-control": "no-store" },
@@ -43,13 +44,18 @@ export async function answerHomeAlias(
 ): Promise<NextResponse> {
   if (isPublicReleaseAdmissionOn()) {
     const admission = await admitPublicRequest(host, "/");
+
     if (admission.kind === "unavailable") return verifiedNameUnavailable();
+
     if (admission.kind === "refused") return frontNotFound();
   } else {
     const name = await lookUpVerifiedName(host, "website");
+
     if (name.kind === "unavailable") return verifiedNameUnavailable();
+
     if (name.kind !== "admitted") return frontNotFound();
   }
+
   return homeRedirect(request);
 }
 
@@ -65,16 +71,20 @@ async function siteNotFound(
   ) {
     return frontNotFound();
   }
+
   const headers = new Headers(anonymousRequest(request).headers);
   headers.delete(ROLE_CLASS_HEADER);
+
   for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
   headers.set(PATHNAME_HEADER, SITE_NOT_FOUND_ROUTE);
   headers.set(SITE_ID_HEADER, site.siteId);
   headers.set(NAME_GENERATION_HEADER, String(site.generation));
   const siteChromeStamp = await signSiteChromeProof(host, SITE_NOT_FOUND_ROUTE);
+
   if (siteChromeStamp) {
     headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
   }
+
   return NextResponse.rewrite(new URL(SITE_NOT_FOUND_ROUTE, request.url), {
     headers: { "cache-control": "no-store", "X-Robots-Tag": "noindex" },
     request: { headers },
@@ -90,13 +100,17 @@ export async function admitOnOrganizationName(
   const { pathname } = resolved;
   const codeOwned = isCodeOwnedPath(pathname);
   const admission = await admitPublicRequest(host, codeOwned ? null : pathname);
+
   if (admission.kind === "unavailable") return verifiedNameUnavailable();
+
   if (admission.kind === "refused") {
     return admission.site && !codeOwned
       ? siteNotFound(request, host, resolved, admission.site)
       : frontNotFound();
   }
+
   const siteChromeStamp = await signSiteChromeProof(host, pathname);
+
   const response = await anonymousPassThrough(request, pathname, "donor", {
     ...(forwardNameTenant ? { nameTenantId: admission.tenantId } : {}),
     ...(admission.releaseId ? { releaseId: admission.releaseId } : {}),
@@ -106,8 +120,10 @@ export async function admitOnOrganizationName(
       : {}),
     ...(siteChromeStamp ? { siteChromeStamp } : {}),
   });
+
   if (admission.listed === false) {
     response.headers.set("X-Robots-Tag", "noindex");
   }
+
   return response;
 }

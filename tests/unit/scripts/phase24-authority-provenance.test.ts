@@ -20,6 +20,7 @@ const repository = fileURLToPath(new URL("../../../", import.meta.url));
 const runner = "scripts/cms/run-local-e2e.mjs";
 const base = "docs/prds/sitestacker-parity";
 const roots: string[] = [];
+
 const env = {
   PATH: process.env.PATH,
   LANG: "C",
@@ -27,27 +28,34 @@ const env = {
   GIT_AUTHOR_DATE: "2000-01-01T00:00:00Z",
   GIT_COMMITTER_DATE: "2000-01-01T00:00:00Z",
 };
+
 function shellQuote(value: string) {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
+
 function git(root: string, args: string[]) {
   const result = spawnSync(
     "git",
     ["--no-optional-locks", "-C", root, ...args],
     { env, encoding: "utf8", shell: false },
   );
+
   expect(result.status, result.stderr).toBe(0);
+
   return result.stdout;
 }
+
 function checkout() {
   const root = mkdtempSync(path.join(tmpdir(), "phase24-provenance-"));
   roots.push(root);
+
   const catalog = JSON.parse(
     readFileSync(
       path.join(repository, base, "phase-24-authority-contract.json"),
       "utf8",
     ),
   ) as { authorities: Record<string, string> };
+
   const files = new Set([
     runner,
     "scripts/cms/phase24-contract-check.mjs",
@@ -56,12 +64,15 @@ function checkout() {
     "docs/ai/document-authority.md",
     ...Object.values(catalog.authorities),
   ]);
+
   for (const name of readdirSync(path.join(repository, base)))
     if (/^phase-24-.*\.md$/.test(name)) files.add(`${base}/${name}`);
+
   for (const relative of files) {
     mkdirSync(path.dirname(path.join(root, relative)), { recursive: true });
     cpSync(path.join(repository, relative), path.join(root, relative));
   }
+
   const change = "openspec/changes/add-multi-site-management";
   mkdirSync(path.dirname(path.join(root, change)), { recursive: true });
   cpSync(path.join(repository, change), path.join(root, change), {
@@ -81,8 +92,10 @@ function checkout() {
     "-m",
     "Committed proof bytes",
   ]);
+
   return { root, sha: git(root, ["rev-parse", "HEAD"]).trim() };
 }
+
 function run(root: string, sha: string) {
   return spawnSync(
     process.execPath,
@@ -102,10 +115,12 @@ function run(root: string, sha: string) {
     },
   );
 }
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
+
 it("accepts clean committed proof bytes without modifying the Git index", () => {
   const { root, sha } = checkout();
   const before = readFileSync(path.join(root, ".git/index"));
@@ -118,6 +133,7 @@ it("accepts clean committed proof bytes without modifying the Git index", () => 
   });
   expect(readFileSync(path.join(root, ".git/index"))).toEqual(before);
 });
+
 const paths = [
   runner,
   "scripts/cms/phase24-contract-check.mjs",
@@ -128,14 +144,17 @@ const paths = [
   "docs/adr/0030-canonical-message-document-and-presentation-dependencies.md",
   "openspec/changes/add-multi-site-management/specs/multi-site-management/spec.md",
 ];
+
 const cases = ["--assume-unchanged", "--skip-worktree"].flatMap((flag) =>
   paths.map((file) => ({ flag, file, replacement: "" })),
 );
+
 cases.push({
   flag: "--assume-unchanged",
   file: "scripts/verify/phase24-authority.mjs",
   replacement: " with a Git replacement blob",
 });
+
 it.each(cases)(
   "rejects changed $file bytes hidden by $flag ($replacement) without refreshing the index",
   ({ flag, file, replacement }) => {
@@ -144,17 +163,20 @@ it.each(cases)(
     const filename = path.join(root, file);
     const original = readFileSync(filename);
     writeFileSync(filename, Buffer.concat([original, Buffer.from("\n")]));
+
     if (replacement) {
       const committed = git(root, ["rev-parse", `${sha}:${file}`]).trim();
       const changed = git(root, ["hash-object", "-w", file]).trim();
       git(root, ["replace", committed, changed]);
     }
+
     expect(git(root, ["status", "--porcelain=v1"])).toBe("");
     const indexBefore = readFileSync(path.join(root, ".git/index"));
     const bytesBefore = readFileSync(filename);
     const result = run(root, sha);
     expect(result.error).toBeUndefined();
     expect(result.status, result.stdout).not.toBe(0);
+
     const report = JSON.parse(result.stdout) as {
       outcome: string;
       candidateSha: string;
@@ -165,6 +187,7 @@ it.each(cases)(
         correction: string;
       }>;
     };
+
     expect(report).toMatchObject({ candidateSha: sha, outcome: "failed" });
     expect(
       report.diagnostics.some(
@@ -185,10 +208,12 @@ it.skipIf(process.platform === "win32")(
   "uses Git from the supplied PATH while excluding caller Git overrides and credentials",
   () => {
     const { root, sha } = checkout();
+
     const actualGit = (process.env.PATH ?? "")
       .split(path.delimiter)
       .map((directory) => path.join(directory, "git"))
       .find((filename) => existsSync(filename));
+
     if (!actualGit)
       throw new Error("The test requires the installed Git executable.");
     const bin = mkdtempSync(path.join(tmpdir(), "phase24-git-transport ' -"));
@@ -207,6 +232,7 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
 `,
     );
     chmodSync(executable, 0o755);
+
     for (const retained of [
       { GIT_DIR: path.join(bin, "unused-caller-git-dir") },
       { GIT_WORK_TREE: bin },
@@ -219,9 +245,11 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
         shell: false,
         timeout: 20_000,
       });
+
       expect(rejected.status, rejected.stderr || rejected.stdout).toBe(91);
       expect(existsSync(marker)).toBe(false);
     }
+
     const result = spawnSync(
       process.execPath,
       [
@@ -245,6 +273,7 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
         maxBuffer: 4 * 1024 * 1024,
       },
     );
+
     expect(result.status, result.stderr || result.stdout).toBe(0);
     expect(JSON.parse(result.stdout)).toMatchObject({
       candidateSha: sha,
@@ -254,10 +283,12 @@ exec ${shellQuote(realpathSync(actualGit))} "$@"
       existsSync(marker),
       "The proof must use the Git executable selected by PATH.",
     ).toBe(true);
+
     const calls = readFileSync(marker, "utf8")
       .trim()
       .split("\n")
       .map((line) => JSON.parse(line) as { path: string; isolated: boolean });
+
     expect(calls.length).toBeGreaterThan(0);
     expect(calls.every((call) => call.path === bin && call.isolated)).toBe(
       true,

@@ -62,6 +62,7 @@ describe("front stamp signing and verification", () => {
 
   it("binds the visitor's address: a stamp signed for one visitor verifies only for that visitor (N4 1b, issue 2877 item 2)", async () => {
     const key = freshKey(32);
+
     const stamp = await signFrontStamp(
       ORIGIN,
       "/admin",
@@ -69,6 +70,7 @@ describe("front stamp signing and verification", () => {
       NOW,
       "198.51.100.7",
     );
+
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW, "198.51.100.7"),
     ).resolves.toBe(true);
@@ -83,6 +85,7 @@ describe("front stamp signing and verification", () => {
   it("still verifies a version 1 stamp, which names no visitor, for one release, and never as one naming a visitor", async () => {
     const key = freshKey(32);
     const issuedAt = Math.floor(NOW / 1000);
+
     const hmac = await crypto.subtle.importKey(
       "raw",
       new TextEncoder().encode(key),
@@ -90,6 +93,7 @@ describe("front stamp signing and verification", () => {
       false,
       ["sign"],
     );
+
     const signature = Buffer.from(
       await crypto.subtle.sign(
         "HMAC",
@@ -97,6 +101,7 @@ describe("front stamp signing and verification", () => {
         new TextEncoder().encode(`v1\n${ORIGIN}\n/admin\n${issuedAt}`),
       ),
     ).toString("base64url");
+
     const stamp = `v1.${issuedAt}.${signature}`;
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW),
@@ -252,19 +257,23 @@ describe("front runtime variables in @asym/env schema", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key");
     vi.stubEnv("FRONT_ADMIN_ORIGIN", "");
     vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "");
+
     for (const [key, value] of Object.entries(overrides)) {
       vi.stubEnv(key, value);
     }
+
     return import("../../../packages/env/src/schema");
   }
 
   it("declares the six server variables as optional and never NEXT_PUBLIC_, and no FRONT_NAMES (D-18, N3 PR 1: the front admits a dashboard by the verified-name lookup; FRONT_NAMES is gone)", async () => {
     const { readFileSync } = await import("node:fs");
     const path = await import("node:path");
+
     const source = readFileSync(
       path.join(process.cwd(), "packages/env/src/schema.ts"),
       "utf8",
     );
+
     const expected = [
       "FRONT_STAMP_KEY_ADMIN",
       "FRONT_STAMP_KEY_MISSIONARY",
@@ -273,7 +282,9 @@ describe("front runtime variables in @asym/env schema", () => {
       "FRONT_ADMIN_ORIGIN",
       "FRONT_MISSIONARY_ORIGIN",
     ];
+
     expect(source).not.toContain("FRONT_NAMES");
+
     for (const name of expected) {
       expect(source, `server schema should declare ${name}`).toContain(
         `${name}:`,
@@ -295,6 +306,7 @@ describe("front runtime variables in @asym/env schema", () => {
         FRONT_ADMIN_ORIGIN: adminOrigin,
         FRONT_MISSIONARY_ORIGIN: missionaryOrigin,
       });
+
       expect(mod.serverEnv.FRONT_ADMIN_ORIGIN).toBe(adminOrigin);
       expect(mod.serverEnv.FRONT_MISSIONARY_ORIGIN).toBe(missionaryOrigin);
     }
@@ -329,6 +341,7 @@ describe("the stamp's version across a release (fix round R1)", () => {
     expect(VERIFIED_STAMP_VERSIONS).toEqual(["v1", "v2"]);
     expect(VERIFIED_STAMP_VERSIONS).toContain(SIGNED_STAMP_VERSION);
     const key = freshKey(32);
+
     const stamp = await signFrontStamp(
       ORIGIN,
       "/admin",
@@ -336,6 +349,7 @@ describe("the stamp's version across a release (fix round R1)", () => {
       NOW,
       "198.51.100.7",
     );
+
     expect(stamp.split(".")[0]).toBe(SIGNED_STAMP_VERSION);
     await expect(
       verifyFrontStamp(ORIGIN, "/admin", stamp, { key }, NOW, "198.51.100.7"),

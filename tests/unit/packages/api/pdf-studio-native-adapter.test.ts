@@ -36,6 +36,7 @@ describe("core native PDF Studio adapter", () => {
 
   it("runs package preflight and browser preview through the adapter", async () => {
     const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
+
     const adapter = createCorePdfStudioAdapter({
       auth,
       env: {
@@ -59,6 +60,7 @@ describe("core native PDF Studio adapter", () => {
 
   it("fails closed when official rendering is enabled but DocRaptor is not configured", async () => {
     const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
+
     const adapter = createCorePdfStudioAdapter({
       auth,
       env: {

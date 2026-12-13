@@ -54,5 +54,6 @@ export function getTileById(id: string): Tile | undefined {
 
 export function getTilesByRole(roleIds: string[]): Tile[] {
   const roleIdSet = new Set(roleIds);
+
   return TILES.filter((tile) => tile.roles.some((r) => roleIdSet.has(r)));
 }

@@ -20,10 +20,12 @@ afterAll(removeTempDirs);
 describe("#2526 probe: the #2253 harness inside the unit suite", () => {
   it("tempRepo() initialises and indexes its own repository at the temp root", () => {
     const root = tempRepo([], { "acc2526-fixture.txt": "fixture\n" });
+
     const listed = spawnSync("git", ["ls-files"], {
       cwd: root,
       encoding: "utf8",
     });
+
     expect({
       ownGitDir: existsSync(path.join(root, ".git", "HEAD")),
       indexed: listed.stdout.split("\n").filter(Boolean).sort(),

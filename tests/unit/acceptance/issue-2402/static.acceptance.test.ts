@@ -15,8 +15,10 @@ import * as H from "./harness";
 import { expectRealstackStep } from "../shared/realstack-step";
 
 const sql = () => H.code(H.read(H.FORWARD));
+
 const REAL =
   "tests/unit/acceptance/issue-2402/crm-table-preferences.realstack.acceptance.test.ts";
+
 const revoke = (text: string, schema: string, fn: string, roles: string[]) => {
   const statements =
     text.match(
@@ -25,6 +27,7 @@ const revoke = (text: string, schema: string, fn: string, roles: string[]) => {
         "gi",
       ),
     ) ?? [];
+
   const named = statements.flatMap((s) =>
     s
       .split(/\bFROM\b/i)[1]!
@@ -33,8 +36,10 @@ const revoke = (text: string, schema: string, fn: string, roles: string[]) => {
       .split(",")
       .map((r) => r.trim()),
   );
+
   return roles.every((r) => named.includes(r));
 };
+
 describe("#2402 static contract", () => {
   it("1/15: reserved forward migration, later than PR base, with rollback header and schema reloads", () => {
     expect(H.read(H.FORWARD), H.FORWARD).not.toBe("");
@@ -43,6 +48,7 @@ describe("#2402 static contract", () => {
       new RegExp(`^--.*rollback_${H.NAME}`, "m"),
     );
     expect(H.read(H.ROLLBACK), H.ROLLBACK).not.toBe("");
+
     for (const path of [H.FORWARD, H.ROLLBACK])
       expect(H.code(H.read(path)).trim()).toMatch(
         /SELECT\s+(?:pg_catalog\.)?pg_notify\('pgrst',\s*'reload schema'\);(?:\s*COMMIT;)?$/i,
@@ -71,12 +77,14 @@ describe("#2402 static contract", () => {
           "i",
         ),
       );
+
       const definition = sql().match(
         new RegExp(
           `CREATE(?:\\s+OR\\s+REPLACE)?\\s+FUNCTION\\s+public\\.${fn}\\s*\\(([^)]*)\\)([\\s\\S]*?)AS\\s+\\$`,
           "i",
         ),
       );
+
       expect(definition, `public.${fn} wrapper definition`).not.toBeNull();
       expect(definition![1]).not.toMatch(/profile|actor|user_id|can_manage/i);
       expect(definition![2]).toMatch(/SECURITY\s+DEFINER/i);
@@ -112,16 +120,19 @@ describe("#2402 static contract", () => {
   it("14: exact contract rows, scope pruning and paired deploy/rollback notes", () => {
     const doc = H.read("docs/security/function-execute-grants.md"),
       tail = doc.split("## Same pattern, not fixed here")[1] ?? "";
+
     for (const fn of H.FNS) {
       const row = doc
         .split("\n")
         .find((l) => l.startsWith("|") && l.includes(`public.${fn}(`));
+
       expect(row ?? "").toMatch(
         /DEFINER.*`postgres`\s*\(owner\).*`authenticated`/,
       );
       expect(row).not.toMatch(/`(?:anon|service_role|PUBLIC)`/);
       expect(tail).not.toContain(fn);
     }
+
     expect(tail).toContain("apply_crm_view_settings_patch");
     expect(doc).toContain(H.NAME);
     expect(doc).toContain(`rollback_${H.NAME}`);

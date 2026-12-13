@@ -9,29 +9,37 @@ const { sendEmailMock, readTenantEmailSettingsMock, decryptResendApiKeyMock } =
   }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
+
 vi.mock("../../../../../packages/api/src/email/sender-secrets", () => ({
   readSystemTenantSender: readTenantEmailSettingsMock,
 }));
+
 vi.mock("../../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
+
 const { auditMock } = vi.hoisted(() => ({
   auditMock: vi.fn().mockResolvedValue(undefined),
 }));
+
 vi.mock("./contribution-receipt-stub", async (orig) => {
   const actual = await orig<typeof StubModule>();
+
   return {
     ...actual,
     stub: (state: State) => {
       const client = actual.stub(state);
+
       const rpc = client.rpc.bind(client) as (
         name: string,
         args?: Record<string, unknown>,
       ) => Promise<unknown>;
+
       return Object.assign(client, {
         rpc: async (name: string, args: Record<string, unknown> = {}) => {
           if (name !== "record_mail_suppression_audit") return rpc(name, args);
           await auditMock(args);
+
           return { data: "audit", error: null };
         },
       });
@@ -59,12 +67,14 @@ const RECEIPT_KEY = `donation-receipt/${TENANT_ID}/${DONATION_ID}/staged-1`;
 
 function postedReceiptClient(state: State) {
   const original = stub(state);
+
   const { tables, storage } = readyMailFile({
     tenantId: TENANT_ID,
     donationId: DONATION_ID,
     id: "staged-1",
     donorId: "donor-1",
   });
+
   return {
     ...original,
     storage,
@@ -141,6 +151,7 @@ async function correctWith(
 ) {
   const choice = options.choice ?? "email";
   const actionType = options.actionType ?? "amount_correction";
+
   return applyContributionCorrection({
     supabaseAdmin: stub(state),
     tenantId: TENANT_ID,
@@ -240,6 +251,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
     const sendReceipt = vi
       .fn()
       .mockResolvedValue({ status: "already_sent", sendLogId: "existing" });
+
     const result = await executeContributionAction({
       tenantId: TENANT_ID,
       actorProfileId: "staff",
@@ -260,6 +272,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
         }),
       },
     });
+
     expect(result.providerOutcome).toMatchObject({
       status: "already_sent",
       referenceId: "existing",
@@ -273,6 +286,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
     state.stagedGift.receipt_send_log_id = "send-log-1";
     sendEmailMock.mockResolvedValueOnce(providerDown);
     const appendAuditEvent = vi.fn().mockResolvedValue("audit-1");
+
     const result = await executeContributionAction({
       tenantId: TENANT_ID,
       actorProfileId: "profile-1",
@@ -297,6 +311,7 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
         }),
       },
     });
+
     expect(result.providerOutcome).toMatchObject({
       status: "already_sent",
       referenceId: "send-log-1",
@@ -320,11 +335,13 @@ describe("AL-2681 issue 2857 item 41: the re-send action answers this attempt's 
       { ...sentRow(RECEIPT_KEY), status: "failed", sent_at: null },
     ];
     state.stagedGift.receipt_status = "failed";
+
     const answer = await sendStagedGiftReceipt({
       supabaseAdmin: postedReceiptClient(state),
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
+
     expect(answer).toEqual({ sendLogId: "mail-2", status: "sent" });
     expect(state.emailSendLogs.map((row) => row.status)).toEqual([
       "failed",
@@ -392,11 +409,13 @@ describe("AL-2681 issue 2857 item 45: stub constraint parity", () => {
         };
       };
     };
+
     const row = { ...sentRow("key-45-stub"), id: undefined };
     expect((await client.from("email_send_logs").insert(row)).error).toBeNull();
     expect(
       (await client.from("email_send_logs").insert(row)).error,
     ).toMatchObject({ code: "23505" });
+
     for (const column of TABLE_RULES.email_send_logs!.required)
       expect(
         (
@@ -426,6 +445,7 @@ const STORED: Record<string, (state: State) => Row[]> = {
 function filled(table: string, key: string[], value: string): Row {
   const rules = TABLE_RULES[table]!;
   const row: Row = {};
+
   for (const column of new Set([...rules.required, ...rules.notNull])) {
     if (column === "id" || column === "created_at") continue;
     row[column] = ["metadata", "content", "effective_values"].includes(column)
@@ -434,12 +454,16 @@ function filled(table: string, key: string[], value: string): Row {
         ? 0
         : `${column}-x`;
   }
+
   for (const column of key) row[column] = `${column}-${value}`;
+
   for (const other of rules.unique) {
     const last = other[other.length - 1]!;
+
     if (!key.includes(last) && other.every((column) => row[column] != null))
       row[last] = `${last}-${value}`;
   }
+
   return row;
 }
 
@@ -455,30 +479,38 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
     async (table, key) => {
       const state = freshState(false);
       const db = stub(state);
+
       const first = await db
         .from(table)
         .insert(filled(table, key, "a"))
         .select("id")
         .single();
+
       expect(first.error).toBeNull();
+
       const twin = await db
         .from(table)
         .insert(filled(table, key, "a"))
         .select("id")
         .single();
+
       expect(twin.error?.code).toBe("23505");
+
       const other = await db
         .from(table)
         .insert(filled(table, key, "b"))
         .select("id")
         .single();
+
       expect(other.error).toBeNull();
+
       const moved = await db
         .from(table)
         .update(
           Object.fromEntries(key.map((column) => [column, `${column}-a`])),
         )
         .eq(key[0]!, `${key[0]}-b`);
+
       expect(moved.error?.code).toBe("23505");
       expect(STORED[table]!(state)).toHaveLength(2);
     },
@@ -489,20 +521,24 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
     async (table, key) => {
       const state = freshState(false);
       const db = stub(state);
+
       for (const value of ["a", "b"])
         expect(
           (await db.from(table).insert(filled(table, key, value))).error,
         ).toBeNull();
       const rules = TABLE_RULES[table]!;
+
       const shared = rules.required.find((column) =>
         rules.unique.every((unique) => !unique.includes(column)),
       )!;
+
       const both = await db
         .from(table)
         .update(
           Object.fromEntries(key.map((column) => [column, `${column}-c`])),
         )
         .eq(shared, `${shared}-x`);
+
       expect(both.error?.code).toBe("23505");
       expect(
         STORED[table]!(state).map((row) => row[key[key.length - 1]!]),
@@ -512,17 +548,21 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
 
   it("a send-log row inserted without a status takes the column's default, pending", async () => {
     const state = freshState(false);
+
     const row = filled(
       "email_send_logs",
       ["tenant_id", "idempotency_key"],
       "a",
     );
+
     delete row.status;
+
     const inserted = await stub(state)
       .from("email_send_logs")
       .insert(row)
       .select("id, status")
       .single();
+
     expect(inserted.error).toBeNull();
     expect(inserted.data).toMatchObject({ status: "pending" });
     expect(state.emailSendLogs[0]).toMatchObject({ status: "pending" });
@@ -530,11 +570,13 @@ describe("AL-2681 A2 fix round Z6: the stub refuses what the tables refuse, from
 
   it("a staged-gift update whose filters match no row changes nothing", async () => {
     const state = freshState(false);
+
     const result = await stub(state)
       .from("staged_gifts")
       .update({ receipt_status: "failed" })
       .eq("id", "staged-1")
       .neq("receipt_status", "sent");
+
     expect(result.error).toBeNull();
     expect(state.stagedGift.receipt_status).toBe("sent");
   });
@@ -552,11 +594,13 @@ describe("AL-2681 A2 fix round Z1: a row that reads bounced or complained is as 
     ];
     state.stagedGift.receipt_status = "failed";
     state.suppressionTypes = ["spam"];
+
     const answer = await sendStagedGiftReceipt({
       supabaseAdmin: stub(state),
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
+
     expect(answer).toEqual({ sendLogId: "send-log-1", status: "bounced" });
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(state.emailSendLogs).toEqual([
@@ -584,11 +628,13 @@ describe("AL-2681 A2 fix round Z1: a row that reads bounced or complained is as 
     ];
     state.stagedGift.receipt_status = "failed";
     sendEmailMock.mockResolvedValueOnce(providerDown);
+
     const answer = await sendStagedGiftReceipt({
       supabaseAdmin: stub(state),
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
+
     expect(answer).toEqual({ sendLogId: "send-log-1", status: "bounced" });
     expect(sendEmailMock).not.toHaveBeenCalled();
     expect(state.emailSendLogs).toEqual([
@@ -615,6 +661,7 @@ describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other atte
     state.stagedGift.receipt_send_log_id = "send-log-1";
     sendEmailMock.mockResolvedValueOnce(providerDown);
     const appendAuditEvent = vi.fn().mockResolvedValue("audit-1");
+
     const result = await executeContributionAction({
       tenantId: TENANT_ID,
       actorProfileId: "profile-1",
@@ -639,6 +686,7 @@ describe("AL-2681 A2 fix round Z4: a failed attempt's answer names no other atte
         }),
       },
     });
+
     expect(result.providerOutcome).toMatchObject({
       status: "failed",
       referenceId: "mail-2",
@@ -664,11 +712,13 @@ describe("AL-2681 A2 fix round Z5: where the row reads sent, the gift reads sent
     state.stagedGift.receipt_status = "failed";
     state.stagedGift.receipt_send_log_id = null;
     state.suppressionTypes = ["bounce"];
+
     const answer = await sendStagedGiftReceipt({
       supabaseAdmin: stub(state),
       tenantId: TENANT_ID,
       stagedGiftId: "staged-1",
     });
+
     expect(answer).toEqual({ sendLogId: "send-log-1", status: "already_sent" });
     expect(state.stagedGift).toMatchObject({
       receipt_status: "sent",

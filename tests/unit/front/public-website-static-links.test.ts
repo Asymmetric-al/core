@@ -20,14 +20,18 @@ const GATED: Readonly<Record<string, readonly string[]>> = {
 
 function sourceFiles(directory: string): string[] {
   if (/\.(?:ts|tsx|js|jsx|mjs)$/.test(directory)) return [directory];
+
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(directory, entry.name);
+
     if (entry.isDirectory()) return sourceFiles(full);
+
     return /\.(?:ts|tsx|js|jsx|mjs)$/.test(entry.name) ? [full] : [];
   });
 }
 
 const roots = SESSION_ROOTS.map((root) => root.slice(1)).join("|");
+
 const REFUSED_LITERAL = new RegExp(
   `["'\`](/(?:${roots})(?:[/?#][^"'\`\\s\${}()]*)?)(?=["'\`$])`,
   "g",
@@ -55,13 +59,16 @@ describe("N5 part 2 invariant 4 (AL-2671): the public website carries no static 
 
   it("every website source under (public) and the chrome it renders is free of them, except the gated Core checkout claim and sign-in links", () => {
     const found: Record<string, string[]> = {};
+
     for (const directory of WEBSITE_SOURCES) {
       for (const file of sourceFiles(directory)) {
         const literals = refusedLiterals(readFileSync(file, "utf8"));
+
         if (literals.length > 0)
           found[file.split(path.sep).join("/")] = literals;
       }
     }
+
     expect(found).toEqual(GATED);
   });
 });

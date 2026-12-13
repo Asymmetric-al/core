@@ -24,6 +24,7 @@ describe("useNotifyingState", () => {
 
   it("notifies exactly once per update with the next value, even under StrictMode replay", () => {
     const onChange = vi.fn();
+
     const { result } = renderHook(
       () => useNotifyingState<Record<string, boolean>>({}, onChange),
       { wrapper: StrictModeWrapper },

@@ -14,6 +14,7 @@ export interface DynamicIconProps extends Omit<LucideProps, "ref" | "name"> {
 }
 
 type DynamicImportName = keyof typeof dynamicIconImports;
+
 const LAZY_ICON_MAP = new Map<
   DynamicImportName,
   React.LazyExoticComponent<React.ComponentType<LucideProps>>
@@ -32,12 +33,14 @@ export function DynamicIcon({ name, fallback, ...props }: DynamicIconProps) {
 
     return resolveDynamicIconKebabName(name, dynamicIconImports);
   }, [name]);
+
   const lazyIconComponent = kebabName
     ? (LAZY_ICON_MAP.get(kebabName) ?? null)
     : null;
 
   if (isLucideIconComponent(name)) {
     const IconComponent = name;
+
     return <IconComponent {...props} />;
   }
 
@@ -45,6 +48,7 @@ export function DynamicIcon({ name, fallback, ...props }: DynamicIconProps) {
     if (process.env.NODE_ENV === "development" && typeof name === "string") {
       console.warn(`[DynamicIcon] Unknown icon name: "${name}"`);
     }
+
     return <Settings {...props} />;
   }
 

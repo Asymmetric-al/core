@@ -44,11 +44,13 @@ vi.mock("@supabase/ssr", () => ({
     },
   ) => {
     state.clientsBuilt += 1;
+
     return {
       auth: {
         getUser: async () => {
           state.getUserCalls += 1;
           options.cookies.getAll();
+
           if (state.refresh) {
             options.cookies.setAll(
               [
@@ -66,15 +68,19 @@ vi.mock("@supabase/ssr", () => ({
               },
             );
           }
+
           return { data: { user: state.user }, error: null };
         },
       },
       rpc: async (fn: string) => {
         state.rpcCalls.push(fn);
+
         if (fn !== "caller_is_platform_operator") {
           return { data: [], error: null };
         }
+
         if (state.rpcThrows) throw new Error("network down");
+
         return state.listAnswer;
       },
     };
@@ -90,6 +96,7 @@ vi.mock("@supabase/supabase-js", () => ({
 }));
 
 const { proxy } = await import("../../../../apps/admin/proxy");
+
 const { frontNotFound, signFrontStamp } =
   await import("../../../../packages/auth/front");
 
@@ -99,6 +106,7 @@ const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 
 type Mode = { name: "off" | "on"; base: string };
+
 const MODES: Mode[] = [
   { name: "off", base: "" },
   { name: "on", base: "/admin" },
@@ -116,19 +124,23 @@ function request(
   } = {},
 ) {
   const host = init.host ?? OPS;
+
   const req = new NextRequest(`http://${host}${mode.base}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
     ...(mode.base ? { nextConfig: { basePath: mode.base } } : {}),
   });
+
   const cookies = req.cookies;
   Object.defineProperty(req, "cookies", {
     configurable: true,
     get() {
       state.cookieReads += 1;
+
       return cookies;
     },
   });
+
   return req;
 }
 
@@ -209,7 +221,9 @@ const EVE_TRANSPORT: [string, string][] = [
   ["/api/admin/eve.rsc", "/api/admin/eve"],
   ["/api/admin/eve.segments/_full.segment.rsc", "/api/admin/eve"],
 ];
+
 const EVE_TRANSPORT_PATHS = EVE_TRANSPORT.map(([path]) => path);
+
 const OFF_OPERATIONS_HOSTS = [
   SHARED_HOST,
   "127.0.0.1:3130",
@@ -330,9 +344,11 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
 
   it("forwards an operations-host Eve API request to its handler", async () => {
     state.user = { id: USER };
+
     const response = await proxy(
       request(MODES[0]!, "/api/admin/eve/governance"),
     );
+
     expect(response.status).toBe(200);
     expect(response.headers.get("x-middleware-next")).toBe("1");
   });
@@ -347,6 +363,7 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
           frontNotFound(),
         );
       }
+
       expectNoSessionRead();
     },
   );
@@ -367,6 +384,7 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
     "refuses %s on every host while OPERATIONS_NAMES is unset, before any session read",
     async (path) => {
       vi.stubEnv("OPERATIONS_NAMES", "");
+
       for (const host of [SHARED_HOST, "127.0.0.1:3130"]) {
         state.user = { id: USER };
         await expectSameAs(
@@ -374,6 +392,7 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
           frontNotFound(),
         );
       }
+
       expectNoSessionRead();
     },
   );
@@ -393,9 +412,11 @@ describe("AL-2910 close-out: Eve on an organization's own host while the routing
       for (const user of [null, { id: USER }]) {
         state.user = user;
         const onOperations = await shape(await proxy(request(MODES[0]!, path)));
+
         const onShared = await shape(
           await proxy(request(MODES[0]!, path, { host: SHARED_HOST })),
         );
+
         expect(onShared.status, path).toBe(onOperations.status);
         expect(onShared.status, path).not.toBe(404);
       }

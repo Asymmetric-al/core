@@ -14,6 +14,7 @@ export function staffRefusalError(error: {
   hint?: string;
 }): ApiHttpError | null {
   if (error.code !== "42501" || !isStaffRefusal(error.hint)) return null;
+
   if (error.hint === "SESSION_EXPIRED")
     return new ApiHttpError(
       401,
@@ -21,6 +22,7 @@ export function staffRefusalError(error: {
       SESSION_CACHE_HEADERS,
       error.hint,
     );
+
   return new ApiHttpError(
     403,
     "Confirm your identity to continue.",
@@ -35,6 +37,7 @@ export function staffRefusalResponse(code: StaffRefusal) {
       { code, error: "Sign in again." },
       { status: 401, headers: SESSION_CACHE_HEADERS },
     );
+
   return NextResponse.json(
     { code, error: "Confirm your identity to continue." },
     {
@@ -51,5 +54,6 @@ export function databaseStaffRefusal(error: { code?: unknown } | null) {
     !isStaffRefusal(error.hint)
   )
     return null;
+
   return staffRefusalResponse(error.hint);
 }

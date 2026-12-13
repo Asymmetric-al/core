@@ -16,7 +16,9 @@ const filterPage = await SupportTicketsPage({
     search: "receipt",
   }),
 });
+
 const layout = new URLSearchParams(window.location.search).get("layout");
+
 createRoot(document.getElementById("root")!).render(
   layout ? (
     <SupportControlLayouts surface={layout} />

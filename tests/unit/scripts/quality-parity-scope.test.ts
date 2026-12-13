@@ -73,25 +73,33 @@ const javascriptSyntax = new Set([
   "typescript/no-this-alias",
   "typescript/triple-slash-reference",
 ]);
+
 const inJavaScript = (rule: string) =>
   !rule.startsWith("typescript/") || javascriptSyntax.has(rule);
+
 const engineSkips = (rule: string, place: string) =>
   javascriptSyntax.has(rule) && place === "a JavaScript script";
 
 const unrestricted = "eslint/no-restricted-imports";
 
 const full = (rule: string) => (rule.includes("/") ? rule : `eslint/${rule}`);
+
 const level = (value: unknown) => {
   const first: unknown = Array.isArray(value) ? value[0] : value;
+
   return first === "error" || first === "off" || first === "warn"
     ? first
     : undefined;
 };
+
 const matches = (file: string, globs: readonly string[] | undefined) =>
   (globs ?? []).some((glob) => path.posix.matchesGlob(file, glob));
+
 const overrides = config.overrides ?? [];
+
 const pendingReason =
   "Design L5: a policy rule not yet enforced in a workspace, owned by the task its pending entry names.";
+
 const preset = Object.entries({ ...core.rules, ...antiSlop.rules });
 
 function resolve(
@@ -102,17 +110,21 @@ function resolve(
   const state = new Map<string, unknown>(
     preset.map(([name, value]) => [full(name), value]),
   );
+
   for (const inherited of core.overrides)
     if (matches(file, inherited.files))
       for (const [name, value] of Object.entries(inherited.rules))
         state.set(full(name), value);
   blocks.forEach((override, index) => {
     if (!pending && reasons.overrides[index]?.reason === pendingReason) return;
+
     if (!matches(file, override.files) || matches(file, override.excludeFiles))
       return;
+
     for (const [name, value] of Object.entries(override.rules ?? {}))
       state.set(full(name), value);
   });
+
   return state;
 }
 
@@ -121,6 +133,7 @@ const workspaces = ["apps", "packages"].flatMap((area) =>
     .filter((entry) => entry.isDirectory())
     .map((entry) => `${area}/${entry.name}`),
 );
+
 const tooling = readdirSync(path.join(root, "tooling"), {
   withFileTypes: true,
 })
@@ -138,6 +151,7 @@ const typescriptSamples = [
     `${dir}/tests/policy-sample.test.ts`,
   ]),
 ];
+
 const javascriptSamples = [
   "tests/support/policy-sample.mjs",
   "scripts/policy-sample.mjs",
@@ -146,7 +160,9 @@ const javascriptSamples = [
 ];
 
 type Seeded = { rule: string; place: string; file: string };
+
 type Finding = { file: string; rule: string; url: string | undefined };
+
 type Report = { number_of_files: number; diagnostics: unknown[] };
 
 function isReport(value: unknown): value is Report {
@@ -190,21 +206,26 @@ function launch(
       timeout: timeout - 10_000,
     },
   );
+
   if (result.error) throw result.error;
+
   if (result.status !== 1)
     throw new Error(
       `Launcher returned ${result.status}: ${result.stderr || result.stdout.slice(0, 1200)}`,
     );
   const report: unknown = JSON.parse(result.stdout);
+
   if (!isReport(report) || report.number_of_files !== files.length)
     throw new Error(
       `Expected an Oxlint JSON report over ${files.length} files: ${result.stdout.slice(0, 1200)}`,
     );
+
   return report.diagnostics.map((diagnostic) => {
     const [row] = countFindings({
       number_of_files: 1,
       diagnostics: [diagnostic],
     });
+
     return {
       file: isNamed(diagnostic)
         ? diagnostic.filename.replaceAll("\\", "/")
@@ -222,14 +243,17 @@ const fired = (findings: Finding[], item: Seeded) =>
 
 function samplesOf(glob: string): string[] {
   const brace = /\{([^{}]+)\}/.exec(glob);
+
   if (brace)
     return (brace[1] ?? "")
       .split(",")
       .flatMap((choice) => samplesOf(glob.replace(brace[0], choice)));
+
   if (glob.endsWith("/**"))
     return ["ts", "tsx", "js"].map(
       (ext) => `${glob.slice(0, -3)}/policy-sample/sample.${ext}`,
     );
+
   return [glob.replaceAll("**/", "policy-sample/").replaceAll("*", "sample")];
 }
 
@@ -246,6 +270,7 @@ describe("rules that are both parity and preset rules", () => {
         override.files[0] === "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}" &&
         override.rules?.["no-unused-vars"] !== undefined,
     );
+
     expect(block).toBeUndefined();
   });
 
@@ -256,6 +281,7 @@ describe("rules that are both parity and preset rules", () => {
         (file) =>
           level(resolve(file, { pending: false }).get(rule)) !== "error",
       );
+
       expect(off).toEqual([]);
     },
   );
@@ -265,12 +291,14 @@ describe("rules that are both parity and preset rules", () => {
     (rule) => {
       const state = (file: string) =>
         level(resolve(file, { pending: false }).get(rule));
+
       const wrong = inJavaScript(rule)
         ? javascriptSamples.filter((file) => state(file) !== "error")
         : javascriptSamples.filter(
             (file) =>
               state(file) === "error" && !matches(file, parityPaths.get(rule)),
           );
+
       expect(wrong).toEqual([]);
     },
   );
@@ -283,23 +311,30 @@ describe("rules that are both parity and preset rules", () => {
       "scripts/policy-sample.mjs",
       "policy-sample.mts",
     ];
+
     expect(
       outsideEveryTier.filter(
         (file) =>
           resolve(file, { pending: true }).get(unrestricted) !== "error",
       ),
     ).toEqual([]);
+
     const tiers = reasons.overrides.filter((entry) => {
       const value = entry.override.rules?.["no-restricted-imports"];
+
       return value !== undefined && value !== "off";
     });
+
     expect(tiers.length).toBeGreaterThan(0);
+
     const withoutBanList = tiers.filter((tier) => {
       const value = tier.override.rules?.["no-restricted-imports"];
+
       return (
         !Array.isArray(value) || value[1] === undefined || value[1] === null
       );
     });
+
     expect(withoutBanList).toEqual([]);
     expect(
       tiers
@@ -318,27 +353,33 @@ test(
     expect(
       existsSync(path.join(root, "tooling/quality/eslint-parity.json")),
     ).toBe(false);
+
     const groups = JSON.parse(
       readFileSync(
         path.join(root, "tooling/quality/parity-rules.json"),
         "utf-8",
       ),
     ) as Array<{ files: string[]; rules: string[] }>;
+
     const expected = new Map<string, string[]>();
+
     for (const group of groups) {
       for (const name of group.rules) expected.set(name, group.files);
     }
+
     const canonical = JSON.stringify(
       [...expected.entries()]
         .map(([name, files]) => [name, [...files].sort()] as const)
         .sort(([a], [b]) => a.localeCompare(b)),
     );
+
     expect(expected.size).toBe(60);
     expect(createHash("sha256").update(canonical).digest("hex")).toBe(
       "ead6ab99e5fd0b9485389889f827d861597270e25dea235c91580e8a313224d6",
     );
     expect(parityPaths).toEqual(expected);
     expect(parityRules).toEqual(new Set(expected.keys()));
+
     const legacy = groups.map(({ files, rules }) => ({
       files,
       excludeFiles: ["**/*.config.mjs"],
@@ -347,20 +388,25 @@ test(
           .filter((name) => name !== unrestricted)
           .map((name) => {
             const id = name.replace(/^eslint\//u, "");
+
             return [id, parityOptions[id] ?? "error"];
           }),
       ),
     }));
+
     const indices = reasons.overrides.flatMap(({ reason }, index) =>
       reason.startsWith("PL-0:") ? [index] : [],
     );
+
     expect(indices).toHaveLength(legacy.length);
     const before = [...overrides];
     before.splice(indices[0] ?? -1, legacy.length, ...legacy);
     expect(overrides).toEqual(before);
+
     const samples = new Set(
       groups.flatMap((group) => group.files.flatMap(samplesOf)),
     );
+
     expect(
       [...samples].filter(
         (file) =>
@@ -379,6 +425,7 @@ describe("parity rules with the pending list applied (C1)", () => {
     (rule) => {
       const globs = parityPaths.get(rule) ?? [];
       expect(globs).not.toEqual([]);
+
       const off = globs
         .flatMap(samplesOf)
         .filter((file) => !matches(file, ["**/*.config.mjs"]))
@@ -386,6 +433,7 @@ describe("parity rules with the pending list applied (C1)", () => {
           (file) =>
             level(resolve(file, { pending: true }).get(rule)) !== "error",
         );
+
       expect(off).toEqual([]);
     },
   );
@@ -393,9 +441,12 @@ describe("parity rules with the pending list applied (C1)", () => {
   it("never pends a parity rule on its parity paths, and would report an entry for a package or for every workspace", () => {
     const within = (workspace: string | undefined, file: string) => {
       if (workspace === undefined) return true;
+
       if (workspace === "(root)") return !file.includes("/");
+
       return file.startsWith(`${workspace}/`);
     };
+
     const covered = (entries: { rule: string; workspace?: string }[]) =>
       entries
         .filter((entry) => parityRules.has(entry.rule))
@@ -406,6 +457,7 @@ describe("parity rules with the pending list applied (C1)", () => {
               within(entry.workspace, file) ? [`${entry.rule} ${file}`] : [],
             ),
         );
+
     expect(covered(readPending())).toEqual([]);
     expect(covered([{ rule: "react/rules-of-hooks" }])).not.toEqual([]);
     expect(
@@ -423,9 +475,12 @@ describe("parity rules with the pending list applied (C1)", () => {
           "Design L2: no new policy applies to the vendored ReUI grid",
         ),
       )?.override.files ?? [];
+
     expect(grid).toHaveLength(9);
+
     const off = grid.flatMap((file) => {
       const state = resolve(file, { pending: true });
+
       return [...parityRules]
         .sort()
         .flatMap((rule) =>
@@ -435,6 +490,7 @@ describe("parity rules with the pending list applied (C1)", () => {
             : [],
         );
     });
+
     expect(off).toEqual(grid.map((file) => `react/exhaustive-deps ${file}`));
     const [first = ""] = grid;
     const state = resolve(first, { pending: true });
@@ -443,9 +499,11 @@ describe("parity rules with the pending list applied (C1)", () => {
     expect(others.filter((rule) => level(state.get(rule)) !== "off")).toEqual(
       [],
     );
+
     const unenforced = [...parityRules].filter(
       (rule) => !matches(first, parityPaths.get(rule)),
     );
+
     expect(unenforced).toContain("typescript/no-explicit-any");
     expect(
       unenforced.filter((rule) => level(state.get(rule)) !== "off"),
@@ -486,6 +544,7 @@ describe("pending entries for no-explicit-any and no-unused-vars (C5, C6)", () =
           (file) =>
             level(resolve(file, { pending: true }).get(rule)) !== "error",
         );
+
       expect(off).toEqual([]);
     },
   );
@@ -496,6 +555,7 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
     root,
     "tests/fixtures/quality/eslint-parity/seeds",
   );
+
   const javascriptSeeds = new Map([
     [
       "eslint/no-unused-expressions",
@@ -506,42 +566,53 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
       "export const largest = (values) => Math.max.apply(Math, values);\n",
     ],
   ]);
+
   const places = [
     { name: "a root test", dir: "tests/support/policy-scope", ext: "ts" },
     { name: "a script", dir: "scripts/policy-scope", ext: "mts" },
     { name: "a JavaScript script", dir: "scripts/policy-scope", ext: "mjs" },
     { name: "a product file", dir: "packages/lib/policy-scope", ext: "ts" },
   ];
+
   const seeded: Seeded[] = [];
+
   const gridSeed = {
     rule: "eslint/no-var",
     place: "a vendored ReUI grid file",
     file: "packages/ui/components/reui/data-grid/data-grid.tsx",
   };
+
   let directory: string;
   let findings: Finding[];
 
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), "quality-parity-scope-"));
+
     for (const file of [...policyFiles, "tooling/quality/lint.mts"]) {
       mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
       copyFileSync(path.join(root, file), path.join(directory, file));
     }
+
     symlinkSync(
       path.join(root, "node_modules"),
       path.join(directory, "node_modules"),
       "junction",
     );
+
     for (const rule of shared) {
       const [seedFile = ""] = readdirSync(path.join(seedRoot, rule));
       const declaration = seedFile.includes(".d.");
+
       for (const place of places) {
         const javascript = place.ext === "mjs";
+
         if (javascript && !inJavaScript(rule)) continue;
+
         const text = javascript
           ? (javascriptSeeds.get(rule) ??
             readFileSync(path.join(seedRoot, rule, seedFile), "utf-8"))
           : readFileSync(path.join(seedRoot, rule, seedFile), "utf-8");
+
         const file = `${place.dir}/${rule.replace("/", "-")}${declaration ? ".d" : ""}.${place.ext}`;
         mkdirSync(path.dirname(path.join(directory, file)), {
           recursive: true,
@@ -550,6 +621,7 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
         seeded.push({ rule, place: place.name, file });
       }
     }
+
     const [gridSeedFile = ""] = readdirSync(path.join(seedRoot, gridSeed.rule));
     mkdirSync(path.dirname(path.join(directory, gridSeed.file)), {
       recursive: true,
@@ -584,6 +656,7 @@ describe("VR-4 seeded violations of the 25 rules through the real root config, w
       const missed = seeded.flatMap((item) =>
         item.rule === rule && !fired(findings, item) ? [item.place] : [],
       );
+
       expect(missed).toEqual(
         seeded.flatMap((item) =>
           item.rule === rule && engineSkips(rule, item.place)
@@ -649,6 +722,7 @@ const scopedShared = [
   "react/static-components",
   "react/use-memo",
 ];
+
 const jsxShared = new Set([
   "react/jsx-key",
   "react/jsx-no-comment-textnodes",
@@ -659,28 +733,34 @@ const jsxShared = new Set([
   "react/no-string-refs",
   "react/no-unescaped-entities",
 ]);
+
 const isNext = (rule: string) => rule.startsWith("nextjs/");
 const reactShared = scopedShared.filter((rule) => !isNext(rule));
 const nextShared = scopedShared.filter(isNext);
 const appDirs = workspaces.filter((dir) => dir.startsWith("apps/"));
 const packageDirs = workspaces.filter((dir) => dir.startsWith("packages/"));
+
 const appConfigs = appDirs.flatMap((dir) =>
   readdirSync(path.join(root, dir))
     .filter((name) => name.endsWith(".config.mjs"))
     .map((name) => `${dir}/${name}`),
 );
+
 const workspaceOf = (file: string) => {
   const [first = "", second = ""] = file.split("/");
+
   return ["apps", "packages", "tooling"].includes(first)
     ? `${first}/${second}`
     : first;
 };
+
 const pendingFor = (rule: string, file: string) =>
   readPending().some(
     (entry) =>
       entry.rule === rule &&
       (entry.workspace === undefined || entry.workspace === workspaceOf(file)),
   );
+
 const onParityPaths = (rule: string, file: string) =>
   matches(file, parityPaths.get(rule)) && !matches(file, ["**/*.config.mjs"]);
 
@@ -704,6 +784,7 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
     const block = reasons.overrides.find((entry) =>
       entry.reason.includes("the adaptations apply to every source file"),
     );
+
     expect(
       Object.entries(block?.override.rules ?? {})
         .filter(
@@ -731,11 +812,13 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
         "tests/unit/policy-sample.test.tsx",
         ...(jsxShared.has(rule) ? [] : ["tests/unit/policy-sample.test.ts"]),
       ];
+
       const wrong = samples.filter(
         (file) =>
           level(resolve(file, { pending: true }).get(rule)) !==
           (pendingFor(rule, file) ? "off" : "error"),
       );
+
       expect(wrong).toEqual([]);
       expect(
         samples.filter(
@@ -759,6 +842,7 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
         ...appConfigs,
         ...appDirs.map((dir) => `${dir}/app/policy-sample/page.tsx`),
       ];
+
       expect(
         samples.filter(
           (file) =>
@@ -784,6 +868,7 @@ describe("parity rules the scoped React and Next presets turn on (second ruling,
             "policy-sample.mts",
             ...(jsxShared.has(rule) ? ["packages/api/policy-sample.ts"] : []),
           ];
+
       expect(
         outside
           .filter((file) => !onParityPaths(rule, file))
@@ -819,12 +904,15 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
     root,
     "tests/fixtures/quality/eslint-parity/seeds",
   );
+
   const silentSeed = "react/preserve-manual-memoization";
   const documentRule = "nextjs/no-head-import-in-document";
+
   const reactPlaces = [
     { name: "a product file", dir: "packages/api/policy-scope" },
     { name: "a root test", dir: "tests/support/policy-scope" },
   ];
+
   const configPlace = "an app config file";
   const seeded: Seeded[] = [];
   let held: Seeded[] = [];
@@ -833,11 +921,13 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
 
   const seedFiles = (rule: string) => {
     const name = rule.replace("/", "-");
+
     if (!isNext(rule))
       return reactPlaces.map((place) => ({
         place: place.name,
         file: `${place.dir}/${name}.tsx`,
       }));
+
     return [
       {
         place: configPlace,
@@ -848,6 +938,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
       },
     ];
   };
+
   const seededPlaces = (rule: string) =>
     seeded.flatMap((item) => (item.rule === rule ? [item.place] : []));
 
@@ -859,6 +950,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
       .filter((entry) => entry.isFile())
       .map((entry) => path.join(entry.parentPath, entry.name))
       .sort();
+
     return readFileSync(first, "utf-8");
   };
 
@@ -880,6 +972,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
 
   beforeAll(() => {
     directory = mkdtempSync(path.join(tmpdir(), "quality-parity-scope-2-"));
+
     for (const file of [
       ...policyFiles,
       "tooling/quality/lint.mts",
@@ -888,11 +981,13 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
       mkdirSync(path.dirname(path.join(directory, file)), { recursive: true });
       copyFileSync(path.join(root, file), path.join(directory, file));
     }
+
     symlinkSync(
       path.join(root, "node_modules"),
       path.join(directory, "node_modules"),
       "junction",
     );
+
     for (const rule of scopedShared)
       for (const { place, file } of seedFiles(rule)) {
         mkdirSync(path.dirname(path.join(directory, file)), {
@@ -960,6 +1055,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
       "react/exhaustive-deps",
       "react/rules-of-hooks",
     ]);
+
     expect(
       seeded.filter(
         (item) =>
@@ -988,6 +1084,7 @@ describe("VR-4 seeded violations of the 33 rules through the real root config an
       const missed = seeded.flatMap((item) =>
         item.rule === rule && !fired(findings, item) ? [item.place] : [],
       );
+
       expect(missed).toEqual(
         seeded.flatMap((item) =>
           item.rule === rule && (rule === silentSeed || held.includes(item))

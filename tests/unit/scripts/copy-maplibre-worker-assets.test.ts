@@ -49,6 +49,7 @@ describe("copyMaplibreWorkerAssets", () => {
     const destDir = copyMaplibreWorkerAssets({ distDir, publicDir });
 
     expect(destDir).toBe(path.join(publicDir, "maplibre"));
+
     for (const file of MAPLIBRE_WORKER_FILES) {
       expect(readFileSync(path.join(destDir, file), "utf8")).toBe(
         `// ${file}\n`,
@@ -60,6 +61,7 @@ describe("copyMaplibreWorkerAssets", () => {
     const root = mkdtempSync(
       path.join(os.tmpdir(), "maplibre-worker-missing-"),
     );
+
     tempDirs.push(root);
     const distDir = path.join(root, "dist");
     mkdirSync(distDir);
@@ -78,6 +80,7 @@ describe("generated MapLibre public assets stay out of repo gates", () => {
   const gitignore = readFileSync(".gitignore", "utf8");
   const prettierignore = readFileSync(".prettierignore", "utf8");
   const oxlintConfig = readFileSync("oxlint.config.mts", "utf8");
+
   const uiBridgeConfig = readFileSync(
     "tooling/quality/eslint-ui.config.mjs",
     "utf8",

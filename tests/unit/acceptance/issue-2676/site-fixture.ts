@@ -39,8 +39,10 @@ export function claimSql({
   project = "donor",
 }: Claim) {
   const columns = PROOFS.slice(0, proofs);
+
   const literal = (value: string | null) =>
     value === null ? "null" : `'${value}'`;
+
   return `insert into public.site_domains(host,tenant_id,site_id,surfaces,expected_project${columns.map((c) => `,${c}`).join("")}) values (${literal(host)},${literal(tenant)},${literal(site)},array[${surfaces.map((s) => `'${s}'`).join(",")}]::text[],${literal(project)}${columns.map(() => ",now()").join("")})`;
 }
 
@@ -53,13 +55,16 @@ export function setProofsSql(host: string, proofs: number) {
 
 export async function snapshot(db: pg.Client, tenants: string[]) {
   const tables: Record<string, unknown[]> = {};
+
   for (const table of SITE_TABLES) {
     const { rows } = await db.query(
       `select to_jsonb(record) as value from public.${table} record where tenant_id=any($1::uuid[]) order by to_jsonb(record)::text`,
       [tenants],
     );
+
     tables[table] = rows.map((row) => row.value);
   }
+
   return tables;
 }
 
@@ -71,6 +76,7 @@ export function caller(db: pg.Client, id: Record<string, string>) {
     keep = false,
   ): Promise<Outcome> => {
     await db.query("savepoint site_call");
+
     try {
       const sessionId = await fixtureSessionId(
         db,
@@ -78,6 +84,7 @@ export function caller(db: pg.Client, id: Record<string, string>) {
         who.sub ? id[who.sub] : null,
         who.headers?.["x-asym-tenant"],
       );
+
       await db.query(`set local role ${role}`);
       await db.query(
         `select set_config('request.jwt.claims', $1, true),
@@ -92,8 +99,10 @@ export function caller(db: pg.Client, id: Record<string, string>) {
       );
       const result = await db.query(sql);
       await db.query("reset role");
+
       if (keep) await db.query("release savepoint site_call");
       else await db.query("rollback to savepoint site_call");
+
       return {
         rows: result.rows as Record<string, unknown>[],
         code: null,
@@ -102,6 +111,7 @@ export function caller(db: pg.Client, id: Record<string, string>) {
     } catch (e) {
       await db.query("rollback to savepoint site_call");
       const err = e as { code?: string; message?: string };
+
       return {
         rows: [],
         code: err.code ?? "?",
@@ -113,12 +123,15 @@ export function caller(db: pg.Client, id: Record<string, string>) {
 
 export async function resolveAsAnon(db: pg.Client, host: string) {
   await db.query("savepoint anon_lookup");
+
   try {
     await db.query("set local role anon");
+
     const { rows } = await db.query(
       "select * from public.resolve_verified_host($1)",
       [host],
     );
+
     return rows;
   } finally {
     await db.query("rollback to savepoint anon_lookup");
@@ -127,12 +140,15 @@ export async function resolveAsAnon(db: pg.Client, host: string) {
 
 export async function homeAsAnon(db: pg.Client, host: string | null) {
   await db.query("savepoint anon_home");
+
   try {
     await db.query("set local role anon");
+
     const { rows } = await db.query(
       "select * from public.resolve_home_host($1)",
       [host],
     );
+
     return rows;
   } finally {
     await db.query("rollback to savepoint anon_home");
@@ -145,9 +161,11 @@ export async function expectCode(
   params: unknown[] = [],
 ) {
   await db.query("savepoint site_refusal");
+
   try {
     await db.query(sql, params);
     await db.query("set constraints all immediate");
+
     return null;
   } catch (e) {
     return (e as { code?: string }).code ?? "?";

@@ -55,10 +55,13 @@ interface ChainState {
 
 function readResult(state: ChainState, options: ReadOnlyClientOptions) {
   const version = state.migrations ? options.migrationsVersion() : null;
+
   if (version === null) {
     return { data: [], count: 0, error: null, status: 200 };
   }
+
   const row = { version };
+
   return {
     data: state.single ? row : [row],
     count: 1,
@@ -81,17 +84,21 @@ export function readOnlySupabaseClient(
           return (resolve: (value: unknown) => void) =>
             resolve(readResult(state, options));
         }
+
         if (typeof prop === "symbol") return undefined;
+
         if (SUPABASE_WRITE_METHODS.has(prop)) {
           return (..._args: unknown[]) => {
             options.onWrite(`${trail}.${prop}`);
             throw new Error(`${options.writeErrorPrefix}: ${trail}.${prop}`);
           };
         }
+
         return makeProxy(`${trail}.${prop}`, state, prop);
       },
       apply(_target, _thisArg, args: unknown[]) {
         const name = typeof args[0] === "string" ? args[0] : "";
+
         const next: ChainState = {
           migrations:
             state.migrations ||
@@ -100,8 +107,10 @@ export function readOnlySupabaseClient(
           single:
             state.single || lastProp === "single" || lastProp === "maybeSingle",
         };
+
         return makeProxy(`${trail}()`, next);
       },
     });
+
   return makeProxy("client", { migrations: false, single: false });
 }

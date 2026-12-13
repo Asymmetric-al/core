@@ -8,6 +8,7 @@ import type * as AuthModule from "@asym/auth/context";
 import { membershipsForRole } from "../../../../fixtures/auth-memberships";
 
 const ASSET_ID = "88888888-8888-4888-8888-888888888888";
+
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   client: vi.fn(),
@@ -16,10 +17,12 @@ const h = vi.hoisted(() => ({
   issueSignedUpload: vi.fn(),
   finalizeMediaUpload: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -27,6 +30,7 @@ vi.mock(
     createRequestSessionClient: h.client,
   }),
 );
+
 vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: h.issueSignedUpload,
   finalizeMediaUpload: h.finalizeMediaUpload,
@@ -45,6 +49,7 @@ const MiB = 1024 * 1024;
 function webp(size: number) {
   const bytes = new Uint8Array(size);
   bytes.set(Buffer.from("RIFF\0\0\0\0WEBP", "latin1"));
+
   return new File([bytes], "crop.webp", { type: "image/webp" });
 }
 
@@ -55,6 +60,7 @@ async function encodedForm(file: File) {
   form.set("path", "avatars");
   form.set("bucket", "profiles");
   const encoded = new Request(URL, { method: "POST", body: form });
+
   return {
     bytes: new Uint8Array(await encoded.arrayBuffer()),
     contentType: encoded.headers.get("content-type")!,
@@ -65,6 +71,7 @@ async function encodedForm(file: File) {
 function trackedStream(totalBytes: number, chunkBytes = MiB) {
   const stats = { pulled: 0, cancelled: false };
   let remaining = totalBytes;
+
   const stream = new ReadableStream<Uint8Array>(
     {
       pull(controller) {
@@ -80,6 +87,7 @@ function trackedStream(totalBytes: number, chunkBytes = MiB) {
     },
     { highWaterMark: 0 },
   );
+
   return { stream, stats };
 }
 
@@ -115,6 +123,7 @@ beforeEach(() => {
     if (name === "start_donor_avatar_upload") {
       return { data: { asset_id: ASSET_ID }, error: null };
     }
+
     return { data: null, error: null };
   });
   h.issueSignedUpload.mockResolvedValue({
@@ -141,6 +150,7 @@ beforeEach(() => {
     },
   });
 });
+
 afterEach(() => vi.restoreAllMocks());
 
 describe("#2308 upload body cap", () => {
@@ -154,6 +164,7 @@ describe("#2308 upload body cap", () => {
 
   it("returns 413 for an over-limit Content-Length without reading the body", async () => {
     const { stream, stats } = trackedStream(64 * MiB);
+
     const request = upload(stream, {
       "content-type": MULTIPART,
       "content-length": String(MAX_UPLOAD_BODY_BYTES + 1),
@@ -170,6 +181,7 @@ describe("#2308 upload body cap", () => {
     "aborts an oversized stream with 413 when Content-Length is %s",
     async (_label, lengthHeader: Record<string, string>) => {
       const { stream, stats } = trackedStream(64 * MiB);
+
       const request = upload(stream, {
         "content-type": MULTIPART,
         ...lengthHeader,
@@ -183,9 +195,11 @@ describe("#2308 upload body cap", () => {
 
   it("reads a body of exactly the limit and rejects one byte more", async () => {
     const atLimit = trackedStream(MAX_UPLOAD_BODY_BYTES, 64 * 1024);
+
     const atLimitResponse = await POST(
       upload(atLimit.stream, { "content-type": MULTIPART }),
     );
+
     // Not multipart, so it fails to parse; the cap did not reject it.
     expect(atLimitResponse.status).toBe(400);
     expect(atLimit.stats.pulled).toBe(MAX_UPLOAD_BODY_BYTES);
@@ -205,7 +219,9 @@ describe("#2308 upload body cap", () => {
       const { bytes, contentType } = await encodedForm(
         webp(MAX_PROFILE_IMAGE_BYTES),
       );
+
       const headers: Record<string, string> = { "content-type": contentType };
+
       if (withLength) headers["content-length"] = String(bytes.byteLength);
 
       const response = await POST(upload(bytes, headers));
@@ -221,6 +237,7 @@ describe("#2308 upload body cap", () => {
     const { bytes, contentType } = await encodedForm(
       webp(MAX_PROFILE_IMAGE_BYTES + 1),
     );
+
     expect(bytes.byteLength).toBeLessThanOrEqual(MAX_UPLOAD_BODY_BYTES);
 
     await expect413(

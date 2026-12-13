@@ -16,6 +16,7 @@ import { MotionPreset } from "../../../../packages/ui/components/primitives/moti
 const ANSWER = "Every gift is received and receipted.";
 
 let root: Root | undefined;
+
 afterEach(async () => {
   await act(async () => root?.unmount());
   root = undefined;

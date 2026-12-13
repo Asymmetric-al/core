@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const read = (path: string) => readFileSync(path, "utf8");
+
 const runtimeRows = (app: string, path: string) =>
   read("docs/guides/architecture/runtime-map.md")
     .split("\n")
@@ -64,6 +65,7 @@ describe("WP7 2a: the missionary's editor uploads move to custody and its update
     const moderation = read(
       "apps/admin/app/(app)/feed/content-moderation-page-client.tsx",
     );
+
     expect(moderation).toContain("<PostContent value={post.content} />");
     expect(moderation).not.toContain("<RichTextViewer value={post.content}");
     const review = read("apps/admin/app/(app)/feed/update-review-controls.tsx");

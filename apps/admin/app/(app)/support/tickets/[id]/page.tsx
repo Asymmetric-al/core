@@ -166,6 +166,7 @@ export default async function SupportTicketDetailPage({
 }: SupportTicketDetailPageProps) {
   const { id } = await params;
   let model;
+
   try {
     model = await loadSupportTicketDetail(id);
   } catch (error) {
@@ -193,6 +194,7 @@ export default async function SupportTicketDetailPage({
       </SupportTicketStatusPage>
     );
   }
+
   const { ticket } = model;
 
   if (!ticket) {
@@ -202,6 +204,7 @@ export default async function SupportTicketDetailPage({
   const contact = ticket.contactId
     ? model.contacts.find((item) => item.id === ticket.contactId)
     : undefined;
+
   const queue = model.queues.find((item) => item.id === ticket.queueId);
 
   return (

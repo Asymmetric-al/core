@@ -44,6 +44,7 @@ describe("shared Base UI controls", () => {
     const ref = createRef<HTMLButtonElement>();
     const renderedRef = createRef<HTMLButtonElement>();
     const onClick = vi.fn();
+
     const { rerender } = render(
       <Button
         ref={ref}
@@ -55,6 +56,7 @@ describe("shared Base UI controls", () => {
         Save
       </Button>,
     );
+
     const button = screen.getByRole("button", { name: "Save" });
     expect(button.className).toContain("button-enabled");
     expect(ref.current).toBe(button);
@@ -117,6 +119,7 @@ describe("shared Base UI controls", () => {
         </ToggleGroup>
       </>,
     );
+
     for (const [role, name] of [
       ["checkbox", "Consent"],
       ["switch", "Alerts"],
@@ -128,13 +131,16 @@ describe("shared Base UI controls", () => {
       expect(control.classList.contains("checked")).toBe(true);
       expect(control.getAttribute("aria-checked")).toBe("true");
     }
+
     expect(screen.getByRole("radiogroup").className).toContain("radio-root");
+
     for (const name of ["Bold", "Left"]) {
       const control = screen.getByRole("button", { name });
       expect(control.className).toContain("released");
       fireEvent.click(control);
       expect(control.className).toContain("pressed");
     }
+
     expect(
       screen.getByRole("group", { name: "Alignment" }).className,
     ).toContain("toggle-root");
@@ -160,6 +166,7 @@ describe("shared Base UI controls", () => {
     const { rerender } = render(
       <Slider defaultValue={20} thumbProps={{ "aria-label": "Volume" }} />,
     );
+
     expect(screen.getAllByRole("slider")).toHaveLength(1);
     expect(
       screen
@@ -212,6 +219,7 @@ describe("shared Base UI controls", () => {
         className={(state) => state.status}
       />,
     );
+
     expect(screen.getByRole("progressbar").className).toContain("progressing");
     expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe(
       "30",
@@ -261,10 +269,13 @@ describe("shared Base UI controls", () => {
 });
 
 type PlanRow = { plan: string | null };
+
 const planColumns: ColumnDef<PlanRow>[] = [
   { accessorKey: "plan", meta: { label: "Plan" } },
 ];
+
 const planData: PlanRow[] = [{ plan: "p" }];
+
 function SelectCellFixture({
   onValueChange,
 }: {
@@ -275,8 +286,10 @@ function SelectCellFixture({
     data: planData,
     columns: planColumns,
   });
+
   const row = table.getRowModel().rows[0]!;
   const cell = row.getAllCells()[0]! as Cell<PlanRow, string | null>;
+
   return (
     <SelectCell
       value="p"
@@ -300,6 +313,7 @@ function Fields() {
       alerts: false,
     },
   });
+
   return (
     <form onSubmit={(event) => event.preventDefault()}>
       <form.AppField
@@ -339,6 +353,7 @@ function NumberForm({ allowEmpty = false }: { allowEmpty?: boolean }) {
   const form = useAsymForm({
     defaultValues: { amount: 5 as number | undefined },
   });
+
   return (
     <form>
       <form.AppField name="amount">
@@ -364,6 +379,7 @@ function NumberForm({ allowEmpty = false }: { allowEmpty?: boolean }) {
 
 function SubmissionForm({ onSubmit }: { onSubmit: () => Promise<void> }) {
   const form = useAsymForm({ defaultValues: { name: "Conrad" }, onSubmit });
+
   return (
     <form.AppForm>
       <form

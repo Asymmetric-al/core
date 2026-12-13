@@ -5,6 +5,7 @@ const h = vi.hoisted(() => ({ settings: vi.fn() }));
 vi.mock("../../../packages/api/src/email/sender-secrets", () => ({
   readSystemTenantSender: h.settings,
 }));
+
 vi.mock("../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: (value: string) => `plain:${value}`,
 }));
@@ -36,6 +37,7 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
       fromName: "Give Hope",
       replyTo: null,
     });
+
     for (const missing of [
       { is_connected: false },
       { domain_authenticated: false },
@@ -45,6 +47,7 @@ describe("AL-2671 N4 2a: auth mail goes only from the organization's own ready s
       h.settings.mockResolvedValue({ ...READY, ...missing });
       expect(await readAuthSender("t"), JSON.stringify(missing)).toBeNull();
     }
+
     h.settings.mockResolvedValue(null);
     expect(await readAuthSender("t")).toBeNull();
   });

@@ -19,12 +19,16 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
+
 const NO_SECOND_FACTOR =
   "platform: a platform command needs a session verified with a second factor";
+
 const NOT_REQUEST_TENANT =
   "platform: the organization asked for must be the request's own organization";
+
 const NO_STAFF_ROW =
   "platform: the request has no live staff assignment of the caller in this organization";
+
 const BAD_LIMIT = "platform: the history limit must be from 1 to 200";
 
 const OPERATORS = {
@@ -73,6 +77,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx(fn: () => Promise<void>) {
       id = fixtureIds();
+
       for (const k of [
         ...Object.keys(OPERATORS),
         "TC",
@@ -91,6 +96,7 @@ describe.skipIf(!ADMIN_URL)(
       const q = (k: string) => `'${id[k]}'`;
       const ops = Object.keys(OPERATORS).map(q).join(", ");
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await db.query(`
@@ -163,11 +169,13 @@ describe.skipIf(!ADMIN_URL)(
 
     async function accepted(tenant: string, profile: string) {
       await db.query("savepoint accepts");
+
       try {
         await db.query(
           "select public.assert_eve_launch_profile($1, $2, 'super_admin')",
           [id[tenant], id[profile]],
         );
+
         return true;
       } catch {
         return false;
@@ -184,6 +192,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const people = [...USERS, ...Object.keys(OPERATORS)];
         const accepts: string[] = [];
+
         for (const p of people) if (await accepted("TA", p)) accepts.push(p);
         expect(listed.map((o) => keyOf(o.id)).sort()).toEqual(accepts.sort());
         expect(accepts.sort()).toEqual(["OW", "OX"]);
@@ -212,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
           [{ "x-asym-tenant": "not-a-uuid" }, "TA"],
           [{ "x-asym-tenant": `${id.TA}x` }, "TA"],
         ];
+
         for (const [headers, asked] of cases) {
           const out = await operators("OX", asked, headers);
           const what = `${JSON.stringify(headers)} asking for ${asked}`;
@@ -221,10 +231,12 @@ describe.skipIf(!ADMIN_URL)(
             NOT_REQUEST_TENANT,
           ]);
         }
+
         for (const value of [id.TA!.toUpperCase(), ` ${id.TA} `]) {
           const out = await operators("OX", "TA", { "x-asym-tenant": value });
           expect([value, out.code]).toEqual([value, null]);
         }
+
         const inB = await operators("OX", "TB", scopedTo("TB"));
         expect(inB.code).toBeNull();
         expect(
@@ -273,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
             NO_STAFF_ROW,
           ],
         ];
+
         for (const [what, call, message] of refusals) {
           const out = await call();
           expect([what, out.code, out.message]).toEqual([
@@ -281,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
             message,
           ]);
         }
+
         for (const [what, out] of [
           [
             "anon, picker",
@@ -305,6 +319,7 @@ describe.skipIf(!ADMIN_URL)(
             expect.stringMatching(/^permission denied for function /),
           ]);
         }
+
         const nobody = await history(null, "50");
         expect(nobody.code).toBe("42501");
       }));
@@ -315,6 +330,7 @@ describe.skipIf(!ADMIN_URL)(
           ...scopedTo("TA"),
           "x-asym-assignment": id[row] ?? row,
         });
+
         const noRow = await operators("OX", "TC", scopedTo("TC"));
         expect([noRow.code, noRow.message]).toEqual(["42501", NO_STAFF_ROW]);
 
@@ -345,6 +361,7 @@ describe.skipIf(!ADMIN_URL)(
             "update public.tenants set status = $1 where id = $2",
             [status, id.TA],
           );
+
           for (const headers of [scopedTo("TA"), named("mOxA")]) {
             const refused = await operators("OX", "TA", headers);
             expect([status, refused.code, refused.message]).toEqual([
@@ -353,6 +370,7 @@ describe.skipIf(!ADMIN_URL)(
               NO_STAFF_ROW,
             ]);
           }
+
           await db.query(
             "update public.tenants set status = 'active' where id = $1",
             [id.TA],
@@ -396,6 +414,7 @@ describe.skipIf(!ADMIN_URL)(
                 { sub: "OX", aal: "aal2" },
                 `select public.${fn}() as r`,
               );
+
               return out.code
                 ? {
                     data: null,
@@ -405,6 +424,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           },
         });
+
         expect(confirmed).toBe(false);
       }));
 
@@ -439,6 +459,7 @@ describe.skipIf(!ADMIN_URL)(
             action: "retention.expire",
           });
         }
+
         const one = await history("OX", "1");
         expect(
           (one.rows[0]!.r as Array<{ id: string }>).map((r) => keyOf(r.id)),
@@ -472,14 +493,17 @@ describe.skipIf(!ADMIN_URL)(
                             to_regprocedure('platform.eve_history(integer)'),
                             to_regprocedure('public.platform_eve_history(integer)'))`,
         );
+
         const rows = [...r.rows].sort((a, b) =>
           a.fn < b.fn ? -1 : a.fn > b.fn ? 1 : 0,
         );
+
         const common = {
           owner: "postgres",
           config: ['search_path=""'],
           grantees: ["authenticated"],
         };
+
         expect(rows).toEqual([
           {
             fn: "platform.eve_history(integer)",

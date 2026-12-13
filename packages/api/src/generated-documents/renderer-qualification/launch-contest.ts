@@ -821,24 +821,36 @@ export interface Phase18ContestFreezeInput {
 
 function deepFreezeProtocol<T>(value: T): T {
   if (typeof value !== "object" || value === null) return value;
+
   for (const child of Object.values(value as Record<string, unknown>)) {
     deepFreezeProtocol(child);
   }
+
   return Object.freeze(value);
 }
 
 // Protocol tables are the validation baseline. Freeze them at module load so
 // in-place mutation cannot rewrite the approved contest definitions.
 deepFreezeProtocol(OPEN_CASE_DEFINITIONS);
+
 deepFreezeProtocol(HELD_BACK_CASE_DEFINITIONS);
+
 deepFreezeProtocol(PHASE_18_QUALIFICATION_GATES);
+
 deepFreezeProtocol(PHASE_18_SCORE_DIMENSIONS);
+
 deepFreezeProtocol(PHASE_18_SCORING_RULES);
+
 deepFreezeProtocol(PHASE_18_OPERATIONAL_SUITES);
+
 deepFreezeProtocol(PHASE_18_EVIDENCE_RULES);
+
 deepFreezeProtocol(PHASE_18_BUDGET_DEFINITIONS);
+
 deepFreezeProtocol(PHASE_18_VALIDATION_TOOLS);
+
 deepFreezeProtocol(PHASE_18_REQUALIFICATION_TRIGGERS);
+
 deepFreezeProtocol(PHASE_18_STOP_CONDITIONS);
 
 /**
@@ -895,6 +907,7 @@ export function buildPhase18RendererContestInput(
 
   const validators = PHASE_18_VALIDATION_TOOLS.map((tool) => {
     const artifactPins = input.validator_artifact_pins?.[tool.name];
+
     return {
       ...tool,
       executable_digest: artifactPins?.executable_digest ?? "",

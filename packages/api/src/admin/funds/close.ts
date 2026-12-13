@@ -15,6 +15,7 @@ export const POST = withOperation(
   async ({ auth, request, sessionClient, requestId }, routeContext) => {
     try {
       const fundId = await extractFundId(routeContext);
+
       if (!UUID_PATTERN.test(fundId)) {
         return noStoreJson(
           { error: "Valid fundId is required.", requestId },
@@ -24,6 +25,7 @@ export const POST = withOperation(
 
       const rawBody = await ensureJsonBody(request);
       const parsed = closeFundBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return noStoreJson(
           {
@@ -36,6 +38,7 @@ export const POST = withOperation(
       }
 
       const reason = isValidRequiredReason(parsed.data.reason);
+
       if (!reason.ok) {
         return noStoreJson(
           {
@@ -48,6 +51,7 @@ export const POST = withOperation(
       }
 
       const client = sessionClient as unknown as OrganizationFundSessionClient;
+
       const { data, error } = await client.rpc("close_organization_fund", {
         p_tenant_id: auth.tenantId,
         p_fund_id: fundId,

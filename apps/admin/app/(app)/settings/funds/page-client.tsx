@@ -72,6 +72,7 @@ import {
 import { RESTRICTION_CLASS_LABELS } from "@/features/mission-control/components/organization-fund-shortcuts";
 
 const TITLE = "Funds";
+
 const DESCRIPTION =
   "Your organization’s own funds: what donors see about each, and the shortcuts staff use.";
 
@@ -153,6 +154,7 @@ function ChoiceGroup<T extends string>({
   disabled?: boolean;
 }) {
   const baseId = useId();
+
   return (
     <fieldset className="flex flex-col gap-2">
       <legend className="text-sm font-medium">{legend}</legend>
@@ -192,12 +194,14 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
   const inFlightRef = useRef(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
+
   const run = async (action: () => Promise<unknown>, success: string) => {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     setPending(true);
     setError(null);
     let done = false;
+
     try {
       await action();
       done = true;
@@ -208,9 +212,11 @@ function useSubmission(onSettled: Settle, onDone: () => void) {
       await onSettled();
       inFlightRef.current = false;
       setPending(false);
+
       if (done) onDone();
     }
   };
+
   return { error, inFlightRef, pending, run };
 }
 
@@ -229,10 +235,13 @@ function FundFormDialog({
   const noteHintId = useId();
   const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(fund?.name ?? "");
+
   const [restrictionClass, setRestrictionClass] =
     useState<FundRestrictionClass>(fund?.restriction_class ?? "unrestricted");
+
   const [publicVisibility, setPublicVisibility] =
     useState<FundVisibility>("hidden");
+
   const [publicNote, setPublicNote] = useState(fund?.public_note ?? "");
   const [nameMissing, setNameMissing] = useState(false);
   const submission = useSubmission(onSettled, onClose);
@@ -240,11 +249,14 @@ function FundFormDialog({
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const trimmed = name.trim();
+
     if (!trimmed) {
       setNameMissing(true);
       nameRef.current?.focus();
+
       return;
     }
+
     const note = publicNote.trim() ? publicNote.trim() : null;
     void submission.run(
       () =>
@@ -366,21 +378,27 @@ function VisibilityDialog({
 }) {
   const reasonId = useId();
   const reasonErrorId = useId();
+
   const [visibility, setVisibility] = useState<FundVisibility>(
     fund.public_visibility,
   );
+
   const [reason, setReason] = useState("");
   const [reasonMissing, setReasonMissing] = useState(false);
   const submission = useSubmission(onSettled, onClose);
+
   const needsReason =
     fund.public_visibility === "listed" && visibility === "hidden";
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (needsReason && trimmedLength(reason) < 3) {
       setReasonMissing(true);
+
       return;
     }
+
     const trimmed = reason.trim();
     void submission.run(
       () =>
@@ -493,8 +511,10 @@ function CloseFundDialog({
   const handleClose = () => {
     if (trimmedLength(reason) < 3) {
       setReasonMissing(true);
+
       return;
     }
+
     void submission.run(
       () => closeOrganizationFund(fund.id, reason.trim()),
       `${fund.name} is closed.`,
@@ -565,9 +585,11 @@ function useShortcuts(funds: readonly OrganizationFund[], onSettled: Settle) {
   const pinnedIds = pinnedFunds(funds).map((fund) => fund.id);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
+
   const save = async (fundIds: string[]) => {
     setPending(true);
     setError(null);
+
     try {
       await setOrganizationFundShortcuts(fundIds);
     } catch (caught) {
@@ -577,14 +599,17 @@ function useShortcuts(funds: readonly OrganizationFund[], onSettled: Settle) {
       setPending(false);
     }
   };
+
   const move = (fundId: string, offset: -1 | 1) => {
     const from = pinnedIds.indexOf(fundId);
     const to = from + offset;
+
     if (from < 0 || to < 0 || to >= pinnedIds.length) return;
     const next = [...pinnedIds];
     [next[from], next[to]] = [next[to] as string, next[from] as string];
     void save(next);
   };
+
   return {
     atLimit: pinnedIds.length >= ORGANIZATION_FUND_SHORTCUT_LIMIT,
     error,
@@ -608,6 +633,7 @@ function ShortcutsSection({
 }) {
   const headingId = useId();
   const pinned = pinnedFunds(funds);
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -709,6 +735,7 @@ function FundsSection({
   const headingId = useId();
   const [dialog, setDialog] = useState<FundDialog>(null);
   const closeDialog = () => setDialog(null);
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -727,6 +754,7 @@ function FundsSection({
       <ul aria-label="Organization funds" className="flex flex-col gap-3">
         {funds.map((fund) => {
           const pinned = shortcuts.pinnedIds.includes(fund.id);
+
           return (
             <li key={fund.id}>
               <Item variant="outline">
@@ -846,6 +874,7 @@ function FundsLoaded({
   onSettled: Settle;
 }) {
   const shortcuts = useShortcuts(funds, onSettled);
+
   return (
     <div className="flex flex-col gap-8">
       <ShortcutsSection funds={funds} shortcuts={shortcuts} />
@@ -856,10 +885,12 @@ function FundsLoaded({
 
 function FundsScreen() {
   const queryClient = useQueryClient();
+
   const query = useQuery({
     queryKey: ORGANIZATION_FUNDS_LIST_QUERY_KEY,
     queryFn: ({ signal }) => loadOrganizationFunds(signal),
   });
+
   const refresh = useCallback(
     () =>
       queryClient.invalidateQueries({
@@ -871,6 +902,7 @@ function FundsScreen() {
   if (isNoAccessError(query.error)) return <FundsNoAccess />;
 
   let body: React.ReactNode;
+
   if (query.data) {
     body = <FundsLoaded funds={query.data} onSettled={refresh} />;
   } else if (query.isError) {
@@ -904,8 +936,10 @@ function FundsScreen() {
 
 export default function FundsPage() {
   const { capabilities } = useMC();
+
   if (!capabilities.includes("contributions.manage_settings")) {
     return <FundsNoAccess />;
   }
+
   return <FundsScreen />;
 }

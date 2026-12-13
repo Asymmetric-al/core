@@ -58,6 +58,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
+
     // UWS: development staff in TA (wsA) and finance staff in TB (wsB), and a
     // donor in TB (wsDon). UB, from the shared fixture, is finance staff in TB.
     for (const key of ["UWS", "wsA", "wsB", "wsDon"]) id[key] = randomUUID();
@@ -77,6 +78,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         const q = (k: string) => `'${id[k]}'`;
@@ -101,7 +103,9 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UWS" },
           "select a.*, to_json(a.updated_at) #>> '{}' as updated_at from public.current_user_assignments() a",
         );
+
         if (r.code) throw new Error(r.message);
+
         return r.rows as never;
       },
     };
@@ -132,6 +136,7 @@ describe.skipIf(!ADMIN_URL)(
         },
         rpc: async (fn: string) => {
           if (fn !== "current_user_assignments") throw new Error(fn);
+
           try {
             return { data: await reader.listActiveAssignments(), error: null };
           } catch (error) {
@@ -144,6 +149,7 @@ describe.skipIf(!ADMIN_URL)(
     });
 
     const store = new Map<string, Record<string, unknown>>();
+
     const payload = {
       find: async (options: {
         collection: string;
@@ -152,6 +158,7 @@ describe.skipIf(!ADMIN_URL)(
         const [[field, condition]] = Object.entries(options.where ?? {}) as [
           [string, { equals?: unknown }],
         ];
+
         return {
           docs: [...store.values()].filter(
             (doc) =>
@@ -166,7 +173,9 @@ describe.skipIf(!ADMIN_URL)(
           collection: options.collection,
           ...options.data,
         };
+
         store.set(`${options.collection}:${doc.id}`, doc);
+
         return doc;
       },
       update: async (options: {
@@ -177,6 +186,7 @@ describe.skipIf(!ADMIN_URL)(
         const key = `${options.collection}:${options.id}`;
         const doc = { ...store.get(key), ...options.data };
         store.set(key, doc);
+
         return doc;
       },
     };
@@ -184,6 +194,7 @@ describe.skipIf(!ADMIN_URL)(
     /** Who Payload's strategy signs in for this cookie, or why it refuses. */
     async function signIn(value: string | null) {
       const req = { method: "GET", context: {} as Record<string, unknown> };
+
       const { user } = await strategy.authenticate({
         headers: new Headers({
           cookie: value ? `sb=1; ${WEB_STUDIO_TENANT_COOKIE}=${value}` : "sb=1",
@@ -191,6 +202,7 @@ describe.skipIf(!ADMIN_URL)(
         payload,
         req,
       } as never);
+
       return user
         ? keyOf((user as { tenantId?: string }).tenantId)
         : `refused: ${readWebStudioRefusal(req)}`;
@@ -199,11 +211,14 @@ describe.skipIf(!ADMIN_URL)(
     /** What the admin proxy and the Web Studio layout decide for this cookie. */
     async function decide(value: string | null) {
       const read = await readActiveAssignments(id.UWS!, reader);
+
       if (!read.ok) throw new Error("rows unreadable");
+
       const decision = decideWebStudioAccess({
         assignments: read.assignments,
         cookie: await readWebStudioCookie(value, SECRET),
       });
+
       return decision.kind === "allow"
         ? Object.keys(id).find(
             (k) => id[k] === decision.assignment.assignmentId,
@@ -270,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
         ]) {
           expect(await signIn(value)).toBe("refused: no_selection");
         }
+
         for (const value of [
           await cookie("TB", "mB"),
           await cookie("TB", "wsDon"),

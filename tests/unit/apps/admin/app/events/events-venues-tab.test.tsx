@@ -2,7 +2,9 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import Events from "../../../../../../apps/admin/app/(app)/events/page-client";
+
 afterEach(cleanup);
+
 it("explains the unavailable event connection without fake metrics or attendees", () => {
   render(<Events />);
   expect(

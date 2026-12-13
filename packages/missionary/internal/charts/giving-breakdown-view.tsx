@@ -1,4 +1,5 @@
 "use client";
+
 import { useReducedMotion } from "@asym/lib/motion";
 import {
   ChartContainer,
@@ -27,6 +28,7 @@ import {
 import type { useDonationMetrics } from "@asym/lib/hooks";
 import type { ChartConfig } from "@asym/ui/components/shadcn/chart";
 import type { XAxisTickContentProps } from "recharts";
+
 const chartConfig = {
   recurring: {
     label: "Recurring",
@@ -41,13 +43,17 @@ const chartConfig = {
     color: "var(--chart-3)",
   },
 } satisfies ChartConfig;
+
 const CORNER_RADIUS = 4;
+
 type DonationBarKey = "recurring" | "oneTime" | "offline";
+
 interface MonthlyData {
   recurring: number;
   oneTime: number;
   offline: number;
 }
+
 interface RenderableBarGeometry {
   x: number;
   y: number;
@@ -56,6 +62,7 @@ interface RenderableBarGeometry {
   fill?: string;
   payload?: MonthlyData;
 }
+
 function readRenderableBarGeometry(
   props: unknown,
 ): RenderableBarGeometry | null {
@@ -76,6 +83,7 @@ function readRenderableBarGeometry(
 
   return { x, y, width, height, fill, payload };
 }
+
 function stackedBarAmounts(payload: MonthlyData | undefined) {
   return {
     recurring: payload?.recurring ?? 0,
@@ -83,6 +91,7 @@ function stackedBarAmounts(payload: MonthlyData | undefined) {
     offline: payload?.offline ?? 0,
   };
 }
+
 function stackedBarIsBottom(
   dataKey: DonationBarKey,
   payload: MonthlyData | undefined,
@@ -98,10 +107,12 @@ function stackedBarIsBottom(
       return recurring === 0 && oneTime === 0;
     default: {
       const exhaustive: never = dataKey;
+
       return exhaustive;
     }
   }
 }
+
 function stackedBarIsTop(
   dataKey: DonationBarKey,
   payload: MonthlyData | undefined,
@@ -117,13 +128,16 @@ function stackedBarIsTop(
       return oneTime === 0 && offline === 0;
     default: {
       const exhaustive: never = dataKey;
+
       return exhaustive;
     }
   }
 }
+
 function clampCornerRadius(radius: number, width: number, height: number) {
   return Math.min(radius, width / 2, height / 2);
 }
+
 function roundedStackedBarPath(
   dataKey: DonationBarKey,
   bar: RenderableBarGeometry,
@@ -155,9 +169,11 @@ function roundedStackedBarPath(
       Z
     `;
 }
+
 function createRoundedBarShape(dataKey: DonationBarKey) {
   function RoundedBar(props: unknown): React.ReactElement {
     const bar = readRenderableBarGeometry(props);
+
     if (!bar) {
       return React.createElement(React.Fragment);
     }
@@ -167,14 +183,17 @@ function createRoundedBarShape(dataKey: DonationBarKey) {
 
   return RoundedBar;
 }
+
 const RecurringBarShape = createRoundedBarShape("recurring");
 const OneTimeBarShape = createRoundedBarShape("oneTime");
 const OfflineBarShape = createRoundedBarShape("offline");
+
 export function formatAxisMoney(value: number, currency: string) {
   return formatCurrencyFromCents(Math.round(value), currency);
 }
 
 const SERIES: DonationBarKey[] = ["recurring", "oneTime", "offline"];
+
 const SHAPES = {
   recurring: RecurringBarShape,
   oneTime: OneTimeBarShape,
@@ -182,10 +201,13 @@ const SHAPES = {
 };
 
 const SHORT_MONTH = new Intl.DateTimeFormat("en-US", { month: "short" });
+
 const SHORT_MONTHS = Array.from({ length: 12 }, (_, index) =>
   SHORT_MONTH.format(new Date(2000, index, 1)),
 );
+
 const MONTH_NAME = new Intl.DateTimeFormat("en-US", { month: "long" });
+
 const MONTH_AND_YEAR = new Intl.DateTimeFormat("en-US", {
   month: "long",
   year: "numeric",
@@ -194,8 +216,10 @@ const MONTH_AND_YEAR = new Intl.DateTimeFormat("en-US", {
 /** "Oct" of 2025 as "October 2025", or "October" without a year. */
 function fullMonthName(month: string, year?: number) {
   const index = SHORT_MONTHS.indexOf(month);
+
   if (index === -1) return year ? `${month} ${year}` : month;
   const date = new Date(year || 2000, index, 1);
+
   return (year ? MONTH_AND_YEAR : MONTH_NAME).format(date);
 }
 
@@ -221,10 +245,12 @@ function GivingByMonthTable({
 }) {
   const first = rows[0];
   const last = rows.at(-1);
+
   const period =
     first && last
       ? `, ${fullMonthName(first.month, first.year)} to ${fullMonthName(last.month, last.year)}`
       : "";
+
   return (
     // A table grows to fit its content whatever its width, so the hidden
     // wrapper does the clipping; sr-only on the table could widen the page.
@@ -269,43 +295,56 @@ export default function GivingBreakdownView({
   currency: string;
 }) {
   const reduceMotion = useReducedMotion();
+
   if (!moneyCurrency(currency)) return <p>{MONEY_UNAVAILABLE}</p>;
+
   const canCompareCommitments =
     moneyCurrency(committedCurrency) === moneyCurrency(currency) &&
     committedCents != null &&
     Number.isSafeInteger(committedCents) &&
     committedCents >= 0;
+
   // Only series with gifts get a bar and a legend entry.
   const series = SERIES.filter((key) =>
     monthlyBreakdown.some((month) => month[key] > 0),
   );
+
   const lastIndex = monthlyBreakdown.length - 1;
+
   // The table names each month in full, with its year once they span two.
   const spansYears =
     new Set(monthlyBreakdown.map((month) => month.year)).size > 1;
+
   // The current month is still in progress, so it reads "so far".
   const data = monthlyBreakdown.map((month, index) => {
     const soFar = index === lastIndex ? " (so far)" : "";
     const name = month.year ? `${month.month} ${month.year}` : month.month;
+
     const monthName = fullMonthName(
       month.month,
       spansYears ? month.year : undefined,
     );
+
     return {
       ...month,
       label: `${name}${soFar}`,
       monthName: `${monthName}${soFar}`,
     };
   });
+
   // The first month and each January show the year underneath ("’26"), so
   // every label stays as narrow as the month and none are dropped for room.
   const yearUnder = (index: number) => {
     const point = data[index];
+
     if (!point?.year || (index !== 0 && point.month !== "Jan")) return null;
+
     return `’${String(point.year).slice(2)}`;
   };
+
   const monthTick = ({ x, y, payload, index }: XAxisTickContentProps) => {
     const year = yearUnder(index);
+
     return (
       <text
         x={x}
@@ -324,6 +363,7 @@ export default function GivingBreakdownView({
       </text>
     );
   };
+
   return (
     <>
       <div className="h-64 w-full min-w-0 sm:h-72">

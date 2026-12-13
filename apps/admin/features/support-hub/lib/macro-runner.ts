@@ -128,9 +128,11 @@ export async function runSupportMacro({
   stopOnError = false,
 }: RunMacroOptions): Promise<MacroRunResult> {
   const outcomes: MacroActionOutcome[] = [];
+
   const actor = actorAgent
     ? toSupportParticipant(actorAgent)
     : SUPPORT_SYSTEM_PARTICIPANT;
+
   const conversationId = conversation.id;
 
   for (const [index, action] of macro.actions.entries()) {
@@ -149,6 +151,7 @@ export async function runSupportMacro({
           verb = "set_status";
           break;
         }
+
         case "set_priority": {
           await mutations.setPriority({
             conversationId,
@@ -158,13 +161,16 @@ export async function runSupportMacro({
           verb = "set_priority";
           break;
         }
+
         case "assign_agent": {
           const assignee = lookup.findAgent(action.agentId);
+
           if (!assignee) {
             status = "skipped";
             message = `${actor.name} ran "${macro.name}": skipped assignment — unknown agent.`;
             break;
           }
+
           await mutations.assign({
             conversationId,
             assigneeAgentId: assignee.id,
@@ -173,6 +179,7 @@ export async function runSupportMacro({
           verb = "assigned";
           break;
         }
+
         case "assign_team": {
           // Team assignment lands with the inbox-settings phase; today we
           // record the intent so agents can audit attempted runs.
@@ -180,14 +187,17 @@ export async function runSupportMacro({
           message = `${actor.name} ran "${macro.name}": skipped team assignment — team routing lands in a later phase.`;
           break;
         }
+
         case "add_label":
         case "remove_label": {
           const label = lookup.findLabel(action.labelId);
+
           if (!label) {
             status = "skipped";
             message = `${actor.name} ran "${macro.name}": skipped label change — unknown label.`;
             break;
           }
+
           await mutations.toggleLabel({
             conversationId,
             labelId: label.id,
@@ -199,10 +209,12 @@ export async function runSupportMacro({
           } label ${label.name}.`;
           break;
         }
+
         case "snooze": {
           const snoozedUntil = new Date(
             Date.now() + action.hours * HOUR_MS,
           ).toISOString();
+
           await mutations.snooze({
             conversationId,
             snoozedUntil,
@@ -211,24 +223,30 @@ export async function runSupportMacro({
           message = `${actor.name} ran "${macro.name}": snoozed for ${action.hours}h.`;
           break;
         }
+
         case "send_canned_response": {
           const canned = lookup.findCannedResponse(action.cannedResponseId);
+
           if (!canned) {
             status = "skipped";
             message = `${actor.name} ran "${macro.name}": skipped canned response — unknown id.`;
             break;
           }
+
           const ctx = buildMergeVariableContext(conversation, actorAgent);
           const text = applyMergeVariables(canned.bodyText, ctx);
+
           const html = applyMergeVariables(
             canned.bodyHtml ?? canned.bodyText,
             ctx,
           );
+
           if (!onCannedResponseInsert) {
             status = "failed";
             message = `${actor.name} ran "${macro.name}": canned response requires an open composer.`;
             break;
           }
+
           onCannedResponseInsert({
             cannedResponse: canned,
             text,
@@ -237,12 +255,14 @@ export async function runSupportMacro({
           message = `${actor.name} ran "${macro.name}": inserted canned response "${canned.title}".`;
           break;
         }
+
         case "add_private_note": {
           if (!actorAgent) {
             status = "skipped";
             message = `${actor.name} ran "${macro.name}": skipped private note — no agent attribution.`;
             break;
           }
+
           await mutations.addPrivateNote({
             conversationId,
             authorAgentId: actorAgent.id,
@@ -252,6 +272,7 @@ export async function runSupportMacro({
           message = `${actor.name} ran "${macro.name}": added an internal note.`;
           break;
         }
+
         default: {
           const _exhaustive: never = action;
           status = "skipped";

@@ -56,11 +56,13 @@ function parseJsonLine<T>(stdout: string, stderr: string, label: string): T {
     .split("\n")
     .filter((entry) => entry.startsWith("{"))
     .at(-1);
+
   if (!line) {
     throw new Error(
       `${label} produced no JSON\nstdout:\n${stdout}\nstderr:\n${stderr}`,
     );
   }
+
   return JSON.parse(line) as T;
 }
 
@@ -106,6 +108,7 @@ interface VisitorReport {
 describe("date-only and visitor-instant formatters", () => {
   it("keeps YYYY-MM-DD on the calendar day while instants follow America/Los_Angeles", () => {
     const result = runWorker("UTC", ["--mode=visitor"]);
+
     const report = parseJsonLine<VisitorReport>(
       result.stdout,
       result.stderr,
@@ -123,6 +126,7 @@ describe("date-only and visitor-instant formatters", () => {
 describe("UTC SSR / America/Los_Angeles hydrate", () => {
   it("renders a UTC-stable snapshot even when the SSR host is Pacific", () => {
     const result = runWorker("America/Los_Angeles", ["--mode=ssr"]);
+
     const report = parseJsonLine<SsrReport>(
       result.stdout,
       result.stderr,
@@ -135,6 +139,7 @@ describe("UTC SSR / America/Los_Angeles hydrate", () => {
 
   it("hydrates UTC markup in America/Los_Angeles without mismatch, then uses visitor instants", () => {
     const ssrResult = runWorker("UTC", ["--mode=ssr"]);
+
     const ssr = parseJsonLine<SsrReport>(
       ssrResult.stdout,
       ssrResult.stderr,
@@ -147,6 +152,7 @@ describe("UTC SSR / America/Los_Angeles hydrate", () => {
     const hydrateResult = runWorker("America/Los_Angeles", ["--mode=hydrate"], {
       LOCALE_FORMAT_SSR_HTML: ssr.html,
     });
+
     const hydrate = parseJsonLine<HydrateReport>(
       hydrateResult.stdout,
       hydrateResult.stderr,

@@ -5,10 +5,15 @@ export {
   resolveActivePrincipal,
   selectAssignment,
 } from "./assignment";
+
 export type { ReadAssignmentsResult } from "./assignment";
+
 export { listE2EAuthAssignments } from "./e2e-assignments";
+
 export { AssignmentReaderError, createRpcAssignmentReader } from "./reader";
+
 export type { AssignmentRpcClient } from "./reader";
+
 export type {
   ActiveAssignment,
   AssignmentDenyReason,

@@ -24,10 +24,12 @@ const SESSION_TTL_MS = 2 * 60 * 60 * 1000;
 const MAX_BOUND_SESSIONS = 500;
 
 const pendingRequestClients = new WeakMap<Request, RequestSessionClient>();
+
 const boundAdminSnapshots = new WeakMap<
   EveSessionAuthSnapshot,
   BoundAdminSession
 >();
+
 const boundAdminSessions = new Map<string, BoundAdminSession>();
 
 let githubWorkerAdminClientProvider:
@@ -40,8 +42,10 @@ function pruneExpiredSessions(now: number): void {
       boundAdminSessions.delete(sessionId);
     }
   }
+
   while (boundAdminSessions.size > MAX_BOUND_SESSIONS) {
     const oldest = boundAdminSessions.keys().next().value;
+
     if (!oldest) break;
     boundAdminSessions.delete(oldest);
   }
@@ -59,6 +63,7 @@ export function takePendingAdminRequestClient(
 ): RequestSessionClient | undefined {
   const client = pendingRequestClients.get(request);
   pendingRequestClients.delete(request);
+
   return client;
 }
 
@@ -87,14 +92,19 @@ export function getAdminSnapshotClient(
 ): RequestSessionClient | undefined {
   if (!snapshot) return undefined;
   const entry = boundAdminSnapshots.get(snapshot);
+
   if (!entry) return undefined;
+
   if (entry.expiresAt <= Date.now()) {
     boundAdminSnapshots.delete(snapshot);
+
     return undefined;
   }
+
   if (entry.tenantId !== input.tenantId || entry.userId !== input.userId) {
     return undefined;
   }
+
   return entry.client;
 }
 
@@ -126,14 +136,19 @@ export function getAdminSessionClient(input: {
   userId: string;
 }): RequestSessionClient | undefined {
   const entry = boundAdminSessions.get(input.sessionId);
+
   if (!entry) return undefined;
+
   if (entry.expiresAt <= Date.now()) {
     boundAdminSessions.delete(input.sessionId);
+
     return undefined;
   }
+
   if (entry.tenantId !== input.tenantId || entry.userId !== input.userId) {
     return undefined;
   }
+
   return entry.client;
 }
 
@@ -153,9 +168,11 @@ export async function resolveGithubWorkerAdminClient(
   if (auth?.authenticator !== "github-webhook") {
     return null;
   }
+
   if (!githubWorkerAdminClientProvider) {
     return null;
   }
+
   return githubWorkerAdminClientProvider();
 }
 
@@ -163,6 +180,7 @@ export async function resolveSandboxBootstrapNetworkDecision(): Promise<EveSandb
   const client = githubWorkerAdminClientProvider
     ? await githubWorkerAdminClientProvider()
     : null;
+
   return resolveEveSandboxNetworkDecision(
     client ? { supabaseAdmin: client, workerMode: true } : undefined,
   );
@@ -189,6 +207,7 @@ export async function resolveEveRuntimeDbAccess(input: {
 }): Promise<EveRuntimeDbAccess | null> {
   const auth = input.auth ?? null;
   const adminIdentity = identityFromEveSessionAuthSnapshot(auth);
+
   if (adminIdentity) {
     const sessionClient =
       getAdminSnapshotClient(auth, {
@@ -207,9 +226,11 @@ export async function resolveEveRuntimeDbAccess(input: {
         tenantId: adminIdentity.tenantId,
         userId: adminIdentity.actorId,
       });
+
     if (!sessionClient) {
       return null;
     }
+
     return {
       kind: "session",
       identity: adminIdentity,
@@ -220,10 +241,13 @@ export async function resolveEveRuntimeDbAccess(input: {
 
   if (auth?.authenticator === "github-webhook") {
     const supabaseAdmin = await resolveGithubWorkerAdminClient(auth);
+
     if (!supabaseAdmin) {
       return null;
     }
+
     const identity = resolveEveSpecialistIdentity(auth);
+
     return {
       kind: "worker",
       identity,
@@ -241,15 +265,18 @@ export async function resolveSandboxClientContext(input: {
   sessionId: string;
 }) {
   const access = await resolveEveRuntimeDbAccess(input);
+
   if (!access) {
     return undefined;
   }
+
   if (access.kind === "session") {
     return {
       sessionClient: access.sessionClient,
       tenantId: access.tenantId,
     };
   }
+
   return {
     supabaseAdmin: access.supabaseAdmin,
     tenantId: access.tenantId,

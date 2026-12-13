@@ -13,6 +13,7 @@ import {
 } from "../../fixtures/quality/launcher.ts";
 
 const root = process.cwd();
+
 const workspaces = [
   "apps/admin",
   "apps/donor",
@@ -21,6 +22,7 @@ const workspaces = [
   "packages/ui",
   "packages/missionary",
 ];
+
 const appRouterRoot = (workspace: string) =>
   workspace === "apps/factory-console" ? "src/app" : "app";
 
@@ -28,24 +30,30 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
   for (const workspace of workspaces) {
     it(`preserves the TypeScript parser and all six shadcn rules for ${workspace}`, async () => {
       const workspaceRoot = path.join(root, workspace);
+
       const invocation = lintInvocation({
         rootDir: root,
         cwd: workspaceRoot,
         args: ["."],
       });
+
       expect(invocation.configFile).toBe(
         path.join(root, "tooling/quality/eslint-ui.config.mjs"),
       );
+
       const eslint = new ESLint({
         cwd: invocation.cwd,
         overrideConfigFile: invocation.configFile,
       });
+
       const effective = await eslint.calculateConfigForFile(
         path.join(workspaceRoot, "components/new-consumer.tsx"),
       );
+
       expect(effective.languageOptions.parser.meta.name).toContain(
         "typescript-eslint",
       );
+
       for (const name of [
         "no-restyle",
         "no-raw-colors",
@@ -66,6 +74,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
     beforeAll(() => {
       directory = policyFixture();
       const samples = new Map<string, string>();
+
       for (const workspace of workspaces.filter((scope) =>
         scope.startsWith("apps/"),
       )) {
@@ -83,6 +92,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
           'import Link from "next/link";\nexport const View = () => <><Link href="/">Home</Link><a href="https://example.test">External</a></>;\n',
         );
       }
+
       findings = lintSamples(directory, samples, 1);
     }, timeout);
 
@@ -116,16 +126,19 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
   )) {
     it(`preserves generated exclusions in both cwd modes for ${workspace}`, async () => {
       const workspaceRoot = path.join(root, workspace);
+
       const invocation = lintInvocation({
         rootDir: root,
         cwd: workspaceRoot,
         args: ["."],
       });
+
       for (const cwd of [workspaceRoot, invocation.cwd]) {
         const eslint = new ESLint({
           cwd,
           overrideConfigFile: invocation.configFile,
         });
+
         for (const filename of [
           "next-env.d.ts",
           "out/generated.js",
@@ -137,6 +150,7 @@ describe("workspace configuration under the standalone UI bridge and Oxlint", ()
             `${cwd}: ${filename}`,
           ).toBe(true);
         }
+
         expect(
           await eslint.isPathIgnored(path.join(workspaceRoot, "app/page.tsx")),
         ).toBe(false);

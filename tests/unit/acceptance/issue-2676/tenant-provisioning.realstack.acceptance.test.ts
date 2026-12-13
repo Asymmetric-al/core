@@ -20,29 +20,42 @@ const SEED = [
   "00000000-0000-0000-0000-000000000001",
   "00000000-0000-0000-0000-000000000002",
 ];
+
 const NO_CALLER = "platform: a platform command needs a signed-in caller";
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
+
 const NO_SECOND_FACTOR =
   "platform: a platform command needs a session verified with a second factor";
+
 const BAD_KEY =
   "platform: a provisioning key is required: not blank, no whitespace at either end, at most 200 characters";
+
 const BAD_NAME =
   "platform: the organization name must have no whitespace at either end and 1 to 160 characters";
+
 const BAD_SLUG =
   "platform: the slug must be 1 to 63 lower-case letters, digits or inner hyphens";
+
 const BAD_REASON = "platform: a reason is required";
 const BAD_EMAIL = "platform: a valid email address is required";
+
 const BAD_STAFF_ROLE =
   "platform: the first administrator's sub-role must be finance, mobilizer, development, hr or member_care";
+
 const KEY_REUSED =
   "platform: this provisioning key was used for a different request";
+
 const SLUG_TAKEN = "platform: the slug is taken";
 const HELPER_NOT_FOUND = "private: organization not found";
+
 const HELPER_BAD_NAME =
   "private: the organization name cannot name a Site or brand";
+
 const BACKFILL_REFUSAL = (n: number) =>
   `WP3a part 2 backfill preflight: organizations whose name cannot name a Site or brand=${n}`;
+
 const DENIED = "permission denied for function provision_tenant";
+
 const STAFF_ROLES = [
   "finance",
   "mobilizer",
@@ -50,6 +63,7 @@ const STAFF_ROLES = [
   "hr",
   "member_care",
 ];
+
 const TENANT_TABLES = [
   "public.sites",
   "public.site_domains",
@@ -64,6 +78,7 @@ const TENANT_TABLES = [
   "public.payment_account_bindings",
   "platform.tenant_provisioning",
 ];
+
 const SIGNATURE = "(text,text,text,text,text,text)";
 const FUNCTIONS = ["public.provision_tenant", "platform.provision_tenant"];
 
@@ -72,6 +87,7 @@ type Who = {
   aal?: string;
   headers?: Record<string, string>;
 };
+
 type Request = {
   key: string | null;
   name: string | null;
@@ -91,6 +107,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
+
     for (const key of ["UOP", "tbSite", "tbHome", "tbEntity", "tbFund"])
       id[key] = randomUUID();
     const OPERATOR: Who = { sub: "UOP", aal: "aal2" };
@@ -101,6 +118,7 @@ describe.skipIf(!ADMIN_URL)(
 
     function fixture() {
       const q = (k: string) => `'${id[k]}'`;
+
       return `${fixtureSql(id)}
         insert into auth.users (id) values (${q("UOP")});
         delete from authz.memberships where user_id = ${q("UOP")};
@@ -127,6 +145,7 @@ describe.skipIf(!ADMIN_URL)(
           [tenants],
         )
       ).rows.map((r) => r.v);
+
       for (const table of TENANT_TABLES)
         out[table] = (
           await db.query(
@@ -134,14 +153,17 @@ describe.skipIf(!ADMIN_URL)(
             [tenants],
           )
         ).rows.map((r) => r.v);
+
       return out;
     }
 
     async function totals() {
       const out: Record<string, number> = {};
+
       for (const table of ["public.tenants", ...TENANT_TABLES])
         out[table] = (await db.query(`select count(*)::int as n from ${table}`))
           .rows[0].n as number;
+
       return out;
     }
 
@@ -151,6 +173,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixture());
         tbBaseline = await rowsOf([id.TB!]);
@@ -168,6 +191,7 @@ describe.skipIf(!ADMIN_URL)(
       params: unknown[] = [],
     ): Promise<Outcome> {
       await db.query("savepoint acc2676p");
+
       try {
         const sessionId = await fixtureSessionId(
           db,
@@ -175,13 +199,16 @@ describe.skipIf(!ADMIN_URL)(
           who.sub ? id[who.sub] : null,
           who.headers?.["x-asym-tenant"],
         );
+
         await db.query(`set local role ${role}`);
+
         const claims = JSON.stringify({
           session_id: sessionId,
           role,
           ...(who.sub ? { sub: id[who.sub] } : {}),
           ...(who.aal ? { aal: who.aal } : {}),
         });
+
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
                   set_config('request.jwt.claim.sub', '', true),
@@ -191,6 +218,7 @@ describe.skipIf(!ADMIN_URL)(
         const result = await db.query(sql, params);
         await db.query("reset role");
         await db.query("release savepoint acc2676p");
+
         return {
           rows: result.rows as Record<string, unknown>[],
           code: null,
@@ -199,6 +227,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (e) {
         await db.query("rollback to savepoint acc2676p");
         const err = e as { code?: string; message?: string };
+
         return {
           rows: [],
           code: err.code ?? "?",
@@ -209,6 +238,7 @@ describe.skipIf(!ADMIN_URL)(
 
     function request(overrides: Partial<Request> = {}): Request {
       const tag = randomUUID().slice(0, 8);
+
       return {
         key: `acc2676-${tag}`,
         name: `Provisioned Mission ${tag}`,
@@ -239,6 +269,7 @@ describe.skipIf(!ADMIN_URL)(
     async function provisioned(r: Request, fn = "public.provision_tenant") {
       const out = await provision(OPERATOR, r, fn);
       expect(out.message).toBe("");
+
       return out.rows[0]!.r as Record<string, unknown> & {
         tenant_id: string;
         invitation: Record<string, unknown>;
@@ -313,6 +344,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.tenants (id, name, slug, status) values ($1, $2, $3, $4)",
         [tenant, name, `acc2676-plant-${tenant}`, status],
       );
+
       return { tenant };
     }
 
@@ -354,6 +386,7 @@ describe.skipIf(!ADMIN_URL)(
             grantees: [],
           },
         ]);
+
         for (const role of [
           "anon",
           "authenticated",
@@ -418,6 +451,7 @@ describe.skipIf(!ADMIN_URL)(
             execute: ["authenticated"],
           },
         ]);
+
         for (const role of [
           "anon",
           "authenticated",
@@ -433,6 +467,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].ok,
           ]).toEqual([role, false]);
+
         const commands = (
           await db.query(
             `select p.oid::regprocedure::text as fn from pg_proc p
@@ -440,6 +475,7 @@ describe.skipIf(!ADMIN_URL)(
                 and has_function_privilege('authenticated', p.oid, 'EXECUTE') order by 1`,
           )
         ).rows.map((r) => r.fn as string);
+
         expect(commands).toContain(
           "platform.provision_tenant(text,text,text,text,text,text)",
         );
@@ -448,12 +484,14 @@ describe.skipIf(!ADMIN_URL)(
     it("test 1: refuses no caller, a non-operator at aal2 (the other organization's administrator with both headers too) and an operator at aal1 before any input check, writes nothing, and serves an operator at aal2", () =>
       tx(async () => {
         const taken = await provisioned(request());
+
         const takenRow = (
           await db.query(
             "select t.slug, p.provisioning_key from public.tenants t join platform.tenant_provisioning p on p.tenant_id = t.id where t.id = $1",
             [taken.tenant_id],
           )
         ).rows[0] as { slug: string; provisioning_key: string };
+
         const inputs: Request[] = [
           request(),
           request({ slug: takenRow.slug }),
@@ -469,6 +507,7 @@ describe.skipIf(!ADMIN_URL)(
             reason: null,
           },
         ];
+
         const refusals: [Who, string][] = [
           [{ sub: null }, NO_CALLER],
           [{ sub: null, aal: "aal2" }, NO_CALLER],
@@ -487,9 +526,11 @@ describe.skipIf(!ADMIN_URL)(
           [{ sub: "UOP", aal: "aal1" }, NO_SECOND_FACTOR],
           [{ sub: "UOP" }, NO_SECOND_FACTOR],
         ];
+
         for (const fn of FUNCTIONS)
           for (const [who, message] of refusals)
             for (const r of inputs) await refused(who, r, "42501", message, fn);
+
         for (const role of ["anon", "service_role"])
           await refused(
             { sub: "UOP", aal: "aal2" },
@@ -499,6 +540,7 @@ describe.skipIf(!ADMIN_URL)(
             "public.provision_tenant",
             role,
           );
+
         for (const fn of FUNCTIONS) {
           for (const role of ["anon", "service_role", "authenticated"])
             expect([
@@ -531,8 +573,10 @@ describe.skipIf(!ADMIN_URL)(
           email: "  First.Admin+Mission@Example.ORG ",
           reason: "  Onboarding a new sending organization \t",
         });
+
         const out = await provisioned(r);
         const tenant = out.tenant_id;
+
         const invitation = out.invitation as {
           invitation_id: string;
           tenant_id: string;
@@ -541,6 +585,7 @@ describe.skipIf(!ADMIN_URL)(
           expires_at: string;
           staff_role: string;
         };
+
         expect(Object.keys(out).sort()).toEqual([
           "created",
           "fund_id",
@@ -648,12 +693,14 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect(rows["authz.memberships"]).toEqual([]);
         expect(rows["public.payment_account_bindings"]).toEqual([]);
+
         const digest = (
           await db.query(
             "select encode(sha256(convert_to(jsonb_build_array($1::text, $2::text, $3::text, $4::text)::text, 'UTF8')), 'hex') as d",
             [r.name, r.slug, "first.admin+mission@example.org", "development"],
           )
         ).rows[0].d as string;
+
         expect(rows["platform.tenant_provisioning"]).toEqual([
           {
             provisioning_key: r.key,
@@ -668,6 +715,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           JSON.stringify(rows["platform.tenant_provisioning"]),
         ).not.toContain("@");
+
         const audits = rows["public.audit_logs"] as {
           action: string;
           user_id: string;
@@ -675,6 +723,7 @@ describe.skipIf(!ADMIN_URL)(
           resource_id: string;
           details: Record<string, unknown>;
         }[];
+
         expect(audits.map((a) => a.action).sort()).toEqual([
           "operator_admin_invitation_issued",
           "tenant_provisioned",
@@ -698,6 +747,7 @@ describe.skipIf(!ADMIN_URL)(
           invitation_id: invitation.invitation_id,
         });
         const details = JSON.stringify(audit.details);
+
         for (const secret of [invitation.verifier, invitation.selector, "@"])
           expect(details).not.toContain(secret);
 
@@ -768,12 +818,15 @@ describe.skipIf(!ADMIN_URL)(
           [{ staffRole: " finance" }, BAD_STAFF_ROLE],
           [{ staffRole: "\n" }, BAD_STAFF_ROLE],
         ];
+
         for (const [change, message] of cases)
           for (const fn of FUNCTIONS)
             await refused(OPERATOR, request(change), "22023", message, fn);
+
         const edge = await provisioned(
           request({ slug: "a", name: "n".repeat(160), key: "k".repeat(200) }),
         );
+
         expect(edge.created).toBe(true);
         const longest = await provisioned(request({ slug: "s".repeat(63) }));
         expect(longest.created).toBe(true);
@@ -787,6 +840,7 @@ describe.skipIf(!ADMIN_URL)(
         const rowsBefore = await rowsOf([first.tenant_id]);
         expect(rowsBefore["platform.tenant_provisioning"]).toHaveLength(1);
         expect(rowsBefore["public.membership_invitations"]).toHaveLength(1);
+
         for (const same of [
           r,
           { ...r, reason: "Asked again later" },
@@ -803,6 +857,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await totals()).toEqual(before);
           expect(await rowsOf([first.tenant_id])).toEqual(rowsBefore);
         }
+
         for (const other of [
           { name: `${r.name} Two` },
           { slug: `${r.slug}-two` },
@@ -810,6 +865,7 @@ describe.skipIf(!ADMIN_URL)(
           { staffRole: "finance" },
         ])
           await refused(OPERATOR, { ...r, ...other }, "23505", KEY_REUSED);
+
         for (const [bad, message] of [
           [{ email: null }, BAD_EMAIL],
           [{ email: "bad" }, BAD_EMAIL],
@@ -818,6 +874,7 @@ describe.skipIf(!ADMIN_URL)(
           [{ staffRole: "development\t" }, BAD_STAFF_ROLE],
         ] as [Partial<Request>, string][])
           await refused(OPERATOR, { ...r, ...bad }, "22023", message);
+
         for (const slug of [r.slug, `acc2675-${id.TA}`])
           await refused(OPERATOR, request({ slug }), "23505", SLUG_TAKEN);
       }));
@@ -826,6 +883,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const r = request();
         const out = await provisioned(r);
+
         for (const host of [
           `${r.slug}.localhost`,
           `${r.slug}.localhost.`,
@@ -847,8 +905,10 @@ describe.skipIf(!ADMIN_URL)(
     it("test 6: a home record never stands without its brand, after provisioning and after the backfill; a name that cannot name a Site is 22023 from the helper and the backfill, and writes nothing", () =>
       tx(async () => {
         const out = await provisioned(request());
+
         const both = (tenants: string[]) =>
           tenants.map((tenant) => ({ tenant, home: true, brand: true }));
+
         const afterProvisioning = [out.tenant_id, ...SEED].sort();
         expect(await homeIffBrand(afterProvisioning)).toEqual(
           both(afterProvisioning),
@@ -860,6 +920,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const bare = await plant("acc2676 bare");
         await runBackfill();
+
         const afterBackfill = [
           out.tenant_id,
           homeOnly.tenant,
@@ -868,10 +929,12 @@ describe.skipIf(!ADMIN_URL)(
           id.TB!,
           ...SEED,
         ].sort();
+
         expect(await homeIffBrand(afterBackfill)).toEqual(both(afterBackfill));
 
         const padded = await plant(" Padded Mission");
         const long = await plant("L".repeat(161));
+
         for (const bad of [padded.tenant, long.tenant]) {
           const helper = await act(
             "postgres",
@@ -879,6 +942,7 @@ describe.skipIf(!ADMIN_URL)(
             "select private.ensure_tenant_home($1)",
             [bad],
           );
+
           expect([helper.code, helper.message]).toEqual([
             "22023",
             HELPER_BAD_NAME,
@@ -889,12 +953,14 @@ describe.skipIf(!ADMIN_URL)(
             brands: null,
           });
         }
+
         const missing = await act(
           "postgres",
           {},
           "select private.ensure_tenant_home($1)",
           [randomUUID()],
         );
+
         expect([missing.code, missing.message]).toEqual([
           "P0002",
           HELPER_NOT_FOUND,
@@ -902,19 +968,23 @@ describe.skipIf(!ADMIN_URL)(
         const unrelated = await plant("acc2676 untouched while refused");
         await db.query("savepoint backfill_refused");
         let refusal: { code?: string; message?: string; detail?: string } = {};
+
         try {
           await runBackfill();
         } catch (e) {
           refusal = e as typeof refusal;
         }
+
         await db.query("rollback to savepoint backfill_refused");
         expect([refusal.code, refusal.message]).toEqual([
           "22023",
           BACKFILL_REFUSAL(2),
         ]);
         const said = `${refusal.message} ${JSON.stringify(refusal)}`;
+
         for (const secret of [padded.tenant, long.tenant, "Padded", "LLLL"])
           expect(said).not.toContain(secret);
+
         for (const tenant of [padded.tenant, long.tenant, unrelated.tenant])
           expect(await homeRows(tenant)).toEqual({
             sites: null,
@@ -953,12 +1023,14 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.sites (id, tenant_id, name, is_default, status) values ($1, $2, 'Inactive Second Site', false, 'inactive')",
           [secondSite, secondOnly.tenant],
         );
+
         const secondSiteBefore = (
           await db.query(
             "select to_jsonb(s) as v from public.sites s where s.id = $1",
             [secondSite],
           )
         ).rows;
+
         const host = `www.${id.TA}.example.org`;
         const siteA = randomUUID();
         await db.query(
@@ -978,6 +1050,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.donor_account_brands (tenant_id, display_name) values ($1, 'acc2675 A')",
           [id.TA],
         );
+
         const renamed = await act(
           "authenticated",
           {
@@ -990,7 +1063,9 @@ describe.skipIf(!ADMIN_URL)(
           "select public.set_account_brand($1, 'Renamed By Command') as r",
           [id.TA],
         );
+
         expect(renamed.message).toBe("");
+
         const planted = {
           siteOnly: await homeRows(siteOnly.tenant),
           homeAndBrand: await homeRows(homeAndBrand.tenant),
@@ -1006,6 +1081,7 @@ describe.skipIf(!ADMIN_URL)(
               tenant,
             ])
           ).rows[0].name as string;
+
         const after = async (tenant: string) => {
           const rows = await homeRows(tenant);
           expect([tenant, rows.sites?.length, rows.homes?.length]).toEqual([
@@ -1014,8 +1090,10 @@ describe.skipIf(!ADMIN_URL)(
             1,
           ]);
           expect([tenant, rows.brands?.length]).toEqual([tenant, 1]);
+
           return rows;
         };
+
         const siteOnlyAfter = await after(siteOnly.tenant);
         expect(siteOnlyAfter.sites).toEqual(planted.siteOnly.sites);
         expect(siteOnlyAfter.brands).toEqual([await name(siteOnly.tenant)]);
@@ -1032,6 +1110,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(homeNoBrandAfter.brands).toEqual([
           await name(homeNoBrand.tenant),
         ]);
+
         for (const tenant of [suspended.tenant, closed.tenant]) {
           const rows = await after(tenant);
           expect(rows.sites![0]).toMatchObject({
@@ -1042,6 +1121,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(rows.homes![0]).toMatchObject({ primary_domain: null });
           expect(rows.brands).toEqual([await name(tenant)]);
         }
+
         const secondOnlyAfter = await after(secondOnly.tenant);
         expect(secondOnlyAfter.sites![0]).toMatchObject({
           name: await name(secondOnly.tenant),
@@ -1065,6 +1145,7 @@ describe.skipIf(!ADMIN_URL)(
           primary_domain: host,
         });
         expect(await snapshot(db, SEED)).toEqual(seedBefore);
+
         const domains = (
           await db.query(
             "select count(*)::int as n from public.site_domains where tenant_id = any($1::uuid[])",
@@ -1080,6 +1161,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           )
         ).rows[0].n;
+
         expect(domains).toBe(0);
 
         const everything = await snapshot(db, [
@@ -1093,6 +1175,7 @@ describe.skipIf(!ADMIN_URL)(
           id.TB!,
           ...SEED,
         ]);
+
         const counts = await totals();
         await runBackfill();
         expect(await totals()).toEqual(counts);
@@ -1109,12 +1192,14 @@ describe.skipIf(!ADMIN_URL)(
             ...SEED,
           ]),
         ).toEqual(everything);
+
         const rerun = await act(
           "postgres",
           {},
           "select private.ensure_tenant_home($1) as r",
           [suspended.tenant],
         );
+
         expect(rerun.rows[0]!.r).toEqual({
           site_id: (await homeRows(suspended.tenant)).sites![0]!.id,
           home_id: (await homeRows(suspended.tenant)).homes![0]!.id,
@@ -1129,15 +1214,19 @@ describe.skipIf(!ADMIN_URL)(
       const text = read(file);
       const body = migrationBody(file);
       const timeout = body.indexOf("SET LOCAL lock_timeout = '5s';");
+
       const lock = body.indexOf(
         "LOCK TABLE public.tenants IN SHARE ROW EXCLUSIVE MODE;",
       );
+
       const preflight = body.search(
         /DO \$\$[\s\S]*?ERRCODE = '22023'[\s\S]*?\$\$;/,
       );
+
       const perform = body.indexOf(
         "PERFORM private.ensure_tenant_home(t.id) FROM public.tenants AS t ORDER BY t.id;",
       );
+
       expect([timeout, lock, preflight, perform].every((i) => i >= 0)).toBe(
         true,
       );
@@ -1154,12 +1243,14 @@ describe.skipIf(!ADMIN_URL)(
       tx(async () => {
         const seedBefore = await rowsOf(SEED);
         const taBefore = await rowsOf([id.TA!]);
+
         const helper = await act(
           "postgres",
           {},
           "select private.ensure_tenant_home($1) as r",
           [id.TA],
         );
+
         expect(helper.message).toBe("");
         const created = helper.rows[0]!.r as Record<string, unknown>;
         expect(created).toMatchObject({
@@ -1211,6 +1302,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const pidOf = async (c: pg.Client) =>
         (await c.query("select pg_backend_pid() as p")).rows[0].p as number;
+
       const begin = async (c: pg.Client) => {
         await c.query("begin");
         await c.query("set local role authenticated");
@@ -1227,6 +1319,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         );
       };
+
       const call = (c: pg.Client, r: Request) =>
         c.query("select public.provision_tenant($1, $2, $3, $4, $5, $6) as r", [
           r.key,
@@ -1236,13 +1329,16 @@ describe.skipIf(!ADMIN_URL)(
           r.staffRole,
           r.reason,
         ]);
+
       type Settled = {
         error: { code?: string; message?: string } | null;
         rows: Record<string, unknown>[];
       };
+
       const start = (c: pg.Client, r: Request) => {
         keys.push(r.key!);
         const state: { done: Settled | null } = { done: null };
+
         const settled = call(c, r).then(
           (res): Settled =>
             (state.done = {
@@ -1252,15 +1348,19 @@ describe.skipIf(!ADMIN_URL)(
           (e: { code?: string; message?: string }): Settled =>
             (state.done = { error: e, rows: [] }),
         );
+
         pending.push(settled);
+
         return { settled, state };
       };
+
       const waitsOn = async (
         waiter: number,
         holder: number,
         state: { done: Settled | null },
       ) => {
         const deadline = Date.now() + 15_000;
+
         while (Date.now() < deadline) {
           if (state.done)
             return `settled without waiting: ${
@@ -1268,15 +1368,19 @@ describe.skipIf(!ADMIN_URL)(
                 ? `${state.done.error.code} ${state.done.error.message}`
                 : JSON.stringify(state.done.rows)
             }`;
+
           const { rows } = await db.query(
             "select $2::int = any(pg_blocking_pids($1)) as waiting",
             [waiter, holder],
           );
+
           if (rows[0].waiting) return "waiting";
           await new Promise((resolve) => setTimeout(resolve, 50));
         }
+
         return "timed out";
       };
+
       const counts = async (slug: string) =>
         (
           await db.query(
@@ -1335,10 +1439,12 @@ describe.skipIf(!ADMIN_URL)(
         const once = request();
         keys.push(once.key!);
         await begin(a);
+
         const created = (await call(a, once)).rows[0].r as {
           tenant_id: string;
           created: boolean;
         };
+
         expect(created.created).toBe(true);
         await begin(b);
         const repeated = start(b, once);
@@ -1365,8 +1471,10 @@ describe.skipIf(!ADMIN_URL)(
           } catch (e) {
             cleanupErrors.push(e);
           }
+
         await Promise.allSettled(pending);
       }
+
       try {
         const tenants = (
           await db.query(
@@ -1374,6 +1482,7 @@ describe.skipIf(!ADMIN_URL)(
             [keys],
           )
         ).rows.map((row) => row.tenant_id as string);
+
         for (const table of [
           "platform.tenant_provisioning",
           "public.membership_invitations",
@@ -1396,6 +1505,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (e) {
         cleanupErrors.push(e);
       }
+
       try {
         await db.query(
           "delete from authz.platform_operators where user_id = $1",
@@ -1411,6 +1521,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (e) {
         cleanupErrors.push(e);
       }
+
       for (const c of connected)
         try {
           await c.end();
@@ -1423,7 +1534,9 @@ describe.skipIf(!ADMIN_URL)(
           [failure, ...cleanupErrors],
           "the two-connection case failed, and so did its cleanup",
         );
+
       if (failure) throw failure;
+
       if (cleanupErrors.length > 0)
         throw new AggregateError(
           cleanupErrors,

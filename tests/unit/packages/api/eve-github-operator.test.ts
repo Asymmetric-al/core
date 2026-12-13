@@ -88,6 +88,7 @@ describe("Eve GitHub operator guardrails", () => {
         productDirection: false,
       }),
     );
+
     expect(
       prepared.request.operation === "open_pull_request"
         ? prepared.request.body
@@ -202,6 +203,7 @@ describe("Eve GitHub operator control", () => {
   it("gates, performs, and audits one accountable operation", async () => {
     const audit: EveAuditEventRecord[] = [];
     const performOperation = vi.fn(async () => ({ resourceId: "431" }));
+
     const result = await executeEveGithubOperation(
       input({
         operation: "create_issue",
@@ -241,6 +243,7 @@ describe("Eve GitHub operator control", () => {
   it("takes no policy or GitHub action while release is disabled", async () => {
     const consultPolicy = vi.fn();
     const performOperation = vi.fn();
+
     const result = await executeEveGithubOperation(
       input({
         operation: "create_issue",
@@ -257,6 +260,7 @@ describe("Eve GitHub operator control", () => {
         performOperation,
       },
     );
+
     expect(result).toMatchObject({
       executed: false,
       reason: "release_disabled",

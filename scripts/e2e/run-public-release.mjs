@@ -12,6 +12,7 @@ const repoRoot = path.resolve(
 
 export function publicReleaseEnvFromStatus(output) {
   const stack = authMailEnvFromStatus(output);
+
   return {
     NEXT_PUBLIC_SUPABASE_URL: stack.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: stack.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -26,19 +27,25 @@ function main(args) {
     ["scripts/supabase-cli.mjs", ...statusArguments()],
     { cwd: repoRoot, encoding: "utf8", shell: false },
   );
+
   if (status.error || status.status !== 0) {
     console.error(
       `error: could not read the local Supabase stack (\`supabase status\` exit ${status.status ?? status.error?.message}).`,
     );
+
     return 1;
   }
+
   let suiteEnv;
+
   try {
     suiteEnv = publicReleaseEnvFromStatus(status.stdout);
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : error}`);
+
     return 1;
   }
+
   const run = spawnSync(
     process.execPath,
     [
@@ -55,6 +62,7 @@ function main(args) {
       shell: false,
     },
   );
+
   return run.status ?? 1;
 }
 

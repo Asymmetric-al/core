@@ -44,11 +44,13 @@ export function resolveGiftRowAction(
   preferences: CrmTablePreferencesResponse | undefined,
 ) {
   const entries = inlineActions?.entries ?? [];
+
   const resolved = resolveCrmRowAction({
     userPin: preferences?.user ?? null,
     tenantDefault: preferences?.tenantDefault ?? null,
     entries,
   });
+
   return { entries, resolved };
 }
 
@@ -82,6 +84,7 @@ export function GiftInlineActionControls({
     inlineActions,
     preferences,
   );
+
   if (entries.length === 0) {
     return null;
   }
@@ -93,18 +96,23 @@ export function GiftInlineActionControls({
   const categories = Object.keys(
     OPERATION_CATEGORY_LABELS,
   ) as OperationCategory[];
+
   const groups = categories.flatMap((category) => {
     const items = entries.flatMap((entry) => {
       const definition = OPERATION_DEFINITIONS[entry.actionType];
+
       if (!definition || definition.category !== category) {
         return [];
       }
+
       return [{ definition, entry }];
     });
+
     return items.length ? [{ category, items }] : [];
   });
 
   const isPinned = resolved.source === "user_pin";
+
   // A pinned action shows on every row whatever the gift's state (e.g.
   // "Send receipt" next to "Receipt sent"), so say it is the viewer's pin
   // rather than a suggestion for this gift.
@@ -240,9 +248,11 @@ export function GiftInlineActionControls({
                 </DropdownMenuRadioItem>
                 {entries.map((entry) => {
                   const definition = OPERATION_DEFINITIONS[entry.actionType];
+
                   if (!definition) {
                     return null;
                   }
+
                   return (
                     <DropdownMenuRadioItem
                       key={entry.actionType}

@@ -22,11 +22,13 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const token = () => randomBytes(32).toString("base64url");
 const digest = (t: string) => createHash("sha256").update(t, "utf8").digest();
+
 const LANE =
   "tenant_guard: request tenant scope is required and must match command tenant";
 
 const STAFF_PROOF =
   "update private.donor_email_provenance set email_source = 'staff' where tenant_id = $1 and donor_id = $2";
+
 const CLAIM_REVISION =
   "(select p.email_revision from private.donor_email_provenance p where p.tenant_id = $1 and p.donor_id = $2)";
 
@@ -48,6 +50,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 account claims (plan WP5 lines 1000-1001, rulings W5-R4 and W5-R5, record line 582)",
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
+
     const id = {
       ...fixtureIds(),
       UCL: randomUUID(),
@@ -81,14 +84,18 @@ describe.skipIf(!ADMIN_URL)(
       UY: randomUUID(),
       dY: randomUUID(),
     };
+
     type Key = keyof typeof id;
+
     const email = (k: Key) => `acc2678-claim-${id[k]}@example.test`;
     const queryAs = asRole(db, id);
     const act = keepAs(db, id);
+
     const inTenant = (sub: Key, tenant: Key = "TA") => ({
       sub,
       headers: { "x-asym-tenant": id[tenant] },
     });
+
     const claimant = inTenant("UCL");
     const other = inTenant("UOT");
     const staff = caller(id, "US", "mS", "TA");
@@ -117,11 +124,13 @@ describe.skipIf(!ADMIN_URL)(
 
     async function plantedClaim(user: Key, donor: Key, tenant: Key = "TA") {
       const t = token();
+
       const claim = await db.query(
         `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at, donor_email_at_issue, donor_email_revision_at_issue)
          values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, ${CLAIM_REVISION}) returning id`,
         [id[tenant], id[donor], email(user), id[user], digest(t)],
       );
+
       return { claim: claim.rows[0].id as string, t };
     }
 
@@ -155,6 +164,7 @@ describe.skipIf(!ADMIN_URL)(
         id.dA,
         email("dA"),
       ]);
+
       for (const donor of ["dCL", "dUN", "dA"] as const)
         await proveAddress(donor);
     });
@@ -169,36 +179,44 @@ describe.skipIf(!ADMIN_URL)(
         who as never,
         `select public.start_account_claim('${id[tenant]}') as r`,
       );
+
     const redeem = (who: object, t: string, tenant: Key = "TA") =>
       act(
         "authenticated",
         who as never,
         `select public.redeem_account_claim('${id[tenant]}', '${t}') as r`,
       );
+
     const status = async (who: object, tenant: Key = "TA") => {
       const read = await queryAs(
         "authenticated",
         who as never,
         `select * from public.account_claim_status('${id[tenant]}')`,
       );
+
       expect(
         read.code,
         `the status read answers without an error (D-16): ${read.message}`,
       ).toBeNull();
+
       return read;
     };
+
     const directRead = async (who: object) => {
       const read = await queryAs(
         "authenticated",
         who as never,
         "select * from public.account_claim_requests",
       );
+
       expect(
         read.code,
         `the direct read answers without an error: ${read.message}`,
       ).toBeNull();
+
       return read.rows;
     };
+
     const claimOf = async (user: string, tenant: string = id.TA) =>
       (
         await db.query(
@@ -206,14 +224,18 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, user],
         )
       ).rows;
+
     const issue = async (claim: string, t: string) => {
       const issued = await db.query(
         "select public.issue_account_claim_token($1, $2) as r",
         [claim, digest(t)],
       );
+
       await db.query("select set_config('app.current_tenant_id', '', true)");
+
       return issued.rows[0].r;
     };
+
     const audit = async (action: string, user: string) =>
       (
         await db.query(
@@ -221,6 +243,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, action, user],
         )
       ).rows.map((r) => r.why);
+
     const linked = async (user: string, tenant: string = id.TA) =>
       (
         await db.query(
@@ -229,14 +252,17 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, user],
         )
       ).rows[0];
+
     async function inSavepoint(fn: () => Promise<void>) {
       await db.query("savepoint s");
+
       try {
         await fn();
       } finally {
         await db.query("rollback to savepoint s");
       }
     }
+
     it("returns only the caller's donor history across organizations without a selected tenant", () =>
       inSavepoint(async () => {
         const history = async (sub: Key) => {
@@ -245,9 +271,12 @@ describe.skipIf(!ADMIN_URL)(
             { sub },
             "select public.caller_has_donor_history() as seen",
           );
+
           expect(answer.code).toBeNull();
+
           return answer.rows;
         };
+
         expect(await history("UCL")).toEqual([{ seen: false }]);
         await db.query(
           "insert into authz.memberships (user_id,tenant_id,role,is_active,revoked_at) values ($1,$2,'donor',false,now())",
@@ -265,11 +294,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("starting a claim answers the same for a match, no match, an unconfirmed email and an already linked donor; only the match opens a claim, and none links or grants anything", async () => {
       const answers = [];
+
       for (const who of [claimant, other, inTenant("UUN"), inTenant("ULK")]) {
         const result = await start(who);
         expect(result.code, result.message).toBeNull();
         answers.push(result.rows);
       }
+
       for (const answer of answers)
         expect(answer).toEqual([{ r: { status: "received" } }]);
       expect(await audit("account_claim_started", id.UCL)).toEqual([
@@ -291,8 +322,10 @@ describe.skipIf(!ADMIN_URL)(
         status: "pending",
         token_sha256: null,
       });
+
       for (const user of [id.UOT, id.UUN, id.ULK])
         expect(await claimOf(user)).toEqual([]);
+
       for (const user of [id.UCL, id.UOT, id.UUN, id.ULK])
         expect(await linked(user)).toEqual({ links: "0", memberships: "0" });
       await inSavepoint(async () => {
@@ -322,6 +355,7 @@ describe.skipIf(!ADMIN_URL)(
       const [claim] = await claimOf(id.UCL);
       const t = token();
       await db.query("savepoint s");
+
       try {
         const issued = await issue(claim.id, t);
         expect(issued).toMatchObject({
@@ -329,6 +363,7 @@ describe.skipIf(!ADMIN_URL)(
           claim_id: claim.id,
           email: email("UCL").toUpperCase(),
         });
+
         const row = (
           await db.query(
             `select token_sha256, octet_length(token_sha256) len, round(extract(epoch from token_expires_at - now()) / 3600) hours, donor_email_at_issue,
@@ -336,6 +371,7 @@ describe.skipIf(!ADMIN_URL)(
             [claim.id],
           )
         ).rows[0];
+
         expect(Buffer.from(row.token_sha256)).toEqual(digest(t));
         expect([row.len, row.hours, row.donor_email_at_issue]).toEqual([
           32,
@@ -390,10 +426,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(await audit("account_claim_refused", id.UCL)).toEqual(
         expect.arrayContaining(["unknown_token", "already_redeemed"]),
       );
+
       const link = await db.query(
         "select al.linked_via, al.party_id = d.party_id same_party, d.profile_id from public.account_links al join public.donors d on d.id = $3 where al.tenant_id = $1 and al.user_id = $2",
         [id.TA, id.UCL, id.dCL],
       );
+
       expect(link.rows).toEqual([
         { linked_via: "account_claim", same_party: true, profile_id: null },
       ]);
@@ -407,6 +445,7 @@ describe.skipIf(!ADMIN_URL)(
       const policies = await db.query(
         "select policyname from pg_policies where schemaname = 'public' and tablename = 'account_claim_requests' and 'authenticated' = any(roles) order by 1",
       );
+
       expect(policies.rows).toEqual([
         { policyname: "account_claim_requests_staff_select" },
       ]);
@@ -448,6 +487,7 @@ describe.skipIf(!ADMIN_URL)(
         from pg_proc p join pg_namespace n on n.oid = p.pronamespace
        where (n.nspname, p.proname) in (('public', 'start_account_claim'), ('public', 'redeem_account_claim'), ('public', 'issue_account_claim_token'), ('public', 'account_claim_status'))
        order by 1`);
+
       expect(grants.rows).toEqual([
         {
           f: "account_claim_status(uuid)",
@@ -485,11 +525,13 @@ describe.skipIf(!ADMIN_URL)(
         { "x-asym-tenant": id.TB },
       ]) {
         const who = headers ? { sub: "UCL", headers } : { sub: "UCL" };
+
         for (const call of [() => start(who), () => redeem(who, token())]) {
           const refused = await call();
           expect(refused.code, JSON.stringify(headers)).toBe("42501");
           expect(refused.message).toContain(LANE);
         }
+
         const read = await status(who);
         expect(read.code, read.message).toBeNull();
         expect(read.rows, JSON.stringify(headers)).toEqual([]);
@@ -513,6 +555,7 @@ describe.skipIf(!ADMIN_URL)(
           "update auth.users set deleted_at = now() where id = $1",
           [id.UGO],
         );
+
         for (const user of ["UOP", "UGO"] as const)
           expect((await start(inTenant(user))).rows).toEqual([
             { r: { status: "received" } },
@@ -539,6 +582,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await audit("account_claim_refused", id.UGO)).toEqual([
           "login_not_confirmed",
         ]);
+
         for (const user of [id.UOP, id.UGO])
           expect(await linked(user)).toEqual({ links: "0", memberships: "0" });
       }));
@@ -559,10 +603,12 @@ describe.skipIf(!ADMIN_URL)(
         expect(await claimOf(id.UX, id.TB)).toEqual([]);
         expect(await claimOf(id.UX)).toHaveLength(1);
         const t = token();
+
         const crossIssue = await db.query(
           "select tenant_guard.issue_account_claim_token($1, $2, $3) as r",
           [id.TB, claim.id, digest(t)],
         );
+
         expect(crossIssue.rows[0].r).toMatchObject({ issued: false });
         await db.query("select set_config('app.current_tenant_id', '', true)");
         expect((await claimOf(id.UX))[0].token_sha256).toBeNull();
@@ -646,6 +692,7 @@ describe.skipIf(!ADMIN_URL)(
         await login("UY");
         await unclaimedDonor("dY", "UY");
         await db.query("savepoint no_address");
+
         const noAddress = await db
           .query(
             `insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by, token_sha256, token_expires_at)
@@ -657,24 +704,30 @@ describe.skipIf(!ADMIN_URL)(
             (e: { code?: string; message?: string }) =>
               `${e.code} ${e.message}`,
           );
+
         await db.query("rollback to savepoint no_address");
         expect(noAddress).toBe(
           '23514 new row for relation "account_claim_requests" violates check constraint "account_claim_requests_token_pair_check"',
         );
+
         const gone = await db.query(
           "insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by) values ($1, $2, $3, null) returning id",
           [id.TA, id.dY, email("UY")],
         );
+
         expect(await issue(gone.rows[0].id, token())).toMatchObject({
           issued: false,
         });
+
         const linkedRequester = await db.query(
           "insert into public.account_claim_requests (tenant_id, donor_id, email, requested_by) values ($1, $2, $3, $4) returning id",
           [id.TA, id.dY, email("UY"), id.UDA],
         );
+
         expect(await issue(linkedRequester.rows[0].id, token())).toMatchObject({
           issued: false,
         });
+
         const catalog = await db.query(
           `select exists (select 1 from pg_index i where i.indrelid = 'public.account_claim_requests'::regclass
                     and pg_get_indexdef(i.indexrelid) ~ '\\(id\\)$') id_index,
@@ -683,6 +736,7 @@ describe.skipIf(!ADMIN_URL)(
                   has_column_privilege('tenant_guard', 'public.account_claim_requests', 'donor_id', 'UPDATE') donor_update,
                   to_regprocedure('private.tenant_is_active(uuid)') is null helper_gone`,
         );
+
         expect(catalog.rows).toEqual([
           {
             id_index: true,
@@ -724,6 +778,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await start(inTenant("UQ6"))).rows).toEqual([
           { r: { status: "received" } },
         ]);
+
         const cases: [string, Key, Key][] = [
           ["matched", "UQ1", "TA"],
           ["no donor", "UQ2", "TA"],
@@ -733,12 +788,14 @@ describe.skipIf(!ADMIN_URL)(
           ["inactive organization", "UQ5", "TS"],
           ["claim already open", "UQ6", "TA"],
         ];
+
         for (const [label, user, tenant] of cases) {
           const who = inTenant(user, tenant);
           const started = await start(who, tenant);
           expect(started.code, `${label}: ${started.message}`).toBeNull();
           expect(started.rows, label).toEqual([{ r: { status: "received" } }]);
           expect((await status(who, tenant)).rows, label).toEqual([]);
+
           for (const claim of await claimOf(id[user], id[tenant]))
             if (claim.token_sha256 === null)
               await issue(claim.id as string, token());
@@ -748,6 +805,7 @@ describe.skipIf(!ADMIN_URL)(
             { r: { status: "refused" } },
           ]);
         }
+
         expect(await audit("account_claim_started", id.UQ6)).toEqual([
           "claim_opened",
           "claim_opened",
@@ -761,9 +819,11 @@ describe.skipIf(!ADMIN_URL)(
           "inactive organization: no claim",
         ).toEqual([]);
         expect(await claimOf(id.UQ1), "matched: one claim").toHaveLength(1);
+
         for (const user of ["UQ2", "ULK", "UQ4", "UUN"] as const)
           expect(await claimOf(id[user]), `${user}: no claim`).toEqual([]);
         const [matched] = await claimOf(id.UQ1);
+
         for (const hidden of ["expired", "denied", "approved"]) {
           await db.query(
             "update public.account_claim_requests set status = $2 where id = $1",
@@ -771,6 +831,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           expect((await status(inTenant("UQ1"))).rows, hidden).toEqual([]);
         }
+
         const t = token();
         await db.query(
           "update public.account_claim_requests set status = 'pending', token_sha256 = $2 where id = $1",
@@ -804,15 +865,18 @@ describe.skipIf(!ADMIN_URL)(
       const tenant = randomUUID();
       const users: string[] = [];
       await admin.connect();
+
       try {
         await admin.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2678 claim race', 'acc2678-claim-' || $1::text)",
           [tenant],
         );
         const { calls, check } = await plant(admin, tenant);
+
         for (const [user] of calls) if (!users.includes(user)) users.push(user);
         await first.connect();
         await second.connect();
+
         const prepare = (c: pg.Client, user: string) =>
           c.query(
             `begin; set local role authenticated;
@@ -820,6 +884,7 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
           );
+
         const redeemOn = (c: pg.Client, t: string) =>
           c
             .query("select public.redeem_account_claim($1, $2) as r", [
@@ -830,6 +895,7 @@ describe.skipIf(!ADMIN_URL)(
               (r) => r.rows[0].r,
               (e) => ({ error: (e as { code?: string }).code }),
             );
+
         const firstPid = await backendPid(first);
         const secondPid = await backendPid(second);
         await prepare(first, calls[0]![0]);
@@ -895,6 +961,7 @@ describe.skipIf(!ADMIN_URL)(
          values ($1, $2, $3, $4, $5, now() + interval '1 hour', $3, ${CLAIM_REVISION})`,
         [tenant, donor, mail, user, digest(t)],
       );
+
       return t;
     }
 
@@ -907,6 +974,7 @@ describe.skipIf(!ADMIN_URL)(
       await admin.query("delete from authz.memberships where user_id = $1", [
         user,
       ]);
+
       return user;
     }
 
@@ -917,6 +985,7 @@ describe.skipIf(!ADMIN_URL)(
         const donor = randomUUID();
         await insertProvenDonor(admin, donor, tenant, "Race", mail);
         const t = await claimFor(admin, tenant, user, donor, mail);
+
         return {
           calls: [
             [user, t],
@@ -928,6 +997,7 @@ describe.skipIf(!ADMIN_URL)(
                     (select count(*) from public.account_claim_requests where tenant_id = $1 and token_redeemed_at is not null) redeemed`,
               [tenant],
             );
+
             expect(state.rows).toEqual([{ links: "1", redeemed: "1" }]);
           },
         };
@@ -942,6 +1012,7 @@ describe.skipIf(!ADMIN_URL)(
         await insertProvenDonor(admin, donor, tenant, "Race", mail);
         const t1 = await claimFor(admin, tenant, one, donor, mail);
         const t2 = await claimFor(admin, tenant, two, donor, mail);
+
         return {
           calls: [
             [one, t1],
@@ -953,6 +1024,7 @@ describe.skipIf(!ADMIN_URL)(
                     (select count(*) from authz.memberships where tenant_id = $1 and role = 'donor' and is_active and user_id = any($3::uuid[])) memberships`,
               [tenant, donor, [one, two]],
             );
+
             expect(state.rows).toEqual([{ links: "1", memberships: "1" }]);
           },
         };
@@ -964,10 +1036,12 @@ describe.skipIf(!ADMIN_URL)(
         const user = await newUser(admin, own);
         const mails = [own, `acc2678-race-left-${randomUUID()}@example.test`];
         const donors = [randomUUID(), randomUUID()];
+
         for (const i of [0, 1])
           await insertProvenDonor(admin, donors[i]!, tenant, "Race", mails[i]!);
         const t1 = await claimFor(admin, tenant, user, donors[0]!, mails[0]!);
         const t2 = await claimFor(admin, tenant, user, donors[1]!, mails[1]!);
+
         return {
           calls: [
             [user, t1],
@@ -979,6 +1053,7 @@ describe.skipIf(!ADMIN_URL)(
                     (select count(*) from authz.memberships where tenant_id = $1 and user_id = $2 and is_active) memberships`,
               [tenant, user],
             );
+
             expect(state.rows).toEqual([{ links: "1", memberships: "1" }]);
             expect(
               (
@@ -1015,6 +1090,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2678 a matched claim start never waits on another caller (ruling D-16; confirmation half B, new problem 2)",
   () => {
     type Fixture = { admin: pg.Client; tenant: string; user: string };
+
     async function withMatchedDonor(
       fn: (f: Fixture & { party: string }) => Promise<void>,
     ) {
@@ -1024,6 +1100,7 @@ describe.skipIf(!ADMIN_URL)(
       const donor = randomUUID();
       const mail = `acc2678-start-${randomUUID()}@example.test`;
       await admin.connect();
+
       try {
         await admin.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2678 start race', 'acc2678-start-' || $1::text)",
@@ -1037,12 +1114,14 @@ describe.skipIf(!ADMIN_URL)(
           user,
         ]);
         await insertProvenDonor(admin, donor, tenant, "Start race", mail);
+
         const party = (
           await admin.query(
             "select party_id from public.donors where id = $1",
             [donor],
           )
         ).rows[0].party_id as string;
+
         expect(party).toBeTruthy();
         await fn({ admin, tenant, user, party });
       } finally {
@@ -1074,6 +1153,7 @@ describe.skipIf(!ADMIN_URL)(
       const c = new pg.Client({ connectionString: ADMIN_URL });
       await c.connect();
       const pid = await backendPid(c);
+
       return { pid, call: () => startOn(c, user, tenant) };
     }
 
@@ -1085,13 +1165,17 @@ describe.skipIf(!ADMIN_URL)(
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
         );
+
         const r = await c.query("select public.start_account_claim($1) as r", [
           tenant,
         ]);
+
         await c.query("commit");
+
         return r.rows[0].r as Record<string, unknown>;
       } catch (e) {
         await c.query("rollback").catch(() => undefined);
+
         return { error: (e as { code?: string }).code ?? "?" };
       } finally {
         await c.end().catch(() => undefined);
@@ -1105,6 +1189,7 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, user],
         )
       ).rows.map((r) => r.o as string);
+
     const openClaims = async (admin: pg.Client, tenant: string) =>
       (
         await admin.query(
@@ -1126,9 +1211,11 @@ describe.skipIf(!ADMIN_URL)(
           await holder.connect();
           let pending: Promise<unknown> | undefined;
           let answer: unknown;
+
           try {
             const holderPid = await backendPid(holder);
             await holder.query("begin");
+
             const locked =
               lock === "membership"
                 ? await holder.query(
@@ -1139,6 +1226,7 @@ describe.skipIf(!ADMIN_URL)(
                     "select 1 from public.parties where id = $1 for update",
                     [party],
                   );
+
             expect(locked.rowCount).toBe(1);
             const starter = await startCaller(user, tenant);
             const call = starter.call();
@@ -1154,6 +1242,7 @@ describe.skipIf(!ADMIN_URL)(
             await holder.end().catch(() => undefined);
             await pending?.catch(() => undefined);
           }
+
           expect(answer).toEqual({ status: "received" });
           expect(await openClaims(admin, tenant)).toBe(0);
           expect(await outcomes(admin, tenant, user)).toEqual([
@@ -1167,6 +1256,7 @@ describe.skipIf(!ADMIN_URL)(
         const holder = new pg.Client({ connectionString: ADMIN_URL });
         await holder.connect();
         let pending: Promise<unknown> | undefined;
+
         try {
           await holder.query("begin");
           await holder.query(
@@ -1199,17 +1289,20 @@ describe.skipIf(!ADMIN_URL)(
         expect(await (await startCaller(user, tenant)).call()).toEqual({
           status: "received",
         });
+
         const [open] = (
           await admin.query(
             "select id from public.account_claim_requests where tenant_id = $1 and requested_by = $2 and status = 'pending'",
             [tenant, user],
           )
         ).rows as { id: string }[];
+
         expect(open).toBeTruthy();
         const holder = new pg.Client({ connectionString: ADMIN_URL });
         await holder.connect();
         let pending: Promise<unknown> | undefined;
         let answer: unknown;
+
         try {
           const holderPid = await backendPid(holder);
           await holder.query("begin");
@@ -1231,6 +1324,7 @@ describe.skipIf(!ADMIN_URL)(
           await holder.end().catch(() => undefined);
           await pending?.catch(() => undefined);
         }
+
         expect(answer).toEqual({ status: "received" });
         expect(
           (
@@ -1251,23 +1345,29 @@ describe.skipIf(!ADMIN_URL)(
         const starters = await Promise.all(
           Array.from({ length: 6 }, () => startCaller(user, tenant)),
         );
+
         const pids = starters.map((s) => s.pid);
         let settled = 0;
+
         const calls = starters.map((s) =>
           s.call().finally(() => {
             settled += 1;
           }),
         );
+
         const end = Date.now() + 10_000;
+
         while (settled < calls.length) {
           const waiting = await admin.query(
             "select count(*)::int as n from unnest($1::int[]) as w (pid) where pg_catalog.pg_blocking_pids(w.pid) && $1::int[]",
             [pids],
           );
+
           expect(waiting.rows[0].n, "no start waits on another").toBe(0);
           expect(Date.now() < end, "the burst settles").toBe(true);
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
+
         const answers = await Promise.all(calls);
         expect(answers).toEqual(
           Array.from({ length: 6 }, () => ({ status: "received" })),

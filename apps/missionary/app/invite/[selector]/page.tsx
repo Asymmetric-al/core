@@ -21,6 +21,7 @@ async function InviteDoorwayContent({
   params: Promise<{ selector: string }>;
 }) {
   const { selector } = await params;
+
   return (
     <InvitationDoorway selector={selector} surfaceName="Missionary Workspace" />
   );

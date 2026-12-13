@@ -30,6 +30,7 @@ const ROUTE_SKELETONS: ReadonlyMap<string, ReactNode> = new Map([
 export function RouteSkeleton() {
   const route = useRoutePathname();
   const own = ROUTE_SKELETONS.get(route);
+
   return own ? (
     <WorkspaceSkeleton route={route}>{own}</WorkspaceSkeleton>
   ) : (

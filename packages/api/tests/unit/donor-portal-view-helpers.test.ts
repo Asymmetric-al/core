@@ -42,6 +42,7 @@ describe("buildDonorSettingsPatch", () => {
       doNotEmail: false,
       doNotContact: false,
     });
+
     expect(patch).toEqual({
       firstName: "Ada",
       lastName: "Lovelace",
@@ -68,6 +69,7 @@ describe("buildDonorSettingsPatch", () => {
       phone: undefined,
       firstName: "Ada",
     });
+
     expect(patch).toEqual({ firstName: "Ada" });
   });
 
@@ -77,6 +79,7 @@ describe("buildDonorSettingsPatch", () => {
       avatarUrl: null,
       firstName: "Ada",
     });
+
     expect(patch).toEqual({ phone: null, avatarUrl: null, firstName: "Ada" });
   });
 });

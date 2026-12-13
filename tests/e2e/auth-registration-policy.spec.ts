@@ -20,6 +20,7 @@ test("registration policy UI", async ({ page }) => {
     await expect(page.getByText("I am a...")).toHaveCount(0);
     await expect(page.getByText("Administrator")).toHaveCount(0);
     await expect(page.getByText("Staff")).toHaveCount(0);
+
     return;
   }
 

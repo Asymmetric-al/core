@@ -46,6 +46,7 @@ const USER_A = "00000000-0000-4000-9000-000000000001";
 const ADMIN_ROW = "00000000-0000-4000-8000-00000000a0a1";
 const RECORD_FLOOR_MS = 2 * 60_000;
 const CONTROL_TOKEN = `asym-verify=${"f".repeat(64)}`;
+
 const REFUSED: RefusalProbeAnswer = {
   kind: "answered",
   status: 404,
@@ -91,6 +92,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     const probe = await vi.importActual<typeof DomainProbe>(
       "../../../../../packages/auth/domain-probe",
     );
+
     h.sign.mockReset();
     h.sign.mockImplementation(probe.signDomainProbe);
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -127,6 +129,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
             header: probeHeader,
             keys: { key: probeKey },
           });
+
           return verified.ok
             ? {
                 ok: true as const,
@@ -150,6 +153,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
 
   function check(recheckControl = false) {
     let settled = false;
+
     const outcome = verifyAndRecordLiveProofs({
       domain,
       actor: { kind: "human", userId: USER_A, assignmentId: ADMIN_ROW },
@@ -159,6 +163,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     }).finally(() => {
       settled = true;
     });
+
     return { outcome, settled: () => settled };
   }
 
@@ -168,6 +173,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
         return;
       await new Promise((resolve) => setImmediate(resolve));
     }
+
     throw new Error("the four refusal requests were never sent");
   }
 
@@ -176,6 +182,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       if (work.mock.calls.length === 1) return;
       await new Promise((resolve) => setImmediate(resolve));
     }
+
     throw new Error("the step was never asked");
   }
 
@@ -183,6 +190,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     await vi.advanceTimersByTimeAsync(CHECK_DEADLINE_MS - 1);
     expect(run.settled(), "still waiting just before the deadline").toBe(false);
     await vi.advanceTimersByTimeAsync(1);
+
     return run.outcome;
   }
 
@@ -270,6 +278,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
   it("the deadline passes while the last lookup returns: no step starts after it, so the probe is neither signed nor sent and nothing is recorded", async () => {
     vi.mocked(ports.dns.resolveAddress).mockImplementation(async () => {
       vi.advanceTimersByTime(CHECK_DEADLINE_MS);
+
       return { a: ["76.76.21.21"], aaaa: [], cname: [] };
     });
     expect(await check().outcome).toMatchObject({
@@ -289,6 +298,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     const clock = vi.spyOn(Date, "now");
     vi.mocked(ports.dns.resolveAddress).mockImplementation(async () => {
       clock.mockReturnValue(start + CHECK_DEADLINE_MS + 1_000);
+
       return { a: ["76.76.21.21"], aaaa: [], cname: [] };
     });
     expect(await check().outcome).toMatchObject({
@@ -319,6 +329,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     const probe = await vi.importActual<typeof DomainProbe>(
       "../../../../../packages/auth/domain-probe",
     );
+
     const signed = await probe.signDomainProbe({
       host: HOST,
       target: "front",
@@ -326,6 +337,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       key: probeKey,
       now: Date.now(),
     });
+
     h.sign.mockImplementation(() => after(CHECK_DEADLINE_MS - 1_000, signed));
     const run = check();
     await calledOnce(h.sign);
@@ -373,9 +385,11 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     });
     expect(h.record).toHaveBeenCalledTimes(1);
     const [payload] = h.record.mock.calls[0]!;
+
     const refusals = payload.observations.find(
       (o: { proofStep: string }) => o.proofStep === "refusals",
     );
+
     expect(refusals).toMatchObject({ passed: false });
     expect(refusals.evidence.requests).toEqual([
       expect.objectContaining({ path: "/login", passed: false, status: 200 }),
@@ -390,6 +404,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     vi.mocked(ports.probeTransport.fetchSignedProbe).mockImplementation(
       (input) => {
         signals.push(input.signal);
+
         return never();
       },
     );
@@ -409,6 +424,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     vi.mocked(ports.probeTransport.fetchSignedProbe).mockRestore();
     vi.mocked(ports.probeTransport.probeRefusal).mockImplementation((input) => {
       signals.push(input.signal);
+
       return never();
     });
     const refused = check();
@@ -480,6 +496,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
     await refusalsSent();
     await vi.advanceTimersByTimeAsync(ms);
     await calledOnce(h.record);
+
     return run;
   }
 
@@ -543,6 +560,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
           }),
       ),
     ];
+
     for (const thrown of withoutAnswer) {
       h.record.mockReset();
       h.record.mockRejectedValue(thrown);
@@ -560,6 +578,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
         /could not be recorded|nothing was recorded|not recorded/i,
       );
     }
+
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -571,6 +590,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
       ["40001", 409, "PROOF_RECORD_FAILED"],
       ["42501", 403, "FORBIDDEN"],
     ] as const;
+
     for (const [sqlstate, status, code] of refusals) {
       h.record.mockReset();
       h.record.mockRejectedValue(
@@ -587,6 +607,7 @@ describe("a slow check cannot lose its failure to the two-minute floor (AL-2671 
         missingProof: "refusals",
       });
     }
+
     expect(vi.getTimerCount()).toBe(0);
   });
 

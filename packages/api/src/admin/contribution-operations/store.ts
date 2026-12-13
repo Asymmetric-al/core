@@ -25,13 +25,17 @@ const LEGACY_REFUND_REVIEW_STATUSES = [
   "unknown",
   "local_update_failed",
 ];
+
 const CONTRIBUTION_REFUND_ATTEMPTS_TABLE = "contribution_refund_attempts";
 export const REFUND_RECONCILIATION_BATCH_SIZE = 25;
 export const REFUND_CLAIM_SWEEP_MIN_AGE_MS = 15 * 60 * 1000;
+
 const REFUND_ATTEMPT_CONFLICT_MESSAGE =
   "This idempotency key is already assigned to another refund request.";
+
 const REDACTED_PROVIDER_ERROR_MESSAGE =
   "Provider action failed. Check provider logs for details.";
+
 const PLATFORM_GENERATED_ERROR_CODES: ReadonlySet<string> = new Set([
   "local_update_failed",
   "refund_exceeds_provider_remaining",
@@ -100,6 +104,7 @@ function mapStoredProviderOutcome(
 
   const provider = asString(value.provider);
   const status = asString(value.status);
+
   if (
     !provider ||
     !status ||
@@ -112,15 +117,19 @@ function mapStoredProviderOutcome(
     provider: provider as ContributionProviderOutcome["provider"],
     status,
   };
+
   if (hasOwn(value, "referenceId")) {
     outcome.referenceId = asNullableString(value.referenceId);
   }
+
   if (hasOwn(value, "errorCode")) {
     outcome.errorCode = asNullableString(value.errorCode);
   }
+
   if (hasOwn(value, "errorMessage")) {
     outcome.errorMessage = asNullableString(value.errorMessage);
   }
+
   return outcome;
 }
 
@@ -131,14 +140,18 @@ function sanitizeProviderOutcome(
     provider: outcome.provider,
     status: outcome.status,
   };
+
   if (hasOwn(outcome, "referenceId")) {
     sanitized.referenceId = outcome.referenceId ?? null;
   }
+
   if (hasOwn(outcome, "errorCode")) {
     sanitized.errorCode = outcome.errorCode ?? null;
   }
+
   if (hasOwn(outcome, "errorMessage")) {
     const isFailedOutcome = isFailedProviderOutcomeStatus(outcome.status);
+
     const hasPlatformGeneratedMessage =
       outcome.status === "local_update_failed" ||
       (outcome.errorCode != null &&
@@ -152,6 +165,7 @@ function sanitizeProviderOutcome(
       sanitized.errorMessage = null;
     }
   }
+
   return sanitized;
 }
 
@@ -209,6 +223,7 @@ export async function loadContributionRefundAttempt(input: {
       `contribution_refund_attempt_load_failed: ${error.message}`,
     );
   }
+
   if (!data) {
     return null;
   }
@@ -216,7 +231,9 @@ export async function loadContributionRefundAttempt(input: {
   const attempt = mapContributionRefundAttempt(
     data as ContributionRefundAttemptRow,
   );
+
   assertRefundAttemptMatches(attempt, input);
+
   return attempt;
 }
 
@@ -249,6 +266,7 @@ export function refundInProgress(context?: RefundRecoveryContext | null) {
       409,
       `This refund needs staff review. ${context.reason ?? "Posting remains blocked."}`,
     );
+
   return new ApiHttpError(
     409,
     "This refund is in progress. Its provider outcome will be checked automatically.",
@@ -282,46 +300,56 @@ export async function claimContributionRefundAttempt(input: {
 
   if (error) {
     const raw = (error.message ?? "").trim();
+
     if (raw === "posted_gift_mutation_refused") {
       throw new ApiHttpError(409, POSTED_GIFT_MUTATION_UNAVAILABLE_REASON);
     }
+
     if (
       error.code === "23514" &&
       raw === "Refund exceeds the unreserved balance."
     )
       throw new ApiHttpError(409, raw);
+
     if (raw === "gift_refund_needs_review")
       throw refundInProgress({
         approvalId: null,
         needsPerson: true,
         reason: error.details,
       });
+
     if (raw === "gift_refund_still_unresolved")
       throw new ApiHttpError(
         409,
         "A refund of this gift is still being confirmed.",
       );
+
     if (raw === "refund_attempt_conflict") {
       throw new ApiHttpError(409, REFUND_ATTEMPT_CONFLICT_MESSAGE);
     }
+
     if (raw === "correction_request_already_decided") {
       throw new ApiHttpError(
         409,
         "This correction request was decided concurrently. Reload to see the outcome.",
       );
     }
+
     if (raw === "correction_request_mismatch") {
       throw new ApiHttpError(
         409,
         "Approved correction request does not match this contribution action.",
       );
     }
+
     if (raw === "correction_request_not_found") {
       throw new ApiHttpError(404, "Correction request not found.");
     }
+
     if (raw === "contribution_not_found") {
       throw new ApiHttpError(404, "Contribution not found.");
     }
+
     throw new Error(
       `contribution_refund_attempt_claim_failed: ${error.message ?? "rpc error"}`,
     );
@@ -331,6 +359,7 @@ export async function claimContributionRefundAttempt(input: {
     | ClaimRefundAttemptLockedRow
     | null
     | undefined;
+
   if (!row || !isRecord(row)) {
     throw new Error(
       "contribution_refund_attempt_claim_failed: claimed row was not returned",
@@ -372,17 +401,21 @@ export async function loadLineBasedRefundApprovalBlock(input: {
   let hasReservedOrPending = false;
   const claimedIds = new Set<string>();
   let recoveryReason: string | undefined;
+
   const rows = (Array.isArray(data) ? data : []) as Array<{
     id?: string;
     state?: unknown;
     provider_outcome?: unknown;
     recovery_context?: RefundRecoveryContext;
   }>;
+
   for (const row of rows) {
     const state = asString(row.state);
+
     const outcomeStatus = isRecord(row.provider_outcome)
       ? asString(row.provider_outcome.status)
       : null;
+
     if (
       row.recovery_context?.needsPerson &&
       row.recovery_context.reason &&
@@ -392,14 +425,17 @@ export async function loadLineBasedRefundApprovalBlock(input: {
     ) {
       return { recoveryReason: row.recovery_context.reason };
     }
+
     if (
       state === "claimed" ||
       (state === "finalized" &&
         (outcomeStatus === "pending" || outcomeStatus === "requires_action"))
     ) {
       hasReservedOrPending = true;
+
       if (state === "claimed" && row.id) {
         claimedIds.add(row.id);
+
         if (row.recovery_context?.reason)
           recoveryReason = row.recovery_context.reason;
       }
@@ -413,6 +449,7 @@ export async function loadLineBasedRefundApprovalBlock(input: {
   }
 
   if (recoveryReason) return { recoveryReason };
+
   for (const event of input.recentAuditEvents ?? []) {
     if (
       event.operation !== "refund" ||
@@ -421,9 +458,11 @@ export async function loadLineBasedRefundApprovalBlock(input: {
     )
       continue;
     const id = event.downstream_effects.refundAttemptId;
+
     if (typeof id === "string" && claimedIds.has(id))
       return { recoveryReason: event.reason };
   }
+
   return hasReservedOrPending ? "reserved_or_pending" : null;
 }
 
@@ -463,10 +502,13 @@ export async function noteContributionRefundRecovery(input: {
     p_reason: input.reason,
     p_needs_person: input.needsPerson,
   });
+
   if (error)
     throw new Error(error.message ?? "Could not record refund recovery.");
+
   return data === true;
 }
+
 export async function isContributionRefundReplayCurrent(
   supabaseAdmin: SupabaseAdmin,
   attempt: ContributionRefundAttempt,
@@ -478,8 +520,10 @@ export async function isContributionRefundReplayCurrent(
     p_attempt_id: attempt.id,
     p_expected_updated_at: attempt.updatedAt,
   });
+
   if (error)
     throw new Error(error.message ?? "Could not confirm the refund decision.");
+
   return data === true;
 }
 
@@ -498,10 +542,13 @@ export async function advanceContributionRefundAttempt(input: {
     p_parameters: input.parameters ?? null,
     p_charge_snapshot: input.charge ?? null,
   });
+
   if (error) throw new Error(error.message ?? "Refund ownership check failed.");
+
   const row = (Array.isArray(data) ? data[0] : data) as
     | ContributionRefundAttemptRow
     | undefined;
+
   return row ? mapContributionRefundAttempt(row) : null;
 }
 
@@ -517,6 +564,7 @@ export async function finalizeContributionRefundAttempt(input: {
   reason: "finalized" | "already_finalized" | "claim_superseded";
 }> {
   const providerOutcome = sanitizeProviderOutcome(input.providerOutcome);
+
   const { data, error } = await (
     input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
   ).rpc("finalize_contribution_refund_attempt_locked", {
@@ -539,6 +587,7 @@ export async function finalizeContributionRefundAttempt(input: {
     | FinalizeRefundAttemptLockedRow
     | null
     | undefined;
+
   if (!row || !isRecord(row)) {
     throw new Error("contribution_refund_attempt_finalize_failed: missing row");
   }
@@ -606,8 +655,10 @@ export async function linkPendingContributionRefundAttemptToCorrection(input: {
   correctionId: string;
 }): Promise<ContributionRefundAttempt> {
   const attempt = await loadContributionRefundAttemptByProviderReference(input);
+
   if (attempt?.correctionId === input.correctionId) return attempt;
   const outcomeStatus = attempt?.providerOutcome?.status;
+
   if (
     !attempt ||
     attempt.state !== "finalized" ||
@@ -621,6 +672,7 @@ export async function linkPendingContributionRefundAttemptToCorrection(input: {
   }
 
   const timestamp = new Date().toISOString();
+
   const { data, error } = await input.supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
     .update({ correction_id: input.correctionId, updated_at: timestamp })
@@ -656,9 +708,12 @@ export async function listLegacyRefundsForReview(input: {
     .lte("updated_at", input.cutoff)
     .order("id", { ascending: true })
     .limit(REFUND_RECONCILIATION_BATCH_SIZE);
+
   if (input.afterId) query = query.gt("id", input.afterId);
   const { data, error } = await query;
+
   if (error) throw new Error("Could not read legacy refunds for review.");
+
   return ((data ?? []) as ContributionRefundAttemptRow[]).map(
     mapContributionRefundAttempt,
   );
@@ -671,6 +726,7 @@ type MarkedLegacyRefund = {
   updated_at: string;
   recovery_context: Record<string, unknown> | null;
 };
+
 const MARKED_LEGACY_REFUND_COLUMNS =
   "id, tenant_id, donation_id, updated_at, recovery_context";
 
@@ -680,6 +736,7 @@ async function finishLegacyRefundReviewAudit(
   reason: string,
 ): Promise<boolean> {
   const eventKind = "legacy_refund_review_handoff";
+
   const inserted = await supabaseAdmin
     .from("contribution_operation_audit_events")
     .insert({
@@ -698,9 +755,11 @@ async function finishLegacyRefundReviewAudit(
         needsPerson: true,
       },
     });
+
   if (inserted.error) {
     if (inserted.error.code !== "23505")
       throw new Error("Could not record the legacy refund review.");
+
     const existing = await supabaseAdmin
       .from("contribution_operation_audit_events")
       .select("id")
@@ -712,14 +771,17 @@ async function finishLegacyRefundReviewAudit(
       .eq("downstream_effects->>eventKind", eventKind)
       .eq("downstream_effects->>refundAttemptId", marked.id)
       .maybeSingle();
+
     if (existing.error || !existing.data)
       throw new Error("Could not verify the legacy refund review.");
   }
+
   const context = Object.fromEntries(
     Object.entries(marked.recovery_context ?? {}).filter(
       ([key]) => key !== "auditPending",
     ),
   );
+
   const { error } = await supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
     .update({ recovery_context: context, updated_at: new Date().toISOString() })
@@ -728,7 +790,9 @@ async function finishLegacyRefundReviewAudit(
     .eq("updated_at", marked.updated_at)
     .select("id")
     .maybeSingle();
+
   if (error) throw new Error("Could not finish the legacy refund review.");
+
   return true;
 }
 
@@ -737,8 +801,10 @@ export async function adoptLegacyRefundForReview(input: {
   attempt: ContributionRefundAttempt;
 }): Promise<boolean> {
   const { attempt, supabaseAdmin } = input;
+
   const reason =
     "Legacy refund requires staff reconciliation against the original payment. Do not resend.";
+
   if (attempt.state === "claimed") {
     return noteContributionRefundRecovery({
       ...input,
@@ -748,6 +814,7 @@ export async function adoptLegacyRefundForReview(input: {
   }
 
   const pending = attempt.recoveryContext?.auditPending === true;
+
   let claim = supabaseAdmin
     .from(CONTRIBUTION_REFUND_ATTEMPTS_TABLE)
     .update(
@@ -767,19 +834,24 @@ export async function adoptLegacyRefundForReview(input: {
     .eq("id", attempt.id)
     .eq("state", "finalized")
     .eq("updated_at", attempt.updatedAt);
+
   claim = pending
     ? claim.eq("recovery_context->>auditPending", "true")
     : claim
         .in("provider_outcome->>status", LEGACY_REFUND_REVIEW_STATUSES)
         .is("recovery_context->>needsPerson", null);
+
   const { data, error } = await claim
     .select(MARKED_LEGACY_REFUND_COLUMNS)
     .maybeSingle();
+
   if (error)
     throw new Error("Could not preserve the legacy refund for review.");
+
   if (data === null) return false;
   const marked = data as unknown as MarkedLegacyRefund;
   const recordedReason = marked.recovery_context?.reason;
+
   return finishLegacyRefundReviewAudit(
     supabaseAdmin,
     marked,
@@ -804,6 +876,7 @@ export async function convergePendingContributionRefundWorkflow(input: {
   // linked correction or fail because the pending compare-and-set matches no
   // row.
   const currentStatus = input.attempt.providerOutcome?.status;
+
   if (
     input.attempt.state !== "finalized" ||
     (currentStatus !== "pending" && currentStatus !== "requires_action")
@@ -812,6 +885,7 @@ export async function convergePendingContributionRefundWorkflow(input: {
   }
 
   const providerOutcome = sanitizeProviderOutcome(input.providerOutcome);
+
   const { data, error } = await (
     input.supabaseAdmin as unknown as RefundAttemptMutationRpcClient
   ).rpc("converge_contribution_refund_attempt_locked", {
@@ -870,6 +944,7 @@ export async function createContributionCorrectionRecord(input: {
   correction: ContributionCorrectionRecordInput;
 }): Promise<string> {
   const correctionStatus = input.correction.status ?? "applied";
+
   const { data, error } = await input.supabaseAdmin
     .from("contribution_corrections")
     .insert({

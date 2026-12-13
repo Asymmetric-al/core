@@ -17,11 +17,14 @@ export function BubbleMenu({
   editor: unknown;
 }) {
   const element = document.createElement("div");
+
   const visible = shouldShow({
     editor,
     element,
     view: { hasFocus: () => true },
   });
+
   bubbleMenuShouldShowResults.push(visible);
+
   return visible ? <div data-testid="bubble-menu">{children}</div> : null;
 }

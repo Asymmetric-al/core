@@ -14,6 +14,7 @@ export const PUT = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = shortcutsBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return noStoreJson(
           {
@@ -26,6 +27,7 @@ export const PUT = withOperation(
       }
 
       const normalized = parsed.data.fundIds.map((id) => id.toLowerCase());
+
       if (new Set(normalized).size !== normalized.length) {
         return noStoreJson(
           { error: "Duplicate fund IDs are not allowed.", requestId },
@@ -34,6 +36,7 @@ export const PUT = withOperation(
       }
 
       const client = sessionClient as unknown as OrganizationFundSessionClient;
+
       const { data, error } = await client.rpc(
         "set_organization_fund_shortcuts",
         {
@@ -67,6 +70,7 @@ export const POST = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = pinFundBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return noStoreJson(
           {
@@ -78,6 +82,7 @@ export const POST = withOperation(
       }
 
       const client = sessionClient as unknown as OrganizationFundSessionClient;
+
       const { data, error } = await client.rpc("pin_organization_fund", {
         p_tenant_id: auth.tenantId,
         p_fund_id: parsed.data.fundId,

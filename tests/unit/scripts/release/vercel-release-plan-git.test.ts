@@ -19,14 +19,18 @@ describe("release job: Vercel steps", () => {
     const dir = mkdtempSync(
       path.join(os.tmpdir(), "vercel-release-large-plan-"),
     );
+
     const previousCwd = process.cwd();
+
     try {
       const gitEnv: Record<string, string> = {};
+
       for (const [key, value] of Object.entries(process.env)) {
         if (value !== undefined && !key.startsWith("GIT_")) {
           gitEnv[key] = value;
         }
       }
+
       gitEnv.GIT_CONFIG_NOSYSTEM = "1";
       gitEnv.GIT_CONFIG_GLOBAL = path.join(dir, "gitconfig");
 
@@ -38,10 +42,13 @@ describe("release job: Vercel steps", () => {
           input,
           maxBuffer: 16 * 1024 * 1024,
         });
+
         if (result.error) throw result.error;
+
         if (result.status !== 0) {
           throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
         }
+
         return result.stdout.trim();
       };
 
@@ -49,19 +56,24 @@ describe("release job: Vercel steps", () => {
         `data ${Buffer.byteLength(content, "utf8")}\n${content}`;
 
       const longSegment = "segment-".repeat(16);
+
       const docsPaths = Array.from(
         { length: 8_000 },
         (_, index) =>
           `docs/large-release/${longSegment}/file-${String(index).padStart(5, "0")}.txt`,
       );
+
       const adminPath = "apps/admin/app/caf\u00e9-page.tsx";
+
       const expectedDiffBytes = [...docsPaths, adminPath].reduce(
         (total, filePath) => total + Buffer.byteLength(filePath, "utf8") + 1,
         0,
       );
+
       expect(expectedDiffBytes).toBeGreaterThan(1024 * 1024);
 
       git(["init", "-q", "-b", "production"]);
+
       const streamLines = [
         "blob",
         "mark :1",
@@ -96,6 +108,7 @@ describe("release job: Vercel steps", () => {
         "done",
         "",
       ];
+
       git(["fast-import", "--quiet"], streamLines.join("\n"));
 
       const liveSha = git(["rev-parse", "refs/heads/production"]);
@@ -104,13 +117,16 @@ describe("release job: Vercel steps", () => {
 
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
+
       const liveByHost: Record<string, string> = {
         [PRODUCTION_HOSTS.admin]: liveSha,
         [PRODUCTION_HOSTS.donor]: liveSha,
         [PRODUCTION_HOSTS.missionary]: divergedSha,
       };
+
       const request = vi.fn(async (input: URL | string) => {
         const host = new URL(String(input)).host;
+
         return {
           status: 200,
           json: async () => ({
@@ -143,14 +159,18 @@ describe("release job: Vercel steps", () => {
     const dir = mkdtempSync(
       path.join(os.tmpdir(), "vercel-release-rename-plan-"),
     );
+
     const previousCwd = process.cwd();
+
     try {
       const gitEnv: Record<string, string> = {};
+
       for (const [key, value] of Object.entries(process.env)) {
         if (value !== undefined && !key.startsWith("GIT_")) {
           gitEnv[key] = value;
         }
       }
+
       gitEnv.GIT_CONFIG_NOSYSTEM = "1";
       gitEnv.GIT_CONFIG_GLOBAL = path.join(dir, "gitconfig");
 
@@ -161,10 +181,13 @@ describe("release job: Vercel steps", () => {
           encoding: "utf8",
           input,
         });
+
         if (result.error) throw result.error;
+
         if (result.status !== 0) {
           throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
         }
+
         return result.stdout.trim();
       };
 
@@ -172,6 +195,7 @@ describe("release job: Vercel steps", () => {
         `data ${Buffer.byteLength(content, "utf8")}\n${content}`;
 
       git(["init", "-q", "-b", "production"]);
+
       const streamLines = [
         "blob",
         "mark :1",
@@ -195,6 +219,7 @@ describe("release job: Vercel steps", () => {
         "done",
         "",
       ];
+
       git(["fast-import", "--quiet"], streamLines.join("\n"));
 
       const liveSha = git(["rev-parse", "refs/heads/production"]);
@@ -202,6 +227,7 @@ describe("release job: Vercel steps", () => {
 
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
+
       const request = vi.fn(async () => ({
         status: 200,
         json: async () => ({
@@ -232,6 +258,7 @@ describe("release job: Vercel steps", () => {
   it("reports 'could not determine ancestry' on merge-base exit 128 or spawn error while keeping exit 1 as non-ancestor", async () => {
     const missingCommit = "d".repeat(40);
     const divergedPlaceholder = "c".repeat(40);
+
     const directPlan = selectReleaseApps({
       liveCommits: {
         admin: divergedPlaceholder,
@@ -244,6 +271,7 @@ describe("release job: Vercel steps", () => {
       },
       listChangedFiles: () => [],
     });
+
     expect(directPlan).toEqual([
       { app: "admin", build: true, reason: "live commit is not an ancestor" },
       { app: "donor", build: true, reason: "could not determine ancestry" },
@@ -257,15 +285,19 @@ describe("release job: Vercel steps", () => {
     const dir = mkdtempSync(
       path.join(os.tmpdir(), "vercel-release-ancestry-plan-"),
     );
+
     const previousCwd = process.cwd();
     const previousPath = process.env.PATH;
+
     try {
       const gitEnv: Record<string, string> = {};
+
       for (const [key, value] of Object.entries(process.env)) {
         if (value !== undefined && !key.startsWith("GIT_")) {
           gitEnv[key] = value;
         }
       }
+
       gitEnv.GIT_CONFIG_NOSYSTEM = "1";
       gitEnv.GIT_CONFIG_GLOBAL = path.join(dir, "gitconfig");
 
@@ -276,10 +308,13 @@ describe("release job: Vercel steps", () => {
           encoding: "utf8",
           input,
         });
+
         if (result.error) throw result.error;
+
         if (result.status !== 0) {
           throw new Error(`git ${args.join(" ")}: ${result.stderr}`);
         }
+
         return result.stdout.trim();
       };
 
@@ -287,6 +322,7 @@ describe("release job: Vercel steps", () => {
         `data ${Buffer.byteLength(content, "utf8")}\n${content}`;
 
       git(["init", "-q", "-b", "release"]);
+
       const streamLines = [
         "blob",
         "mark :1",
@@ -306,6 +342,7 @@ describe("release job: Vercel steps", () => {
         "done",
         "",
       ];
+
       git(["fast-import", "--quiet"], streamLines.join("\n"));
 
       const releaseHeadSha = git(["rev-parse", "refs/heads/release"]);
@@ -313,13 +350,16 @@ describe("release job: Vercel steps", () => {
 
       const outputFile = path.join(dir, "github-output");
       const logs: string[] = [];
+
       const liveByHost: Record<string, string> = {
         [PRODUCTION_HOSTS.admin]: divergedSha,
         [PRODUCTION_HOSTS.donor]: missingCommit,
         [PRODUCTION_HOSTS.missionary]: releaseHeadSha,
       };
+
       const request = vi.fn(async (input: URL | string) => {
         const host = new URL(String(input)).host;
+
         return {
           status: 200,
           json: async () => ({
@@ -367,6 +407,7 @@ describe("release job: Vercel steps", () => {
       } else {
         process.env.PATH = previousPath;
       }
+
       process.chdir(previousCwd);
       rmSync(dir, { recursive: true, force: true });
     }

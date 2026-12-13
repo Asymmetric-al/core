@@ -60,6 +60,7 @@ describe("admin/contribution-operations route contract", () => {
     // Seeded and imported gifts use ids such as 80000000-0000-0000-0000-…,
     // which the detail overlay opens; their actions must not 400.
     const seededId = "80000000-0000-0000-0000-000000000001";
+
     const parsed = actionRequestSchema.safeParse({
       ...VALID_ACTION_REQUEST,
       contributionId: seededId,
@@ -108,6 +109,7 @@ describe("admin/contribution-operations route contract", () => {
       reason: "Finance reviewed the request",
       receiptDelivery: { choice: "defer", deferReason: "Batch later" },
     });
+
     expect(parsed).toEqual({
       decision: "approve",
       reason: "Finance reviewed the request",
@@ -179,9 +181,11 @@ describe("admin/contribution-operations GET payload projections", () => {
     const detail = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
     );
+
     const projected = projectContributionDetailForViewer(detail, [
       "contributions.view_detail",
     ]);
+
     const policy = resolveCorrectionApprovalPolicy(null);
 
     const approverView = projectCorrectionRequestsForViewer(
@@ -192,6 +196,7 @@ describe("admin/contribution-operations GET payload projections", () => {
         viewerCapabilities: ["contributions.approve_corrections"],
       },
     );
+
     expect(approverView[0]).toMatchObject({
       id: "req-1",
       receiptDeliveryProposal: { choice: "pdf" },
@@ -207,6 +212,7 @@ describe("admin/contribution-operations GET payload projections", () => {
         viewerCapabilities: ["contributions.approve_corrections"],
       },
     );
+
     expect(requesterView[0].viewerCanDecide).toBe(false);
   });
 
@@ -214,6 +220,7 @@ describe("admin/contribution-operations GET payload projections", () => {
     const baseline = buildContributionDetail(
       detailInputWithCorrectionRequests([pendingRequest]),
     );
+
     const displayOnlyChange = buildContributionDetail(
       detailInputWithCorrectionRequests([
         {
@@ -226,6 +233,7 @@ describe("admin/contribution-operations GET payload projections", () => {
         },
       ]),
     );
+
     const materialChange = buildContributionDetail(
       detailInputWithCorrectionRequests([
         { ...pendingRequest, status: "approved" },
@@ -254,6 +262,7 @@ vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<typeof import("@asym/auth/context")>()),
   getAuthContext: mocks.getAuthContext,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   () => ({
@@ -261,6 +270,7 @@ vi.mock(
     requestCarriesSupabaseSession: () => true,
   }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   async (importOriginal) => ({
@@ -269,6 +279,7 @@ vi.mock(
       mocks.loadContributionDetailFromSupabase,
   }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/giving/receipts",
   async (importOriginal) => ({
@@ -276,34 +287,43 @@ vi.mock(
     sendStagedGiftReceipt: mocks.sendStagedGiftReceipt,
   }),
 );
+
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   createAdminClient: () => ({ from: () => ({ insert: vi.fn() }) }),
   getAdminClient: () => ({ client: {}, error: null }),
 }));
+
 vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
   withPlatformOperation: (handler: unknown) => handler,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/operations",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       loadReceiptDeliveryContext: mocks.loadReceiptDeliveryContext,
     };
   },
 );
+
 vi.mock("../../../../../packages/api/src/field-policies/reader", () => ({
   loadFieldPolicies: mocks.loadFieldPolicies,
 }));
+
 vi.mock("../../../../../packages/api/src/admin/crm/reports/service", () => ({
   buildAdminCrmExportGroups: mocks.buildAdminCrmExportGroups,
 }));
+
 vi.mock("../../../../../packages/api/src/crm/auth/access", () => ({
   requireCrmAccess: () => ({ tenantId: "tenant-1", userId: "user-1" }),
 }));
+
 vi.mock("../../../../../packages/api/src/donor-portal/route-helpers", () => ({
   runDonorPortalOperation: async (
     _request: NextRequest,
@@ -317,6 +337,7 @@ vi.mock("../../../../../packages/api/src/donor-portal/route-helpers", () => ({
       auth: { profileId: "profile-1", tenantId: "tenant-1" },
     }),
 }));
+
 vi.mock("../../../../../packages/api/src/donor-portal/service", () => ({
   resolveDonorPortalContext: mocks.resolveDonorPortalContext,
 }));
@@ -370,6 +391,7 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
         isTenantAdmin: false,
       },
     };
+
     const response = await (
       crmExportGET as unknown as (
         ctx: Record<string, unknown>,
@@ -384,6 +406,7 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
       requestId: "req-2",
       sessionClient: {},
     });
+
     expectInertDownloadHeaders(response);
   });
 
@@ -428,10 +451,12 @@ describe("inert download headers across download routes (AL-2671 N6 part 3d)", (
         }),
       }),
     });
+
     const response = await donorStatementGET(
       new NextRequest("http://localhost/api/donor/statements/2026"),
       { params: Promise.resolve({ year: "2026" }) },
     );
+
     expectInertDownloadHeaders(response);
   });
 });
@@ -460,15 +485,18 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
 
   function postAction(body: Record<string, unknown>) {
     const tenantId = "tenant-1";
+
     const supabaseAdmin = strictTableClient({
       contribution_approval_policies: [],
     });
+
     mocks.loadContributionDetailFromSupabase.mockResolvedValue({
       id: CONTRIBUTION_ID,
       revision: "rev-1",
       isLineBasedGift: false,
       stagedGift: { id: STAGED_GIFT_ID, status: "received" },
     });
+
     return postHandler()({
       request: new NextRequest(
         "http://localhost/api/admin/contribution-operations/actions",
@@ -558,6 +586,7 @@ describe("retired currentReceipt with receiptEvidence route handling", () => {
         reference: "",
       },
     };
+
     expect(actionRequestSchema.safeParse(malformedEvidence).success).toBe(
       false,
     );
@@ -605,6 +634,7 @@ describe("a request that names a deleted action type", () => {
     const supabaseAdmin = strictTableClient({
       contribution_approval_policies: [],
     });
+
     const response = await (
       POST as unknown as (ctx: {
         request: NextRequest;
@@ -641,6 +671,7 @@ describe("a request that names a deleted action type", () => {
       },
       requestId: "req-deleted-action-type",
     });
+
     return {
       status: response.status,
       body: await response.json(),

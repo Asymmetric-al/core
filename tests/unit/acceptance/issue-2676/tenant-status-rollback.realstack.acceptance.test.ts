@@ -30,12 +30,15 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
   let created = false;
   let before: ReturnType<typeof captureFingerprint>;
   const file = readFileSync(ROLLBACK, "utf8");
+
   const body = file.slice(
     file.indexOf("\nBEGIN;\n") + "\nBEGIN;\n".length,
     file.lastIndexOf("\nCOMMIT;"),
   );
+
   const psql = (path: string) => {
     const { connection, env } = psqlConnection(url);
+
     return spawnSync(
       process.env.PSQL_BIN?.trim() || "psql",
       [
@@ -53,10 +56,13 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       { encoding: "utf8", env, timeout: 120_000 },
     ).status;
   };
+
   const refusal = async (setup: string) => {
     await db.query("begin");
+
     try {
       await db.query(setup);
+
       return await db.query(body).then(
         () => null,
         (error: Error) => error.message,
@@ -79,6 +85,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
     );
     await admin.query(`CREATE DATABASE ${name} TEMPLATE template0`);
     created = true;
+
     const files = [
       BOOTSTRAP,
       ...readdirSync(MIG)
@@ -86,6 +93,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
         .sort()
         .map((f) => `${MIG}/${f}`),
     ];
+
     for (const path of files)
       expect(psql(path), `replay stopped at ${path}`).toBe(0);
     await db.connect();
@@ -133,6 +141,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       const refused = await refusal(
         `insert into supabase_migrations.schema_migrations (version, name) values ('${later}', 'acc2676')`,
       );
+
       expect(refused).toMatch(
         new RegExp(`newest migration recorded is ${later}`),
       );
@@ -147,6 +156,7 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
       const refused = await refusal(
         `insert into public.tenants (id, name, slug, status) values ('${randomUUID()}', 'Held', '${randomUUID()}', '${status}')`,
       );
+
       expect(refused).toMatch(
         /^rollback_20261120130001: 1 tenant\(s\) are suspended or closed/,
       );
@@ -157,10 +167,12 @@ describe.skipIf(!ADMIN_URL)("the rollback of 20261120130001", () => {
 
   it("with 20261120130001 newest and every tenant active, restores the catalog the migration found", async () => {
     expect(psql(ROLLBACK), ROLLBACK).toBe(0);
+
     const diff = diffFingerprints(
       before,
       captureFingerprint({ databaseUrl: url }),
     );
+
     expect(diff).toMatchObject({
       equal: true,
       missing: [],

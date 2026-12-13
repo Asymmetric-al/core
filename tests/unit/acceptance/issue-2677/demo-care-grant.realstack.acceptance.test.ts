@@ -18,7 +18,9 @@ function grantSource() {
   const sql = read(migration(SUFFIX));
   const start = sql.indexOf("DO $$");
   const end = sql.indexOf("END $$;", start) + "END $$;".length;
+
   if (start < 0 || end <= start) throw new Error("no DO block in the grant");
+
   return { sql, block: sql.slice(start, end) };
 }
 
@@ -71,6 +73,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function rolledBack<T>(run: () => Promise<T>): Promise<T> {
       await db.query("BEGIN");
+
       try {
         return await run();
       } finally {
@@ -81,6 +84,7 @@ describe.skipIf(!ADMIN_URL)(
     async function grant(block = grantSource().block) {
       notices.length = 0;
       await db.query(block);
+
       return [...notices];
     }
 
@@ -94,6 +98,7 @@ describe.skipIf(!ADMIN_URL)(
           where m.xmin::text::bigint = pg_catalog.txid_current() % 4294967296
           order by m.id`,
       );
+
       return rows;
     }
 
@@ -111,6 +116,7 @@ describe.skipIf(!ADMIN_URL)(
            from public.audit_logs as a
           where a.xmin::text::bigint = pg_catalog.txid_current() % 4294967296`,
       );
+
       return rows;
     }
 
@@ -126,6 +132,7 @@ describe.skipIf(!ADMIN_URL)(
           order by m.staff_role::text`,
         [OWNER, DEMO],
       );
+
       return rows;
     }
 
@@ -247,6 +254,7 @@ describe.skipIf(!ADMIN_URL)(
       async (_label, rewrite, setup) => {
         await rolledBack(async () => {
           await db.query("select pg_catalog.txid_current()");
+
           if (setup) await db.query(setup, [OWNER, DEMO]);
           const before = await writtenMemberships();
           const said = await grant(rewrite(grantSource().block));

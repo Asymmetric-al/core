@@ -33,18 +33,22 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "load-more-missionary" }, loading: false }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
 
 const { DonorsPageRoster } =
   await import("../../../../apps/missionary/app/donors/donors-page-roster");
+
 const { DonorsPageViewProvider } =
   await import("../../../../apps/missionary/app/donors/use-donors-page-view");
+
 // The app's own copy, so the page's hooks read this client.
 const { QueryClient, QueryClientProvider } =
   await import("../../../../apps/missionary/node_modules/@tanstack/react-query/build/modern/index.js");
@@ -79,6 +83,7 @@ function partner(id: string, name: string, lastGift: string | null): Donor {
 
 const avery = partner("load-a", "Avery Stone", null);
 const blake = partner("load-b", "Blake Rowe", null);
+
 // The roster lists the most recent gift first, so Casey sorts above Avery.
 const casey = partner("load-c", "Casey Reed", "2026-10-01");
 
@@ -101,6 +106,7 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -108,6 +114,7 @@ afterEach(() => {
 });
 
 const client = new QueryClient();
+
 const page = () => (
   <QueryClientProvider client={client}>
     <DonorsPageViewProvider>
@@ -128,6 +135,7 @@ function startLoadingMore() {
   expect(button.isConnected).toBe(true);
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
+
   return { view, button };
 }
 
@@ -254,6 +262,7 @@ it.each([
     // all through the list, including at the very top.
     const day = 24 * 60 * 60 * 1000;
     const start = Date.UTC(2026, 9, 1);
+
     const rows = Array.from({ length: 100 }, (_, place) =>
       partner(
         `${place % 2 === 0 ? "new" : "old"}-${place}`,
@@ -261,14 +270,17 @@ it.each([
         new Date(start - place * day).toISOString().slice(0, 10),
       ),
     );
+
     const firstPage = rows.filter((_, place) => place % 2 === 1);
     fixture.rows = firstPage;
     const view = render(page());
     // The table's own scroll box, capped at the roster's 640px.
     let scrollBox = screen.getByRole("table").parentElement;
+
     while (scrollBox && !scrollBox.style.maxHeight) {
       scrollBox = scrollBox.parentElement;
     }
+
     if (!scrollBox) throw new Error("The table has no scroll box");
     // Tabbing down to Load more scrolls the box to the bottom: 50 rows of
     // 88px under a 640px window.

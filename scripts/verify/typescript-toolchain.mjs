@@ -8,6 +8,7 @@ const nativeVersion = "7.1.0-beta";
 
 export function validateCompilerToolchain(snapshot) {
   const { api, native, parser, workspaces } = snapshot;
+
   if (
     api.declared !== "6.0.3" ||
     api.installed !== api.declared ||
@@ -18,6 +19,7 @@ export function validateCompilerToolchain(snapshot) {
       "Root tooling requires the pinned full TypeScript 6 JavaScript API and editor SDK",
     );
   }
+
   if (
     native.alias !== `npm:typescript@${nativeVersion}` ||
     native.installed !== nativeVersion ||
@@ -27,13 +29,16 @@ export function validateCompilerToolchain(snapshot) {
       "Root tsc must resolve to the pinned TypeScript 7 native compiler alias",
     );
   }
+
   if (parser.apiPath !== api.apiPath || parser.version !== api.installed) {
     throw new Error(
       "typescript-eslint must resolve the supported root TypeScript 6 API",
     );
   }
+
   if (!workspaces.length)
     throw new Error("No product compiler workspaces found");
+
   for (const workspace of workspaces) {
     if (
       workspace.declared !== nativeVersion ||
@@ -44,6 +49,7 @@ export function validateCompilerToolchain(snapshot) {
       );
     }
   }
+
   return snapshot;
 }
 
@@ -51,15 +57,20 @@ export function validateCompilerToolchain(snapshot) {
 // Verify that target instead of treating the .exe wrapper as a Unix symlink.
 export function resolveRootCompilerCommand(root, platform = process.platform) {
   const bin = path.join(root, "node_modules", ".bin", "tsc");
+
   if (platform !== "win32") return realpathSync(bin);
+
   if (!existsSync(bin + ".exe") || !existsSync(bin + ".bunx")) return null;
   const shim = readFileSync(bin + ".bunx");
+
   if (shim.length < 16 || shim.length % 2) return null;
   const flags = shim.readUInt16LE(shim.length - 2);
+
   // Version 5, Node launcher, shebang present; bit 3 permits absolute targets.
   if ((flags & ~8) !== ((2739 << 4) | 7)) return null;
   const targetBytes = shim.readUInt32LE(shim.length - 10);
   const launcherBytes = shim.readUInt32LE(shim.length - 6);
+
   if (
     !targetBytes ||
     targetBytes % 2 ||
@@ -67,18 +78,22 @@ export function resolveRootCompilerCommand(root, platform = process.platform) {
     targetBytes + 4 + launcherBytes + 10 !== shim.length
   )
     return null;
+
   if (
     shim.toString("utf16le", targetBytes, targetBytes + 4) !== '\"\0' ||
     shim.toString("utf16le", targetBytes + 4, targetBytes + 14) !== "node "
   )
     return null;
   const target = shim.toString("utf16le", 0, targetBytes);
+
   if (target.includes("\0")) return null;
+
   const resolved = path.resolve(
     root,
     "node_modules",
     target.replaceAll("\\", path.sep),
   );
+
   return existsSync(resolved) ? realpathSync(resolved) : null;
 }
 
@@ -87,16 +102,20 @@ const readJson = (file) => JSON.parse(readFileSync(file, "utf8"));
 export function verifyLintBackends(root, workspacePaths) {
   const declared = readJson(path.join(root, "package.json")).devDependencies
     ?.tsrs;
+
   const installed = readJson(
     path.join(root, "node_modules/tsrs/package.json"),
   ).version;
+
   if (!/^\d+\.\d+\.\d+(?:-[\w.-]+)?$/.test(declared) || declared !== installed)
     throw new Error(
       `Expected an exact root tsrs pin matching the installation: declared ${declared}, installed ${installed}`,
     );
   const alternate = "oxlint-tsgolint";
+
   for (const file of ["package.json", ...workspacePaths]) {
     const manifest = readJson(path.join(root, file));
+
     for (const field of [
       "dependencies",
       "devDependencies",
@@ -114,7 +133,9 @@ export function verifyLintBackends(root, workspacePaths) {
           );
       }
     }
+
     const modules = path.join(root, path.dirname(file), "node_modules");
+
     if (
       [alternate, `@${alternate}`].some((name) =>
         existsSync(path.join(modules, name)),
@@ -122,6 +143,7 @@ export function verifyLintBackends(root, workspacePaths) {
     )
       throw new Error(`${alternate} must not be installed in ${modules}`);
   }
+
   if (
     globSync(
       [
@@ -134,6 +156,7 @@ export function verifyLintBackends(root, workspacePaths) {
     throw new Error(
       `${alternate} must not be installed in the isolated Bun store`,
     );
+
   return installed;
 }
 
@@ -145,13 +168,17 @@ export function verifyCompilerToolchain(root = repoRoot) {
   const nativeManifestPath = require.resolve("@typescript/native/package.json");
   const nativePackage = readJson(nativeManifestPath);
   const nativeDirectory = path.dirname(nativeManifestPath);
+
   const parserRequire = createRequire(
     require.resolve("@typescript-eslint/parser"),
   );
+
   const estreeRequire = createRequire(
     parserRequire.resolve("@typescript-eslint/typescript-estree"),
   );
+
   const parserApi = estreeRequire("typescript");
+
   const workspacePaths = [
     ...new Set(
       globSync(
@@ -160,13 +187,17 @@ export function verifyCompilerToolchain(root = repoRoot) {
       ),
     ),
   ].sort();
+
   const workspaces = workspacePaths.flatMap((relative) => {
     const file = path.join(root, relative);
     const manifest = readJson(file);
+
     const declared =
       manifest.devDependencies?.typescript ?? manifest.dependencies?.typescript;
+
     if (!declared && !manifest.scripts?.typecheck) return [];
     const workspaceRequire = createRequire(file);
+
     return [
       {
         path: relative.replaceAll("\\", "/"),
@@ -175,6 +206,7 @@ export function verifyCompilerToolchain(root = repoRoot) {
       },
     ];
   });
+
   return validateCompilerToolchain({
     tsrs: verifyLintBackends(root, workspacePaths),
     api: {

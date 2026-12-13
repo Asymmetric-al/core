@@ -28,6 +28,7 @@ function hold(config: Config): () => void {
   const before = NAMES.map((name) => process.env[name]);
   process.env.RESEND_ENCRYPTION_KEY = config.current;
   process.env.RESEND_ENCRYPTION_KEY_PREVIOUS = config.previous ?? "";
+
   return () =>
     NAMES.forEach((name, index) => {
       if (before[index] === undefined) delete process.env[name];
@@ -37,6 +38,7 @@ function hold(config: Config): () => void {
 
 function as<T>(config: Config, fn: () => T): T {
   const restore = hold(config);
+
   try {
     return fn();
   } finally {
@@ -46,6 +48,7 @@ function as<T>(config: Config, fn: () => T): T {
 
 async function asAsync<T>(config: Config, fn: () => Promise<T>): Promise<T> {
   const restore = hold(config);
+
   try {
     return await fn();
   } finally {
@@ -58,6 +61,7 @@ function v1Value(secret: string, plain: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   const payload = Buffer.concat([cipher.update(plain, "utf8"), cipher.final()]);
+
   return [
     "v1",
     iv.toString("base64url"),
@@ -101,26 +105,32 @@ class Table implements StoredTenantEmailKeys {
   async replace(tenantId: string, expected: string, next: string) {
     this.beforeReplace?.(tenantId);
     const replaced = this.rows.get(tenantId) === expected;
+
     if (replaced) this.rows.set(tenantId, next);
     this.afterReplace?.();
+
     return replaced;
   }
 }
 
 function unreadable(table: Table, deployments: Config[]): string[] {
   const problems: string[] = [];
+
   for (const [tenantId, stored] of table.rows) {
     deployments.forEach((config, index) => {
       let read: string | null = null;
+
       try {
         read = as(config, () => decryptResendApiKey(stored));
       } catch {
         read = null;
       }
+
       if (read !== table.saved.get(tenantId))
         problems.push(`${tenantId} unreadable by deployment ${index}`);
     });
   }
+
   return problems;
 }
 
@@ -133,12 +143,16 @@ const PROJECT_REF = "abcdefghijklmnopqrst";
 const OTHER_PROJECT_REF = "tsrqponmlkjihgfedcba";
 const HOSTED_DATABASE = `https://${PROJECT_REF}.supabase.co`;
 const HOSTED_HOST_LINE = `Database host: ${PROJECT_REF}.supabase.co`;
+
 const NO_REF =
   "Re-encryption stopped before any read: --write needs --project-ref <ref>.";
+
 const OTHER_HOST =
   "Re-encryption stopped before any read: the database host is not the one --project-ref names.";
+
 const USAGE =
   "Re-encryption stopped before any read: run with no argument to scan, or with --write --project-ref <ref> to write.";
+
 const NO_ADDRESS =
   "Re-encryption stopped before any read: NEXT_PUBLIC_SUPABASE_URL is missing or is not an address.";
 
@@ -153,8 +167,10 @@ function rollout(
     deployments.forEach((config) =>
       table.save(config, TENANTS[table.saves % TENANTS.length]!),
     );
+
   saveFromEach();
   checks.push(unreadable(table, deployments));
+
   for (let index = 0; index < stopAfter; index += 1) {
     deployments[index] = to;
     saveFromEach();
@@ -164,19 +180,24 @@ function rollout(
 
 async function reencryptUntilSettled(table: Table, config: Config) {
   const reports = [];
+
   for (let run = 0; run < 5; run += 1) {
     const report = await asAsync(config, () =>
       reencryptStoredTenantEmailKeys(table, { pageSize: 2, write: true }),
     );
+
     reports.push(report);
+
     if (report.changed === 0 && report.conflicted === 0) break;
   }
+
   return reports;
 }
 
 function documentedSteps() {
   const k1 = newKey();
   const k2 = newKey();
+
   return {
     before: { current: k1 },
     stage: { current: k1, previous: k2 },
@@ -227,16 +248,21 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
   it("refuses a value of a key the deployment does not hold, naming no key", () => {
     const steps = documentedSteps();
     const stranger = newKey();
+
     const stored = as({ current: stranger }, () =>
       encryptResendApiKey(newApiKey()),
     );
+
     let message = "";
+
     try {
       as(steps.swap, () => decryptResendApiKey(stored));
     } catch (error) {
       message = error instanceof Error ? error.message : String(error);
     }
+
     expect(message).toMatch(/does not hold/);
+
     for (const secret of [stranger, steps.swap.current, steps.swap.previous])
       expect(message).not.toContain(secret);
   });
@@ -256,6 +282,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       table.beforeReplace = null;
       table.save(deployments[1]!, tenantId);
     };
+
     const reports = await reencryptUntilSettled(table, steps.swap);
     table.afterReplace = null;
     expect(reports[0]!.conflicted).toBe(1);
@@ -305,11 +332,13 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       for (let index = 0; index < step; index += 1) {
         const target = forward[index];
         const partial = index === step - 1 ? 2 : deployments.length;
+
         if (target) rollout(table, deployments, target, checks, partial);
         else await reencryptUntilSettled(table, steps.swap);
       }
 
       if (step >= 4) rollout(table, deployments, steps.swap, checks);
+
       if (step >= 2) rollout(table, deployments, steps.stage, checks);
       table.afterReplace = () => checks.push(unreadable(table, deployments));
       await reencryptUntilSettled(table, steps.stage);
@@ -317,6 +346,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       rollout(table, deployments, steps.before, checks);
 
       expect(checks.flat()).toEqual([]);
+
       for (const [tenantId, plain] of table.saved) {
         expect(
           as(steps.before, () =>
@@ -333,11 +363,13 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const plain = newApiKey();
     const fromBase = v1Value(key, plain);
     const current = as({ current: key }, () => encryptResendApiKey(plain));
+
     const cut = (value: string, index: number, bytes: number) => {
       const parts = value.split(":");
       parts[index] = Buffer.from(parts[index]!, "base64url")
         .subarray(0, bytes)
         .toString("base64url");
+
       return parts.join(":");
     };
 
@@ -347,6 +379,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(as({ current: key }, () => decryptResendApiKey(current))).toBe(
       plain,
     );
+
     for (const [label, value] of [
       ["v2, 12-byte tag", cut(current, 3, 12)],
       ["v2, 4-byte tag", cut(current, 3, 4)],
@@ -356,11 +389,13 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       ["v1, 8-byte IV", cut(fromBase, 1, 8)],
     ] as const) {
       let refusal: unknown = null;
+
       try {
         as({ current: key }, () => decryptResendApiKey(value));
       } catch (error) {
         refusal = error;
       }
+
       expect({ label, refusal }).toMatchObject({
         label,
         refusal: {
@@ -376,8 +411,10 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const plain = newApiKey();
     const legacy = v1Value(config.current, plain);
     const current = as(config, () => encryptResendApiKey(plain));
+
     for (const value of [legacy, current]) {
       const fields = value.split(":");
+
       for (let index = 1; index < fields.length; index++) {
         const malformed = [...fields];
         malformed[index] += "!";
@@ -391,12 +428,14 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
   it("still decrypts a value stored before the change (v1), under every configuration that holds the original key", () => {
     const steps = documentedSteps();
     const stored = v1Value(steps.before.current, "re_from_before");
+
     for (const config of [steps.before, steps.stage, steps.swap]) {
       expect(as(config, () => decryptResendApiKey(stored))).toBe(
         "re_from_before",
       );
       expect(as(config, () => isUnderCurrentResendKey(stored))).toBe(false);
     }
+
     expect(() => as(steps.after, () => decryptResendApiKey(stored))).toThrow();
   });
 
@@ -412,15 +451,18 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const first = await asAsync(steps.swap, () =>
       reencryptStoredTenantEmailKeys(table, { write: true }),
     );
+
     expect(first).toEqual({
       changed: 2,
       skipped: 1,
       conflicted: 0,
       unreadable: 1,
     });
+
     const second = await asAsync(steps.swap, () =>
       reencryptStoredTenantEmailKeys(table, { write: true }),
     );
+
     expect(second).toEqual({
       changed: 0,
       skipped: 3,
@@ -428,6 +470,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       unreadable: 1,
     });
     expect(table.rows.get("tenant-d")).toBe(strangerRow);
+
     for (const tenantId of ["tenant-a", "tenant-b", "tenant-c"]) {
       expect(
         as(steps.after, () => decryptResendApiKey(table.rows.get(tenantId)!)),
@@ -439,16 +482,20 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const lines: string[] = [];
     let reads = 0;
     let writes = 0;
+
     const store: StoredTenantEmailKeys = {
       list: async () => {
         reads++;
+
         return [];
       },
       replace: async () => {
         writes++;
+
         return true;
       },
     };
+
     const code = await asAsync({ current: "" }, () =>
       runReencryption({
         argv: WRITE_LOCAL,
@@ -457,6 +504,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         write: (line) => lines.push(line),
       }),
     );
+
     expect({ code, reads, writes, lines }).toEqual({
       code: 1,
       reads: 0,
@@ -476,7 +524,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       table.beforeReplace = null;
       table.save(steps.before, id);
     };
+
     const lines: string[] = [];
+
     const run = () =>
       asAsync(steps.swap, () =>
         runReencryption({
@@ -487,6 +537,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           write: (line) => lines.push(line),
         }),
       );
+
     expect(await run()).toBe(1);
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({
       conflicted: 1,
@@ -517,6 +568,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     expect(as(steps.swap, () => isUnderCurrentResendKey(damaged))).toBe(true);
 
     const lines: string[] = [];
+
     const exitCode = await asAsync(steps.swap, () =>
       runReencryption({
         argv: WRITE_LOCAL,
@@ -547,7 +599,9 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     table.beforeReplace = () => {
       replaceCalls += 1;
     };
+
     const lines: string[] = [];
+
     const run = (argv: string[]) =>
       asAsync(steps.swap, () =>
         runReencryption({
@@ -586,6 +640,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     table.save(steps.swap, "tenant-a");
     const stored = table.rows.get("tenant-a")!;
     const lines: string[] = [];
+
     const failWith = (error: unknown) =>
       runReencryption({
         argv: WRITE_LOCAL,
@@ -631,6 +686,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const table = new Table();
     table.save(steps.before, "tenant-a");
     const lines: string[] = [];
+
     const exitCode = await asAsync(steps.swap, () =>
       runReencryption({
         argv: WRITE_LOCAL,
@@ -639,6 +695,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         write: (line) => lines.push(line),
       }),
     );
+
     expect(exitCode).toBe(0);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(LOCAL_HOST_LINE);
@@ -649,6 +706,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       conflicted: 0,
       unreadable: 0,
     });
+
     for (const secret of [
       steps.swap.current,
       steps.swap.previous,
@@ -657,6 +715,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
       expect(lines.join("\n")).not.toContain(secret);
 
     table.save({ current: newKey() }, "tenant-b");
+
     const failed = await asAsync(steps.swap, () =>
       runReencryption({
         argv: WRITE_LOCAL,
@@ -665,6 +724,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
         write: (line) => lines.push(line),
       }),
     );
+
     expect(failed).toBe(1);
     expect(JSON.parse(lines.at(-1)!)).toMatchObject({ unreadable: 1 });
   });
@@ -676,6 +736,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
     const before = new Map(table.rows);
     const lines: string[] = [];
     let reads = 0;
+
     const run = (argv: string[], databaseUrl: string | undefined) =>
       asAsync(steps.swap, () =>
         runReencryption({
@@ -683,11 +744,13 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           databaseUrl,
           reencrypt: (options) => {
             reads += 1;
+
             return reencryptStoredTenantEmailKeys(table, options);
           },
           write: (line) => lines.push(line),
         }),
       );
+
     return { table, before, lines, run, reads: () => reads };
   }
 
@@ -730,13 +793,17 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
   it("refuses a hosted database over plain HTTP before scanning or writing", async () => {
     const { table, before, lines, run, reads } = targetedRuns();
     const address = HOSTED_DATABASE.replace("https:", "http:");
+
     for (const args of [[], ["--write", "--project-ref", PROJECT_REF]]) {
       expect(await run(args, address)).toBe(1);
     }
+
     expect(reads()).toBe(0);
     expect(table.rows).toEqual(before);
+
     const refusal =
       "Re-encryption stopped before any read: a non-loopback database requires HTTPS.";
+
     expect(lines).toEqual([
       HOSTED_HOST_LINE,
       refusal,
@@ -799,6 +866,7 @@ describe("issue 2760: tenant email keys read with a current and a previous key",
           },
         },
       );
+
       expect(run.error).toBeUndefined();
       expect(run.status).toBe(1);
       expect(run.stdout.trim()).toBe(reason);

@@ -37,13 +37,16 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/lib/monitoring/sentry", () => ({ captureError: vi.fn() }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({ logExport: vi.fn() })),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: mocks.getAuthContext,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -51,6 +54,7 @@ vi.mock(
     createRequestSessionClient: mocks.createRequestSessionClient,
   }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/storage/media-store",
   async (importOriginal) => {
@@ -58,6 +62,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../../packages/api/src/storage/media-store")
       >();
+
     return {
       ...original,
       issueSignedUpload: mocks.issueSignedUpload,
@@ -66,6 +71,7 @@ vi.mock(
     };
   },
 );
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: {
@@ -86,6 +92,7 @@ function makeWebpFile(size = 512): File {
     ),
   );
   new DataView(bytes.buffer).setUint32(4, size - 8, true);
+
   return new File([bytes], "avatar.webp", { type: "image/webp" });
 }
 
@@ -94,6 +101,7 @@ function makeDonorAuth(
   tenantId = TENANT_A,
 ): AuthModule.AuthenticatedContext {
   const memberships = membershipsForRole("donor", tenantId);
+
   return {
     isAuthenticated: true,
     userId,
@@ -121,11 +129,14 @@ function makeUploadRequest(overrides?: {
   cookie?: string;
 }) {
   const form = new FormData();
+
   if (overrides?.file !== null) {
     form.set("file", overrides?.file ?? makeWebpFile());
   }
+
   form.set("path", overrides?.path ?? "avatars");
   form.set("bucket", overrides?.bucket ?? "profiles");
+
   return new Request("http://localhost:3000/api/upload/image", {
     method: "POST",
     headers:
@@ -166,12 +177,15 @@ beforeEach(() => {
         error: null,
       };
     }
+
     if (fn === "admit_donor_avatar_finalize") {
       return { data: null, error: null };
     }
+
     if (fn === "set_donor_avatar") {
       return { data: { avatar_url: `/api/media/${ASSET_A}` }, error: null };
     }
+
     return { data: null, error: null };
   });
   mocks.issueSignedUpload.mockResolvedValue({
@@ -195,6 +209,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
   it("uploads donor avatars through media custody without writing to the profiles bucket", async () => {
     const { POST } =
       await import("../../../../../packages/api/src/upload/image");
+
     const response = await POST(makeUploadRequest());
     expect(response.status).toBe(201);
     const body = (await response.json()) as Record<string, unknown>;
@@ -244,6 +259,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     const gif = new File([Buffer.from("GIF89a\x01\x00\x01\x00")], "a.gif", {
       type: "image/gif",
     });
+
     const gifRes = await POST(makeUploadRequest({ file: gif }));
     expect(gifRes.status).toBe(415);
 
@@ -279,23 +295,28 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     mocks.sessionRpc.mockImplementation(async (fn: string) => {
       if (fn === "resolve_staff_media_access") return { data: [], error: null };
+
       if (fn === "resolve_signed_in_media_tenant") {
         return {
           data: [{ tenant_id: TENANT_A, reviewer_assignment_id: null }],
           error: null,
         };
       }
+
       if (fn === "resolve_signed_in_media_access")
         return { data: true, error: null };
+
       return { data: null, error: null };
     });
 
     const ownerReq = new NextRequest(`http://localhost/api/media/${ASSET_A}`, {
       headers: { cookie: COOKIE, "if-none-match": etag },
     });
+
     const ownerRes = await GET(ownerReq, {
       params: Promise.resolve({ assetId: ASSET_A }),
     });
+
     expect(ownerRes.status).toBe(304);
     expect(ownerRes.headers.get("etag")).toBe(etag);
     expect(mocks.readMediaVariant).toHaveBeenCalledTimes(1);
@@ -303,23 +324,28 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
     mocks.readMediaVariant.mockClear();
     mocks.sessionRpc.mockImplementation(async (fn: string) => {
       if (fn === "resolve_staff_media_access") return { data: [], error: null };
+
       if (fn === "resolve_signed_in_media_tenant") {
         return {
           data: [{ tenant_id: TENANT_A, reviewer_assignment_id: null }],
           error: null,
         };
       }
+
       if (fn === "resolve_signed_in_media_access")
         return { data: false, error: null };
+
       return { data: null, error: null };
     });
 
     const donorBReq = new NextRequest(`http://localhost/api/media/${ASSET_A}`, {
       headers: { cookie: COOKIE, "if-none-match": etag },
     });
+
     const donorBRes = await GET(donorBReq, {
       params: Promise.resolve({ assetId: ASSET_A }),
     });
+
     expect(donorBRes.status).toBe(404);
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
 
@@ -327,12 +353,15 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       data: { user: null },
       error: null,
     });
+
     const anonReq = new NextRequest(`http://localhost/api/media/${ASSET_A}`, {
       headers: { "if-none-match": etag },
     });
+
     const anonRes = await GET(anonReq, {
       params: Promise.resolve({ assetId: ASSET_A }),
     });
+
     expect(anonRes.status).toBe(401);
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
   });
@@ -340,6 +369,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
   it("accepts canonical custody paths in donor settings patch schema and rejects non-custody arbitrary URLs on write", async () => {
     const { donorPortalPatchSchema } =
       await import("../../../../../packages/api/src/donor-portal/settings-patch");
+
     expect(
       donorPortalPatchSchema.safeParse({ avatarUrl: `/api/media/${ASSET_A}` })
         .success,
@@ -357,22 +387,28 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
   it("excludes donor_avatar_uploads from CMS readMediaCustody", async () => {
     const { readMediaCustody } =
       await import("../../../../../apps/admin/src/cms/tenancy/core-session");
+
     const calls: Array<{ method: string; args: unknown[] }> = [];
+
     const chain = {
       select: (...args: unknown[]) => {
         calls.push({ method: "select", args });
+
         return chain;
       },
       is: (...args: unknown[]) => {
         calls.push({ method: "is", args });
+
         return chain;
       },
       eq: (...args: unknown[]) => {
         calls.push({ method: "eq", args });
+
         return chain;
       },
       maybeSingle: async () => ({ data: null, error: null }),
     };
+
     const res = await readMediaCustody(
       {
         tenantId: TENANT_A,
@@ -384,6 +420,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       },
       ASSET_A,
     );
+
     expect(res).toEqual({ kind: "missing" });
     expect(
       String(calls.find((c) => c.method === "select")?.args[0] ?? ""),
@@ -401,8 +438,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
   it("suppresses custody donor avatar URLs on other-reader surfaces so they fall back to initials", async () => {
     const { donorOfRequest } =
       await import("../../../../../packages/api/src/follower-requests/requester");
+
     const { buildCrmGridRow } =
       await import("../../../../../packages/api/src/admin/crm/model");
+
     const { mapMissionaryTask } =
       await import("../../../../../packages/api/src/missionary-portal/model");
 
@@ -418,6 +457,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       donor_total_given: 1000,
       donor_named_to_worker: true,
     });
+
     expect(reqDonor.avatar_url).toBeNull();
 
     const crmRow = buildCrmGridRow(
@@ -445,6 +485,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       null,
       null,
     );
+
     expect(crmRow.avatarUrl).toBeNull();
 
     const task = mapMissionaryTask({
@@ -466,6 +507,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         named_to_worker: true,
       },
     });
+
     expect(task.donor?.name).toBe("Drew Donor");
     expect(task.donor?.avatar_url).toBeNull();
   });
@@ -473,6 +515,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
   it("parses and verifies legacy profiles donor avatar keys strictly by tenant and user", async () => {
     const mod =
       await import("../../../../../packages/api/src/storage/media-store");
+
     expect(typeof mod.parseLegacyDonorAvatarObjectKey).toBe("function");
     expect(typeof mod.backfillLegacyDonorAvatars).toBe("function");
 
@@ -520,6 +563,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
   it("pages backfillLegacyDonorAvatars deterministically by id with afterId/nextAfterId, prefers tenant donor.avatar_url across tenants, and discards orphans on attach error", async () => {
     const sharp = (await import("sharp")).default;
+
     const pngBytes = await sharp({
       create: {
         width: 8,
@@ -573,6 +617,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       if (table === "donors") {
         let rows = [...allDonors];
         let limitVal = 500;
+
         const q: Record<string, unknown> = {
           select: () => q,
           not: () => q,
@@ -580,6 +625,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
             rows = rows.filter(
               (r) => (r as Record<string, unknown>)[col] === val,
             );
+
             return q;
           },
           order: (col: string, opts: { ascending: boolean }) => {
@@ -589,6 +635,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
                 ? a.id.localeCompare(b.id)
                 : b.id.localeCompare(a.id),
             );
+
             return q;
           },
           gt: (col: string, val: string) => {
@@ -596,10 +643,12 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
             rows = rows.filter(
               (r) => String((r as Record<string, unknown>)[col]) > val,
             );
+
             return q;
           },
           limit: (n: number) => {
             limitVal = n;
+
             return q;
           },
           then: (resolve: (v: unknown) => unknown) =>
@@ -608,14 +657,18 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
               error: null,
             }).then(resolve),
         };
+
         return q;
       }
+
       if (table === "account_links") {
         const filters: Record<string, unknown> = {};
+
         const q: Record<string, unknown> = {
           select: () => q,
           eq: (col: string, val: unknown) => {
             filters[col] = val;
+
             return q;
           },
           limit: () =>
@@ -629,14 +682,18 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
               error: null,
             }),
         };
+
         return q;
       }
+
       if (table === "profiles") {
         const filters: Record<string, unknown> = {};
+
         const q: Record<string, unknown> = {
           select: () => q,
           eq: (col: string, val: unknown) => {
             filters[col] = val;
+
             return q;
           },
           maybeSingle: async () => ({
@@ -653,8 +710,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
             error: null,
           }),
         };
+
         return q;
       }
+
       throw new Error(`Unexpected admin table: ${table}`);
     });
 
@@ -666,8 +725,11 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
             error: null,
           };
         }
+
         const entry = storedBlobs.get(key);
+
         if (!entry) return { data: null, error: { message: "not found" } };
+
         return {
           data: new Blob([new Uint8Array(entry.bytes)], { type: entry.mime }),
           error: null,
@@ -682,11 +744,14 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
           bytes: Buffer.from(bytes),
           mime: opts.contentType,
         });
+
         return { data: { path: key }, error: null };
       },
       info: async (key: string) => {
         const entry = storedBlobs.get(key);
+
         if (!entry) return { data: null, error: { message: "not found" } };
+
         return {
           data: { size: entry.bytes.byteLength, contentType: entry.mime },
           error: null,
@@ -704,36 +769,46 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
             error: null,
           };
         }
+
         if (fn === "declare_media_finalize") {
           return { data: { outcome: "declared" }, error: null };
         }
+
         if (fn === "publish_media_finalize") {
           return { data: { outcome: "published" }, error: null };
         }
+
         if (fn === "attach_backfilled_donor_avatar") {
           attachCalls += 1;
+
           if (attachCalls === 2) {
             return { data: null, error: { message: "transient failure" } };
           }
+
           return {
             data: { outcome: "migrated", avatar_url: `/api/media/${ASSET_B}` },
             error: null,
           };
         }
+
         if (fn === "discard_backfilled_donor_avatar") {
           discardedAssets.push(args);
+
           return { data: { outcome: "discarded" }, error: null };
         }
+
         return { data: null, error: null };
       },
     );
 
     const mod =
       await import("../../../../../packages/api/src/storage/media-store");
+
     const page1 = await mod.backfillLegacyDonorAvatars({
       origin: ORIGIN,
       limit: 2,
     });
+
     expect(orderCalls).toContainEqual(["id", { ascending: true }]);
     expect(page1).toEqual({
       scanned: 2,
@@ -750,6 +825,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       limit: 2,
       afterId: page1.nextAfterId!,
     });
+
     expect(gtCalls).toContainEqual(["id", donor2]);
     expect(page2).toEqual({
       scanned: 1,
@@ -769,11 +845,14 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     const cli =
       await import("../../../../../scripts/db/import-donor-avatars.mjs");
+
     const seenAfterIds: Array<string | undefined> = [];
+
     const totals = await cli.runDonorAvatarImport({
       limit: 2,
       backfill: async (opts: { afterId?: string }) => {
         seenAfterIds.push(opts.afterId);
+
         if (!opts.afterId) {
           return {
             scanned: 2,
@@ -785,6 +864,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
             nextAfterId: donor2,
           };
         }
+
         return {
           scanned: 1,
           migrated: 1,
@@ -796,6 +876,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         };
       },
     });
+
     expect(seenAfterIds).toEqual([undefined, donor2]);
     expect(totals).toEqual({
       pages: 2,
@@ -811,6 +892,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
   it("resolves active-tenant donor avatar in buildDonorPortalSnapshot without leaking another tenant or login custody URL", async () => {
     const { buildDonorPortalSnapshot } =
       await import("../../../../../packages/api/src/donor-portal/model");
+
     const baseInput = {
       profile: {
         id: PROFILE_DONOR_A,
@@ -861,12 +943,14 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       ...baseInput,
       currentAvatarUrl: `/api/media/${ASSET_B}`,
     });
+
     expect(withOwnUpload.profile.avatarUrl).toBe(`/api/media/${ASSET_B}`);
 
     const withoutOwnUpload = buildDonorPortalSnapshot({
       ...baseInput,
       currentAvatarUrl: null,
     });
+
     expect(withoutOwnUpload.profile.avatarUrl).toBeNull();
 
     const clearedOverridesLegacy = buildDonorPortalSnapshot({
@@ -882,12 +966,14 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
       currentAvatarUrl: null,
       currentAvatarCleared: true,
     });
+
     expect(clearedOverridesLegacy.profile.avatarUrl).toBeNull();
   });
 
   it("suppresses global profiles.avatar_url fallback in cleared tenant A across donor-portal and profile while preserving tenant B legacy fallback (T2; AL-2677 WP4b PR 9: D-07 retires the donor GraphQL endpoint, so its me.avatarUrl read leaves the case)", async () => {
     const legacyUrl = `${ORIGIN}/storage/v1/object/public/profiles/avatars/${TENANT_B}/${USER_DONOR_A}/legacy.webp`;
     const clearedTenants = new Set([TENANT_A]);
+
     const makeTableFake = () => (table: string) => {
       if (table === "donor_avatar_uploads") {
         const chain: Record<string, unknown> = {
@@ -896,14 +982,18 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
           range: async () => ({ data: [], error: null }),
           maybeSingle: async () => ({ data: null, error: null }),
         };
+
         return chain;
       }
+
       if (table === "donor_avatar_clears") {
         let tenantFilter: string | null = null;
+
         const chain: Record<string, unknown> = {
           select: () => chain,
           eq: (col: string, val: string) => {
             if (col === "tenant_id") tenantFilter = val;
+
             return chain;
           },
           range: async () => ({
@@ -921,8 +1011,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
             error: null,
           }),
         };
+
         return chain;
       }
+
       if (table === "profiles") {
         const row = {
           id: PROFILE_DONOR_A,
@@ -937,16 +1029,20 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
           created_at: "2026-12-01T00:00:00Z",
           updated_at: "2026-12-01T00:00:00Z",
         };
+
         const chain: Record<string, unknown> = {
           select: () => chain,
           eq: () => chain,
           single: async () => ({ data: row, error: null }),
           maybeSingle: async () => ({ data: row, error: null }),
         };
+
         return chain;
       }
+
       throw new Error(`Unexpected table ${table}`);
     };
+
     mocks.adminFrom.mockImplementation(makeTableFake());
 
     const profilePolicyRows = [
@@ -991,8 +1087,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         sensitivity_category: "public",
       },
     ];
+
     const makeSessionClientForTenant = (tenantId: string) => {
       const tableFake = makeTableFake();
+
       return {
         auth: { getUser: mocks.sessionGetUser },
         storage: { from: mocks.storageFrom },
@@ -1008,6 +1106,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
               error: null,
             };
           }
+
           return { data: null, error: null };
         },
         from: (table: string) => {
@@ -1017,12 +1116,15 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
               eq: () => chain,
               is: async () => ({ data: profilePolicyRows, error: null }),
             };
+
             return chain;
           }
+
           return tableFake(table);
         },
       };
     };
+
     mocks.createRequestSessionClient.mockImplementation(
       async (_req: Request, scope: { tenantId?: string } | null) =>
         makeSessionClientForTenant(scope?.tenantId ?? TENANT_A),
@@ -1030,28 +1132,35 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
     const { readCurrentDonorAvatarState } =
       await import("../../../../../packages/api/src/donor-portal/service");
+
     const serviceMod =
       (await import("../../../../../packages/api/src/donor-portal/service")) as Record<
         string,
         unknown
       >;
+
     expect(typeof serviceMod.readCurrentDonorAvatarState).toBe("function");
+
     const stateA = await readCurrentDonorAvatarState(
       makeSessionClientForTenant(TENANT_A) as never,
       { tenantId: TENANT_A, donorId: DONOR_A, loginId: USER_DONOR_A },
     );
+
     const stateB = await readCurrentDonorAvatarState(
       makeSessionClientForTenant(TENANT_B) as never,
       { tenantId: TENANT_B, donorId: DONOR_A, loginId: USER_DONOR_A },
     );
+
     expect(stateA).toEqual({ state: "cleared", url: null });
     expect(stateB).toEqual({ state: "none", url: null });
 
     const { GET: getProfile } =
       await import("../../../../../packages/api/src/profile/index");
+
     mocks.getAuthContext.mockResolvedValue(
       makeDonorAuth(USER_DONOR_A, TENANT_A),
     );
+
     const profA = (await (
       await getProfile(
         new NextRequest("http://localhost/api/profile", {
@@ -1059,11 +1168,13 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         }),
       )
     ).json()) as { profile: { avatar_url: string | null } };
+
     expect(profA.profile.avatar_url).toBeNull();
 
     mocks.getAuthContext.mockResolvedValue(
       makeDonorAuth(USER_DONOR_A, TENANT_B),
     );
+
     const profB = (await (
       await getProfile(
         new NextRequest("http://localhost/api/profile", {
@@ -1071,6 +1182,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
         }),
       )
     ).json()) as { profile: { avatar_url: string | null } };
+
     expect(profB.profile.avatar_url).toBe(legacyUrl);
   });
 
@@ -1087,6 +1199,7 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
             avatar_url: null,
           },
         ];
+
         const chain: Record<string, unknown> = {
           select: () => chain,
           not: () => chain,
@@ -1097,8 +1210,10 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
           then: (resolve: (v: unknown) => unknown) =>
             Promise.resolve({ data: rows, error: null }).then(resolve),
         };
+
         return chain;
       }
+
       if (table === "account_links") {
         return {
           select: () => ({
@@ -1113,15 +1228,18 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
           }),
         };
       }
+
       throw new Error(`Unexpected table ${table}`);
     });
 
     const mod =
       await import("../../../../../packages/api/src/storage/media-store");
+
     const summary = await mod.backfillLegacyDonorAvatars({
       origin: ORIGIN,
       limit: 10,
     });
+
     expect(summary).toEqual({
       scanned: 1,
       migrated: 0,
@@ -1135,12 +1253,16 @@ describe("AL-2678 Media Purge PR 2a: donor avatar custody", () => {
 
   it("validates uploadDonorAvatar error bodies and canonical custody URLs (T4)", async () => {
     const origFetch = globalThis.fetch;
+
     const mod =
       await import("../../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
+
     const uploadFn = (
       mod as unknown as { uploadDonorAvatar?: (file: File) => Promise<string> }
     ).uploadDonorAvatar;
+
     expect(typeof uploadFn).toBe("function");
+
     try {
       globalThis.fetch = vi.fn().mockResolvedValueOnce(
         new Response("null", {

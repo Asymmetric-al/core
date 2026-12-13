@@ -6,10 +6,12 @@ export const FRONT_VISITOR_HEADER = "x-asym-front-visitor";
 
 export const SIGNED_STAMP_VERSION = "v2";
 const VISITORLESS_STAMP_VERSION = "v1";
+
 export const VERIFIED_STAMP_VERSIONS: readonly string[] = Object.freeze([
   VISITORLESS_STAMP_VERSION,
   SIGNED_STAMP_VERSION,
 ]);
+
 const MIN_STAMP_KEY_BYTES = 32;
 const MAX_AGE_SECONDS = 60;
 const MAX_CLOCK_SKEW_SECONDS = 5;
@@ -22,9 +24,11 @@ export interface VerifyStampKeys {
 
 function toBase64Url(bytes: ArrayBuffer): string {
   let binary = "";
+
   for (const byte of new Uint8Array(bytes)) {
     binary += String.fromCharCode(byte);
   }
+
   return btoa(binary)
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
@@ -35,9 +39,11 @@ function fromBase64Url(text: string): Uint8Array<ArrayBuffer> | null {
   if (!/^[A-Za-z0-9_-]{43}$/.test(text)) return null;
   const binary = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
   const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+
   for (let index = 0; index < binary.length; index += 1) {
     bytes[index] = binary.charCodeAt(index);
   }
+
   return bytes;
 }
 
@@ -80,24 +86,31 @@ export async function signFrontStamp(
   visitor: string = "",
 ): Promise<string> {
   const canonical = canonicalOrigin(origin);
+
   if (!canonical) {
     throw new Error("Front stamp requires a canonical http(s) origin.");
   }
+
   if (!prefix || !prefix.startsWith("/")) {
     throw new Error("Front stamp requires a dashboard prefix.");
   }
+
   if (!hasValidStampKey(key)) {
     throw new Error("Front stamp key must be at least 32 UTF-8 bytes.");
   }
+
   if (/[\r\n]/.test(visitor)) {
     throw new Error("Front stamp visitor must be one header value.");
   }
+
   const issuedAt = Math.floor(now / 1000);
+
   const signature = await crypto.subtle.sign(
     "HMAC",
     await hmacKey(key),
     stampPayload(SIGNED_STAMP_VERSION, canonical, prefix, issuedAt, visitor),
   );
+
   return `${SIGNED_STAMP_VERSION}.${issuedAt}.${toBase64Url(signature)}`;
 }
 
@@ -110,20 +123,29 @@ export async function verifyFrontStamp(
   visitor: string | null = null,
 ): Promise<boolean> {
   const canonical = canonicalOrigin(origin);
+
   if (!canonical || !prefix || !stamp) return false;
+
   if (!hasValidStampKey(keys.key)) return false;
   const parts = stamp.split(".");
   const version = parts[0] ?? "";
+
   if (parts.length !== 3) return false;
+
   if (!VERIFIED_STAMP_VERSIONS.includes(version)) return false;
+
   if (version === VISITORLESS_STAMP_VERSION && visitor) return false;
   const [, issued = "", signature = ""] = parts;
+
   if (!/^\d{1,12}$/.test(issued)) return false;
   const issuedAt = Number(issued);
   const age = Math.floor(now / 1000) - issuedAt;
+
   if (age < -MAX_CLOCK_SKEW_SECONDS || age > MAX_AGE_SECONDS) return false;
   const bytes = fromBase64Url(signature);
+
   if (!bytes) return false;
+
   const payload = stampPayload(
     version,
     canonical,
@@ -131,11 +153,13 @@ export async function verifyFrontStamp(
     issuedAt,
     visitor ?? "",
   );
+
   if (
     await crypto.subtle.verify("HMAC", await hmacKey(keys.key), bytes, payload)
   ) {
     return true;
   }
+
   if (hasValidStampKey(keys.previousKey)) {
     return crypto.subtle.verify(
       "HMAC",
@@ -144,6 +168,7 @@ export async function verifyFrontStamp(
       payload,
     );
   }
+
   return false;
 }
 
@@ -154,6 +179,7 @@ export async function verifiedStampedOriginForRequest(
   now: number = Date.now(),
 ): Promise<string | null> {
   const origin = request.headers.get(FRONT_ORIGIN_HEADER);
+
   const stamped = await verifyFrontStamp(
     origin,
     prefix,
@@ -162,14 +188,20 @@ export async function verifiedStampedOriginForRequest(
     now,
     request.headers.get(FRONT_VISITOR_HEADER),
   );
+
   if (!stamped || !origin) return null;
   const stampedUrl = new URL(origin);
+
   if (stampedUrl.protocol !== new URL(request.url).protocol) return null;
   const forwarded = request.headers.get("x-forwarded-host");
+
   if (forwarded === null) return origin;
   const forwardedHost = forwarded.trim().toLowerCase();
   const ownHost = request.headers.get("host")?.trim().toLowerCase() ?? "";
+
   if (forwardedHost === stampedUrl.host) return origin;
+
   if (ownHost !== "" && forwardedHost === ownHost) return origin;
+
   return null;
 }

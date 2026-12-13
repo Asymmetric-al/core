@@ -10,9 +10,11 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string;
 let javascript: string;
 let css: string;
@@ -20,12 +22,14 @@ let css: string;
 async function waitForFixtureAnimations(fixture: Locator) {
   return fixture.evaluate(async (element) => {
     let finishedAnimations = 0;
+
     while (true) {
       const animations = element
         .getAnimations({ subtree: true })
         .filter(
           (animation) => animation.playState === "running" || animation.pending,
         );
+
       if (animations.length === 0) return finishedAnimations;
       await Promise.allSettled(
         animations.map((animation) => animation.finished),
@@ -41,48 +45,62 @@ async function measureTextContrast(
 ) {
   return page.evaluate((selector) => {
     const context = document.createElement("canvas").getContext("2d")!;
+
     const channels = (color: string) => {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
+
       return Array.from(context.getImageData(0, 0, 1, 1).data);
     };
+
     const composite = (foreground: number[], background: number[]) =>
       foreground.slice(0, 3).map((value, index) => {
         const alpha = foreground[3]! / 255;
+
         return value * alpha + background[index]! * (1 - alpha);
       });
+
     const luminance = (rgb: number[]) =>
       rgb.reduce((sum, value, index) => {
         const channel = value / 255;
+
         const linear =
           channel <= 0.04045
             ? channel / 12.92
             : ((channel + 0.055) / 1.055) ** 2.4;
+
         return sum + linear * [0.2126, 0.7152, 0.0722][index]!;
       }, 0);
+
     const measure = (element: Element) => {
       const backgrounds: number[][] = [];
       let ancestor: Element | null = element;
+
       while (ancestor) {
         backgrounds.push(channels(getComputedStyle(ancestor).backgroundColor));
         ancestor = ancestor.parentElement;
       }
+
       const background = backgrounds
         .reverse()
         .reduce((under, over) => composite(over, under), [255, 255, 255]);
+
       const foreground = composite(
         channels(getComputedStyle(element).color),
         background,
       );
+
       const light = luminance(foreground);
       const dark = luminance(background);
+
       return {
         foreground,
         background,
         ratio: (Math.max(light, dark) + 0.05) / (Math.min(light, dark) + 0.05),
       };
     };
+
     const samples = Array.from(document.querySelectorAll(selector))
       .filter((element) => element.getClientRects().length > 0)
       .map((element) => ({
@@ -91,6 +109,7 @@ async function measureTextContrast(
         selected: element.getAttribute("aria-selected"),
         ...measure(element),
       }));
+
     return samples;
   }, selector);
 }
@@ -143,62 +162,80 @@ for (const theme of ["light", "dark"] as const) {
       );
       await page.addStyleTag({ content: css });
       await page.addScriptTag({ content: javascript });
+
       const trigger = page.getByRole("button", {
         name: "Open actions",
         exact: true,
       });
+
       await trigger.focus();
       await page.keyboard.press("Enter");
       const menu = page.getByTestId("menu-contrast-popup");
+
       const keep = page.getByRole("menuitem", {
         name: "Keep item",
         exact: true,
       });
+
       const remove = page.getByRole("menuitem", {
         name: "Remove item",
         exact: true,
       });
+
       const iconless = page.getByRole("menuitem", {
         name: "Delete without icon",
         exact: true,
       });
+
       await expect(keep).toBeFocused();
       const states = [];
+
       for (const target of [keep, remove, iconless]) {
         await target.focus();
         await waitForFixtureAnimations(menu);
+
         const samples = await measureTextContrast(
           page,
           '[data-testid="menu-contrast-popup"] [data-variant="destructive"]',
         );
+
         states.push({ focused: await target.textContent(), samples });
       }
+
       await testInfo.attach("menu-contrast.json", {
         body: JSON.stringify(states, null, 2),
         contentType: "application/json",
       });
+
       for (const state of states) {
         expect(state.samples).toHaveLength(2);
+
         for (const sample of state.samples)
           expect(
             sample.ratio,
             `${theme}: ${state.focused}`,
           ).toBeGreaterThanOrEqual(4.5);
       }
+
       const colors = await remove.evaluate((element) => ({
         text: getComputedStyle(element).color,
         icon: getComputedStyle(element.querySelector("svg")!).color,
       }));
+
       expect(colors.icon).not.toBe(colors.text);
+
       const severityColor = await page
         .getByTestId("alert-destructive")
         .locator("svg")
         .evaluate((element) => getComputedStyle(element).color);
+
       expect(colors.icon).toBe(severityColor);
+
       const axe = await new AxeBuilder({ page })
         .include('[data-testid="menu-contrast-popup"]')
         .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
         .analyze();
+
       expect(axe.violations).toEqual([]);
       await remove.focus();
       await page.keyboard.press("Enter");
@@ -233,14 +270,18 @@ for (const theme of ["light", "dark"] as const) {
       const defaultBorder = await page
         .getByTestId("alert-default-iconless")
         .evaluate((element) => getComputedStyle(element).borderTopColor);
+
       const destructiveBorder = await page
         .getByTestId("alert-destructive-iconless")
         .evaluate((element) => getComputedStyle(element).borderTopColor);
+
       expect(destructiveBorder).not.toBe(defaultBorder);
+
       const destructiveIconColor = await page
         .getByTestId("alert-destructive")
         .locator("svg")
         .evaluate((element) => getComputedStyle(element).color);
+
       expect(destructiveIconColor).toBe(destructiveBorder);
 
       for (const field of ["invalid-field", "invalid-field-card"]) {
@@ -249,11 +290,13 @@ for (const theme of ["light", "dark"] as const) {
           .locator('[data-slot="field-error"]')
           .evaluate((element) => {
             const style = getComputedStyle(element);
+
             return {
               color: style.borderLeftColor,
               width: Number.parseFloat(style.borderLeftWidth),
             };
           });
+
         expect(accent.color).toBe(destructiveBorder);
         expect(accent.width).toBeGreaterThanOrEqual(2);
       }
@@ -268,9 +311,11 @@ for (const theme of ["light", "dark"] as const) {
         const bounds = await avatar.boundingBox();
         expect(bounds?.width).toBe(dimension);
         expect(bounds?.height).toBe(dimension);
+
         const groupCount = page
           .getByTestId(`avatar-group-${size}`)
           .locator('[data-slot="avatar-group-count"]');
+
         const countBounds = await groupCount.boundingBox();
         expect(countBounds?.width).toBe(dimension);
         expect(countBounds?.height).toBe(dimension);
@@ -280,17 +325,20 @@ for (const theme of ["light", "dark"] as const) {
         .include('[data-testid="contrast-fixtures"]')
         .withRules(["color-contrast"])
         .analyze();
+
       const contrasts = await measureTextContrast(page);
       await testInfo.attach("rendered-contrast.json", {
         body: JSON.stringify({ theme, width, contrasts }, null, 2),
         contentType: "application/json",
       });
+
       for (const contrast of contrasts) {
         expect(
           contrast.ratio,
           `${contrast.fixture}/${contrast.slot} text contrast`,
         ).toBeGreaterThanOrEqual(4.5);
       }
+
       expect(
         result.violations.map((violation) => ({
           id: violation.id,
@@ -316,6 +364,7 @@ for (const variant of ["default", "line"] as const) {
         page.on("pageerror", (error) => errors.push(error.message));
         await page.route("**/*", (route) => {
           requests.push(route.request().url());
+
           return route.abort();
         });
         await page.setViewportSize({ width, height: 900 });
@@ -326,18 +375,22 @@ for (const variant of ["default", "line"] as const) {
         await page.addStyleTag({ content: css });
         await page.addScriptTag({ content: javascript });
         const fixture = page.getByTestId(`tabs-contrast-${variant}`);
+
         const overview = fixture.getByRole("tab", {
           name: "Overview",
           exact: true,
         });
+
         const details = fixture.getByRole("tab", {
           name: "Details",
           exact: true,
         });
+
         const locked = fixture.getByRole("tab", {
           name: "Locked",
           exact: true,
         });
+
         const selector = `[data-testid="tabs-contrast-${variant}"] [data-slot="tabs-trigger"]:not(:disabled):not([aria-disabled="true"])`;
         await expect(overview).toHaveAttribute("aria-selected", "true");
         await expect(details).toHaveAttribute("aria-selected", "false");
@@ -353,6 +406,7 @@ for (const variant of ["default", "line"] as const) {
           ),
           contentType: "application/json",
         });
+
         for (const sample of initial) {
           expect(
             sample.ratio,
@@ -407,20 +461,24 @@ for (const variant of ["default", "line"] as const) {
 
         const selectedDetailsAnimations =
           await waitForFixtureAnimations(fixture);
+
         const selectedDetails = await measureTextContrast(page, selector);
         await overview.hover();
         const hoveredAnimations = await waitForFixtureAnimations(fixture);
         const hovered = await measureTextContrast(page, selector);
+
         for (const sample of [...selectedDetails, ...hovered]) {
           expect(
             sample.ratio,
             `${variant} selected=${sample.selected}`,
           ).toBeGreaterThanOrEqual(4.5);
         }
+
         const axe = await new AxeBuilder({ page })
           .include(`[data-testid="tabs-contrast-${variant}"]`)
           .withRules(["color-contrast"])
           .analyze();
+
         expect(axe.violations).toEqual([]);
         expect(axe.incomplete).toEqual([]);
         await testInfo.attach("tabs-interaction-contrast.json", {

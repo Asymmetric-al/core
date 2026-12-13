@@ -11,6 +11,7 @@ import {
 } from "./vercel-production-readiness.mjs";
 
 const DEFAULT_SCOPE = "asymmetric-al";
+
 const DEFAULT_ENVIRONMENTS = Object.freeze([
   "production",
   "preview",
@@ -29,12 +30,14 @@ function withLinkedProject(project, scope, fn) {
   const cwd = mkdtempSync(
     path.join(os.tmpdir(), `asym-vercel-env-${project}-`),
   );
+
   writeFileSync(path.join(cwd, ".gitignore"), ".vercel\n", "utf8");
 
   try {
     run("vercel", ["link", "--yes", "--project", project, "--scope", scope], {
       cwd,
     });
+
     return fn(cwd);
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -58,6 +61,7 @@ export function formatVercelEnvInventory(inventory) {
       lines.push("");
       lines.push(`Status: ${env.status}`);
       lines.push(`Variable names: ${env.names.length}`);
+
       if (env.names.length > 0) {
         for (const entry of env.names) {
           lines.push(`- \`${entry.key}\` (${entry.type})`);
@@ -65,6 +69,7 @@ export function formatVercelEnvInventory(inventory) {
       } else {
         lines.push("- none");
       }
+
       lines.push("");
     }
   }
@@ -80,6 +85,7 @@ function parseArgs(argv) {
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
+
     if (arg === "--scope") {
       args.scope = argv.at(index + 1) ?? args.scope;
       index += 1;
@@ -117,6 +123,7 @@ export function collectVercelEnvInventory({ scope, environments }) {
               ],
               { cwd },
             );
+
             return {
               environment,
               status: "ok",

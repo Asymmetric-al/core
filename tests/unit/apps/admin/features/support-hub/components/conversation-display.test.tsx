@@ -24,13 +24,16 @@ const { inboxes, snooze, unsnooze, showError } = vi.hoisted(() => ({
   unsnooze: vi.fn(),
   showError: vi.fn(),
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({ useSupportInboxes: () => inboxes }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-04-15T12:00:00.000Z",
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -44,6 +47,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("sonner", () => ({ toast: { error: showError } }));
 
 const conversation: SupportConversation = {
@@ -85,6 +89,7 @@ beforeEach(() => {
   unsnooze.mockReset().mockResolvedValue({});
   showError.mockReset();
 });
+
 afterEach(cleanup);
 
 describe("conversation display", () => {

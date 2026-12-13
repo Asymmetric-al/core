@@ -24,16 +24,20 @@ vi.mock("next/server", async (importActual) => ({
     h.after.push(task);
   },
 }));
+
 vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
   readEntrySite: h.entry,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   issueProtectedLink: h.issue,
   takeLinkIssuance: h.take,
@@ -43,6 +47,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   releaseLinkIssuanceLease: h.release,
   extendLinkIssuanceLease: h.extend,
 }));
+
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
@@ -59,12 +64,14 @@ import {
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
+
 const SENDER = {
   apiKey: "re_fixture",
   fromEmail: "care@a.example.test",
   fromName: "Give Hope",
   replyTo: null,
 };
+
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const TYPED = "a password typed before any press";
@@ -98,6 +105,7 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   h.after.length = 0;
   logs.length = 0;
+
   for (const fn of [
     h.sender,
     h.send,
@@ -133,11 +141,13 @@ beforeEach(() => {
     status: (await h.send(request, mail)) ? "sent" : "failed",
   }));
   h.issue.mockResolvedValue({ host: "a.example.test", expiresAt: "x" });
+
   for (const level of ["log", "info", "warn", "error"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logs.push(args.map(String).join(" "));
     });
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -155,6 +165,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
           )
         ).status,
       ).toBe(404);
+
       for (const role of ["staff", "missionary"])
         expect(
           (
@@ -165,6 +176,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
           ).status,
         ).toBe(404);
     }
+
     await settle();
     expect(h.sender).not.toHaveBeenCalled();
     expect(h.token).not.toHaveBeenCalled();
@@ -191,6 +203,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       async (account: string) => !account.includes("limited"),
     );
     const answers = [];
+
     for (const email of [
       "new@example.test",
       "unconfirmed@example.test",
@@ -207,6 +220,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       expect(h.take).not.toHaveBeenCalled();
       expect(h.token).not.toHaveBeenCalled();
     }
+
     expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
     expect(JSON.parse(answers[0]!.body)).toEqual(REGISTRATION_SENT);
     expect(answers[0]!.status).toBe(200);
@@ -249,11 +263,13 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
       "new@example.test",
       "198.51.100.23",
     );
+
     const everything = JSON.stringify([
       h.token.mock.calls,
       h.issue.mock.calls,
       h.send.mock.calls,
     ]);
+
     expect(everything).not.toContain(TYPED);
     expect(everything).not.toContain("Typed");
 
@@ -310,6 +326,7 @@ describe("AL-2671 N4 2b (ruling D4), amended by N5 part 2: asking to register on
         selector: issued.selector,
       }),
     ).toBe(HASH);
+
     for (const line of logs) {
       expect(line).not.toContain(verifier);
       expect(line).not.toContain(HASH);

@@ -12,6 +12,7 @@ import {
 /** Nothing holds focus: it is on the page body, or nowhere. */
 export function focusIsLost(): boolean {
   const active = document.activeElement;
+
   return !active || active === document.body;
 }
 
@@ -19,8 +20,10 @@ export function focusIsLost(): boolean {
 // once something holds focus.
 function focusOn(target: HTMLElement | null | undefined): boolean {
   if (!target?.isConnected) return false;
+
   if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
   target.focus();
+
   return !focusIsLost();
 }
 
@@ -33,6 +36,7 @@ export function focusHeadingIfLost(
   container: HTMLElement | null | undefined,
 ): boolean {
   if (!focusIsLost()) return true;
+
   return focusOn(container?.querySelector("h1"));
 }
 
@@ -60,12 +64,16 @@ export function useFocusHandoff(land: (from: HTMLElement) => boolean) {
   const removedFrom = useRef<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const from = removedFrom.current;
+
     if (!from) return;
+
     if (focusIsLost() && !land(from)) return;
     removedFrom.current = null;
   });
+
   return useCallback((view: HTMLElement | null) => {
     if (!view) return;
+
     // React detaches the ref before it removes the view, so focus is still
     // inside it here.
     return () => {
@@ -90,6 +98,7 @@ function isThenable(value: unknown): value is PromiseLike<unknown> {
 // it went.
 function refetchFailed(result: unknown): boolean {
   if (Array.isArray(result)) return result.some(refetchFailed);
+
   return (
     typeof result === "object" &&
     result !== null &&
@@ -209,28 +218,36 @@ export function useLoadRetry<E>({
   // A passive effect, so the page's own earlier effects can move focus first.
   useEffect(() => {
     const pending = landFrom.current;
+
     if (!pending) return;
+
     if (focusIsLost() && !focusOn(landing(pending.from))) return;
     landFrom.current = null;
   });
 
   useEffect(() => {
     if (!attempt) return;
+
     if (loading) {
       started.current = true;
+
       return;
     }
+
     const failed = failure !== null;
     const { press, settled } = attempt;
+
     const answered =
       !failed ||
       started.current ||
       (press.awaited
         ? settled !== undefined && (settled.failed || settled.rendered)
         : failure !== press.error);
+
     if (!answered) return;
     started.current = false;
     const button = retryRef?.current ?? press.button;
+
     const onButton =
       focusIsLost() || (button !== null && document.activeElement === button);
 
@@ -238,9 +255,12 @@ export function useLoadRetry<E>({
 
     if (failed) {
       const retryButton = retryRef?.current;
+
       if (onButton && retryButton?.isConnected) retryButton.focus();
+
       return;
     }
+
     if (onButton && !focusOn(landing(button)))
       landFrom.current = { from: button };
   }, [attempt, failure, landing, loading, retryRef]);
@@ -251,6 +271,7 @@ export function useLoadRetry<E>({
       started.current = false;
       landFrom.current = null;
       const result = onRetry();
+
       const press: Press<E> = {
         error: failure,
         button:
@@ -262,7 +283,9 @@ export function useLoadRetry<E>({
       };
 
       dispatch({ type: "press", press });
+
       if (!isThenable(result)) return;
+
       const settle = (failed: boolean) => {
         const update = (rendered: boolean) =>
           dispatch({ type: "settle", press, failed, rendered });
@@ -270,6 +293,7 @@ export function useLoadRetry<E>({
         update(false);
         setTimeout(() => update(true));
       };
+
       result.then(
         (value) => settle(refetchFailed(value)),
         () => settle(true),
@@ -280,6 +304,7 @@ export function useLoadRetry<E>({
 
   const failureView = useCallback((view: HTMLElement | null) => {
     if (!view) return;
+
     // React detaches the ref before it removes the view, so focus is still
     // inside it here.
     return () => {

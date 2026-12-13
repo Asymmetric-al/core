@@ -41,6 +41,7 @@ const storeKey = () => documentStorageKey(STORE_BASE);
 
 function readStored(key: string | null): string {
   if (key === null) return "{}";
+
   if (storageWorks) {
     try {
       return window.localStorage.getItem(key) ?? "{}";
@@ -48,6 +49,7 @@ function readStored(key: string | null): string {
       storageWorks = false;
     }
   }
+
   return memory.get(key) ?? "{}";
 }
 
@@ -56,21 +58,26 @@ function parse(raw: string): {
   live: Record<string, Entry>;
 } {
   let stored: unknown;
+
   try {
     stored = JSON.parse(raw);
   } catch {
     return { dropped: true, live: {} };
   }
+
   if (!stored || typeof stored !== "object") return { dropped: true, live: {} };
   const now = Date.now();
   const live: Record<string, Entry> = {};
   let dropped = false;
+
   for (const [key, value] of Object.entries(stored)) {
     const entry = entrySchema.safeParse(value);
+
     if (entry.success && Date.parse(entry.data.body.expiresAt) > now)
       live[key] = entry.data;
     else dropped = true;
   }
+
   return { dropped, live };
 }
 
@@ -82,6 +89,7 @@ function write(key: string | null, entries: Record<string, Entry>) {
   if (key === null) return;
   const raw = JSON.stringify(entries);
   memory.set(key, raw);
+
   if (storageWorks) {
     try {
       if (Object.keys(entries).length === 0)
@@ -91,22 +99,26 @@ function write(key: string | null, entries: Record<string, Entry>) {
       storageWorks = false;
     }
   }
+
   notify();
 }
 
 export function clearUnresolvedGrants() {
   memory.clear();
+
   if (storageWorks) {
     try {
       const stored = Array.from(
         { length: window.localStorage.length },
         (_, index) => window.localStorage.key(index),
       ).filter((key): key is string => key?.startsWith(STORE_BASE) ?? false);
+
       for (const key of stored) window.localStorage.removeItem(key);
     } catch {
       storageWorks = false;
     }
   }
+
   notify();
 }
 
@@ -124,11 +136,13 @@ export function UnresolvedGrantsGuard() {
   useEffect(() => {
     const atEnd = registerSessionEndCleanup(clearUnresolvedGrants);
     const atChange = registerSessionChangeCleanup(clearUnresolvedGrants);
+
     return () => {
       atEnd();
       atChange();
     };
   }, []);
+
   return null;
 }
 
@@ -136,8 +150,10 @@ function subscribe(listener: () => void) {
   const onStorage = (event: StorageEvent) => {
     if (event.key === null || event.key.startsWith(STORE_BASE)) listener();
   };
+
   listeners.add(listener);
   window.addEventListener("storage", onStorage);
+
   return () => {
     listeners.delete(listener);
     window.removeEventListener("storage", onStorage);
@@ -157,31 +173,41 @@ export function useUnresolvedGrants<Body extends GrantBody>(
   kind: GrantKind,
 ): Body[] {
   const key = storeKey();
+
   const raw = useSyncExternalStore(
     subscribe,
     () => readStored(key),
     () => "{}",
   );
+
   useEffect(() => {
     let timer = 0;
+
     const drop = () => {
       const { dropped, live } = parse(readStored(key));
+
       if (dropped) {
         write(key, live);
+
         return;
       }
+
       const ends = Object.values(live).map((entry) =>
         Date.parse(entry.body.expiresAt),
       );
+
       if (ends.length === 0) return;
       timer = window.setTimeout(
         drop,
         Math.min(Math.min(...ends) - Date.now() + 1, LONGEST_TIMER),
       );
     };
+
     drop();
+
     return () => window.clearTimeout(timer);
   }, [key, raw]);
+
   return useMemo(
     () =>
       Object.entries(parse(raw).live)
@@ -200,12 +226,16 @@ export function pressGrant<Body extends GrantBody>(
   const entries = parse(readStored(key)).live;
   const grant = keyOf(kind, scope);
   const pending = entries[grant];
+
   if (pending) {
     write(key, { ...entries, [grant]: { body: pending.body, retried: true } });
+
     return pending.body as Body;
   }
+
   const body = make(crypto.randomUUID());
   write(key, { ...entries, [grant]: { body, retried: false } });
+
   return body;
 }
 
@@ -218,11 +248,15 @@ export function resendGrant<Body extends GrantBody>(
   const { dropped, live } = parse(readStored(key));
   const grant = keyOf(kind, scope);
   const pending = live[grant];
+
   if (pending?.body.overrideId !== overrideId) {
     if (dropped) write(key, live);
+
     return null;
   }
+
   write(key, { ...live, [grant]: { body: pending.body, retried: true } });
+
   return pending.body as Body;
 }
 
@@ -230,6 +264,7 @@ export function settleGrant(kind: GrantKind, body: GrantBody) {
   const key = storeKey();
   const entries = parse(readStored(key)).live;
   const grant = keyOf(kind, body);
+
   if (entries[grant]?.body.overrideId !== body.overrideId) return;
   write(key, without(entries, grant));
 }
@@ -239,6 +274,7 @@ export function refuseGrant(kind: GrantKind, body: GrantBody) {
   const entries = parse(readStored(key)).live;
   const grant = keyOf(kind, body);
   const entry = entries[grant];
+
   if (entry?.body.overrideId !== body.overrideId || entry.retried) return;
   write(key, without(entries, grant));
 }
@@ -249,6 +285,7 @@ export function settleShownGrants(
   shown: ReadonlyArray<string>,
 ) {
   const ids = new Set(shown);
+
   for (const grant of grants)
     if (ids.has(grant.overrideId)) settleGrant(kind, grant);
 }

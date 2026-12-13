@@ -12,10 +12,13 @@ import * as H from "./harness";
 
 const ver = (f: string) => f.slice(0, 14);
 const forward = (fs: string[]) => fs.filter((f) => /^\d{14}_.+\.sql$/.test(f));
+
 const sql = () => {
   expect(existsSync(H.MIGRATION), `${H.MIGRATION} must exist`).toBe(true);
+
   return H.code(H.read(H.MIGRATION));
 };
+
 /** Criterion 20 doc rules, " ~ "-separated regexes. */
 const DOC_RULES = String.raw`anon ~ authenticated ~ service_role ~ SELECT, INSERT, UPDATE ~ auth\.uid\(\) ~ authz\.current_tenant_id\(\) ~ cross[- ]tenant ~ default (privileges|grants) ~ DELETE ~ #2251 ~ #668 ~ Down`;
 
@@ -43,15 +46,18 @@ describe("#2260 static (17-20)", () => {
     expect(body).not.toMatch(
       /FUNCTION\s+authz\.current_tenant_id\s*\(|ALTER\s+PUBLICATION/i,
     );
+
     for (const g of body.match(/\bGRANT\b[^;]*;/gi) ?? [])
       expect(g).not.toMatch(/\b(DELETE|ALL|TRUNCATE)\b/i);
   });
   it("18: the exceptions list never names #2260's own table (D-18: AL-2671 ruling-pin-tax Q2)", () => {
     const raw = H.read(H.EXCEPTIONS);
+
     const lines = raw
       .split("\n")
       .filter((l) => l.includes('"table"'))
       .map((l) => l.trim().replace(/,$/, ""));
+
     const tables = lines.map((l) => (JSON.parse(l) as { table: string }).table);
     expect(tables).not.toContain(H.TABLE);
   });
@@ -69,12 +75,15 @@ describe("#2260 static (17-20)", () => {
     expect(imports.filter((i) => /admin|service[-_]?role/i.test(i))).toEqual(
       [],
     );
+
     if (!existsSync(H.ALLOWLIST)) return;
+
     const a = (
       JSON.parse(H.read(H.ALLOWLIST)) as {
         entries: { file: string; follow_up: string }[];
       }
     ).entries;
+
     expect(a.map((x) => x.file)).not.toContain(H.ROUTE);
   });
   it.each(DOC_RULES.split(" ~ "))(`20: ${H.DOC} matches /%s/i`, (re) =>

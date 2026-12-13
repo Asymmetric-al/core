@@ -9,9 +9,11 @@ import { expect, test } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 const percentages = [45, 62, 38, 71, 55, 82, 48, 67, 41, 75, 58, 89, 52];
 let temporaryDirectory: string;
 let javascript: string;
@@ -75,6 +77,7 @@ for (const width of [320, 768, 1280]) {
         page.on("pageerror", (error) => errors.push(error.message));
         await page.route("**/*", (route) => {
           requests.push(route.request().url());
+
           return route.abort();
         });
         await page.setViewportSize({ width, height: 900 });
@@ -84,10 +87,13 @@ for (const width of [320, 768, 1280]) {
         );
         await page.addStyleTag({ content: css });
         await page.addScriptTag({ content: javascript });
+
         const skeletons = page
           .getByTestId("giving-loading")
           .locator('[data-slot="skeleton"]');
+
         await expect(skeletons).toHaveCount(16);
+
         const overflow = await page.evaluate(() => ({
           viewport: window.innerWidth,
           pageWidth: document.documentElement.scrollWidth,
@@ -95,12 +101,15 @@ for (const width of [320, 768, 1280]) {
             '[data-testid="giving-loading"]',
           )!.scrollWidth,
         }));
+
         expect(overflow.pageWidth).toBeLessThanOrEqual(overflow.viewport);
         expect(overflow.fixtureWidth).toBeLessThanOrEqual(overflow.viewport);
+
         const bars = await skeletons.evaluateAll((nodes) =>
           nodes.slice(0, 13).map((node) => {
             const bounds = node.getBoundingClientRect();
             const column = node.parentElement!.getBoundingClientRect();
+
             return {
               width: bounds.width,
               height: bounds.height,
@@ -110,6 +119,7 @@ for (const width of [320, 768, 1280]) {
             };
           }),
         );
+
         for (const [index, bar] of bars.entries()) {
           expect(bar.width).toBeGreaterThan(0);
           expect(Number.isFinite(bar.columnHeight)).toBe(true);
@@ -121,12 +131,14 @@ for (const width of [320, 768, 1280]) {
             ),
           ).toBeLessThanOrEqual(1 / 64);
           expect(Math.abs(bar.bottomGap)).toBeLessThanOrEqual(1 / 64);
+
           if (reducedMotion === "reduce") {
             expect(
               Number.parseFloat(bar.animationDuration),
             ).toBeLessThanOrEqual(0.00001);
           }
         }
+
         expect(errors).toEqual([]);
         expect(requests).toEqual([]);
       });

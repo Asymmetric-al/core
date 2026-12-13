@@ -7,6 +7,7 @@ function fake(data: unknown, error: unknown = null) {
   const eq = vi.fn().mockReturnValue({ maybeSingle });
   const select = vi.fn().mockReturnValue({ eq });
   const from = vi.fn().mockReturnValue({ select });
+
   return { client: { from } as never, from, select, eq };
 }
 

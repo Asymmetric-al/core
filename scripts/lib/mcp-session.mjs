@@ -1,6 +1,7 @@
 // Protocol policy is owned by Core agent tooling. Recheck these versions on
 // each MCP executable/server upgrade; legacy is negotiated, never assumed.
 export const MCP_MODERN_VERSIONS = Object.freeze(["2026-07-28"]);
+
 export const MCP_LEGACY_VERSIONS = Object.freeze([
   "2025-11-25",
   "2025-06-18",
@@ -35,6 +36,7 @@ export async function createMcpSession({
     throw new Error("Unsupported MCP transport");
   let protocol = MCP_MODERN_VERSIONS[0];
   const attempted = new Set();
+
   const modernRequest = async (method, params = {}, notification = false) => {
     const result = await request(
       method,
@@ -49,6 +51,7 @@ export async function createMcpSession({
       },
       { protocol, notification },
     );
+
     if (
       method !== "server/discover" &&
       !notification &&
@@ -58,12 +61,15 @@ export async function createMcpSession({
       // never performs interactive/provider work to complete a tool response.
       throw new Error("Unsupported MCP result type for read-only readiness");
     }
+
     return result;
   };
 
   let discovery;
+
   for (;;) {
     attempted.add(protocol);
+
     try {
       discovery = await modernRequest("server/discover");
       break;
@@ -71,6 +77,7 @@ export async function createMcpSession({
       // A recognized modern rejection must never trigger a legacy handshake.
       if (error instanceof McpRpcError && error.code === -32022) {
         const supported = error.data?.supported;
+
         const next =
           Array.isArray(supported) && error.data?.requested === protocol
             ? MCP_MODERN_VERSIONS.find(
@@ -78,23 +85,28 @@ export async function createMcpSession({
                   supported.includes(version) && !attempted.has(version),
               )
             : undefined;
+
         if (!next)
           throw new Error("No mutually supported modern MCP protocol version");
         protocol = next;
         continue;
       }
+
       // STDIO legacy implementations may reject pre-initialize methods using
       // arbitrary errors or ignore them until the transport's bounded timeout.
       // HTTP authentication, network and server failures are not downgrade signals.
       if (error instanceof McpRpcError && [-32020, -32021].includes(error.code))
         throw error;
+
       const legacyHttp =
         (error instanceof McpHttpError && [400, 404].includes(error.status)) ||
         (error instanceof McpRpcError &&
           ([400, 404].includes(error.status) ||
             ([-32601, -32602].includes(error.code) &&
               (error.status === undefined || error.status === 200))));
+
       if (transport !== "stdio" && !legacyHttp) throw error;
+
       const initialized = await request(
         "initialize",
         {
@@ -104,16 +116,19 @@ export async function createMcpSession({
         },
         {},
       );
+
       if (!MCP_LEGACY_VERSIONS.includes(initialized?.protocolVersion)) {
         throw new Error(
           "Server negotiated an unsupported MCP protocol version",
         );
       }
+
       protocol = initialized.protocolVersion;
       await request("notifications/initialized", undefined, {
         protocol,
         notification: true,
       });
+
       return {
         mode: "legacy",
         protocol,
@@ -124,6 +139,7 @@ export async function createMcpSession({
       };
     }
   }
+
   if (
     discovery?.resultType !== "complete" ||
     !Array.isArray(discovery.supportedVersions) ||
@@ -135,6 +151,7 @@ export async function createMcpSession({
     throw new Error(
       "MCP returned malformed discovery capabilities or versions",
     );
+
   return {
     mode: "modern",
     protocol,

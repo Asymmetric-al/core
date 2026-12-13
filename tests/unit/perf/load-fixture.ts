@@ -7,12 +7,14 @@ import { runLoad } from "../../perf/load";
 import { planBudgets } from "../../perf/report";
 
 type Role = "admit_public_request" | "admit_public_media";
+
 export async function loadFixture() {
   const calls = {
     admit_public_request: 0,
     admit_public_media: 0,
     read_public_release: 0,
   };
+
   const fixture = {
     pageReads: 1,
     prefetchReads: 1,
@@ -34,29 +36,37 @@ export async function loadFixture() {
     bodyDelay: 0,
     marker: "disposable",
   };
+
   const rows = () =>
     Object.entries(calls).map(([fn, calls]) => ({ fn, calls }));
+
   function read(fn: Role, n: number) {
     calls[fn] += n;
   }
+
   const server = http.createServer((req, res) => {
     const path = new URL(req.url!, "http://localhost").pathname;
+
     if (path === "/counter" || path === "/marker") {
       res.end(
         JSON.stringify(
           path === "/counter" ? rows() : [{ kind: fixture.marker }],
         ),
       );
+
       return;
     }
+
     if (path === "/privacy") {
       fixture.prefetches++;
       read("admit_public_request", fixture.prefetchReads);
       res.end("tree");
     } else if (path.startsWith("/api/media/")) {
       fixture.images++;
+
       if (req.headers["if-none-match"] === '"fixture"') fixture.conditional++;
       read("admit_public_media", fixture.imageReads);
+
       if (fixture.hangingImage) return;
       res.writeHead(
         req.headers["if-none-match"] === '"fixture"'
@@ -75,6 +85,7 @@ export async function loadFixture() {
             ? fixture.refusedReads
             : fixture.pageReads,
       );
+
       const respond = () => {
         res.writeHead(
           warm
@@ -84,6 +95,7 @@ export async function loadFixture() {
               : fixture.pageStatus,
         );
         res.flushHeaders();
+
         const html =
           '<a href="/privacy">Privacy</a>' +
           Array.from(
@@ -91,29 +103,36 @@ export async function loadFixture() {
             (_, i) =>
               `<img src="/api/media/${i}" loading="${fixture.eager && i === 0 ? "eager" : "lazy"}">`,
           ).join("");
+
         if (!warm && fixture.bodyDelay)
           setTimeout(() => res.end(html), fixture.bodyDelay);
         else res.end(html);
       };
+
       if (!warm && fixture.pageDelay) setTimeout(respond, fixture.pageDelay);
       else respond();
     }
   });
+
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
+
   if (!address || typeof address === "string")
     throw new Error("Expected a TCP port.");
   const origin = `http://127.0.0.1:${address.port}`;
+
   const db = Object.assign(new pg.Client(), {
     query: async () => ({ rows: rows() }),
   });
+
   const options = {
     origin,
     visitors: 1,
     durationSeconds: 0.001,
     budgets: planBudgets,
   };
+
   return {
     fixture,
     options,

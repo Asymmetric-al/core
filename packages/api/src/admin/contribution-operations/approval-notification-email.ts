@@ -115,9 +115,11 @@ export function buildApprovalEmailContent(
 
   if (kind === "outcome") {
     const decision = context.decision ?? "decided";
+
     const reasonLine = context.decisionReason?.trim()
       ? `\nDecision note: ${context.decisionReason.trim()}`
       : "";
+
     return {
       subject: `Your ${action} correction request was ${decision}`,
       text:
@@ -153,6 +155,7 @@ function profileDisplayName(row: ProfileEmailRow): string | undefined {
     .filter(Boolean)
     .join(" ")
     .trim();
+
   return row.display_name?.trim() || fullName || undefined;
 }
 
@@ -171,6 +174,7 @@ export async function deliverApprovalEmailNotifications(input: {
   const emailNotifications = input.notifications.filter(
     (notification) => notification.channel === "email",
   );
+
   if (emailNotifications.length === 0) {
     return { attempted: 0, sent: 0, failed: 0, skipped: 0 };
   }
@@ -179,14 +183,17 @@ export async function deliverApprovalEmailNotifications(input: {
   // lookup failure skips email delivery without failing the durable approval
   // workflow — the notification rows, task, and in-app feed stay the record.
   let settings: ApprovalEmailSendingSettings | null = null;
+
   try {
     const resolveSettings =
       input.dependencies?.resolveSendingSettings ??
       resolveApprovalEmailSendingSettings;
+
     settings = await resolveSettings(input.tenantId);
   } catch {
     settings = null;
   }
+
   if (!settings) {
     return {
       attempted: 0,
@@ -201,7 +208,9 @@ export async function deliverApprovalEmailNotifications(input: {
       emailNotifications.map((notification) => notification.recipientProfileId),
     ),
   );
+
   let profilesById: Map<string, ProfileEmailRow>;
+
   try {
     // A recipient is a live member of this tenant (AL-2675, NR-68).
     const memberIds = await tenantMemberProfileIds(
@@ -209,6 +218,7 @@ export async function deliverApprovalEmailNotifications(input: {
       input.tenantId,
       recipientIds,
     );
+
     const { data, error } =
       memberIds.length > 0
         ? await input.supabaseAdmin
@@ -216,9 +226,11 @@ export async function deliverApprovalEmailNotifications(input: {
             .select("id, email, display_name, first_name, last_name")
             .in("id", memberIds)
         : { data: [], error: null };
+
     if (error) {
       throw new Error(error.message);
     }
+
     profilesById = new Map(
       ((data ?? []) as ProfileEmailRow[]).map((row) => [row.id, row]),
     );
@@ -232,6 +244,7 @@ export async function deliverApprovalEmailNotifications(input: {
   }
 
   const sending = settings;
+
   const deps: MailDependencies = {
     sendEmail: input.dependencies?.sendEmail ?? sendEmail,
     readSender: async () => sending,
@@ -247,7 +260,9 @@ export async function deliverApprovalEmailNotifications(input: {
         })),
     audit: suppressionAudit(input.supabaseAdmin),
   };
+
   const client = mailClient(input.supabaseAdmin);
+
   const result: ApprovalEmailDeliveryResult = {
     attempted: 0,
     sent: 0,
@@ -258,6 +273,7 @@ export async function deliverApprovalEmailNotifications(input: {
   for (const notification of emailNotifications) {
     const profile = profilesById.get(notification.recipientProfileId);
     const recipientEmail = profile?.email?.trim();
+
     if (!profile || !recipientEmail) {
       result.skipped += 1;
       continue;
@@ -265,6 +281,7 @@ export async function deliverApprovalEmailNotifications(input: {
 
     const content = buildApprovalEmailContent(notification.kind, input.context);
     result.attempted += 1;
+
     try {
       const outcome = await deliverMail(
         client,
@@ -295,6 +312,7 @@ export async function deliverApprovalEmailNotifications(input: {
         },
         deps,
       );
+
       if (outcome.status === "sent") {
         result.sent += 1;
       } else if (outcome.status === "suppressed") {

@@ -61,6 +61,7 @@ const NOT_UPLOADED = "The image was not uploaded. Try again.";
 
 const trimmedOrNull = (value: string) => {
   const text = value.trim();
+
   return text ? text : null;
 };
 
@@ -94,17 +95,21 @@ export function MediaUploadButton({
     credit: useId(),
     folder: useId(),
   };
+
   const errorIds = {
     file: useId(),
     alt: useId(),
     credit: useId(),
     folder: useId(),
   };
+
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
+
   const [fieldErrors, setFieldErrors] = useState<
     Partial<Record<Field, string>>
   >({});
+
   const [failure, setFailure] = useState<string | null>(null);
   const [pending, setPending] = useState<Pending>(null);
   const [file, setFile] = useState<File | null>(null);
@@ -126,12 +131,15 @@ export function MediaUploadButton({
 
   const finish = (outcome: MediaUploadOutcome, details: MediaDetails) => {
     setBusy(false);
+
     if (outcome.ok) {
       reset();
       setOpen(false);
       onUploaded(outcome.id);
+
       return;
     }
+
     setFailure(outcome.message);
     setPending(
       outcome.stage === "register" && outcome.assetId
@@ -142,22 +150,28 @@ export function MediaUploadButton({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     const details: MediaDetails = {
       alt: alt.trim(),
       credit: trimmedOrNull(credit),
       folder: trimmedOrNull(folder),
     };
+
     const errors: Partial<Record<Field, string>> = {
       ...(file ? {} : { file: "Choose an image to upload." }),
       ...mediaDetailsErrors(details),
     };
+
     setFieldErrors(errors);
     setFailure(null);
     const firstInvalid = FIELDS.find((field) => errors[field]);
+
     if (!file || firstInvalid) {
       if (firstInvalid) document.getElementById(ids[firstInvalid])?.focus();
+
       return;
     }
+
     setBusy(true);
     finish(await settled(() => uploadMediaFile(file, details), null), details);
   };
@@ -194,6 +208,7 @@ export function MediaUploadButton({
       open={open}
       onOpenChange={(next) => {
         if (busy) return;
+
         if (!next) reset();
         setOpen(next);
       }}
@@ -306,16 +321,21 @@ export function MediaDeleteButton({
   const confirm = async () => {
     setBusy(true);
     setFailure(null);
+
     const outcome = await deleteMediaFile(id).catch(() => ({
       ok: false as const,
       message: "The delete stopped before it could be confirmed. Try again.",
     }));
+
     setBusy(false);
+
     if (outcome.ok) {
       setOpen(false);
       onDeleted();
+
       return;
     }
+
     setFailure(outcome.message);
   };
 
@@ -324,6 +344,7 @@ export function MediaDeleteButton({
       open={open}
       onOpenChange={(next) => {
         if (busy) return;
+
         if (!next) setFailure(null);
         setOpen(next);
       }}
@@ -387,26 +408,35 @@ export function MediaContainButton({
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (busy) return;
     const trimmed = reason.trim();
+
     if (!trimmed) {
       setReasonError("Enter a reason for containing this image.");
+
       return;
     }
+
     setBusy(true);
     setReasonError(null);
     setFailure(null);
+
     const outcome = await containMediaFile(id, trimmed).catch(() => ({
       ok: false as const,
       message: "Containment stopped before it could be confirmed. Try again.",
     }));
+
     setBusy(false);
+
     if (outcome.ok) {
       reset();
       setOpen(false);
       onContained();
+
       return;
     }
+
     setFailure(outcome.message);
   };
 
@@ -415,6 +445,7 @@ export function MediaContainButton({
       open={open}
       onOpenChange={(next) => {
         if (busy) return;
+
         if (!next) reset();
         setOpen(next);
       }}
@@ -448,6 +479,7 @@ export function MediaContainButton({
               aria-describedby={reasonError ? reasonErrorId : undefined}
               onChange={(event) => {
                 setReason(event.target.value);
+
                 if (reasonError) setReasonError(null);
               }}
             />

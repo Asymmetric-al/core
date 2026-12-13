@@ -44,7 +44,9 @@ interface ReportsChartsProps {
 function currencyFormatters(currency: string | null | undefined) {
   const code =
     currency && isSupportedCurrency(currency) ? currency.toUpperCase() : "USD";
+
   const exponent = minorUnitExponent(code);
+
   return {
     exact: new Intl.NumberFormat("en-US", {
       style: "currency",
@@ -96,6 +98,7 @@ const GivingChart = dynamic<{
       currency: string | null | undefined;
     }) {
       const { exact, compact } = currencyFormatters(currency);
+
       return (
         <div className="h-72 w-full">
           <ChartContainer config={givingConfig} layout="fill">
@@ -208,6 +211,7 @@ export function ReportsCharts({
   const [shown, setShown] = useState<ChartKind>("giving");
   const compareDonors = group.singular !== "donor";
   const { exact } = currencyFormatters(currency);
+
   const state = {
     isEmpty,
     isLoading,
@@ -255,6 +259,7 @@ export function ReportsCharts({
 
   if ((isMobile || isTablet) && compareDonors) {
     const chart = charts[shown];
+
     return (
       <ChartCard
         {...state}
@@ -274,6 +279,7 @@ export function ReportsCharts({
             value={[shown]}
             onValueChange={(next) => {
               const [value] = next;
+
               if (value === "giving" || value === "donors") setShown(value);
             }}
           >

@@ -32,13 +32,17 @@ function getProviderClient(
   receivedViaConnection: boolean,
 ): InboundProviderClient {
   const apiKey = serverEnv.RESEND_API_KEY;
+
   if (!receivedViaConnection && !apiKey)
     throw new NonRetriableError("inbound_email_provider_unconfigured");
+
   return {
     tenantKey: async (tenantId) => {
       const connection = await readSystemTenantSender(tenantId);
+
       if (!connection?.is_connected || !connection.resend_api_key_encrypted)
         throw new Error("inbound_email_connection_unavailable");
+
       return decryptResendApiKey(connection.resend_api_key_encrypted);
     },
     fetchReceivedEmail: getReceivedEmail,
@@ -69,6 +73,7 @@ export const inboundEmailProcessing = inngest.createFunction(
             dispatchRequestId?: string;
           }
         | undefined;
+
       const inboundEmailRowId = original?.subject?.id;
 
       if (!inboundEmailRowId) return;
@@ -87,6 +92,7 @@ export const inboundEmailProcessing = inngest.createFunction(
   },
   async ({ event, step }) => {
     const envelope = parseWorkflowEnvelopeOrThrow(event.data);
+
     const target = {
       tenantId: envelope.tenantId,
       inboundEmailRowId: envelope.subject.id,
@@ -96,9 +102,11 @@ export const inboundEmailProcessing = inngest.createFunction(
     const placeholder = await step.run("load-inbound-placeholder", async () => {
       try {
         const client = getWorkflowAdminClient();
+
         if (!(await claimInboundRun(client, target)))
           return { superseded: true as const };
         const row = await loadInboundEmailForWorkflow(client, target);
+
         return {
           receivedViaConnection: row.received_via_connection,
           supportMessageId: row.support_message_id,
@@ -107,51 +115,67 @@ export const inboundEmailProcessing = inngest.createFunction(
         };
       } catch (error) {
         const message = error instanceof Error ? error.message : "";
+
         if (NON_RETRIABLE_LOAD_ERRORS.has(message)) {
           throw new NonRetriableError(message);
         }
+
         throw error;
       }
     });
+
     if ("superseded" in placeholder) return { superseded: true };
 
     const body = await step.run("retrieve-inbound-body", async () => {
       const client = getWorkflowAdminClient();
+
       if (!(await claimInboundRun(client, target)))
         return { superseded: true as const };
+
       if (await holdInboundForInactiveTenant(client, target))
         return { held: true as const };
+
       const result = await retrieveInboundBody(
         client,
         getProviderClient(placeholder.receivedViaConnection),
         target,
       );
+
       return result.status === "held" ? { held: true as const } : result;
     });
+
     if ("superseded" in body || "held" in body) return body;
 
     const attachments = await step.run("list-inbound-attachments", async () => {
       const client = getWorkflowAdminClient();
+
       if (!(await claimInboundRun(client, target)))
         return { superseded: true as const };
+
       if (await holdInboundForInactiveTenant(client, target))
         return { held: true as const };
+
       const result = await listInboundAttachments(
         client,
         getProviderClient(placeholder.receivedViaConnection),
         target,
       );
+
       return result.status === "held" ? { held: true as const } : result;
     });
+
     if ("superseded" in attachments || "held" in attachments)
       return attachments;
 
     const routing = await step.run("route-to-support-hub", async () => {
       const client = getWorkflowAdminClient();
+
       if (!(await claimInboundRun(client, target)))
         return { superseded: true as const };
+
       if (await holdInboundForInactiveTenant(client, target))
         return { held: true as const };
+
       const result = await routeReadyInboundEmail(
         client,
         target,
@@ -159,8 +183,10 @@ export const inboundEmailProcessing = inngest.createFunction(
         undefined,
         getWorkflowAdminClient,
       );
+
       return result.status === "held" ? { held: true as const } : result;
     });
+
     if ("superseded" in routing || "held" in routing) return routing;
 
     return {

@@ -21,10 +21,13 @@ async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   if (!availability.ok()) {
     requireDemoSetup("Demo availability endpoint is unavailable.");
   }
+
   const roles = getDemoRoleMap(await availability.json()) ?? {};
+
   if (!roles.admin) {
     requireDemoSetup("Admin demo account is not configured.");
   }
@@ -34,6 +37,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     requireDemoSetup(`Demo admin session install failed (${status})`);
   }
@@ -74,10 +78,12 @@ test.describe("Support Hub smoke", () => {
   }) => {
     await ensureAdminDemo(page);
     const [conversation] = SUPPORT_CONVERSATIONS_FIXTURE;
+
     if (!conversation)
       throw new Error("Support Hub needs a conversation fixture.");
 
     const access = { agentId: null, canManageAll: true };
+
     const reads = {
       agents: { agents: [] },
       "saved-views": { savedViews: [], access },
@@ -89,6 +95,7 @@ test.describe("Support Hub smoke", () => {
       "canned-responses": { cannedResponses: [] },
       "notification-preferences": { preferences: [], access },
     };
+
     for (const [resource, json] of Object.entries(reads)) {
       await page.route(adminPath(`/api/admin/support/${resource}`), (route) =>
         route.request().method() === "GET"

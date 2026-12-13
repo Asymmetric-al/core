@@ -40,6 +40,7 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
   async ({ auth: ctx, request, sessionClient }, routeContext) => {
     const rawParams = routeContext?.params ? await routeContext.params : null;
     const idParsed = invitationIdSchema.safeParse(rawParams?.invitationId);
+
     if (!idParsed.success) {
       return NextResponse.json(
         { error: idParsed.error.issues[0]?.message ?? "Invalid invitation id" },
@@ -48,6 +49,7 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
     }
 
     let rawBody: unknown;
+
     try {
       rawBody = await ensureJsonBody(request);
     } catch (error) {
@@ -57,6 +59,7 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
           { status: error.status, headers: NO_STORE_HEADERS },
         );
       }
+
       return NextResponse.json(
         { error: "Invalid JSON body" },
         { status: 400, headers: NO_STORE_HEADERS },
@@ -64,6 +67,7 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
     }
 
     const parsed = revokeInvitationBodySchema.safeParse(rawBody);
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid revoke request" },
@@ -72,6 +76,7 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
     }
 
     const client = sessionClient as unknown as RevokeInvitationRpcClient;
+
     const { data, error } = await client.rpc("revoke_membership_invitation", {
       p_tenant_id: ctx.tenantId,
       p_invitation_id: idParsed.data,
@@ -80,7 +85,9 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
 
     if (error || !data) {
       const staffRefusal = databaseStaffRefusal(error);
+
       if (staffRefusal) return staffRefusal;
+
       const status =
         error?.code === "42501"
           ? 403
@@ -91,6 +98,7 @@ export const POST = withOperation<RevokeInvitationRouteContext>(
               : error?.code === "22023" || error?.code === "22004"
                 ? 400
                 : 500;
+
       return NextResponse.json(
         { error: error?.message || "Could not revoke invitation" },
         { status, headers: NO_STORE_HEADERS },

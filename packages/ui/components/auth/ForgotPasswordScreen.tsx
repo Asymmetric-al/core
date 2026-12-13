@@ -54,35 +54,44 @@ export function ForgotPasswordScreen({
     } else if (!sentTo && previousReceipt.current) {
       inputRef.current?.focus();
     }
+
     previousReceipt.current = sentTo;
   }, [sentTo]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (submissionInFlight.current) return;
     submissionInFlight.current = true;
+
     if (document.activeElement === submitRef.current) {
       inputRef.current?.focus({ preventScroll: true });
     }
+
     setIsSubmitting(true);
     setError(null);
     setSentTo(null);
 
     try {
       const address = email.trim().toLowerCase();
+
       const response = await ownApiFetch("/api/auth/recovery", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ email: address }),
       });
+
       if (response.ok) {
         setSentTo(address);
+
         return;
       }
+
       const { body } = await readJsonBody<{
         code?: unknown;
         error?: unknown;
       }>(response);
+
       setError(
         body?.code === "RECOVERY_MAIL_UNAVAILABLE" &&
           typeof body.error === "string"

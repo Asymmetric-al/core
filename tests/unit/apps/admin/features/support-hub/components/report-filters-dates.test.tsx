@@ -30,6 +30,7 @@ afterEach(() => {
 
 afterAll(() => {
   vi.useRealTimers();
+
   if (ORIGINAL_TZ === undefined) delete process.env.TZ;
   else process.env.TZ = ORIGINAL_TZ;
 });

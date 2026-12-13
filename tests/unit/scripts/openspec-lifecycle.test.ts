@@ -14,10 +14,12 @@ import { afterEach, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const config = readFileSync(path.join(root, "openspec/config.yaml"), "utf8");
+
 const cli = path.join(
   root,
   "node_modules/@fission-ai/openspec/bin/openspec.js",
 );
+
 const fixtures: string[] = [];
 
 afterEach(() => {
@@ -43,6 +45,7 @@ function setup() {
     tasksFile,
     "- [x] 1.1 First slice\n- [ ] 1.2 Remaining slice\n",
   );
+
   function run(...args: string[]) {
     const result = spawnSync(process.execPath, [cli, ...args, "--json"], {
       cwd: fixture,
@@ -54,22 +57,28 @@ function setup() {
         XDG_DATA_HOME: path.join(fixture, ".local"),
       },
     });
+
     if (result.error) throw result.error;
     expect(result.stdout.trim(), result.stderr).not.toBe("");
+
     return { status: result.status, data: JSON.parse(result.stdout) };
   }
+
   function instructions(operation: string) {
     return run("instructions", operation, "--change", "scoped-change");
   }
+
   return { configFile, tasksFile, run, instructions };
 }
 
 it("provides scoped guidance and separate acceptance checks without changing the active tasks", () => {
   const { instructions, tasksFile } = setup();
   const tasks = readFileSync(tasksFile, "utf8");
+
   const action = (id: string) => [
     expect.objectContaining({ id, mode: "auto" }),
   ];
+
   expect(instructions("apply")).toMatchObject({
     status: 0,
     data: {
@@ -136,6 +145,7 @@ it("exposes a lifecycle error on the completion read and again on resume until r
     configFile,
     config.replace("on: change.apply.before", "on: unknown.hook"),
   );
+
   for (const checkpoint of ["final read", "resumed read"]) {
     expect(instructions("apply"), checkpoint).toMatchObject({
       status: 0,
@@ -146,6 +156,7 @@ it("exposes a lifecycle error on the completion read and again on resume until r
       },
     });
   }
+
   writeFileSync(configFile, config);
   const repaired = instructions("apply");
   expect(repaired.data.lifecycleError).toBeUndefined();

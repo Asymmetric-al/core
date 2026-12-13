@@ -12,14 +12,17 @@ import {
 import type * as Sonner from "sonner";
 
 const h = vi.hoisted(() => ({ toastError: vi.fn() }));
+
 vi.mock("sonner", async (importOriginal) => {
   const actual = await importOriginal<typeof Sonner>();
   Object.assign(actual.toast, { error: h.toastError });
+
   return actual;
 });
 
 function upload(imagePurpose: EditorImagePurpose = "care-note") {
   const onChange = vi.fn();
+
   const { container } = render(
     <LegacyRichTextEditor
       value=""
@@ -27,12 +30,15 @@ function upload(imagePurpose: EditorImagePurpose = "care-note") {
       imagePurpose={imagePurpose}
     />,
   );
+
   const file = new File([new Uint8Array([0x89, 0x50])], "a.png", {
     type: "image/png",
   });
+
   fireEvent.change(container.querySelector('input[type="file"]')!, {
     target: { files: [file] },
   });
+
   return { onChange, file };
 }
 
@@ -52,6 +58,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
           { status: 201 },
         ),
       );
+
     const { onChange, file } = upload("care-note");
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     const [url, init] = fetch.mock.calls[0]! as [string, RequestInit];
@@ -104,6 +111,7 @@ describe("#2407a LegacyRichTextEditor image upload (B)", () => {
           { status: 201 },
         ),
       );
+
     const { onChange } = upload();
     await waitFor(() => expect(onChange).toHaveBeenCalled());
     const [, init] = fetch.mock.calls[0]! as [string, RequestInit];

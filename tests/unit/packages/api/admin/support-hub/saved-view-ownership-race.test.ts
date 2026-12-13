@@ -13,51 +13,68 @@ function table(name: string) {
   const filters: Array<[string, unknown]> = [];
   let mode: "select" | "update" | "delete" = "select";
   let patch: Row = {};
+
   const matches = (row: Row) =>
     filters.every(([column, value]) => row[column] === value);
+
   const run = () => {
     const rows = db.tables[name] ?? [];
+
     if (mode === "update") {
       const hit = rows.filter(matches);
+
       for (const row of hit) Object.assign(row, patch);
+
       return hit.map((row) => ({ ...row }));
     }
+
     if (mode === "delete") {
       const hit = rows.filter(matches);
       db.tables[name] = rows.filter((row) => !matches(row));
+
       return hit.map((row) => ({ ...row }));
     }
+
     const read = rows.filter(matches).map((row) => ({ ...row }));
+
     if (name === "support_saved_views" && db.afterViewRead) {
       const transfer = db.afterViewRead;
       db.afterViewRead = null;
       transfer();
     }
+
     return read;
   };
+
   const query = {
     select: () => query,
     eq(column: string, value: unknown) {
       filters.push([column, value]);
+
       return query;
     },
     order: () => query,
     update(values: Row) {
       mode = "update";
       patch = values;
+
       return query;
     },
     delete() {
       mode = "delete";
+
       return query;
     },
     upsert(values: Row) {
       const rows = (db.tables[name] ??= []);
+
       const existing = rows.find(
         (row) => row.id === values.id && row.tenant_id === values.tenant_id,
       );
+
       if (existing) Object.assign(existing, values);
       else rows.push({ ...values });
+
       return {
         select: () => ({
           single: async () => ({ data: { ...values }, error: null }),
@@ -68,6 +85,7 @@ function table(name: string) {
       return Promise.resolve({ data: run(), error: null }).then(resolve);
     },
   };
+
   return query;
 }
 
@@ -79,18 +97,21 @@ import {
 import { runWithSupportHubRequestContext } from "../../../../../../packages/api/src/admin/support-hub/request-context";
 
 const sessionClient = { from: (name: string) => table(name) } as never;
+
 const runWithSupportHubTenant = <T>(tenantId: string, fn: () => Promise<T>) =>
   runWithSupportHubRequestContext({ tenantId, sessionClient }, fn);
 
 import type { SupportHubContext } from "../../../../../../packages/api/src/admin/support-hub/route-helpers";
 
 const TENANT = "tenant-a";
+
 const agentA: SupportHubContext = {
   tenantId: TENANT,
   userId: "user-a",
   userEmail: "a@example.test",
   canManageAll: false,
 };
+
 const filter = {
   view: "mine" as const,
   layout: "table" as const,
@@ -177,6 +198,7 @@ describe("saved-view ownership is enforced by the write itself", () => {
 
   it("still lets the owner edit and delete their own view", async () => {
     db.afterViewRead = null;
+
     const saved = await runWithSupportHubTenant(TENANT, () =>
       service.saveSavedView(agentA, {
         id: "view-1",
@@ -187,6 +209,7 @@ describe("saved-view ownership is enforced by the write itself", () => {
         filter,
       }),
     );
+
     expect(saved).toMatchObject({
       id: "view-1",
       name: "Renamed",

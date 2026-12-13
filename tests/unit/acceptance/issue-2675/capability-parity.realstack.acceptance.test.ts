@@ -114,6 +114,7 @@ describe("the registry's subjects (no database)", () => {
     const own = SUBROLES.map((s) =>
       ROLE_DEFAULT_BUNDLES[`staff:${s}`].filter((b) => b !== "staff_base"),
     );
+
     expect(own).toEqual(SUBROLES.map((s) => [`staff_${s}`]));
   });
 
@@ -137,6 +138,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.tenants (id, name, slug) values ($1, 'acc2675 parity', $2)",
         [tenant, `acc2675-parity-${tenant}`],
       );
+
       for (const shape of SHAPES) {
         const user = randomUUID();
         await db.query("insert into auth.users (id) values ($1)", [user]);
@@ -148,10 +150,12 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, $2, $3, $4, $5)`,
           [user, tenant, shape.role, shape.staffRole, shape.isTenantAdmin],
         );
+
         const again = await db.query(
           "select authz.assignment_capabilities(id) caps from authz.memberships where user_id = $1",
           [user],
         );
+
         sql[shape.label] = again.rows[0].caps as string[];
       }
     });

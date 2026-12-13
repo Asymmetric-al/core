@@ -31,10 +31,12 @@ const APPS = ["admin", "donor", "missionary"] as const;
 
 function fixtureTree(files: string[]): string {
   const root = mkdtempSync(path.join(os.tmpdir(), "route-probe-tree-"));
+
   for (const file of files) {
     mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     writeFileSync(path.join(root, file), "export const GET = () => null;\n");
   }
+
   return root;
 }
 
@@ -53,6 +55,7 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
       "apps/donor/app/api/notes/route.test.ts",
       "apps/admin/app/api/other/route.ts",
     ]);
+
     try {
       expect(releaseRoutes("donor", { root })).toEqual([
         { app: "donor", path: "/", file: "apps/donor/app/route.ts" },
@@ -99,9 +102,11 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
     )
       .split("\n")
       .filter(Boolean);
+
     const derived = routesFromFiles(files).map(
       (route: { app: string; path: string }) => `${route.app} ${route.path}`,
     );
+
     const swept = sweepAnswers().map(({ app, path }) => `${app} ${path}`);
     expect(derived).toHaveLength(230);
     expect([...derived].sort()).toEqual([...swept].sort());
@@ -109,6 +114,7 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
 
   it("lists every route file of the three apps in this checkout, and names no route it cannot ask", () => {
     const listed = APPS.flatMap((app) => releaseRoutes(app));
+
     const tracked = spawnSync(
       "git",
       ["ls-files", "--cached", "--others", "--exclude-standard", "--", "apps"],
@@ -121,6 +127,7 @@ describe("AL-2671 route probe: the route list comes from the commit being releas
             file,
           ) && existsSync(path.join(ROOT, file)),
       );
+
     expect(tracked.length).toBeGreaterThanOrEqual(230);
     expect(listed.map((route) => route.file).sort()).toEqual(tracked.sort());
     expect(UNASKABLE).toEqual({});
@@ -143,6 +150,7 @@ describe("AL-2671 route probe: what counts as a failure", () => {
 
   it("fails no answer, every 500, 501, 502 and 504 whatever its body, and a 503 that is empty, not the route's own JSON, or Vercel's own", () => {
     expect(routeVerdict({ status: null })).toMatch(/no answer/);
+
     for (const status of [500, 501, 502, 504, 599]) {
       expect(
         routeVerdict({ status, contentType: null, body: "" }),
@@ -157,6 +165,7 @@ describe("AL-2671 route probe: what counts as a failure", () => {
         String(status),
       ).not.toBeNull();
     }
+
     expect(routeVerdict({ status: 503, contentType: null, body: "" })).toMatch(
       /empty/,
     );
@@ -210,6 +219,7 @@ describe("AL-2671 route probe: it only asks", () => {
 
   it("asks each route once with a bodiless GET on the staged deployment, under its prefix, with the protection header, following no redirect and within a timeout", async () => {
     const request = vi.fn(async () => new Response(null, { status: 401 }));
+
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes,
@@ -217,8 +227,10 @@ describe("AL-2671 route probe: it only asks", () => {
       bypassSecret: "bypass",
       request: request as unknown as typeof fetch,
     });
+
     expect(result).toEqual({ asked: 3, failures: [] });
     expect(request).toHaveBeenCalledTimes(3);
+
     for (const [input, init] of request.mock.calls as unknown as Array<
       [URL, RequestInit]
     >) {
@@ -236,43 +248,54 @@ describe("AL-2671 route probe: it only asks", () => {
   it("keeps at most the bound of requests in flight", async () => {
     let inFlight = 0;
     let most = 0;
+
     const many = Array.from({ length: 20 }, (_, index) => ({
       app: "admin",
       path: `/api/r${index}`,
       file: `apps/admin/app/api/r${index}/route.ts`,
     }));
+
     const request = vi.fn(async () => {
       inFlight += 1;
       most = Math.max(most, inFlight);
       await new Promise((resolve) => setTimeout(resolve, 5));
       inFlight -= 1;
+
       return new Response(null, { status: 405 });
     });
+
     const result = await probeRoutes({
       url: "https://admin-1.vercel.app",
       routes: many,
       request: request as unknown as typeof fetch,
       concurrency: 4,
     });
+
     expect(result.failures).toEqual([]);
     expect(most).toBe(4);
   });
 
   it("asks again once after a network failure, never after an answer, and names each failing route with its status", async () => {
     const seen: Record<string, number> = {};
+
     const request = vi.fn(async (input: URL) => {
       const route = new URL(String(input)).pathname;
       seen[route] = (seen[route] ?? 0) + 1;
+
       if (route === "/api/a" && seen[route] === 1)
         throw new TypeError("fetch failed");
+
       if (route === "/api/b") throw new TypeError("fetch failed");
+
       return new Response(null, { status: 500 });
     });
+
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes,
       request: request as unknown as typeof fetch,
     });
+
     expect(seen).toEqual({ "/api/a": 2, "/api/b": 2, "/api/c": 1 });
     expect(result.failures).toEqual([
       { path: "/api/a", status: 500, reason: "HTTP 500 with an empty body" },
@@ -289,12 +312,14 @@ function sweepAnswers(): SweepAnswer[] {
     path.join(FIXTURES, "route-sweep-release9.txt"),
     "utf8",
   );
+
   return text
     .slice(text.indexOf("\nall:\n") + 6)
     .split("\n")
     .filter(Boolean)
     .map((line) => {
       const [status, app, route] = line.split(" | ");
+
       return { status: Number(status), app: app!, path: route! };
     });
 }
@@ -308,18 +333,23 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
   beforeAll(async () => {
     for (const { status, app, path: route } of sweepAnswers()) {
       answers.set(`${app} ${route}`, status);
+
       if (status === 500) posts.add(`${app} ${route}`);
     }
+
     server = createServer((incoming, outgoing) => {
       const [, app, ...rest] = (incoming.url ?? "/").split("/");
       const key = `${app} /${rest.join("/")}`;
+
       const status =
         incoming.headers["x-release"] === "9"
           ? (answers.get(key) ?? 404)
           : posts.has(key) || !answers.has(key)
             ? 401
             : answers.get(key)!;
+
       if (status === 500) return outgoing.writeHead(500).end();
+
       if (status === 307)
         return outgoing.writeHead(307, { location: "/login" }).end();
       outgoing
@@ -359,14 +389,18 @@ describe("AL-2671 route probe: release 9 is stopped, develop passes (a server an
     )
       .split("\n")
       .filter(Boolean);
+
     const failed: string[] = [];
+
     for (const app of APPS) {
       const result = await askAs("9", app, routesFromFiles(files, app));
+
       for (const failure of result.failures) {
         expect(failure.reason).toBe("HTTP 500 with an empty body");
         failed.push(`${app} ${failure.path}`);
       }
     }
+
     expect(failed.sort()).toEqual([...posts].sort());
     expect(failed).toHaveLength(13);
   });
@@ -391,6 +425,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
 
   it("sends nothing to an address that resolves outside the deployment's origin, and names it as a failure (R1)", async () => {
     const request = vi.fn(async () => new Response(null, { status: 401 }));
+
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes: [route("/api/health")],
@@ -398,6 +433,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       bypassSecret: "bypass",
       request: request as unknown as typeof fetch,
     });
+
     expect(request).not.toHaveBeenCalled();
     expect(result.failures).toEqual([
       {
@@ -418,6 +454,7 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       request: request as unknown as typeof fetch,
     });
     expect(request).toHaveBeenCalledTimes(2);
+
     for (const [input] of request.mock.calls as unknown as Array<[URL]>)
       expect(new URL(String(input)).origin).toBe("https://donor-1.vercel.app");
   });
@@ -455,12 +492,14 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
 
   it("reports the routes left when the time budget is spent as not asked, and fails (R5)", async () => {
     const request = vi.fn(async () => new Response(null, { status: 401 }));
+
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes: [route("/api/a"), route("/api/b")],
       request: request as unknown as typeof fetch,
       deadline: Date.now() - 1,
     });
+
     expect(request).not.toHaveBeenCalled();
     expect(result.failures).toEqual([
       {
@@ -486,25 +525,33 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
       error: "giving_unavailable",
       detail: "x".repeat(6000),
     });
+
     const seen: Record<string, number> = {};
+
     const request = vi.fn(async (input: URL) => {
       const name = new URL(String(input)).pathname;
       seen[name] = (seen[name] ?? 0) + 1;
+
       if (name === "/api/long")
         return new Response(long, {
           status: 503,
           headers: { "content-type": "application/json" },
         });
+
       if (name === "/api/cold" && seen[name] === 1)
         return new Response(null, { status: 502 });
+
       if (name === "/api/gateway") return new Response(null, { status: 504 });
+
       return new Response(null, { status: 401 });
     });
+
     const result = await probeRoutes({
       url: "https://donor-1.vercel.app",
       routes: [route("/api/long"), route("/api/cold"), route("/api/gateway")],
       request: request as unknown as typeof fetch,
     });
+
     expect(seen).toEqual({ "/api/long": 1, "/api/cold": 2, "/api/gateway": 2 });
     expect(result.failures).toEqual([
       {
@@ -518,11 +565,14 @@ describe("AL-2671 route probe fix round: the protection value, the budget and th
 
 describe("AL-2671 route probe bot fixes: a route tree it cannot read stops the probe, naming the directory (T1)", () => {
   const roots: string[] = [];
+
   const fresh = () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "route-probe-unread-"));
     roots.push(root);
+
     return root;
   };
+
   afterAll(() => {
     for (const root of roots) rmSync(root, { recursive: true, force: true });
   });
@@ -558,6 +608,7 @@ describe("AL-2671 route probe bot fixes: a route tree it cannot read stops the p
       const locked = path.join(root, "apps/admin/app/api/locked");
       mkdirSync(locked, { recursive: true });
       chmodSync(locked, 0o000);
+
       try {
         expect(() => releaseRoutes("admin", { root })).toThrow(
           /could not read apps\/admin\/app\/api\/locked \(EACCES\)/,

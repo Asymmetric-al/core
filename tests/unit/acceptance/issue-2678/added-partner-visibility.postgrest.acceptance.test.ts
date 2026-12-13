@@ -26,12 +26,15 @@ import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
+
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
+
   return {
     getAdminClient: () => {
       client ??= createClient(
@@ -39,10 +42,12 @@ vi.mock("@asym/database/supabase/admin", () => {
         process.env.WP5_IDENTITY_IT_SERVICE_KEY ?? "no-key",
         { auth: { persistSession: false, autoRefreshToken: false } },
       );
+
       return { client, error: null };
     },
   };
 });
+
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   cacheLife: vi.fn(),
@@ -50,6 +55,7 @@ vi.mock("next/cache", () => ({
 }));
 
 const PEOPLE = ["adder", "other"] as const;
+
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
@@ -60,6 +66,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const token = {} as Record<Person, string>;
     const membership = {} as Record<Person, string>;
     const workerParty = {} as Record<Person, string>;
+
     const partner = {
       name: `Hand Added ${TA.slice(0, 6)}`,
       phone: "+256 700 000 001",
@@ -67,12 +74,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       frequency: "Monthly",
       location: "Gulu",
     };
+
     const added = { donorId: "", partyId: "" };
+
     const publicEnv = {
       url: process.env.NEXT_PUBLIC_SUPABASE_URL,
       key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     };
+
     const db = new pg.Client({ connectionString: database });
+
     const api = (path: string, init: RequestInit & { key: string }) =>
       fetch(`${url}/${path}`, {
         ...init,
@@ -103,6 +114,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           isTenantAdmin: false,
         },
       }) as AuthContext;
+
     const request = (
       who: Person,
       method: string,
@@ -111,6 +123,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       headers: Record<string, string> = {},
     ) => {
       s.auth = auth(who);
+
       return new NextRequest(`http://localhost${path}`, {
         method,
         headers: {
@@ -122,9 +135,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ...(body ? { body: JSON.stringify(body) } : {}),
       });
     };
+
     const withDonor = (donorId = added.donorId) => ({
       params: Promise.resolve({ donorId }),
     });
+
     const edit = (name: string) => ({
       name,
       phone: partner.phone,
@@ -148,6 +163,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       state: "",
       zip: "",
     });
+
     const rowOf = async (donorId: string) =>
       (
         await db.query(
@@ -160,7 +176,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const response = await listPartners(
         request(who, "GET", "/api/missionary/donors"),
       );
+
       expect(response.status).toBe(200);
+
       const { donors } = (await response.json()) as {
         donors: {
           id: string;
@@ -170,7 +188,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           is_anonymous: boolean;
         }[];
       };
+
       const row = donors.find((donor) => donor.id === added.donorId);
+
       return row
         ? {
             name: row.name,
@@ -183,10 +203,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     async function writes(who: Person) {
       const path = `/api/missionary/donors/${added.donorId}`;
+
       const tags = await PATCH(
         request(who, "PATCH", path, { tags: ["wp5-rest"] }),
         withDonor(),
       );
+
       const activity = await POST_ACTIVITY(
         request(who, "POST", `${path}/activities`, {
           activityType: "note",
@@ -194,10 +216,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
         withDonor(),
       );
+
       const edited = await PATCH(
         request(who, "PATCH", path, edit(partner.name)),
         withDonor(),
       );
+
       return {
         tags: tags.status,
         activity: activity.status,
@@ -218,30 +242,37 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw Error("A disposable local Supabase stack is required");
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
+
       for (const who of PEOPLE) {
         const credentials = {
           email: `wp5rest-added-${who}-${TA}@example.test`,
           password: randomUUID(),
         };
+
         const created = await api("auth/v1/admin/users", {
           key: service,
           method: "POST",
           body: JSON.stringify({ ...credentials, email_confirm: true }),
         });
+
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
         user[who] = (await created.json()).id;
+
         const login = await api("auth/v1/token?grant_type=password", {
           key: anon,
           method: "POST",
           body: JSON.stringify(credentials),
         });
+
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
         token[who] = (await login.json()).access_token;
         membership[who] = randomUUID();
         workerParty[who] = randomUUID();
       }
+
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'WP5 rest added', 'wp5rest-added-' || $1::text)",
@@ -255,6 +286,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "delete from authz.memberships where user_id = any($1::uuid[])",
           [Object.values(user)],
         );
+
         for (const who of PEOPLE) {
           await db.query(
             "insert into authz.memberships (id, user_id, tenant_id, role) values ($1, $2, $3, 'missionary')",
@@ -273,6 +305,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [TA, user[who], workerParty[who]],
           );
         }
+
         await db.query("commit");
       } catch (error) {
         await db.query("rollback");
@@ -283,8 +316,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(async () => {
       process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
+
       try {
         await db.query("begin");
+
         for (const sql of [
           "delete from public.donor_activities where tenant_id = $1",
           "delete from public.crm_command_logs where tenant_id = $1",
@@ -304,14 +339,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       } finally {
         await db.end();
         const failures: string[] = [];
+
         for (const who of PEOPLE)
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
               key: service!,
               method: "DELETE",
             });
+
             if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
           }
+
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
     });
@@ -322,15 +360,18 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "idempotency-key": randomUUID(),
         }),
       );
+
       expect(
         response.status,
         JSON.stringify(await response.clone().json()),
       ).toBe(201);
       Object.assign(added, await response.json());
+
       const stored = await db.query(
         "select email, giving_preferences from public.donors where id = $1",
         [added.donorId],
       );
+
       expect(stored.rows).toEqual([
         {
           email: null,
@@ -353,6 +394,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("a partner added with no phone has no preferred channel wherever the missionary reads it, the list and the snapshot, and an edit that sends back the preference it read, as the edit form does, writes none (fix round F2 of 2859; red: both read email, and the edit stores email)", async () => {
       const name = `No Phone ${TA.slice(0, 6)}`;
+
       const response = await addPartner(
         request(
           "adder",
@@ -362,8 +404,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           { "idempotency-key": randomUUID() },
         ),
       );
+
       expect(response.status).toBe(201);
       const { donorId } = (await response.json()) as { donorId: string };
+
       const stored = async () =>
         (
           await db.query(
@@ -371,19 +415,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [donorId],
           )
         ).rows[0]?.preferred_contact;
+
       expect(await stored()).toBeNull();
 
       const list = await listPartners(
         request("adder", "GET", "/api/missionary/donors"),
       );
+
       const row = (
         (await list.json()) as {
           donors: { id: string; preferred_contact: unknown }[];
         }
       ).donors.find((donor) => donor.id === donorId);
+
       const snapshot = await getSnapshot(
         request("adder", "GET", "/api/missionary/portal"),
       );
+
       const relationship = (
         (await snapshot.json()) as {
           portal: {
@@ -391,6 +439,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           };
         }
       ).portal.donorRelationships.find((donor) => donor.id === donorId);
+
       expect({
         list: row?.preferred_contact,
         snapshot: relationship?.preferredContact,
@@ -405,6 +454,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         }),
         withDonor(donorId),
       );
+
       expect(edited.status, await edited.clone().text()).toBe(200);
       expect(await stored()).toBeNull();
     });
@@ -418,6 +468,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       );
       const before = await rowOf(added.donorId);
       const path = `/api/missionary/donors/${added.donorId}`;
+
       for (const [label, email] of [
         ["held", held],
         ["fresh", `wp5rest-fresh-${randomUUID()}@example.test`],
@@ -426,8 +477,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           request("adder", "PATCH", path, { ...edit("Renamed"), email }),
           withDonor(),
         );
+
         expect([label, response.status]).toEqual([label, 400]);
       }
+
       expect(await rowOf(added.donorId)).toEqual(before);
     });
 
@@ -451,6 +504,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           workerParty.adder,
         ],
       );
+
       const response = await PATCH(
         request(
           "adder",
@@ -460,6 +514,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ),
         withDonor(realDonor),
       );
+
       expect(response.status).toBe(200);
       expect(await rowOf(realDonor)).toMatchObject({
         name: "Real donor renamed",
@@ -470,6 +525,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("another missionary of the organization never holds the row: not in their partner list, snapshot or tasks, and their writes to it are 404 (F7 item 5)", async () => {
       expect(added.donorId).not.toBe("");
       expect(await listed("other")).toBe("absent");
+
       for (const response of [
         await getSnapshot(request("other", "GET", "/api/missionary/portal")),
         await getTasks(request("other", "GET", "/api/missionary/tasks")),
@@ -479,6 +535,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(text).not.toContain(added.donorId);
         expect(text).not.toContain(partner.name);
       }
+
       expect(await writes("other")).toEqual({
         tags: 404,
         activity: 404,
@@ -492,6 +549,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = 'Partner in a closed country' where tenant_id = $1 and id = $2",
         [TA, added.partyId],
       );
+
       try {
         expect(await listed("adder")).toEqual({
           name: "Anonymous partner",
@@ -523,6 +581,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "update public.donors set giving_preferences = $2::jsonb where tenant_id = $1 and id = $3",
           [TA, preference, added.donorId],
         );
+
         try {
           expect(await listed("adder")).toMatchObject({
             name: "Anonymous partner",
@@ -539,6 +598,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [TA, { defaultAnonymousToRecipient: false }, added.donorId],
           );
         }
+
         expect(await listed("adder")).toMatchObject({
           name: partner.name,
           is_anonymous: false,

@@ -223,18 +223,21 @@ describe("supportInboxSchema email fields", () => {
 describe("shared clock schema ownership", () => {
   it("exports a single named clock schema instead of copying the regex", () => {
     const schemaSource = readFileSync(schemaPath, "utf8");
+
     const apiSchemasPath = fileURLToPath(
       new URL(
         "../../../../packages/api/src/admin/support-hub/schemas.ts",
         import.meta.url,
       ),
     );
+
     const storePath = fileURLToPath(
       new URL(
         "../../../../apps/admin/features/support-hub/stores/support-store.ts",
         import.meta.url,
       ),
     );
+
     const apiSchemas = readFileSync(apiSchemasPath, "utf8");
     const storeSource = readFileSync(storePath, "utf8");
 
@@ -254,18 +257,21 @@ describe("shared clock schema ownership", () => {
 describe("shared holiday date schema ownership", () => {
   it("uses the same date validator for collection and save inputs", () => {
     const schemaSource = readFileSync(schemaPath, "utf8");
+
     const apiSchemasPath = fileURLToPath(
       new URL(
         "../../../../packages/api/src/admin/support-hub/schemas.ts",
         import.meta.url,
       ),
     );
+
     const storePath = fileURLToPath(
       new URL(
         "../../../../apps/admin/features/support-hub/stores/support-store.ts",
         import.meta.url,
       ),
     );
+
     const apiSchemas = readFileSync(apiSchemasPath, "utf8");
     const storeSource = readFileSync(storePath, "utf8");
 

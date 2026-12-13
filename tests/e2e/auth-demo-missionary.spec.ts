@@ -12,6 +12,7 @@ test("missionary demo login redirects and persists session", async ({
     roles?: Record<string, boolean>;
     availableRoles?: Record<string, boolean>;
   };
+
   const roles = payload.roles ?? payload.availableRoles ?? {};
   test.skip(!roles.missionary, "Missionary demo account is not configured.");
 

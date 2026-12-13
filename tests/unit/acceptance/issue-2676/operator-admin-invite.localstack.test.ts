@@ -12,12 +12,14 @@ const SERVICE = process.env.OPERATOR_MFA_SERVICE_KEY ?? "";
 const DB_URL = process.env.OPERATOR_MFA_DB_URL ?? "";
 const MAIL_URL = process.env.OPERATOR_MFA_MAIL_URL ?? "";
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
+
 const REQUIRED =
   process.env.OPERATOR_MFA_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
 
 const NO_SECOND_FACTOR =
   "platform: a platform command needs a session verified with a second factor";
+
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
 const GENERIC_INVITE_REFUSAL = "Invitation is invalid or no longer available";
 
@@ -31,17 +33,21 @@ function base32(secret: string): Buffer {
   const bytes: number[] = [];
   let bits = 0;
   let value = 0;
+
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
+
     if (index < 0) throw new Error("the TOTP secret is not base32");
     value = (value << 5) | index;
     bits += 5;
+
     if (bits >= 8) {
       bytes.push((value >>> (bits - 8)) & 0xff);
       bits -= 8;
       value &= (1 << bits) - 1;
     }
   }
+
   return Buffer.from(bytes);
 }
 
@@ -50,11 +56,13 @@ function totp(secret: string, at = Date.now()): string {
   step.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
   const mac = createHmac("sha1", base32(secret)).update(step).digest();
   const offset = mac[mac.length - 1]! & 0x0f;
+
   const code =
     ((mac[offset]! & 0x7f) << 24) |
     (mac[offset + 1]! << 16) |
     (mac[offset + 2]! << 8) |
     mac[offset + 3]!;
+
   return String(code % 1_000_000).padStart(6, "0");
 }
 
@@ -71,7 +79,9 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
     ...init,
     signal: AbortSignal.timeout(15_000),
   });
+
   const text = await response.text();
+
   return {
     status: response.status,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
@@ -80,6 +90,7 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
 
 function assertLoopbackHttp(url: string) {
   const host = new URL(url).hostname;
+
   if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host)) {
     throw new Error(`Expected loopback URL, got ${host}`);
   }
@@ -94,16 +105,20 @@ describe.skipIf(!READY)(
       query_timeout: 15_000,
       statement_timeout: 15_000,
     });
+
     const password = `wp3c-op-${randomUUID()}`;
     const tenantId = randomUUID();
+
     const operator = {
       email: `wp3c-op-${randomUUID()}@example.test`,
       id: "",
     };
+
     const outsider = {
       email: `wp3c-outsider-${randomUUID()}@example.test`,
       id: "",
     };
+
     const invitee = {
       email: `wp3c-first-admin-${randomUUID()}@example.test`,
       id: "",
@@ -145,6 +160,7 @@ describe.skipIf(!READY)(
         undefined,
         true,
       );
+
       expect(created.status, JSON.stringify(created.json)).toBe(200);
       login.id = String(created.json!.id);
     }
@@ -154,7 +170,9 @@ describe.skipIf(!READY)(
         email,
         password,
       });
+
       expect(session.status, JSON.stringify(session.json)).toBe(200);
+
       return String(session.json!.access_token);
     }
 
@@ -164,28 +182,35 @@ describe.skipIf(!READY)(
         { factor_type: "totp", friendly_name: `wp3c-${randomUUID()}` },
         token,
       );
+
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
       const factorId = String(enrolled.json!.id);
       const secret = String((enrolled.json!.totp as { secret: string }).secret);
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
+
       const verified = await auth(
         `/factors/${factorId}/verify`,
         { challenge_id: String(challenge.json!.id), code: totp(secret) },
         token,
       );
+
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
+
       return String(verified.json!.access_token);
     }
 
     async function mailCountFor(email: string): Promise<number> {
       if (!MAIL_URL) return 0;
+
       const res = await fetch(
         `${MAIL_URL}/api/v1/search?query=${encodeURIComponent(`to:"${email}"`)}`,
         { signal: AbortSignal.timeout(10_000) },
       );
+
       expect(res.status).toBe(200);
       const data = (await res.json()) as { messages?: unknown[] };
+
       return data.messages?.length ?? 0;
     }
 
@@ -198,7 +223,9 @@ describe.skipIf(!READY)(
 
     beforeAll(async () => {
       assertLoopbackHttp(API);
+
       if (MAIL_URL) assertLoopbackHttp(MAIL_URL);
+
       if (!isLoopbackDatabaseUrl(DB_URL)) {
         throw new Error("DB_URL must point to a local database");
       }
@@ -231,6 +258,7 @@ describe.skipIf(!READY)(
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
       );
+
       expect(added.status, added.stderr).toBe(0);
 
       operatorAal1 = await signIn(operator.email);
@@ -240,6 +268,7 @@ describe.skipIf(!READY)(
     afterAll(async () => {
       const ids = [operator.id, outsider.id, invitee.id].filter(Boolean);
       const errors: unknown[] = [];
+
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
@@ -261,6 +290,7 @@ describe.skipIf(!READY)(
           [tenantId, ids],
         );
         await db.query("delete from public.tenants where id = $1", [tenantId]);
+
         if (ids.length > 0) {
           await db.query(
             "delete from authz.platform_operators where user_id = any($1::uuid[])",
@@ -279,6 +309,7 @@ describe.skipIf(!READY)(
             method: "DELETE",
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
+
           if (removed.status !== 200) {
             throw new Error(
               `deleting proof login ${id} returned ${removed.status}`,
@@ -288,6 +319,7 @@ describe.skipIf(!READY)(
       }
 
       await attempt(() => db.end());
+
       if (errors.length > 0) {
         throw new AggregateError(
           errors,
@@ -318,6 +350,7 @@ describe.skipIf(!READY)(
       const outsiderAal1 = await signIn(outsider.email);
       const outsiderAal2 = await secondFactor(outsiderAal1);
       expect(claims(outsiderAal2).aal).toBe("aal2");
+
       for (const token of [outsiderAal1, outsiderAal2]) {
         const res = await rpc("issue_admin_invitation", token, args);
         expect(res.status).toBe(403);
@@ -338,6 +371,7 @@ describe.skipIf(!READY)(
         p_staff_role: "development",
         p_reason: "First admin bootstrap",
       });
+
       expect(first.status, JSON.stringify(first.json)).toBe(200);
       expect(first.json).toMatchObject({
         tenant_id: tenantId,
@@ -371,6 +405,7 @@ describe.skipIf(!READY)(
         p_staff_role: "finance",
         p_reason: "Re-issue after expired initial invitation",
       });
+
       expect(second.status, JSON.stringify(second.json)).toBe(200);
       secondInvite = {
         selector: String(second.json!.selector),
@@ -383,6 +418,7 @@ describe.skipIf(!READY)(
         p_staff_role: "development",
         p_reason: "Supersede live admin invitation",
       });
+
       expect(third.status, JSON.stringify(third.json)).toBe(200);
       thirdInvite = {
         selector: String(third.json!.selector),
@@ -397,6 +433,7 @@ describe.skipIf(!READY)(
           p_verifier: secondInvite.verifier,
         },
       );
+
       expect(supersededAccept.status).toBe(403);
       expect(supersededAccept.json).toMatchObject({
         code: "42501",
@@ -411,12 +448,14 @@ describe.skipIf(!READY)(
         "update public.tenants set status = 'suspended' where id = $1",
         [tenantId],
       );
+
       const suspendedRes = await rpc("issue_admin_invitation", operatorAal2, {
         p_tenant_id: tenantId,
         p_email: invitee.email,
         p_staff_role: "development",
         p_reason: "Should refuse suspended tenant",
       });
+
       expect(suspendedRes.status).toBe(500);
       expect(suspendedRes.json?.code).toBe("55000");
 
@@ -429,6 +468,7 @@ describe.skipIf(!READY)(
         p_selector: thirdInvite!.selector,
         p_verifier: thirdInvite!.verifier,
       });
+
       expect(accepted.status, JSON.stringify(accepted.json)).toBe(200);
       expect(accepted.json).toMatchObject({
         tenant_id: tenantId,
@@ -443,6 +483,7 @@ describe.skipIf(!READY)(
         p_staff_role: "development",
         p_reason: "Should refuse when admin exists",
       });
+
       expect(afterAdmin.status).toBe(403);
       expect(afterAdmin.json?.code).toBe("42501");
 

@@ -6,8 +6,11 @@ import {
 } from "../../../scripts/verify/wp5-column-references.mjs";
 
 type Finding = { kind: string; line: number; table: string };
+
 type Relation = { name: string; qualified: string };
+
 type Pair = { column: string; table: Relation; retired: boolean };
+
 type Wrapper = {
   file: string;
   head: string;
@@ -17,6 +20,7 @@ type Wrapper = {
   p: string;
   wrap: (statement: string) => string;
 };
+
 type Body = {
   label: string;
   rejected?: string;
@@ -24,10 +28,12 @@ type Body = {
   target: "read" | "every retired table";
   text: (table: Relation, p: string) => string;
 };
+
 type Reader = {
   label: string;
   text: (table: Relation, column: string, wrapper: Wrapper) => string;
 };
+
 type Case = {
   columns: object | null;
   file: string;
@@ -36,6 +42,7 @@ type Case = {
   owners: readonly string[];
   text: string;
 };
+
 type Statement = {
   label: string;
   pair: Pair;
@@ -334,6 +341,7 @@ const INNER_READS: readonly {
 const renamed = (t: Relation, column: string, w: Wrapper, body: string) => {
   const names = CATALOG[t.name as keyof typeof CATALOG];
   const list = names.map((_name, index) => `c${index + 1}`).join(", ");
+
   return `WITH m(${list}) AS (${body}) SELECT m.c${names.indexOf(column) + 1}${w.into} FROM m;`;
 };
 
@@ -439,15 +447,18 @@ const pairLabel = (pair: Pair) =>
   `${pair.retired ? "retired" : "kept"} ${pair.table.qualified}.${pair.column}`;
 
 const BUILT_BODIES = BODIES.filter((body) => !body.rejected);
+
 const bodyPairs = (body: Body) =>
   [...RETIRED, ...(body.target === "read" ? KEPT : [])].filter(
     (pair) => !body.rejects?.(pair),
   );
+
 const LEFT_OUT = BODIES.flatMap((body) =>
   body.rejected
     ? [`${body.label} (${body.rejected})`]
     : [...RETIRED, ...KEPT].flatMap((pair) => {
         const reason = body.rejects?.(pair);
+
         return reason
           ? [`${body.label} with ${pairLabel(pair)} (${reason})`]
           : [];
@@ -543,11 +554,13 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
     for (const columns of [CATALOG, null]) {
       const sql =
         "WITH m AS ((TABLE archive.donors) UNION ALL SELECT * FROM public.donors) SELECT m.profile_id FROM m";
+
       for (const file of ["q.sql", "q.ts"]) {
         const text =
           file === "q.ts"
             ? `const label = "it's ready"; const q = sql\`${sql}\`;`
             : sql;
+
         expect(
           scanText(file, text, { columns })
             .map((f: Finding) => f.table)
@@ -609,6 +622,7 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
     for (const columns of [CATALOG, null]) {
       const sql =
         "SELECT 1 FROM public.donors d WHERE EXISTS (SELECT profile_id FROM (SELECT 1 AS profile_id) a UNION SELECT profile_id FROM (SELECT 2 AS profile_id) b)";
+
       expect(scanText("q.sql", sql, { columns })).toEqual([]);
       expect(
         scanText(
@@ -622,14 +636,17 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
 
   for (const { column, table, retired } of [...RETIRED, ...KEPT]) {
     const expected = retired ? [table.name] : [];
+
     const check = (statement: string, w: Wrapper, columns: object | null) => {
       const sql = w
         .wrap(statement)
         .replace("SET search_path TO ''", "SET search_path TO public, authz");
+
       const found = scanText(w.file, sql, { columns }).map(
         (finding: Finding) =>
           `${finding.kind}@${finding.line} ${finding.table}`,
       );
+
       expect(found, `${w.label}: ${statement}`).toEqual(
         expected.map(
           (owner) =>
@@ -642,11 +659,13 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
       for (const w of WRAPPERS)
         for (const columns of [CATALOG, null]) {
           const prefix = `WITH ${table.name} AS (SELECT id FROM ${table.qualified})`;
+
           for (const source of [
             `FROM ${table.name} src WHERE d.id = src.id`,
             `WHERE d.id IN (SELECT id FROM ${table.name})`,
           ]) {
             const update = `UPDATE ${table.name} d SET id = d.id ${source}`;
+
             for (const reader of READERS) {
               check(
                 `${prefix}, m AS (${update} RETURNING d.*) ${reader.text(table, column, w)}`,
@@ -655,6 +674,7 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
               );
             }
           }
+
           for (const target of [
             `UPDATE ${table.name} d SET id = d.id`,
             `DELETE FROM ${table.name} d`,
@@ -680,6 +700,7 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
             "/* where */",
           ]) {
             const body = `UPDATE public.parties pa SET display_name = pa.display_name FROM ${gap} ${table.qualified} src WHERE pa.id = src.id RETURNING src.*`;
+
             for (const reader of READERS) {
               check(
                 `WITH m AS (${body}) ${reader.text(table, column, w)}`,
@@ -702,6 +723,7 @@ describe("WP5 query bindings in each reader, wrapper and catalog mode", () => {
             for (const value of [column, `d.${column}`]) {
               const local = `SELECT ${value} FROM (SELECT NULL AS ${column}) d`;
               const outer = `SELECT ${value}`;
+
               for (const query of [
                 `${local} ${operator} ${outer}`,
                 `${outer} ${operator} ${local}`,
@@ -723,13 +745,16 @@ const BODY_CASES = BUILT_BODIES.map((body) => ({
   body,
   cases: throughBody(body),
 }));
+
 const INNER_CASES = inside(INNER_READS);
 const RENAMED_CASES = inside(RENAMED);
+
 const CASE_COUNT =
   BODY_CASES.reduce((sum, { cases }) => sum + cases.length, 0) +
   INNER_CASES.length +
   RENAMED_CASES.length +
   QUOTED_ALIAS_CASES.length;
+
 const NEGATIVE_COUNT = [
   ...BODY_CASES.flatMap(({ cases }) => cases),
   ...INNER_CASES,
@@ -740,27 +765,35 @@ const NEGATIVE_COUNT = [
 const verdicts = (cases: readonly Case[]) => {
   const wrong: string[] = [];
   const known = new Map(KNOWN_LIMITS.map((entry) => [entry.label, entry]));
+
   for (const each of cases) {
     const found = scanText(each.file, each.text, {
       columns: each.columns,
     }).map(
       (finding: Finding) => `${finding.kind}@${finding.line} ${finding.table}`,
     );
+
     const limit = known.get(each.label);
+
     const reported = each.owners.every((owner) =>
       found.includes(`sql-column@${each.line} ${owner}`),
     );
+
     if (limit) {
       if (found.length > 0) {
         wrong.push(
           `${each.label}: reported now, so delete its KNOWN_LIMITS entry (${limit.limit})`,
         );
       }
+
       continue;
     }
+
     const right = each.owners.length === 0 ? found.length === 0 : reported;
+
     if (!right) wrong.push(`${each.label}: ${found.join(", ") || "none"}`);
   }
+
   return wrong;
 };
 

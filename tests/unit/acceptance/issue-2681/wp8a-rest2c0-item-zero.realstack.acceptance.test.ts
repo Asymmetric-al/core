@@ -50,6 +50,7 @@ describe.skipIf(!ADMIN_URL)(
       const hostsB = await admitHosts(db, fx.B);
       await feeFund(db, fx.A);
       await feeFund(db, fx.B);
+
       return { fx, hosts, hostsB };
     }
 
@@ -69,6 +70,7 @@ describe.skipIf(!ADMIN_URL)(
           facts.doNotPublish ?? false,
         ],
       );
+
       return (
         await db.query(
           `INSERT INTO public.missionaries (tenant_id, legal_entity_id, party_id)
@@ -85,6 +87,7 @@ describe.skipIf(!ADMIN_URL)(
       visibility: "listed" | "direct_link_only" | "hidden" = "direct_link_only",
     ) {
       await role(db, null);
+
       return (
         await db.query(
           `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
@@ -96,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function publishedName(side: Side, worker: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT private.worker_published_name($1::uuid, $2::uuid) AS name",
@@ -110,6 +114,7 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       const rows = await configRead(db, host, targets);
       expect(rows).toHaveLength(1);
+
       return rows[0]!.recipient_name as string | null;
     };
 
@@ -128,6 +133,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a worker's name is the one the publication rule gives: the alias, else the display name of a standard or sensitive worker; for a restricted or high-risk worker, which must have an alias, the alias; for a worker who must not be published, nothing", () =>
       inTx(db, async () => {
         const { fx, hosts } = await world();
+
         const cases: Array<[WorkerFacts, string | null]> = [
           [
             {
@@ -180,6 +186,7 @@ describe.skipIf(!ADMIN_URL)(
             null,
           ],
         ];
+
         for (const [facts, expected] of cases) {
           const worker = await workerWith(fx.A, facts);
           const shown = await nameFor(hosts.site, [{ missionary: worker }]);
@@ -204,22 +211,26 @@ describe.skipIf(!ADMIN_URL)(
             { fund: await fundOf(fx.A, "Hidden Fund", null, "hidden") },
           ]),
         ).toEqual([]);
+
         const shown = await workerWith(fx.A, {
           display: "Legal Name Seven",
           alias: "Field Team West",
           level: "standard",
         });
+
         expect(
           await nameFor(hosts.site, [
             { fund: await fundOf(fx.A, "Legal Name Seven Support", shown) },
           ]),
         ).toBe("Field Team West");
+
         const hidden = await workerWith(fx.A, {
           display: "Legal Name Eight",
           alias: "Field Team Hidden",
           level: "standard",
           doNotPublish: true,
         });
+
         expect(
           await nameFor(hosts.site, [
             { fund: await fundOf(fx.A, "Legal Name Eight Support", hidden) },
@@ -230,11 +241,13 @@ describe.skipIf(!ADMIN_URL)(
     it("two targets name no one", () =>
       inTx(db, async () => {
         const { fx, hosts } = await world();
+
         const worker = await workerWith(fx.A, {
           display: "Legal Name Nine",
           alias: "Field Team Nine",
           level: "standard",
         });
+
         expect(
           await nameFor(hosts.site, [
             { missionary: worker },
@@ -246,14 +259,17 @@ describe.skipIf(!ADMIN_URL)(
     it("another organization's worker or fund is refused exactly as an id that exists nowhere: no row, so no name and no account", () =>
       inTx(db, async () => {
         const { fx, hosts, hostsB } = await world();
+
         const theirs = await workerWith(fx.B, {
           display: "Legal Name Ten",
           alias: "Field Team Ten",
           level: "standard",
         });
+
         expect(await nameFor(hostsB.site, [{ missionary: theirs }])).toBe(
           "Field Team Ten",
         );
+
         for (const targets of [
           [{ missionary: theirs }],
           [{ missionary: randomUUID() }],
@@ -278,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
       const fx = await seedTwoTenants(db);
       const hosts = await admitHosts(db, fx.A);
       await feeFund(db, fx.A);
+
       return { fx, hosts };
     }
 
@@ -290,6 +307,7 @@ describe.skipIf(!ADMIN_URL)(
           (await attemptGift(db, { host: hosts.site, address: from, key }))
             .admitted,
         ).toBe(true);
+
         for (let i = 0; i < 29; i += 1)
           await attemptGift(db, { host: hosts.site, address: from });
         expect(
@@ -322,6 +340,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("SELECT pg_sleep(0.05)");
         await attemptGift(db, { host: hosts.site, address: from });
         await role(db, null);
+
         const times = (
           await db.query(
             `SELECT extract(epoch FROM created_at - now()) * 1000 AS after_start_ms
@@ -333,8 +352,10 @@ describe.skipIf(!ADMIN_URL)(
         ).rows.map((row: { after_start_ms: string }) =>
           Number(row.after_start_ms),
         );
+
         expect(times).toHaveLength(2);
         expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(40);
+
         const fallback = (
           await db.query(
             `SELECT column_default FROM information_schema.columns
@@ -342,17 +363,20 @@ describe.skipIf(!ADMIN_URL)(
                 AND column_name = 'created_at'`,
           )
         ).rows[0].column_default as string;
+
         expect(fallback).toMatch(/clock_timestamp\(\)/);
       }));
 
     it("the purge computes its cutoff once, before it reads a row", () =>
       inTx(db, async () => {
         await role(db, null);
+
         const body = (
           await db.query(
             "SELECT pg_get_functiondef('public.purge_intake_attempts()'::regprocedure) AS body",
           )
         ).rows[0].body as string;
+
         const where = body.slice(body.indexOf("WHERE"));
         expect(where).not.toMatch(/clock_timestamp|now\(\)/);
         expect(body).toMatch(
@@ -373,6 +397,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const linksOf = async (tenant: string, operation: string) => {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT l.task_id AS task, t.issue_type, l.relationship
@@ -389,23 +414,28 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const hosts = await admitHosts(db, fx.A);
         await feeFund(db, fx.A);
+
         const gift = begun(
           await begin(db, {
             host: hosts.site,
             lines: [{ fund: fx.A.fund, amount: 1500 }],
           }),
         );
+
         expect(await claim(db, gift.operation_id)).toMatchObject({
           outcome: "claimed",
         });
         const eventId = await accountClosedEvent(db, fx.A);
         await role(db, "service_role");
+
         const applied = (await db.query(APPLY_SQL, [eventId])).rows[0].r as {
           task_id: string;
           status: string;
         };
+
         await role(db, null);
         expect(applied.status).toBe("disconnected");
+
         const linked = [
           {
             task: applied.task_id,
@@ -413,6 +443,7 @@ describe.skipIf(!ADMIN_URL)(
             relationship: "provider_request_outcome_unknown_disconnected",
           },
         ];
+
         expect(await linksOf(fx.A.tenant, gift.operation_id)).toEqual(linked);
         await report(db, gift.operation_id, 1, {
           result: "unknown",
@@ -440,6 +471,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("an attempt committed for a world's organization is gone once the world is removed", async () => {
       const { fx } = await committedWorld(db);
+
       try {
         await db.query(
           "INSERT INTO private.intake_rate_attempts (bucket_digest, key_digest, tenant_id) VALUES ($1, $2, $3), ($4, $2, $5)",
@@ -454,6 +486,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         await removeRest2aTenants(db, fx);
       }
+
       expect(
         (
           await db.query(

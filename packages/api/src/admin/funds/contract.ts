@@ -25,6 +25,7 @@ export const FUND_RESTRICTION_CLASSES = [
 ] as const;
 
 export type FundVisibility = (typeof FUND_VISIBILITIES)[number];
+
 export type FundRestrictionClass = (typeof FUND_RESTRICTION_CLASSES)[number];
 
 export interface OrganizationFundRpcError {
@@ -85,10 +86,13 @@ export function normalizeFundText(
   if (value === null || value === undefined) {
     return { ok: true, value: null };
   }
+
   const trimmed = value.replace(EDGE_WHITESPACE_AND_ZERO_WIDTH, "");
+
   if (FORBIDDEN_CHARS.test(value) || FORBIDDEN_CHARS.test(trimmed)) {
     return { ok: false };
   }
+
   return { ok: true, value: trimmed === "" ? null : trimmed };
 }
 
@@ -100,13 +104,17 @@ export function isValidName(
   value: string,
 ): { ok: true; text: string } | { ok: false } {
   const norm = normalizeFundText(value);
+
   if (!norm.ok || norm.value === null) {
     return { ok: false };
   }
+
   const len = [...norm.value].length;
+
   if (visibleLength(norm.value) < 1 || len < 1 || len > 160) {
     return { ok: false };
   }
+
   return { ok: true, text: norm.value };
 }
 
@@ -114,12 +122,15 @@ export function isValidOptionalNote(
   value: string | null | undefined,
 ): { ok: true; text: string | null } | { ok: false } {
   const norm = normalizeFundText(value);
+
   if (!norm.ok) {
     return { ok: false };
   }
+
   if (norm.value !== null && [...norm.value].length > 500) {
     return { ok: false };
   }
+
   return { ok: true, text: norm.value };
 }
 
@@ -127,13 +138,17 @@ export function isValidRequiredReason(
   value: string | null | undefined,
 ): { ok: true; text: string } | { ok: false } {
   const norm = normalizeFundText(value);
+
   if (!norm.ok || norm.value === null) {
     return { ok: false };
   }
+
   const len = [...norm.value].length;
+
   if (visibleLength(norm.value) < 3 || len < 3 || len > 500) {
     return { ok: false };
   }
+
   return { ok: true, text: norm.value };
 }
 
@@ -183,13 +198,17 @@ export async function extractFundId(routeContext?: {
 }): Promise<string> {
   const params = routeContext?.params ? await routeContext.params : undefined;
   const raw = params?.fundId;
+
   return typeof raw === "string" ? raw.trim() : "";
 }
 
 export function mapRpcErrorStatus(code: string | undefined): number {
   if (code === "42501") return 403;
+
   if (code === "P0002") return 404;
+
   if (code === "22023" || code === "22P02") return 400;
+
   if (
     code === "40001" ||
     code === "23505" ||
@@ -198,6 +217,7 @@ export function mapRpcErrorStatus(code: string | undefined): number {
   ) {
     return 409;
   }
+
   return 500;
 }
 
@@ -207,6 +227,7 @@ export function rpcErrorResponse(
   requestId: string,
 ): NextResponse {
   const status = mapRpcErrorStatus(error.code);
+
   const response = NextResponse.json(
     {
       error: status >= 500 ? fallbackMessage : error.message,
@@ -214,12 +235,15 @@ export function rpcErrorResponse(
     },
     { status },
   );
+
   response.headers.set("Cache-Control", "no-store");
+
   return response;
 }
 
 export function noStoreJson(body: unknown, status = 200): NextResponse {
   const response = NextResponse.json(body, { status });
   response.headers.set("Cache-Control", "no-store");
+
   return response;
 }

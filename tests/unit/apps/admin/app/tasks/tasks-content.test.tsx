@@ -19,25 +19,31 @@ const state = vi.hoisted(() => ({
     refetch: vi.fn(),
   },
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useMissionControlNeedsAttention: () => state.query,
 }));
+
 vi.mock("@asym/lib/mission-control/context", () => ({
   useMC: () => ({ user: null, tenant: null }),
 }));
+
 vi.mock("@asym/lib/hooks/use-locale-format", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@asym/lib/hooks/use-locale-format")>();
+
   return {
     ...actual,
     useLocaleFormat: () =>
       actual.createLocaleFormatters({ locale: "en-US", timeZone: "UTC" }, true),
   };
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
 beforeEach(() => {
   vi.stubGlobal("innerWidth", 390);
   vi.stubGlobal("matchMedia", (media: string) => ({
@@ -62,6 +68,7 @@ beforeEach(() => {
     refetch: vi.fn(),
   };
 });
+
 it("searches real follow-ups and keeps a phone sort control", () => {
   const items = [
     {
@@ -74,6 +81,7 @@ it("searches real follow-ups and keeps a phone sort control", () => {
       firstSeenAt: "2026-11-01T00:00:00Z",
     },
   ];
+
   state.query.data = { items, groups: [] };
   render(<TasksPageContent />);
   expect(screen.getByText("Nov 1, 2026").getAttribute("datetime")).toBe(
@@ -97,6 +105,7 @@ it("searches real follow-ups and keeps a phone sort control", () => {
   );
   expect(screen.getByText("Receipt failed")).toBeTruthy();
 });
+
 it("shows real follow-ups with gift and donor links and no sample board", () => {
   const items = [
     {
@@ -127,6 +136,7 @@ it("shows real follow-ups with gift and donor links and no sample board", () => 
       firstSeenAt: "2026-11-01T00:00:00Z",
     },
   ];
+
   state.query.data = {
     items,
     groups: [{ key: "receipt", title: "Receipt", urgency: "critical", items }],
@@ -146,6 +156,7 @@ it("shows real follow-ups with gift and donor links and no sample board", () => 
   expect(screen.queryByText("Sample tasks")).toBeNull();
   expect(screen.getByText(/up to 100/i)).toBeTruthy();
 });
+
 it("lists more than ten follow-ups and orders urgent work before normal work", () => {
   const items = Array.from({ length: 12 }, (_, index) => ({
     id: `follow-up-${index}`,
@@ -156,6 +167,7 @@ it("lists more than ten follow-ups and orders urgent work before normal work", (
     donorId: null,
     firstSeenAt: "2026-11-01T00:00:00Z",
   }));
+
   state.query.data = { items, groups: [] };
   render(<TasksPageContent />);
   const list = screen.getByRole("list", { name: "Listed follow-ups" });
@@ -164,6 +176,7 @@ it("lists more than ten follow-ups and orders urgent work before normal work", (
     "/contributions/gift-11",
   );
 });
+
 it("does not report empty or zero when loading fails and offers Retry", () => {
   state.query.isError = true;
   state.query.error = new Error("Service unavailable");
@@ -175,6 +188,7 @@ it("does not report empty or zero when loading fails and offers Retry", () => {
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   expect(state.query.refetch).toHaveBeenCalledOnce();
 });
+
 it("keeps loading distinct from an empty queue", () => {
   state.query.isPending = true;
   render(<TasksPageContent />);

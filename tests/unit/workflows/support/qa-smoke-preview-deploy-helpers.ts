@@ -25,6 +25,7 @@ import {
 
 export const WORKFLOW_PATH = ".github/workflows/qa-smoke-preview-deploy.yml";
 export const VERCEL_READY_VAR = "PREVIEW_DATABASE_VERCEL_ENVIRONMENT_READY";
+
 export const VERCEL_STEP_PATTERN =
   /deploy-hosted-preview\.mjs|vercel-release\.mjs|CORE_PREVIEW_CUSTOM_ENVIRONMENT|VERCEL_TOKEN|playwright install|install-chromium\.sh|playwright\.development-smoke\.config\.ts/;
 
@@ -119,6 +120,7 @@ export function requireJqOnHost(searchPath = process.env.PATH ?? ""): void {
     encoding: "utf8",
     env: { PATH: searchPath },
   });
+
   if (check.error || check.status !== 0) {
     throw new Error(
       "jq is required on the test host for qa-smoke-preview-deploy shell probes",
@@ -131,32 +133,41 @@ export function evaluateWorkflowEnvString(
   ctx: EvalContext,
 ): string {
   const raw = String(expr ?? "");
+
   if (!raw.includes("${{")) {
     return raw;
   }
+
   const value = evaluateExpression(parseExpression(raw), ctx);
+
   if (value === null || value === undefined) {
     return "";
   }
+
   return String(value);
 }
 
 export function parseGithubOutputs(filePath: string): Record<string, string> {
   const outputs: Record<string, string> = {};
+
   for (const line of readFileSync(filePath, "utf8").split("\n")) {
     const eq = line.indexOf("=");
+
     if (eq > 0) {
       outputs[line.slice(0, eq)] = line.slice(eq + 1);
     }
   }
+
   return outputs;
 }
 
 export function runPreviewComment(env: Record<string, string>) {
   const { previewStepByName } = loadPreviewWorkflow();
+
   const commentStep = previewStepByName(
     "Comment preview database smoke result",
   );
+
   expect(commentStep?.run).toBeTruthy();
   const dir = mkdtempSync(path.join(os.tmpdir(), "preview-db-comment-"));
   const captured = path.join(dir, "body.md");
@@ -178,6 +189,7 @@ export function runPreviewComment(env: Record<string, string>) {
     ].join("\n"),
   );
   chmodSync(ghBin, 0o755);
+
   try {
     const result = spawnSync("bash", ["-c", String(commentStep!.run)], {
       encoding: "utf8",
@@ -193,6 +205,7 @@ export function runPreviewComment(env: Record<string, string>) {
         ...env,
       },
     });
+
     return {
       status: result.status,
       stderr: result.stderr,
@@ -211,6 +224,7 @@ export function runCommitSummary(
   const step = previewStepByName("Comment preview database smoke result");
   expect(step?.run).toBeTruthy();
   const stepEnv = (step?.env ?? {}) as Record<string, unknown>;
+
   const evaluatedEnv = evalContext
     ? {
         REHEARSAL_MODE: evaluateWorkflowEnvString(
@@ -240,6 +254,7 @@ export function runCommitSummary(
     ].join("\n"),
   );
   chmodSync(ghBin, 0o755);
+
   try {
     const result = spawnSync("bash", ["-c", String(step!.run)], {
       encoding: "utf8",
@@ -255,6 +270,7 @@ export function runCommitSummary(
         ...env,
       },
     });
+
     return {
       status: result.status,
       stderr: result.stderr,
@@ -331,6 +347,7 @@ export function runTargetStep(env: Record<string, string>) {
     ].join("\n"),
   );
   chmodSync(ghBin, 0o755);
+
   try {
     const result = spawnSync("bash", ["-c", String(step!.run)], {
       encoding: "utf8",
@@ -346,6 +363,7 @@ export function runTargetStep(env: Record<string, string>) {
         ...env,
       },
     });
+
     return {
       status: result.status,
       stdout: result.stdout,
@@ -369,9 +387,11 @@ export function runGatePrStep(
   const { deployStepByName } = loadPreviewWorkflow();
   const gateStep = deployStepByName("Gate PR");
   expect(gateStep?.run).toBeTruthy();
+
   const dir = mkdtempSync(
     path.join(os.tmpdir(), options.tempPrefix ?? "preview-gate-pr-"),
   );
+
   const outputFile = path.join(dir, "github-output.txt");
   const ghLog = path.join(dir, "gh.log");
   const ghBin = path.join(dir, "gh");
@@ -392,6 +412,7 @@ export function runGatePrStep(
     ].join("\n"),
   );
   chmodSync(ghBin, 0o755);
+
   try {
     const result = spawnSync("bash", ["-c", String(gateStep!.run)], {
       encoding: "utf8",
@@ -410,6 +431,7 @@ export function runGatePrStep(
         ...env,
       },
     });
+
     return {
       status: result.status,
       stdout: result.stdout,
@@ -429,11 +451,14 @@ export function runVerifyCommitStep(options: {
   prHeadRef?: string;
 }) {
   const { previewStepByName } = loadPreviewWorkflow();
+
   const verifyStep = previewStepByName(
     "Verify checked-out commit and bind PR branch",
   );
+
   expect(verifyStep?.run).toBeTruthy();
   const repoDir = mkdtempSync(path.join(os.tmpdir(), "preview-verify-git-"));
+
   const gitEnv = {
     PATH: process.env.PATH ?? "",
     HOME: repoDir,
@@ -444,12 +469,14 @@ export function runVerifyCommitStep(options: {
     GIT_COMMITTER_NAME: "Test",
     GIT_COMMITTER_EMAIL: "test@example.com",
   };
+
   try {
     const init = spawnSync("git", ["init", "-q"], {
       cwd: repoDir,
       encoding: "utf8",
       env: gitEnv,
     });
+
     expect(init.status, init.stderr).toBe(0);
     writeFileSync(path.join(repoDir, "README.md"), "test\n");
     expect(
@@ -466,11 +493,13 @@ export function runVerifyCommitStep(options: {
         env: gitEnv,
       }).status,
     ).toBe(0);
+
     const headSha = spawnSync("git", ["rev-parse", "HEAD"], {
       cwd: repoDir,
       encoding: "utf8",
       env: gitEnv,
     }).stdout.trim();
+
     expect(
       spawnSync("git", ["checkout", "-q", "--detach", headSha], {
         cwd: repoDir,
@@ -489,11 +518,13 @@ export function runVerifyCommitStep(options: {
         PR_HEAD_REF: options.prHeadRef ?? "",
       },
     });
+
     const currentBranch = spawnSync("git", ["branch", "--show-current"], {
       cwd: repoDir,
       encoding: "utf8",
       env: gitEnv,
     }).stdout.trim();
+
     return {
       status: result.status,
       stdout: result.stdout,
@@ -512,9 +543,11 @@ export function runDeployDatabaseStep(options: {
   failDeployFor?: string;
 }) {
   const { previewStepByName } = loadPreviewWorkflow();
+
   const deployStep = previewStepByName(
     "Deploy previews on the preview database and check each reads it",
   );
+
   expect(deployStep?.run).toBeTruthy();
   const dir = mkdtempSync(path.join(os.tmpdir(), "preview-deploy-db-"));
   const outputFile = path.join(dir, "github-output.txt");
@@ -554,6 +587,7 @@ export function runDeployDatabaseStep(options: {
     ].join("\n"),
   );
   chmodSync(nodeBin, 0o755);
+
   try {
     const result = spawnSync("bash", ["-c", String(deployStep!.run)], {
       encoding: "utf8",
@@ -570,6 +604,7 @@ export function runDeployDatabaseStep(options: {
         VERCEL_MISSIONARY_PROJECT_ID: "prj_missionary",
       },
     });
+
     return {
       status: result.status,
       stdout: result.stdout,

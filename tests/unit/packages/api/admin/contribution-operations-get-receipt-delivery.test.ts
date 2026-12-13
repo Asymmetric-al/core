@@ -20,6 +20,7 @@ const command = vi.hoisted(() => ({
   send: vi.fn(),
   mail: vi.fn(),
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
@@ -28,6 +29,7 @@ vi.mock(
     requestCarriesSupabaseSession: () => true,
   }),
 );
+
 vi.mock(
   "../../../../../packages/api/src/giving/receipts",
   async (original) => ({
@@ -35,6 +37,7 @@ vi.mock(
     sendStagedGiftReceipt: command.send,
   }),
 );
+
 const replayFixture = vi.hoisted(() => ({
   key: "",
   gift: "80000000-0000-4000-8000-000000000003",
@@ -42,12 +45,14 @@ const replayFixture = vi.hoisted(() => ({
   audit: vi.fn(),
   auditFilters: [] as Array<Record<string, unknown>>,
 }));
+
 const recordedDelivery = vi.hoisted(() => ({
   status: "complained",
   purpose: "receipt",
   source_id: "staged-1",
   error_code: null as string | null,
 }));
+
 const {
   getAuthContextMock,
   requireRoleMock,
@@ -79,6 +84,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
               },
             ],
           }).from(table);
+
         if (table === "gift_receipt_facts")
           return strictTableClient({
             gift_receipt_facts: [
@@ -94,13 +100,16 @@ vi.mock("@asym/database/supabase/admin", () => ({
               },
             ],
           }).from(table);
+
         if (table === "contribution_receipt_snapshots") {
           throw new Error(
             "GET must not query retired contribution_receipt_snapshots",
           );
         }
+
         if (table === "contribution_operation_audit_events") {
           const filters: Record<string, unknown> = {};
+
           const seededRows = replayFixture.key
             ? [
                 {
@@ -138,30 +147,36 @@ vi.mock("@asym/database/supabase/admin", () => ({
                 },
               ]
             : [];
+
           const query = {
             select: () => query,
             eq: (column: string, value: unknown) => {
               filters[column] = value;
+
               return query;
             },
             order: () => query,
             limit: () => query,
             maybeSingle: async () => {
               replayFixture.auditFilters.push({ ...filters });
+
               const match = seededRows.find((row) =>
                 Object.entries(filters).every(
                   ([column, value]) =>
                     (row as Record<string, unknown>)[column] === value,
                 ),
               );
+
               return {
                 data: match ? { id: match.id } : null,
                 error: null,
               };
             },
           };
+
           return query;
         }
+
         if (table === "email_send_logs") {
           const current = {
             id: "80000000-0000-4000-8000-000000000001",
@@ -171,6 +186,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
             recipient_id: "donor-1",
             requested_at: "2026-01-01",
           };
+
           return strictTableClient({
             email_send_logs: [
               current,
@@ -204,15 +220,18 @@ vi.mock("@asym/database/supabase/admin", () => ({
             ],
           }).from(table);
         }
+
         const answer =
           table === "donors"
             ? { data: { email: "donor@example.test", do_not_email: false } }
             : { data: null };
+
         const chain = {
           select: () => chain,
           eq: () => chain,
           maybeSingle: async () => ({ ...answer, error: null }),
         };
+
         return chain;
       },
     },
@@ -319,6 +338,7 @@ function detail(input: {
     correctionRequests: input.correctionRequests,
     adjustments: input.adjustments,
   };
+
   return buildContributionDetail(source);
 }
 
@@ -337,13 +357,16 @@ function amountRequest(id: string, requestedByProfileId: string) {
 
 async function contributionOf(input: Parameters<typeof detail>[0]) {
   loadContributionDetailMock.mockResolvedValue(detail(input));
+
   const response = await GET(
     new NextRequest(
       `https://admin.example.test/api/admin/contribution-operations/${CONTRIBUTION_ID}`,
     ),
     { params: Promise.resolve({ contributionId: CONTRIBUTION_ID }) },
   );
+
   expect(response.status).toBe(200);
+
   const body = (await response.json()) as {
     contribution: {
       receiptDelivery: Record<string, unknown> | null;
@@ -351,6 +374,7 @@ async function contributionOf(input: Parameters<typeof detail>[0]) {
       correctionRequests: Array<{ id: string; viewerCanDecide: boolean }>;
     };
   };
+
   return body.contribution;
 }
 
@@ -417,14 +441,17 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     "withholds ordinary reconciliation for a refunded legacy gift with a previous sent receipt (%o)",
     async (state) => {
       Object.assign(recordedDelivery, { status: "unknown" });
+
       const contribution = await contributionOf({
         receiptStatus: "sent",
         ...state,
       });
+
       const { receiptAttempt } = contributionDetailAnswerSchema.parse({
         contribution,
         requestId: "read",
       }).contribution;
+
       expect(receiptAttempt?.status).toBe("unknown");
       expect(receiptAttempt?.reconciliation).toBeUndefined();
     },
@@ -435,6 +462,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       purpose: "updated_receipt",
       source_id: "a0000000-0000-4000-8000-000000000003",
     });
+
     const adjustment = {
       id: CURRENT_ADJUSTMENT_ID,
       adjustmentType: "amount_correction",
@@ -445,23 +473,29 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       sourceSurface: "contribution_hub",
       createdAt: "2026-05-02",
     };
+
     const input = {
       receiptStatus: "sent",
       adjustments: [adjustment],
     } as Parameters<typeof detail>[0];
+
     const current = await contributionOf(input);
+
     const parsedCurrent = contributionDetailAnswerSchema.parse({
       contribution: current,
       requestId: "read",
     }).contribution;
+
     expect(parsedCurrent.receiptAttempt?.status).toBe("unknown");
     expect(parsedCurrent.receiptAttempt?.reconciliation).toBeUndefined();
     expect("legacyReceipt" in current).toBe(false);
     const posted = await contributionOf({ ...input, posted: true });
+
     const held = contributionDetailAnswerSchema.parse({
       contribution: posted,
       requestId: "read",
     }).contribution.receiptAttempt;
+
     expect(held?.postedFileUnlinked).toBe(true);
     expect(held?.reconciliation).toBeUndefined();
     Object.assign(recordedDelivery, {
@@ -491,8 +525,10 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         ...auth,
         assignment: { tenantId: "tenant-1", assignmentId: "active" },
       });
+
       const giftId = "80000000-0000-4000-8000-000000000003",
         parentId = "80000000-0000-4000-8000-000000000004";
+
       const current = detail({ receiptStatus: "pending" });
       loadContributionDetailMock.mockResolvedValue({
         ...current,
@@ -506,8 +542,10 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       command.send.mockImplementation(async (input) => {
         await input.authorization.authorize(input.tenantId, input.resendOf);
         command.mail();
+
         return { status: "sent" };
       });
+
       const response = await POST(
         new NextRequest(
           "http://localhost/api/admin/contribution-operations/actions",
@@ -529,9 +567,11 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
           },
         ),
       );
+
       const body = await response.text();
       expect(response.status, body).toBe(status);
       expect(body).toContain(message);
+
       if (hint) expect(JSON.parse(body).code).toBe(hint);
       expect(body).not.toContain("case-private-123");
       expect(command.authorize).toHaveBeenCalledWith(
@@ -568,6 +608,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         stagedGift: null,
       });
       const id = "80000000-0000-4000-8000-000000000004";
+
       const response = await POST(
         new NextRequest(
           "http://localhost/api/admin/contribution-operations/actions",
@@ -589,6 +630,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
           },
         ),
       );
+
       expect(response.status, await response.text()).toBe(
         which === "other_role" ? 403 : 404,
       );
@@ -613,8 +655,10 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     command.session.mockResolvedValue({ rpc: command.authorize });
     command.send.mockImplementation(async (input) => {
       input.authorization.onReplay();
+
       return { status: "sent", sendLogId: "child" };
     });
+
     const send = (key: string) =>
       POST(
         new NextRequest(
@@ -638,6 +682,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
           },
         ),
       );
+
     expect((await send(replayFixture.parent)).status).toBe(409);
     expect(command.send).not.toHaveBeenCalled();
     const response = await send(replayFixture.key);
@@ -662,6 +707,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     replayFixture.parent = "80000000-0000-4000-8000-00000000abcd";
     replayFixture.auditFilters.length = 0;
     const upperParent = replayFixture.parent.toUpperCase();
+
     const parsed = actionRequestSchema.parse({
       actionType: "resend_receipt",
       contributionId: CONTRIBUTION_ID,
@@ -674,6 +720,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         identifier: "exact",
       },
     });
+
     expect(parsed.payload.resendOf).toBe(replayFixture.parent);
 
     const auth = await getAuthContextMock();
@@ -690,6 +737,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     command.session.mockResolvedValue({ rpc: command.authorize });
     command.send.mockImplementation(async (input) => {
       input.authorization.onReplay();
+
       return { status: "sent", sendLogId: "child" };
     });
 
@@ -715,6 +763,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         },
       ),
     );
+
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       result: { idempotentReplay: true, auditEventId: "original-audit" },
@@ -732,6 +781,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
 
   it("refuses an evidence command without a parent, an idempotency key or provider proof", () => {
     const id = "80000000-0000-4000-8000-000000000001";
+
     const body = {
       actionType: "resend_receipt",
       contributionId: id,
@@ -744,7 +794,9 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         reference: "case-327",
       },
     };
+
     expect(actionRequestSchema.parse(body)).toMatchObject(body);
+
     for (const input of [
       { ...body, idempotencyKey: null },
       { ...body, payload: {} },
@@ -768,10 +820,12 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       error_code: "corrected_receipt_file_unavailable",
     });
     const contribution = await contributionOf({ receiptStatus: "sent" });
+
     const answer = contributionDetailAnswerSchema.parse({
       requestId: "read",
       contribution,
     });
+
     expect(answer.contribution.receiptAttempt).toMatchObject({
       refusal: "corrected_receipt_file_unavailable",
     });
@@ -790,14 +844,17 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
 
   it("the detail parser retains the authorized receipt download and reviewed delivery reference", async () => {
     const contribution = await contributionOf({ receiptStatus: "sent" });
+
     const attempt = {
       id: "80000000-0000-4000-8000-000000000001",
       status: "complained",
     };
+
     expect(contribution).toMatchObject({
       receiptAttempt: attempt,
       receiptFileVisible: true,
     });
+
     const parsed = contributionDetailAnswerSchema.parse({
       requestId: "detail",
       contribution: {
@@ -806,6 +863,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         receiptAttempt: attempt,
       },
     });
+
     expect(parsed.contribution).toMatchObject({
       receiptFileVisible: true,
       receiptAttempt: attempt,
@@ -828,10 +886,12 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
         },
       ],
     });
+
     const answer = contributionDetailAnswerSchema.parse({
       requestId: "detail",
       contribution,
     });
+
     expect("legacyReceipt" in contribution).toBe(false);
     expect(answer.contribution.receiptDelivery).toBeNull();
     expect(answer.contribution.receiptFileVisible).toBe(true);
@@ -845,11 +905,13 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
     "preserves the no-contact flag (%s) when the client reads a contribution",
     async (doNotContact) => {
       const contribution = await contributionOf({ receiptStatus: "sent" });
+
       const donor = {
         email: "donor@example.test",
         doNotEmail: false,
         ...(doNotContact === undefined ? {} : { doNotContact }),
       };
+
       const body = contributionDetailAnswerSchema.parse({
         requestId: "req-contact",
         contribution: {
@@ -863,6 +925,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
           },
         },
       });
+
       expect(body.contribution.receiptDelivery?.donor).toEqual(donor);
     },
   );
@@ -966,6 +1029,7 @@ describe("admin/contribution-operations GET: the receipt delivery block", () => 
       receiptStatus: "pending",
       stagedStatus: "needs_review",
     });
+
     expect(
       contributionDetailAnswerSchema.parse({
         contribution,

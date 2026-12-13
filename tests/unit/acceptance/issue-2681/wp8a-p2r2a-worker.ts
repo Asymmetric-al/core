@@ -28,17 +28,23 @@ export async function runWorker(
   ) => {
     if (fn === "claim_provider_operation") {
       const a = args as ProviderOperationRpcArgs["claim_provider_operation"];
+
       return rpcAnswer(await tryClaim(db, a.p_operation_id, a.p_lease_seconds));
     }
+
     const a =
       args as ProviderOperationRpcArgs["record_provider_operation_result"];
+
     await hooks.beforeReport?.();
+
     if (hooks.dropReport)
       return { data: null, error: { message: "the worker crashed" } };
+
     return rpcAnswer(
       await tryReport(db, a.p_operation_id, a.p_attempt, a.p_result),
     );
   };
+
   return runProviderOperation({
     rpc,
     adapter: createStripePaymentAdapter({

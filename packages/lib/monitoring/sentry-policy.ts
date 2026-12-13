@@ -3,6 +3,7 @@ import { appPathname, withAppBasePath } from "@asym/database/app-base-path";
 import type { init, replayIntegration } from "@sentry/nextjs";
 
 type SentryOptions = Parameters<typeof init>[0];
+
 type ReplayIntegrationOptions = NonNullable<
   Parameters<typeof replayIntegration>[0]
 >;
@@ -11,12 +12,16 @@ export const ERROR_TUNNEL_PATH = "/api/monitoring";
 
 const TUNNEL_TRANSACTION =
   /^[A-Z]+ (?:\/(?:admin|missionary))?\/api\/monitoring$/;
+
 const PROXY_TRANSACTION = /^middleware [A-Z]+$/;
 const TUNNEL_PATHNAME = /^(?:\/(?:admin|missionary))?\/api\/monitoring$/;
+
 const SIGN_IN_SCREEN =
   /^\/(?:login|register|forgot-password(?:\/reset)?|invite\/[^/]+|auth\/.+|operator(?:\/.*)?)$/;
+
 const OPERATOR_AREA = /^\/operator(?:\/.*)?$/;
 const INVITE_PATH_PATTERN = /^\/(?:invite|auth\/link)\/[^/?#]+\/?$/;
+
 const INVITE_URL_FRAGMENT_PATTERN =
   /(\/(?:invite|auth\/link)\/[^/?#\s"'<>]+\/?(?:\?[^#\s"'<>]*)?)#[^\s"'<>]*/g;
 
@@ -24,6 +29,7 @@ let pendingInviteFragment: { pathname: string; verifier: string } | null = null;
 
 function normalizedAppPathname(pathname: string): string {
   const stripped = appPathname(pathname);
+
   return stripped.length > 1 && stripped.endsWith("/")
     ? stripped.slice(0, -1)
     : stripped;
@@ -31,6 +37,7 @@ function normalizedAppPathname(pathname: string): string {
 
 const CLIENT_SECRET_PARAM_PATTERN =
   /([?&](?:payment_intent_client_secret|setup_intent_client_secret|client_secret)=)[^&#\s"'<>]*/g;
+
 const CLIENT_SECRET_VALUE_PATTERN =
   /\b(?:pi|seti)_[A-Za-z0-9]+_secret_[A-Za-z0-9]+/g;
 
@@ -76,7 +83,9 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     return false;
   }
+
   const proto = Object.getPrototypeOf(value);
+
   return proto === Object.prototype || proto === null;
 }
 
@@ -86,24 +95,32 @@ export function scrubInviteFragmentsDeep<T>(
   seen = new WeakSet<object>(),
 ): T {
   if (depth > 16 || value === null || value === undefined) return value;
+
   if (typeof value === "string") {
     return scrubClientSecrets(scrubInviteFragmentFromUrl(value)) as T;
   }
+
   if (typeof value !== "object") return value;
+
   if (seen.has(value)) return value;
   seen.add(value);
+
   if (Array.isArray(value)) {
     for (let i = 0; i < value.length; i += 1) {
       value[i] = scrubInviteFragmentsDeep(value[i], depth + 1, seen);
     }
+
     return value;
   }
+
   if (isPlainRecord(value)) {
     const record: Record<string, unknown> = value;
+
     for (const key of Object.keys(record)) {
       record[key] = scrubInviteFragmentsDeep(record[key], depth + 1, seen);
     }
   }
+
   return value;
 }
 
@@ -126,16 +143,21 @@ function getBrowserWindow(): BrowserWindowLike | undefined {
 
 export function clearPendingInviteFragment(nextHref?: string): void {
   if (!pendingInviteFragment) return;
+
   if (!nextHref) {
     pendingInviteFragment = null;
+
     return;
   }
+
   try {
     const win = getBrowserWindow();
     const base = win ? win.location.origin : "https://invalid.local";
+
     const nextPathname = normalizedAppPathname(
       new URL(nextHref, base).pathname,
     );
+
     if (nextPathname !== pendingInviteFragment.pathname) {
       pendingInviteFragment = null;
     }
@@ -146,9 +168,11 @@ export function clearPendingInviteFragment(nextHref?: string): void {
 
 export function captureAndStripInviteFragment(): string | null {
   const win = getBrowserWindow();
+
   if (!win) return null;
   const { pathname, search, hash } = win.location;
   const normalizedPathname = normalizedAppPathname(pathname);
+
   if (!INVITE_PATH_PATTERN.test(normalizedPathname) || !hash) {
     if (
       pendingInviteFragment &&
@@ -156,15 +180,21 @@ export function captureAndStripInviteFragment(): string | null {
     ) {
       pendingInviteFragment = null;
     }
+
     return null;
   }
+
   const verifier = hash.startsWith("#") ? hash.slice(1).trim() : hash.trim();
   win.history.replaceState(win.history.state, "", `${pathname}${search}`);
+
   if (verifier) {
     pendingInviteFragment = { pathname: normalizedPathname, verifier };
+
     return verifier;
   }
+
   pendingInviteFragment = null;
+
   return null;
 }
 
@@ -172,7 +202,9 @@ export function consumeInviteFragment(pathname: string): string | null {
   if (!pendingInviteFragment) return null;
   const current = pendingInviteFragment;
   pendingInviteFragment = null;
+
   if (current.pathname !== normalizedAppPathname(pathname)) return null;
+
   return current.verifier;
 }
 
@@ -189,9 +221,11 @@ export function getInviteSafeReplayOptions(): ReplayIntegrationOptions {
       const win = (
         globalThis as { window?: { location?: { pathname?: string } } }
       ).window;
+
       if (win?.location?.pathname && isSignInScreen(win.location.pathname)) {
         return null;
       }
+
       return scrubInviteFragmentsDeep(event);
     },
   };
@@ -233,6 +267,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   },
 ): (href: string) => void {
   const win = (globalThis as { window?: ReplayWindowLike }).window;
+
   if (!win) return () => undefined;
   const { install, sessionSampleRate, random = Math.random } = options;
   let installed = false;
@@ -243,6 +278,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 
   const replayOff = (pathname: string): boolean => {
     if (isOperatorArea(pathname)) operatorAreaShown = true;
+
     return operatorAreaShown || isSignInScreen(pathname);
   };
 
@@ -251,9 +287,11 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 
   const guardContainer = () => {
     const container = getContainer();
+
     if (!container || guardedReplayContainers.has(container)) return;
     guardedReplayContainers.add(container);
     const originalStartRecording = container.startRecording;
+
     if (typeof originalStartRecording === "function") {
       container.startRecording = function (this: ReplayContainerLike) {
         if (
@@ -262,8 +300,10 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
           (typeof this.isEnabled === "function" && !this.isEnabled())
         ) {
           this.stopRecording?.();
+
           return;
         }
+
         return originalStartRecording.call(this);
       };
     }
@@ -272,17 +312,23 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   const halt = () => {
     halting = true;
     guardContainer();
+
     if (!installed) return;
+
     if (replay.getRecordingMode() === undefined) {
       getContainer()?.stopRecording?.();
+
       return;
     }
+
     const stopped = Promise.allSettled([replay.stop({ flush: false })]);
     stopping = stopped;
     void stopped.then(() => {
       if (stopping === stopped) stopping = null;
+
       if (halting || isSignInScreen(win.location.pathname)) {
         getContainer()?.stopRecording?.();
+
         if (replay.getRecordingMode() !== undefined) {
           halt();
         }
@@ -292,25 +338,34 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
 
   const resume = (): void => {
     if (replayOff(win.location.pathname)) return halt();
+
     if (stopping) {
       void stopping.then(resume);
+
       return;
     }
+
     halting = false;
+
     if (!installed) {
       installed = true;
       install(replay);
       guardContainer();
+
       return;
     }
+
     guardContainer();
+
     if (replay.getRecordingMode() !== undefined) return;
+
     if (random() < sessionSampleRate) replay.start();
     else replay.startBuffering();
   };
 
   const committed = () => {
     if (replayOff(win.location.pathname)) return halt();
+
     if (checkQueued) return;
     checkQueued = true;
     win.setTimeout(() => {
@@ -339,6 +394,7 @@ export function replayOffSignInScreens<Replay extends ReplayLifecycle>(
   };
 
   resume();
+
   return (href) => {
     if (leadsToReplayOff(href)) halt();
   };
@@ -391,6 +447,7 @@ export function getSentryCompatibilityOptions() {
     beforeSendTransaction(event) {
       const name = event.transaction ?? "";
       const target = event.contexts?.trace?.data?.["http.target"];
+
       if (
         TUNNEL_TRANSACTION.test(name) ||
         (PROXY_TRANSACTION.test(name) &&
@@ -399,6 +456,7 @@ export function getSentryCompatibilityOptions() {
       ) {
         return null;
       }
+
       return scrubInviteFragmentsDeep(event);
     },
     // Scope tags still apply to transactions in this supported compatibility mode.

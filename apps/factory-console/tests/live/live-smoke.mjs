@@ -12,15 +12,19 @@ import { chromium } from "@playwright/test";
 const origin = process.env.CONSOLE_LIVE_ORIGIN ?? "http://127.0.0.1:39342";
 const out = process.env.CONSOLE_LIVE_OUT;
 const credentialsFile = process.env.CONSOLE_CREDENTIALS_FILE;
+
 if (!out || !credentialsFile)
   throw new Error("CONSOLE_LIVE_OUT and CONSOLE_CREDENTIALS_FILE are required");
+
 const [username, password] = readFileSync(credentialsFile, "utf8").split(
   /\r?\n/,
 );
+
 mkdirSync(out, { recursive: true });
 
 const report = { origin, startedAt: new Date().toISOString(), viewports: [] };
 const browser = await chromium.launch();
+
 for (const viewport of [
   { name: "desktop", width: 1440, height: 900, colorScheme: "light" },
   { name: "desktop-dark", width: 1440, height: 900, colorScheme: "dark" },
@@ -31,6 +35,7 @@ for (const viewport of [
     viewport: { width: viewport.width, height: viewport.height },
     colorScheme: viewport.colorScheme,
   });
+
   const page = await context.newPage();
   const problems = [];
   page.on("console", (message) => {
@@ -60,20 +65,26 @@ for (const viewport of [
   const loadMs = Date.now() - started;
   const tabs = await page.getByRole("tab").allTextContents();
   const sections = [];
+
   for (const [index, label] of tabs.entries()) {
     await page.getByRole("tab").nth(index).click();
     await page.waitForTimeout(600);
+
     const file = `${viewport.name}-${String(index).padStart(2, "0")}-${label
       .trim()
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")}.png`;
+
     await page.screenshot({ path: path.join(out, file), fullPage: true });
+
     const axe = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
       .analyze();
+
     const serious = axe.violations.filter((violation) =>
       ["serious", "critical"].includes(violation.impact ?? ""),
     );
+
     const panelText = (
       await page
         .getByRole("tabpanel")
@@ -83,6 +94,7 @@ for (const viewport of [
     )
       .replace(/\s+/g, " ")
       .slice(0, 400);
+
     sections.push({
       label: label.trim(),
       screenshot: file,
@@ -93,6 +105,7 @@ for (const viewport of [
       panelText,
     });
   }
+
   report.viewports.push({
     ...viewport,
     loadMs,
@@ -102,28 +115,40 @@ for (const viewport of [
   });
   await context.close();
 }
+
 // The unauthenticated boundary must refuse.
 const bounded = (promise, ms) =>
   Promise.race([promise, new Promise((resolve) => setTimeout(resolve, ms))]);
+
 const anonymous = await browser.newContext();
+
 const denied = await anonymous.request.get(origin + "/api/console/snapshot", {
   timeout: 10_000,
   failOnStatusCode: false,
 });
+
 report.anonymousSnapshotStatus = denied.status();
+
 await bounded(anonymous.close(), 10_000);
+
 await bounded(browser.close(), 10_000);
+
 report.finishedAt = new Date().toISOString();
+
 writeFileSync(path.join(out, "report.json"), JSON.stringify(report, null, 2));
+
 for (const viewport of report.viewports) {
   console.log(
     `${viewport.name}: load ${viewport.loadMs} ms, tabs ${viewport.tabs.join(" | ")}, problems ${viewport.problems.length}`,
   );
+
   for (const section of viewport.sections)
     console.log(
       `  ${section.label}: axe serious ${section.axeSerious.length}; ${section.panelText.slice(0, 160)}`,
     );
+
   for (const problem of viewport.problems.slice(0, 8))
     console.log(`  ! ${problem.kind}: ${problem.text}`);
 }
+
 console.log(`anonymous snapshot: ${report.anonymousSnapshotStatus}`);

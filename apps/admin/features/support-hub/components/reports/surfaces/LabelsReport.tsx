@@ -15,6 +15,7 @@ export function LabelsReport() {
   const { request } = useSupportReportRouteState();
   const series = useSupportReport(request("label-mix"));
   const { rootRef, ...reportStatus } = useReportStatus([series]);
+
   if (reportStatus.isError || reportStatus.isLoading)
     return (
       <div ref={rootRef} className="flex flex-col gap-6">
@@ -50,6 +51,7 @@ export function LabelsReport() {
         )}
       </div>
     );
+
   return (
     <div ref={rootRef} className="flex flex-col gap-6">
       {/* Like the agent mix, the label mix has no periods to group and no

@@ -27,6 +27,7 @@ vi.mock("node:fs", async (original) => ({
   mkdirSync: (...args: unknown[]) => state.mkdir(...args),
   writeFileSync: (...args: unknown[]) => state.write(...args),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/config.mjs",
   async (original) => ({
@@ -34,6 +35,7 @@ vi.mock(
     loadConfig: () => state.config,
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/archon.mjs",
   async (original) => ({
@@ -41,6 +43,7 @@ vi.mock(
     createArchon: () => ({ get: state.get, list: state.list }),
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/identity.mjs",
   async (original) => ({

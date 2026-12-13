@@ -15,6 +15,7 @@ import {
 } from "./pg-supabase-adapter";
 
 const SESSION_SPECS = vi.hoisted(() => new Map<string, RealPgSessionSpec>());
+
 const SERVICE_CLIENT_STATE = vi.hoisted(() => ({
   failNextFulfil: false,
   beforeFulfil: null as null | (() => Promise<void>),
@@ -38,7 +39,9 @@ vi.mock("@supabase/ssr", () => ({
         options.cookies
           ?.getAll()
           .find((cookie) => cookie.name === "sb-test-user")?.value ?? null;
+
       const spec = token ? (SESSION_SPECS.get(token) ?? null) : null;
+
       if (!spec || !ADMIN_URL) {
         return {
           auth: { getSession: async () => ({ data: { session: null } }) },
@@ -53,6 +56,7 @@ vi.mock("@supabase/ssr", () => ({
           }),
         };
       }
+
       return createRealPgSupabaseClient(ADMIN_URL, {
         role: "authenticated",
         session: spec,
@@ -66,9 +70,11 @@ vi.mock("@asym/database/supabase/admin", () => ({
     if (!ADMIN_URL) {
       return { client: null, error: new Error("missing ADMIN_URL") };
     }
+
     const real = createRealPgSupabaseClient(ADMIN_URL, {
       role: "service_role",
     });
+
     return {
       error: null,
       client: {
@@ -80,8 +86,10 @@ vi.mock("@asym/database/supabase/admin", () => ({
               SERVICE_CLIENT_STATE.beforeFulfil = null;
               await hook();
             }
+
             if (SERVICE_CLIENT_STATE.failNextFulfil) {
               SERVICE_CLIENT_STATE.failNextFulfil = false;
+
               return {
                 data: null,
                 error: {
@@ -91,6 +99,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
               };
             }
           }
+
           return real.rpc(name, params);
         },
       },
@@ -155,6 +164,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       SESSION_SPECS.clear();
       SERVICE_CLIENT_STATE.failNextFulfil = false;
       SERVICE_CLIENT_STATE.beforeFulfil = null;
+
       if (s?.admin) {
         await s.admin
           .query("delete from public.audit_logs where tenant_id = $1", [A])
@@ -186,6 +196,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           .query("delete from public.tenants where id = $1", [A])
           .catch(() => undefined);
       }
+
       await s?.cleanup();
     });
 
@@ -197,11 +208,14 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         title: "Real Endpoint Page",
         slug: `r2-page-${randomUUID().slice(0, 8)}`,
       });
+
       const nav = await s.navigation(A, SITE_A);
+
       const versions = await s.admin.query(
         "select id from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc limit 1",
         [page.id],
       );
+
       const versionId = versions.rows[0].id as string;
       const navUpdatedAt = String(nav.updatedAt);
 
@@ -230,6 +244,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             t: (key: string) => key,
           },
         );
+
         return webStudioPublishEndpoint.handler(req as never);
       };
 
@@ -241,6 +256,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         "select id, status, expires_at from public.publish_intents where tenant_id = $1 and page_doc_id = $2 order by created_at asc",
         [A, page.id],
       );
+
       expect(pendingIntents.rows).toHaveLength(1);
       expect(pendingIntents.rows[0].status).toBe("pending");
       const failedIntentId = pendingIntents.rows[0].id as string;
@@ -249,10 +265,12 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         "select id from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3)",
         [A, page.id, nav.id],
       );
+
       expect(headsBeforeRetry.rows).toHaveLength(0);
 
       const retryRes = await postPublish();
       expect(retryRes.status).toBe(200);
+
       const retryBody = (await retryRes.json()) as {
         intentId: string;
         pageReleaseId: string | null;
@@ -260,6 +278,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         reach: string;
         path: string | null;
       };
+
       expect(retryBody.intentId).not.toBe(failedIntentId);
       expect(retryBody.pageReleaseId).toBeTruthy();
       expect(retryBody.navigationReleaseId).toBeTruthy();
@@ -270,6 +289,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         "select doc_kind, status, release_id from public.site_release_heads where tenant_id = $1 and doc_id in ($2, $3) order by doc_kind",
         [A, page.id, nav.id],
       );
+
       expect(liveHeads.rows).toHaveLength(2);
       expect(liveHeads.rows[0]).toMatchObject({
         doc_kind: "navigation",
@@ -286,9 +306,11 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         "update public.publish_intents set expires_at = now() - interval '1 second' where id = $1",
         [failedIntentId],
       );
+
       const serviceClient = createRealPgSupabaseClient(ADMIN_URL!, {
         role: "service_role",
       });
+
       const expiredFulfil = await serviceClient.rpc("fulfil_site_publish", {
         p_intent_id: failedIntentId,
         p_page_doc_id: page.id,
@@ -305,6 +327,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         p_navigation_referenced_worker_ids: [],
         p_navigation_referenced_fund_ids: [],
       });
+
       expect(expiredFulfil.error?.code).toBe("22023");
       expect(expiredFulfil.error?.message).toContain("expired");
 
@@ -312,6 +335,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         "select status from public.publish_intents where id = $1",
         [failedIntentId],
       );
+
       expect(stillPending.rows[0].status).toBe("pending");
     });
 
@@ -329,14 +353,17 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
 
       const aboutSlug = `about-live-${randomUUID().slice(0, 8)}`;
       const renamedSlug = `our-story-draft-${randomUUID().slice(0, 8)}`;
+
       const aboutPage = await s.page(A, siteB1, {
         title: "About",
         slug: aboutSlug,
       });
+
       const draftOnlyPage = await s.page(A, siteB1, {
         title: "Unpublished Draft",
         slug: `draft-only-${randomUUID().slice(0, 8)}`,
       });
+
       const aboutVer = (
         await s.admin.query(
           "select id from cms._pages_v where parent_id = $1 and latest = true order by updated_at desc limit 1",
@@ -364,6 +391,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
             t: (key: string) => key,
           },
         );
+
         return webStudioPublishEndpoint.handler(req as never);
       };
 
@@ -372,6 +400,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         page: { docId: aboutPage.id, versionId: aboutVer },
         reach: "listed",
       });
+
       expect(pubAbout.status).toBe(200);
 
       await s.service.serviceUpdate(s.payload as never, {
@@ -384,6 +413,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
       const navLiveTarget = await s.navigation(A, siteB1, [
         { label: "About Us", page: aboutPage.id, openInNewTab: false },
       ]);
+
       const pubNavLive = await callPublish({
         siteId: siteB1,
         navigation: {
@@ -392,14 +422,18 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         },
         reach: "listed",
       });
+
       expect(pubNavLive.status).toBe(200);
+
       const navLiveJson = (await pubNavLive.json()) as {
         navigationReleaseId: string;
       };
+
       const navRelease = await s.admin.query(
         "select body from public.site_releases where id = $1",
         [navLiveJson.navigationReleaseId],
       );
+
       expect(navRelease.rows[0].body).toMatchObject({
         items: [{ label: "About Us", href: `/${aboutSlug}` }],
       });
@@ -411,6 +445,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           openInNewTab: false,
         },
       ]);
+
       const pubNavDraft = await callPublish({
         siteId: siteB1,
         navigation: {
@@ -419,6 +454,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
         },
         reach: "listed",
       });
+
       expect(pubNavDraft.status).toBe(400);
       const draftErr = (await pubNavDraft.json()) as { error: string };
       expect(draftErr.error).toContain('Navigation item "Unpublished Item"');
@@ -427,6 +463,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
     it("A5 and B2: a publication without a live head (first publish or republish after withdrawal) and a delete of the same document cannot both succeed in either order", async () => {
       const { webStudioPublishEndpoint } =
         await import("../../../../apps/admin/src/cms/publish-endpoints");
+
       const pg = (await import("pg")).default;
 
       const makePublishReq = (pageDocId: string, versionId: string) =>
@@ -481,17 +518,21 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           title: `A5 ${mode} Order 1`,
           slug: `a5-${mode.replace("_", "-")}-o1-${randomUUID().slice(0, 8)}`,
         });
+
         const verOrder1 = await latestVersionOf(pageOrder1.id);
 
         if (mode === "after_withdrawal") {
           const initialPub = await webStudioPublishEndpoint.handler(
             makePublishReq(pageOrder1.id, verOrder1) as never,
           );
+
           expect(initialPub.status).toBe(200);
+
           const caller = createRealPgSupabaseClient(ADMIN_URL!, {
             role: "authenticated",
             session: SESSION_SPECS.get("pub-a")!,
           });
+
           const wd = await caller.rpc("withdraw_site_release", {
             p_tenant_id: A,
             p_site_id: SITE_A,
@@ -506,17 +547,21 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               )
             ).rows[0]?.release_id,
           });
+
           expect(wd.error).toBeNull();
         }
 
         let deleteOutcome: Awaited<ReturnType<typeof deleteAsActor>> | null =
           null;
+
         SERVICE_CLIENT_STATE.beforeFulfil = async () => {
           deleteOutcome = await deleteAsActor(pageOrder1.id);
         };
+
         const pubRes1 = await webStudioPublishEndpoint.handler(
           makePublishReq(pageOrder1.id, verOrder1) as never,
         );
+
         expect(pubRes1.status, `${mode} order 1 publish`).toBe(200);
         expect(deleteOutcome?.ok, `${mode} order 1 delete refused`).toBe(false);
         expect(deleteOutcome?.status, `${mode} order 1 delete status`).toBe(
@@ -527,28 +572,35 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           "select id from cms.pages where id = $1",
           [pageOrder1.id],
         );
+
         expect(survivingSource1.rows).toHaveLength(1);
+
         const liveHead1 = await s.admin.query(
           "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2",
           [A, pageOrder1.id],
         );
+
         expect(liveHead1.rows[0]?.status).toBe("live");
 
         const pageOrder2 = await s.page(A, SITE_A, {
           title: `A5 ${mode} Order 2`,
           slug: `a5-${mode.replace("_", "-")}-o2-${randomUUID().slice(0, 8)}`,
         });
+
         const verOrder2 = await latestVersionOf(pageOrder2.id);
 
         if (mode === "after_withdrawal") {
           const initialPub = await webStudioPublishEndpoint.handler(
             makePublishReq(pageOrder2.id, verOrder2) as never,
           );
+
           expect(initialPub.status).toBe(200);
+
           const caller = createRealPgSupabaseClient(ADMIN_URL!, {
             role: "authenticated",
             session: SESSION_SPECS.get("pub-a")!,
           });
+
           const wd = await caller.rpc("withdraw_site_release", {
             p_tenant_id: A,
             p_site_id: SITE_A,
@@ -563,57 +615,71 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
               )
             ).rows[0]?.release_id,
           });
+
           expect(wd.error).toBeNull();
         }
 
         const deleter = new pg.Client({ connectionString: ADMIN_URL });
         await deleter.connect();
+
         try {
           await deleter.query("begin");
+
           const deleterPid = Number(
             (await deleter.query("select pg_catalog.pg_backend_pid() as pid"))
               .rows[0].pid,
           );
+
           await deleter.query("delete from cms.pages where id = $1", [
             pageOrder2.id,
           ]);
 
           let publishSettled = false;
+
           const publishPromise = webStudioPublishEndpoint
             .handler(makePublishReq(pageOrder2.id, verOrder2) as never)
             .finally(() => {
               publishSettled = true;
             });
+
           const deadline = Date.now() + 5_000;
           let sawPending = false;
+
           while (!publishSettled && Date.now() < deadline) {
             const pending = await s.admin.query(
               "select id from public.publish_intents where tenant_id = $1 and page_doc_id = $2 and status = 'pending'",
               [A, pageOrder2.id],
             );
+
             if (pending.rows.length > 0) {
               sawPending = true;
               break;
             }
+
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
+
           expect(
             sawPending,
             `${mode} order 2: the publish opened its intent before the deletion committed`,
           ).toBe(true);
           let sawWait = false;
           const waitDeadline = Date.now() + 10_000;
+
           while (!publishSettled && Date.now() < waitDeadline) {
             const waiting = await s.admin.query(
               "select 1 from pg_catalog.pg_stat_activity where $1::int = any(pg_catalog.pg_blocking_pids(pid))",
               [deleterPid],
             );
+
             if (waiting.rows.length > 0) {
               sawWait = true;
               break;
             }
+
             await new Promise((resolve) => setTimeout(resolve, 25));
           }
+
           expect(
             sawWait,
             `${mode} order 2: the publish waited for the deletion`,
@@ -631,6 +697,7 @@ describe("AL-2680 R2: Web Studio publish endpoint against real request_site_publ
           "select status from public.site_release_heads where tenant_id = $1 and doc_id = $2 and status = 'live'",
           [A, pageOrder2.id],
         );
+
         expect(liveHead2.rows, `${mode} order 2 zero live heads`).toHaveLength(
           0,
         );

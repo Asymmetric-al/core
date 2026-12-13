@@ -25,6 +25,7 @@ if (process.env.NEXT_PUBLIC_SENTRY_DSN) {
 export const onRouterTransitionStart: typeof Sentry.captureRouterTransitionStart =
   (href, navigationType) => {
     clearPendingInviteFragment(href);
+
     return Sentry.captureRouterTransitionStart(
       scrubClientSecrets(scrubInviteFragmentFromUrl(href)),
       navigationType,

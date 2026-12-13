@@ -69,6 +69,7 @@ describe("missionary currency projections", () => {
       ],
       pledges: [pledge("JPY")],
     });
+
     expect(snapshot.recentGifts[0]).toMatchObject({
       amountCents: 1000,
       currency: "JPY",
@@ -111,6 +112,7 @@ describe("missionary currency projections", () => {
         },
       ],
     });
+
     expect(snapshot.recentGifts[0]?.currency).toBeNull();
   });
 
@@ -141,6 +143,7 @@ describe("missionary currency projections", () => {
         },
       ],
     });
+
     expect(donor).toMatchObject({ total_given: null, last_gift_amount: null });
     expect(donor?.recurring_donations[0]).toMatchObject({
       amount: 1234,

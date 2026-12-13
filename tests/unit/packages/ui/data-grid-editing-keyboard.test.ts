@@ -1,7 +1,9 @@
 /** @vitest-environment jsdom */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { handleDataGridKeyboardCommand } from "../../../../packages/ui/components/shadcn/data-grid/data-grid-keyboard";
+
 afterEach(() => document.body.replaceChildren());
+
 function commands() {
   return {
     enableCopy: true,
@@ -16,6 +18,7 @@ function commands() {
     handleDeleteRows: vi.fn(),
   };
 }
+
 function dispatch(
   target: HTMLElement,
   key: string,
@@ -26,20 +29,25 @@ function dispatch(
   const grid = document.createElement("div");
   grid.append(target);
   document.body.append(grid);
+
   if (prevented)
     target.addEventListener("keydown", (event) => event.preventDefault());
   grid.addEventListener("keydown", (event) =>
     handleDataGridKeyboardCommand(event, state),
   );
+
   const event = new KeyboardEvent("keydown", {
     bubbles: true,
     cancelable: true,
     key,
     ...options,
   });
+
   target.dispatchEvent(event);
+
   return { state, event };
 }
+
 describe("DataGrid editing command ownership", () => {
   for (const tag of ["input", "textarea", "select"])
     for (const [key, options] of [
@@ -54,6 +62,7 @@ describe("DataGrid editing command ownership", () => {
           key,
           options,
         );
+
         expect(state.handleDeleteRows).not.toHaveBeenCalled();
         expect(state.handleCopy).not.toHaveBeenCalled();
         expect(state.handlePaste).not.toHaveBeenCalled();
@@ -61,6 +70,7 @@ describe("DataGrid editing command ownership", () => {
         expect(event.defaultPrevented).toBe(false);
       });
     }
+
   it("keeps Delete in a descendant of contenteditable", () => {
     const editor = document.createElement("div");
     editor.setAttribute("contenteditable", "true");
@@ -89,6 +99,7 @@ describe("DataGrid editing command ownership", () => {
       {},
       true,
     );
+
     expect(state.handleDeleteRows).not.toHaveBeenCalled();
   });
   it("continues deleting selected rows from grid display cells", () => {
@@ -100,6 +111,7 @@ describe("DataGrid editing command ownership", () => {
     const { state, event } = dispatch(document.createElement("div"), "c", {
       ctrlKey: true,
     });
+
     expect(state.handleCopy).toHaveBeenCalledOnce();
     expect(event.defaultPrevented).toBe(true);
   });

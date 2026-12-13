@@ -8,6 +8,7 @@ type LinkKind =
   | "account_claim"
   | "address_change_current"
   | "address_change_new";
+
 type StoredLink = { id: string; selector: string };
 
 export async function storedMailLink(
@@ -32,6 +33,7 @@ export async function storedMailLink(
         randomUUID().replaceAll("-", "").slice(0, 11),
     ],
   );
+
   return result.rows[0]!;
 }
 
@@ -48,6 +50,7 @@ export async function storedMailInvitation(
      RETURNING id,selector`,
     [tenant, email, randomUUID().replaceAll("-", ""), issuer],
   );
+
   return result.rows[0]!;
 }
 
@@ -65,6 +68,7 @@ export async function storedMailChange(
     oldEmail,
     "address_change_current",
   );
+
   const fresh = await storedMailLink(
     db,
     tenant,
@@ -72,6 +76,7 @@ export async function storedMailChange(
     newEmail,
     "address_change_new",
   );
+
   const result = await db.query<{ id: string }>(
     `INSERT INTO private.login_address_changes
        (tenant_id,user_id,current_email_normalized,new_email_normalized,recipient_epoch,current_link_id,new_link_id,
@@ -79,11 +84,14 @@ export async function storedMailChange(
      VALUES ($1,$2,$3,$4,0,$5,$6,now(),now(),now(),now(),'applied') RETURNING id`,
     [tenant, user, oldEmail, newEmail, current.id, fresh.id],
   );
+
   const landed = await db.query(
     "UPDATE public.protected_action_links SET status='landed' WHERE id=ANY($1::uuid[]) RETURNING id",
     [[current.id, fresh.id]],
   );
+
   if (landed.rowCount !== 2)
     throw new Error("Address-change fixture did not finish both links");
+
   return { id: result.rows[0]!.id, current, fresh };
 }

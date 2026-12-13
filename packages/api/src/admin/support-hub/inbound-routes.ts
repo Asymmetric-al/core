@@ -57,10 +57,12 @@ async function sendAndFinish(
   row: DispatchRow,
 ): Promise<RouteDispatchOutcome> {
   if (row.status === "dead_letter") return "dead_letter";
+
   if (row.status === "dispatched") return "already_dispatched";
   let dispatched = false;
   let errorCode: string | null = null;
   let errorMessage: string | null = null;
+
   try {
     const result = await dispatchWorkflowEvent({
       name: row.workflow_name,
@@ -74,7 +76,9 @@ async function sendAndFinish(
         context: row.context ?? {},
       },
     });
+
     dispatched = result.dispatched;
+
     if (!dispatched) {
       errorCode = "workflow_dispatch_failed";
       errorMessage = "workflow dispatch failed";
@@ -101,16 +105,22 @@ async function sendAndFinish(
       p_error_message: errorMessage,
     },
   );
+
   if (error) {
     console.warn("[support-hub] inbound_route_dispatch_finish_failed", {
       code: error.code ?? "unknown",
     });
+
     return "queued_for_recovery";
   }
+
   const finished = (data ?? null) as FinishDispatchPayload | null;
   const resultingStatus = finished?.status ?? finished?.request?.status;
+
   if (resultingStatus === "dead_letter") return "dead_letter";
+
   if (resultingStatus === "dispatched") return "already_dispatched";
+
   return "queued_for_recovery";
 }
 
@@ -148,6 +158,7 @@ export const POST = withOperation(
     const ctx = auth as AuthenticatedContext;
 
     const parsed = saveRouteSchema.safeParse(await ensureJsonBody(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid route request." },
@@ -166,6 +177,7 @@ export const POST = withOperation(
         p_domain_default_confirmed: parsed.data.domainDefaultConfirmed ?? false,
       },
     );
+
     if (error) {
       if (error.code === "P0002") {
         return NextResponse.json(
@@ -173,19 +185,23 @@ export const POST = withOperation(
           { status: 404 },
         );
       }
+
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       if (error.code === "22023") {
         return NextResponse.json(
           { error: "Invalid route request." },
           { status: 400 },
         );
       }
+
       throw new ApiHttpError(500, "Failed to save inbound route.");
     }
 
     const result = data as SaveRouteCommandPayload;
+
     if (result.status === "confirmation_required") {
       return NextResponse.json(
         {

@@ -10,18 +10,23 @@ const state = vi.hoisted(() => ({
   reconcile: vi.fn(),
   reconcileClaimed: vi.fn(),
 }));
+
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: () => {
     state.clients += 1;
+
     return state.client;
   },
 }));
+
 vi.mock("../../../../../packages/api/src/workflows/recovery", () => ({
   runDispatchRecoveryScan: state.scan,
 }));
+
 vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
   trimSignInWindows: async () => 0,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/store",
   () => ({
@@ -30,6 +35,7 @@ vi.mock(
     adoptLegacyRefundForReview: state.adopt,
   }),
 );
+
 vi.mock("../../../../../packages/api/src/stripe/refunds", () => ({
   reconcileStripeRefundByProviderId: state.reconcile,
   reconcileAgedClaimedContributionRefundAttempt: state.reconcileClaimed,
@@ -59,6 +65,7 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
     const stuck = Array.from({ length: 25 }, (_, i) => ({
       id: String(i).padStart(2, "0"),
     }));
+
     const unknown = { id: "25", state: "claimed", providerOutcome: null };
     state.page
       .mockResolvedValueOnce(stuck)
@@ -66,12 +73,15 @@ describe("dispatch recovery and retirement of legacy refunds", () => {
       .mockResolvedValue([]);
     state.adopt.mockImplementation(async ({ attempt }) => {
       if (attempt.id !== unknown.id) throw new Error("row unavailable");
+
       return true;
     });
     const start = "ffffffff-ffff-4fff-bfff-ffffffffffff";
+
     const uuid = vi
       .spyOn(globalThis.crypto, "randomUUID")
       .mockReturnValue(start);
+
     const { result } = await oneTick();
     uuid.mockRestore();
     expect(state.scan).toHaveBeenCalledTimes(1);
@@ -126,6 +136,7 @@ describe("a bounded legacy refund sweep per tick", () => {
     const open = new Set(
       Array.from({ length: count }, (_, i) => String(i).padStart(4, "0")),
     );
+
     state.page.mockImplementation(async ({ afterId }) =>
       [...open]
         .sort()
@@ -136,16 +147,19 @@ describe("a bounded legacy refund sweep per tick", () => {
     state.adopt.mockImplementation(async ({ attempt }) =>
       open.delete(attempt.id),
     );
+
     return open;
   };
 
   it("stops after its page cap and adopts the rest on the next tick", async () => {
     const open = backlog(60);
+
     const first = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: state.client as never,
       maxPages: 1,
       startAfter: null,
     });
+
     expect(first).toEqual({
       scanned: 25,
       adopted: 25,
@@ -153,27 +167,33 @@ describe("a bounded legacy refund sweep per tick", () => {
       capped: true,
     });
     expect(open.size).toBe(35);
+
     const second = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: state.client as never,
       maxPages: 1,
       startAfter: null,
     });
+
     expect(second).toMatchObject({ adopted: 25, capped: true });
+
     const third = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: state.client as never,
       maxPages: 1,
       startAfter: null,
     });
+
     expect(third).toEqual({ scanned: 10, adopted: 10, failed: 0 });
     expect(open.size).toBe(0);
   });
 
   it("caps a tick by default, so a large backlog never holds the step", async () => {
     backlog(1000);
+
     const result = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: state.client as never,
       startAfter: null,
     });
+
     expect(result).toMatchObject({ capped: true });
     expect(state.page.mock.calls.length).toBeLessThan(40);
   });
@@ -184,13 +204,16 @@ describe("a bounded legacy refund sweep per tick", () => {
     vi.spyOn(Date, "now").mockImplementation(() => clock);
     state.adopt.mockImplementation(async () => {
       clock += 1_000;
+
       return true;
     });
+
     const result = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: state.client as never,
       budgetMs: 40_000,
       startAfter: null,
     });
+
     expect(result).toMatchObject({ scanned: 40, adopted: 40, capped: true });
     vi.mocked(Date.now).mockRestore();
   });
@@ -201,13 +224,16 @@ describe("a bounded legacy refund sweep per tick", () => {
     vi.spyOn(Date, "now").mockImplementation(() => clock);
     state.adopt.mockImplementation(async () => {
       clock += 15_000;
+
       return true;
     });
+
     const result = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: state.client as never,
       budgetMs: 40_000,
       startAfter: null,
     });
+
     vi.mocked(Date.now).mockRestore();
     expect(result).toEqual({
       scanned: 3,
@@ -222,6 +248,7 @@ describe("a bounded legacy refund sweep per tick", () => {
       ...Array.from({ length: 30 }, (_, i) => String(i).padStart(4, "0")),
       "0040",
     ];
+
     state.page.mockImplementation(async ({ afterId }) =>
       ids
         .filter((id) => afterId === null || id > afterId)
@@ -230,15 +257,19 @@ describe("a bounded legacy refund sweep per tick", () => {
     );
     state.adopt.mockImplementation(async ({ attempt }) => {
       if (attempt.id !== "0040") throw new Error("row unavailable");
+
       return true;
     });
+
     const uuid = vi
       .spyOn(globalThis.crypto, "randomUUID")
       .mockReturnValue("0035" as never);
+
     const result = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: state.client as never,
       maxPages: 1,
     });
+
     uuid.mockRestore();
     expect(state.page.mock.calls[0]![0].afterId).toBe("0035");
     expect(result).toMatchObject({ adopted: 1, capped: true });
@@ -246,10 +277,12 @@ describe("a bounded legacy refund sweep per tick", () => {
 
   it("wraps from the lowest id back to its starting point", async () => {
     const open = backlog(60);
+
     const result = await sweepAgedPendingContributionRefunds({
       supabaseAdmin: state.client as never,
       startAfter: "0029",
     });
+
     expect(state.page.mock.calls.map(([input]) => input.afterId)).toEqual([
       "0029",
       "0054",

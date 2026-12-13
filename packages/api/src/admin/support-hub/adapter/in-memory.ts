@@ -96,6 +96,7 @@ function genId(prefix: string): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return `${prefix}-${crypto.randomUUID()}`;
   }
+
   return `${prefix}-${Math.random().toString(36).slice(2)}-${Date.now().toString(36)}`;
 }
 
@@ -117,7 +118,9 @@ function tenantScopeForReads(): string {
  */
 function assertWritableTenantScope(): void {
   const scope = getSupportHubRequestTenantId();
+
   if (scope === undefined) return;
+
   if (scope !== SUPPORT_HUB_DEMO_TENANT_ID) {
     throw new Error("SUPPORT_HUB_TENANT_MISMATCH");
   }
@@ -130,7 +133,9 @@ function findOrThrowTenantRow<T extends { id: string; tenantId: string }>(
 ): T {
   const scope = tenantScopeForReads();
   const row = rows.find((entry) => entry.id === id && entry.tenantId === scope);
+
   if (!row) throw new Error(`Unknown ${label}: ${id}`);
+
   return row;
 }
 
@@ -145,11 +150,13 @@ function patchTenantById<T extends { id: string; tenantId: string }>(
 ): T {
   const row = findOrThrowTenantRow(rows, id, "row");
   patch(row);
+
   return row;
 }
 
 function agentParticipant(agent: SupportAssignee | null): SupportParticipant {
   if (!agent) return SYSTEM_PARTICIPANT;
+
   return {
     id: agent.id,
     role: "agent",
@@ -206,6 +213,7 @@ export function __resetInMemorySupportHubStore(): void {
 
 function findConversationInTenant(id: string): SupportConversation | undefined {
   const scope = tenantScopeForReads();
+
   return store.conversations.find(
     (entry) => entry.id === id && entry.tenantId === scope,
   );
@@ -217,7 +225,9 @@ function findOrThrow<T extends { id: string }>(
   label: string,
 ): T {
   const row = rows.find((entry) => entry.id === id);
+
   if (!row) throw new Error(`Unknown ${label}: ${id}`);
+
   return row;
 }
 
@@ -228,6 +238,7 @@ function patchById<T extends { id: string }>(
 ): T {
   const row = findOrThrow(rows, id, "row");
   patch(row);
+
   return row;
 }
 
@@ -236,7 +247,9 @@ function matchesConversationFilter(
   filter: SupportConversationFilter,
 ): boolean {
   if (conversation.tenantId !== tenantScopeForReads()) return false;
+
   if (filter.inboxId && conversation.inboxId !== filter.inboxId) return false;
+
   if (
     filter.status &&
     filter.status !== "all" &&
@@ -244,6 +257,7 @@ function matchesConversationFilter(
   ) {
     return false;
   }
+
   if (filter.assigneeAgentId !== undefined) {
     if (filter.assigneeAgentId === null) {
       if (conversation.assignee !== null) return false;
@@ -251,8 +265,10 @@ function matchesConversationFilter(
       return false;
     }
   }
+
   if (filter.q && filter.q.trim().length > 0) {
     const needle = filter.q.toLowerCase();
+
     const haystack = [
       conversation.subject,
       conversation.externalContactName ?? "",
@@ -260,20 +276,26 @@ function matchesConversationFilter(
     ]
       .join(" ")
       .toLowerCase();
+
     if (!haystack.includes(needle)) return false;
   }
+
   if (filter.labelSlugs && filter.labelSlugs.length > 0) {
     const slugs = new Set(conversation.labels.map((label) => label.slug));
+
     for (const required of filter.labelSlugs) {
       if (!slugs.has(required)) return false;
     }
   }
+
   return true;
 }
 
 function findConversationOrThrow(id: string): SupportConversation {
   const conversation = findConversationInTenant(id);
+
   if (!conversation) throw new Error(`Unknown conversation: ${id}`);
+
   return conversation;
 }
 
@@ -288,11 +310,13 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     },
     async get(id) {
       const row = findConversationInTenant(id);
+
       return row ? clone(row) : null;
     },
     async listMessages(conversationId) {
       if (!findConversationInTenant(conversationId)) return [];
       const scope = tenantScopeForReads();
+
       return clone(
         store.messages.filter(
           (message) =>
@@ -304,11 +328,14 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async assign(input: AssignConversationInput) {
       assertWritableTenantScope();
       const conversation = findConversationOrThrow(input.conversationId);
+
       const agent = input.assigneeAgentId
         ? (store.agents.find((row) => row.id === input.assigneeAgentId) ?? null)
         : null;
+
       conversation.assignee = agent;
       conversation.updatedAt = nowIso();
+
       return clone(conversation);
     },
     async setStatus(input: SetConversationStatusInput) {
@@ -317,18 +344,21 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       const stamp = nowIso();
       conversation.status = input.status;
       conversation.updatedAt = stamp;
+
       if (input.status === "resolved") {
         conversation.resolvedAt = stamp;
         conversation.snoozedUntil = null;
       } else {
         conversation.resolvedAt = null;
       }
+
       if (input.status === "snoozed") {
         conversation.snoozedUntil =
           input.snoozedUntil ?? conversation.snoozedUntil;
       } else {
         conversation.snoozedUntil = null;
       }
+
       return clone(conversation);
     },
     async setPriority(input: SetConversationPriorityInput) {
@@ -336,6 +366,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       const conversation = findConversationOrThrow(input.conversationId);
       conversation.priority = input.priority;
       conversation.updatedAt = nowIso();
+
       return clone(conversation);
     },
     async snooze(input: SnoozeConversationInput) {
@@ -344,26 +375,33 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       conversation.status = "snoozed";
       conversation.snoozedUntil = input.snoozedUntil;
       conversation.updatedAt = nowIso();
+
       return clone(conversation);
     },
     async unsnooze(input: UnsnoozeConversationInput) {
       assertWritableTenantScope();
       const conversation = findConversationOrThrow(input.conversationId);
+
       if (conversation.status === "snoozed") conversation.status = "open";
       conversation.snoozedUntil = null;
       conversation.updatedAt = nowIso();
+
       return clone(conversation);
     },
     async toggleLabel(input: ToggleConversationLabelInput) {
       assertWritableTenantScope();
       const conversation = findConversationOrThrow(input.conversationId);
       const label = findOrThrowTenantRow(store.labels, input.labelId, "label");
+
       const has = conversation.labels.some(
         (existing) => existing.id === label.id,
       );
+
       const shouldHave =
         input.mode === "add" ? true : input.mode === "remove" ? false : !has;
+
       if (shouldHave === has) return clone(conversation);
+
       if (shouldHave) {
         conversation.labels = [...conversation.labels, clone(label)];
       } else {
@@ -371,7 +409,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           (existing) => existing.id !== label.id,
         );
       }
+
       conversation.updatedAt = nowIso();
+
       return clone(conversation);
     },
   },
@@ -379,10 +419,13 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async sendReply(input: SendReplyInput) {
       assertWritableTenantScope();
       const conversation = findConversationOrThrow(input.conversationId);
+
       const agent =
         store.agents.find((row) => row.id === input.authorAgentId) ?? null;
+
       const stamp = nowIso();
       const isDraft = input.mode === "draft";
+
       const message: SupportMessage = {
         id: genId("msg-reply"),
         tenantId: conversation.tenantId,
@@ -411,22 +454,29 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         createdAt: stamp,
         updatedAt: stamp,
       };
+
       store.messages.push(message);
+
       if (!isDraft) {
         conversation.lastMessageAt = stamp;
         conversation.lastMessageDirection = "outbound";
         conversation.firstRespondedAt = conversation.firstRespondedAt ?? stamp;
         conversation.messageCount += 1;
       }
+
       conversation.updatedAt = stamp;
+
       return clone(message);
     },
     async addPrivateNote(input: AddPrivateNoteInput) {
       assertWritableTenantScope();
       const conversation = findConversationOrThrow(input.conversationId);
+
       const agent =
         store.agents.find((row) => row.id === input.authorAgentId) ?? null;
+
       const stamp = nowIso();
+
       const message: SupportMessage = {
         id: genId("msg-note"),
         tenantId: conversation.tenantId,
@@ -449,10 +499,12 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         createdAt: stamp,
         updatedAt: stamp,
       };
+
       store.messages.push(message);
       conversation.messageCount += 1;
       conversation.lastMessageAt = stamp;
       conversation.updatedAt = stamp;
+
       return clone(message);
     },
   },
@@ -462,6 +514,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     },
     async save(input: SaveLabelInput) {
       assertWritableTenantScope();
+
       if (input.id) {
         const label = patchTenantById(store.labels, input.id, (row) => {
           row.name = input.name;
@@ -469,8 +522,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           row.tone = input.tone;
           row.description = input.description;
         });
+
         return clone(label);
       }
+
       const label: SupportLabel = {
         id: genId("label"),
         tenantId: newRowTenantId(),
@@ -479,7 +534,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         tone: input.tone,
         description: input.description,
       };
+
       store.labels.push(label);
+
       return clone(label);
     },
     async delete(id) {
@@ -488,9 +545,11 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       store.labels = store.labels.filter(
         (label) => !(label.id === id && label.tenantId === scope),
       );
+
       // Strip the deleted label from every conversation that still carries it.
       for (const conversation of store.conversations) {
         if (conversation.tenantId !== scope) continue;
+
         if (!conversation.labels.some((label) => label.id === id)) continue;
         conversation.labels = conversation.labels.filter(
           (label) => label.id !== id,
@@ -506,6 +565,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async save(input: SaveMacroInput) {
       assertWritableTenantScope();
       const stamp = nowIso();
+
       if (input.id) {
         const macro = patchTenantById(store.macros, input.id, (row) => {
           row.name = input.name;
@@ -514,8 +574,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           row.actions = input.actions;
           row.updatedAt = stamp;
         });
+
         return clone(macro);
       }
+
       const macro: SupportMacro = {
         id: genId("macro"),
         tenantId: newRowTenantId(),
@@ -526,7 +588,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         createdAt: stamp,
         updatedAt: stamp,
       };
+
       store.macros.push(macro);
+
       return clone(macro);
     },
     async delete(id) {
@@ -544,6 +608,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async save(input: SaveCannedResponseInput) {
       assertWritableTenantScope();
       const stamp = nowIso();
+
       if (input.id) {
         const row = patchTenantById(
           store.cannedResponses,
@@ -557,8 +622,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
             entry.updatedAt = stamp;
           },
         );
+
         return clone(row);
       }
+
       const row: SupportCannedResponse = {
         id: genId("canned"),
         tenantId: newRowTenantId(),
@@ -570,7 +637,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         createdAt: stamp,
         updatedAt: stamp,
       };
+
       store.cannedResponses.push(row);
+
       return clone(row);
     },
     async delete(id) {
@@ -588,6 +657,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async save(input: SaveSavedViewInput) {
       assertWritableTenantScope();
       const stamp = nowIso();
+
       if (input.id) {
         const row = patchTenantById(store.savedViews, input.id, (entry) => {
           entry.name = input.name;
@@ -597,8 +667,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           entry.filter = input.filter;
           entry.updatedAt = stamp;
         });
+
         return clone(row);
       }
+
       const row: SupportSavedView = {
         id: genId("view"),
         tenantId: newRowTenantId(),
@@ -610,7 +682,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         createdAt: stamp,
         updatedAt: stamp,
       };
+
       store.savedViews.push(row);
+
       return clone(row);
     },
     async delete(id) {
@@ -623,6 +697,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async updateIfOwned(input, ownerAgentId) {
       assertWritableTenantScope();
       const scope = tenantScopeForReads();
+
       const row = store.savedViews.find(
         (view) =>
           view.id === input.id &&
@@ -630,6 +705,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           view.ownerAgentId === ownerAgentId &&
           view.scope === "personal",
       );
+
       if (!row) return null;
       row.name = input.name;
       row.slug = input.slug;
@@ -637,6 +713,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       row.scope = input.scope;
       row.filter = input.filter;
       row.updatedAt = nowIso();
+
       return clone(row);
     },
     async deleteIfOwned(id, ownerAgentId) {
@@ -652,6 +729,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
             view.scope === "personal"
           ),
       );
+
       return store.savedViews.length < before;
     },
   },
@@ -666,13 +744,16 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     },
     async get(inboxId) {
       const scoped = rowsForTenant(store.inboxSettings);
+
       const target = inboxId
         ? scoped.find((row) => row.inboxId === inboxId)
         : scoped[0];
+
       return target ? clone(target) : null;
     },
     async save(input: SaveInboxSettingsInput) {
       assertWritableTenantScope();
+
       const row = patchTenantById(store.inboxSettings, input.id, (entry) => {
         entry.inboxId = input.inboxId;
         entry.defaultSignatureId = input.defaultSignatureId;
@@ -683,22 +764,26 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         entry.showContactSidecar = input.showContactSidecar;
         entry.updatedAt = nowIso();
       });
+
       return clone(row);
     },
   },
   agents: {
     async list() {
       if (tenantScopeForReads() !== SUPPORT_HUB_DEMO_TENANT_ID) return [];
+
       return clone(store.agents);
     },
   },
   teams: {
     async list() {
       if (tenantScopeForReads() !== SUPPORT_HUB_DEMO_TENANT_ID) return [];
+
       return clone(store.teams);
     },
     async save(input: SaveTeamInput) {
       assertWritableTenantScope();
+
       if (input.id) {
         const row = patchById(store.teams, input.id, (entry) => {
           entry.name = input.name;
@@ -706,8 +791,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           entry.description = input.description;
           entry.initials = input.initials;
         });
+
         return clone(row);
       }
+
       const row: SupportTeam = {
         id: genId("team"),
         name: input.name,
@@ -715,7 +802,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         description: input.description,
         initials: input.initials,
       };
+
       store.teams.push(row);
+
       return clone(row);
     },
     async delete(id) {
@@ -730,6 +819,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async save(input: SaveBusinessHoursInput) {
       assertWritableTenantScope();
       const stamp = nowIso();
+
       if (input.id) {
         const row = patchTenantById(store.businessHours, input.id, (entry) => {
           entry.name = input.name;
@@ -739,8 +829,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           entry.isDefault = input.isDefault;
           entry.updatedAt = stamp;
         });
+
         return clone(row);
       }
+
       const row: SupportBusinessHours = {
         id: genId("biz-hours"),
         tenantId: newRowTenantId(),
@@ -752,7 +844,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         createdAt: stamp,
         updatedAt: stamp,
       };
+
       store.businessHours.push(row);
+
       return clone(row);
     },
     async delete(id) {
@@ -771,6 +865,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       assertWritableTenantScope();
       const stamp = nowIso();
       let saved: SupportSlaPolicy;
+
       if (input.id) {
         saved = patchTenantById(store.slaPolicies, input.id, (entry) => {
           entry.name = input.name;
@@ -798,25 +893,31 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         };
         store.slaPolicies.push(saved);
       }
+
       if (saved.isDefault) {
         const scope = tenantScopeForReads();
+
         for (const policy of store.slaPolicies) {
           if (policy.tenantId !== scope) continue;
+
           if (policy.id !== saved.id && policy.isDefault) {
             policy.isDefault = false;
             policy.updatedAt = stamp;
           }
         }
       }
+
       return clone(saved);
     },
     async setDefault(id) {
       assertWritableTenantScope();
       const scope = tenantScopeForReads();
       const stamp = nowIso();
+
       for (const policy of store.slaPolicies) {
         if (policy.tenantId !== scope) continue;
         const shouldBeDefault = policy.id === id;
+
         if (policy.isDefault !== shouldBeDefault) {
           policy.isDefault = shouldBeDefault;
           policy.updatedAt = stamp;
@@ -839,6 +940,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
       assertWritableTenantScope();
       const stamp = nowIso();
       let saved: SupportSignature;
+
       if (input.id) {
         saved = patchTenantById(store.signatures, input.id, (entry) => {
           entry.ownerAgentId = input.ownerAgentId;
@@ -862,10 +964,13 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         };
         store.signatures.push(saved);
       }
+
       if (saved.isDefault) {
         const scope = tenantScopeForReads();
+
         for (const signature of store.signatures) {
           if (signature.tenantId !== scope) continue;
+
           if (
             signature.id !== saved.id &&
             signature.ownerAgentId === saved.ownerAgentId &&
@@ -876,20 +981,26 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
           }
         }
       }
+
       return clone(saved);
     },
     async setDefault(id) {
       assertWritableTenantScope();
       const scope = tenantScopeForReads();
+
       const target = store.signatures.find(
         (signature) => signature.id === id && signature.tenantId === scope,
       );
+
       if (!target) throw new Error(`Unknown signature: ${id}`);
       const stamp = nowIso();
+
       for (const signature of store.signatures) {
         if (signature.tenantId !== scope) continue;
+
         if (signature.ownerAgentId !== target.ownerAgentId) continue;
         const shouldBeDefault = signature.id === id;
+
         if (signature.isDefault !== shouldBeDefault) {
           signature.isDefault = shouldBeDefault;
           signature.updatedAt = stamp;
@@ -911,6 +1022,7 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     async save(input: SaveAutomationRuleInput) {
       assertWritableTenantScope();
       const stamp = nowIso();
+
       if (input.id) {
         const row = patchTenantById(
           store.automationRules,
@@ -925,8 +1037,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
             entry.updatedAt = stamp;
           },
         );
+
         return clone(row);
       }
+
       const row: SupportAutomationRule = {
         id: genId("automation"),
         tenantId: newRowTenantId(),
@@ -939,15 +1053,19 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         createdAt: stamp,
         updatedAt: stamp,
       };
+
       store.automationRules.push(row);
+
       return clone(row);
     },
     async toggle(input: ToggleAutomationRuleInput) {
       assertWritableTenantScope();
+
       const row = patchTenantById(store.automationRules, input.id, (entry) => {
         entry.enabled = input.enabled;
         entry.updatedAt = nowIso();
       });
+
       return clone(row);
     },
     async delete(id) {
@@ -964,18 +1082,22 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
     },
     async get(agentId) {
       const scope = tenantScopeForReads();
+
       const row = store.notificationPreferences.find(
         (entry) => entry.agentId === agentId && entry.tenantId === scope,
       );
+
       return row ? clone(row) : null;
     },
     async save(input: SaveNotificationPreferencesInput) {
       assertWritableTenantScope();
       const stamp = nowIso();
       const scope = tenantScopeForReads();
+
       const existing = store.notificationPreferences.find(
         (row) => row.agentId === input.agentId && row.tenantId === scope,
       );
+
       if (existing) {
         existing.emailMentions = input.emailMentions;
         existing.emailAssignments = input.emailAssignments;
@@ -984,8 +1106,10 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         existing.inAppAssignments = input.inAppAssignments;
         existing.inAppSlaWarnings = input.inAppSlaWarnings;
         existing.updatedAt = stamp;
+
         return clone(existing);
       }
+
       const row: SupportNotificationPreferences = {
         id: genId("notif-pref"),
         tenantId: newRowTenantId(),
@@ -999,7 +1123,9 @@ export const inMemorySupportHubAdapter: SupportHubAdapter = {
         createdAt: stamp,
         updatedAt: stamp,
       };
+
       store.notificationPreferences.push(row);
+
       return clone(row);
     },
   },

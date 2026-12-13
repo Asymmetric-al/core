@@ -15,14 +15,19 @@ async function loadUnreviewedWorkersCount(): Promise<number> {
     credentials: "same-origin",
     headers: { accept: "application/json" },
   });
+
   if (!response.ok)
     throw new Error("Could not check workers' security levels.");
+
   const body = (await response.json().catch(() => null)) as {
     count?: unknown;
   } | null;
+
   const count = body?.count;
+
   if (typeof count !== "number" || !Number.isInteger(count) || count < 0)
     throw new Error("Could not check workers' security levels.");
+
   return count;
 }
 

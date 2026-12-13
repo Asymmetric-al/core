@@ -24,6 +24,7 @@ export function recordSSRTiming(route: string, duration: number) {
   };
 
   metricsBuffer.push(metric);
+
   if (metricsBuffer.length > MAX_BUFFER_SIZE) {
     metricsBuffer.shift();
   }
@@ -89,6 +90,7 @@ export function withSSRTiming<T>(
   }
 
   recordSSRTiming(route, performance.now() - start);
+
   return Promise.resolve(result);
 }
 

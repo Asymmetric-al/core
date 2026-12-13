@@ -19,6 +19,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4, review of pull request 2993: a link record whose mail certainly did not go is ended by the guard that owns it (real stack)",
   () => {
     const f = protectedLinkFixtures(ADMIN_URL, "n4-unsent");
+
     const {
       admin,
       tenantA,
@@ -79,8 +80,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a registration link is ended and not live, and a second request for the same address issues a live link as a first", async () => {
       const who = await login({ confirmed: false });
+
       const registration = () =>
         issue(who, { kind: "registration", surface: "donor_account" });
+
       const link = await registration();
       expect(link.answer).toMatchObject({ issued: true });
       await endedAndNotLive(link, "registration", who);
@@ -168,11 +171,13 @@ describe.skipIf(!ADMIN_URL)(
                 has_function_privilege(r, 'tenant_guard.end_unsent_protected_link(uuid, text, bytea)', 'EXECUTE') as guard
            from unnest(array['anon', 'authenticated', 'service_role']) as r order by r`,
       );
+
       expect(rows).toEqual([
         { r: "anon", wrapper: false, guard: false },
         { r: "authenticated", wrapper: false, guard: false },
         { r: "service_role", wrapper: true, guard: true },
       ]);
+
       const owners = (
         await admin.query(
           `select p.oid::regprocedure::text as f, pg_get_userbyid(p.proowner) as owner, p.prosecdef as definer
@@ -182,6 +187,7 @@ describe.skipIf(!ADMIN_URL)(
             order by 1`,
         )
       ).rows;
+
       expect(owners).toEqual([
         {
           f: "end_unsent_protected_link(text,bytea)",

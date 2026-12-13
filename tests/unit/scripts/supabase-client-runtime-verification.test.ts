@@ -35,6 +35,7 @@ describe("local Supabase SDK qualification target guard", () => {
         shell: false,
         timeout: 5_000,
       });
+
       expect(result.error).toBeUndefined();
       expect(result.status).toBe(1);
       expect(result.stdout).toBe("");

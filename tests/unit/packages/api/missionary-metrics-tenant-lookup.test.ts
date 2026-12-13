@@ -18,6 +18,7 @@ const PROFILE = "00000000-0000-4000-8000-0000000000e9";
 const USER = "00000000-0000-4000-9000-0000000000e1";
 
 type Row = Record<string, unknown>;
+
 const TABLES: Record<string, Row[]> = {
   missionaries: [
     { id: "m-first", tenant_id: TENANT, profile_id: PROFILE },
@@ -29,6 +30,7 @@ const TABLES: Record<string, Row[]> = {
 function read(table: string) {
   let rows = [...(TABLES[table] ?? [])];
   const answer = () => ({ data: rows, error: null });
+
   const query = {
     select: () => query,
     or: (expression: string) => {
@@ -36,17 +38,21 @@ function read(table: string) {
         .split(",")
         .map((part) => part.split(".eq."))
         .map(([column, value]) => [column!, value!] as const);
+
       rows = rows.filter((row) =>
         allowed.some(([column, value]) => row[column] === value),
       );
+
       return query;
     },
     eq: (column: string, value: unknown) => {
       rows = rows.filter((row) => row[column] === value);
+
       return query;
     },
     neq: (column: string, value: unknown) => {
       rows = rows.filter((row) => row[column] !== value);
+
       return query;
     },
     in: () => query,
@@ -67,6 +73,7 @@ function read(table: string) {
     then: (resolve: (value: ReturnType<typeof answer>) => void) =>
       resolve(answer()),
   };
+
   return query;
 }
 
@@ -76,6 +83,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 function resolve(name: string) {
   if (
     name === "missionary_posted_effective_lines" ||
@@ -83,14 +91,17 @@ function resolve(name: string) {
   ) {
     return read("posted_gift_effective_lines");
   }
+
   if (name === "missionary_own_legacy_gifts") return read("donations");
   const row = TABLES.missionaries!.find((r) => r.tenant_id === TENANT) ?? null;
+
   return {
     select: () => ({
       maybeSingle: async () => ({ data: row, error: null }),
     }),
   };
 }
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -98,6 +109,7 @@ vi.mock(
     createRequestSessionClient: async () => ({ from: read, rpc: resolve }),
   }),
 );
+
 vi.mock("@asym/env", () => ({
   serverEnv: {
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",

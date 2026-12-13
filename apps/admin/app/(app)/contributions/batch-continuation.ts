@@ -102,6 +102,7 @@ function parseContributionBatchResponse(
   }
 
   const { batch } = value;
+
   if (
     !isContributionBatchStatus(batch.status) ||
     !isContributionBatchSummary(batch.summary)
@@ -110,6 +111,7 @@ function parseContributionBatchResponse(
   }
 
   const nextAction = value.nextAction;
+
   if (
     nextAction !== undefined &&
     nextAction !== null &&
@@ -129,11 +131,13 @@ export async function readContributionBatchResponse(
 
   if (!response.ok) {
     const refusal = routeRefusal(response, body);
+
     if (refusal === null) throw new UnknownOutcomeError(unknownMessage);
     throw new Error(refusal);
   }
 
   const parsed = parseContributionBatchResponse(body);
+
   if (!parsed) {
     throw new UnknownOutcomeError(unknownMessage);
   }
@@ -149,21 +153,26 @@ export async function sendContributionBatchRequest(
 ): Promise<ContributionBatchApiResponse> {
   const deadline = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const expired = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
       deadline.abort();
       reject(new UnknownOutcomeError(unknownMessage));
     }, CONTRIBUTION_BATCH_REQUEST_DEADLINE_MS);
   });
+
   const answered = (async () => {
     let response: BatchResponseLike;
+
     try {
       response = await send(deadline.signal);
     } catch {
       throw new UnknownOutcomeError(unknownMessage);
     }
+
     return readContributionBatchResponse(response, unknownMessage);
   })();
+
   try {
     return await Promise.race([answered, expired]);
   } finally {
@@ -178,9 +187,11 @@ export async function createContributionBatch(
     send,
     BULK_RECEIPT_CREATE_UNKNOWN,
   );
+
   if (created.batch.status === "running" && !created.nextAction) {
     throw new UnknownOutcomeError(BULK_RECEIPT_CREATE_UNKNOWN);
   }
+
   return created;
 }
 
@@ -193,6 +204,7 @@ export async function continueContributionBatch(input: {
 }): Promise<ContributionBatchApiResponse> {
   let currentResponse = input.initialResponse;
   let continuationAction = currentResponse.nextAction ?? null;
+
   const maxProcessRequests =
     input.maxProcessRequests ?? MAX_CONTRIBUTION_BATCH_PROCESS_REQUESTS;
 
@@ -207,6 +219,7 @@ export async function continueContributionBatch(input: {
       "The running contribution batch did not provide a continuation action.",
     );
   }
+
   if (!isContributionBatchNextAction(continuationAction)) {
     throw new Error(
       "The contribution batch returned an invalid continuation action.",
@@ -231,12 +244,14 @@ export async function continueContributionBatch(input: {
     }
 
     const returnedAction = currentResponse.nextAction;
+
     if (returnedAction) {
       if (!isContributionBatchNextAction(returnedAction)) {
         throw new Error(
           "The contribution batch returned an invalid continuation action.",
         );
       }
+
       continuationAction = returnedAction;
     }
   }

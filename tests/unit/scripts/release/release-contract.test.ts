@@ -44,6 +44,7 @@ describe("release database contract", () => {
         JSON.stringify({ environment: null, expected_heads: {} }),
       ),
     ).toEqual({ environment: null, heads: { supabase: null, payload: null } });
+
     for (const bad of [
       null,
       "not json",
@@ -68,10 +69,12 @@ describe("release database contract", () => {
 
   it("passes a database that equals or is ahead of the build, per ledger", () => {
     expect(compareMigrationHeads(build, { ...build }).status).toBe("ok");
+
     const ahead = compareMigrationHeads(build, {
       supabase: "20261201000000",
       payload: "20261201_000000_later",
     });
+
     expect(ahead.status).toBe("ok");
     expect(ahead.ledgers.supabase.state).toBe("ahead");
     expect(ahead.ledgers.payload.state).toBe("ahead");
@@ -82,6 +85,7 @@ describe("release database contract", () => {
       supabase: "20261110120000",
       payload: build.payload,
     });
+
     expect(behind.status).toBe("behind");
     expect(behind.ledgers.supabase.state).toBe("behind");
     expect(behind.ledgers.payload.state).toBe("equal");
@@ -90,6 +94,7 @@ describe("release database contract", () => {
       supabase: build.supabase,
       payload: null,
     });
+
     expect(empty.status).toBe("behind");
     expect(empty.ledgers.payload.state).toBe("behind");
   });

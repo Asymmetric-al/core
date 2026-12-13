@@ -10,9 +10,11 @@ import type { Task } from "../../../../packages/lib/hooks/use-tasks";
 const auth: { id: string | null } = vi.hoisted(() => ({
   id: "missionary-fixture",
 }));
+
 vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
   useAuth: () => ({ profile: auth.id ? { id: auth.id } : null }),
 }));
+
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 const created: Task = {
@@ -40,6 +42,7 @@ function response(tasks: Task[]) {
 }
 
 const fetchMock = vi.fn<typeof fetch>();
+
 beforeEach(() => {
   auth.id = "missionary-fixture";
   fetchMock.mockReset();
@@ -53,9 +56,11 @@ it("keeps the post-save refresh after auth bootstrap starts the initial fetch", 
   fetchMock
     .mockReturnValueOnce(older.promise)
     .mockReturnValueOnce(newer.promise);
+
   const { result, rerender } = renderHook(() =>
     useTasks({ donorId: "donor-fixture" }),
   );
+
   expect(result.current.loading).toBe(false);
   expect(fetchMock).not.toHaveBeenCalled();
 
@@ -79,6 +84,7 @@ it("keeps the post-save refresh after auth bootstrap starts the initial fetch", 
   expect(result.current.loading).toBe(false);
   expect(result.current.error).toBeNull();
 });
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -92,9 +98,11 @@ it("keeps the newest refresh result when an older empty response arrives last", 
   fetchMock
     .mockReturnValueOnce(older.promise)
     .mockReturnValueOnce(newer.promise);
+
   const { result } = renderHook(() =>
     useTasks({ donorId: "donor-fixture", autoFetch: false }),
   );
+
   let first = Promise.resolve();
   let second = Promise.resolve();
   act(() => {

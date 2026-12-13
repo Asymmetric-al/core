@@ -30,12 +30,15 @@ import type { AuthContext } from "../../../../packages/auth/context";
 import type * as AuthModule from "../../../../packages/auth/context";
 
 const s = vi.hoisted(() => ({ auth: null as unknown }));
+
 vi.mock("@asym/auth/context", async (orig) => ({
   ...(await orig<typeof AuthModule>()),
   getAuthContext: async () => s.auth,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
+
   return {
     getAdminClient: () => {
       client ??= createClient(
@@ -46,10 +49,12 @@ vi.mock("@asym/database/supabase/admin", () => {
           global: { fetch: (...args) => globalThis.fetch(...args) },
         },
       );
+
       return { client, error: null };
     },
   };
 });
+
 vi.mock("next/cache", () => ({
   revalidateTag: vi.fn(),
   cacheLife: vi.fn(),
@@ -65,6 +70,7 @@ const PEOPLE = [
   "relinked",
   "twin",
 ] as const;
+
 type Person = (typeof PEOPLE)[number];
 
 describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
@@ -72,6 +78,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   () => {
     const TA = randomUUID();
     const TB = randomUUID();
+
     const k = Object.fromEntries(
       [
         "pLA",
@@ -102,9 +109,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "plC",
       ].map((key) => [key, randomUUID()]),
     ) as Record<string, string>;
+
     const user = {} as Record<Person, string>;
     const token = {} as Record<Person, string>;
     const membership = {} as Record<string, string>;
+
     const role: Record<Person, "donor" | "staff"> = {
       linked: "donor",
       claimed: "donor",
@@ -114,15 +123,19 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       relinked: "donor",
       twin: "donor",
     };
+
     const publicEnv = {
       url: process.env.NEXT_PUBLIC_SUPABASE_URL,
       key: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     };
+
     const db = new pg.Client({ connectionString: database });
+
     const admin = () =>
       createClient(url!, service!, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
     const api = (path: string, init: RequestInit & { key: string }) =>
       fetch(`${url}/${path}`, {
         ...init,
@@ -153,6 +166,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           isTenantAdmin: false,
         },
       }) as AuthContext;
+
     const request = (path: string, who: Person, tenant = TA) =>
       new NextRequest(`http://localhost${path}`, {
         headers: {
@@ -161,6 +175,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "x-asym-assignment": membership[`${who}:${tenant}`]!,
         },
       });
+
     const asUser = (who: Person, tenant = TA) =>
       createClient(url!, anon!, {
         auth: { persistSession: false, autoRefreshToken: false },
@@ -186,28 +201,35 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         throw Error("A disposable local Supabase stack is required");
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
+
       for (const who of PEOPLE) {
         const credentials = {
           email: `wp5rest-${who}-${TA}@example.test`,
           password: randomUUID(),
         };
+
         const created = await api("auth/v1/admin/users", {
           key: service,
           method: "POST",
           body: JSON.stringify({ ...credentials, email_confirm: true }),
         });
+
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
         user[who] = (await created.json()).id;
+
         const login = await api("auth/v1/token?grant_type=password", {
           key: anon,
           method: "POST",
           body: JSON.stringify(credentials),
         });
+
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
         token[who] = (await login.json()).access_token;
       }
+
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'WP5 rest A', 'wp5rest-a-' || $1::text), ($2::uuid, 'WP5 rest B', 'wp5rest-b-' || $2::text)",
@@ -221,10 +243,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "delete from authz.memberships where user_id = any($1::uuid[])",
           [Object.values(user)],
         );
+
         const seats: [Person, string][] = [
           ...PEOPLE.map((who): [Person, string] => [who, TA]),
           ["linked", TB],
         ];
+
         for (const [who, tenant] of seats) {
           const id = randomUUID();
           membership[`${who}:${tenant}`] = id;
@@ -239,6 +263,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             ],
           );
         }
+
         await db.query(
           `insert into public.parties (id, tenant_id, display_name) values
              ($1, $9, 'Linked A'), ($2, $10, 'Linked B'), ($3, $9, 'Claimed'), ($4, $9, 'Staff own'),
@@ -246,6 +271,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
              ($8, $9, 'Twin'), ($11, $9, 'Twin')`,
           [k.pLA, k.pLB, k.pC, k.pS, k.pX, k.pR, k.pR2, k.pT, TA, TB, k.pT2],
         );
+
         const donors: [string, string, string, string | null][] = [
           [k.dLA!, TA, k.pLA!, user.linked],
           [k.dLB!, TB, k.pLB!, user.linked],
@@ -256,11 +282,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [k.dT1!, TA, k.pT!, null],
           [k.dT2!, TA, k.pT2!, null],
         ];
+
         for (const [id, tenant, party, profile] of donors)
           await db.query(
             "insert into public.donors (id, tenant_id, party_id, profile_id, name, email) values ($1, $2, $3, $4, 'Own read', $5)",
             [id, tenant, party, profile, `wp5rest-${id}@example.test`],
           );
+
         for (const [who, tenant, party, via] of [
           ["linked", TA, k.pLA, "profile_backfill"],
           ["linked", TB, k.pLB, "profile_backfill"],
@@ -274,6 +302,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [tenant, user[who], party, via],
           );
         const year = new Date().getUTCFullYear();
+
         for (const [gift, donor, tenant] of [
           [k.gLA, k.dLA, TA],
           [k.gLB, k.dLB, TB],
@@ -306,8 +335,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(async () => {
       process.env.NEXT_PUBLIC_SUPABASE_URL = publicEnv.url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = publicEnv.key;
+
       try {
         await db.query("begin");
+
         for (const sql of [
           "delete from public.donor_feed_preferences where tenant_id = any($1::uuid[])",
           "delete from public.donor_pledges where tenant_id = any($1::uuid[])",
@@ -328,14 +359,17 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       } finally {
         await db.end();
         const failures: string[] = [];
+
         for (const who of PEOPLE)
           if (user[who]) {
             const deleted = await api(`auth/v1/admin/users/${user[who]}`, {
               key: service!,
               method: "DELETE",
             });
+
             if (!deleted.ok) failures.push(`${who}: ${deleted.status}`);
           }
+
         expect(failures, "auth users the fixture could not delete").toEqual([]);
       }
     });
@@ -348,13 +382,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         userId: user[who],
         tenantId: tenant,
       });
+
       try {
         const userSession = asUser(who, tenant);
+
         const snapshot = await getDonorPortalSnapshot({
           sessionClient: userSession,
           profileId: user[who],
           tenantId: tenant,
         });
+
         out.snapshot = {
           gifts: snapshot.donations.map((g) => g.id).sort(),
           pledges: snapshot.recurringGifts.map((p) => p.id).sort(),
@@ -368,32 +405,39 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       } catch (error) {
         out.snapshot = (error as { status?: number }).status ?? String(error);
       }
+
       const portal = await getPortal(request("/api/donor/portal", who, tenant));
       out.portal = portal.status;
+
       if (portal.status === 200) {
         const body = await portal.json();
         out.portalGifts = body.portal.donations
           .map((gift: { id: string }) => gift.id)
           .sort();
       }
+
       const donations = await getDonations(
         request("/api/donations", who, tenant),
       );
+
       out.donations =
         donations.status === 200
           ? ((await donations.json()).donations as { id: string }[])
               .map((g) => g.id)
               .sort()
           : donations.status;
+
       const feed = await getFeedPreferences(
         request("/api/donor/feed-preferences", who, tenant),
       );
+
       out.feed =
         feed.status === 200
           ? (await feed.json()).followOrg === true
             ? "stored"
             : "default"
           : feed.status;
+
       return out;
     }
 
@@ -452,11 +496,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("after the owner is refused a second donor on the linked Party, every reader still sees only that Party's donor and gifts", async () => {
       await db.query("begin");
+
       try {
         await expectSecondDonorRefused(db, TA, k.pT!);
       } finally {
         await db.query("rollback");
       }
+
       expect(await readAll("twin")).toEqual({
         resolver: { status: "found", donor: { id: k.dT1 } },
         snapshot: { gifts: [k.gT1], pledges: [] },
@@ -470,28 +516,36 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("a settlement and two refunds committed after the first financial read cannot change the rest of the annual download", async () => {
       const year = 2007;
       const who = "linked";
+
       const ids = await db.query(
         "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,100,'usd','completed',$3::date FROM generate_series(1,1001) RETURNING id",
         [TA, k.dLA, "2007-02-01"],
       );
+
       const sorted = ids.rows.map((row) => row.id as string).sort();
+
       const first = sorted[0]!,
         last = sorted.at(-1)!;
+
       const late = (
         await db.query(
           "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,100,'usd','processing','2007-12-31') RETURNING id",
           [TA, k.dLA],
         )
       ).rows[0].id;
+
       const transport = globalThis.fetch;
       let committed = false;
+
       const watch = vi
         .spyOn(globalThis, "fetch")
         .mockImplementation(async (...args) => {
           const result = await transport(...args);
+
           const path = new URL(
             args[0] instanceof Request ? args[0].url : String(args[0]),
           ).pathname;
+
           if (
             !committed &&
             [
@@ -502,6 +556,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ) {
             committed = true;
             await db.query("BEGIN");
+
             try {
               expect(
                 (
@@ -525,20 +580,25 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               throw error;
             }
           }
+
           return result;
         });
+
       try {
         s.auth = auth(who, TA);
+
         const response = await annualExport(
           request("/api/donor/statements/2007", who),
           { params: Promise.resolve({ year: String(year) }) },
         );
+
         expect(response.status).toBe(200);
         expect(committed).toBe(true);
         const body = await response.text();
         expect(body).toContain("Gift count: 1001");
         expect(body).toContain("USD\t$1,001.00\t$0.00");
         expect(body).not.toContain(late);
+
         for (const id of [first, last]) expect(body).toContain(id);
       } finally {
         watch.mockRestore();
@@ -556,7 +616,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         randomUUID(),
         randomUUID(),
       ];
+
       await db.query("insert into auth.users (id) values ($1)", [worker]);
+
       try {
         await db.query(
           "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Shape Worker')",
@@ -576,6 +638,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         );
         s.auth = auth("claimed");
         const res = await getDonations(request("/api/donations", "claimed"));
+
         const body = (await res.json()) as {
           donations: {
             id: string;
@@ -583,6 +646,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [field: string]: unknown;
           }[];
         };
+
         expect(res.status, JSON.stringify(body)).toBe(200);
         expect(body.donations.map((row) => row.id).sort()).toEqual(
           [k.gC, gift].sort(),

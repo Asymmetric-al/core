@@ -7,8 +7,11 @@ export {
   resolveActiveAssignment,
   resolveActivePrincipal,
 } from "@asym/auth/principal";
+
 export type { AssignmentRpcClient } from "@asym/auth/principal";
+
 export { toHumanProjectionAssignment } from "./projection";
+
 export type {
   ActiveAssignment,
   AssignmentDenyReason,

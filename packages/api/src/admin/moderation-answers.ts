@@ -108,13 +108,17 @@ export const moderationUnconfirmedSchema = z.object({
 });
 
 export type ModerationPostsAnswer = z.infer<typeof moderationPostsAnswerSchema>;
+
 export type ModerationCommentsAnswer = z.infer<
   typeof moderationCommentsAnswerSchema
 >;
+
 export type PublicationPoliciesAnswer = z.infer<
   typeof publicationPoliciesAnswerSchema
 >;
+
 export type ProfileRevisionsAnswer = z.infer<
   typeof profileRevisionsAnswerSchema
 >;
+
 export type ModerationReceipt = z.infer<typeof moderationReceiptSchema>;

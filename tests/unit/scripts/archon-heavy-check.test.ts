@@ -11,13 +11,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runHeavyCheck } from "../../../scripts/archon-factory/pack/.shared/heavy-check.mjs";
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
+
 const setup = () => {
   const root = mkdtempSync(path.join(os.tmpdir(), "archon-heavy-"));
   roots.push(root);
+
   return {
     locks: root.replace(/\\/g, "/"),
     config: {
@@ -28,6 +31,7 @@ const setup = () => {
     issue: 12,
   };
 };
+
 const receipt = (attempt: string, extra = {}) => ({
   status: "passed",
   cleanupConfirmed: true,
@@ -47,17 +51,22 @@ describe("shared heavy executor capacity", () => {
     options.config.limits.checkQueueMs = 0;
     let finish!: () => void;
     let entered!: () => void;
+
     const started = new Promise<void>((resolve) => {
       entered = resolve;
     });
+
     const release = new Promise<void>((resolve) => {
       finish = resolve;
     });
+
     const first = runHeavyCheck(options, async (attempt: string) => {
       entered();
       await release;
+
       return receipt(attempt);
     });
+
     await started;
     const second = vi.fn();
     await expect(runHeavyCheck(options, second)).rejects.toMatchObject({
@@ -89,12 +98,14 @@ describe("shared heavy executor capacity", () => {
       const owner = JSON.parse(
         readFileSync(`${options.locks}/check-slot-0/owner`, "utf8"),
       );
+
       expect(owner).toMatchObject({
         attempt,
         runId: options.runId,
         issue: 12,
         state: "running",
       });
+
       return receipt(attempt);
     });
     expect(readdirSync(options.locks)).toEqual([]);
@@ -107,10 +118,13 @@ describe("shared heavy executor capacity", () => {
   ])("retains ownership for incomplete cleanup: %j", async (flags) => {
     const options = setup();
     let original: any;
+
     const error = await runHeavyCheck(options, async (attempt: string) => {
       original = receipt(attempt, flags);
+
       return original;
     }).catch((error: any) => error);
+
     expect(error.name).toBe("CheckCleanupError");
     expect(error.receipt).toBe(original);
     expect(
@@ -124,10 +138,12 @@ describe("shared heavy executor capacity", () => {
       receipt(attempt, { cleanupConfirmed: false }),
     ).catch(() => {});
     const execute = vi.fn();
+
     const reconcile = vi.fn(async () => ({
       ok: true,
       remaining: ["container"],
     }));
+
     let now = 0;
     await expect(
       runHeavyCheck(options, execute, {
@@ -150,6 +166,7 @@ describe("shared heavy executor capacity", () => {
     let original = "";
     await runHeavyCheck(options, async (attempt: string) => {
       original = attempt;
+
       return receipt(attempt, { reusable: false });
     }).catch(() => {});
     const reconcile = vi.fn(async () => ({ ok: true, remaining: [] }));
@@ -157,6 +174,7 @@ describe("shared heavy executor capacity", () => {
       options,
       async (attempt: string) => {
         expect(attempt).not.toBe(original);
+
         return receipt(attempt);
       },
       { reconcile },

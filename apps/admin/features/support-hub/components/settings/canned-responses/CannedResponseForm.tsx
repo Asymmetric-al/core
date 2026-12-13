@@ -53,10 +53,13 @@ export function CannedResponseForm({
   const handleSave = async () => {
     if (!title.trim() || !shortCode.trim() || !bodyText.trim()) {
       toast.info("Title, shortcode, and body are required.");
+
       return;
     }
+
     const code = shortCode.trim().replace(/^\//, "");
     const unchanged = response && code === response.shortCode;
+
     const issue =
       !unchanged && !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(code)
         ? "Use lowercase letters, numbers and hyphens."
@@ -68,11 +71,15 @@ export function CannedResponseForm({
             )
           ? "This shortcode is already in use."
           : null;
+
     setCodeError(issue);
+
     if (issue) {
       document.getElementById("canned-code")?.focus();
+
       return;
     }
+
     try {
       await save.mutateAsync({
         id: response?.id,
@@ -93,8 +100,10 @@ export function CannedResponseForm({
       ) {
         setCodeError(error.message);
         document.getElementById("canned-code")?.focus();
+
         return;
       }
+
       toast.error(
         error instanceof Error
           ? error.message

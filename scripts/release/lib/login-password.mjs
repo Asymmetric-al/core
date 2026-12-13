@@ -34,6 +34,7 @@ const unpadded = (bytes) => bytes.toString("base64").replace(/=+$/, "");
 export function argon2idVerifier(password, { salt = randomBytes(16) } = {}) {
   assertLoginPassword(password, "The login password");
   const { memory, passes, parallelism, tagLength } = ARGON2ID_PARAMETERS;
+
   const hash = argon2Sync("argon2id", {
     message: password,
     nonce: salt,
@@ -42,5 +43,6 @@ export function argon2idVerifier(password, { salt = randomBytes(16) } = {}) {
     parallelism,
     tagLength,
   });
+
   return `$argon2id$v=19$m=${memory},t=${passes},p=${parallelism}$${unpadded(salt)}$${unpadded(hash)}`;
 }

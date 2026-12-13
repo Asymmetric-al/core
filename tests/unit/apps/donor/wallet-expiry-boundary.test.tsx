@@ -22,14 +22,17 @@ const decemberCard = {
 
 function answer(input: RequestInfo | URL): Response {
   const url = input instanceof Request ? input.url : String(input);
+
   if (url.endsWith("/api/donor/payment-methods")) {
     return Response.json({ status: "linked", methods: [decemberCard] });
   }
+
   if (url.endsWith("/api/donor/portal")) {
     return Response.json({
       portal: { recurringGifts: [], organizationWebsiteHost: null },
     });
   }
+
   throw new Error(`Unexpected request: ${url}`);
 }
 
@@ -61,6 +64,7 @@ it("marks a December card Expired at local midnight on 1 January without remount
       <WalletPage />
     </QueryProvider>,
   );
+
   for (let step = 0; step < 5; step += 1) await settle(10);
   expect(within(card()).getByText("Expires soon")).toBeTruthy();
   expect(within(card()).queryByText("Expired")).toBeNull();
@@ -80,11 +84,13 @@ it("leaves the expiry badge out of the server's HTML and hydrates to the browser
     status: "linked",
     methods: [decemberCard],
   });
+
   const tree = (
     <QueryProvider>
       <WalletPage />
     </QueryProvider>
   );
+
   const container = document.createElement("div");
   container.innerHTML = renderToString(tree);
   document.body.append(container);
@@ -94,6 +100,7 @@ it("leaves the expiry badge out of the server's HTML and hydrates to the browser
 
   const recoverable = vi.fn<(error: unknown) => void>();
   let root: ReturnType<typeof hydrateRoot> | undefined;
+
   try {
     vi.setSystemTime(new Date(2027, 0, 1, 0, 30));
     await act(async () => {

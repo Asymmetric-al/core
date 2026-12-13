@@ -22,6 +22,7 @@ export type ReportGroupFacts = Readonly<{
  */
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical);
+
   if (value !== null && typeof value === "object")
     return Object.fromEntries(
       Object.keys(value)
@@ -31,6 +32,7 @@ function canonical(value: unknown): unknown {
           canonical((value as Record<string, unknown>)[key]),
         ]),
     );
+
   return value;
 }
 
@@ -66,5 +68,6 @@ export function reportGroupRevision({
     completeness.donationLimit,
     anonymous,
   ];
+
   return createHash("sha256").update(JSON.stringify(tuple)).digest("hex");
 }

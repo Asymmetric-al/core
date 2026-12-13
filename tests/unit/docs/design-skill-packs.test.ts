@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
+
 const runtimeRoots = [
   "docs/ai/skills",
   ".agents/skills",
@@ -110,8 +111,10 @@ const explicitOnlySkills = [
 
 function listFiles(root: string, relativeRoot = ""): string[] {
   const directory = path.join(root, relativeRoot);
+
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const relativePath = path.join(relativeRoot, entry.name);
+
     return entry.isDirectory()
       ? listFiles(root, relativePath)
       : [relativePath.replaceAll("\\", "/")];
@@ -186,6 +189,7 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
         { source?: string; sourceType?: string; skillPath?: string }
       >;
     };
+
     const skillRouting = readRepoFile("docs/ai/rules/agent-skill-routing.md");
     const findSkills = readRepoFile("docs/ai/skills/find-skills/SKILL.md");
     const refreshScript = readRepoFile("scripts/refresh-upstream-skills.mjs");
@@ -225,6 +229,7 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     expect(
       readSkillFile("docs/ai/skills", "better-writing", "SKILL.md"),
     ).toContain("pragma: allowlist secret");
+
     const betterWritingRow = readSkillFile(
       "docs/ai/skills",
       "better-writing",
@@ -232,7 +237,9 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     )
       .split("\n")
       .find((line) => line.includes("too short"));
+
     expect(betterWritingRow?.match(/\|/g)?.length).toBe(3);
+
     const accessibilityLoginRow = readSkillFile(
       "docs/ai/skills",
       "better-accessibility",
@@ -240,6 +247,7 @@ describe("jakubkrehel, anthropic, taste, and obra skill packs", () => {
     )
       .split("\n")
       .find((line) => line.includes("username"));
+
     expect(accessibilityLoginRow?.match(/\|/g)?.length).toBe(3);
     expect(
       readSkillFile(

@@ -26,6 +26,7 @@ const { log, goal, rhythm, post, pending, goalPending } = vi.hoisted(() => ({
   pending: { value: false },
   goalPending: { value: false },
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useCreateCareThreadPost: () => ({
     mutateAsync: post,
@@ -43,6 +44,7 @@ vi.mock("@asym/database/hooks", () => ({
   useUpsertCareRequirement: () => ({ mutateAsync: rhythm }),
   useSetManualAttentionFlag: () => ({ mutateAsync: vi.fn() }),
 }));
+
 vi.mock("@asym/ui/components/shadcn/rich-text-editor", async (original) => ({
   ...(await original<object>()),
   LegacyRichTextEditor: ({
@@ -79,6 +81,7 @@ vi.mock("@asym/ui/components/shadcn/rich-text-editor", async (original) => ({
     </div>
   ),
 }));
+
 const person: CarePersonnel = {
   id: "member",
   name: "Name not set",
@@ -98,6 +101,7 @@ const person: CarePersonnel = {
   },
   careGaps: ["Duplicate title"],
 };
+
 const entry = (
   id: string,
   kind: "thread" | "activity",
@@ -114,6 +118,7 @@ const entry = (
   authorName: "Staff",
   isPrivate: false,
 });
+
 beforeEach(() => {
   vi.clearAllMocks();
   pending.value = false;
@@ -135,6 +140,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -147,9 +153,11 @@ it.each([
   "protects the %s draft while saving and keeps it after failure",
   async (section, label) => {
     post.mockRejectedValueOnce(new Error("Offline"));
+
     const { rerender } = render(
       <PersonnelProfile personnel={person} activities={[]} privateNotes={[]} />,
     );
+
     fireEvent.click(screen.getByRole("tab", { name: section }));
     fireEvent.change(screen.getByLabelText(label), {
       target: { value: "Please follow up next week." },
@@ -258,6 +266,7 @@ it("shows unassessed signals without meters and keeps plain contact text literal
       },
     ],
   });
+
   render(
     <PersonnelProfile
       personnel={person}
@@ -290,6 +299,7 @@ it("reads legacy HTML activity as plain text without rendering stored markup", (
       privateNotes={[]}
     />,
   );
+
   const text = screen.getByText(/Rest & family/);
   expect(text.textContent).toBe(
     "Rest & family.\nCall next week.\nBring notes.",
@@ -337,6 +347,7 @@ it("keeps thread posts and private notes in compact type at every width", () => 
       { type: "paragraph", content: [{ type: "text", text: "Rich words" }] },
     ],
   });
+
   render(
     <PersonnelProfile
       personnel={person}
@@ -348,6 +359,7 @@ it("keeps thread posts and private notes in compact type at every width", () => 
   fireEvent.click(screen.getByRole("tab", { name: "Private notes" }));
   const viewers = screen.getAllByTestId("rich-viewer");
   expect(viewers.length).toBeGreaterThanOrEqual(2);
+
   for (const viewer of viewers) {
     expect(viewer.getAttribute("data-size")).toBe("sm");
   }
@@ -363,12 +375,14 @@ it("selects and clears a goal target date with the shared calendar", async () =>
   });
   fireEvent.click(screen.getByLabelText("Target date (optional)"));
   const dialog = await screen.findByRole("dialog", { name: "Target date" });
+
   const day = within(dialog)
     .getAllByRole("button")
     .find(
       (button) =>
         button.textContent === "15" && !button.hasAttribute("data-outside"),
     );
+
   expect(day).toBeTruthy();
   fireEvent.click(day!);
   expect(
@@ -493,6 +507,7 @@ it("names each goal button after its goal and keeps the pressed one focusable wh
       status: "completed" as const,
     },
   ];
+
   const view = render(
     <PersonnelProfile
       personnel={person}
@@ -501,6 +516,7 @@ it("names each goal button after its goal and keeps the pressed one focusable wh
       goals={goals}
     />,
   );
+
   fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
   const markDone = screen.getByRole("button", { name: "Mark done: Rest" });
   expect(markDone.textContent).toBe("Mark done");
@@ -532,6 +548,7 @@ it("keeps focus on a completed goal's button when the list moves it to the end",
     title,
     status,
   });
+
   const view = render(
     <PersonnelProfile
       personnel={person}
@@ -540,6 +557,7 @@ it("keeps focus on a completed goal's button when the list moves it to the end",
       goals={[careGoal("Rest", "active"), careGoal("Other", "active")]}
     />,
   );
+
   fireEvent.click(screen.getByRole("tab", { name: "Care plan" }));
   const markDone = screen.getByRole("button", { name: "Mark done: Rest" });
   act(() => markDone.focus());

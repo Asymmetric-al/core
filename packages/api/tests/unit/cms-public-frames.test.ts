@@ -25,12 +25,15 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
+
       const answer = state.stalled
         ? new Promise<never>(() => undefined)
         : Promise.resolve(state.answer);
+
       return Object.assign(answer, {
         abortSignal: (signal: AbortSignal) => {
           state.signals.push(signal);
+
           return answer;
         },
       });
@@ -44,6 +47,7 @@ const { readPublicWorkerFrame, readPublicProjectFrame, plainUpdateParagraphs } =
   await import("../../src/cms/public");
 
 const doc = (content: unknown[]) => JSON.stringify({ type: "doc", content });
+
 const text = (value: string, marks?: unknown[]) => ({
   type: "text",
   text: value,
@@ -112,6 +116,7 @@ describe("readPublicWorkerFrame", () => {
       type: "image",
       attrs: { src, alt },
     });
+
     state.answer.data = [
       {
         ...WORKER_ROW,
@@ -180,6 +185,7 @@ describe("readPublicWorkerFrame", () => {
           })),
         },
       ];
+
       return (await readPublicWorkerFrame(HOST, "/w-ok", R1))?.updates;
     }
 
@@ -188,6 +194,7 @@ describe("readPublicWorkerFrame", () => {
         { length: 11 },
         (_, index) => `Image ${index + 1}`,
       );
+
       const updates = await readUpdates(labels, ["Next update"]);
       expect(updates?.[0]?.images.map((image) => image.alt)).toEqual(
         labels.slice(0, 10),
@@ -467,6 +474,7 @@ describe("an update's text is plain paragraphs: no link, image or embed", () => 
         ],
       },
     ]);
+
     const paragraphs = plainUpdateParagraphs(content);
     expect(paragraphs).toEqual(["Visit our site", "Line two", "One item"]);
     expect(JSON.stringify(paragraphs)).not.toContain("evil.example");
@@ -476,6 +484,7 @@ describe("an update's text is plain paragraphs: no link, image or embed", () => 
     const paragraphs = plainUpdateParagraphs(
       '<p>Hello &amp; welcome&nbsp;&#8212; friends</p><p><a href="https://evil.example">click</a><img src="x" onerror="alert(1)"></p><script>alert(2)</script><style>p{}</style><iframe src="https://evil.example"></iframe><p>&lt;b&gt;as text&lt;/b&gt;</p>',
     );
+
     expect(paragraphs).toEqual([
       "Hello & welcome — friends",
       "click",

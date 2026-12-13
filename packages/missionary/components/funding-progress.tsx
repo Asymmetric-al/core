@@ -29,7 +29,9 @@ export function FundingProgress({
     monthlyGoal,
     goalCurrency,
   );
+
   const percentFunded = progress?.percent ?? 0;
+
   return (
     <Card>
       <CardHeader className="flex flex-row items-center justify-between p-5 pb-2">

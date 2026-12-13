@@ -380,6 +380,7 @@ describe("serializePublicUpdate", () => {
       slug: "s",
       missionary: "mis_2",
     });
+
     const withoutMissionary = serializePublicUpdate(context, {
       id: "u3",
       title: "t",

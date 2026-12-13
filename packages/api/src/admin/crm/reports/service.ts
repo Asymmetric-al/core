@@ -126,6 +126,7 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 /** The day after a calendar date, for an exclusive upper bound. */
 function nextDay(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
+
   return new Date(Date.UTC(year!, month! - 1, day! + 1))
     .toISOString()
     .slice(0, 10);
@@ -144,10 +145,12 @@ export function giftDatePeriodFilter(
   if (!dateFrom && !dateTo) return null;
   const giftTerms: string[] = [];
   const createdTerms: string[] = [];
+
   if (dateFrom) {
     giftTerms.push(`gift_date.gte.${dateFrom.slice(0, 10)}`);
     createdTerms.push(`created_at.gte.${dateFrom}`);
   }
+
   if (dateTo) {
     giftTerms.push(`gift_date.lte.${dateTo.slice(0, 10)}`);
     createdTerms.push(
@@ -156,6 +159,7 @@ export function giftDatePeriodFilter(
         : `created_at.lte.${dateTo}`,
     );
   }
+
   return `and(${giftTerms.join(",")}),and(gift_date.is.null,${createdTerms.join(",")})`;
 }
 
@@ -172,6 +176,7 @@ async function fetchDonations(
   while (donations.length < wanted) {
     const from = donations.length;
     const to = Math.min(from + REPORT_PAGE_SIZE, wanted) - 1;
+
     let query = sessionClient
       .from("donations")
       .select(
@@ -184,6 +189,7 @@ async function fetchDonations(
       params.filters.dateFrom,
       params.filters.dateTo,
     );
+
     if (period) {
       query = query.or(period);
     }
@@ -192,10 +198,12 @@ async function fetchDonations(
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .range(from, to);
+
     assertNoError(error, "Failed to load CRM report donations.");
 
     const page = (data ?? []) as DonationRow[];
     donations.push(...page);
+
     // Stop on an empty page, not a short one: a server cap below the page
     // size would otherwise end the read early and look complete.
     if (page.length === 0) {
@@ -204,6 +212,7 @@ async function fetchDonations(
   }
 
   const complete = donations.length <= maxDonations;
+
   return {
     complete,
     donations: complete ? donations : donations.slice(0, maxDonations),
@@ -223,6 +232,7 @@ async function fetchAppliedAdjustments(
     start += CRM_LOOKUP_CHUNK_SIZE
   ) {
     const ids = donationIds.slice(start, start + CRM_LOOKUP_CHUNK_SIZE);
+
     for (let from = 0; ; from += REPORT_PAGE_SIZE) {
       const { data, error } = await sessionClient
         .from("contribution_adjustments")
@@ -233,16 +243,20 @@ async function fetchAppliedAdjustments(
         .order("created_at", { ascending: true })
         .order("id", { ascending: true })
         .range(from, from + REPORT_PAGE_SIZE - 1);
+
       assertNoError(error, "Failed to load contribution corrections.");
 
       const page = (data ?? []) as Array<Record<string, unknown>>;
+
       for (const row of page) {
         const donationId =
           typeof row.donation_id === "string" ? row.donation_id : "";
+
         const existing = byDonationId.get(donationId) ?? [];
         existing.push(mapContributionAdjustmentRow(row));
         byDonationId.set(donationId, existing);
       }
+
       if (page.length === 0) {
         break;
       }
@@ -257,12 +271,14 @@ async function loadReportLabels<T>(
   read: (chunk: string[]) => Promise<Map<string, T>>,
 ) {
   const labels = new Map<string, T>();
+
   for (let start = 0; start < ids.length; start += CRM_LOOKUP_CHUNK_SIZE) {
     for (const [id, row] of await read(
       ids.slice(start, start + CRM_LOOKUP_CHUNK_SIZE),
     ))
       labels.set(id, row);
   }
+
   return labels;
 }
 
@@ -280,7 +296,9 @@ async function fetchFundLabels(
     .select("id, name, fund_kind, restriction_class, system_purpose")
     .eq("tenant_id", tenantId)
     .in("id", ids);
+
   assertNoError(error, "Failed to load fund labels.");
+
   return new Map(((data ?? []) as FundLabelRow[]).map((row) => [row.id, row]));
 }
 
@@ -289,9 +307,11 @@ function canonicalGiftAt(
   createdAt: string | null,
 ): string | null {
   const trimmed = giftDate?.trim();
+
   if (trimmed) {
     return DATE_ONLY.test(trimmed) ? `${trimmed}T00:00:00.000Z` : trimmed;
   }
+
   return createdAt;
 }
 
@@ -306,11 +326,14 @@ async function fetchDonors(
   }
 
   const donors = sessionClient.from("donors");
+
   const query = exporting
     ? donors.select("id, name, organization, status, giving_preferences")
     : donors.select("id, name, organization, status");
+
   const { data, error } = await query.eq("tenant_id", tenantId).in("id", ids);
   assertNoError(error, "Failed to load donor labels.");
+
   return new Map(((data ?? []) as DonorRow[]).map((row) => [row.id, row]));
 }
 
@@ -328,6 +351,7 @@ function toReportGifts(
   for (const donation of donations) {
     const donationAdjustments = adjustmentsByDonationId.get(donation.id) ?? [];
     const gift = effectiveLegacyGift(donation, donationAdjustments);
+
     if (!gift.settled || gift.netAmountCents <= 0) {
       continue;
     }
@@ -386,6 +410,7 @@ function aggregateGifts(input: {
     donorIds: Set<string>;
     giftIds: Set<string>;
   };
+
   const rows = new Map<string, Accumulator>();
 
   const add = (
@@ -396,6 +421,7 @@ function aggregateGifts(input: {
   ) => {
     const groupId = rawGroupId ?? "unassigned";
     const id = groupId === "unassigned" ? null : groupId;
+
     const row = rows.get(groupId) ?? {
       amountCents: 0,
       currencies: new Set<string>(),
@@ -412,6 +438,7 @@ function aggregateGifts(input: {
     };
 
     row.amountCents += cents;
+
     if (lineCurrencies.length === 0) {
       row.hasUnknownCurrency = true;
     } else {
@@ -423,10 +450,13 @@ function aggregateGifts(input: {
         }
       }
     }
+
     row.giftIds.add(gift.id);
+
     if (gift.donorId) {
       row.donorIds.add(gift.donorId);
     }
+
     if (
       gift.createdAt &&
       (!row.lastGiftAt ||
@@ -434,6 +464,7 @@ function aggregateGifts(input: {
     ) {
       row.lastGiftAt = gift.createdAt;
     }
+
     row.giftCount = row.giftIds.size;
     row.donorCount = row.donorIds.size;
     rows.set(groupId, row);
@@ -443,6 +474,7 @@ function aggregateGifts(input: {
     if (input.getLineGroupId) {
       for (const line of gift.lines) {
         if (line.amountCents <= 0) continue;
+
         if (input.includeLine && !input.includeLine(line)) continue;
         add(gift, input.getLineGroupId(line), line.amountCents, [
           line.currency,
@@ -450,9 +482,11 @@ function aggregateGifts(input: {
       }
     } else {
       const activeLines = gift.lines.filter((line) => line.amountCents > 0);
+
       const giftCurrencies = (
         activeLines.length > 0 ? activeLines : gift.lines
       ).map((line) => line.currency);
+
       add(
         gift,
         input.getGiftGroupId?.(gift) ?? null,
@@ -465,6 +499,7 @@ function aggregateGifts(input: {
   const visible = Array.from(rows.values()).filter((row) =>
     matchesSearch(row.label, input.search),
   );
+
   const donorIds = new Set(visible.flatMap((row) => [...row.donorIds]));
   const giftIds = new Set(visible.flatMap((row) => [...row.giftIds]));
 
@@ -504,6 +539,7 @@ async function buildSyncFailureRows(
     .eq("scope", "parent")
     .in("link_status", ["queued", "failed"])
     .limit(250);
+
   assertNoError(linksResult.error, "Failed to load leftover CRM gift links.");
 
   const linkRows = (
@@ -544,18 +580,21 @@ export function buildAdminCrmReport(input: ReportInput) {
 export async function buildAdminCrmReportGiftSets(input: ReportInput) {
   const giftSets: ReportGiftSets = { byRow: new Map(), posted: new Set() };
   const report = await buildReport(input, undefined, giftSets);
+
   return { giftSets, report };
 }
 
 export async function buildAdminCrmExportGroups(input: ReportInput) {
   const anonymousDonors = new Set<string>();
   const report = await buildReport(input, anonymousDonors);
+
   return {
     slice: report.slice,
     search: report.slice === "donors" ? input.params.filters.search : null,
     rows: report.rows.map((row) => {
       const anonymous = anonymousDonors.has(row.id);
       const groupId = `${report.slice}:${row.id}`;
+
       return {
         anonymous,
         revision: reportGroupRevision({
@@ -577,6 +616,7 @@ export async function buildAdminCrmExportGroups(input: ReportInput) {
 
 function donorHasAnonymousPreference(donor: DonorRow | undefined): boolean {
   const prefs = donor?.giving_preferences;
+
   return Boolean(
     prefs &&
     typeof prefs === "object" &&
@@ -593,6 +633,7 @@ async function fetchPostedGiftAnonymity(
   strict: boolean,
 ): Promise<Map<string, boolean>> {
   let result: Map<string, boolean>;
+
   try {
     result = await loadPostedGiftAnonymityForStaff(
       sessionClient,
@@ -606,12 +647,14 @@ async function fetchPostedGiftAnonymity(
         : "Failed to load posted gift anonymity flags.",
     );
   }
+
   if (strict && postedGiftIds.some((id) => !result.has(id))) {
     throw new ApiHttpError(
       500,
       "A posted gift anonymity record could not be resolved for export.",
     );
   }
+
   return result;
 }
 
@@ -623,10 +666,13 @@ async function fetchPostedReportGifts(
     dateFrom: params.filters.dateFrom?.slice(0, 10) ?? null,
     dateTo: params.filters.dateTo?.slice(0, 10) ?? null,
   });
+
   const byGift = new Map<string, ReportGift>();
+
   for (const line of lines) {
     const cents = Math.max(0, line.effective_amount_cents);
     const existing = byGift.get(line.posted_gift_id);
+
     if (existing) {
       existing.netAmountCents += cents;
       existing.lines.push({
@@ -652,6 +698,7 @@ async function fetchPostedReportGifts(
       });
     }
   }
+
   return [...byGift.values()].filter((gift) => gift.netAmountCents > 0);
 }
 
@@ -666,10 +713,12 @@ async function buildReport(
       input.tenantId,
       input.params,
     );
+
     return buildReportResponse(input.params, rows);
   }
 
   const donationLimit = input.maxDonations ?? CRM_REPORT_DONATION_LIMIT;
+
   const [{ complete: legacyComplete, donations }, allPostedGifts] =
     await Promise.all([
       fetchDonations(
@@ -680,31 +729,38 @@ async function buildReport(
       ),
       fetchPostedReportGifts(input.sessionClient, input.params),
     ]);
+
   const adjustments = await fetchAppliedAdjustments(
     input.sessionClient,
     input.tenantId,
     donations.map((donation) => donation.id),
   );
+
   const remainingLimit = Math.max(0, donationLimit - donations.length);
   const postedGifts = allPostedGifts.slice(0, remainingLimit);
+
   for (const gift of postedGifts) giftSets?.posted.add(gift.id);
   const complete = legacyComplete && allPostedGifts.length <= remainingLimit;
   const gifts = [...toReportGifts(donations, adjustments), ...postedGifts];
+
   const completeness: AdminCrmReportCompleteness = {
     complete,
     donationLimit,
     includedGiftCount: donations.length + postedGifts.length,
   };
+
   const respond = (aggregate: ReportAggregate) => {
     for (const [rowId, ids] of aggregate.giftIdsByRow) {
       giftSets?.byRow.set(rowId, ids);
     }
+
     return buildReportResponse(input.params, aggregate.rows, {
       completeness,
       distinctDonorCount: aggregate.distinctDonorCount,
       distinctGiftCount: aggregate.distinctGiftCount,
     });
   };
+
   const lines = gifts.flatMap((gift) => gift.lines);
 
   function recordLookupCompleteness(
@@ -712,6 +768,7 @@ async function buildReport(
     labels: ReadonlyMap<string, unknown>,
   ) {
     if (ids.every((id) => labels.has(id))) return;
+
     if (anonymousDonors)
       throw new ApiHttpError(
         500,
@@ -719,13 +776,17 @@ async function buildReport(
       );
     completeness.complete = false;
   }
+
   if (input.params.slice === "funds") {
     const ids = uniq(lines.map((line) => line.fundId));
+
     const labels = await loadReportLabels(ids, (chunk) =>
       fetchFundLabels(input.sessionClient, input.tenantId, chunk),
     );
+
     recordLookupCompleteness(ids, labels);
     const organizationOnly = input.params.filters.fundKind === "organization";
+
     return respond(
       aggregateGifts({
         getLabel: (id) =>
@@ -733,6 +794,7 @@ async function buildReport(
         getLineGroupId: (line) => line.fundId,
         getLineMetadata: (id) => {
           const fund = id ? labels.get(id) : undefined;
+
           return isOrganizationFund(fund)
             ? {
                 fundKind: "organization",
@@ -753,12 +815,15 @@ async function buildReport(
 
   if (input.params.slice === "missionaries") {
     const ids = uniq(lines.map((line) => line.missionaryId));
+
     const labels = await loadCrmMissionaryLabels(
       input.sessionClient,
       input.tenantId,
       ids,
     );
+
     recordLookupCompleteness(ids, labels);
+
     return respond(
       aggregateGifts({
         getLabel: (id) =>
@@ -771,28 +836,35 @@ async function buildReport(
   }
 
   const ids = uniq(gifts.map((gift) => gift.donorId));
+
   const donors = await loadReportLabels(ids, (chunk) =>
     fetchDonors(input.sessionClient, input.tenantId, chunk, true),
   );
+
   recordLookupCompleteness(ids, donors);
   const postedGiftIds = uniq(postedGifts.map((gift) => gift.id));
   const postedGiftIdSet = new Set(postedGiftIds);
   let visibleGifts = gifts;
+
   if (anonymousDonors) {
     const postedAnonymity = await fetchPostedGiftAnonymity(
       input.sessionClient,
       postedGiftIds,
       true,
     );
+
     for (const gift of gifts) {
       const isPosted = postedGiftIdSet.has(gift.id);
+
       const isGiftAnonymous = isPosted
         ? postedAnonymity.get(gift.id) !== false
         : gift.isAnonymous === true;
+
       if (gift.donorId && isGiftAnonymous) {
         anonymousDonors.add(gift.donorId);
       }
     }
+
     for (const donor of donors.values()) {
       if (donorHasAnonymousPreference(donor)) {
         anonymousDonors.add(donor.id);
@@ -804,16 +876,20 @@ async function buildReport(
       postedGiftIds,
       false,
     );
+
     visibleGifts = gifts.map((gift) => {
       if (!gift.donorId) return gift;
       const isPosted = postedGiftIdSet.has(gift.id);
+
       const isHidden = isPosted
         ? postedAnonymity.get(gift.id) !== false
         : gift.isAnonymous === true ||
           donorHasAnonymousPreference(donors.get(gift.donorId));
+
       return isHidden ? { ...gift, donorId: null } : gift;
     });
   }
+
   return respond(
     aggregateGifts({
       getGiftGroupId: (gift) => gift.donorId,
@@ -821,7 +897,9 @@ async function buildReport(
         if (!id) {
           return "Anonymous donor";
         }
+
         const donor = donors.get(id);
+
         return donor?.name ?? donor?.organization ?? "Unnamed donor";
       },
       getStatus: (id) => (id ? (donors.get(id)?.status ?? null) : null),
@@ -841,6 +919,7 @@ export function buildReportResponse(
   },
 ): AdminCrmReportResponse {
   const currencySummary = summarizeReportCurrencies(params.slice, rows);
+
   return {
     audit: {
       exportRequired: true,

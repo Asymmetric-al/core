@@ -37,10 +37,12 @@ export function useSupportNotificationPreferences(): UseSupportNotificationPrefe
       ),
     ...supportApiQueryDefaults,
   });
+
   const rows = React.useMemo<SupportNotificationPreferences[]>(
     () => query.data?.preferences ?? [],
     [query.data],
   );
+
   return {
     data: rows,
     for: (agentId) =>

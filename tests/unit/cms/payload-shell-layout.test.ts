@@ -29,6 +29,7 @@ describe("Payload Web Studio shell layout", () => {
       path.join(process.cwd(), "apps/admin/app/(payload)/layout.tsx"),
       "utf8",
     );
+
     const getPayloadMatch = /getPayload\(\{[\s\S]*?\}\)/.exec(source);
 
     expect(getPayloadMatch).not.toBeNull();
@@ -37,6 +38,7 @@ describe("Payload Web Studio shell layout", () => {
 
   it("does not force every Payload wrapper section to consume the first viewport", () => {
     const styles = readFileSync(PAYLOAD_STYLES_PATH, "utf8");
+
     const wrapperRuleBody =
       styles.match(/\\.payload-admin-wrapper\\s*{(?<body>[^}]*)}/)?.groups
         ?.body ?? "";

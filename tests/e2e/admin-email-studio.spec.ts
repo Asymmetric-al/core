@@ -23,6 +23,7 @@ async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
   const roles = getDemoRoleMap(await availability.json()) ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
@@ -32,6 +33,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }
@@ -63,6 +65,7 @@ test.describe("Admin Email Studio", () => {
             templates: savedTemplate ? [savedTemplate] : [],
           }),
         });
+
         return;
       }
 
@@ -77,6 +80,7 @@ test.describe("Admin Email Studio", () => {
           defaultSubject?: string | null;
           defaultPreheader?: string | null;
         };
+
         saveRequests.push(payload);
         expect(payload.builder).toBe("react_email");
         expect(payload.htmlContent.length).toBeGreaterThan(0);
@@ -110,6 +114,7 @@ test.describe("Admin Email Studio", () => {
             version: { id: "version_1", version: 1 },
           }),
         });
+
         return;
       }
 
@@ -125,6 +130,7 @@ test.describe("Admin Email Studio", () => {
           text: string;
           toEmail: string;
         };
+
         testSendRequests.push(payload);
         expect(payload.builder).toBe("react_email");
         expect(payload.toEmail).toBe("qa@example.com");
@@ -170,9 +176,11 @@ test.describe("Admin Email Studio", () => {
     await page.keyboard.press("Escape");
 
     await saveButton.click();
+
     const saveDialog = page.getByRole("dialog", {
       name: "Save email template",
     });
+
     await expect(saveDialog).toBeVisible();
     await saveDialog
       .getByLabel(/Template name/i)

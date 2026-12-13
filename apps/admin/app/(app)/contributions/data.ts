@@ -39,6 +39,7 @@ function boneyardRow(
   const amountGross = row.amountGross ?? row.amount;
   const receiptSent = row.receiptSent;
   const receiptStatus = row.receiptStatus ?? (receiptSent ? "sent" : "pending");
+
   return {
     shared: row.shared ?? {
       donationId: row.id,

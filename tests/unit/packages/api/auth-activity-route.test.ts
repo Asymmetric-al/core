@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ rpc: vi.fn(), bearer: vi.fn() }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({ rpc: h.rpc }),
 }));
+
 vi.mock("../../../../packages/auth/staff-bearer-session", () => ({
   readBearerStaffSession: h.bearer,
 }));
@@ -138,6 +140,7 @@ describe.each([
         authorization: "Basic sample",
       }),
     );
+
     expect(response.status).toBe(200);
     expect(h.rpc).toHaveBeenCalledWith("check_staff_session", {
       p_tenant_id: null,
@@ -148,18 +151,22 @@ describe.each([
 
   it("keeps 503 when the provider cannot check a bearer", async () => {
     h.bearer.mockResolvedValue({ state: "unavailable" });
+
     const response = await handler(
       request(_method, { authorization: "Bearer token" }),
     );
+
     expect(response.status).toBe(503);
     expect(h.bearer).toHaveBeenCalledWith("token", null, false);
   });
 
   it("still refuses a bearer the provider rejects, as before", async () => {
     h.bearer.mockResolvedValue({ state: "expired" });
+
     const response = await handler(
       request(_method, { authorization: "Bearer token" }),
     );
+
     expect(response.status).toBe(401);
     expect(h.bearer).toHaveBeenCalledWith("token", null, false);
   });
@@ -172,9 +179,11 @@ describe.each([
       proof: null,
       deadlines: { idleEndsAt, endsAt, checkedAt },
     });
+
     const response = await handler(
       request(_method, { authorization: "Bearer token" }),
     );
+
     await expect(response.json()).resolves.toEqual({
       idleEndsAt,
       endsAt,

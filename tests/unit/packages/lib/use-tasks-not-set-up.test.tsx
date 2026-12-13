@@ -8,6 +8,7 @@ import { useTasks, type Task } from "@asym/lib/hooks/use-tasks";
 vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
   useAuth: () => ({ profile: { id: "missionary-test" } }),
 }));
+
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 afterEach(() => {
@@ -45,6 +46,7 @@ it("a task change or removal that meets the not-set-up answer turns the page to 
           ),
     ),
   );
+
   for (const change of [
     (view: ReturnType<typeof useTasks>) => view.completeTask(TASK.id),
     (view: ReturnType<typeof useTasks>) => view.reopenTask(TASK.id),

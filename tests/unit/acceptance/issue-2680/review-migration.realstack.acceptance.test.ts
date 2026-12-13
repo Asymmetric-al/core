@@ -46,6 +46,7 @@ describe.skipIf(!ADMIN_URL)(
     it("B-115 and reads.10: a restriction open while the migration starts commits first, and every post that existed starts approved with its author, the restricted worker's withheld", async () => {
       const restrictor = new pg.Client({ connectionString: replay.url });
       const migrator = new pg.Client({ connectionString: replay.url });
+
       try {
         await restrictor.connect();
         await migrator.connect();
@@ -56,6 +57,7 @@ describe.skipIf(!ADMIN_URL)(
           "update public.parties set security_level = 'restricted', public_alias = 'Cedar' where id = $1",
           [id.pM2],
         );
+
         const migrated = migrator
           .query(readFileSync(migration("_wp7_1_review"), "utf8"))
           .then(
@@ -63,14 +65,17 @@ describe.skipIf(!ADMIN_URL)(
             (e: { code?: string; message?: string }) =>
               `${e.code} ${e.message}`,
           );
+
         const observer = await replay.db();
         await waitsOn(observer, migratorPid, restrictorPid);
         await restrictor.query("commit");
         expect(await migrated).toBe("done");
+
         const rows = await replay.rows(
           "select title, review_state, author_user_id, worker_withheld from public.posts where tenant_id = $1 order by title",
           [id.TA],
         );
+
         expect(rows).toEqual([
           {
             title: "Before review",

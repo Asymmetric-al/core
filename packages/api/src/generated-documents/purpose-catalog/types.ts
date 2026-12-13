@@ -17,6 +17,7 @@ export const DOCUMENT_PURPOSE_LANES = [
   "governed_business",
   "general_custom",
 ] as const;
+
 export type DocumentPurposeLane = (typeof DOCUMENT_PURPOSE_LANES)[number];
 
 export const LEGAL_ISSUER_REQUIREMENTS = [
@@ -24,15 +25,18 @@ export const LEGAL_ISSUER_REQUIREMENTS = [
   "verified_us_issuer",
   "active_ca_registered_charity_issuer",
 ] as const;
+
 export type LegalIssuerRequirement = (typeof LEGAL_ISSUER_REQUIREMENTS)[number];
 
 export const OUTPUT_POLICIES = [
   "accessible-v1",
   "accessible-archive-v1",
 ] as const;
+
 export type OutputPolicy = (typeof OUTPUT_POLICIES)[number];
 
 export const REVIEW_FLOORS = ["standard", "protected"] as const;
+
 export type ReviewFloor = (typeof REVIEW_FLOORS)[number];
 
 export const PURPOSE_PREDICATES = [
@@ -43,6 +47,7 @@ export const PURPOSE_PREDICATES = [
   "is_option",
   "is_not_option",
 ] as const;
+
 export type PurposePredicate = (typeof PURPOSE_PREDICATES)[number];
 
 export const DOCUMENT_PURPOSE_KEYS = [
@@ -58,6 +63,7 @@ export const DOCUMENT_PURPOSE_KEYS = [
   "pledge.statement",
   "custom.business_document",
 ] as const;
+
 export type DocumentPurposeKey = (typeof DOCUMENT_PURPOSE_KEYS)[number];
 
 export type DocumentPurposeVersion = 1;
@@ -89,6 +95,7 @@ export const US_CASE_IDS = [
   "us.qcd@1",
   "us.corrected@1",
 ] as const;
+
 export type UsCaseId = (typeof US_CASE_IDS)[number];
 
 export const CA_CASE_IDS = [
@@ -98,9 +105,11 @@ export const CA_CASE_IDS = [
   "ca.advantage.split@1",
   "ca.replacement@1",
 ] as const;
+
 export type CaCaseId = (typeof CA_CASE_IDS)[number];
 
 export type DocumentCaseId = CaCaseId | UsCaseId;
+
 export const DOCUMENT_CASE_IDS = [...US_CASE_IDS, ...CA_CASE_IDS] as const;
 
 export const STRUCTURED_BLOCK_IDS = [
@@ -121,6 +130,7 @@ export const STRUCTURED_BLOCK_IDS = [
   "official_block@1",
   "signer_block@1",
 ] as const;
+
 export type StructuredBlockId = (typeof STRUCTURED_BLOCK_IDS)[number];
 
 /**
@@ -147,6 +157,7 @@ export const PURPOSE_LAUNCH_GATES = [
   "phase13_purpose_privacy_proof",
   "phase14_recognition_subject_proof",
 ] as const;
+
 export type PurposeLaunchGate = (typeof PURPOSE_LAUNCH_GATES)[number];
 
 export type PurposeLaunchState =
@@ -162,6 +173,7 @@ export const FIXTURE_CLASSES = [
   "accessibility",
   "failure",
 ] as const;
+
 export type FixtureClass = (typeof FIXTURE_CLASSES)[number];
 
 export const RELEASE_EVIDENCE_CLASSES = [
@@ -173,6 +185,7 @@ export const RELEASE_EVIDENCE_CLASSES = [
   "load",
   "operational",
 ] as const;
+
 export type ReleaseEvidenceClass = (typeof RELEASE_EVIDENCE_CLASSES)[number];
 
 export type PublicReferencePolicy =
@@ -260,6 +273,7 @@ export const PURPOSE_AVAILABILITY_STATES = [
   "dark",
   "absent",
 ] as const;
+
 export type PurposeAvailabilityState =
   (typeof PURPOSE_AVAILABILITY_STATES)[number];
 
@@ -276,6 +290,7 @@ export const PURPOSE_AVAILABILITY_CAUSE_CODES = [
   "launch_gate_unmet",
   "data_view_not_registered",
 ] as const;
+
 export type PurposeAvailabilityCauseCode =
   (typeof PURPOSE_AVAILABILITY_CAUSE_CODES)[number];
 
@@ -313,6 +328,7 @@ export const DOCUMENT_QUALIFICATION_OUTCOMES = [
   "expired",
   "revoked",
 ] as const;
+
 export type DocumentQualificationOutcome =
   (typeof DOCUMENT_QUALIFICATION_OUTCOMES)[number];
 

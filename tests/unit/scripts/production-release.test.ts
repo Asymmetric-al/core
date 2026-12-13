@@ -12,8 +12,10 @@ import {
 const linux = process.platform !== "win32";
 const DISCIPLINE = ["run", "verify:deployment-discipline"];
 const PROFILE = ["run", "ci:preflight", "--", "--full"];
+
 const pushes = (calls: string[][]) =>
   calls.filter((args) => args.includes("push"));
+
 const impactOf = (commit: string) => [
   "diff",
   "--name-only",

@@ -18,6 +18,7 @@ import { installDemoSessionInBrowser } from "./helpers/install-demo-session";
 
 const TEST_IMAGE_PATH = path.join(__dirname, "fixtures", "test-image.png");
 const AUTH_OPTIONAL_SUITES = new Set(["Backend Image Processing"]);
+
 /** The product contract at packages/ui/components/primitives/image-upload.tsx (acceptTypes). */
 const ACCEPTED_TYPES = [
   ["JPEG", "image/jpeg"],
@@ -57,6 +58,7 @@ async function openAvatarCropper(page: Page) {
 
   const dialog = page.getByRole("dialog", { name: "Crop Image" });
   await expect(dialog).toBeVisible({ timeout: 5000 });
+
   return dialog;
 }
 
@@ -68,13 +70,17 @@ async function observeAvatar(page: Page) {
       has: page.getByRole("heading", { name: "Photo", exact: true }),
     })
     .locator('[data-slot="avatar"]');
+
   await expect(trigger).toBeVisible();
 
   const image = trigger.locator("img");
+
   const src =
     (await image.count()) > 0 ? await image.first().getAttribute("src") : null;
+
   const text = ((await trigger.textContent()) ?? "").trim();
   expect(src || text, "the avatar shows an image or initials").toBeTruthy();
+
   return { src, text };
 }
 
@@ -84,11 +90,13 @@ async function getDemoAuthState(
   if (demoAuthState) return demoAuthState;
 
   const availabilityRes = await request.get("/api/auth/demo-account");
+
   if (!availabilityRes.ok()) {
     demoAuthState = {
       available: false,
       reason: `Demo auth availability check failed (${availabilityRes.status()})`,
     };
+
     return demoAuthState;
   }
 
@@ -96,15 +104,18 @@ async function getDemoAuthState(
     roles?: Partial<Record<"donor", boolean>>;
     availableRoles?: Partial<Record<"donor", boolean>>;
   };
+
   if (!getDemoRoleMap(payload)?.donor) {
     demoAuthState = {
       available: false,
       reason: "Demo donor account is not available for E2E.",
     };
+
     return demoAuthState;
   }
 
   demoAuthState = { available: true };
+
   return demoAuthState;
 }
 
@@ -117,17 +128,20 @@ const requireDemoSetup = requireSetupUnder(
 
 test.beforeEach(async ({ page }, testInfo) => {
   const suiteName = testInfo.titlePath[1] ?? "";
+
   if (AUTH_OPTIONAL_SUITES.has(suiteName)) {
     return;
   }
 
   const authState = await getDemoAuthState(page.request);
+
   if (!authState.available) {
     requireDemoSetup(authState.reason);
   }
 
   // Same-origin fetch + credentials so Set-Cookie applies to the browser context.
   const { ok, status } = await installDemoSessionInBrowser(page, "donor");
+
   if (!ok) {
     requireDemoSetup(`Demo donor session install failed (${status})`);
   }
@@ -197,6 +211,7 @@ test.describe("Image Upload and Crop Flow", () => {
     const uploadButton = page.getByRole("button", {
       name: /upload photo|change photo/i,
     });
+
     await expect(uploadButton).toBeEnabled();
 
     const removeButton = page.getByRole("button", { name: /remove/i });
@@ -229,12 +244,14 @@ test.describe("Image Upload and Crop Flow", () => {
     const imageBase64 = fs.readFileSync(TEST_IMAGE_PATH).toString("base64");
     // The ImageUpload root (the file input's parent) owns the drag handlers.
     const uploadRoot = page.locator('input[type="file"]').first().locator("..");
+
     const dataTransfer = await page.evaluateHandle((base64) => {
       const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
       const transfer = new DataTransfer();
       transfer.items.add(
         new File([bytes], "test-image.png", { type: "image/png" }),
       );
+
       return transfer;
     }, imageBase64);
 
@@ -270,6 +287,7 @@ test.describe("Image Upload Validation", () => {
     const fileInput = page.locator('input[type="file"]').first();
     const acceptAttr = await fileInput.getAttribute("accept");
     expect(acceptAttr, "the file input has an accept attribute").not.toBeNull();
+
     const accepted = (acceptAttr ?? "")
       .split(",")
       .map((type) => type.trim())
@@ -280,6 +298,7 @@ test.describe("Image Upload Validation", () => {
         expect.soft(accepted, `${label} is accepted`).toContain(type);
       });
     }
+
     expect([...accepted].sort()).toEqual(
       ACCEPTED_TYPES.map(([, type]) => type).sort(),
     );

@@ -27,6 +27,7 @@ async function readFailure(response: Response, fallback: string) {
   const payload = (await response.json().catch(() => null)) as {
     error?: string;
   } | null;
+
   return new OrganizationFundsRequestError(
     payload?.error ?? `${fallback} (${response.status})`,
     response.status,
@@ -38,9 +39,12 @@ async function fetchSummary(
   signal: AbortSignal,
 ): Promise<OrganizationFundsSummaryResponse> {
   const searchParams = new URLSearchParams();
+
   if (period.dateFrom) searchParams.set("dateFrom", period.dateFrom);
+
   if (period.dateTo) searchParams.set("dateTo", period.dateTo);
   const query = searchParams.toString();
+
   const response = await ownApiFetch(
     `/api/admin/organization-funds/summary${query ? `?${query}` : ""}`,
     {
@@ -49,9 +53,11 @@ async function fetchSummary(
       signal,
     },
   );
+
   if (!response.ok) {
     throw await readFailure(response, "Failed to load organization funds");
   }
+
   return (await response.json()) as OrganizationFundsSummaryResponse;
 }
 
@@ -64,6 +70,7 @@ async function fetchGifts(
   signal: AbortSignal,
 ): Promise<OrganizationFundGiftsResponse> {
   const query = fundId ? `?${new URLSearchParams({ fundId })}` : "";
+
   const response = await ownApiFetch(
     `/api/admin/organization-funds/gifts${query}`,
     {
@@ -72,9 +79,11 @@ async function fetchGifts(
       signal,
     },
   );
+
   if (!response.ok) {
     throw await readFailure(response, "Failed to load the fund's gifts");
   }
+
   return (await response.json()) as OrganizationFundGiftsResponse;
 }
 
@@ -82,6 +91,7 @@ function retryServerFailures(failureCount: number, error: unknown) {
   if (error instanceof OrganizationFundsRequestError && error.status < 500) {
     return false;
   }
+
   return failureCount < 3;
 }
 
@@ -90,6 +100,7 @@ export function useOrganizationFundGifts(
 ) {
   const enabled = selection !== null;
   const fundId = selection?.fundId ?? null;
+
   const query = useQuery({
     queryKey: [...GIFTS_QUERY_KEY, fundId ?? "all"],
     queryFn: ({ signal }) => fetchGifts(fundId, signal),
@@ -99,6 +110,7 @@ export function useOrganizationFundGifts(
     retry: retryServerFailures,
     staleTime: 30_000,
   });
+
   const error = enabled && query.error instanceof Error ? query.error : null;
 
   return {
@@ -117,6 +129,7 @@ export function useOrganizationFundsSummary(
   options: { enabled?: boolean } = {},
 ) {
   const { dateFrom, dateTo } = period;
+
   const query = useQuery({
     queryKey: [...SUMMARY_QUERY_KEY, { dateFrom, dateTo }],
     queryFn: ({ signal }) => fetchSummary({ dateFrom, dateTo }, signal),

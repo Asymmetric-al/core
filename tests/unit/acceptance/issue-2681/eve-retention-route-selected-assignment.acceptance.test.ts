@@ -9,6 +9,7 @@ vi.mock("next/headers", () => ({
     throw new Error("an API request carries its own headers");
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({
     client: new Proxy(
@@ -22,6 +23,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
     error: null,
   }),
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
@@ -30,6 +32,7 @@ const SUPABASE_URL = "https://example.supabase.co";
 const ORG = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000e2e50";
 const HOLD = "00000000-0000-4000-8000-0000000e2e5f";
+
 const FLAGGED: E2EAuthMembership = {
   id: "00000000-0000-4000-8000-0000000e2e51",
   tenantId: ORG,
@@ -37,6 +40,7 @@ const FLAGGED: E2EAuthMembership = {
   staffRole: "development",
   isTenantAdmin: true,
 };
+
 const UNFLAGGED: E2EAuthMembership = {
   ...FLAGGED,
   id: "00000000-0000-4000-8000-0000000e2e52",
@@ -51,6 +55,7 @@ const ENV_KEYS = [
   "E2E_AUTH_SECRET",
   "E2E_AUTH_ALLOWED_SUPABASE_REFS",
 ] as const;
+
 const savedEnv = Object.fromEntries(
   ENV_KEYS.map((key) => [key, process.env[key]]),
 );
@@ -71,10 +76,13 @@ beforeEach(() => {
     "fetch",
     async (input: RequestInfo | URL, init: RequestInit = {}) => {
       const url = String(input instanceof Request ? input.url : input);
+
       const headers = new Headers(
         init.headers ?? (input instanceof Request ? input.headers : undefined),
       );
+
       const path = new URL(url).pathname;
+
       if (headers.get("authorization") === "Bearer verified-unit-session") {
         if (path === "/auth/v1/user")
           return Response.json({
@@ -82,9 +90,12 @@ beforeEach(() => {
             aud: "authenticated",
             email: "staff@example.test",
           });
+
         if (path === "/rest/v1/profiles") return Response.json({ id: USER });
+
         if (path === "/rest/v1/rpc/platform_operator_session")
           return Response.json({ operator_id: USER });
+
         if (path === "/rest/v1/rpc/current_user_assignments")
           return Response.json(
             [FLAGGED, UNFLAGGED].map((row) => ({
@@ -98,12 +109,16 @@ beforeEach(() => {
             })),
           );
       }
+
       if (url.startsWith(`${SUPABASE_URL}/rest/v1/`)) {
         dataApi.push({ url, headers });
+
         if (path === "/rest/v1/rpc/set_eve_retention_hold")
           return Response.json({ holdId: HOLD });
+
         return Response.json([]);
       }
+
       return Response.json({ message: "not served here" }, { status: 404 });
     },
   );
@@ -112,6 +127,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.resetModules();
+
   for (const key of ENV_KEYS) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
@@ -121,6 +137,7 @@ afterEach(() => {
 async function setHold(assignment: E2EAuthMembership) {
   const { POST } =
     await import("../../../../packages/api/src/eve/retention/route");
+
   return POST(
     new NextRequest("http://localhost:3030/api/admin/eve/retention", {
       method: "POST",

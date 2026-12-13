@@ -44,6 +44,7 @@ const inviteMemberBodySchema = z
         message: "Select a staff sub-role.",
       });
     }
+
     if (value.role === "missionary" && value.staffRole) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -51,6 +52,7 @@ const inviteMemberBodySchema = z
         message: "Missionary invitations do not carry a staff sub-role.",
       });
     }
+
     if (value.role === "missionary" && value.isTenantAdmin) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -70,6 +72,7 @@ const invitationFields = {
   staff_role: z.string().nullable(),
   is_tenant_admin: z.boolean(),
 };
+
 const preparedInvitation = z.discriminatedUnion("outcome", [
   z.object({
     ...invitationFields,
@@ -128,21 +131,26 @@ function isMissingInvitationListReader(error: {
 export const GET = withOperation(
   async ({ auth: ctx, sessionClient }) => {
     const client = sessionClient as unknown as InvitationsRpcClient;
+
     let { data, error } = await client.rpc(
       "tenant_membership_invitations_list",
       {
         p_tenant_id: ctx.tenantId,
       },
     );
+
     if (error && isMissingInvitationListReader(error)) {
       ({ data, error } = await client.rpc("tenant_membership_invitations", {
         p_tenant_id: ctx.tenantId,
       }));
     }
+
     if (error) {
       const staffRefusal = databaseStaffRefusal(error);
+
       if (staffRefusal) return staffRefusal;
       const status = error.code === "42501" ? 403 : 500;
+
       return NextResponse.json(
         {
           error:
@@ -156,6 +164,7 @@ export const GET = withOperation(
         },
       );
     }
+
     return NextResponse.json(
       { invitations: data ?? [] },
       { status: 200, headers: INVITATION_RESPONSE_HEADERS },
@@ -167,6 +176,7 @@ export const GET = withOperation(
 export const POST = withOperation(
   async ({ auth: ctx, request, sessionClient }) => {
     let rawBody: unknown;
+
     try {
       rawBody = await ensureJsonBody(request);
     } catch (error) {
@@ -176,6 +186,7 @@ export const POST = withOperation(
           { status: error.status, headers: INVITATION_RESPONSE_HEADERS },
         );
       }
+
       return NextResponse.json(
         { error: "Invalid JSON body" },
         { status: 400, headers: INVITATION_RESPONSE_HEADERS },
@@ -183,6 +194,7 @@ export const POST = withOperation(
     }
 
     const parsed = inviteMemberBodySchema.safeParse(rawBody);
+
     if (!parsed.success) {
       return NextResponse.json(
         {
@@ -200,6 +212,7 @@ export const POST = withOperation(
       );
 
     const client = sessionClient as unknown as InvitationsRpcClient;
+
     const { data, error } = await client.rpc("create_member_invitation", {
       p_tenant_id: ctx.tenantId,
       p_issuance_key: parsed.data.issuanceKey,
@@ -214,7 +227,9 @@ export const POST = withOperation(
 
     if (error || !data) {
       const staffRefusal = databaseStaffRefusal(error);
+
       if (staffRefusal) return staffRefusal;
+
       const status =
         error?.code === "42501"
           ? 403
@@ -223,6 +238,7 @@ export const POST = withOperation(
             : error?.code === "22023" || error?.code === "22004"
               ? 400
               : 503;
+
       return NextResponse.json(
         {
           error:
@@ -231,7 +247,9 @@ export const POST = withOperation(
         { status, headers: INVITATION_RESPONSE_HEADERS },
       );
     }
+
     const result = preparedInvitation.safeParse(data);
+
     if (
       !result.success ||
       result.data.tenant_id !== ctx.tenantId ||
@@ -242,6 +260,7 @@ export const POST = withOperation(
         { status: 503, headers: INVITATION_RESPONSE_HEADERS },
       );
     const entry = result.data;
+
     const invitation = {
       invitation_id: entry.invitation_id,
       tenant_id: entry.tenant_id,
@@ -250,14 +269,17 @@ export const POST = withOperation(
       staff_role: entry.staff_role,
       is_tenant_admin: entry.is_tenant_admin,
     };
+
     if (entry.outcome === "queued") {
       const ref = {
         id: entry.dispatch_id,
         tenantId: entry.tenant_id,
         invitationId: entry.invitation_id,
       };
+
       after(() => handOffMemberInvitation(ref));
     }
+
     const answer =
       entry.outcome === "handoff"
         ? {
@@ -271,6 +293,7 @@ export const POST = withOperation(
               ),
           }
         : { invitation, delivery: entry.outcome };
+
     return NextResponse.json(answer, {
       status: 201,
       headers: INVITATION_RESPONSE_HEADERS,

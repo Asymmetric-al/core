@@ -50,6 +50,7 @@ import {
 import type { CarouselApi } from "../../../../packages/ui/components/shadcn/carousel";
 
 vi.mock("@asym/ui/hooks", () => ({ useIsMobile: () => false }));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -153,6 +154,7 @@ describe("shared Base UI composition", () => {
     const picker = vi
       .spyOn(HTMLInputElement.prototype, "click")
       .mockImplementation(() => undefined);
+
     render(
       <ImageUpload onChange={() => undefined}>
         <Button onClick={(event) => event.preventBaseUIHandler()}>
@@ -167,9 +169,11 @@ describe("shared Base UI composition", () => {
 
   it("preserves sidebar render state and refs through tooltip composition", () => {
     const ref = createRef<HTMLButtonElement>();
+
     const renderTarget = vi.fn((props, state) => (
       <button {...props} data-render-size={state.size} />
     ));
+
     render(
       <SidebarProvider>
         <SidebarMenuButton

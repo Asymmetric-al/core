@@ -43,6 +43,7 @@ const USER = {
 function fakeAuthFetch(options: { rejectExchange?: boolean } = {}) {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = input instanceof Request ? input.url : input.toString();
+
     if (url.includes("/auth/v1/token")) {
       return Response.json(
         options.rejectExchange
@@ -60,6 +61,7 @@ function fakeAuthFetch(options: { rejectExchange?: boolean } = {}) {
         { status: options.rejectExchange ? 404 : 200 },
       );
     }
+
     throw new Error(`Unexpected request from the recovery callback: ${url}`);
   });
 }

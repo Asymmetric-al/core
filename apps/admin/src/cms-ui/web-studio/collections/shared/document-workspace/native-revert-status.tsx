@@ -16,6 +16,7 @@ export function NativeRevertToPublished() {
 
   const changed =
     Boolean(hasPublishedDoc) && (unpublishedVersionCount ?? 0) > 0;
+
   if (
     !changed ||
     isTrashed ||

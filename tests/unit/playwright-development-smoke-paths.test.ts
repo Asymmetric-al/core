@@ -15,12 +15,14 @@ const mutations = vi.hoisted(() => ({
   mkdir: vi.fn(),
   write: vi.fn(),
 }));
+
 vi.mock("node:fs", async (importOriginal) => ({
   ...(await importOriginal<typeof Fs>()),
   rmSync: mutations.remove,
   mkdirSync: mutations.mkdir,
   writeFileSync: mutations.write,
 }));
+
 const realFs = await vi.importActual<typeof Fs>("node:fs");
 
 afterEach(() => vi.restoreAllMocks());
@@ -36,6 +38,7 @@ function fixture() {
   );
   realFs.symlinkSync(root, join(workspace, "alias"), "junction");
   const cwd = vi.spyOn(process, "cwd").mockReturnValue(workspace);
+
   return {
     root,
     workspace,
@@ -69,8 +72,10 @@ describe("smoke artifact canonical path safety", () => {
     "rejects %s through an existing symlink before requesting removal",
     (kind) => {
       const setup = fixture();
+
       try {
         const { root, workspace } = setup;
+
         const cases = {
           "output-equals-workspace": [
             join(root, "report"),
@@ -93,6 +98,7 @@ describe("smoke artifact canonical path safety", () => {
             join(workspace, "alias", "new-report", "output"),
           ],
         };
+
         const [report, output] = cases[kind];
         expect(() => runReporter(report!, output!)).toThrow(
           "Smoke report and test-output directories must be separate run directories.",
@@ -106,6 +112,7 @@ describe("smoke artifact canonical path safety", () => {
 
   it("permits separate new run directories through a resolved parent", () => {
     const setup = fixture();
+
     try {
       expect(
         assertSmokeArtifactDirectories(join(setup.workspace, "new-report"), [
@@ -123,6 +130,7 @@ describe("smoke artifact canonical path safety", () => {
 
   it("rejects a dangling symlink instead of treating it as a new parent", () => {
     const setup = fixture();
+
     try {
       const dangling = join(setup.workspace, "dangling");
       realFs.symlinkSync(join(setup.root, "missing"), dangling, "junction");
@@ -137,11 +145,14 @@ describe("smoke artifact canonical path safety", () => {
 
   it("rejects an output rebound to the workspace before final cleanup", () => {
     const setup = fixture();
+
     try {
       const output = join(setup.workspace, "new-output");
+
       const reporter = new SafeReporter({
         outputFolder: join(setup.workspace, "report"),
       });
+
       reporter.onBegin(
         { projects: [{ outputDir: output }] } as FullConfig,
         { allTests: () => [] } as unknown as Suite,

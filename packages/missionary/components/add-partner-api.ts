@@ -50,14 +50,17 @@ async function submit(
     },
     body: JSON.stringify(toPartnerCommandBody(values)),
   });
+
   if (response.status >= 400 && response.status < 500) {
     submissionKeys.delete(intent);
   }
+
   if (!response.ok) {
     throw new AddPartnerRefused(response.status, await refusalCode(response));
   }
 
   const payload = (await response.json()) as Partial<AddedPartner> | null;
+
   if (
     typeof payload?.donorId !== "string" ||
     typeof payload.partyId !== "string" ||
@@ -66,7 +69,9 @@ async function submit(
   ) {
     throw new TypeError("Add Partner answered without the stored partner");
   }
+
   submissionKeys.delete(intent);
+
   return {
     donorId: payload.donorId,
     partyId: payload.partyId,
@@ -77,12 +82,16 @@ async function submit(
 export function addPartner(values: PartnerFormValues): Promise<AddedPartner> {
   const intent = partnerIntent(values);
   const running = inFlight.get(intent);
+
   if (running) {
     return running;
   }
+
   const request = submit(intent, values).finally(() => {
     inFlight.delete(intent);
   });
+
   inFlight.set(intent, request);
+
   return request;
 }

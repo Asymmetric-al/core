@@ -72,6 +72,7 @@ const STAGED_UPDATED_AT = "2026-12-01T07:15:30.123456+00:00";
 function makeTableChain(result: { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {};
   const returnChain = () => chain;
+
   for (const method of [
     "select",
     "eq",
@@ -85,10 +86,12 @@ function makeTableChain(result: { data: unknown; error: unknown }) {
   ]) {
     chain[method] = vi.fn(returnChain);
   }
+
   chain.maybeSingle = vi.fn().mockResolvedValue(result);
   chain.single = vi.fn().mockResolvedValue(result);
   chain.then = (resolve: (v: unknown) => unknown) =>
     Promise.resolve(result).then(resolve);
+
   return chain;
 }
 
@@ -99,6 +102,7 @@ function makeAdminStub(options: {
 }) {
   const auditInserts: Array<Record<string, unknown>> = [];
   const correctionInserts: Array<Record<string, unknown>> = [];
+
   const stagedRow = {
     id: STAGED_GIFT_ID,
     donation_id: DONATION_ID,
@@ -110,6 +114,7 @@ function makeAdminStub(options: {
     twenty_record_id: null,
     updated_at: STAGED_UPDATED_AT,
   };
+
   const donationRow = {
     id: DONATION_ID,
     tenant_id: TENANT_ID,
@@ -159,12 +164,15 @@ function makeAdminStub(options: {
           error: null,
         });
       }
+
       if (table === "donations") {
         return makeTableChain({ data: donationRow, error: null });
       }
+
       if (table === "staged_gifts") {
         return makeTableChain({ data: stagedRow, error: null });
       }
+
       if (table === "donors") {
         return makeTableChain({
           data: {
@@ -180,34 +188,43 @@ function makeAdminStub(options: {
           error: null,
         });
       }
+
       if (table === "contribution_operation_audit_events") {
         const chain = makeTableChain({
           data: [],
           error: null,
         });
+
         chain.insert = vi.fn((payload: Record<string, unknown>) => {
           auditInserts.push(payload);
+
           return makeTableChain({
             data: { id: "audit-1" },
             error: null,
           });
         });
+
         return chain;
       }
+
       if (table === "contribution_corrections") {
         const chain = makeTableChain({
           data: [],
           error: null,
         });
+
         chain.insert = vi.fn((payload: Record<string, unknown>) => {
           correctionInserts.push(payload);
+
           return makeTableChain({
             data: { id: "corr-1" },
             error: null,
           });
         });
+
         return chain;
       }
+
       if (table === "contribution_correction_requests") {
         if (options.pendingRequest) {
           return makeTableChain({
@@ -215,8 +232,10 @@ function makeAdminStub(options: {
             error: null,
           });
         }
+
         return makeTableChain({ data: [], error: null });
       }
+
       if (table === "contribution_notification_policies") {
         return makeTableChain({
           data: {
@@ -225,9 +244,11 @@ function makeAdminStub(options: {
           error: null,
         });
       }
+
       if (table === "tenant_stripe_keys") {
         return makeTableChain({ data: null, error: null });
       }
+
       return makeTableChain({ data: [], error: null });
     }),
     rpc: vi.fn(async (fn: string) =>
@@ -274,15 +295,18 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         },
         paymentStatus: "completed",
       });
+
       const approve = entries.find(
         (entry) => entry.actionType === "approve_staged_gift",
       );
+
       expect(approve).toMatchObject({
         available: true,
         blockedReason: null,
         nextStep: null,
       });
     }
+
     expect(OPERATION_DEFINITIONS.approve_staged_gift.title).toBe(
       "Approve and post gift",
     );
@@ -315,7 +339,9 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         data: null,
         error: { code: "42501", message: "forbidden" },
       });
+
     const sessionClient = { rpc } as unknown as RequestSessionClient;
+
     const withSession = createContributionActionDependencies(admin, {
       sessionClient,
     });
@@ -364,6 +390,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
       idempotencyKey: "relink-key",
       reason: "Merged duplicate donor record",
     });
+
     expect(rpc).toHaveBeenNthCalledWith(3, "relink_staged_gift_donor", {
       p_tenant_id: TENANT_ID,
       p_staged_gift_id: STAGED_GIFT_ID,
@@ -396,6 +423,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
+
     mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
     mocks.requestCarriesSupabaseSession.mockReturnValue(false);
 
@@ -425,6 +453,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
           },
         ),
       );
+
       expect(response.status).toBe(401);
       const json = (await response.json()) as { code?: string };
       expect(json.code).toBe("SESSION_REQUIRED");
@@ -434,10 +463,12 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
 
   it("executes POST approve_staged_gift via caller session RPC and records posted audit status", async () => {
     const { client: admin, auditInserts } = makeAdminStub({});
+
     const rpc = vi.fn().mockResolvedValue({
       data: { posted_gift_id: "posted-1", duplicate: false },
       error: null,
     });
+
     mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
     mocks.createRequestSessionClient.mockResolvedValue({ rpc });
 
@@ -483,10 +514,12 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
     const { client: admin } = makeAdminStub({
       approvalMode: "no_approval_required",
     });
+
     const rpc = vi.fn().mockResolvedValue({
       data: { staged_gift_id: STAGED_GIFT_ID, donor_id: NEW_DONOR_ID },
       error: null,
     });
+
     mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
     mocks.createRequestSessionClient.mockResolvedValue({ rpc });
 
@@ -553,6 +586,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         created_at: "2026-12-01T07:05:00.000Z",
         updated_at: "2026-12-01T07:05:00.000Z",
       };
+
       const { client: admin } = makeAdminStub({ pendingRequest });
       mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
       mocks.requestCarriesSupabaseSession.mockReturnValue(true);
@@ -571,6 +605,7 @@ describe("WP8b PR 2b contribution operations posting and relink commands", () =>
         ),
         { params: Promise.resolve({ requestId: REQUEST_ID }) },
       );
+
       expect(refusedRes.status).toBe(501);
       expect(mocks.createRequestSessionClient).not.toHaveBeenCalled();
       expect(admin.from).not.toHaveBeenCalledWith(

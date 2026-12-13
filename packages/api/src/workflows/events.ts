@@ -24,6 +24,7 @@ const SENSITIVE_CONTEXT_KEY_PATTERN =
 
 const CONTEXT_KEY_WORD_PATTERN =
   /[A-Z]+(?=[vV][0-9])|[A-Z]?[a-z]+?(?=v[0-9])|[A-Z]+s(?![a-z])|[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
+
 const SIGNING_WORDS = new Set(["signed", "sas"]);
 const LOCATOR_WORD_PATTERN = /^(?:url|uri|link|href)s?$/;
 const SIGNED_LOCATOR_WORD_PATTERN = /^(?:signed|sas)(?:url|uri|link|href)s?$/;

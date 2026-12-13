@@ -70,15 +70,21 @@ import { readGuardReach } from "./guard-reach";
 import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 /** SQL builders; arguments are SQL literals (fixture UUIDs are interpolated as '<uuid>'). */
 const enter = (t: string) => `select tenant_guard.enter(${t}::uuid)`;
+
 const acq = (t: string, s: string) =>
   `select public.acquire_workflow_work_claim(p_tenant_id => ${t}, p_subject_type => 'acc2250', p_subject_id => '${s}', p_claimed_by => 'acc', p_ttl_seconds => 60) r`;
+
 const rel = (t: string, id: string) =>
   `select public.release_workflow_work_claim(p_tenant_id => ${t}, p_claim_id => '${id}', p_status => 'released') r`;
+
 const ins = (t: string, s: string) =>
   `insert into public.workflow_work_claims (tenant_id, subject_type, subject_id, claimed_by, expires_at) values (${t}, 'acc2250', '${s}', 'acc', pg_catalog.now() + interval '1 hour')`;
+
 const CLAIMS = "public.workflow_work_claims";
+
 /**
  * The candidates for criteria 14/15: every function in tenant_guard and every
  * public function whose text mentions it (no overloads allowed). Which public
@@ -93,21 +99,26 @@ const FN = `select n.nspname || '.' || p.proname f, p.*, p.prosrc || coalesce(pg
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'tenant_guard'
      or (n.nspname = 'public' and (p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), '')) ~ 'tenant_guard')`;
+
 /** A function of criteria 14/15: in tenant_guard, or a public function whose code calls into it. */
 const isGuardFunction = (fn: { f: string; body: string }) =>
   fn.f.startsWith("tenant_guard.") ||
   callsIntoCommandSchemas(fn.body).some((t: string) =>
     t.startsWith("tenant_guard."),
   );
+
 const SP_OK = `(proconfig && array['search_path=""', 'search_path=pg_catalog', 'search_path=pg_catalog, public'])`;
 const TG_ACQ = "tenant_guard.acquire_workflow_work_claim";
 const TG_REL = "tenant_guard.release_workflow_work_claim";
 const TG = "'tenant_guard'::regrole";
+
 /** #2250's own functions: the claim pair and its public wrappers. */
 const CLAIM_FNS = `'${TG_ACQ}', '${TG_REL}', 'public.acquire_workflow_work_claim', 'public.release_workflow_work_claim'`;
+
 /** EXECUTE grantees besides the owner, or '-' for none. */
 const GRANTEES = `(select coalesce(string_agg(distinct case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end, '+'), '-')
    from aclexplode(proacl) a where a.privilege_type = 'EXECUTE' and a.grantee <> proowner)`;
+
 const GUARD_REACH = readGuardReach();
 
 /**
@@ -182,6 +193,7 @@ select string_agg(concat_ws(' ', f, pg_get_userbyid(proowner), prosecdef, coales
   .split("\n\n")
   .map((block) => {
     const lines = block.split("\n");
+
     return [lines[0]!, lines.slice(1, -1).join("\n"), lines.at(-1)!.slice(3)];
   });
 
@@ -190,7 +202,9 @@ function bareTargets(src: string, args: string[]): string[] {
   const body = src.replace(/--[^\n]*/g, "").replace(/'(?:[^']|'')*'/g, "''");
   const decl = /\bdeclare\b([\s\S]*?)\bbegin\b/i.exec(body)?.[1] ?? "";
   const ok = new Set([..."set skip nowait strict of only".split(" "), ...args]);
+
   for (const m of decl.matchAll(/(\w+)\s+[^;]+;/g)) ok.add(m[1]!.toLowerCase());
+
   return [
     ...body.matchAll(
       /(?<!\bdistinct\s+)\b(?:from|join|into|update|table)\s+([a-z_][\w$.]*)/gi,
@@ -211,10 +225,12 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
   const [a, b] = [`'${A}'`, `'${B}'`];
   const ids: Record<string, string> = {};
   const v = async (sql: string) => (await db.query(sql)).rows[0]?.v;
+
   const snapshot = () =>
     v(
       `select count(*) || string_agg(row_to_json(c)::text, ',' order by id) v from ${CLAIMS} c where tenant_id in (${a}, ${b})`,
     );
+
   const status = (id: string, col = "status") =>
     v(`select ${col}::text v from ${CLAIMS} where id = '${id}'`);
 
@@ -224,25 +240,34 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
    */
   async function tx(role: string, script: string, end = "commit") {
     const res: pg.QueryResult[] = [];
+
     const out = (err = "", code = "") => {
       const [n, last] = [res.at(-1)?.rowCount, res.at(-1)?.rows[0]];
+
       return { err, code, done: res.length, n, last };
     };
+
     try {
       await db.query(`begin; set local role ${role}`);
+
       for (const sql of script.trim().split("\n"))
         res.push(await db.query(sql));
       await db.query(end);
+
       return out();
     } catch (e) {
       await db.query("rollback");
+
       return out((e as Error).message, (e as { code: string }).code);
     }
   }
+
   const tg = (script: string, end?: string) => tx("tenant_guard", script, end);
+
   /** A wrapper call as service_role: "err|<jsonb key values...>". */
   async function rpc(sql: string, ...keys: string[]) {
     const r = await tx("service_role", sql);
+
     return [r.err, ...keys.map((k) => r.last?.r?.[k])].join("|");
   }
 
@@ -272,10 +297,12 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     const block = CATALOG.find(([title]) =>
       title.startsWith("17: everything else granted to tenant_guard"),
     );
+
     expect(block).toBeDefined();
     const [, sql, want] = block!;
     expect(want).toBe(GUARD_REACH.join(", "));
     let got: unknown;
+
     try {
       await db.query("begin");
       await db.query(
@@ -285,6 +312,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     } finally {
       await db.query("rollback");
     }
+
     expect(got).not.toBe(GUARD_REACH.join(", "));
     expect(String(got)).toContain("authz.staff_read() EXECUTE");
   });
@@ -311,12 +339,17 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         body: string;
       }[]
     ).filter(isGuardFunction);
+
     const lane = new Map(fns.map((fn) => [fn.f, fn.grantees]));
+
     const shape = (fn: (typeof fns)[number]) =>
       `${fn.owner} ${fn.definer ? "definer" : "invoker"} sp=${fn.sp} acl=${fn.acl} ${fn.grantees}`;
+
     const problems: string[] = [];
+
     for (const fn of fns) {
       let expected: string[];
+
       if (fn.f.startsWith("tenant_guard.") && fn.owner === "tenant_guard")
         // An entry point: one lane, never both, never PUBLIC or anon.
         expected = ["authenticated", "service_role"].map(
@@ -331,15 +364,19 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         const targets = callsIntoCommandSchemas(fn.body).filter((t: string) =>
           t.startsWith("tenant_guard."),
         );
+
         const human = targets.every(
           (t: string) => lane.get(t) === "authenticated",
         );
+
         expected = [
           `postgres invoker sp=true acl=true ${human ? "authenticated" : "service_role"}`,
         ];
       }
+
       if (!expected.includes(shape(fn))) problems.push(`${fn.f}: ${shape(fn)}`);
     }
+
     return { problems, names: fns.map((fn) => fn.f) };
   }
 
@@ -355,6 +392,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
   // Council round 3, lens 1 A4: the suite matches code, not comments.
   it("14/15: a public function whose comment names a guard function is not a wrapper; one that calls it still is", async () => {
     await db.query("begin");
+
     try {
       await db.query(
         `create function public.acc2250_comment_only() returns int language plpgsql set search_path = ''
@@ -385,10 +423,13 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         `select f, prosrc, body, coalesce(proargnames, '{}') a from (${FN}) x`,
       )
     ).rows.filter(isGuardFunction);
+
     const problems: string[] = [];
+
     for (const f of fns) {
       for (const target of bareTargets(f.prosrc, f.a))
         problems.push(`${f.f}: bare ${target}`);
+
       if (
         /(?<![\w.])(enter|current_tenant_id|set_config|current_setting)\s*\(/i.test(
           f.prosrc,
@@ -396,6 +437,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       )
         problems.push(`${f.f}: unqualified guard helper or setting`);
     }
+
     return { problems, names: fns.map((f) => f.f as string) };
   }
 
@@ -410,6 +452,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
   it("1: after enter(A) an unfiltered read sees only A; with the GUC unset it sees 0 rows", async () => {
     const r = await tg(`${enter(a)}
       select string_agg(distinct tenant_id::text, ',') || bool_or(id = '${ids.a}') v from ${CLAIMS}`);
+
     expect(r.err + r.last?.v).toBe(`${A}true`);
     const u = await tg(`select count(*) v from ${CLAIMS}`);
     expect(u.err + u.last?.v).toBe("0");
@@ -419,6 +462,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     const r =
       await tg(`select pg_catalog.set_config('app.current_tenant_id', '', true)
       select coalesce(tenant_guard.current_tenant_id()::text, 'null') || (select count(*) from ${CLAIMS}) v`);
+
     expect(r.err + r.last?.v).toBe("null0");
   });
 
@@ -426,8 +470,10 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     const before = await snapshot();
     const i = await tg(`${enter(a)}\n${ins(b, "cross")}`);
     expect(`${i.done} ${i.code}`).toBe("1 42501");
+
     const u = await tg(`${enter(a)}
       update ${CLAIMS} set claimed_by = 'hijack' where id = '${ids.b}'`);
+
     expect(u.err + u.n).toBe("0");
     expect(await snapshot()).toBe(before);
   });
@@ -436,22 +482,27 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     const r = await tg(
       `do $$ begin perform tenant_guard.enter(${a}); ${ins(a, "atomic")}; raise exception 'acc2250-atomic'; end $$`,
     );
+
     expect(r.err).toContain("acc2250-atomic");
     expect(await snapshot()).not.toContain('"atomic"');
   });
 
   it("9: a JWT carrying tenant B does not widen enter(A); authenticated with the GUC = B still reads 0 claims", async () => {
     const jwt = JSON.stringify({ app_metadata: { tenant_id: B } });
+
     const r =
       await tg(`select pg_catalog.set_config('request.jwt.claims', '${jwt}', true)
       ${enter(a)}
       select string_agg(distinct tenant_id::text, ',') v from ${CLAIMS}`);
+
     expect(r.err + r.last?.v).toBe(A);
+
     const u = await tx(
       "authenticated",
       `select pg_catalog.set_config('app.current_tenant_id', ${b}, true)
       select count(*)::int v from ${CLAIMS}`,
     );
+
     expect(u.code === "42501" || u.last?.v === 0).toBe(true);
   });
 
@@ -483,12 +534,14 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
 
   it("5: a NULL tenant raises in both wrappers (not 'undefined function') before any write", async () => {
     const before = await snapshot();
+
     for (const sql of [acq("NULL", "null"), rel("NULL", ids.a!)]) {
       const r = await tx("service_role", sql);
       expect(r.err !== "" && r.code !== "42883", `${r.code} ${r.err}`).toBe(
         true,
       );
     }
+
     expect((await snapshot()) + (await status(ids.a!))).toBe(`${before}active`);
   });
 
@@ -497,6 +550,7 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
       (await tx("service_role", acq("''", "e"))).code,
       (await tx("service_role", rel("''", ids.a!))).code,
     ];
+
     expect(codes.join()).toBe("22P02,22P02");
   });
 
@@ -504,10 +558,12 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
     for (const end of ["commit", "rollback"]) {
       const r = await tx("service_role", acq(a, `guc-${end}`), end);
       expect(r.err + r.last?.r?.tenant_id).toBe(A);
+
       const next = await tx(
         "service_role",
         "select coalesce(current_setting('app.current_tenant_id', true), '') v",
       );
+
       expect(next.err + next.last?.v).toBe("");
     }
   });
@@ -532,10 +588,12 @@ describe.skipIf(!ADMIN_URL)("#2250 tenant_guard on the real stack", () => {
         "select pg_get_functiondef('tenant_guard.enter(uuid)'::regprocedure) v",
       ),
     );
+
     const forced = def.replace(
       /(set_config\s*\(\s*'app\.current_tenant_id'\s*,\s*)([^,]+?)(\s*,\s*true\s*\))/i,
       `$1'${randomUUID()}'$3`,
     );
+
     expect(forced).not.toBe(def);
     await db.query(`begin; ${forced}; set local role tenant_guard`);
     await expect(db.query(enter(a))).rejects.toThrow();

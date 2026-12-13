@@ -24,29 +24,36 @@ export const BACKUP = `private.storage_bucket_limits_${VERSION}`;
 export const DOC = "docs/security/storage-profiles-bucket.md";
 export const DIR = "tests/unit/acceptance/issue-2406";
 export const REALSTACK = `${DIR}/profiles-storage.realstack.acceptance.test.ts`;
+
 /** packages/auth/constants.ts DEMO_TENANT_ID (asserted equal in the static suite). */
 export const DEMO = "00000000-0000-0000-0000-000000000001";
 export const LIMIT = 5242880;
 export const TYPES = ["image/gif", "image/jpeg", "image/png", "image/webp"];
+
 /** Stand-in for recorded hosted limits (criterion 10): non-NULL, unlike §1.4. */
 export const PRIOR = { size: "1048576", types: ["image/png"] };
+
 export const NEW_POLICIES = [
   "profiles owner folder insert",
   "profiles owner folder update",
   "profiles owner select",
 ];
+
 export const OLD_POLICIES = [
   "Authenticated upload profiles",
   "Owner update profiles",
   "Public read profiles",
 ];
+
 export const DELETE_POLICY = "Owner delete profiles";
 
 export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf8") : "";
+
 /** SQL text without comments, so commented-out statements never count. */
 export const code = (s: string) => s.replace(/--[^\n]*|\/\*[\s\S]*?\*\//g, " ");
 export const squash = (s: string) => s.replace(/\s+/g, " ").trim();
+
 export const migrated = () =>
   expect(
     existsSync(FORWARD),
@@ -54,8 +61,11 @@ export const migrated = () =>
   ).toBe(true);
 
 type Row = Record<string, unknown>;
+
 export type Result = { code: string | null; rows: Row[]; count: number };
+
 export type Role = "anon" | "authenticated";
+
 export type Snapshot = { policies: Row[]; buckets: Row[] };
 
 /** Actors: tenants T/T2; U donor and M missionary in T; X in T2; S super
@@ -96,6 +106,7 @@ export class Stack {
   /** psql with the DB connection as its first argument (never PGDATABASE). */
   psql(file: string) {
     const { connection, env } = psqlConnection(this.url.toString());
+
     const r = spawnSync(
       process.env.PSQL_BIN?.trim() || "psql",
       [
@@ -112,14 +123,17 @@ export class Stack {
       ],
       { encoding: "utf8", env, timeout: 60_000 },
     );
+
     // Never echo stderr: connection failures may contain credentials.
     return { status: r.status, error: r.error?.name ?? null };
   }
   async open() {
     await this.admin.connect();
+
     try {
       const adminDb = (await this.admin.query("select current_database() as d"))
         .rows[0]!.d as string;
+
       expect(adminDb, "throwaway name must differ from the CI DB").not.toBe(
         this.database,
       );
@@ -127,6 +141,7 @@ export class Stack {
         `CREATE DATABASE ${this.database} TEMPLATE template0`,
       );
       this.created = true;
+
       const files = [
         BOOTSTRAP,
         ...readdirSync(MIG)
@@ -134,8 +149,10 @@ export class Stack {
           .sort()
           .map((f) => `${MIG}/${f}`),
       ];
+
       for (const file of files) {
         if (file === FORWARD) await this.beforeForward();
+
         // Criterion 9 compares every non-profiles policy with the pre-#2406
         // snapshot, and criterion 10 rolls back only this migration. A later
         // migration (for example #2407's document-uploads rewrite) must not
@@ -148,6 +165,7 @@ export class Stack {
           `migration/bootstrap failed: ${file} (${r.error ?? "psql"})`,
         ).toBe(0);
       }
+
       if (!this.connected) await this.beforeForward();
       await this.db.query(
         "insert into public.tenants(id,name,slug) values ('00000000-0000-0000-0000-000000000001','Fixture signup','fixture-signup') on conflict (id) do nothing",
@@ -169,14 +187,17 @@ export class Stack {
     await this.db
       .query(`GRANT USAGE ON SCHEMA storage TO anon, authenticated, service_role;
       GRANT SELECT, INSERT, UPDATE, DELETE ON storage.objects TO anon, authenticated;`);
+
     if (this.hosted)
       await this.db
         .query(`GRANT ALL ON storage.objects, storage.buckets TO anon, authenticated, service_role;
         ALTER DEFAULT PRIVILEGES IN SCHEMA private GRANT ALL ON TABLES TO anon, authenticated;`);
+
     const [cols] = await this.rows(
       `select count(*)::int as n from information_schema.columns where table_schema='storage'
        and table_name='buckets' and column_name in ('file_size_limit','allowed_mime_types')`,
     );
+
     if (cols!.n === 2) {
       await this.db.query(
         "update storage.buckets set file_size_limit=$1, allowed_mime_types=$2 where id='profiles'",
@@ -184,6 +205,7 @@ export class Stack {
       );
       this.priorApplied = true;
     }
+
     this.pre = {
       policies: await this.policies(),
       buckets: await this.buckets(),
@@ -218,6 +240,7 @@ export class Stack {
     const [r] =
       await this.rows(`select file_size_limit::text as size, allowed_mime_types as types
       from storage.buckets where id='profiles'`);
+
     return {
       size: (r?.size ?? null) as string | null,
       types: r?.types ? [...(r.types as string[])].sort() : null,
@@ -242,21 +265,25 @@ export class Stack {
   async fixture() {
     const id = this.ids,
       p = this.profiles;
+
     const users = ACTORS.filter((k) => !k.startsWith("T")).flatMap((k) => [
       id[k],
       p[k],
     ]);
+
     await this.db.query(
       `insert into public.tenants(id,name,slug)
        values ($1::uuid,'acc2406 T',$1::text),($2::uuid,'acc2406 T2',$2::text)`,
       [id.T, id.T2],
     );
+
     for (const sql of [
       "insert into auth.users(id) select unnest($1::uuid[])",
       "delete from public.profiles where id = any($1::uuid[]) or user_id = any($1::uuid[])",
       "delete from authz.memberships where user_id = any($1::uuid[])",
     ])
       await this.db.query(sql, [users]);
+
     const roles: [string, string | null, string][] = [
       ["U", id.T!, "donor"],
       ["M", id.T!, "missionary"],
@@ -265,6 +292,7 @@ export class Stack {
       ["S2", id.T!, "super_admin"],
       ["Z", null, "donor"],
     ];
+
     for (const [actor, tenant, role] of roles)
       await this.db.query(
         "insert into public.profiles(id,user_id,tenant_id,role) values($1,$2,$3,$4)",
@@ -288,6 +316,7 @@ export class Stack {
   }
   async tx(fn: () => Promise<void>) {
     await this.db.query("begin");
+
     try {
       await this.fixture();
       await fn();
@@ -303,6 +332,7 @@ export class Stack {
     params: unknown[] = [],
   ): Promise<Result> {
     await this.db.query("savepoint actor");
+
     try {
       const sub = actor ? (this.ids[actor] ?? actor) : "";
       await this.db.query(`set local role ${role}`);
@@ -313,11 +343,13 @@ export class Stack {
       );
       const r = await this.db.query(sql, params);
       await this.db.query("reset role; release savepoint actor");
+
       return { code: null, rows: r.rows as Row[], count: r.rowCount ?? 0 };
     } catch (error) {
       await this.db.query(
         "rollback to savepoint actor; release savepoint actor",
       );
+
       return {
         code: (error as { code?: string }).code ?? "error",
         rows: [],
@@ -329,10 +361,12 @@ export class Stack {
     const [r] = await this.rows(
       "select count(*)::int as n from storage.objects where bucket_id='profiles'",
     );
+
     return r!.n as number;
   }
   insert(role: Role, actor: string | null, name: string, returning = false) {
     const owner = actor ? (this.ids[actor] ?? actor) : null;
+
     return this.as(
       role,
       actor,

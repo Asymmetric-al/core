@@ -26,6 +26,7 @@ vi.mock("next/headers", () => ({
     throw new Error("an API request carries its own headers");
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null, error: "no service key here" }),
 }));
@@ -33,6 +34,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 const DEMO = "00000000-0000-0000-0000-000000000001";
 const SECOND = "00000000-0000-0000-0000-000000000002";
 const USER = "e2e-donor-two-organizations";
+
 const DONOR_IN_DEMO: E2EAuthMembership = {
   id: "00000000-0000-4000-8000-0000000e2e51",
   tenantId: DEMO,
@@ -40,6 +42,7 @@ const DONOR_IN_DEMO: E2EAuthMembership = {
   staffRole: null,
   isTenantAdmin: false,
 };
+
 const DONOR_IN_SECOND: E2EAuthMembership = {
   ...DONOR_IN_DEMO,
   id: "00000000-0000-4000-8000-0000000e2e52",
@@ -54,6 +57,7 @@ const ENV_KEYS = [
   "E2E_AUTH_SECRET",
   "E2E_AUTH_ALLOWED_SUPABASE_REFS",
 ] as const;
+
 const savedEnv = Object.fromEntries(
   ENV_KEYS.map((key) => [key, process.env[key]]),
 );
@@ -71,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.resetModules();
+
   for (const key of ENV_KEYS) {
     if (savedEnv[key] === undefined) delete process.env[key];
     else process.env[key] = savedEnv[key];
@@ -90,13 +95,17 @@ async function portal(
       memberships,
     },
   )}`;
+
   const { GET } = await import("../../../../packages/api/src/donor-portal");
+
   const response = await GET(
     new NextRequest("http://localhost:3005/api/donor/portal", {
       headers: { ...scopeHeaders, cookie, "x-asym-role-class": "donor" },
     }),
   );
+
   const body = (await response.json()) as { portal?: unknown };
+
   return { status: response.status, hasPortal: body.portal !== undefined };
 }
 

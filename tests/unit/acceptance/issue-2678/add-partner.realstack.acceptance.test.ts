@@ -19,12 +19,15 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const WRAPPER = "public.add_partner(uuid,uuid,text,text,text,text,text,uuid)";
+
 const COMMAND =
   "tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,uuid)";
+
 const WITH_EMAIL = [
   "public.add_partner(uuid,uuid,text,text,text,text,text,text,uuid)",
   "tenant_guard.add_partner(uuid,uuid,text,text,text,text,text,text,uuid)",
 ];
+
 const NAMED = '{"defaultAnonymousToRecipient": false}';
 
 describe.skipIf(!ADMIN_URL)(
@@ -33,6 +36,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
     afterAll(() => db.end());
+
     const { tx, partner, attempt, donorRows, counts, caller } =
       addPartnerHarness(db);
 
@@ -53,6 +57,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows,
       ).toEqual([{ email_insert: false, email_select: false }]);
+
       const r = await db.query(
         `select p.oid::regprocedure::text fn, p.prosecdef, pg_get_userbyid(p.proowner) owner, p.proconfig, p.proargnames,
                 has_function_privilege('anon', p.oid, 'EXECUTE') anon,
@@ -61,6 +66,7 @@ describe.skipIf(!ADMIN_URL)(
            from pg_proc p where p.oid in ($1::regprocedure, $2::regprocedure) order by 1`,
         [WRAPPER, COMMAND],
       );
+
       const args = [
         "p_tenant_id",
         "p_idempotency_key",
@@ -71,6 +77,7 @@ describe.skipIf(!ADMIN_URL)(
         "p_location",
         "p_request_id",
       ];
+
       expect(r.rows).toEqual([
         {
           fn: "add_partner(uuid,uuid,text,text,text,text,text,uuid)",
@@ -100,6 +107,7 @@ describe.skipIf(!ADMIN_URL)(
         const as = keepAs(db, id);
         const before = await counts(id.TA!);
         const key = randomUUID();
+
         const out = await as(
           "authenticated",
           caller(id, "UM", "mM", "TA"),
@@ -109,6 +117,7 @@ describe.skipIf(!ADMIN_URL)(
             location: " Kampala\u200b ",
           }),
         );
+
         expect(out.code, out.message).toBeNull();
         const result = out.rows[0]!.r as Record<string, unknown>;
         expect(result).toMatchObject({ duplicate: false });
@@ -118,6 +127,7 @@ describe.skipIf(!ADMIN_URL)(
           donors: before.donors + 1,
           logs: before.logs + 1,
         });
+
         const donor = await db.query(
           `select d.tenant_id, d.party_id, d.missionary_id, d.ministry_assignment_id, d.name, d.email, d.phone, d.type, d.frequency, d.location, d.status,
                   d.giving_preferences::text preferences,
@@ -125,6 +135,7 @@ describe.skipIf(!ADMIN_URL)(
              from public.donors d join public.parties p on p.id = d.party_id where d.id = $1`,
           [result.donorId],
         );
+
         expect(donor.rows).toEqual([
           {
             tenant_id: id.TA,
@@ -143,10 +154,12 @@ describe.skipIf(!ADMIN_URL)(
             links: 0,
           },
         ]);
+
         const log = await db.query(
           "select actor_user_id, action, resource_type, resource_id, idempotency_key, status from public.crm_command_logs where id = $1",
           [result.commandLogId],
         );
+
         expect(log.rows).toEqual([
           {
             actor_user_id: id.UM,
@@ -163,13 +176,16 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (id) => {
         const as = keepAs(db, id);
         const key = randomUUID();
+
         const first = await as(
           "authenticated",
           caller(id, "UM", "mM", "TA"),
           partner(id.TA!, key, { phone: "+1 555 0100" }),
         );
+
         expect(first.code, first.message).toBeNull();
         const after = await counts(id.TA!);
+
         const again = await as(
           "authenticated",
           caller(id, "UM", "mM", "TA"),
@@ -178,11 +194,13 @@ describe.skipIf(!ADMIN_URL)(
             phone: " +1 555 0100 ",
           }),
         );
+
         expect(again.code, again.message).toBeNull();
         expect(again.rows[0]!.r).toEqual({
           ...(first.rows[0]!.r as object),
           duplicate: true,
         });
+
         for (const [who, membership, fields] of [
           ["UM", "mM", { name: "Someone Else" }],
           ["UM", "mM", { frequency: "Annually" }],
@@ -194,8 +212,10 @@ describe.skipIf(!ADMIN_URL)(
             caller(id, who, membership, "TA"),
             partner(id.TA!, key, fields),
           );
+
           expect([who, fields, conflict.code]).toEqual([who, fields, "23505"]);
         }
+
         expect(await counts(id.TA!)).toEqual(after);
       }));
 
@@ -217,6 +237,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.UM, noteKey],
         );
         const before = await counts(id.TA!);
+
         for (const [label, who, membership, sql] of [
           [
             "other details",
@@ -234,12 +255,14 @@ describe.skipIf(!ADMIN_URL)(
             "add_partner_key",
           ]);
         }
+
         expect(await counts(id.TA!)).toEqual(before);
       }));
 
     it("a person the organization already knows is created like anyone else: a name and phone equal to another missionary's partner, an anonymous donor and a general-fund donor give a new Party, a donor with no e-mail and one log row, the answer of a fresh person, and the existing donors untouched (fix round F1 rule 3; red: an e-mail argument)", () =>
       tx(async (id) => {
         const existing: string[] = [];
+
         for (const [email, missionary, preferences] of [
           ["pat@example.test", id.UM2, "{}"],
           [
@@ -264,6 +287,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].id,
           );
         const untouched = await donorRows(existing);
+
         const fresh = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
@@ -272,13 +296,16 @@ describe.skipIf(!ADMIN_URL)(
             phone: "+1 555 0199",
           }),
         );
+
         expect(fresh.code).toBeNull();
         const before = await counts(id.TA!);
+
         const known = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
           partner(id.TA!, randomUUID(), { phone: "+1 555 0100" }),
         );
+
         expect(known.code).toBeNull();
         expect(Object.keys(known.r!).sort()).toEqual(
           Object.keys(fresh.r!).sort(),
@@ -312,24 +339,29 @@ describe.skipIf(!ADMIN_URL)(
     it("the stored submission decides a replay, never the donor as it is now: after an edit of the partner the same details answer the stored pair, details equal to the edited row are a key conflict, and after the preference changed a replay answers duplicate and leaves it as it is (fix round F8, F9, F7 item 3; red: the edited row refuses the true retry)", () =>
       tx(async (id) => {
         const key = randomUUID();
+
         const first = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
           partner(id.TA!, key, { phone: "+1 555 0100" }),
         );
+
         expect(first.code).toBeNull();
         await db.query(
           "update public.donors set name = 'Edited Pat', location = 'Entebbe' where id = $1",
           [first.r!.donorId],
         );
         const after = await counts(id.TA!);
+
         const retry = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
           partner(id.TA!, key, { phone: "+1 555 0100" }),
         );
+
         expect(retry.code).toBeNull();
         expect(retry.r).toEqual({ ...first.r, duplicate: true });
+
         const asEdited = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
@@ -339,6 +371,7 @@ describe.skipIf(!ADMIN_URL)(
             phone: "+1 555 0100",
           }),
         );
+
         expect([asEdited.code, asEdited.hint]).toEqual([
           "23505",
           "add_partner_key",
@@ -347,11 +380,13 @@ describe.skipIf(!ADMIN_URL)(
           "update public.donors set giving_preferences = '{\"defaultAnonymousToRecipient\": true}' where id = $1",
           [first.r!.donorId],
         );
+
         const afterChoice = await attempt(
           id,
           caller(id, "UM", "mM", "TA"),
           partner(id.TA!, key, { phone: "+1 555 0100" }),
         );
+
         expect(afterChoice.r).toEqual({ ...first.r, duplicate: true });
         expect(
           (
@@ -378,6 +413,7 @@ describe.skipIf(!ADMIN_URL)(
     it("refusals, each 42501 writing nothing in A: staff of A of every sub-role and a tenant administrator, a donor of A, a missionary of A and B naming A with their B row, a request whose tenant header differs from the argument, a missionary of B alone naming A either way (who adds in B), a revoked or inactive missionary row, a missionary of an inactive A (red: 42883)", () =>
       tx(async (id) => {
         const as = keepAs(db, id);
+
         for (const [key, role, staffRole, admin] of [
           ["sFinance", "staff", "finance", false],
           ["sMobilizer", "staff", "mobilizer", false],
@@ -395,7 +431,9 @@ describe.skipIf(!ADMIN_URL)(
             [id[key], id[`u${key}`], id.TA, role, staffRole, admin],
           );
         }
+
         const before = await counts(id.TA!);
+
         const refused = async (
           label: string,
           who: { sub: string; headers: Record<string, string> },
@@ -406,9 +444,12 @@ describe.skipIf(!ADMIN_URL)(
             who,
             partner(tenant, randomUUID()),
           );
+
           expect([label, out.code]).toEqual([label, "42501"]);
         };
+
         await refused("staff development", caller(id, "US", "mS", "TA"));
+
         for (const key of ["sFinance", "sMobilizer", "sHr", "sCare", "sAdmin"])
           await refused(key, caller(id, `u${key}`, key, "TA"));
         await refused("donor of A", caller(id, "UDA", "mDA", "TA"));
@@ -450,11 +491,13 @@ describe.skipIf(!ADMIN_URL)(
           caller(id, "UOB", "mOB", "TB"),
           id.TA!,
         );
+
         const inB = await as(
           "authenticated",
           caller(id, "UOB", "mOB", "TB"),
           partner(id.TB!, randomUUID()),
         );
+
         expect(inB.code, inB.message).toBeNull();
         await db.query(
           "update authz.memberships set revoked_at = now() where id = $1",
@@ -490,6 +533,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.mUMDonor, id.UM, id.TA],
         );
         const before = await counts(id.TA!);
+
         for (const [label, membership] of [
           ["no assignment named", null],
           ["the donor row named", "mUMDonor"],
@@ -499,14 +543,18 @@ describe.skipIf(!ADMIN_URL)(
             caller(id, "UM", membership, "TA"),
             partner(id.TA!, randomUUID()),
           );
+
           expect([label, out.code]).toEqual([label, "42501"]);
         }
+
         expect(await counts(id.TA!)).toEqual(before);
+
         const named = await as(
           "authenticated",
           caller(id, "UM", "mM", "TA"),
           partner(id.TA!, randomUUID()),
         );
+
         expect(named.code, named.message).toBeNull();
       }));
 
@@ -514,14 +562,17 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (id) => {
         const as = keepAs(db, id);
         const before = await counts(id.TA!);
+
         const refusedFor = async (label: string) => {
           const out = await as(
             "authenticated",
             caller(id, "UM2", "mM2", "TA"),
             partner(id.TA!, randomUUID()),
           );
+
           expect([label, out.code]).toEqual([label, "42501"]);
         };
+
         await db.query(
           "delete from public.account_links where tenant_id = $1 and user_id = $2",
           [id.TA, id.UM2],
@@ -545,9 +596,11 @@ describe.skipIf(!ADMIN_URL)(
           ...before,
           links: before.links + 1,
         });
+
         const unique = await db.query(
           "select pg_get_constraintdef(oid) def from pg_constraint where conname = 'missionaries_tenant_party_key'",
         );
+
         expect(unique.rows).toEqual([{ def: "UNIQUE (tenant_id, party_id)" }]);
       }));
 
@@ -555,6 +608,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(async (id) => {
         const as = keepAs(db, id);
         const before = await counts(id.TA!);
+
         for (const fields of [
           { name: "\u00a0\u00a0" },
           { name: "P" },
@@ -568,8 +622,10 @@ describe.skipIf(!ADMIN_URL)(
             caller(id, "UM", "mM", "TA"),
             partner(id.TA!, randomUUID(), fields),
           );
+
           expect([fields, out.code]).toEqual([fields, "22023"]);
         }
+
         expect(await counts(id.TA!)).toEqual(before);
       }));
 
@@ -579,9 +635,11 @@ describe.skipIf(!ADMIN_URL)(
       const first = new pg.Client({ connectionString: ADMIN_URL });
       const second = new pg.Client({ connectionString: ADMIN_URL });
       await db.query(fixtureSql(id as never));
+
       try {
         await first.connect();
         await second.connect();
+
         const start = async (client: pg.Client) => {
           await client.query("begin");
           await client.query("set local role authenticated");
@@ -596,6 +654,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
         };
+
         const firstPid = await backendPid(first);
         const secondPid = await backendPid(second);
         await start(first);
@@ -607,18 +666,21 @@ describe.skipIf(!ADMIN_URL)(
         const two = await racing;
         await second.query("commit");
         expect(two.rows[0].r).toEqual({ ...one.rows[0].r, duplicate: true });
+
         const written = await db.query(
           `select (select count(*) from public.donors where tenant_id = $1 and missionary_id = $2)::int donors,
                   (select count(*) from public.crm_command_logs where tenant_id = $1 and idempotency_key = $3)::int logs,
                   (select count(*) from public.parties p where p.tenant_id = $1 and p.display_name = 'Partner Pat')::int parties`,
           [id.TA, id.UM, key],
         );
+
         expect(written.rows).toEqual([{ donors: 1, logs: 1, parties: 1 }]);
       } finally {
         await first.query("rollback").catch(() => undefined);
         await second.query("rollback").catch(() => undefined);
         await first.end().catch(() => undefined);
         await second.end().catch(() => undefined);
+
         for (const sql of [
           "delete from public.crm_command_logs where tenant_id = any($1::uuid[])",
           "delete from public.donor_feed_preferences where tenant_id = any($1::uuid[])",
@@ -647,11 +709,13 @@ describe.skipIf(!ADMIN_URL)(
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       const callerClient = new pg.Client({ connectionString: ADMIN_URL });
       await db.query(fixtureSql(id as never));
+
       try {
         await holder.connect();
         await callerClient.connect();
         const holderPid = await backendPid(holder);
         const callerPid = await backendPid(callerClient);
+
         for (const [label, change, undo] of [
           [
             "revoked",
@@ -682,10 +746,12 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ],
           );
+
           const waiting = callerClient.query(partner(id.TA!, key)).then(
             () => null,
             (e: { code?: string }) => e.code ?? "?",
           );
+
           await waitsOn(db, callerPid, holderPid);
           await db.query("set lock_timeout = '10s'");
           await db.query(change, [id.mM]);
@@ -704,6 +770,7 @@ describe.skipIf(!ADMIN_URL)(
           ).toEqual([{ n: 0 }]);
           await db.query(undo, [id.mM]);
         }
+
         expect(
           (
             await db.query(
@@ -717,6 +784,7 @@ describe.skipIf(!ADMIN_URL)(
         await callerClient.query("rollback").catch(() => undefined);
         await holder.end().catch(() => undefined);
         await callerClient.end().catch(() => undefined);
+
         for (const sql of [
           "delete from public.crm_command_logs where tenant_id = any($1::uuid[])",
           "delete from public.donor_feed_preferences where tenant_id = any($1::uuid[])",

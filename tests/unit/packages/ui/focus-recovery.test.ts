@@ -11,6 +11,7 @@ function page() {
   const container = document.createElement("div");
   container.innerHTML = `<h1>Recurring gifts</h1><button type="button">Try again</button>`;
   document.body.append(container);
+
   return {
     container,
     heading: container.querySelector("h1")!,

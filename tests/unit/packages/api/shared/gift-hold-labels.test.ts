@@ -8,6 +8,7 @@ function holdsClient(rows: Array<Record<string, unknown>>) {
     eq: () => query,
     order: async () => ({ data: rows, error: null }),
   };
+
   return { from: () => query };
 }
 
@@ -47,6 +48,7 @@ describe("AL-2681 WP8b PR 3, P1 (c): a gift hold carries the words staff see", (
       "tenant-a",
       "gift-a",
     );
+
     expect(holds[0]?.label).toBe(
       "Donor legal name is missing. Add the donor's legal name before posting.",
     );

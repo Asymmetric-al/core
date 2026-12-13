@@ -18,6 +18,7 @@ it("associates a profile field's label, help, and validation error with its cont
       <Input />
     </FormField>,
   );
+
   const control = screen.getByRole("textbox", { name: "First name" });
   expect(screen.getByLabelText("First name")).toBe(control);
   expect(

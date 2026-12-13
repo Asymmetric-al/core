@@ -19,18 +19,23 @@ export async function sweepAgedPendingContributionRefunds(input: {
   const started = Date.now();
   const maxPages = input.maxPages ?? REFUND_SWEEP_MAX_PAGES;
   const budgetMs = input.budgetMs ?? REFUND_SWEEP_BUDGET_MS;
+
   const startAfter =
     input.startAfter === undefined ? crypto.randomUUID() : input.startAfter;
+
   const cutoff = new Date(
     started - REFUND_CLAIM_SWEEP_MIN_AGE_MS,
   ).toISOString();
+
   const totals = { scanned: 0, adopted: 0, failed: 0 };
   const spent = () => Date.now() - started >= budgetMs;
   let afterId = startAfter;
   let wrapped = startAfter === null;
+
   for (let pages = 0; ; pages += 1) {
     if (pages >= maxPages || spent()) return { ...totals, capped: true };
     let page: Awaited<ReturnType<typeof listLegacyRefundsForReview>>;
+
     try {
       page = await listLegacyRefundsForReview({
         supabaseAdmin: input.supabaseAdmin,
@@ -39,15 +44,19 @@ export async function sweepAgedPendingContributionRefunds(input: {
       });
     } catch {
       console.error("[refunds] legacy_refund_scan_failed");
+
       return { ...totals, scanFailed: true };
     }
+
     const rows =
       wrapped && startAfter !== null
         ? page.filter((attempt) => attempt.id <= startAfter)
         : page;
+
     for (const attempt of rows) {
       if (spent()) return { ...totals, capped: true };
       totals.scanned++;
+
       try {
         if (
           await adoptLegacyRefundForReview({
@@ -61,10 +70,12 @@ export async function sweepAgedPendingContributionRefunds(input: {
         totals.failed++;
       }
     }
+
     if (page.length === REFUND_SWEEP_PAGE_SIZE && rows.length === page.length) {
       afterId = page[page.length - 1]!.id;
       continue;
     }
+
     if (wrapped) return totals;
     wrapped = true;
     afterId = null;

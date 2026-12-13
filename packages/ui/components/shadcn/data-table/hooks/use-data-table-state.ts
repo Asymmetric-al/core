@@ -112,16 +112,19 @@ export function getDefaultDataTableRowId<TData>(
 ): string {
   if (typeof originalRow === "object" && originalRow !== null) {
     const candidate = originalRow as Record<string, unknown>;
+
     const id =
       candidate.id ??
       candidate.uuid ??
       candidate._id ??
       candidate.key ??
       candidate.slug;
+
     if (typeof id === "string" || typeof id === "number") {
       return String(id);
     }
   }
+
   return String(index);
 }
 
@@ -149,6 +152,7 @@ function buildUseDataTableStateReturn(
 ): UseDataTableStateReturn {
   const { sorting, columnFilters, columnVisibility, rowSelection, pagination } =
     slices;
+
   const {
     setSorting,
     setColumnFilters,
@@ -202,15 +206,20 @@ export function useDataTableStateCore({
   onRowSelectionChange,
 }: UseDataTableStateCoreOptions): UseDataTableStateReturn {
   const resolvedControlledState = state ?? controlledState;
+
   const [internalRowSelection, setInternalRowSelection] =
     React.useState<RowSelectionState>(initialState?.rowSelection ?? {});
+
   const [internalColumnVisibility, setInternalColumnVisibility] =
     React.useState<VisibilityState>(initialState?.columnVisibility ?? {});
+
   const [internalColumnFilters, setInternalColumnFilters] =
     React.useState<ColumnFiltersState>(initialState?.columnFilters ?? []);
+
   const [internalSorting, setInternalSorting] = React.useState<SortingState>(
     initialState?.sorting ?? [],
   );
+
   const [internalPagination, setInternalPagination] =
     React.useState<PaginationState>(
       initialState?.pagination ?? {
@@ -221,19 +230,24 @@ export function useDataTableStateCore({
 
   const sorting = resolvedControlledState?.sorting ?? internalSorting;
   const pagination = resolvedControlledState?.pagination ?? internalPagination;
+
   const columnVisibility =
     resolvedControlledState?.columnVisibility ?? internalColumnVisibility;
+
   const columnFilters =
     resolvedControlledState?.columnFilters ?? internalColumnFilters;
+
   const rowSelection =
     resolvedControlledState?.rowSelection ?? internalRowSelection;
 
   const setSorting = React.useCallback(
     (updater: Updater<SortingState>) => {
       const nextSorting = resolveUpdater(updater, sorting);
+
       if (resolvedControlledState?.sorting === undefined) {
         setInternalSorting(nextSorting);
       }
+
       onSortingChange?.(nextSorting);
     },
     [resolvedControlledState?.sorting, onSortingChange, sorting],
@@ -242,9 +256,11 @@ export function useDataTableStateCore({
   const setPagination = React.useCallback(
     (updater: Updater<PaginationState>) => {
       const nextPagination = resolveUpdater(updater, pagination);
+
       if (resolvedControlledState?.pagination === undefined) {
         setInternalPagination(nextPagination);
       }
+
       onPaginationChange?.(nextPagination);
     },
     [resolvedControlledState?.pagination, onPaginationChange, pagination],
@@ -253,9 +269,11 @@ export function useDataTableStateCore({
   const setColumnFilters = React.useCallback(
     (updater: Updater<ColumnFiltersState>) => {
       const nextFilters = resolveUpdater(updater, columnFilters);
+
       if (resolvedControlledState?.columnFilters === undefined) {
         setInternalColumnFilters(nextFilters);
       }
+
       onFiltersChange?.(nextFilters);
     },
     [columnFilters, resolvedControlledState?.columnFilters, onFiltersChange],
@@ -264,9 +282,11 @@ export function useDataTableStateCore({
   const setColumnVisibility = React.useCallback(
     (updater: Updater<VisibilityState>) => {
       const nextVisibility = resolveUpdater(updater, columnVisibility);
+
       if (resolvedControlledState?.columnVisibility === undefined) {
         setInternalColumnVisibility(nextVisibility);
       }
+
       onColumnVisibilityChange?.(nextVisibility);
     },
     [
@@ -279,9 +299,11 @@ export function useDataTableStateCore({
   const setRowSelection = React.useCallback(
     (updater: Updater<RowSelectionState>) => {
       const nextSelection = resolveUpdater(updater, rowSelection);
+
       if (resolvedControlledState?.rowSelection === undefined) {
         setInternalRowSelection(nextSelection);
       }
+
       onRowSelectionChange?.(nextSelection);
     },
     [resolvedControlledState?.rowSelection, onRowSelectionChange, rowSelection],
@@ -325,6 +347,7 @@ export function useDataTableStateWithUrl({
   searchColumnId,
 }: UseDataTableStateWithUrlOptions): UseDataTableStateReturn {
   const resolvedControlledState = state ?? controlledState;
+
   const effectiveSearchColumnKey = useEffectiveSearchColumnKey(
     urlState,
     searchColumnId,
@@ -351,10 +374,13 @@ export function useDataTableStateWithUrl({
   });
 
   const sorting = resolvedControlledState?.sorting ?? urlTableState.sorting;
+
   const pagination =
     resolvedControlledState?.pagination ?? urlTableState.pagination;
+
   const columnVisibility =
     resolvedControlledState?.columnVisibility ?? urlTableState.columnVisibility;
+
   const columnFilters =
     resolvedControlledState?.columnFilters ??
     mergeSearchColumnFilter(
@@ -362,6 +388,7 @@ export function useDataTableStateWithUrl({
       urlTableState.globalFilter,
       effectiveSearchColumnKey,
     );
+
   const rowSelection =
     resolvedControlledState?.rowSelection ?? internalRowSelection;
 
@@ -386,10 +413,12 @@ export function useDataTableStateWithUrl({
   const setColumnFilters = React.useCallback(
     (updater: Updater<ColumnFiltersState>) => {
       const nextFilters = resolveUpdater(updater, columnFilters);
+
       const { searchValue, remainingFilters } = splitSearchColumnFilter(
         nextFilters,
         effectiveSearchColumnKey,
       );
+
       urlTableState.setColumnFilters(remainingFilters);
       urlTableState.setGlobalFilter(searchValue);
       onFiltersChange?.(nextFilters);
@@ -409,9 +438,11 @@ export function useDataTableStateWithUrl({
   const setRowSelection = React.useCallback(
     (updater: Updater<RowSelectionState>) => {
       const nextSelection = resolveUpdater(updater, rowSelection);
+
       if (resolvedControlledState?.rowSelection === undefined) {
         setInternalRowSelection(nextSelection);
       }
+
       onRowSelectionChange?.(nextSelection);
     },
     [resolvedControlledState?.rowSelection, onRowSelectionChange, rowSelection],

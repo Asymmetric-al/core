@@ -9,19 +9,24 @@ const h = vi.hoisted(() => ({
   order: vi.fn(),
   send: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<typeof import("@asym/auth/context")>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   () => ({ createRequestSessionClient: h.session }),
 );
+
 vi.mock("@asym/email", () => ({ sendEmail: h.send }));
+
 import { GET } from "../../../../../packages/api/src/donor-portal/statements";
 
 const tenant = "11111111-1111-4111-8111-111111111111",
   assignment = "22222222-2222-4222-8222-222222222222";
+
 const download = () =>
   GET(
     new NextRequest(
@@ -29,6 +34,7 @@ const download = () =>
     ),
     { params: Promise.resolve({ year: "2024" }) },
   );
+
 const gift = (i: number) => ({
   id: "gift-" + i,
   date: "2024-01-04",
@@ -38,6 +44,7 @@ const gift = (i: number) => ({
   refunded: i === 1000 ? 50 : 0,
   source: i === 1000 ? "previous_system" : "legacy",
 });
+
 const pages = () =>
   Array.from({ length: 3 }, (_, page) => ({
     page_number: page + 1,
@@ -48,6 +55,7 @@ const pages = () =>
       gift(page * 500 + n),
     ),
   }));
+
 function context(role: "donor" | "staff" | "missionary") {
   return {
     userId: "login",
@@ -63,6 +71,7 @@ function context(role: "donor" | "staff" | "missionary") {
     },
   };
 }
+
 beforeEach(() => {
   vi.clearAllMocks();
   h.auth.mockResolvedValue(context("donor"));
@@ -70,6 +79,7 @@ beforeEach(() => {
   h.rpc.mockReturnValue({ order: h.order });
   h.order.mockResolvedValue({ data: pages(), count: 3, error: null });
 });
+
 describe("annual giving activity download", () => {
   it("downloads 1,001 gifts once, names the donor and previous system, and totals original gifts and confirmed refunds by currency without sending mail", async () => {
     const res = await download();
@@ -127,10 +137,14 @@ describe("annual giving activity download", () => {
     "invalid amount",
   ])("refuses a %s before emitting any download", async (fault) => {
     const rows = pages();
+
     if (fault === "missing page") rows.pop();
+
     if (fault === "short page") rows[0]!.gifts.pop();
+
     if (fault === "duplicate gift")
       rows[2]!.gifts[0]!.id = rows[0]!.gifts[0]!.id;
+
     if (fault === "invalid amount")
       rows[0]!.gifts[0]!.gross = Number.MAX_SAFE_INTEGER + 1;
     h.order.mockResolvedValue({
@@ -165,6 +179,7 @@ describe("annual giving activity download", () => {
     const res = await download();
     expect(res.status).toBe(kind === "signed out" ? 401 : 404);
     expect(res.headers.has("content-disposition")).toBe(false);
+
     if (kind !== "no linked donor") expect(h.rpc).not.toHaveBeenCalled();
     expect(h.send).not.toHaveBeenCalled();
   });
@@ -191,6 +206,7 @@ describe("annual giving activity download", () => {
     const { ownApiFetch } = await import("@asym/database/own-api");
     const fetchMock = vi.fn(async () => res);
     vi.stubGlobal("fetch", fetchMock);
+
     try {
       const fetched = await ownApiFetch("/api/donor/statements/2024");
       expect(fetched.status).toBe(401);

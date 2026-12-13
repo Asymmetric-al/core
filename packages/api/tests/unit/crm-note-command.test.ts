@@ -52,6 +52,7 @@ describe("createMissionControlCrmNote", () => {
     const supabase = client({
       data: { note: stored(), commandLogId: "log-1", duplicate: false },
     });
+
     const response = await createMissionControlCrmNote({
       actor,
       idempotencyKey: KEY,
@@ -65,6 +66,7 @@ describe("createMissionControlCrmNote", () => {
       requestId: REQUEST,
       supabase,
     });
+
     expect(supabase.rpc).toHaveBeenCalledExactlyOnceWith("create_crm_note", {
       p_body: "Summary",
       p_idempotency_key: KEY,
@@ -87,6 +89,7 @@ describe("createMissionControlCrmNote", () => {
     const supabase = client({
       data: { note: stored(), commandLogId: "log-1", duplicate: true },
     });
+
     const response = await createMissionControlCrmNote({
       actor,
       idempotencyKey: KEY,
@@ -94,6 +97,7 @@ describe("createMissionControlCrmNote", () => {
       requestId: REQUEST,
       supabase,
     });
+
     expect(response).toMatchObject({
       commandLogId: "log-1",
       duplicate: true,
@@ -109,6 +113,7 @@ describe("createMissionControlCrmNote", () => {
           "tenant_guard: a restricted CRM note needs the tenant-administrator flag",
       },
     });
+
     await expect(
       createMissionControlCrmNote({
         actor,

@@ -60,6 +60,7 @@ const ROLE_QUICK_ACTIONS: Record<
 
 export function QuickActionsRow() {
   const { role, capabilities } = useMC();
+
   const actionRefs =
     role === "staff" && capabilities.includes("care.access")
       ? [
@@ -72,6 +73,7 @@ export function QuickActionsRow() {
   const actions = actionRefs
     .flatMap(({ tileId, actionIndex }) => {
       const tile = TILES.find((t) => t.id === tileId);
+
       if (
         !tile ||
         tile.unavailableReason ||
@@ -79,7 +81,9 @@ export function QuickActionsRow() {
       )
         return [];
       const action = tile.quickActions[actionIndex];
+
       if (!action || (action.roles && !action.roles.includes(role))) return [];
+
       return [{ ...action, tile }];
     })
     .slice(0, 4);
@@ -88,6 +92,7 @@ export function QuickActionsRow() {
     <div className="flex flex-wrap gap-4">
       {actions.map((action) => {
         const Icon = action.icon ? getIcon(action.icon) : null;
+
         return (
           <Link
             key={`${action.tile.id}-${action.label}`}

@@ -26,8 +26,10 @@ const repoRoot = path.resolve(
 export function parseStatusDatabaseUrl(output) {
   for (const raw of output.split(/\r?\n/)) {
     const m = /^\s*(?:export\s+)?DB_URL\s*=\s*"?([^"\s]+)"?\s*$/.exec(raw);
+
     if (m) return m[1];
   }
+
   return null;
 }
 
@@ -41,12 +43,15 @@ function localDatabaseUrl() {
       shell: process.platform === "win32",
     },
   );
+
   const url =
     result.status === 0 ? parseStatusDatabaseUrl(result.stdout ?? "") : null;
+
   if (!url)
     throw new Error(
       "refusing: the local Supabase stack's database URL could not be read (is `bun run supabase -- start` running?)",
     );
+
   return url;
 }
 
@@ -57,12 +62,16 @@ export function resolveTarget(
   local = localDatabaseUrl,
 ) {
   if (argv.length === 1 && argv[0] === "--local") return local();
+
   if (argv.length === 2 && argv[0] === "--url-env") {
     const value = env[argv[1]]?.trim();
+
     if (!value)
       throw new Error(`refusing: environment variable ${argv[1]} is not set`);
+
     return value;
   }
+
   throw new Error(
     "usage: require-disposable-database.mjs --local | --url-env NAME",
   );

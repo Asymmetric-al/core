@@ -36,11 +36,13 @@ export function markRouteRefusal<Answer extends Response>(
   answer: Answer,
 ): Answer {
   if (answer.status < 400 || answer.status >= 500) return answer;
+
   try {
     answer.headers.set(ROUTE_REFUSAL_HEADER, "1");
   } catch {
     return answer;
   }
+
   return answer;
 }
 
@@ -68,7 +70,9 @@ export function retiredScopeResponse(body: unknown): Response {
       [SCOPE_REFUSED_HEADER]: RETIRED_SCOPE_REASON,
     },
   });
+
   retiredScopeResponses.add(answer);
+
   return answer;
 }
 
@@ -85,10 +89,12 @@ export function applyRequestScopeHeaders(
 ): Headers {
   headers.delete(TENANT_HEADER);
   headers.delete(ASSIGNMENT_HEADER);
+
   if (scope) {
     headers.set(TENANT_HEADER, scope.tenantId);
     headers.set(ASSIGNMENT_HEADER, scope.assignmentId);
   }
+
   return headers;
 }
 

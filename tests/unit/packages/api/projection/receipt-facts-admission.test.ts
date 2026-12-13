@@ -109,14 +109,17 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
     const fakeSession = {
       from: () => {
         const filters: Array<(row: (typeof fakeRows)[number]) => boolean> = [];
+
         const query = {
           select: () => query,
           eq: (key: keyof (typeof fakeRows)[number], value: unknown) => {
             filters.push((row) => row[key] === value);
+
             return query;
           },
           is: (key: keyof (typeof fakeRows)[number], value: null) => {
             filters.push((row) => row[key] === value);
+
             return query;
           },
           then: (
@@ -132,6 +135,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
               }),
             ),
         };
+
         return query;
       },
     } as unknown as Parameters<typeof loadFieldPolicies>[0]["sessionClient"];
@@ -141,6 +145,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
       surface: "donor",
       recordType: "gift_receipt_facts",
     });
+
     expect(loadedFacts.get("receipt_number")).toMatchObject({
       recordType: "gift_receipt_facts",
       visible: true,
@@ -153,6 +158,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
     });
 
     const base = fixture("donor", "gift_receipt_facts");
+
     const projectedFacts = resolveProjection({
       ...base,
       row: {
@@ -184,6 +190,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
         },
       ]),
     });
+
     expect(projectedFacts).toEqual({
       kind: "allowed",
       projection: {
@@ -202,6 +209,7 @@ describe("WP8b PR 2a receipt facts and posted tables field-policy admission", ()
         surface: "donor",
         recordType: reserved,
       });
+
       expect(loadedReserved.get("receipt_number")).toBeUndefined();
 
       const reservedInput = fixture("donor", reserved);

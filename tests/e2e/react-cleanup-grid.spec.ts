@@ -10,9 +10,11 @@ import { expect, test } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string;
 let javascript: string;
 let css: string;
@@ -59,9 +61,11 @@ for (const width of [320, 1280])
     }, testInfo) => {
       const errors: string[] = [],
         requests: string[] = [];
+
       page.on("pageerror", (error) => errors.push(error.message));
       await page.route("**/*", (route) => {
         requests.push(route.request().url());
+
         return route.abort();
       });
       await page.setViewportSize({ width, height: 900 });
@@ -79,10 +83,12 @@ for (const width of [320, 1280])
       const cell = grid.getByRole("gridcell").filter({ hasText: "Alpha" });
       await cell.focus();
       await page.keyboard.press("Enter");
+
       const editor = grid.getByRole("textbox", {
         name: "Name, row 1",
         exact: true,
       });
+
       await expect(editor).toBeFocused();
       await page.keyboard.press("Delete");
       await expect(page.getByTestId("row-deletions")).toHaveText("[]");
@@ -95,6 +101,7 @@ for (const width of [320, 1280])
       await expect(page.getByTestId("grid-copies")).toHaveText("0");
       await expect(page.getByTestId("row-deletions")).toHaveText("[]");
       await expect(editor).toBeFocused();
+
       const axe = await new AxeBuilder({ page })
         .include("main")
         .withRules([
@@ -104,6 +111,7 @@ for (const width of [320, 1280])
           "aria-valid-attr-value",
         ])
         .analyze();
+
       expect(axe.violations).toEqual([]);
       await page.keyboard.press("Escape");
       await expect(editor).toHaveCount(0);

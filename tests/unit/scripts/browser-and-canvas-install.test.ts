@@ -27,6 +27,7 @@ import {
 } from "./support/github-apt-fixture";
 
 const scratch: string[] = [];
+
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), "ci-install-"));
   scratch.push(root);
@@ -36,10 +37,12 @@ function fixture() {
   );
   const bin = join(root, "bin");
   mkdirSync(bin);
+
   const command = (name: string, body: string) =>
     writeFileSync(join(bin, name), "#!/bin/bash\nset -eu\n" + body, {
       mode: 0o755,
     });
+
   function run(
     script: string,
     args: string[] = [],
@@ -56,6 +59,7 @@ function fixture() {
       },
     });
   }
+
   return { root, command, run };
 }
 
@@ -77,18 +81,22 @@ const installerJobs = [
 
 function directInstallerJobs(directory: string) {
   const found: string[] = [];
+
   const legacyInstaller =
     /\binstall-canvas-deps\.sh\b|\bbunx\s+(?:--no-install\s+)?playwright\s+install\b/;
+
   for (const file of readdirSync(directory).filter((name) =>
     /\.ya?ml$/.test(name),
   )) {
     const { jobs } = loadWorkflowDocument(join(directory, file));
+
     for (const [name, job] of Object.entries(jobs ?? {})) {
       if (job.steps?.some((step) => legacyInstaller.test(step.run ?? ""))) {
         found.push(file + ": " + name);
       }
     }
   }
+
   return found;
 }
 
@@ -118,6 +126,7 @@ function expectInstallCommands(installSteps: WorkflowStep[]) {
     "bun ci --no-cache --backend=copyfile",
     verifyCommand,
   ]);
+
   if (installSteps.length === 1)
     expect(
       [undefined, "bash", "sh"],
@@ -144,6 +153,7 @@ it.each([
       ".github/workflows/ci-integration.yml",
       "utf8",
     );
+
     const changed = original.replace(anchor, replacement);
     expect(changed).not.toBe(original);
     const steps = workflowJobs(parseWorkflowSource(changed)).smoke!.steps!;
@@ -160,27 +170,35 @@ it.each(installerJobs)(
     const steps = workflowJobs(
       loadWorkflowDocument(`.github/workflows/${workflow}.yml`),
     )[name]!.steps!;
+
     const index = steps.findIndex(
       (step) => step.name === "Install dependencies",
     );
+
     const install = steps[index]!;
+
     const stage = steps.find(
       (step) => step.run === "bash scripts/github/canvas-prebuild.sh stage",
     );
+
     const installSteps = [install];
+
     if (steps[index + 1]?.run === verifyCommand)
       installSteps.push(steps[index + 1]!);
     expect(index).toBeGreaterThan(0);
     expect(stage).toBeDefined();
     expect(steps.indexOf(stage!)).toBeLessThan(index);
     expectInstallCommands(installSteps);
+
     for (const step of [stage!, ...installSteps]) {
       expect(step.if).toBe(install.if);
       expect(step["continue-on-error"]).toBeUndefined();
     }
+
     const chromium = steps.find(
       (step) => step.name === "Install Playwright Chromium",
     );
+
     if (browser) {
       expect(chromium?.run).toBe("bash scripts/github/install-chromium.sh");
       expect(chromium?.["continue-on-error"]).toBeUndefined();
@@ -213,26 +231,33 @@ set -- ${statuses}
 [ "$(wc -l < attempts)" -eq 1 ] && exit "$1"
 exit "$2"`,
       );
+
       const uptime = () =>
         Math.floor(Number(readFileSync("/proc/uptime", "utf8").split(" ")[0]));
+
       const before = uptime();
       expect(run("install-chromium.sh").status).toBe(status);
       const after = uptime();
       expect(
         readFileSync(join(root, "attempts"), "utf8").trim().split("\n"),
       ).toHaveLength(attempts);
+
       const deadlines = readFileSync(join(root, "apt.deadlines"), "utf8")
         .trim()
         .split("\n")
         .map(Number);
+
       expect(deadlines).toHaveLength(attempts);
+
       for (const deadline of deadlines) {
         expect(deadline).toBeGreaterThanOrEqual(before + 90);
         expect(deadline).toBeLessThanOrEqual(after + 90);
       }
+
       const calls = readFileSync(join(root, "apt.calls"), "utf8")
         .trim()
         .split("\n");
+
       expect(calls).toEqual(
         attempts === 1
           ? ["prepare:0", "update"]
@@ -343,6 +368,7 @@ exit "$2"`,
         join(root, "scripts/github/prepare-apt.sh"),
         'echo "prepare:${APT_USE_IMAGE_MIRROR:-0}" >> apt.calls',
       );
+
       const lockCheck = `holder=""
 [ -f holder ] && read -r holder < holder
 if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
@@ -350,6 +376,7 @@ if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
   exit 100
 fi
 `;
+
       command("sudo", 'exec "$@"');
       command("dpkg", `${lockCheck}echo "dpkg $*" >> apt.calls`);
       command("apt-get", `${lockCheck}echo "$*" >> apt.calls`);
@@ -366,15 +393,19 @@ if [ "$(wc -l < attempts)" -eq 1 ]; then
 fi
 ${lockCheck}exit 0`,
       );
+
       if (holderKind === "foreign") {
         const foreign = spawn("/usr/bin/sleep", ["30"], {
           detached: true,
           stdio: "ignore",
         });
+
         foreign.unref();
         writeFileSync(join(root, "holder"), `${foreign.pid}\n`);
       }
+
       let holder: number | undefined;
+
       try {
         const result = run("install-chromium.sh");
         holder = Number.parseInt(readFileSync(join(root, "holder"), "utf8"));
@@ -407,6 +438,7 @@ ${lockCheck}exit 0`,
       unreachableHosts: [],
       env: { APT_USE_IMAGE_MIRROR: "1" },
     });
+
     expect(result.status).toBe(0);
     expect(result.updateUris.join(" ")).toMatch(/azure\.archive\.ubuntu\.com/);
   });

@@ -33,6 +33,7 @@ function setup() {
   const rpc = vi.fn(async () => ({ data: null, error: { message: "stop" } }));
   const resolveActor = vi.fn(async () => null);
   const verifyChallenge = vi.fn(async () => ({ ok: true as const }));
+
   const handler = createGuestIntakeHandler({
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
@@ -42,6 +43,7 @@ function setup() {
     clientSecret: vi.fn(),
     resolveActor,
   });
+
   return { handler, rpc, resolveActor, verifyChallenge };
 }
 
@@ -80,11 +82,13 @@ describe("signed-in giving on an organization's name", () => {
 
   it("the config read refuses the donor account surface there and asks nothing", async () => {
     const rpc = vi.fn(async () => ({ data: [], error: null }));
+
     const handler = createGivingConfigHandler({
       enabled: () => true,
       publishableKey: () => "pk_test_51giving",
       rpc: () => rpc,
     });
+
     const response = await handler(
       new Request(`https://${ORGANIZATION}/api/checkout/config`, {
         method: "POST",
@@ -95,6 +99,7 @@ describe("signed-in giving on an organization's name", () => {
         }),
       }),
     );
+
     expect(response.status).toBe(503);
     expect(rpc).not.toHaveBeenCalled();
   });

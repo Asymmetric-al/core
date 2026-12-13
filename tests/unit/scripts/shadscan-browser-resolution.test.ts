@@ -10,9 +10,11 @@ describe("Shadscan browser dependency isolation", () => {
     const testRequire = createRequire(require.resolve("@playwright/test"));
     const playwrightRequire = createRequire(testRequire.resolve("playwright"));
     const axeRequire = createRequire(require.resolve("@axe-core/playwright"));
+
     const cliRequire = createRequire(
       require.resolve("@shadscan/cli/package.json"),
     );
+
     const testCore = playwrightRequire.resolve("playwright-core/package.json");
     const axeCore = axeRequire.resolve("playwright-core/package.json");
     const scannerCore = cliRequire.resolve("playwright-core/package.json");

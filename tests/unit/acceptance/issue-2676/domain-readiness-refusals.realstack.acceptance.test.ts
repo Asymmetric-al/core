@@ -32,6 +32,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const PROBE_KEY = randomBytes(32).toString("hex").slice(0, 32);
+
 const REFUSED: RefusalProbeAnswer = {
   kind: "answered",
   status: 404,
@@ -59,6 +60,7 @@ function serverPorts(
           keys: { key: PROBE_KEY },
           now: serverNow,
         });
+
         return verified.ok
           ? {
               ok: true,
@@ -119,6 +121,7 @@ describe.skipIf(!ADMIN_URL)(
         "select public.read_tenant_domain_onboarding($1) as result",
         [org.tenantId],
       );
+
       return row.result.domains.find((domain) => domain.host === org.host);
     }
 
@@ -131,6 +134,7 @@ describe.skipIf(!ADMIN_URL)(
           limit 1`,
         [org.tenantId, org.host],
       );
+
       return res.rows[0]?.at;
     }
 
@@ -191,22 +195,26 @@ describe.skipIf(!ADMIN_URL)(
     it("a pass from a server whose clock runs 10 seconds ahead, then a failure from a check that began later on a server with a true clock: the failure is recorded, the name is not ready and activation is refused", async () => {
       const org = await w.seedClaimedAndAttached("clock-ahead");
       await recordThroughHttps(org);
+
       const ahead = await checkFrom(
         s1,
         org,
         Date.parse(await w.clock()) + 10_000,
         true,
       );
+
       expect(ahead).toEqual(
         expect.objectContaining({ ok: true, phase: "ready" }),
       );
       expect((await w.domainRow(org)).state).toBe("ready");
+
       const later = await checkFrom(
         s2,
         org,
         Date.parse(await w.clock()),
         false,
       );
+
       expect(later).toEqual(
         expect.objectContaining({ ok: false, code: "REFUSALS_PROOF_MISSING" }),
       );
@@ -223,12 +231,14 @@ describe.skipIf(!ADMIN_URL)(
         expect.objectContaining({ ok: true, phase: "ready" }),
       );
       expect((await w.domainRow(org)).state).toBe("ready");
+
       const behind = await checkFrom(
         s2,
         org,
         Date.parse(await w.clock()) - 10_000,
         false,
       );
+
       expect(behind).toEqual(
         expect.objectContaining({ ok: false, code: "REFUSALS_PROOF_MISSING" }),
       );
@@ -244,12 +254,14 @@ describe.skipIf(!ADMIN_URL)(
       expect((await w.domainRow(org)).state).toBe("ready");
       await w.activate(org);
       expect((await w.domainRow(org)).activation_proved_at).not.toBeNull();
+
       const evidence = await observer.query<{
         evidence: Record<string, unknown>;
       }>(
         "select evidence from public.site_domain_proof_evidence where tenant_id=$1 and proof_step='activation'",
         [org.tenantId],
       );
+
       expect(evidence.rows[0]!.evidence).toHaveProperty("refusals_observed_at");
       expect(evidence.rows[0]!.evidence).not.toHaveProperty(
         "sign_in_ready_observed_at",
@@ -326,14 +338,17 @@ describe.skipIf(!ADMIN_URL)(
     it("the database's back-dating floor is DATABASE_RECORD_FLOOR_MS, which the check's deadline and its record's bound add up to: a failed refusals check five seconds past it is refused as back-dated, five seconds inside it is recorded", async () => {
       const org = await w.seedClaimedAndAttached("floor");
       const floorSeconds = DATABASE_RECORD_FLOOR_MS / 1_000;
+
       const refusalOf = async (seconds: number) => {
         try {
           await w.recordShifted(s1, org, [FAIL_REFUSALS], seconds);
+
           return "";
         } catch (error) {
           return String((error as Error).message);
         }
       };
+
       expect(await refusalOf(-(floorSeconds + 5))).toBe(
         "record_site_domain_check: cannot back-date proof evidence",
       );
@@ -346,12 +361,14 @@ describe.skipIf(!ADMIN_URL)(
     it("a supplied time ahead of the database's own fails with 23514, even by one second, and leaves the name unready; a time the database issued is recorded and admits activation", async () => {
       const org = await w.seedClaimedAndAttached("future");
       await recordThroughHttps(org);
+
       for (const ahead of [1, 30]) {
         expect(
           await codeOf(w.recordShifted(s1, org, [PASS_REFUSALS], ahead)),
           `${ahead} s ahead of the database's clock in the same statement`,
         ).toBe("23514");
       }
+
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
       await w.record(s1, org, [PASS_REFUSALS], await w.clock());
       expect((await w.domainRow(org)).state).toBe("ready");
@@ -376,17 +393,22 @@ describe.skipIf(!ADMIN_URL)(
     it("a check whose start the database issued first, passing after a later-issued check failed, is refused, and activation fails with 23514", async () => {
       const org = await w.seedClaimedAndAttached("skew");
       await recordThroughHttps(org);
+
       const issue = async (client: typeof s1) => {
         const answer = await w.worker(client).rpc("issue_domain_check_start");
         expect(answer.error).toBeNull();
+
         return String(answer.data);
       };
+
       const stampA = await issue(s1);
       const stampB = await issue(s2);
+
       const order = await observer.query<{ earlier: boolean }>(
         "select $1::timestamptz < $2::timestamptz as earlier",
         [stampA, stampB],
       );
+
       expect(order.rows[0]!.earlier).toBe(true);
       await w.record(s2, org, [FAIL_REFUSALS], stampB);
       expect(await codeOf(w.record(s1, org, [PASS_REFUSALS], stampA))).toBe(
@@ -425,6 +447,7 @@ describe.skipIf(!ADMIN_URL)(
       await s1.query("begin");
       await w.asCaller(s1, "service_role", {});
       await w.record(s2, org, [FAIL_REFUSALS], await w.clock());
+
       const late = await codeOf(
         s1.query(
           "select public.record_domain_check($1,$2::timestamptz,'human',$3,$4,$5::jsonb)",
@@ -437,6 +460,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ),
       );
+
       await s1.query(late ? "rollback" : "commit");
       expect(late).toBe("23514");
       expect((await w.domainRow(org)).sign_in_ready_at).toBeNull();
@@ -465,12 +489,14 @@ describe.skipIf(!ADMIN_URL)(
       await w.record(s1, org, [PASS_REFUSALS], at, true);
       const started = Date.now();
       const pending = codeOf(w.record(s2, org, [FAIL_REFUSALS], at));
+
       const first = await Promise.race([
         pending,
         new Promise<string>((resolve) =>
           setTimeout(() => resolve("still waiting"), 9_000),
         ),
       ]);
+
       const waited = Date.now() - started;
       await s1.query("rollback");
       await pending;

@@ -34,6 +34,7 @@ describe("donor history receipt/statement links", () => {
     const page = readRepoFile(
       "apps/donor/app/(dashboard)/donor-dashboard/history/page-content.tsx",
     );
+
     expect(page).toContain("download(`/api/donor/statements/${year}`)");
   });
 

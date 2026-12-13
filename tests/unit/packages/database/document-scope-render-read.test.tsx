@@ -5,10 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("react", async (importOriginal) => {
   const react = await importOriginal<typeof import("react")>();
+
   return { ...react, useSyncExternalStore: vi.fn(react.useSyncExternalStore) };
 });
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => ({
@@ -20,6 +22,7 @@ vi.mock(
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const SIGNAL_A = "session-a-signal-000001";
+
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000a1",
   tenantId: TENANT,
@@ -27,10 +30,12 @@ const SCOPE = {
   addressPrefix: `/${TENANT}`,
   sessionSignal: SIGNAL_A,
 };
+
 const SIGNAL = "asym-session";
 
 function signalFor(value: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
+
   if (value !== null) document.cookie = `${SIGNAL}=${value}; path=/`;
 }
 
@@ -77,6 +82,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
         rerender = () => setTick((tick) => tick + 1);
         reads.push(mod.getDocumentScope());
         hookReads.push([mod.useDocumentScope(), mod.useFixedDocumentScope()]);
+
         return <p>gifts of the first person</p>;
       }
 
@@ -96,6 +102,7 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
       expect(reads.at(-1)).toBeNull();
       expect.soft(hookReads.at(-1)).toEqual([null, null]);
       expect(listener).not.toHaveBeenCalled();
+
       if (restored) signalFor(SIGNAL_A);
       await act(async () => {
         await Promise.resolve();
@@ -119,8 +126,10 @@ describe("AL-2671 N6 PR 1 addendum 2, E1: a render only reads the document's sco
     signalFor(SIGNAL_A);
     vi.resetModules();
     const mod = await import("../../../../packages/database/document-scope");
+
     const { ownApiFetch } =
       await import("../../../../packages/database/own-api");
+
     render(
       <mod.DocumentScopeProvider scope={SCOPE}>
         gifts

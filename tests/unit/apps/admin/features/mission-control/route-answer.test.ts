@@ -196,6 +196,7 @@ describe("the route's mark on its own refusals", () => {
       const answer = markRouteRefusal(
         Response.json({ error: "No." }, { status }),
       );
+
       expect(answer.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
       expect(answer.status).toBe(status);
     },
@@ -205,6 +206,7 @@ describe("the route's mark on its own refusals", () => {
     const answer = markRouteRefusal(
       new Response(status === 204 ? null : "{}", { status }),
     );
+
     expect(answer.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
   });
 
@@ -215,6 +217,7 @@ describe("the route's mark on its own refusals", () => {
           Response.json({ error: "Already sent." }, { status: 409 }),
         ),
       );
+
     for (const [, write] of [...onlyTheRouteRefuses, ...writers]) {
       const refused = await write(send).catch((caught: unknown) => caught);
       expect(refused).toBeInstanceOf(RefusedWrite);

@@ -10,6 +10,7 @@ import type { EmailMessageType } from "./types";
 
 const MERGE_TAG_PATTERN =
   /(?<!\{)\{\{\s*([a-zA-Z][a-zA-Z0-9_.-]*)\s*\}\}(?!\})/g;
+
 const SAFE_URL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
 
 export interface MergeTagValidationOptions {
@@ -53,12 +54,15 @@ function stringifyValue(value: unknown): string {
   if (value instanceof Date) {
     return value.toISOString();
   }
+
   if (typeof value === "string") {
     return value;
   }
+
   if (typeof value === "number" || typeof value === "boolean") {
     return String(value);
   }
+
   return JSON.stringify(value);
 }
 
@@ -74,6 +78,7 @@ function escapeHtmlValue(value: string): string {
 function isSafeUrl(value: string): boolean {
   try {
     const parsed = new URL(value);
+
     return SAFE_URL_PROTOCOLS.has(parsed.protocol);
   } catch {
     return value.startsWith("/") && !value.startsWith("//");
@@ -87,14 +92,17 @@ function getRequiredTagsForMessageType(
   const required = getMergeTagDefinitions(registry).filter(
     (tag) => tag.required,
   );
+
   if (messageType !== "marketing") {
     return required.filter((tag) => tag.key !== "unsubscribe_link");
   }
+
   return required;
 }
 
 export function parseMergeTags(input: string): string[] {
   const matches = Array.from(input.matchAll(MERGE_TAG_PATTERN));
+
   return uniqueInOrder(
     matches
       .map((match) => match[1])
@@ -108,29 +116,37 @@ export function validateMergeTags(
 ): MergeTagValidation {
   const registry = options.registry ?? DEFAULT_MERGE_TAG_REGISTRY;
   const tags = parseMergeTags(input);
+
   const unknownTags = tags.filter(
     (tag) => getMergeTagDefinition(tag, registry) === null,
   );
+
   const requiredTags = getRequiredTagsForMessageType(
     options.messageType,
     registry,
   );
+
   const missingRequiredTags = requiredTags
     .filter((tag) => !tags.includes(tag.key))
     .map((tag) => tag.key);
+
   const values = options.values ?? {};
+
   const missingValueTags = options.requireValues
     ? tags.filter((tag) => isBlank(values[tag]))
     : [];
+
   const unsafeUrlTags = tags.filter((tag) => {
     const definition = getMergeTagDefinition(tag, registry);
     const value = values[tag];
+
     return (
       definition?.type === "url" &&
       !isBlank(value) &&
       !isSafeUrl(stringifyValue(value))
     );
   });
+
   const errors = [
     ...unknownTags.map((tag) => `Unknown merge tag: ${tag}`),
     ...missingRequiredTags.map((tag) => `Missing required merge tag: ${tag}`),
@@ -169,11 +185,13 @@ export function renderMergeTags(
 
   return input.replace(MERGE_TAG_PATTERN, (token, key: string) => {
     const value = values[key];
+
     if (isBlank(value)) {
       return options.previewMode ? token : "";
     }
 
     const stringValue = stringifyValue(value);
+
     const definition = getMergeTagDefinition(
       key,
       options.registry ?? DEFAULT_MERGE_TAG_REGISTRY,
@@ -183,6 +201,7 @@ export function renderMergeTags(
       if (options.previewMode) {
         return token;
       }
+
       throw new Error(`Unsafe URL value for merge tag: ${key}`);
     }
 
@@ -201,6 +220,7 @@ export function renderTemplateForRecipient(
 ): RenderedTemplate {
   const values = { ...globalValues, ...recipientValues };
   const combined = `${template.html}\n${template.text}`;
+
   const validation = validateMergeTags(combined, {
     ...options,
     values,

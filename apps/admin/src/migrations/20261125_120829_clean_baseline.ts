@@ -200,6 +200,7 @@ async function names(db: Db, query: ReturnType<typeof sql>): Promise<string[]> {
   const result = (await db.execute(query)) as unknown as {
     rows: Array<{ name: string }>;
   };
+
   return result.rows.map((row) => row.name);
 }
 
@@ -210,6 +211,7 @@ function difference(
 ) {
   const wanted = new Set(expected);
   const present = new Set(found);
+
   return [
     ...found
       .filter((name) => !wanted.has(name))
@@ -239,20 +241,24 @@ export async function guardPrototypeCatalog(db: Db): Promise<void> {
       sql`SELECT t.typname::text AS name FROM pg_catalog.pg_type t JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'cms' AND t.typtype = 'e' ORDER BY 1`,
     ),
   };
+
   const differences = [
     ...difference("table", found.tables, PROTOTYPE_TABLES),
     ...difference("view", found.views, PROTOTYPE_VIEWS),
     ...difference("sequence", found.sequences, PROTOTYPE_SEQUENCES),
     ...difference("enum type", found.enums, PROTOTYPE_ENUMS),
   ];
+
   if (differences.length > 0) {
     throw new Error(
       `CMS clean baseline refused: schema cms is not the prototype this migration replaces (${differences.join("; ")}). Nothing was changed.`,
     );
   }
+
   const counted = PROTOTYPE_TABLES.filter(
     (table) => !BOOKKEEPING_TABLES.includes(table),
   );
+
   const counts = (await db.execute(
     sql.raw(
       counted
@@ -263,10 +269,12 @@ export async function guardPrototypeCatalog(db: Db): Promise<void> {
         .join(" UNION ALL "),
     ),
   )) as unknown as { rows: Array<{ name: string; rows: string | number }> };
+
   const occupied = counts.rows
     .filter((row) => Number(row.rows) > 0)
     .map((row) => `cms.${row.name}: ${row.rows}`)
     .sort();
+
   if (occupied.length > 0) {
     throw new Error(
       `CMS clean baseline refused: these prototype tables hold rows (${occupied.join("; ")}). Nothing was changed.`,

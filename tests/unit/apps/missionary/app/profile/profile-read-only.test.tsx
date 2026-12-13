@@ -29,8 +29,10 @@ vi.mock("next/navigation", async (importOriginal) => ({
 
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
+
 const { getQueryClient } =
   await import("../../../../../../packages/database/providers/query-client");
+
 const { QueryProvider } =
   await import("../../../../../../packages/database/providers/query-provider");
 
@@ -103,9 +105,11 @@ async function loseWriteAccess() {
       </QueryProvider>
     </DraftTestProvider>,
   );
+
   const phone = await screen.findByRole<HTMLInputElement>("textbox", {
     name: "Phone",
   });
+
   const form = phone.form!;
   expect(phone.readOnly).toBe(false);
   expect(
@@ -120,6 +124,7 @@ async function loseWriteAccess() {
   );
   const notice = await screen.findByText(/Your giving page is read-only/);
   expect(notice.id).not.toBe("");
+
   return { form, notice };
 }
 
@@ -129,7 +134,9 @@ it("makes every text field read-only once write access is revoked", async () => 
   const fields = within(form).getAllByRole<
     HTMLInputElement | HTMLTextAreaElement
   >("textbox");
+
   expect(fields).toHaveLength(12);
+
   for (const field of fields) expect(field.readOnly).toBe(true);
   // The kept draft is still shown.
   expect(
@@ -145,6 +152,7 @@ it("keeps the photo uploads focusable but unusable, and says why", async () => {
   const avatar = screen.getByRole<HTMLButtonElement>("button", {
     name: "Upload photo",
   });
+
   expect(avatar.getAttribute("aria-disabled")).toBe("true");
   expect(avatar.disabled).toBe(false);
   expect(describedBy(avatar)).toContain(notice.id);
@@ -157,6 +165,7 @@ it("keeps the photo uploads focusable but unusable, and says why", async () => {
   const withdraw = screen.getByRole<HTMLButtonElement>("button", {
     name: "Withdraw revision",
   });
+
   expect(withdraw.getAttribute("aria-disabled")).toBe("true");
   expect(withdraw.disabled).toBe(false);
   expect(describedBy(withdraw)).toContain(notice.id);

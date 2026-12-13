@@ -19,6 +19,7 @@ describe("factory snapshot", () => {
       operator: "conrad",
       codebase: "fixture-core",
     });
+
     if (
       snapshot.factory.state !== "available" ||
       snapshot.engine.state !== "available"
@@ -115,6 +116,7 @@ describe("factory snapshot", () => {
     const { factory, state } = harness();
     state.set("core/issues/108", { v: 1, issue: 108, status: "exploded" });
     const snapshot = await factory.snapshot();
+
     if (snapshot.factory.state !== "available")
       throw new Error("expected available");
     expect(snapshot.factory.data.malformed).toEqual([
@@ -151,10 +153,12 @@ describe("operator controls", () => {
   it("runs exactly one control.mjs command per click and reads the effect back", async () => {
     const { factory, control, ids } = harness();
     const requestId = ids.mint();
+
     const receipt = await factory.execute(
       { kind: "factory", action: "pause-intake", reason: "Pausing for review" },
       requestId,
     );
+
     expect(control.calls).toEqual([
       [
         "factory",
@@ -176,10 +180,12 @@ describe("operator controls", () => {
         recorded: true,
       },
     });
+
     const again = await factory.execute(
       { kind: "factory", action: "pause-intake", reason: "Pausing for review" },
       requestId,
     );
+
     expect(again.outcome).toBe("already-applied");
     expect(again.observed?.recorded).toBe(true);
   });
@@ -208,11 +214,13 @@ describe("operator controls", () => {
       ),
     ).rejects.toThrow("owner");
     expect(control.calls).toEqual([]);
+
     const stopped = await factory.execute(
       { kind: "factory", action: "stop" },
       ids.mint(),
       { confirmed: true },
     );
+
     expect(stopped.observed?.summary).toBe(
       "Intake paused · mode stop · merges not held",
     );
@@ -220,19 +228,23 @@ describe("operator controls", () => {
 
   it("reports refusals from the pack as refused, not success", async () => {
     const { factory, ids } = harness();
+
     const receipt = await factory.execute(
       { kind: "issue", issue: 101, action: "release" },
       ids.mint(),
     );
+
     expect(receipt).toMatchObject({ outcome: "refused", code: "not-held" });
     expect(receipt.observed).toMatchObject({
       summary: "#101 control run · status active · route repair",
       recorded: false,
     });
+
     const retry = await factory.execute(
       { kind: "issue", issue: 104, action: "retry" },
       ids.mint(),
     );
+
     expect(retry).toMatchObject({
       outcome: "applied",
       observed: { recorded: true },
@@ -243,40 +255,51 @@ describe("operator controls", () => {
     const { factory, control, ids } = harness();
     const requestId = ids.mint();
     control.mode = "timeout";
+
     const lost = await factory.execute(
       { kind: "issue", issue: 102, action: "hold" },
       requestId,
     );
+
     expect(lost.outcome).toBe("unknown");
     expect(lost.message).toContain("same request id");
     control.mode = "normal";
+
     const first = await factory.execute(
       { kind: "issue", issue: 102, action: "hold" },
       requestId,
     );
+
     expect(first.outcome).toBe("applied");
+
     const second = await factory.execute(
       { kind: "issue", issue: 102, action: "hold" },
       requestId,
     );
+
     expect(second.outcome).toBe("already-applied");
     control.mode = "crash";
+
     const crashed = await factory.execute(
       { kind: "issue", issue: 102, action: "release" },
       ids.mint(),
     );
+
     expect(crashed.outcome).toBe("failed");
     control.mode = "killed";
+
     const killed = await factory.execute(
       { kind: "issue", issue: 102, action: "release" },
       ids.mint(),
     );
+
     expect(killed.outcome).toBe("unknown");
   });
 
   it("assigns scope and priorities through control.mjs with the configured owner", async () => {
     const { factory, control, ids, state } = harness();
     const requestId = ids.mint();
+
     const receipt = await factory.execute(
       {
         kind: "scope",
@@ -287,6 +310,7 @@ describe("operator controls", () => {
       },
       requestId,
     );
+
     expect(control.calls.at(-1)).toEqual([
       "scope",
       "--issues",
@@ -303,29 +327,35 @@ describe("operator controls", () => {
       "Phase 5",
     ]);
     expect(receipt.observed?.summary).toBe("2 issue(s) → MERGED for conrad");
+
     const prioritized = await factory.execute(
       { kind: "prioritize", issue: 13, priority: 90 },
       ids.mint(),
     );
+
     expect(prioritized.observed?.summary).toBe("#13 priority 90");
     expect(
       state.value<{ priorities: Record<string, number> }>("core/scope")
         ?.priorities["13"],
     ).toBe(90);
+
     const outside = await factory.execute(
       { kind: "prioritize", issue: 99, priority: 5 },
       ids.mint(),
     );
+
     expect(outside).toMatchObject({ outcome: "refused", code: "not-in-scope" });
   });
 
   it("cancels a run through the server API and reports the observed status", async () => {
     const { factory, control, ids } = harness();
+
     const receipt = await factory.execute(
       { kind: "cancel-run", runId: RUN.repair },
       ids.mint(),
       { confirmed: true },
     );
+
     expect(control.calls.at(-1)?.slice(0, 2)).toEqual([
       "cancel-run",
       RUN.repair,
@@ -341,11 +371,13 @@ describe("operator controls", () => {
     });
     expect(receipt.message).toContain("Issue #101 is held");
     expect(receipt.message).toContain("Removed 1 executor container");
+
     const again = await factory.execute(
       { kind: "cancel-run", runId: RUN.repair },
       ids.mint(),
       { confirmed: true },
     );
+
     expect(again.outcome).toBe("refused");
     expect(again.message).toContain("HTTP 409");
     expect(again.message).toContain("No executor containers remain");
@@ -358,19 +390,23 @@ describe("operator controls", () => {
       remaining: ["0123456789ab"],
     });
     const requestId = ids.mint();
+
     const first = await factory.execute(
       { kind: "cancel-run", runId: RUN.review },
       requestId,
       { confirmed: true },
     );
+
     expect(first.outcome).toBe("incomplete");
     expect(first.message).toContain("1 executor container remains");
     control.containers = undefined;
+
     const retried = await factory.execute(
       { kind: "cancel-run", runId: RUN.review },
       requestId,
       { confirmed: true },
     );
+
     // The engine refuses a second cancel; nothing is left and the hold is
     // already recorded under the same request id.
     expect(retried.outcome).toBe("refused");
@@ -381,10 +417,12 @@ describe("operator controls", () => {
   it("starts an analysis and reports the latest recorded report", async () => {
     const { factory, control, ids } = harness();
     const requestId = ids.mint();
+
     const receipt = await factory.execute(
       { kind: "analyze", scope: "issue:101" },
       requestId,
     );
+
     expect(control.calls.at(-1)).toEqual([
       "analyze",
       "--scope",
@@ -424,11 +462,13 @@ describe("Samson chat", () => {
     const retry = await factory.ask(requestId, null, "What is running?");
     expect(retry.conversation).toBe(first.conversation);
     expect(retry.receipt.outcome).toBe("started");
+
     const changed = await factory.ask(
       requestId,
       first.conversation,
       "A different question",
     );
+
     expect(changed.receipt).toMatchObject({
       outcome: "refused",
       code: "conflict",
@@ -442,12 +482,14 @@ describe("Samson chat", () => {
     expect(proposal.operation?.kind).toBe("hold");
     expect(proposal.applied).toMatchObject({ recorded: false });
     const message = proposal.request ?? "";
+
     const receipt = await factory.apply(
       "op-fixture-conversation",
       message,
       {},
       false,
     );
+
     expect(receipt).toMatchObject({
       outcome: "applied",
       label: "Apply Samson's proposal: Hold issue #102",
@@ -457,12 +499,14 @@ describe("Samson chat", () => {
     expect(after.conversations[0].messages[1].applied).toMatchObject({
       recorded: true,
     });
+
     const repeat = await factory.apply(
       "op-fixture-conversation",
       message,
       {},
       false,
     );
+
     expect(repeat.outcome).toBe("already-applied");
   });
 
@@ -496,12 +540,14 @@ describe("Samson chat", () => {
         false,
       ),
     ).rejects.toThrow("priority");
+
     const receipt = await factory.apply(
       conversation,
       "cr-fixturepri-0000000000000000-0000000000000000",
       { priority: 95 },
       false,
     );
+
     expect(receipt.observed?.summary).toBe("#106 priority 95");
   });
 
@@ -571,12 +617,14 @@ describe("edge cases", () => {
         },
       ],
     });
+
     const receipt = await factory.apply(
       "op-fixture-scope",
       "cr-fixturescp-0000000000000000-0000000000000000",
       {},
       false,
     );
+
     expect(control.calls.at(-1)?.slice(0, 7)).toEqual([
       "scope",
       "--issues",
@@ -612,6 +660,7 @@ describe("edge cases", () => {
 
   it("reports an unconfigured factory adapter as unavailable rather than failing", async () => {
     const { auth, archon, ids } = harness();
+
     const broken = new Factory({
       auth,
       settings: null,
@@ -623,6 +672,7 @@ describe("edge cases", () => {
       engine: archon,
       ids,
     });
+
     const snapshot = await broken.snapshot();
     expect(snapshot.factory).toMatchObject({
       state: "unavailable",
@@ -649,12 +699,14 @@ describe("review regressions", () => {
     const { factory, control } = harness();
     await factory.apply("op-fixture-conversation", turn, {}, false);
     const calls = control.calls.length;
+
     const again = await factory.apply(
       "op-fixture-conversation",
       turn,
       {},
       false,
     );
+
     expect(again.outcome).toBe("already-applied");
     expect(control.calls).toHaveLength(calls);
   });
@@ -680,12 +732,14 @@ describe("review regressions", () => {
       factory.apply("op-fixture-conversation", turn, {}, false),
     ).rejects.toThrow("older than the request history");
     expect(control.calls).toEqual([]);
+
     const confirmed = await factory.apply(
       "op-fixture-conversation",
       turn,
       {},
       true,
     );
+
     expect(confirmed.outcome).not.toBe("already-applied");
     expect(control.calls).toHaveLength(1);
   });
@@ -703,9 +757,11 @@ describe("review regressions", () => {
 
   it("clips oversized agent text instead of hiding the work item", async () => {
     const { factory, state } = harness();
+
     const item = state.value<
       Record<string, unknown> & { brief: Record<string, unknown> }
     >("core/issues/101");
+
     state.set("core/issues/101", {
       ...item,
       brief: {
@@ -761,6 +817,7 @@ describe("review regressions", () => {
   it("never forwards unbounded node errors in run rows", async () => {
     const { factory, engine } = harness();
     const run = engine.runs.get(RUN.review);
+
     if (!run) throw new Error("fixture run missing");
     run.nodes = [
       ...run.nodes,
@@ -777,6 +834,7 @@ describe("review regressions", () => {
 describe("proposal history window", () => {
   const full = (at: string) =>
     Array.from({ length: 20 }, (_, index) => ({ id: `cr-x${index}`, at }));
+
   it("is applied only when the id is recorded, unknown when the window may have evicted it", () => {
     expect(
       proposalRecord(
@@ -819,18 +877,24 @@ describe("owners and admission limit come from core-factory.json", () => {
     for (const folder of folders.splice(0))
       rmSync(folder, { recursive: true, force: true });
   });
+
   function configured(content: unknown) {
     const folder = mkdtempSync(path.join(os.tmpdir(), "factory-console-"));
     folders.push(folder);
     const file = path.join(folder, "core-factory.json");
+
     if (content !== undefined) writeFileSync(file, JSON.stringify(content));
+
     return { file, ...harness({ env: { FACTORY_CONFIG_FILE: file } }) };
   }
+
   const owner = (login: string) => ({
     profile: `/srv/profiles/private-${login}`,
     githubLogin: `${login}-private-login`,
   });
+
   const turn = "cr-fixturescp-0000000000000000-0000000000000000";
+
   function proposeScope(
     state: ReturnType<typeof harness>["state"],
     endState: "unchanged" | "MERGED",
@@ -861,6 +925,7 @@ describe("owners and admission limit come from core-factory.json", () => {
       owners: { ops: owner("ops"), conrad: owner("conrad") },
       limits: { admittedIssues: 3 },
     });
+
     const snapshot = await factory.snapshot();
     expect(snapshot.settings).toMatchObject({
       owners: ["ops", "conrad"],
@@ -889,6 +954,7 @@ describe("owners and admission limit come from core-factory.json", () => {
       owners: { ops: owner("ops") },
       limits: { admittedIssues: 2 },
     });
+
     await factory.execute(
       { kind: "scope", issues: [12], endState: "PR_READY", owner: "ops" },
       ids.mint(),
@@ -918,11 +984,13 @@ describe("owners and admission limit come from core-factory.json", () => {
       ),
     ).rejects.toMatchObject({ status: 503 });
     expect(control.calls).toEqual([]);
+
     // Controls that name no owner still run.
     const held = await factory.execute(
       { kind: "factory", action: "hold-merge" },
       ids.mint(),
     );
+
     expect(held.outcome).not.toBe("refused");
   });
 
@@ -931,6 +999,7 @@ describe("owners and admission limit come from core-factory.json", () => {
       owners: { conrad: owner("conrad") },
       limits: { admittedIssues: 2 },
     });
+
     proposeScope(state, "unchanged");
     state.set("core/scope", {
       ...(state.value("core/scope") ?? {}),
@@ -947,6 +1016,7 @@ describe("owners and admission limit come from core-factory.json", () => {
       owners: { ops: owner("ops") },
       limits: { admittedIssues: 2 },
     });
+
     proposeScope(single.state, "MERGED");
     single.state.docs.delete("core/scope");
     await single.factory.apply("op-fixture-scope", turn, {}, false);
@@ -954,10 +1024,12 @@ describe("owners and admission limit come from core-factory.json", () => {
       "--owner",
       "ops",
     ]);
+
     const several = configured({
       owners: { ops: owner("ops"), conrad: owner("conrad") },
       limits: { admittedIssues: 2 },
     });
+
     proposeScope(several.state, "MERGED");
     several.state.docs.delete("core/scope");
     await expect(

@@ -55,6 +55,7 @@ const NEW_PASSWORD = "n4 browser second phrase";
 test.beforeAll(async () => {
   const { project } = test.info();
   const surface = SURFACES[project.name];
+
   if (env && surface && project.use.baseURL) {
     await warmUpRoutes(project.use.baseURL, [
       "/login",
@@ -83,16 +84,20 @@ test("the sign-in form sends the password to Core's route alone, and no provider
   const surface = SURFACES[testInfo.project.name];
   test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
   test.skip(!env, "Needs a local Supabase stack.");
+
   if (!surface || !env || !baseURL) return;
 
   const email = uniqueTestEmail(`n4-sign-in-${surface.membership.role}`);
+
   const userId = await createConfirmedUser(env, {
     email,
     password: PASSWORD,
     membership: surface.membership,
   });
+
   const requests: Request[] = [];
   page.on("request", (request) => requests.push(request));
+
   try {
     await signInThroughTheForm(page, email, PASSWORD);
     await expect(page).toHaveURL(new URL(surface.homePath, baseURL).toString());
@@ -102,12 +107,14 @@ test("the sign-in form sends the password to Core's route alone, and no provider
     const carriedPassword = requests.filter((request) =>
       (request.postData() ?? "").includes(PASSWORD),
     );
+
     expect(
       carriedPassword.map((request) => new URL(request.url()).pathname),
     ).toEqual(["/api/auth/sign-in"]);
     expect(new URL(carriedPassword[0]!.url()).origin).toBe(
       new URL(baseURL).origin,
     );
+
     const toTheProvider = requests
       .map((request) => new URL(request.url()))
       .filter(
@@ -116,6 +123,7 @@ test("the sign-in form sends the password to Core's route alone, and no provider
           url.pathname.startsWith("/auth/v1/"),
       )
       .map((url) => url.pathname);
+
     expect(toTheProvider).toEqual([]);
     expect(
       requests.some((request) =>
@@ -134,22 +142,27 @@ test("each surface changes the password only by the current one (AL-2671 N4)", a
   const surface = SURFACES[testInfo.project.name];
   test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
   test.skip(!env, "Needs a local Supabase stack.");
+
   if (!surface || !env || !baseURL) return;
 
   const email = uniqueTestEmail(`n4-change-${surface.membership.role}`);
+
   const userId = await createConfirmedUser(env, {
     email,
     password: PASSWORD,
     membership: surface.membership,
   });
+
   try {
     await signInThroughTheForm(page, email, PASSWORD);
     await expect(page).toHaveURL(new URL(surface.homePath, baseURL).toString());
     await page.goto(surface.passwordPath);
     await waitForHydratedForm(page);
+
     if (surface.securityTab) {
       await page.getByRole("tab", { name: /security/i }).click();
     }
+
     const form = page.getByRole("form", { name: "Change password" });
     await expect(form).toBeVisible();
 

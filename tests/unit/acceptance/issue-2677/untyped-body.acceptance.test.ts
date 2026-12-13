@@ -12,10 +12,12 @@ const h = vi.hoisted(() => ({
   admin: vi.fn(),
   session: { rpc: vi.fn() },
 }));
+
 vi.mock("@asym/database/supabase/admin", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getAdminClient: h.admin,
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getAuthContext: async () => ({
@@ -40,6 +42,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
     assignmentId: "assignment-1",
   }),
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -58,6 +61,7 @@ import {
 
 const url = "https://admin.example.test/api/admin/comments/c-1";
 const json = JSON.stringify({ content: "Edited" });
+
 /** A request whose body carries no type: bytes, not a string. */
 const write = (method: string, body?: string, type?: string) =>
   new Request(url, {
@@ -76,18 +80,22 @@ describe("the shared JSON reader", () => {
   // chunk; the rest of the stream is never pulled.
   it("refuses a large untyped stream after its first chunk", async () => {
     let pulls = 0;
+
     const body = new ReadableStream<Uint8Array>({
       pull(controller) {
         pulls += 1;
+
         if (pulls > 10_000) controller.close();
         else controller.enqueue(new Uint8Array(1024).fill(123));
       },
     });
+
     const request = new Request(url, {
       method: "POST",
       body,
       duplex: "half",
     } as RequestInit);
+
     await expect(ensureJsonBody(request)).rejects.toMatchObject({
       status: 415,
     });
@@ -133,6 +141,7 @@ describe("the shared JSON reader", () => {
 describe("readers of multipart bodies need the type themselves", () => {
   const form =
     '--piece\r\nContent-Disposition: form-data; name="file"\r\n\r\nx\r\n--piece--\r\n';
+
   it("the image upload refuses an untyped body", async () => {
     await expect(readForm(write("POST", form))).rejects.toMatchObject({
       status: 400,
@@ -151,10 +160,12 @@ describe("a handler that reads through the shared reader", () => {
     h.session.rpc.mockImplementation(
       async (_name: string, args: Record<string, unknown>) => {
         h.update(args);
+
         return { data: { id: "c-1", user_id: null }, error: null };
       },
     );
   });
+
   const edit = (request: Request) =>
     commentPATCH(request as never, {
       params: Promise.resolve({ commentId: "c-1" }),

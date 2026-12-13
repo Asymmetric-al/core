@@ -14,14 +14,17 @@ export function checkPayloadDatabaseConfigForBuild(env = process.env) {
 
   try {
     const config = resolvePayloadDatabaseConfig(env);
+
     if (config.issue) {
       return { ok: false, code: config.issue.code };
     }
+
     return { ok: true, skipped: false };
   } catch (error) {
     if (error instanceof PayloadDatabaseConfigurationError) {
       return { ok: false, code: error.code };
     }
+
     return { ok: false, code: "payload-database-config-error" };
   }
 }
@@ -32,6 +35,7 @@ const isDirectRun =
 
 if (isDirectRun) {
   const result = checkPayloadDatabaseConfigForBuild(process.env);
+
   if (!result.ok) {
     process.stderr.write(
       `error: Payload database configuration check failed (${result.code})\n`,

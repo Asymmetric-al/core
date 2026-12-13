@@ -37,6 +37,7 @@ type Manifest = {
   pinned_sources: { path: string; sha256: string }[];
   record_types: Record<string, Record<string, Record<string, unknown>>>;
 };
+
 type Catalog = {
   relations: string[];
   columns: Record<string, unknown>[];
@@ -44,6 +45,7 @@ type Catalog = {
   rows: Record<string, unknown>[];
   anon_readable?: unknown;
 };
+
 type Gate = {
   SURFACES: string[];
   loadManifest(root?: string): Manifest;
@@ -61,9 +63,11 @@ type Gate = {
 
 let gate: Gate;
 const temps: string[] = [];
+
 beforeAll(async () => {
   gate = (await import(pathToFileURL(path.join(H.ROOT, H.GATE)).href)) as Gate;
 });
+
 afterAll(() =>
   temps.forEach((d) => rmSync(d, { recursive: true, force: true })),
 );
@@ -73,9 +77,11 @@ const manifest = (): Manifest => structuredClone(gate.loadManifest());
 it("classifies derived CRM report fields for bulk Mission Control export, not as a public table", () => {
   // D-18: projection-only report fields must increase policy coverage without blessing a physical relation.
   const m = manifest();
+
   const reportRows = gate
     .expectedFieldPolicyRows(m)
     .filter((row) => row.record_type === "crm_report_groups");
+
   expect(
     reportRows
       .filter((row) => row.surface === "mission_control" && row.exportable)
@@ -114,31 +120,39 @@ it("classifies derived CRM report fields for bulk Mission Control export, not as
 
 it("classifies ministry_profile_revisions so projected columns match donor, missionary and public projections while staff columns stay on mission_control (AL-2680 R14)", () => {
   const m = manifest();
+
   const rows = gate
     .expectedFieldPolicyRows(m)
     .filter((row) => row.record_type === "ministry_profile_revisions");
+
   const visibleOn = (surface: string) =>
     rows
       .filter((row) => row.surface === surface && row.visible)
       .map((row) => row.field_key)
       .sort();
+
   const projected = ["display_name", "photo_asset_id", "story", "tagline"];
+
   for (const surface of ["donor", "missionary", "public"]) {
     expect(visibleOn(surface), surface).toEqual(projected);
   }
+
   expect(visibleOn("export")).toEqual([]);
   expect(rows.filter((row) => row.editable || row.exportable)).toEqual([]);
+
   for (const field of ["story", "tagline", "photo_asset_id"]) {
     expect(m.record_types.ministry_profile_revisions?.[field]?.category).toBe(
       "public",
     );
   }
+
   expect(
     m.record_types.ministry_profile_revisions?.display_name?.category,
   ).toBe("contact");
   expect(gate.manifestProblems(m)).toEqual([]);
   expect(gate.catalogProblems(m, catalogOf(m))).toEqual([]);
 });
+
 /** The catalog a database migrated from this tree would return. */
 function catalogOf(m: Manifest): Catalog {
   return {
@@ -156,8 +170,10 @@ function catalogOf(m: Manifest): Catalog {
     anon_readable: [],
   };
 }
+
 const codes = (problems: string[]) =>
   problems.map((p) => p.split(" ").slice(0, 2).join(" "));
+
 /**
  * The donors column the drop cases remove: any classified column will do, so
  * the last one that no other case names and that is no processor identifier.
@@ -165,10 +181,13 @@ const codes = (problems: string[]) =>
  */
 function droppable(m: Manifest) {
   const named = new Set(["email", "email_normalized", "email_verified_at"]);
+
   const column = Object.keys(m.record_types.donors ?? {})
     .reverse()
     .find((n) => !named.has(n) && !m.processor_identifiers.includes(n));
+
   if (!column) throw new Error("the manifest classifies no donors column");
+
   return column;
 }
 
@@ -187,9 +206,11 @@ describe("AL-2674 manifest: the committed file", () => {
   it("still classifies every record type the AL-491 census classified, with five rows per column", () => {
     const m = manifest();
     const census = JSON.parse(H.read(`${H.FP}/census-v1.json`));
+
     const classified = census.relations
       .filter((r: { disposition: string }) => r.disposition === "present")
       .map((r: { record_type: string }) => r.record_type);
+
     expect(classified).toEqual([
       "donations",
       "donor_pledges",
@@ -215,10 +236,12 @@ describe("AL-2674 manifest: the committed file", () => {
 
   it("keeps every AL-491 census and supplement classification exactly (fidelity of the conversion) (D-18, AL-2678: profiles.user_id became NOT NULL under W5-R3, as missionaries.tenant_id did before; D-18, AL-2681: and donations.tenant_id under W8-R16, behind its migration's count gate; D-18, AL-2680: missionaries.id became public and visible on the public surface under the host-projection override the census holds (category public, floor internal), because a worker's Give link carries it to checkout, and its semantic class stays internal)", () => {
     const census = JSON.parse(H.read(`${H.FP}/census-v1.json`));
+
     const supplements = census.repository_supplements.map(
       (ref: { artifact: string }) =>
         JSON.parse(H.read(`${H.FP}/${ref.artifact}`)),
     );
+
     const prior = [
       ...census.relations
         .filter((r: { disposition: string }) => r.disposition === "present")
@@ -242,6 +265,7 @@ describe("AL-2674 manifest: the committed file", () => {
         { visible: boolean; editable: boolean; exportable: boolean }
       >;
     }[];
+
     expect(prior).toHaveLength(176);
     const now = manifest().record_types;
     const mismatches: string[] = [];
@@ -250,20 +274,25 @@ describe("AL-2674 manifest: the committed file", () => {
       category: "public",
       floor: "internal",
     });
+
     for (const c of prior) {
       const entry = now[c.recordType]?.[c.name];
+
       // Dropped later, with its rows: the gate then holds it absent from the
       // migrated schema too (an unclassified column fails UNCLASSIFIED).
       if (!entry) continue;
+
       const flags = Object.fromEntries(
         census.surfaces.map((s: string) => {
           const p = c.policies[s]!;
+
           return [
             s,
             `${p.visible ? "v" : "-"}${p.editable ? "e" : "-"}${p.exportable ? "x" : "-"}`,
           ];
         }),
       );
+
       const want = {
         type: c.type,
         nullable:
@@ -278,8 +307,10 @@ describe("AL-2674 manifest: the committed file", () => {
         ...flags,
         ...RULED_DEPARTURES[`${c.recordType}.${c.name}`],
       };
+
       if (RULED_DEPARTURES[`${c.recordType}.${c.name}`])
         departed.push(`${c.recordType}.${c.name}`);
+
       const got = {
         type: entry.type,
         nullable: entry.nullable,
@@ -290,9 +321,11 @@ describe("AL-2674 manifest: the committed file", () => {
           census.surfaces.map((s: string) => [s, entry[s]]),
         ),
       };
+
       if (JSON.stringify(want) !== JSON.stringify(got))
         mismatches.push(`${c.recordType}.${c.name}`);
     }
+
     expect(mismatches).toEqual([]);
     expect(departed).toEqual(Object.keys(RULED_DEPARTURES));
   });
@@ -434,6 +467,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
       "ROW_UNEXPECTED receipts|id|mission_control|",
     ],
   ];
+
   it.each(schemaCases)(
     "against the database: %s",
     (_name, mutate, expected) => {
@@ -546,6 +580,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
       "PINNED supabase/migrations/",
     ],
   ];
+
   it.each(manifestCases)("in the manifest: %s", (_name, mutate, expected) => {
     const m = manifest();
     mutate(m);
@@ -559,6 +594,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
   it("an edited pinned migration fails the manifest check", () => {
     const root = mkdtempSync(path.join(os.tmpdir(), "acc-2674-pin-"));
     temps.push(root);
+
     for (const rel of [H.FP, H.MIG])
       cpSync(path.join(H.ROOT, rel), path.join(root, rel), { recursive: true });
     const m = manifest();
@@ -584,6 +620,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
       "postgresql://u@[::1]:5432/d",
     ])
       expect(gate.isLocalDatabaseUrl(url), url).toBe(true);
+
     for (const url of [
       "postgresql://u@db.example.supabase.co/d",
       "not a url",
@@ -596,6 +633,7 @@ describe("AL-2674 manifest: the gate fails on each kind of drift", () => {
 describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
   const anonProblems = (m: Manifest, c: Catalog) =>
     gate.catalogProblems(m, c).filter((p) => p.startsWith("ANON_READ "));
+
   const currencyColumns = (m: Manifest) =>
     Object.keys(m.record_types.currency_metadata ?? {}).map((field_key) => ({
       record_type: "currency_metadata",
@@ -620,6 +658,7 @@ describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
   ])("fails a catalog read whose anon_readable is %s", (_name, value) => {
     const m = manifest();
     const c: Catalog = { ...catalogOf(m), anon_readable: value };
+
     if (value === undefined) delete c.anon_readable;
     expect(anonProblems(m, c)).toEqual([
       expect.stringMatching(
@@ -656,6 +695,7 @@ describe("AL-2680 WP7 part 4b: the ANON_READ check fails closed", () => {
 describe("AL-2674 manifest: documentation", () => {
   it("the README describes the manifest as the classification of record and how to add and drop a column", () => {
     const readme = readFileSync(path.join(H.ROOT, H.FP, "README.md"), "utf8");
+
     for (const term of [
       "manifest.json",
       "Adding a column",

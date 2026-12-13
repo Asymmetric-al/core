@@ -19,10 +19,12 @@ function getWorkerClientStorage(): AsyncLocalStorage<WorkerClientProvider> {
     symbol,
     AsyncLocalStorage<WorkerClientProvider> | undefined
   >;
+
   if (!globalStore[WORKER_CLIENT_STORAGE_KEY]) {
     globalStore[WORKER_CLIENT_STORAGE_KEY] =
       new AsyncLocalStorage<WorkerClientProvider>();
   }
+
   return globalStore[WORKER_CLIENT_STORAGE_KEY]!;
 }
 
@@ -38,9 +40,11 @@ function activeWorkerClient(
 ): InboundWorkerClient {
   if (override) return override;
   const provider = getWorkerClientStorage().getStore();
+
   if (!provider) {
     throw new Error("inbound_worker_client_required");
   }
+
   return provider();
 }
 
@@ -87,6 +91,7 @@ export async function routeInboundToSupportHub(
   workerClient?: InboundWorkerClient,
 ): Promise<InboundRouterResult> {
   const parsed = inboundEmailEnvelopeSchema.safeParse(envelope);
+
   if (!parsed.success) {
     return {
       status: "skipped",
@@ -117,6 +122,7 @@ export async function routeInboundToSupportHub(
 
   const client = activeWorkerClient(workerClient);
   const inboxId = await resolveInboxId(client, parsed.data);
+
   if (!inboxId) {
     return {
       status: "skipped",
@@ -131,11 +137,13 @@ export async function routeInboundToSupportHub(
     .select("status")
     .eq("id", parsed.data.tenantId)
     .maybeSingle();
+
   if (tenantStatus.error) {
     throw new Error(
       `inbound_tenant_status_failed: ${tenantStatus.error.message ?? tenantStatus.error.code ?? "failed"}`,
     );
   }
+
   if ((tenantStatus.data as { status?: string } | null)?.status !== "active") {
     throw new Error("inbound_tenant_inactive");
   }
@@ -200,16 +208,20 @@ async function resolveInboxId(
     .from("support_inboxes")
     .select("id, inbound_address")
     .eq("tenant_id", envelope.tenantId!);
+
   if (error) {
     throw new Error(`inbound_inbox_lookup_failed: ${error.message}`);
   }
+
   const recipients = new Set(
     [...envelope.toAddresses, ...envelope.ccAddresses, ...envelope.bccAddresses]
       .map((address) => extractEmailAddress(address))
       .filter((address): address is string => Boolean(address)),
   );
+
   const match = (data ?? []).find((inbox) =>
     recipients.has(String(inbox.inbound_address ?? "").toLowerCase()),
   );
+
   return match?.id ? String(match.id) : null;
 }

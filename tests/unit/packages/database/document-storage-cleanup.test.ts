@@ -43,12 +43,14 @@ describe("AL-2671 N6 part 3f: the scoped storage clean-up and the checkout's rec
       1000,
       () => "signed-in-key",
     );
+
     const guest = await giftKeyFor(
       { ...GIFT, mode: "guest" },
       window.localStorage,
       1000,
       () => "guest-key",
     );
+
     rememberPayment(window.sessionStorage, payment(signedIn.key, "signed_in"));
 
     clearScopedBrowserStorage({ liveOwner: null });

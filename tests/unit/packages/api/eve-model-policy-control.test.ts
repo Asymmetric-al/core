@@ -43,6 +43,7 @@ describe("Eve model-policy control", () => {
   it("creates an immutable hashed draft through the atomic RPC", async () => {
     const policyId = "00000000-0000-4000-8000-000000000004";
     const rpc = vi.fn().mockResolvedValue({ data: policyId, error: null });
+
     const { createEveModelPolicyDraft } =
       await import("../../../../packages/api/src/eve/model-policy/control");
 
@@ -69,8 +70,10 @@ describe("Eve model-policy control", () => {
 
   it("runs the server evaluator against the stored immutable hash", async () => {
     const policy = createDefaultEveModelPolicy();
+
     const { hashEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/evaluator");
+
     const policyHash = await hashEveModelPolicy(policy);
     loadPolicyMock.mockResolvedValue({
       id: "00000000-0000-4000-8000-000000000004",
@@ -80,6 +83,7 @@ describe("Eve model-policy control", () => {
       policyHash,
     });
     const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
+
     const { evaluateEveModelPolicyDraft } =
       await import("../../../../packages/api/src/eve/model-policy/control");
 
@@ -111,10 +115,12 @@ describe("Eve model-policy control", () => {
     "records the verified operator on %s",
     async (action, rpcName) => {
       const policyId = "00000000-0000-4000-8000-000000000004";
+
       const rpc = vi.fn().mockResolvedValue({
         data: action === "override_budget" ? policyId : true,
         error: null,
       });
+
       const input = {
         auth,
         platformOperator: true,
@@ -122,8 +128,10 @@ describe("Eve model-policy control", () => {
         expectedActivePolicyId: policyId,
         supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
       };
+
       const control =
         await import("../../../../packages/api/src/eve/model-policy/control");
+
       if (action === "activate") await control.activateEveModelPolicy(input);
       else if (action === "rollback")
         await control.rollbackEveModelPolicy(input);
@@ -151,6 +159,7 @@ describe("Eve model-policy control", () => {
   );
   describe("an emergency allowance is applied once per identity (R1)", () => {
     const overrideId = "00000000-0000-4000-8000-000000000010";
+
     const allowance = {
       auth,
       overrideId,
@@ -167,6 +176,7 @@ describe("Eve model-policy control", () => {
 
     it("sends the press's identity to the function that applies it once, and answers that identity", async () => {
       const rpc = vi.fn().mockResolvedValue({ data: overrideId, error: null });
+
       const { createEveModelBudgetOverride } =
         await import("../../../../packages/api/src/eve/model-policy/control");
 
@@ -198,6 +208,7 @@ describe("Eve model-policy control", () => {
         data: null,
         error: { message: "eve_model_budget_override_identity_reused" },
       });
+
       const { createEveModelBudgetOverride } =
         await import("../../../../packages/api/src/eve/model-policy/control");
 
@@ -219,6 +230,7 @@ describe("Eve model-policy control", () => {
       data: null,
       error: { message: "eve_model_policy_eval_required" },
     });
+
     const { activateEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/control");
 

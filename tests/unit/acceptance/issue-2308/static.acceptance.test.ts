@@ -19,9 +19,11 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const ROOT = new URL("../../../../", import.meta.url);
+
 const read = (file: string) => {
   const path = new URL(file, ROOT);
   expect(existsSync(path), `${file} must exist (#2308)`).toBe(true);
+
   return readFileSync(path, "utf8");
 };
 
@@ -64,7 +66,9 @@ describe("#2308 static contracts (A)", () => {
           `^\\|\\s*${app}\\s*\\|\\s*\`/api/upload/image\`\\s*\\|`,
         ).test(row),
       );
+
     expect(rows).toHaveLength(1);
+
     if (app === "donor")
       expect(rows[0]).toContain(
         "Shared profile-photo upload, request-scoped client",
@@ -81,6 +85,7 @@ describe("#2308 static contracts (A)", () => {
       encoding: "utf8",
       timeout: 30_000,
     });
+
     expect(result.error).toBeUndefined();
     expect(result.status, `${result.stdout}${result.stderr}`).toBe(0);
   });
@@ -88,6 +93,7 @@ describe("#2308 static contracts (A)", () => {
     const doc: unknown = JSON.parse(
       read("docs/security/service-role-client-allowlist.json"),
     );
+
     const entries: unknown[] =
       typeof doc === "object" &&
       doc !== null &&
@@ -95,6 +101,7 @@ describe("#2308 static contracts (A)", () => {
       Array.isArray(doc.entries)
         ? doc.entries
         : [];
+
     expect(entries.length, "allowlist entries").toBeGreaterThan(0);
     // Each row holds `count` line numbers; a malformed row cannot be counted.
     expect(
@@ -102,17 +109,21 @@ describe("#2308 static contracts (A)", () => {
       "entries without a whole count and a lines array of that many line numbers",
     ).toEqual([]);
     const rows = entries.filter(isAllowlistEntry);
+
     for (const file of ["packages/api/src/admin/users.ts"]) {
       expect(rows).not.toContainEqual(expect.objectContaining({ file }));
     }
+
     const platform = rows.filter(
       (entry) => entry.kind === "operation_admin_context",
     );
+
     const helpers = platform.filter(
       (entry) =>
         entry.reason ===
         "counted from 21 November 2026; reached the key before the split through an uncounted helper",
     );
+
     expect(helpers.length).toBeLessThanOrEqual(6);
     expect(
       helpers.reduce((sites, entry) => sites + entry.count, 0),
@@ -122,11 +133,14 @@ describe("#2308 static contracts (A)", () => {
     expect(
       originals.reduce((sites, entry) => sites + entry.count, 0),
     ).toBeLessThanOrEqual(65);
+
     for (const entry of originals)
       expect(entry.reason).toContain("withPlatformOperation");
+
     const nonW8R10 = rows.filter(
       (entry) => entry.file !== "packages/api/src/stripe/connect-webhook.ts",
     );
+
     expect(nonW8R10.length).toBeLessThanOrEqual(115);
     expect(nonW8R10.reduce((n, e) => n + e.count, 0)).toBeLessThanOrEqual(177);
     expect(rows.length).toBeLessThanOrEqual(116);

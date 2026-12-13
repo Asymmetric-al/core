@@ -29,6 +29,7 @@ const REPO = "Asymmetric-al/core";
 const HEAD = "1234567890abcdef1234567890abcdef12345678";
 
 type Comment = { id: number; login: string; body: string };
+
 type State = {
   head: string;
   /** Heads returned by successive pulls/{n} reads before falling back to `head`. */
@@ -84,6 +85,7 @@ function run(input: Partial<State>): State & { output: string } {
   writeFileSync(path.join(root, "gh"), STUB);
   chmodSync(path.join(root, "gh"), 0o755);
   expect(resolveRunSettings(step!, job).shell.value).toBe("bash");
+
   const proc = spawnSync(
     "bash",
     ["--noprofile", "--norc", "-eo", "pipefail", "-c", step!.run as string],
@@ -103,8 +105,10 @@ function run(input: Partial<State>): State & { output: string } {
       },
     },
   );
+
   expect(proc.status).toBe(0);
   const final = JSON.parse(readFileSync(stateFile, "utf8")) as State;
+
   return { ...final, output: proc.stdout + proc.stderr };
 }
 

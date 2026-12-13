@@ -15,6 +15,7 @@ const rlsPass = () => ({
   ok: true,
   counts: { tenant: 1, withPolicy: 1, listed: 0, stale: 0, definers: 0 },
 });
+
 const collisionPass = () => ({ ok: true, unexpected: [], stale: [] });
 
 describe("the invalid-index gate", () => {
@@ -26,22 +27,27 @@ describe("the invalid-index gate", () => {
     ]) {
       expect(sql).toContain(`nspname !~ '${EXCLUDED_SCHEMA_PATTERN}'`);
     }
+
     for (const sql of [INVALID_INDEX_SQL, INVALID_INDEX_PROBE]) {
       expect(sql).toMatch(/\bpg_catalog\.pg_index\b/);
       expect(sql).toMatch(/\bNOT\s+i\.indisvalid\b/);
     }
+
     expect(INVALID_INDEX_PROBE).toMatch(/RAISE EXCEPTION/);
   });
 
   it("passes when the query names no index", () => {
     const calls: string[] = [];
+
     const result = runInvalidIndexGate({
       databaseUrl: "postgresql://postgres@127.0.0.1:5432/x",
       query: ({ sql }: { sql: string }) => {
         calls.push(sql);
+
         return [];
       },
     });
+
     expect(calls).toEqual([INVALID_INDEX_SQL]);
     expect(result).toEqual({ ok: true, invalid: [] });
   });
@@ -56,6 +62,7 @@ describe("the invalid-index gate", () => {
         invalid: ["public.donors_city_idx", "public.posted_gifts_memo_idx"],
       }),
     });
+
     expect(result.ok).toBe(false);
     expect(result.report).toContain("PASS: tenant RLS catalog gate");
     expect(result.report).toContain("PASS: name-collision gate");
@@ -74,6 +81,7 @@ describe("the invalid-index gate", () => {
       collisionGate: collisionPass,
       indexGate: () => ({ ok: true, invalid: [] }),
     });
+
     expect(result.ok).toBe(true);
     expect(result.report).toContain(
       "PASS: invalid-index gate (no index is invalid)",

@@ -143,11 +143,13 @@ describe("the checkout's gift-key book names its locks and records exactly as be
   it("AL-2681: signed-in gift claims distinguish legal name edits so retries after fixing a typo take a fresh key", async () => {
     const shared = memoryStorage();
     const tab = memoryStorage();
+
     const book = createGiftBook({
       locks: recordingLocks(),
       events: null,
       settleMs: 0,
     });
+
     const base: GiftKeyInputs = {
       lines: [{ fundId: "fund-1", amountCents: 2500 }],
       coverFees: false,
@@ -161,16 +163,19 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       },
       sourceSiteId: null,
     };
+
     const first = await book.claim(base, shared, {
       tab,
       target: SCOPE,
       owner: "session-1",
     });
+
     const same = await book.claim(base, shared, {
       tab,
       target: SCOPE,
       owner: "session-1",
     });
+
     const edited = await book.claim(
       {
         ...base,
@@ -187,9 +192,11 @@ describe("the checkout's gift-key book names its locks and records exactly as be
         owner: "session-1",
       },
     );
+
     expect(first.state).toBe("held");
     expect(same.state).toBe("held");
     expect(edited.state).toBe("held");
+
     if (
       first.state === "held" &&
       same.state === "held" &&
@@ -211,6 +218,7 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       contact: { email: "dana@example.test" },
       sourceSiteId: null,
     };
+
     const withName: GiftKeyInputs = {
       ...emailOnly,
       contact: {
@@ -222,17 +230,21 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
     const sharedKnown = memoryStorage();
     const tabKnown = memoryStorage();
+
     const knownBook = createGiftBook({
       locks: recordingLocks(),
       events: null,
       settleMs: 0,
     });
+
     const declined = await knownBook.claim(emailOnly, sharedKnown, {
       tab: tabKnown,
       target: SCOPE,
       owner: "session-1",
     });
+
     expect(declined.state).toBe("held");
+
     if (declined.state !== "held") throw new Error("expected held claim");
     expect(await knownBook.markHandedOut(sharedKnown, declined.key)).toBe(true);
     rememberPayment(tabKnown, {
@@ -253,7 +265,9 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       target: SCOPE,
       owner: "session-1",
     });
+
     expect(freshAfterDecline.state).toBe("held");
+
     if (freshAfterDecline.state === "held") {
       expect(freshAfterDecline.reused).toBe(false);
       expect(freshAfterDecline.key).not.toBe(declined.key);
@@ -262,17 +276,21 @@ describe("the checkout's gift-key book names its locks and records exactly as be
 
     const sharedUnresolved = memoryStorage();
     const tabUnresolved = memoryStorage();
+
     const unresolvedBook = createGiftBook({
       locks: recordingLocks(),
       events: null,
       settleMs: 0,
     });
+
     const pending = await unresolvedBook.claim(emailOnly, sharedUnresolved, {
       tab: tabUnresolved,
       target: SCOPE,
       owner: "session-1",
     });
+
     expect(pending.state).toBe("held");
+
     if (pending.state !== "held") throw new Error("expected held claim");
     expect(
       await unresolvedBook.markHandedOut(sharedUnresolved, pending.key),
@@ -284,7 +302,9 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       target: SCOPE,
       owner: "session-1",
     });
+
     expect(reconciled.state).toBe("held");
+
     if (reconciled.state === "held") {
       expect(reconciled.reused).toBe(true);
       expect(reconciled.key).toBe(pending.key);

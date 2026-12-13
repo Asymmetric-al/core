@@ -5,6 +5,7 @@ const { sendEmailMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
@@ -73,6 +74,7 @@ describe("contribution detail labels and retired snapshot guards", () => {
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     expect(
       detail.designations.lines.map((line) => line.missionaryName),
     ).toEqual(["Profile Rowan", "Profile Vale", "Profile Xu", "Profile Gone"]);
@@ -112,11 +114,13 @@ describe("contribution detail labels and retired snapshot guards", () => {
 
   it("a retry with the same key and the original revision returns the WP8c boundary message with zero snapshots and zero mail", async () => {
     const state = freshState(true);
+
     const { revision } = await loadContributionDetailFromSupabase({
       supabaseAdmin: stub(state),
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     const first = await correct(state, "pdf", "key-6", revision);
     expect(first).toMatchObject({
       idempotentReplay: false,

@@ -131,12 +131,15 @@ function createFakeAdminClient() {
       if (table !== "eve_session_ownership") {
         throw new Error(`unexpected admin table ${table}`);
       }
+
       return {
         async insert(row: OwnershipRow) {
           storeState.insertCalls += 1;
+
           if (storeState.insertError) {
             return { error: storeState.insertError };
           }
+
           if (storeState.rows.has(row.session_id)) {
             return {
               error: {
@@ -145,7 +148,9 @@ function createFakeAdminClient() {
               },
             };
           }
+
           storeState.rows.set(row.session_id, { ...row });
+
           return { error: null };
         },
         select(_columns: string) {
@@ -154,10 +159,12 @@ function createFakeAdminClient() {
               if (column !== "session_id") {
                 throw new Error(`unexpected filter column ${column}`);
               }
+
               return {
                 async maybeSingle() {
                   storeState.selectCalls += 1;
                   const found = storeState.rows.get(value);
+
                   return {
                     data: found ? { ...found } : null,
                     error: null,
@@ -185,10 +192,13 @@ function createFakeSupabaseClient(
   ) {
     throw new Error("session client unavailable");
   }
+
   const authHeader = options?.global?.headers?.Authorization ?? "";
+
   const clientToken = authHeader.startsWith("Bearer ")
     ? authHeader.slice("Bearer ".length)
     : "";
+
   let resolvedUserId: string | null =
     USERS_BY_TOKEN[clientToken]?.userId ?? null;
 
@@ -200,11 +210,15 @@ function createFakeSupabaseClient(
       async getUser(token?: string) {
         const effectiveToken = token ?? clientToken;
         const entry = USERS_BY_TOKEN[effectiveToken];
+
         if (!entry) {
           resolvedUserId = null;
+
           return { data: { user: null }, error: null };
         }
+
         resolvedUserId = entry.userId;
+
         return {
           data: { user: { id: entry.userId, email: entry.email } },
           error: null,
@@ -215,11 +229,13 @@ function createFakeSupabaseClient(
       if (table !== "profiles") {
         throw new Error(`unexpected table ${table}`);
       }
+
       return {
         select: () => ({
           eq: (_column: string, userId: string) => ({
             async single() {
               const entry = USERS_BY_ID.get(userId);
+
               return entry
                 ? { data: { id: entry.profileId }, error: null }
                 : { data: null, error: { message: "not found" } };
@@ -232,17 +248,21 @@ function createFakeSupabaseClient(
       const entry = resolvedUserId
         ? USERS_BY_ID.get(resolvedUserId)
         : undefined;
+
       if (fn === "platform_operator_session") {
         storeState.operatorChecks.push(entry?.userId ?? null);
+
         if (storeState.operatorCheckFailure === "throw") {
           throw new Error("the operator list could not be reached");
         }
+
         if (storeState.operatorCheckFailure === "error") {
           return {
             data: null,
             error: { code: "08006", message: "connection failure" },
           };
         }
+
         return entry && storeState.operatorLevels.get(entry.userId) === "aal2"
           ? { data: { operator_id: entry.userId }, error: null }
           : {
@@ -253,14 +273,18 @@ function createFakeSupabaseClient(
               },
             };
       }
+
       if (fn === "claim_eve_session_ownership_for_session") {
         storeState.insertCalls += 1;
+
         if (storeState.insertError) {
           return { data: null, error: storeState.insertError };
         }
+
         const sessionId = String(args?.p_session_id ?? "");
         const tenantId = String(args?.p_tenant_id ?? "");
         const existing = storeState.rows.get(sessionId);
+
         if (existing) {
           if (
             !entry ||
@@ -275,8 +299,10 @@ function createFakeSupabaseClient(
               },
             };
           }
+
           return { data: { ...existing }, error: null };
         }
+
         if (!entry) {
           return {
             data: null,
@@ -286,6 +312,7 @@ function createFakeSupabaseClient(
             },
           };
         }
+
         const row: OwnershipRow = {
           session_id: sessionId,
           tenant_id: tenantId,
@@ -296,14 +323,18 @@ function createFakeSupabaseClient(
           initiator_type: "authenticated_admin",
           initiator_id: entry.userId,
         };
+
         storeState.rows.set(sessionId, row);
+
         return { data: { ...row }, error: null };
       }
+
       if (fn === "assert_eve_session_ownership_for_session") {
         storeState.selectCalls += 1;
         const sessionId = String(args?.p_session_id ?? "");
         const tenantId = String(args?.p_tenant_id ?? "");
         const found = storeState.rows.get(sessionId);
+
         if (
           !found ||
           !entry ||
@@ -318,8 +349,10 @@ function createFakeSupabaseClient(
             },
           };
         }
+
         return { data: { ...found }, error: null };
       }
+
       return { data: entry ? entry.rows : [], error: null };
     },
     schema() {
@@ -338,28 +371,34 @@ vi.mock("@asym/auth/staff-bearer-session", () => ({
 }));
 
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({ getAll: () => [], set: vi.fn() }),
   headers: async () => ({ get: () => null }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://example.supabase.co",
     key: "unit-test-public-key",
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     storeState.getAdminClientCalls += 1;
+
     return {
       client: storeState.adminClientAvailable ? createFakeAdminClient() : null,
     };
   },
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(createFakeSupabaseClient),
   parseCookieHeader: () => [],
 }));
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(createFakeSupabaseClient),
 }));
@@ -385,16 +424,22 @@ import type { RequestSessionClient } from "../../packages/api/src/shared/request
 
 function sessionClientFor(user: "P" | "Q" | "R"): RequestSessionClient {
   const token = user === "P" ? TOKEN_P : user === "Q" ? TOKEN_Q : TOKEN_R;
+
   return createFakeSupabaseClient("https://example.supabase.co", "key", {
     global: { headers: { Authorization: `Bearer ${token}` } },
   }) as unknown as RequestSessionClient;
 }
 
 type ChannelRoute = (typeof eveChannelDefault.routes)[number];
+
 type HttpRoute = Exclude<ChannelRoute, { transport: "websocket" }>;
+
 type RouteArgs = Parameters<HttpRoute["handler"]>[1];
+
 type SendFn = RouteArgs["send"];
+
 type SendOptionsArg = Parameters<SendFn>[1];
+
 type SessionResult = Awaited<ReturnType<SendFn>>;
 
 function getHttpRoute(
@@ -408,9 +453,11 @@ function getHttpRoute(
       route.method === method &&
       route.path === routePath,
   );
+
   if (!matched) {
     throw new Error(`missing route ${method} ${routePath}`);
   }
+
   return matched;
 }
 
@@ -433,7 +480,9 @@ function createFakeArgs(options: {
     input: Parameters<SendFn>[0];
     options: SendOptionsArg;
   }> = [];
+
   const getEventStreamMock = vi.fn(async () => emptyEventStream());
+
   const cancelSessionMock = vi.fn(async () => ({
     status: "accepted" as const,
   }));
@@ -448,9 +497,11 @@ function createFakeArgs(options: {
 
   const send: SendFn = vi.fn(async (input, sendOptions) => {
     sendCalls.push({ input, options: sendOptions });
+
     if (options.onSend) {
       return options.onSend(input, sendOptions);
     }
+
     return makeSession("session-1", sendOptions.continuationToken);
   });
 
@@ -562,6 +613,7 @@ function snapshotFor(user: "P" | "Q" | "R"): EveSessionAuthSnapshot {
       },
     };
   }
+
   if (user === "Q") {
     return {
       authenticator: "asym-supabase-admin",
@@ -577,6 +629,7 @@ function snapshotFor(user: "P" | "Q" | "R"): EveSessionAuthSnapshot {
       },
     };
   }
+
   return {
     authenticator: "asym-supabase-admin",
     principalId: USER_R,
@@ -597,10 +650,13 @@ async function invokeTurnStarted(
   current: EveSessionAuthSnapshot | null,
 ): Promise<void> {
   const turnStarted = adminEveSessionEvents["turn.started"];
+
   if (!turnStarted) {
     throw new Error("missing turn.started handler");
   }
+
   type TurnStartedArgs = Parameters<typeof turnStarted>;
+
   await turnStarted(
     {} as TurnStartedArgs[0],
     {} as TurnStartedArgs[1],
@@ -645,16 +701,19 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     "POST",
     "/eve/v1/session",
   );
+
   const continueRoute = getHttpRoute(
     eveChannelDefault,
     "POST",
     "/eve/v1/session/:sessionId",
   );
+
   const cancelRoute = getHttpRoute(
     eveChannelDefault,
     "POST",
     "/eve/v1/session/:sessionId/cancel",
   );
+
   const streamRoute = getHttpRoute(
     eveChannelDefault,
     "GET",
@@ -665,15 +724,18 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     "binds human session creation to the operations host with the path switch %s",
     async (mode) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", mode);
+
       for (const host of ["staff.example.test", "admin.example.test"]) {
         const req = createSessionRequest(
           TOKEN_P,
           { tenant: TENANT_A, assignment: ROW_P_ADMIN_A },
           `https://${host}/eve/v1/session`,
         );
+
         req.headers.set("host", host);
         const fake = createFakeArgs({});
         const response = await createRoute.handler(req, fake.args);
+
         if (host === "staff.example.test") {
           expect(response.status).toBe(403);
           expect(storeState.operatorChecks).toEqual([]);
@@ -689,6 +751,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
   it("Test 1: serves the creator on the stream before turn.started runs, then accepts repeat turn.started idempotently", async () => {
     const createFake = createFakeArgs({});
+
     const createResponse = await createRoute.handler(
       createSessionRequest(TOKEN_P, {
         tenant: TENANT_A,
@@ -698,20 +761,24 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     );
 
     expect(createResponse.status).toBe(202);
+
     const createBody = (await createResponse.json()) as {
       ok: boolean;
       sessionId: string;
       continuationToken: string;
     };
+
     expect(createBody.ok).toBe(true);
     expect(createBody.sessionId).toBe("session-1");
     expect(createFake.sendCalls).toHaveLength(1);
+
     const sentAuth = createFake.sendCalls[0]!.options
       .auth as EveSessionAuthSnapshot | null;
 
     const firstStreamFake = createFakeArgs({
       params: { sessionId: "session-1" },
     });
+
     const firstStreamResponse = await streamRoute.handler(
       streamRequest("session-1", TOKEN_P, {
         tenant: TENANT_A,
@@ -719,6 +786,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       }),
       firstStreamFake.args,
     );
+
     expect(firstStreamResponse.status).toBe(200);
     expect(firstStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
 
@@ -729,6 +797,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     const secondStreamFake = createFakeArgs({
       params: { sessionId: "session-1" },
     });
+
     const secondStreamResponse = await streamRoute.handler(
       streamRequest("session-1", TOKEN_P, {
         tenant: TENANT_A,
@@ -736,6 +805,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       }),
       secondStreamFake.args,
     );
+
     expect(secondStreamResponse.status).toBe(200);
     expect(secondStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
 
@@ -800,10 +870,12 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         const streamFake = createFakeArgs({
           params: { sessionId: "session-1" },
         });
+
         const streamRes = await streamRoute.handler(
           streamRequest("session-1", caller.token, caller.scope),
           streamFake.args,
         );
+
         const streamJson = (await streamRes.json()) as { error: string };
         expect(streamFake.getEventStreamMock).not.toHaveBeenCalled();
         expect(streamRes.status, `${caller.label} stream`).toBe(
@@ -822,10 +894,12 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         const followUpFake = createFakeArgs({
           params: { sessionId: "session-1" },
         });
+
         const followUpRes = await continueRoute.handler(
           followUpRequest("session-1", caller.token, caller.scope),
           followUpFake.args,
         );
+
         const followUpJson = (await followUpRes.json()) as { error: string };
         expect(followUpFake.send).not.toHaveBeenCalled();
         expect(followUpRes.status, `${caller.label} follow-up`).toBe(
@@ -844,11 +918,13 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         const cancelFake = createFakeArgs({
           params: { sessionId: "session-1" },
         });
+
         const cancelReq = cancelRequest(
           "session-1",
           caller.token,
           caller.scope,
         );
+
         const cancelRes = await cancelRoute.handler(cancelReq, cancelFake.args);
         const cancelJson = (await cancelRes.json()) as { error: string };
         expect(cancelReq.bodyUsed).toBe(false);
@@ -871,9 +947,11 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
     it("refuses every unauthorized caller with identical status and error text at moments (a), (b), and (c)", async () => {
       let momentA: Awaited<ReturnType<typeof probeAllUnauthorized>> = [];
+
       const createFake = createFakeArgs({
         async onSend(_input, sendOptions) {
           momentA = await probeAllUnauthorized();
+
           return createFake.makeSession(
             "session-1",
             sendOptions.continuationToken,
@@ -888,7 +966,9 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         }),
         createFake.args,
       );
+
       expect(createResponse.status).toBe(202);
+
       const sentAuth = createFake.sendCalls[0]!.options
         .auth as EveSessionAuthSnapshot | null;
 
@@ -904,6 +984,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
     it("keeps P's ownership row intact at moment (b) before turn.started and at moment (c) after turn.started", async () => {
       const createFake = createFakeArgs({});
+
       const createResponse = await createRoute.handler(
         createSessionRequest(TOKEN_P, {
           tenant: TENANT_A,
@@ -911,7 +992,9 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         }),
         createFake.args,
       );
+
       expect(createResponse.status).toBe(202);
+
       const sentAuth = createFake.sendCalls[0]!.options
         .auth as EveSessionAuthSnapshot | null;
 
@@ -937,6 +1020,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
   it("Test 3: refuses a second claim by Q directly and via turn.started, leaving P's row unchanged", async () => {
     const createFake = createFakeArgs({});
+
     const createResponse = await createRoute.handler(
       createSessionRequest(TOKEN_P, {
         tenant: TENANT_A,
@@ -944,6 +1028,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       }),
       createFake.args,
     );
+
     expect(createResponse.status).toBe(202);
 
     const rowBefore = { ...storeState.rows.get("session-1") };
@@ -991,6 +1076,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           "session-1",
           sendOptions.auth as EveSessionAuthSnapshot | null,
         );
+
         return createFake.makeSession(
           "session-1",
           sendOptions.continuationToken,
@@ -1005,6 +1091,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       }),
       createFake.args,
     );
+
     expect(createResponse.status).toBe(202);
     expect(storeState.rows.size).toBe(1);
     expect(storeState.rows.get("session-1")).toMatchObject({
@@ -1015,6 +1102,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
     });
 
     const streamFake = createFakeArgs({ params: { sessionId: "session-1" } });
+
     const streamResponse = await streamRoute.handler(
       streamRequest("session-1", TOKEN_P, {
         tenant: TENANT_A,
@@ -1022,6 +1110,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       }),
       streamFake.args,
     );
+
     expect(streamResponse.status).toBe(200);
     expect(streamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
   });
@@ -1046,8 +1135,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       expect(storeState.rows.size).toBe(0);
 
       storeState.insertError = null;
+
       const sentAuth = createFake.sendCalls[0]!.options
         .auth as EveSessionAuthSnapshot | null;
+
       await expect(
         invokeTurnStarted("session-1", sentAuth),
       ).resolves.toBeUndefined();
@@ -1065,11 +1156,13 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           storeState.adminClientAvailable = false;
           vi.stubEnv("OPERATIONS_NAMES", "admin.example.test");
           clearBoundAdminSessionClientsForTest();
+
           if (sendOptions.auth) {
             clearAdminSnapshotClientForTest(
               sendOptions.auth as EveSessionAuthSnapshot,
             );
           }
+
           return createFake.makeSession(
             "session-1",
             sendOptions.continuationToken,
@@ -1094,8 +1187,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       expect(storeState.rows.size).toBe(0);
 
       storeState.adminClientAvailable = true;
+
       const sentAuth = createFake.sendCalls[0]!.options
         .auth as EveSessionAuthSnapshot | null;
+
       if (sentAuth) {
         bindAdminSnapshotClient(sentAuth, {
           client: sessionClientFor("P"),
@@ -1103,6 +1198,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           userId: USER_P,
         });
       }
+
       await expect(
         invokeTurnStarted("session-1", sentAuth),
       ).resolves.toBeUndefined();
@@ -1145,20 +1241,25 @@ describe("Eve session ownership at creation (AL-2796)", () => {
   describe("Test 6: the channel is eve's channel plus the wrapper", () => {
     it("Seam A: wraps only create and follow-up handlers, preserves all other handlers and channel properties, and forwards every arg except send", async () => {
       const infoHandler = vi.fn(async () => new Response("info"));
+
       const createHandler = vi.fn(async (_req: Request, args: RouteArgs) => {
         await args.send("hi", {
           auth: null,
           continuationToken: "eve:tok-a",
         });
+
         return new Response("created", { status: 202 });
       });
+
       const continueHandler = vi.fn(async (_req: Request, args: RouteArgs) => {
         await args.send("next", {
           auth: null,
           continuationToken: "eve:tok-a",
         });
+
         return new Response("continued", { status: 200 });
       });
+
       const cancelHandler = vi.fn(async () => new Response("cancelled"));
       const streamHandler = vi.fn(async () => new Response("stream"));
 
@@ -1166,6 +1267,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         kind: "defineChannel",
         "turn.started": vi.fn(),
       };
+
       const fakeCors = { origin: ["https://admin.example.test"] };
       const fakeReceive = vi.fn();
 
@@ -1228,11 +1330,13 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       ).toBe(streamHandler);
 
       const wrappedCreate = getHttpRoute(wrapped, "POST", "/eve/v1/session");
+
       const wrappedContinue = getHttpRoute(
         wrapped,
         "POST",
         "/eve/v1/session/:sessionId",
       );
+
       expect(wrappedCreate.handler).not.toBe(createHandler);
       expect(wrappedContinue.handler).not.toBe(continueHandler);
 
@@ -1242,6 +1346,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           method: "POST",
         },
       );
+
       const createFake = createFakeArgs({ params: {} });
       await wrappedCreate.handler(createReq, createFake.args);
 
@@ -1261,14 +1366,18 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         "https://admin.example.test/eve/v1/session/session-1",
         { method: "POST" },
       );
+
       const continueFake = createFakeArgs({
         params: { sessionId: "session-1" },
       });
+
       await wrappedContinue.handler(continueReq, continueFake.args);
 
       expect(continueHandler).toHaveBeenCalledTimes(1);
+
       const [passedContinueReq, passedContinueArgs] =
         continueHandler.mock.calls[0]!;
+
       expect(passedContinueReq).toBe(continueReq);
       expect(passedContinueArgs.send).not.toBe(continueFake.args.send);
       expect(passedContinueArgs.cancel).toBe(continueFake.args.cancel);
@@ -1292,10 +1401,12 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         ["GET", "/eve/v1/session/:sessionId/stream"],
       ]);
       expect("adapter" in eveChannelDefault).toBe(true);
+
       const adapter = Reflect.get(eveChannelDefault, "adapter") as Record<
         string,
         unknown
       >;
+
       expect(typeof adapter["turn.started"]).toBe("function");
     });
   });
@@ -1359,6 +1470,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
       const pStreamFake = createFakeArgs({
         params: { sessionId: "session-2" },
       });
+
       const pStreamRes = await streamRoute.handler(
         streamRequest("session-2", TOKEN_P, {
           tenant: TENANT_A,
@@ -1366,12 +1478,14 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         }),
         pStreamFake.args,
       );
+
       expect(pStreamRes.status).toBe(200);
       expect(pStreamFake.getEventStreamMock).toHaveBeenCalledTimes(1);
 
       const qStreamFake = createFakeArgs({
         params: { sessionId: "session-2" },
       });
+
       const qStreamRes = await streamRoute.handler(
         streamRequest("session-2", TOKEN_Q, {
           tenant: TENANT_A,
@@ -1379,6 +1493,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
         }),
         qStreamFake.args,
       );
+
       const qStreamJson = (await qStreamRes.json()) as { error: string };
       expect(qStreamRes.status).toBe(403);
       expect(qStreamJson.error).toBe(
@@ -1430,6 +1545,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
             code: "08006",
             message: "follow-up insert failed",
           };
+
           return followUpFake.makeSession(
             "session-2",
             sendOptions.continuationToken,
@@ -1456,11 +1572,13 @@ describe("Eve session ownership at creation (AL-2796)", () => {
           storeState.adminClientAvailable = false;
           vi.stubEnv("OPERATIONS_NAMES", "admin.example.test");
           clearBoundAdminSessionClientsForTest();
+
           if (sendOptions.auth) {
             clearAdminSnapshotClientForTest(
               sendOptions.auth as EveSessionAuthSnapshot,
             );
           }
+
           return followUpFake.makeSession(
             "session-2",
             sendOptions.continuationToken,
@@ -1487,6 +1605,7 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
     it("pin: attempts no claim when send returns the same session-1 id", async () => {
       const insertsBefore = storeState.insertCalls;
+
       const followUpFake = createFakeArgs({
         params: { sessionId: "session-1" },
         async onSend(_input, sendOptions) {
@@ -1517,8 +1636,10 @@ describe("Eve session ownership at creation (AL-2796)", () => {
 
 describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platform operator's", () => {
   const P_ADMIN = { tenant: TENANT_A, assignment: ROW_P_ADMIN_A };
+
   const NOT_AN_OPERATOR =
     "Eve requires a platform operator whose session passed a second factor.";
+
   const UNAVAILABLE = "Eve session authorization is unavailable.";
 
   const probes = [
@@ -1579,20 +1700,25 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
 
   function probeArgs(probe: (typeof probes)[number]) {
     const fake = createFakeArgs({ params: { ...probe.params } });
+
     const info = vi.fn(async () =>
       Response.json({ ok: true, agent: "info" }, { status: 200 }),
     );
+
     const cancelTurn = vi.fn(async () => ({ status: "accepted" as const }));
+
     const args = Object.assign(fake.args, {
       __eveAgentInfoRouteResponse: info,
       __eveRouteAgent: { cancelTurn },
     });
+
     const reached = () =>
       info.mock.calls.length +
       cancelTurn.mock.calls.length +
       vi.mocked(fake.send).mock.calls.length +
       vi.mocked(fake.args.getSession).mock.calls.length +
       fake.getEventStreamMock.mock.calls.length;
+
     return { args, reached };
   }
 
@@ -1600,6 +1726,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
     const { args, reached } = probeArgs(probe);
     const route = getHttpRoute(eveChannelDefault, probe.method, probe.path);
     const response = await route.handler(probe.request(), args);
+
     return { response, reached };
   }
 
@@ -1697,9 +1824,11 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       const { response, reached } = await run(probe);
       expect(storeState.operatorChecks).toEqual([USER_P]);
       expect(response.status).toBe(probe.admitted.status);
+
       if (probe.admitted.body) {
         expect(await response.json()).toEqual(probe.admitted.body);
       }
+
       expect(reached()).toBeGreaterThan(0);
     },
   );
@@ -1707,6 +1836,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
   it("leaves the loopback eval path without an operator check", async () => {
     process.argv = ["node", "eve", "eval"];
     const createFake = createFakeArgs({});
+
     const response = await getHttpRoute(
       eveChannelDefault,
       "POST",
@@ -1715,6 +1845,7 @@ describe("AL-2910 fix round H6: every Eve channel route is a verified AAL2 platf
       createSessionRequest(null, {}, "http://127.0.0.1:3000/eve/v1/session"),
       createFake.args,
     );
+
     expect(response.status).toBe(202);
     expect(storeState.operatorChecks).toEqual([]);
   });

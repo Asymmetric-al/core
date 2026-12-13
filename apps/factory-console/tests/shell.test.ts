@@ -12,7 +12,9 @@ function sources(directory: string): string[] {
     withFileTypes: true,
   }).flatMap((entry) => {
     const file = `${directory}/${entry.name}`;
+
     if (entry.isDirectory()) return sources(file);
+
     return /\.tsx?$/.test(entry.name) ? [file] : [];
   });
 }
@@ -27,7 +29,9 @@ function sharedFile(from: string, specifier: string): string | null {
     : specifier.startsWith(".") && from.startsWith(shared)
       ? path.resolve(path.dirname(from), specifier)
       : null;
+
   if (!base) return null;
+
   return (
     [
       base,
@@ -52,20 +56,25 @@ const specifiers = (source: string) =>
 function sharedModules(entries: string[]): string[] {
   const seen = new Set<string>();
   const queue = entries.map((file) => path.join(root, file));
+
   for (let file = queue.pop(); file; file = queue.pop()) {
     if (!/\.tsx?$/.test(file)) continue;
+
     for (const specifier of specifiers(readFileSync(file, "utf8"))) {
       const target = sharedFile(file, specifier);
+
       if (!target) {
         if (specifier.startsWith("@asym/ui"))
           throw new Error(`${specifier} (from ${file}) did not resolve`);
         continue;
       }
+
       if (seen.has(target)) continue;
       seen.add(target);
       queue.push(target);
     }
   }
+
   return [...seen].map((file) =>
     path.relative(shared, file).replaceAll(path.sep, "/"),
   );
@@ -109,10 +118,12 @@ describe("application shell conventions", () => {
  */
 describe("deliberate omissions of the private operator Console", () => {
   const files = sources("src");
+
   const manifest = JSON.parse(read("package.json")) as {
     dependencies: Record<string, string>;
     devDependencies: Record<string, string>;
   };
+
   const installed = Object.keys({
     ...manifest.dependencies,
     ...manifest.devDependencies,
@@ -137,6 +148,7 @@ describe("deliberate omissions of the private operator Console", () => {
         ["sonner", "react-hot-toast", "@radix-ui/react-toast"].includes(name),
       ),
     ).toEqual([]);
+
     for (const file of files)
       expect(read(file), file).not.toMatch(/\bToaster\b|\btoast\s*[.(]|sonner/);
     // The inline channel that replaces it: a polite live receipt.
@@ -172,6 +184,7 @@ describe("deliberate omissions of the private operator Console", () => {
       );
       expect(source, file).not.toMatch(/\bCommand(?:Dialog|Input|Menu)\b|cmdk/);
     }
+
     expect(installed.filter((name) => /cmdk|hotkeys/i.test(name))).toEqual([]);
     // Theme and sections are reached through visible, labeled controls.
     const shell = read("src/components/console.tsx");

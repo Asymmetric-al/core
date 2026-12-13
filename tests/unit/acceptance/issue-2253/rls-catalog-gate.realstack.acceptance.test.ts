@@ -47,8 +47,11 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
 const dir = tempDir("psql-");
+
 afterAll(removeTempDirs);
+
 let shims = 0;
+
 /** A psqlBin that runs `sql` then the caller's command in one rolled-back transaction. */
 function shim(sql: string, body?: string) {
   const f = path.join(dir, `psql-${++shims}`);
@@ -61,26 +64,34 @@ function shim(sql: string, body?: string) {
     `#!/bin/bash\n${body ?? ""}\nexec psql -q -c BEGIN -f "${dir}/fx-${shims}.sql" "$@" -c ROLLBACK\n`,
     { mode: 0o755 },
   );
+
   return f;
 }
+
 type Failure = { code: string; table?: string; function?: string };
+
 type Result = { ok?: boolean; failures?: Failure[]; thrown?: string };
+
 /** Calls runTenantRlsCatalogGate from `root` in a child process (cwd = root). */
 function run(psqlBin: string, root = process.cwd()): Result {
   const url = pathToFileURL(path.join(root, CATALOG)).href;
+
   const code = `const m = await import(${JSON.stringify(url)});
 try { console.log(JSON.stringify(await m.runTenantRlsCatalogGate({ databaseUrl: process.env.ACC_URL, psqlBin: process.env.ACC_PSQL }))); }
 catch (e) { console.log(JSON.stringify({ thrown: String(e?.message ?? e) })); }`;
+
   const r = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
     cwd: root,
     encoding: "utf8",
     env: { ...process.env, ACC_URL: ADMIN_URL, ACC_PSQL: psqlBin },
   });
+
   return JSON.parse(
     r.stdout.trim().split("\n").pop() ||
       `{"thrown":${JSON.stringify(r.stderr)}}`,
   ) as Result;
 }
+
 /** [code, bare object name] pairs, sorted. */
 const pairs = (r: Result) =>
   (r.failures ?? [])
@@ -95,8 +106,10 @@ const pairs = (r: Result) =>
     .sort();
 
 const NOBYPASS = "create role acc2253_nobypass nosuperuser nobypassrls;";
+
 const TENANT = (t: string, extra = "") =>
   `create table public.${t} (id int, tenant_id uuid references public.tenants on delete restrict)${extra};`;
+
 /**
  * Amended by AL-2675 (WP2b, second release; record D-18): the gate now also
  * fails a signed-in policy of a tenant table that admits a row without the
@@ -110,6 +123,7 @@ const TENANT = (t: string, extra = "") =>
  */
 const POLICY = (t: string) =>
   `create policy acc2253 on public.${t} for select using (tenant_id = (select authz.current_tenant_id()));`;
+
 const CASES: [string, string, string[][]][] = [
   [
     "a tenant_id outside public with no key",
@@ -236,13 +250,17 @@ it.runIf(IN_MIGRATE_JOB)(
 async function catalogCounts() {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   await db.connect();
+
   const { rows } =
     await db.query(`select count(*)::int n, count(*) filter (where exists (select 1 from pg_policy p where p.polrelid = c.oid))::int pol
       from pg_class c join pg_namespace s on s.oid = c.relnamespace where s.nspname = 'public' and c.relkind in ('r', 'p')
       and exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'tenant_id' and a.attnum > 0 and not a.attisdropped)`);
+
   await db.end();
+
   return rows[0] as { n: number; pol: number };
 }
+
 const LISTED = (JSON.parse(read(EXCEPTIONS)) as { entries: unknown[] }).entries
   .length;
 
@@ -276,15 +294,20 @@ describe.skipIf(!ADMIN_URL)(
       const doc = JSON.parse(read(EXCEPTIONS)) as {
         entries: Record<string, unknown>[];
       };
+
       if (variant === "dup") doc.entries.push(doc.entries[0]!);
+
       if (variant === "notable")
         doc.entries.push({ outcome: "deny_by_default", reason: "x" });
+
       const text =
         variant === null ? null : variant === "{" ? "{" : JSON.stringify(doc);
+
       const root = tempRepo(
         [CATALOG],
         text === null ? {} : { [EXCEPTIONS]: text },
       );
+
       const r = run("psql", root);
       expect(r.ok).not.toBe(true);
       expect(JSON.stringify(r)).toContain("EXCEPTIONS_MALFORMED");
@@ -293,13 +316,17 @@ describe.skipIf(!ADMIN_URL)(
     /** Shim for the verifier: migrations and the stdin probe are no-ops (the DB is already migrated); queries pass through. */
     function verifier(drift: string) {
       const log = path.join(dir, `log-${shims + 1}`);
+
       const body = `case " $* " in *" -f "*) exit 0;; *" -c "*) ;; *) cat >/dev/null; exit 0;; esac
 case "$*" in *"${MARKER}"*) echo gate >> ${log};; *) echo census >> ${log}; exec psql "$@";; esac`;
+
       const psql = shim(drift, body);
+
       const r = spawnSync(process.execPath, [VERIFIER], {
         encoding: "utf8",
         env: { ...process.env, DATABASE_URL: ADMIN_URL, PSQL_BIN: psql },
       });
+
       return {
         status: r.status,
         out: `${r.stdout}\n${r.stderr}`,
@@ -314,9 +341,11 @@ case "$*" in *"${MARKER}"*) echo gate >> ${log};; *) echo census >> ${log}; exec
       expect(r.calls[0]).toBe("census");
       expect(r.calls.filter((c) => c === "gate")).toHaveLength(1);
       const lines = r.out.split("\n");
+
       const done = lines.findIndex((l) =>
         /Verified \d+ forward Supabase migrations/.test(l),
       );
+
       expect(done).toBeGreaterThan(0);
       const word = (k: number) => new RegExp(`(?<![\\d.])${k}(?![\\d.])`);
       expect(
@@ -331,6 +360,7 @@ case "$*" in *"${MARKER}"*) echo gate >> ${log};; *) echo census >> ${log}; exec
       const r = verifier(
         "alter table public.donors no force row level security;",
       );
+
       expect(r.status).not.toBe(0);
       expect(r.calls).toContain("gate");
       expect(r.out).toContain("donors");

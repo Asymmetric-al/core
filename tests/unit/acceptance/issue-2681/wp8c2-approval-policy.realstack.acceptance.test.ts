@@ -24,15 +24,19 @@ import { blockedBy, pidOf } from "./wp8a-rest2a-harness";
 
 const requestSql =
   "SELECT public.request_contribution_change($1,$2,$3::jsonb || jsonb_build_object('reviewedRevision',0),$4,$5,$6,$7) AS answer";
+
 const decideSql =
   "SELECT public.decide_contribution_change_request($1,$2,$3,$4) AS answer";
+
 const policySql =
   "SELECT public.set_contribution_approval_policy($1,$2,$3,$4,$5) AS answer";
+
 const readSql =
   "SELECT public.read_contribution_change_approvals($1,false) AS answer";
 
 function answer(result: Attempt) {
   expect(result.ok, result.message).toBe(true);
+
   return result.rows[0]!.answer as {
     id: string;
     status: string;
@@ -45,10 +49,12 @@ async function post(db: pg.Client, side: Side, actor: Staff) {
   const intake = await giftIntake(db, side);
   await pay(db, intake);
   const stage = await giftOf(db, intake.donationId);
+
   const revision = await db.query(
     "SELECT updated_at::text FROM public.staged_gifts WHERE id=$1",
     [stage!.id],
   );
+
   const result = await asCaller(
     db,
     actor,
@@ -61,7 +67,9 @@ async function post(db: pg.Client, side: Side, actor: Staff) {
       "Post fixture gift",
     ],
   );
+
   expect(result.ok, result.message).toBe(true);
+
   return {
     id: (result.rows[0]!.posted as { posted_gift_id: string }).posted_gift_id,
     intake: intake.donationId,
@@ -79,20 +87,25 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     let fx: Fixture;
     let asker: Staff, admin: Staff, second: Staff, dualB: Staff, none: Staff;
+
     let gift: Awaited<ReturnType<typeof post>>,
       foreign: Awaited<ReturnType<typeof post>>;
+
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
+
       try {
         fx = await seedTwoTenants(db);
         asker = await staff(db, fx.A, "finance");
         admin = await staff(db, fx.A, "admin");
         second = await staff(db, fx.A, "admin");
+
         const membership = await db.query(
           "INSERT INTO authz.memberships (user_id,tenant_id,role,staff_role,is_tenant_admin) VALUES ($1,$2,'staff','finance',true) RETURNING id",
           [admin.user, fx.B.tenant],
         );
+
         dualB = {
           user: admin.user,
           tenant: fx.B.tenant,
@@ -105,6 +118,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         gift = await post(db, fx.A, admin);
         foreign = await post(db, fx.B, dualB);
+
         for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
         await db.query("COMMIT");
       } catch (e) {
@@ -135,6 +149,7 @@ describe.skipIf(!ADMIN_URL)(
         direct,
       ]);
     }
+
     function decision(
       who: Staff,
       id: string,
@@ -144,6 +159,7 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       return asCaller(db, who, decideSql, [id, verdict, reason, confirmed]);
     }
+
     function policy(
       who: Staff,
       mode = "separation_of_duties",
@@ -159,6 +175,7 @@ describe.skipIf(!ADMIN_URL)(
         confirmed,
       ]);
     }
+
     it("defaults to strict approval without creating a policy row", () =>
       inTx(db, async () => {
         expect(
@@ -243,6 +260,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         answer(await policy(admin, "one_approver"));
         const r = answer(await request(admin));
+
         for (const verdict of ["approve", "reject"])
           expect((await decision(admin, r.id, verdict)).code).toBe("42501");
       }));
@@ -302,6 +320,7 @@ describe.skipIf(!ADMIN_URL)(
     it("stores the trimmed reason and binds replay to the original proposal", () =>
       inTx(db, async () => {
         const key = randomUUID();
+
         const r = answer(
           await request(
             asker,
@@ -313,6 +332,7 @@ describe.skipIf(!ADMIN_URL)(
             key,
           ),
         );
+
         expect(
           answer(
             await request(
@@ -369,11 +389,13 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         answer(await policy(dualB, "one_approver", ["refund"]));
         answer(await policy(admin, "no_approval_required"));
+
         const readB = () =>
           db.query(
             "SELECT ownership_mode, stronger_approval_categories, updated_at FROM public.contribution_approval_policies WHERE tenant_id=$1",
             [fx.B.tenant],
           );
+
         const before = await readB();
         expect(before.rows).toMatchObject([
           {
@@ -381,8 +403,10 @@ describe.skipIf(!ADMIN_URL)(
             stronger_approval_categories: ["refund"],
           },
         ]);
+
         const inner =
           "SELECT tenant_guard.set_contribution_approval_policy($1,'no_approval_required','{}','{}','Reviewed policy',true)";
+
         const denied = await asCaller(db, admin, inner, [fx.B.tenant]);
         expect(denied).toMatchObject({ code: "42501", rows: [] });
         expect(await asCaller(db, admin, inner, [randomUUID()])).toEqual(
@@ -442,6 +466,7 @@ describe.skipIf(!ADMIN_URL)(
           args.includes("$2") ? [fx.A.tenant, gift.id] : [fx.A.tenant],
           { "x-asym-tenant": fx.A.tenant },
         );
+
         expect(r).toMatchObject({ ok: false, code: "42501", rows: [] });
       }),
     );
@@ -452,9 +477,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(
           answer(await asCaller(db, asker, readSql, [gift.id])).requests,
         ).toEqual([expect.objectContaining({ id: own.id, canDecide: false })]);
+
         const visible = answer(
           await asCaller(db, second, readSql, [gift.id]),
         ).requests;
+
         expect(visible).toHaveLength(2);
         expect(visible).toEqual(
           expect.arrayContaining([
@@ -471,7 +498,9 @@ describe.skipIf(!ADMIN_URL)(
             [gift.id],
           )
         ).rows[0].id;
+
         const key = randomUUID();
+
         const submit = (lineId: string) =>
           asCaller(db, asker, requestSql, [
             gift.id,
@@ -482,6 +511,7 @@ describe.skipIf(!ADMIN_URL)(
             key,
             false,
           ]);
+
         const saved = answer(await submit(line));
         expect(
           (
@@ -493,6 +523,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toEqual({ lineId: line, designation: "Community" });
         expect(answer(await submit(line))).toEqual(saved);
         expect((await submit(randomUUID())).code).toBe("23505");
+
         const wrong = await asCaller(db, asker, requestSql, [
           gift.id,
           "designation_correction",
@@ -502,6 +533,7 @@ describe.skipIf(!ADMIN_URL)(
           randomUUID(),
           false,
         ]);
+
         expect(wrong.code).toBe("22023");
       }));
     it("validates and stores the Unicode-trimmed designation", () =>
@@ -516,6 +548,7 @@ describe.skipIf(!ADMIN_URL)(
             randomUUID(),
             false,
           ]);
+
         expect(await proposed("\u0085\u3000")).toMatchObject({
           ok: false,
           code: "22023",
@@ -572,7 +605,9 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ],
       );
+
       expect(entries.rowCount).toBe(8);
+
       for (const row of entries.rows)
         expect(row).toMatchObject({
           owner: row.nspname === "public" ? "postgres" : "tenant_guard",
@@ -596,6 +631,7 @@ describe.skipIf(!ADMIN_URL)(
     it("replays the saved fund selection after closure but denies a new request", () =>
       inTx(db, async () => {
         const key = randomUUID();
+
         const submit = (command: string, fund: string) =>
           asCaller(db, asker, requestSql, [
             gift.id,
@@ -606,6 +642,7 @@ describe.skipIf(!ADMIN_URL)(
             command,
             false,
           ]);
+
         const saved = answer(await submit(key, fx.A.fund));
         await db.query(
           "update public.funds set is_active=false where tenant_id=$1 and id=$2",
@@ -624,6 +661,7 @@ describe.skipIf(!ADMIN_URL)(
           [],
           { "x-asym-tenant": fx.A.tenant },
         );
+
         expect(r.code).toBe("42501");
       }));
 
@@ -633,20 +671,25 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO public.contribution_correction_requests(tenant_id,donation_id,action_type,reason,source_surface) VALUES($1,$2,'amount_correction','Check legacy gift','api') RETURNING id",
           [fx.A.tenant, gift.intake],
         );
+
         const r = answer(await request(asker));
+
         const adminVisible = await asCaller(
           db,
           admin,
           "SELECT status FROM public.contribution_correction_requests WHERE tenant_id=$1",
           [fx.A.tenant],
         );
+
         expect(adminVisible.ok, adminVisible.message).toBe(true);
         expect(adminVisible.rows).toEqual([{ status: "pending" }]);
+
         const askerVisible = await asCaller(
           db,
           asker,
           "SELECT tenant_id, donation_id, status FROM public.contribution_correction_requests",
         );
+
         expect(askerVisible.ok, askerVisible.message).toBe(true);
         expect(askerVisible.rows).toEqual([
           {
@@ -657,19 +700,23 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         expect((await decision(admin, legacy.rows[0]!.id)).code).toBe("P0002");
         await role(db, "service_role");
+
         const changed = await db.query(
           "UPDATE public.contribution_correction_requests SET status='approved' WHERE id=$1 AND status='pending'",
           [r.id],
         );
+
         expect(changed.rowCount).toBe(0);
       }));
     it("executes the first approval once and returns a conflict to the losing approver", async () => {
       const right = new pg.Client({ connectionString: ADMIN_URL });
       await right.connect();
+
       try {
         await db.query("BEGIN");
         const r = answer(await request(asker));
         await db.query("COMMIT");
+
         const counts = async () =>
           (
             await db.query(
@@ -679,18 +726,21 @@ describe.skipIf(!ADMIN_URL)(
               [gift.id, gift.intake],
             )
           ).rows[0];
+
         const before = await counts();
         await db.query("BEGIN");
         const first = answer(await decision(admin, r.id));
         expect(first.status).toBe("approved");
         await right.query("BEGIN");
         const rivalPid = await pidOf(right);
+
         const rival = asCaller(right, second, decideSql, [
           r.id,
           "reject",
           "Different decision",
           true,
         ]);
+
         expect(await blockedBy(db, rivalPid)).toBe(true);
         await db.query("COMMIT");
         const returned = await rival;

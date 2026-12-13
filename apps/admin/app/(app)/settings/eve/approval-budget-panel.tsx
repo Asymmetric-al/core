@@ -78,6 +78,7 @@ import { UnconfirmedWriteAlert } from "@/features/mission-control/unconfirmed-wr
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 const NUMBER_FORMATTER_1 = new Intl.NumberFormat();
+
 const USD_FORMATTER = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
@@ -86,6 +87,7 @@ const USD_FORMATTER = new Intl.NumberFormat("en-US", {
 });
 
 type ResponseBody = EveApprovalBudgetAnswer;
+
 type OverrideBody = {
   action: "override_budget";
   overrideId: string;
@@ -98,6 +100,7 @@ type OverrideBody = {
   expiresAt: string;
   reason: string;
 };
+
 type MutationBody =
   | {
       action: "execute";
@@ -119,6 +122,7 @@ type MutationBody =
   | OverrideBody;
 
 const QUERY_KEY = ["admin", "eve", "approval-budget"] as const;
+
 const ACTION_LABELS: Record<EvePolicyActionId, string> = {
   "engineering.github_merge.execute": "Run strict GitHub auto-merge",
   "engineering.github_operation.write": "Run governed GitHub operation",
@@ -176,19 +180,24 @@ const TARGET_KEY_PATTERN = /^[a-zA-Z0-9:_-]+$/;
 
 function targetKeyError(targetKey: string) {
   if (!targetKey) return "Enter a target key.";
+
   if (!TARGET_KEY_PATTERN.test(targetKey)) {
     return "Use only letters, numbers, colons, underscores and hyphens.";
   }
+
   return undefined;
 }
 
 export function EveApprovalBudgetPanel() {
   const client = useQueryClient();
   const { formatDateTime } = useLocaleFormat();
+
   const [actionId, setActionId] = useState<EvePolicyActionId>(
     "engineering.review_artifact.write",
   );
+
   const [targetKey, setTargetKey] = useState("review:tracer");
+
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: loadPolicy,
@@ -196,20 +205,25 @@ export function EveApprovalBudgetPanel() {
     refetchInterval: 15_000,
     retry: false,
   });
+
   const reread = useRereadAfterUnknown(QUERY_KEY, query);
   const unresolved = useUnresolvedGrants<OverrideBody>("budget");
+
   const mutation = useMutation({
     mutationFn: changePolicy,
     onSuccess(data, body) {
       client.setQueryData(QUERY_KEY, data);
+
       if (body.action === "override_budget") settleGrant("budget", body);
     },
     onError(error, body) {
       reread.afterWriteError(error);
+
       if (body.action === "override_budget" && error instanceof RefusedWrite)
         refuseGrant("budget", body);
     },
   });
+
   useEffect(() => {
     settleShownGrants(
       "budget",
@@ -218,10 +232,12 @@ export function EveApprovalBudgetPanel() {
     );
   }, [query.data, unresolved]);
   const busy = mutation.isPending || reread.unavailable;
+
   const sending =
     mutation.isPending && mutation.variables.action === "override_budget"
       ? mutation.variables.overrideId
       : undefined;
+
   const matchingApproval = query.data?.approvals.find(
     (approval) =>
       approval.actionId === actionId &&
@@ -332,13 +348,17 @@ function ApprovalPolicySection({
   const [showErrors, setShowErrors] = useState(false);
   const targetRef = useRef<HTMLInputElement>(null);
   const targetError = showErrors ? targetKeyError(targetKey) : undefined;
+
   const submit = (action: "execute" | "request_approval") => {
     if (busy) return;
+
     if (targetKeyError(targetKey)) {
       setShowErrors(true);
       targetRef.current?.focus();
+
       return;
     }
+
     mutation.mutate(
       action === "execute"
         ? { action, actionId, targetKey, approvalId: matchingApproval?.id }
@@ -571,6 +591,7 @@ function BudgetRow({
   earlier: OverrideBody | undefined;
 }) {
   const scope = `${budget.scopeType}: ${budget.scopeId}`;
+
   return (
     <div className="space-y-2 rounded-lg border p-3">
       <div className="flex items-center justify-between">
@@ -700,6 +721,7 @@ function PendingApprovalsSection({
               )
                 ? ACTION_LABELS[approval.actionId as EvePolicyActionId]
                 : approval.actionId;
+
               return (
                 <li
                   key={approval.id}

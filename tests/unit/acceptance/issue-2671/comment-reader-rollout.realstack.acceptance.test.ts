@@ -24,9 +24,12 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
   const root = randomUUID();
   const reply = randomUUID();
   const reader = `select * from public.post_comments_for_reader('${post}')`;
+
   const raw = `select id, post_id, user_id, parent_id, content, created_at, updated_at
                  from public.post_comments where post_id = '${post}' order by created_at`;
+
   const names = `select * from public.post_comment_authors('${post}')`;
+
   const member = (sql: string, secondTenant = false) =>
     as(
       "authenticated",
@@ -113,12 +116,14 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
         author_avatar_url: null,
       },
     ]);
+
     const { rows } = await db.query(
       `select pg_get_userbyid(p.proowner) as owner, p.prosecdef, p.provolatile, p.proconfig,
               array(select a.grantee::regrole::text from aclexplode(p.proacl) a
                      where a.privilege_type = 'EXECUTE' order by 1) as executors
          from pg_proc p where p.oid = 'public.post_comments_for_reader(uuid)'::regprocedure`,
     );
+
     expect(rows).toEqual([
       {
         owner: "postgres",
@@ -140,6 +145,7 @@ describe.skipIf(!ADMIN_URL)("AL-2671 member comment rollout", () => {
     expect((await as("anon", {}, reader)).code).toBe("42501");
     expect(await member(reader, true)).toMatchObject({ code: null, rows: [] });
     await db.query("savepoint visibility");
+
     try {
       await db.query(
         "update public.posts set visibility = 'followers' where id = $1",

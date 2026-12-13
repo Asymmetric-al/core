@@ -22,10 +22,12 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
  */
 
 const reload = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument: reload,
@@ -39,12 +41,14 @@ const SCOPE = {
   assignmentId: "00000000-0000-4000-8000-0000000000a1",
   addressPrefix: "",
 };
+
 const MESSAGE =
   "This page was opened for a different organization. Reload the page to continue; nothing was saved.";
 
 const underlyingFetch = vi.fn(
   async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : String(input);
+
     if (url.startsWith("/web-studio/api/") && init?.method === "PATCH") {
       return Response.json(
         { message: MESSAGE, errors: [{ message: MESSAGE }] },
@@ -54,9 +58,11 @@ const underlyingFetch = vi.fn(
         },
       );
     }
+
     return Response.json({ docs: [] });
   },
 );
+
 const originalFetch = window.fetch;
 
 let WebStudioDocument: typeof import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document").WebStudioDocument;
@@ -69,9 +75,11 @@ beforeAll(async () => {
   ({ WebStudioDocument } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document"));
 });
+
 afterAll(() => {
   window.fetch = originalFetch;
 });
+
 afterEach(cleanup);
 
 function openDocument() {
@@ -93,6 +101,7 @@ async function save() {
       body: "{}",
     });
   });
+
   return response!;
 }
 

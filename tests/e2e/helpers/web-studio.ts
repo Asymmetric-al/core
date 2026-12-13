@@ -61,6 +61,7 @@ export async function addExpiredStubSession(
 ) {
   const { userId } = fixturePerson(person);
   const expiresAt = Math.floor(Date.now() / 1000) - 3600;
+
   const session = {
     access_token: stubAccessToken(userId, expiresAt),
     refresh_token: refreshable
@@ -79,6 +80,7 @@ export async function addExpiredStubSession(
       created_at: "2026-11-17T00:00:00.000Z",
     },
   };
+
   const ref = new URL(STUB_URL!).hostname.split(".")[0];
   await context.addCookies([
     {
@@ -101,6 +103,7 @@ export async function stubControl(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(STUB_CONTROL_LIMIT_MS),
   });
+
   if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
 }
 
@@ -109,6 +112,7 @@ export { fixturePerson, signInAs, signsInThroughStub } from "./tenant-address";
 /** The organization a Web Studio page was rendered for: its document scope. */
 export async function webStudioScope(page: Page) {
   const marker = page.locator("[data-web-studio-scope]").first();
+
   return {
     tenant: await marker.getAttribute("data-web-studio-scope"),
     assignment: await marker.getAttribute("data-web-studio-assignment"),
@@ -118,6 +122,7 @@ export async function webStudioScope(page: Page) {
 /** What a Web Studio document sends on a REST write: same-origin, and its scope. */
 export async function writeHeaders(page: Page, origin: string) {
   const scope = await webStudioScope(page);
+
   return {
     origin: new URL(origin).origin,
     "x-asym-tenant": scope.tenant ?? "",
@@ -130,8 +135,10 @@ export interface OrganizationChoiceOptions {
 }
 
 const SESSION_READ = /\/web-studio\/api\/principal-links\/me$/;
+
 const WEB_STUDIO_PAGE =
   /(?:^|\/)web-studio(?:$|\/(?!(?:organization|api)(?:\/|$)))/;
+
 const DATABASE_FAILURE_TEXT = new RegExp(
   PAYLOAD_DB_FAILURE_NAMES.map(escape).join("|"),
   "i",
@@ -145,20 +152,25 @@ function watchLanding(page: Page) {
     sessionRead: false,
     failure: false,
   };
+
   let origin = "";
   let refusal: number | undefined;
   const sessionReads = new Set<Request>();
   let check = () => {};
+
   const onRequest = (request: Request) => {
     const url = new URL(request.url());
+
     if (!seen.document) {
       seen.document =
         request.isNavigationRequest() &&
         request.frame() === page.mainFrame() &&
         WEB_STUDIO_PAGE.test(url.pathname);
       origin = url.origin;
+
       return;
     }
+
     if (
       seen.committed &&
       url.origin === origin &&
@@ -168,6 +180,7 @@ function watchLanding(page: Page) {
       sessionReads.add(request);
     }
   };
+
   const onNavigated = (frame: Frame) => {
     if (
       seen.document &&
@@ -177,22 +190,27 @@ function watchLanding(page: Page) {
       seen.committed = true;
     }
   };
+
   const onResponse = (response: Response) => {
     if (!sessionReads.has(response.request())) return;
+
     if (response.ok()) seen.sessionRead = true;
     else refusal = response.status();
     check();
   };
+
   const onLoad = () => {
     if (!seen.document) return;
     seen.load = true;
     check();
   };
+
   const onFailure = (text: string) => {
     if (!seen.document || !DATABASE_FAILURE_TEXT.test(text)) return;
     seen.failure = true;
     check();
   };
+
   const onConsole = (message: ConsoleMessage) => onFailure(message.text());
   const onPageError = (error: Error) => onFailure(String(error));
   page.on("request", onRequest);
@@ -221,32 +239,40 @@ function watchLanding(page: Page) {
     new Promise<void>((resolve) => {
       const pause =
         within === undefined ? undefined : setTimeout(resolve, within);
+
       check = () => {
         if (!done()) return;
         clearTimeout(pause);
         resolve();
       };
+
       check();
     });
 
   return {
     landed: async () => {
       let late = false;
+
       const limit = setTimeout(() => {
         late = true;
         check();
       }, HYDRATION_LIMIT_MS);
+
       try {
         await reach(() => seen.load || late);
+
         const failureCard = page
           .getByRole("heading", { name: DATABASE_CONFIGURATION_CARD })
           .or(page.getByText(DATABASE_FAILURE_TEXT))
           .first();
+
         const started = () => seen.sessionRead || seen.failure;
+
         while (seen.load && !late && !started()) {
           if (await failureCard.isVisible()) return;
           await reach(() => started() || late, LOOK_AGAIN_MS);
         }
+
         if (!seen.load || !started()) {
           throw new Error(
             `After the organization choice the page did not load again and start within ${HYDRATION_LIMIT_MS} ms: ${missing()}.`,
@@ -284,6 +310,7 @@ export async function chooseNamedOrganization(
   { whileChoosing }: OrganizationChoiceOptions = {},
 ) {
   const landing = watchLanding(page);
+
   try {
     await page
       .getByRole("button", {
@@ -296,6 +323,7 @@ export async function chooseNamedOrganization(
   } finally {
     landing.stop();
   }
+
   await page.waitForFunction(() => document.readyState === "complete");
 }
 
@@ -340,6 +368,7 @@ async function json(response: APIResponse) {
   if (!response.ok()) {
     throw new Error(`${response.status()} ${await response.text()}`);
   }
+
   return response.json();
 }
 
@@ -354,9 +383,12 @@ export async function siteOf(
       { headers: { ...headers, ...NO_IDLE_CONNECTION }, maxRetries: 1 },
     ),
   )) as { docs: Array<{ id: string }> };
+
   const site = body.docs[0]?.id;
+
   if (!site)
     throw new Error("The selected organization has no Site presentation.");
+
   return String(site);
 }
 
@@ -382,6 +414,7 @@ export async function createDraftPage(
       },
     }),
   );
+
   return String(created.doc.id);
 }
 
@@ -396,7 +429,9 @@ export async function labelSeededMedia(
       { headers: NO_IDLE_CONNECTION },
     ),
   )) as { docs: Array<{ id: string; alt: string }> };
+
   const record = body.docs[0];
+
   if (!record)
     throw new Error("The selected organization has no media record.");
   await json(
@@ -408,6 +443,7 @@ export async function labelSeededMedia(
       data: { alt },
     }),
   );
+
   return { id: String(record.id), previousAlt: record.alt };
 }
 
@@ -431,13 +467,16 @@ export async function restTitles(
   stamp: string,
 ) {
   const field = collection === "pages" ? "title" : "alt";
+
   const response = await page.request.get(
     `${baseURL}/web-studio/api/${collection}?draft=true&depth=0&limit=50&where[${field}][like]=${encodeURIComponent(stamp)}`,
     { headers: NO_IDLE_CONNECTION },
   );
+
   const body = (await json(response)) as {
     docs: Array<Record<string, string>>;
   };
+
   return body.docs.map((doc) => doc[field]).sort();
 }
 

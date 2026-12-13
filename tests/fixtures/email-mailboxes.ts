@@ -85,6 +85,7 @@ export const nonNormalizedMailboxes = [
 ] as const;
 
 export const nonTextHeaders = [42, null, ["real@example.org"]] as const;
+
 export const inboundMailboxSpellings = [
   ...mailboxHeaders.map(([value]) => value),
   ...invalidMailboxHeaders,

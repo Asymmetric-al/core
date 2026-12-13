@@ -14,6 +14,7 @@ import type { ComponentType } from "react";
 // extensions, schema and email serializer all execute in this fixture.
 vi.mock("next/dynamic", async () => {
   const React = await import("react");
+
   return {
     default: (loader: () => Promise<ComponentType>) =>
       React.lazy(async () => ({ default: await loader() })),
@@ -26,6 +27,7 @@ describe("native React Email upstream contract", () => {
   it("loads and serializes a stored merge-tag template as HTML, text and JSON", async () => {
     const ref = createRef<EmailStudioEditorHandle>();
     const onReady = vi.fn();
+
     const design = {
       type: "doc",
       content: [
@@ -42,6 +44,7 @@ describe("native React Email upstream contract", () => {
         },
       ],
     };
+
     render(
       <Suspense fallback={<span>Loading native editor</span>}>
         <ReactEmailEditor ref={ref} initialDesign={design} onReady={onReady} />
@@ -58,10 +61,12 @@ describe("native React Email upstream contract", () => {
     const saved = await ref.current?.exportDesign();
     expect(JSON.stringify(saved)).toContain('"type":"mergeTag"');
     expect(JSON.stringify(saved)).toContain('"key":"first_name"');
+
     const exported = await ref.current?.exportEmail({
       subject: "Field update",
       preheader: "Giving news",
     });
+
     expect(exported?.html).toContain("{{first_name}}");
     expect(exported?.text).toContain(
       "Dear {{first_name}}, thank you for giving.",

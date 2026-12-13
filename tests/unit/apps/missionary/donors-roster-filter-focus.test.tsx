@@ -34,6 +34,7 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({
     profile: { id: "roster-filter-missionary" },
@@ -41,6 +42,7 @@ vi.mock("@asym/lib/hooks", () => ({
   }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
@@ -123,12 +125,15 @@ function shownPartners() {
 async function applyFilters(choices: { radio?: string[]; tags?: string[] }) {
   fireEvent.click(screen.getByRole("button", { name: "Filter partners" }));
   const menu = await screen.findByRole("menu");
+
   for (const name of choices.radio ?? []) {
     fireEvent.click(within(menu).getByRole("menuitemradio", { name }));
   }
+
   for (const name of choices.tags ?? []) {
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name }));
   }
+
   fireEvent.keyDown(menu, { key: "Escape", code: "Escape" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 }

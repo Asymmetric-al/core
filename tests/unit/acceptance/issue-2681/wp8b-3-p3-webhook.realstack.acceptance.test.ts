@@ -13,9 +13,11 @@ const { verifyMock, admin } = vi.hoisted(() => ({
 vi.mock("@asym/email", () => ({
   verifyResendWebhookSignature: verifyMock,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: admin.client, error: null }),
 }));
+
 vi.mock("@asym/env", () => ({
   serverEnv: {
     RESEND_API_KEY: "fixture-not-a-key",
@@ -58,10 +60,12 @@ describe.skipIf(!ADMIN_URL)(
     let db: pg.Client;
     let files: ReturnType<typeof receiptFiles>;
     const side = (label: string) => files.side(label);
+
     const fileClient = () => ({
       ...serviceClient(replay.url),
       storage: files.storage,
     });
+
     const noAddress = (value: unknown) =>
       expect(JSON.stringify(value)).not.toMatch(/@/);
 
@@ -78,6 +82,7 @@ describe.skipIf(!ADMIN_URL)(
       const p = provider([accepted()]);
       await receipt(s, p.send);
       const [record] = await recordsOf(db, s.tenant);
+
       return {
         ...s,
         record: record as Row,
@@ -103,6 +108,7 @@ describe.skipIf(!ADMIN_URL)(
       svixId: string = `evt_${randomUUID()}`,
     ) => {
       verifyMock.mockReturnValueOnce({ success: true, event });
+
       const response = await POST(
         new Request("https://example.test/api/email/webhooks/resend", {
           method: "POST",
@@ -115,6 +121,7 @@ describe.skipIf(!ADMIN_URL)(
           body: JSON.stringify(event),
         }) as never,
       );
+
       return {
         status: response.status,
         body: (await response.json()) as Row,
@@ -167,15 +174,18 @@ describe.skipIf(!ADMIN_URL)(
         { name: "asym_record", value: "1" },
       ]);
       expect(s.call.options).not.toHaveProperty("customArgs");
+
       const delivered = await deliver(
         outbound("email.delivered", s.messageId, { to: [s.email], tags: MARK }),
       );
+
       expect(delivered.status).toBe(200);
       expect(delivered.body).toMatchObject({
         accepted: true,
         tenantId: s.tenant,
         recordId: s.record.id,
       });
+
       const bounced = await deliver(
         outbound("email.bounced", s.messageId, {
           to: [s.email],
@@ -183,6 +193,7 @@ describe.skipIf(!ADMIN_URL)(
           bounce: { type: "Permanent", message: "Mailbox unavailable." },
         }),
       );
+
       expect(bounced.status).toBe(200);
       const [r] = await recordsOf(db, s.tenant);
       expect(r).toMatchObject({
@@ -217,9 +228,11 @@ describe.skipIf(!ADMIN_URL)(
         stagedGiftId: second.gift,
         mail: mailDeps(replay.url, ended.send),
       });
+
       const opened = (await recordsOf(db, s.tenant)).find(
         (r) => r.source_id === second.gift,
       )!;
+
       expect(opened.status).toBe("submitting");
       await db.query(
         `UPDATE public.email_send_logs
@@ -227,6 +240,7 @@ describe.skipIf(!ADMIN_URL)(
           WHERE id = $1`,
         [opened.id],
       );
+
       const bounced = await deliver(
         outbound("email.bounced", s.messageId, {
           to: [s.email],
@@ -234,6 +248,7 @@ describe.skipIf(!ADMIN_URL)(
           bounce: { type: "Permanent", message: "Mailbox unavailable." },
         }),
       );
+
       expect(bounced.status).toBe(200);
       expect(await suppressionsOf(s.tenant)).toEqual([
         { email: s.email, suppression_type: "bounce" },
@@ -249,9 +264,11 @@ describe.skipIf(!ADMIN_URL)(
           String(c.options.idempotencyKey ?? "").includes(s.tenant),
         ),
       ).toHaveLength(0);
+
       const after = (await recordsOf(db, s.tenant)).find(
         (r) => r.id === opened.id,
       )!;
+
       expect(after).toMatchObject({
         status: "suppressed",
         error_code: "suppressed",
@@ -278,6 +295,7 @@ describe.skipIf(!ADMIN_URL)(
       const s = await sent("Governs");
       const other = await side("Elsewhere");
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
       try {
         const answer = await deliver(
           outbound("email.complained", s.messageId, {
@@ -285,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
             tags: { ...MARK, tenant_id: other.tenant },
           }),
         );
+
         expect(answer.body).toMatchObject({
           accepted: true,
           tenantId: s.tenant,
@@ -306,10 +325,12 @@ describe.skipIf(!ADMIN_URL)(
 
     it("p3-replay (46): one event delivered twice changes the record once and writes one event row; a complaint and a delivery after a bounce leave it bounced", async () => {
       const s = await sent("Replay");
+
       const bounce = outbound("email.bounced", s.messageId, {
         to: [s.email],
         tags: MARK,
       });
+
       const notification = `evt_${randomUUID()}`;
       const first = await deliver(bounce, notification);
       const again = await deliver(bounce, notification);
@@ -406,6 +427,7 @@ describe.skipIf(!ADMIN_URL)(
       const earlyMessage = `msg_${randomUUID()}`;
       const unmarkedMessage = `msg_${randomUUID()}`;
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
       try {
         const early = await deliver(
           outbound("email.delivered", earlyMessage, {
@@ -413,25 +435,30 @@ describe.skipIf(!ADMIN_URL)(
             tags: MARK,
           }),
         );
+
         expect(early.status).toBe(503);
         expect(early.body).toMatchObject({
           accepted: false,
           code: "mail_record_not_found",
         });
         expect(await eventsOf(s.tenant)).toBe(0);
+
         const unmarked = await deliver(
           outbound("email.delivered", unmarkedMessage, {
             to: [s.email],
             tenant_id: s.tenant,
           }),
         );
+
         expect(unmarked.status).toBe(200);
         expect(unmarked.body).toMatchObject({ accepted: true, held: true });
         expect(await eventsOf(s.tenant)).toBe(0);
+
         const held = await db.query(
           "SELECT count(*)::int AS n FROM private.mail_event_holds WHERE message_id = $1",
           [unmarkedMessage],
         );
+
         expect(held.rows[0].n).toBe(1);
         noAddress([early.body, unmarked.body, warn.mock.calls]);
       } finally {
@@ -446,6 +473,7 @@ describe.skipIf(!ADMIN_URL)(
     it("Q2: an event naming two recipients writes no suppression and logs why without the address; a bounce text carrying an address is stored without it", async () => {
       const s = await sent("Two");
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
       try {
         const answer = await deliver(
           outbound("email.bounced", s.messageId, {
@@ -457,6 +485,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           }),
         );
+
         expect(answer.status).toBe(200);
         expect(await suppressionsOf(s.tenant)).toEqual([]);
         const [r] = await recordsOf(db, s.tenant);
@@ -474,9 +503,11 @@ describe.skipIf(!ADMIN_URL)(
 
     it("Q4: an unmarked event whose message has a record is governed by the record; a row written before the gateway is attached under its own organization and leaves gateway records and gifts alone", async () => {
       const s = await sent("Unmarked");
+
       const governed = await deliver(
         outbound("email.bounced", s.messageId, { to: [s.email] }),
       );
+
       expect(governed.body).toMatchObject({
         accepted: true,
         tenantId: s.tenant,
@@ -486,6 +517,7 @@ describe.skipIf(!ADMIN_URL)(
       const legacy = await side("Legacy");
       const giftBefore = await giftReceipt(db, legacy.gift);
       const legacyMessage = `msg_${randomUUID()}`;
+
       const legacyRow = (
         await db.query(
           `INSERT INTO public.email_send_logs
@@ -499,9 +531,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         )
       ).rows[0].id as string;
+
       const old = await deliver(
         outbound("email.bounced", legacyMessage, { to: [legacy.email] }),
       );
+
       expect(old.status).toBe(200);
       expect(old.body).toMatchObject({
         accepted: true,
@@ -509,12 +543,14 @@ describe.skipIf(!ADMIN_URL)(
         recordId: legacyRow,
         resolutionSource: "record",
       });
+
       const rows = (
         await db.query(
           "SELECT status, purpose FROM public.email_send_logs WHERE tenant_id = $1",
           [legacy.tenant],
         )
       ).rows;
+
       expect(rows).toEqual([{ status: "bounced", purpose: null }]);
       expect(await giftReceipt(db, legacy.gift)).toEqual(giftBefore);
       expect((await recordsOf(db, s.tenant))[0]).toMatchObject({

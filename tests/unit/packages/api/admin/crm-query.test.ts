@@ -53,6 +53,7 @@ describe("api/admin/crm/query", () => {
       direction: "desc" as const,
       value: 1250,
     };
+
     const encoded = encodeCrmCursor(cursor);
     expect(decodeCrmCursor(encoded)).toEqual(cursor);
   });
@@ -61,6 +62,7 @@ describe("api/admin/crm/query", () => {
     const params = parseAdminCrmParams(
       new URLSearchParams([["sort", "not-a-field"]]),
     );
+
     expect(params.sort.field).toBe("updatedAt");
   });
 });

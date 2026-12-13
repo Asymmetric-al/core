@@ -10,12 +10,15 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
+
 const manifest: { scripts: Record<string, string> } = JSON.parse(
   readFileSync(path.join(root, "package.json"), "utf8"),
 );
+
 const configs = [
   ...(manifest.scripts["typecheck:programs"] ?? "").matchAll(/tsc -p (\S+)/g),
 ].map((match) => match[1]);
+
 const tsc = path.join(
   root,
   "node_modules/.bin",
@@ -41,6 +44,7 @@ describe("programs outside the workspaces compile", () => {
         shell: process.platform === "win32",
         maxBuffer: 64 * 1024 * 1024,
       });
+
       expect(result.error).toBeUndefined();
       expect(result.status, result.stdout + result.stderr).toBe(0);
     },

@@ -79,6 +79,7 @@ vi.mock(
   import("../../../../../packages/api/src/admin/contribution-operations/viewer-projection"),
   async (original) => {
     const actual = await original();
+
     return {
       ...actual,
       projectContributionActionResultForViewer: (
@@ -87,6 +88,7 @@ vi.mock(
         >
       ) => {
         projectResultMock();
+
         return actual.projectContributionActionResultForViewer(...args);
       },
     };

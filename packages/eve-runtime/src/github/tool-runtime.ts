@@ -51,6 +51,7 @@ export interface EveGithubToolRequest {
 
 function required<T>(value: T | undefined, name: string): T {
   if (value === undefined) throw new Error(`GitHub operator requires ${name}.`);
+
   return value;
 }
 
@@ -60,6 +61,7 @@ function toOperationRequest(
   sessionPurpose: EveGithubOperatorSessionPurpose,
 ): EveGithubOperatorRequest {
   const productDirection = isEveGithubProductDirectionPurpose(sessionPurpose);
+
   switch (input.operation) {
     case "create_issue":
       return {
@@ -130,12 +132,15 @@ function parseStatus(
   output: string,
 ): Map<string, EveGithubChangedFile["status"]> {
   const status = new Map<string, EveGithubChangedFile["status"]>();
+
   for (const entry of output.split("\0").filter(Boolean)) {
     const code = entry.slice(0, 2);
     const path = entry.slice(3);
+
     if (!path || code.includes("R") || code.includes("C")) {
       throw new Error("Safe fixes do not support renamed or copied files.");
     }
+
     status.set(
       path,
       code.includes("D")
@@ -145,6 +150,7 @@ function parseStatus(
           : "modified",
     );
   }
+
   return status;
 }
 
@@ -156,32 +162,41 @@ async function loadChangedFiles(
     command:
       "git -C /workspace/repo status --porcelain=v1 -z --untracked-files=all",
   });
+
   if (observed.exitCode !== 0) {
     throw new Error("The sandbox change set could not be inspected.");
   }
+
   const status = parseStatus(observed.stdout);
   const expected = [...new Set(expectedPaths)].sort();
   const actual = [...status.keys()].sort();
+
   if (JSON.stringify(expected) !== JSON.stringify(actual)) {
     throw new Error(
       "The declared safe-fix paths do not match the sandbox change set.",
     );
   }
+
   const symlinks = await sandbox.run({
     command: "find /workspace/repo -type l -printf '%P\\0'",
   });
+
   if (symlinks.exitCode !== 0) {
     throw new Error("The sandbox file types could not be inspected.");
   }
+
   const changedSymlinks = symlinks.stdout
     .split("\0")
     .filter((path) => expected.includes(path));
+
   if (changedSymlinks.length > 0) {
     throw new Error("Safe fixes do not support symbolic links.");
   }
+
   return Promise.all(
     expected.map(async (path) => {
       const fileStatus = status.get(path)!;
+
       const content =
         fileStatus === "deleted"
           ? undefined
@@ -189,6 +204,7 @@ async function loadChangedFiles(
               encoding: "utf-8",
               path: `/workspace/repo/${path}`,
             })) ?? undefined);
+
       return { content, path, status: fileStatus };
     }),
   );
@@ -202,6 +218,7 @@ export function eveGithubOperationRunId(
   const hex = createHash("sha256")
     .update(JSON.stringify({ deliveryId, request, sessionPurpose }))
     .digest("hex");
+
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
@@ -218,6 +235,7 @@ export async function runEveGithubOperatorTool(input: {
 }) {
   const actorProfileId = process.env.EVE_GITHUB_ACTOR_PROFILE_ID?.trim();
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
+
   if (
     !actorProfileId ||
     !tenantId ||
@@ -228,9 +246,11 @@ export async function runEveGithubOperatorTool(input: {
       "Eve's tenant-linked GitHub service principal is unavailable.",
     );
   }
+
   const workerClient =
     input.supabaseAdmin ??
     (await resolveGithubWorkerAdminClient(input.auth ?? null));
+
   if (!workerClient) throw new Error("Eve's governance store is unavailable.");
 
   const changedFiles =
@@ -240,6 +260,7 @@ export async function runEveGithubOperatorTool(input: {
           required(input.request.changedPaths, "changedPaths"),
         )
       : [];
+
   const identity = createGithubBotEveAuditIdentity({
     actorProfileId,
     actorRole: "super_admin",
@@ -251,6 +272,7 @@ export async function runEveGithubOperatorTool(input: {
     initiatorType: "github_sender",
     tenantId,
   });
+
   return executeEveGithubOperation(
     {
       accountableTrigger: input.accountableTrigger,

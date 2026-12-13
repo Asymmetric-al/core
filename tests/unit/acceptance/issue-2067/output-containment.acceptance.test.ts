@@ -52,6 +52,7 @@ import {
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 const outsideDir = mkdtempSync(path.join(os.tmpdir(), "acceptance-2067-out-"));
@@ -61,12 +62,14 @@ const createdDirs = new Set<string>();
 afterEach(() => {
   vi.restoreAllMocks();
   cleanupProofFiles();
+
   for (const file of strayFiles) rmSync(file, { force: true });
   strayFiles.clear();
 });
 
 afterAll(() => {
   rmSync(outsideDir, { recursive: true, force: true });
+
   for (const dir of createdDirs) {
     try {
       if (readdirSync(dir).length === 0) rmSync(dir, { recursive: true });
@@ -85,28 +88,35 @@ function markedFiles(
 ): string[] {
   if (!existsSync(dir) || !statSync(dir).isDirectory()) return [];
   const out: string[] = [];
+
   for (const name of readdirSync(dir)) {
     if (name === "node_modules" || name === ".git") continue;
     const full = path.join(dir, name);
     let stat;
+
     try {
       stat = statSync(full);
     } catch {
       continue;
     }
+
     if (stat.isDirectory()) {
       if (depth < maxDepth) {
         out.push(...markedFiles(full, marker, maxDepth, depth + 1));
       }
+
       continue;
     }
+
     if (!name.endsWith(".json") || stat.size > 4 * 1024 * 1024) continue;
+
     try {
       if (readFileSync(full, "utf8").includes(marker)) out.push(full);
     } catch {
       // unreadable
     }
   }
+
   return out;
 }
 
@@ -124,6 +134,7 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
   const resolved = path.resolve(REPO_ROOT, out);
   const existed = existsSync(resolved);
   const before = listProofFiles();
+
   const result = await runCommand({
     argv: [
       ...decisionArgs(decision, allowlistedOwner(), markedStatement(marker)),
@@ -132,7 +143,9 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
     ],
     env: LOCAL_TARGET_ENV,
   });
+
   if (!existed && existsSync(resolved)) createdDirs.add(resolved);
+
   const written = [
     ...new Set([
       ...markedFiles(resolved, marker),
@@ -145,7 +158,9 @@ async function runWithOut(decision: "go" | "no_go", out: string) {
       ),
     ]),
   ];
+
   written.forEach((file) => strayFiles.add(file));
+
   return { result, written };
 }
 

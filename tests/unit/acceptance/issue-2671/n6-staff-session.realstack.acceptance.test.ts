@@ -7,10 +7,12 @@ import { POST as changeRole } from "../../../../packages/api/src/admin/members/r
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 const transport = vi.hoisted(() => ({ auth: vi.fn(), client: vi.fn() }));
+
 vi.mock("@asym/auth/context", async (original) => ({
   ...(await original<object>()),
   getAuthContext: transport.auth,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (original) => ({
@@ -18,6 +20,7 @@ vi.mock(
     createRequestSessionClient: transport.client,
   }),
 );
+
 import {
   isLoopbackDatabaseUrl,
   spawnPsql,
@@ -38,9 +41,11 @@ async function signOutDuringCheck(
   const { rows } = await actor.query<{ pid: number }>(
     "select pg_backend_pid() as pid",
   );
+
   await other.query("begin");
   await other.query("delete from auth.sessions where id=$1", [session]);
   const checking = check();
+
   try {
     await expect
       .poll(async () => {
@@ -48,12 +53,14 @@ async function signOutDuringCheck(
           "select pg_backend_pid() = any(pg_blocking_pids($1)) as waiting",
           [rows[0]!.pid],
         );
+
         return locks.rows[0]!.waiting;
       })
       .toBe(true);
   } finally {
     await other.query("commit");
   }
+
   return checking;
 }
 
@@ -62,6 +69,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     it("enforces session and proof deadlines, binding and SQL grants", () => {
       expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+
       const result = spawnPsql({
         databaseUrl: ADMIN_URL,
         args: [
@@ -72,6 +80,7 @@ describe.skipIf(!ADMIN_URL)(
           "tests/integration/supabase/staff-session-verification.sql",
         ],
       });
+
       expect(result.status, result.stderr?.toString()).toBe(0);
     });
 
@@ -83,15 +92,19 @@ describe.skipIf(!ADMIN_URL)(
       "refuses the HTTP guard when a second connection commits %s",
       async (change) => {
         expect(isLoopbackDatabaseUrl(ADMIN_URL)).toBe(true);
+
         const actor = new pg.Client({ connectionString: ADMIN_URL }),
           other = new pg.Client({ connectionString: ADMIN_URL });
+
         const user = randomUUID(),
           tenant = randomUUID(),
           session = randomUUID(),
           membership = randomUUID(),
           targetUser = randomUUID(),
           target = randomUUID();
+
         await actor.connect();
+
         try {
           await other.connect();
           await other.query("begin");
@@ -127,10 +140,12 @@ describe.skipIf(!ADMIN_URL)(
               "x-asym-assignment": membership,
             }),
           ]);
+
           const row = await other.query(
             "select updated_at::text as revision from authz.memberships where id=$1",
             [target],
           );
+
           transport.auth.mockResolvedValue({
             userId: user,
             tenantId: tenant,
@@ -161,10 +176,13 @@ describe.skipIf(!ADMIN_URL)(
                         ],
                       )
                     : null;
+
               if (!query) throw Error("Unexpected role command");
+
               return { data: query.rows[0].data, error: null };
             },
           });
+
           const check = () =>
             changeRole(
               new NextRequest("http://admin.localhost/api/admin/members/role", {
@@ -183,23 +201,30 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               }),
             );
+
           await actor.query("begin");
+
           try {
             expect((await check()).status).toBe(200);
             await actor.query("reset role");
+
             const written = await actor.query(
               "select count(*)::int as n from public.audit_logs where tenant_id=$1",
               [tenant],
             );
+
             expect(written.rows[0].n).toBeGreaterThan(0);
+
             const changed = await actor.query(
               "select staff_role from authz.memberships where user_id=$1 and tenant_id=$2 and is_active and revoked_at is null",
               [targetUser, tenant],
             );
+
             expect(changed.rows[0].staff_role).toBe("hr");
           } finally {
             await actor.query("rollback");
           }
+
           if (change === "revoke membership")
             await other.query(
               "update authz.memberships set is_active=false where tenant_id=$1 and user_id=$2",
@@ -210,26 +235,33 @@ describe.skipIf(!ADMIN_URL)(
               "update private.staff_sessions set ended_at=clock_timestamp() where session_id=$1",
               [session],
             );
+
           const refusal =
             change === "concurrent provider sign-out"
               ? await signOutDuringCheck(actor, other, session, check)
               : await check();
+
           expect(refusal?.status).toBe(
             change === "revoke membership" ? 403 : 401,
           );
           expect(refusal?.headers.get("cache-control")).toContain("no-store");
+
           const count = await other.query(
             "select count(*)::int as n from public.audit_logs where tenant_id=$1",
             [tenant],
           );
+
           expect(count.rows[0].n).toBe(0);
+
           const unchanged = await other.query(
             "select staff_role from authz.memberships where user_id=$1 and tenant_id=$2 and is_active and revoked_at is null",
             [targetUser, tenant],
           );
+
           expect(unchanged.rows[0].staff_role).toBe("development");
         } finally {
           await actor.end();
+
           try {
             await other.query("rollback");
             await other.query(

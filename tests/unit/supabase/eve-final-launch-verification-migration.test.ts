@@ -7,6 +7,7 @@ const migrationPath = path.resolve(
   process.cwd(),
   "supabase/migrations/20260718102000_eve_final_launch_verification.sql",
 );
+
 const sql = await readFile(migrationPath, "utf8");
 const schemaDdl = sql.split("CREATE OR REPLACE FUNCTION")[0]!;
 
@@ -16,6 +17,7 @@ function functionSql(name: string): string {
 
   expect(start).toBeGreaterThanOrEqual(0);
   expect(end).toBeGreaterThan(start);
+
   return sql.slice(start, end);
 }
 
@@ -50,6 +52,7 @@ describe("Eve final launch verification migration", () => {
     ]) {
       expect(sql).toContain(field);
     }
+
     expect(sql).toContain("stale_eve_governance_state");
     expect(sql).toContain("eve_launch_target_mismatch");
     expect(sql).toContain("status = 'active' AND eval_status = 'passed'");
@@ -76,9 +79,11 @@ describe("Eve final launch verification migration", () => {
 
   it("creates each manifest and its audit event in one database transaction", () => {
     const createManifestSql = functionSql("create_eve_launch_manifest");
+
     const auditInsert = createManifestSql.indexOf(
       "INSERT INTO public.eve_audit_events",
     );
+
     const manifestInsert = createManifestSql.indexOf(
       "INSERT INTO public.eve_launch_manifests",
     );
@@ -125,9 +130,11 @@ describe("Eve final launch verification migration", () => {
 
   it("links a safety-control rollback to its closing audit event", () => {
     const safetyControlSql = functionSql("set_eve_release_safety_control");
+
     const auditInsert = safetyControlSql.indexOf(
       "INSERT INTO public.eve_audit_events",
     );
+
     const recordUpdate = safetyControlSql.indexOf(
       "UPDATE public.eve_launch_records",
     );
@@ -159,6 +166,7 @@ describe("Eve final launch verification migration", () => {
         `ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY`,
       );
     }
+
     expect(sql).toContain(
       "REVOKE ALL ON TABLE public.eve_launch_permission_grants",
     );

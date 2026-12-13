@@ -14,6 +14,7 @@ import LocationsPage from "../../../../../../apps/admin/app/(app)/mobilize/locat
 import { LocationEditor } from "../../../../../../apps/admin/features/mission-control/locations/components/LocationEditor";
 
 const upsert = vi.fn(async (_location: unknown) => ({}));
+
 const { mapPoint, queryState, refetch, remove } = vi.hoisted(() => ({
   mapPoint: { lng: 12.5, lat: 41.9 },
   queryState: { isLoading: false, isError: false, empty: false },
@@ -311,6 +312,7 @@ describe("Locations list tab", () => {
     const confirm = await screen.findByRole("alertdialog", {
       name: "Delete Nairobi team house?",
     });
+
     expect(
       within(confirm).getByRole("button", { name: "Delete location" }),
     ).toBeTruthy();

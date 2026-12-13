@@ -23,16 +23,19 @@ import { expectRealstackStep } from "../shared/realstack-step";
 
 const fwd = () => H.code(H.read(H.FORWARD));
 const back = () => H.code(H.read(H.ROLLBACK));
+
 const statements = (sql: string, re: RegExp) =>
   sql
     .split(";")
     .map(H.squash)
     .filter((s) => re.test(s));
+
 const STEP = "Verify tenant isolation (real stack)";
 
 /** M16 predicate: one REVOKE ALL on the backup table naming all four roles. */
 const revokesBackup = (sql: string) => {
   const revokes = statements(sql, /^REVOKE\b/i);
+
   return (
     revokes.length > 0 &&
     revokes.every((s) =>
@@ -47,6 +50,7 @@ const revokesBackup = (sql: string) => {
         .toLowerCase()
         .split(",")
         .map((r) => r.trim());
+
       return (
         /^REVOKE\s+ALL\b/i.test(s) &&
         ["public", "anon", "authenticated", "service_role"].every((r) =>
@@ -56,17 +60,21 @@ const revokesBackup = (sql: string) => {
     })
   );
 };
+
 /** M6 predicate: the profiles UPDATE sets exactly 5242880 and the four types. */
 const setsLimits = (sql: string) => {
   const [u] = statements(sql, /^UPDATE\s+storage\.buckets\b/i);
+
   if (
     !u ||
     !/WHERE\s+id\s*=\s*'profiles'\s*$/i.test(u) ||
     /\bpublic\s*=/i.test(u)
   )
     return false;
+
   const size =
     u.match(/file_size_limit\s*=\s*(\d+(?:\s*\*\s*\d+)*)/i)?.[1] ?? "";
+
   // Addendum 1: every ARRAY entry must be one of the four quoted image types;
   // any other entry of any kind (e.g. 'application/pdf') fails the predicate.
   const entries = (
@@ -74,18 +82,21 @@ const setsLimits = (sql: string) => {
   )
     .split(",")
     .map((e) => e.trim().match(/^'(image\/[a-z+.-]+)'$/)?.[1] ?? "<other>");
+
   return (
     size.split("*").reduce((n, f) => n * Number(f), 1) === H.LIMIT &&
     [...new Set(entries)].sort().join() === H.TYPES.join() &&
     entries.length === 4
   );
 };
+
 /** M15 predicate: the record INSERT keeps the first row on re-apply. */
 const recordsFirst = (sql: string) => {
   const [ins] = statements(
     sql,
     new RegExp(`^INSERT\\s+INTO\\s+${H.BACKUP.replace(".", "\\.")}\\b`, "i"),
   );
+
   return Boolean(
     ins &&
     /FROM\s+storage\.buckets/i.test(ins) &&
@@ -93,6 +104,7 @@ const recordsFirst = (sql: string) => {
     !/DO\s+UPDATE/i.test(ins),
   );
 };
+
 /** M10 predicate: rollback restores from the backup and never NULLs the limits.
  * Addendum 1: an UPDATE storage.buckets must read both limit columns from the
  * backup table (alias form `col = r.col ... FROM backup AS r`). */
@@ -105,6 +117,7 @@ const restoresRecorded = (sql: string) =>
         "i",
       ),
     )?.[1];
+
     return (
       !!r &&
       ["file_size_limit", "allowed_mime_types"].every((c) =>
@@ -118,6 +131,7 @@ const restoresRecorded = (sql: string) =>
     `DROP\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?${H.BACKUP.replace(".", "\\.")}`,
     "i",
   ).test(sql);
+
 /** The three original CREATE POLICY statements, verbatim from init_schema. */
 const originals = () =>
   H.OLD_POLICIES.map(
@@ -132,10 +146,12 @@ describe("#2406 static contract", () => {
   it("#2406 criterion 1: forward migration exists, header names the rollback, rollback exists", () => {
     expect(H.read(H.FORWARD), H.FORWARD).not.toBe("");
     expect(H.read(H.ROLLBACK), H.ROLLBACK).not.toBe("");
+
     const header = H.read(H.FORWARD)
       .split("\n")
       .filter((l) => l.startsWith("--"))
       .join("\n");
+
     expect(header).toContain(`rollback_${H.NAME}`);
     expect(H.VERSION > "20261026171000", "above every §10 reservation").toBe(
       true,
@@ -146,10 +162,13 @@ describe("#2406 static contract", () => {
   // is the commit CI names for the run; with none, the test says so.
   it("#2406 criterion 1: every forward migration the pull request adds sorts above every forward migration on its base", (ctx) => {
     const base = ciBaseCommit();
+
     if (!base) {
       ctx.skip("no pull_request or merge_group base commit in this run");
+
       return;
     }
+
     expect(
       outOfOrderMigrations(migrationsAt(base), readdirSync(H.MIG)),
       `forward migrations that do not sort above every one on base ${base}`,
@@ -159,6 +178,7 @@ describe("#2406 static contract", () => {
     const local = readdirSync(H.MIG).filter(
       (f) => /^\d{14}_/.test(f) && f.slice(0, 14) === H.VERSION,
     );
+
     expect(local).toEqual([H.NAME]);
   });
   it("#2406 criterion 9 / §2.1: migration text is GRANT-free and its only REVOKE targets the backup table (M16)", () => {
@@ -178,6 +198,7 @@ describe("#2406 static contract", () => {
   });
   it("#2406 criterion 9 / §2.1: backup table shape, prior limits recorded first-wins before the bucket update (M15)", () => {
     const sql = fwd();
+
     const [table] = statements(
       sql,
       new RegExp(
@@ -185,7 +206,9 @@ describe("#2406 static contract", () => {
         "i",
       ),
     );
+
     expect(table, "CREATE TABLE backup").toBeDefined();
+
     for (const col of [
       /bucket_id\s+TEXT\s+PRIMARY\s+KEY/i,
       /file_size_limit\s+BIGINT/i,
@@ -223,6 +246,7 @@ describe("#2406 static contract", () => {
   });
   it("#2406 criterion 9 / §2.1: drops the three originals, creates the three named policies TO authenticated, leaves delete alone (M14)", () => {
     const sql = fwd();
+
     for (const name of H.OLD_POLICIES)
       expect(sql).toMatch(
         new RegExp(
@@ -233,6 +257,7 @@ describe("#2406 static contract", () => {
     expect(statements(sql, /^CREATE POLICY "Public read profiles"/i)).toEqual(
       [],
     );
+
     for (const [name, cmd] of [
       [H.NEW_POLICIES[0], "INSERT"],
       [H.NEW_POLICIES[1], "UPDATE"],
@@ -247,6 +272,7 @@ describe("#2406 static contract", () => {
       );
       expect(s).toContain("'profiles'");
     }
+
     const [select] = statements(sql, /^CREATE POLICY "profiles owner select"/i);
     expect(select).toMatch(
       /owner\s*=\s*\(\s*SELECT\s+auth\.uid\(\)\s*\)|\(\s*SELECT\s+auth\.uid\(\)\s*\)\s*=\s*owner/i,
@@ -267,6 +293,7 @@ describe("#2406 static contract", () => {
   it("#2406 criterion 10 / §2.2: rollback drops the new policies, recreates the originals verbatim, restores recorded limits or raises (M10)", () => {
     const sql = back();
     expect(sql, H.ROLLBACK).not.toBe("");
+
     for (const name of H.NEW_POLICIES)
       expect(sql).toMatch(
         new RegExp(
@@ -275,6 +302,7 @@ describe("#2406 static contract", () => {
         ),
       );
     const recreated = statements(sql, /^CREATE POLICY "/i);
+
     for (const original of originals()) expect(recreated).toContain(original);
     expect(sql).not.toContain(H.DELETE_POLICY);
     expect(restoresRecorded(sql)).toBe(true);
@@ -292,12 +320,15 @@ describe("#2406 static contract", () => {
   });
   it("#2406 §2.3: compat bootstrap storage.buckets has file_size_limit BIGINT and allowed_mime_types TEXT[] (CREATE and ADD COLUMN)", () => {
     const sql = H.code(H.read(H.BOOTSTRAP));
+
     const [create] = statements(
       sql,
       /^CREATE TABLE IF NOT EXISTS storage\.buckets\b/i,
     );
+
     expect(create).toMatch(/file_size_limit BIGINT/i);
     expect(create).toMatch(/allowed_mime_types TEXT\[\]/i);
+
     for (const col of [
       "file_size_limit BIGINT",
       "allowed_mime_types TEXT\\[\\]",
@@ -314,11 +345,14 @@ describe("#2406 static contract", () => {
     expect(
       existsSync("tests/unit/packages/api/profile/image-url.test.ts"),
     ).toBe(true);
+
     for (const dir of ["profile", "donor-portal"]) {
       const at = `tests/unit/packages/api/${dir}`;
+
       const tests = readdirSync(at)
         .filter((f) => f !== "image-url.test.ts")
         .map((f) => H.read(`${at}/${f}`));
+
       expect(
         tests.some((t) => /avatarUrl/.test(t) && /\b400\b/.test(t)),
         `${at} handler test`,
@@ -328,6 +362,7 @@ describe("#2406 static contract", () => {
   it("#2406 criterion 21: contract doc has the four policies, both limits, the backup table, key layout, URL rule and the three sections", () => {
     const doc = H.read(H.DOC);
     expect(doc, H.DOC).not.toBe("");
+
     for (const term of [
       ...H.NEW_POLICIES,
       H.DELETE_POLICY,
@@ -340,6 +375,7 @@ describe("#2406 static contract", () => {
     expect(doc).toMatch(
       /\{?(avatars\|covers|purpose)\}?\/\{tenantId\}\/\{(userId|uid)\}\//,
     );
+
     for (const heading of [
       /^#+ .*pre-deploy/im,
       /^#+ (?!.*pre-deploy).*deploy/im,
@@ -357,6 +393,7 @@ describe("#2406 static contract", () => {
     const hash = createHash("sha256")
       .update(readFileSync(H.INIT))
       .digest("hex");
+
     expect(hash).toBe(
       "c5cc1775d6914b613730822d920f4ec3ba189cdb5e2f98fadb8981238e76635a",
     );
@@ -367,6 +404,7 @@ describe("#2406 static contract", () => {
       ["scripts/verify/service-role-client-gate.mjs"],
       { encoding: "utf8", timeout: 120_000 },
     );
+
     expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-2000)).toBe(0);
   });
   it("#2406 harness: DEMO matches packages/auth/constants DEMO_TENANT_ID", () => {

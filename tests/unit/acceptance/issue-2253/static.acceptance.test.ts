@@ -26,9 +26,11 @@ import { expectRealstackStep } from "../shared/realstack-step";
 describe("#2253 static (1, 12)", () => {
   it(`1: ${CATALOG} exports the marked SQL, the evaluator and the runner`, async () => {
     expect(read(CATALOG), `${CATALOG} exists`).not.toBe("");
+
     const m = (await import(
       pathToFileURL(path.resolve(CATALOG)).href
     )) as Record<string, unknown>;
+
     expect(String(m.TENANT_RLS_CATALOG_SQL)).toContain(MARKER);
     expect(typeof m.evaluateTenantRlsCatalog).toBe("function");
     expect(typeof m.runTenantRlsCatalogGate).toBe("function");
@@ -36,11 +38,13 @@ describe("#2253 static (1, 12)", () => {
 
   it(`1: ${VERIFIER} runs the gate after the census and before the success line`, () => {
     const src = read(VERIFIER);
+
     const [census = -1, gate = -1, done = -1] = [
       "field-policy-census.mjs",
       "runTenantRlsCatalogGate(",
       "forward Supabase migrations",
     ].map((s) => src.lastIndexOf(s));
+
     expect(src).toContain("tenant-rls-catalog.mjs");
     expect(census).toBeGreaterThan(0);
     expect(gate).toBeGreaterThan(census);
@@ -52,6 +56,7 @@ describe("#2253 static (1, 12)", () => {
     const i = doc.search(/^#+ CI gates\s*$/m);
     expect(i, "CI gates heading").toBeGreaterThan(-1);
     const sec = doc.slice(i);
+
     for (const s of [
       CATALOG,
       VERIFIER,
@@ -81,12 +86,15 @@ describe("#2253 CI step (lead's ruling: own explicit-path migrate step, relative
       GITHUB_ACTIONS: "true",
       GITHUB_JOB: "migrate",
     };
+
     env.TENANT_GUARD_IT_ADMIN_DATABASE_URL = env.VITEST = "";
+
     const r = spawnSync(
       process.execPath,
       ["node_modules/vitest/vitest.mjs", "run", REALSTACK],
       { env, encoding: "utf8" },
     );
+
     expect(r.status).toBe(1);
     expect(r.stdout + r.stderr).toContain("TENANT_GUARD_IT_ADMIN_DATABASE_URL");
   }, 120_000);

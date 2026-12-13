@@ -97,6 +97,7 @@ it("previews an update written in the composer as words, not JSON", () => {
       },
     ],
   });
+
   render(<FeaturedUpdateHero post={{ ...post, content }} isLoading={false} />);
   expect(screen.getByText("Term two begins.")).toBeTruthy();
   expect(screen.queryByText(/"type":"doc"/)).toBeNull();

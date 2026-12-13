@@ -48,6 +48,7 @@ function coreRoutes(answers: {
 
     if (url.endsWith("/api/auth/sign-in") && method === "POST")
       return (answers.signIn ?? (() => Response.json({ ok: true })))();
+
     if (url.endsWith("/api/auth/session"))
       return (answers.session ?? (() => Response.json({ user: null })))();
 
@@ -321,6 +322,7 @@ describe("the sign-in screen goes through Core (AL-2671 N4 PR 1)", () => {
       expect(router.replace).toHaveBeenCalledWith("/donor-dashboard"),
     );
     expect(router.refresh).toHaveBeenCalledTimes(1);
+
     const passwordSends = routes.sent.filter((request) =>
       JSON.stringify(request.body ?? "").includes("fixture-password"),
     );

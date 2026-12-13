@@ -41,6 +41,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
+
     const extra = {
       UCARE2: randomUUID(),
       mCare2: randomUUID(),
@@ -64,8 +65,10 @@ describe.skipIf(!ADMIN_URL)(
       noteA1: randomUUID(),
       noteB1: randomUUID(),
     };
+
     const allIds: Record<string, string> = { ...id, ...extra };
     const as = asRole(db, allIds);
+
     const scope = (tenantKey: "TA" | "TB", assignmentId: string) => ({
       "x-asym-tenant": allIds[tenantKey]!,
       "x-asym-assignment": assignmentId,
@@ -77,12 +80,14 @@ describe.skipIf(!ADMIN_URL)(
       sql: string,
     ) {
       await db.query("savepoint persist_step");
+
       try {
         const sessionId = await fixtureSessionId(
           db,
           role,
           caller.sub ? (allIds[caller.sub] ?? caller.sub) : null,
         );
+
         await db.query(`set local role ${role}`);
         const subId = caller.sub ? (allIds[caller.sub] ?? caller.sub) : null;
         await db.query(
@@ -100,6 +105,7 @@ describe.skipIf(!ADMIN_URL)(
         const r = await db.query(sql);
         await db.query("reset role");
         await db.query("release savepoint persist_step");
+
         return {
           code: null as string | null,
           message: "",
@@ -108,6 +114,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("rollback to savepoint persist_step");
         const err = error as { code?: string; message?: string };
+
         return {
           code: err.code ?? "ERROR",
           message: err.message ?? String(error),
@@ -305,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await seedCareFixture();
         await fn();
@@ -319,11 +327,13 @@ describe.skipIf(!ADMIN_URL)(
         await tx(async () => {
           const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
           const peer = { sub: "UCARE2", headers: scope("TA", extra.mCare2) };
+
           const started = await asPersist(
             "authenticated",
             author,
             `select public.start_care_media_upload('${id.TA}','${purpose}',128,'image/png') as asset`,
           );
+
           expect(started.code, started.message).toBeNull();
           const asset = started.rows[0]!.asset;
           await db.query(
@@ -334,18 +344,22 @@ describe.skipIf(!ADMIN_URL)(
           expect((await as("authenticated", peer, read)).rows).toEqual([
             { ok: false },
           ]);
+
           const content = JSON.stringify({
             type: "doc",
             content: [{ type: "image", attrs: { src: `/api/media/${asset}` } }],
           });
+
           const command =
             purpose === "care-note"
               ? "create_care_private_note"
               : "create_care_thread_post";
+
           const otherCommand =
             purpose === "care-note"
               ? "create_care_thread_post"
               : "create_care_private_note";
+
           expect(
             (
               await as(
@@ -364,11 +378,13 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).code,
           ).toBe("42501");
+
           const parent = await asPersist(
             "authenticated",
             author,
             `select id from public.${command}('${extra.mA1}','${content}')`,
           );
+
           expect(parent.code, parent.message).toBeNull();
           expect((await as("authenticated", author, read)).rows).toEqual([
             { ok: true },
@@ -448,11 +464,13 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).code,
           ).toBe("P0002");
+
           const fence = (
             await db.query(
               "select public.open_media_purge_run(300)->>'fencing_token' as token",
             )
           ).rows[0].token;
+
           await db.query(
             "update public.media_assets set updated_at=now()-interval '2 days' where id=$1",
             [asset],
@@ -475,10 +493,12 @@ describe.skipIf(!ADMIN_URL)(
           expect((await as("authenticated", author, read)).rows).toEqual([
             { ok: false },
           ]);
+
           const table =
             purpose === "care-note"
               ? "member_care_private_notes"
               : "member_care_activities";
+
           await db.query(`delete from public.${table} where id=$1`, [
             parent.rows[0]!.id,
           ]);
@@ -553,18 +573,22 @@ describe.skipIf(!ADMIN_URL)(
       async (purpose) => {
         await tx(async () => {
           const thread = purpose === "care-thread";
+
           const [table, column, parent] = thread
             ? ["member_care_activities", "description", extra.actA1]
             : ["member_care_private_notes", "content", extra.noteA1];
+
           const key = `editor/${id.TA}/${id.UFC}/${randomUUID()}.png`;
           const storage = new URL("https://storage.example.test");
           const src = `${storage.origin}/storage/v1/object/public/document-uploads/${key}`;
+
           const body = thread
             ? JSON.stringify({
                 type: "doc",
                 content: [{ type: "image", attrs: { src } }],
               })
             : `<p>Note</p><img alt="attached" src="${src}">`;
+
           await db.query(
             `alter table public.${table} disable trigger sync_care_images`,
           );
@@ -575,17 +599,22 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `alter table public.${table} enable trigger sync_care_images`,
           );
+
           const object = randomUUID(),
             asset = randomUUID();
+
           await db.query(
             "insert into storage.objects(id,bucket_id,name,owner) values ($1,'document-uploads',$2,$3)",
             [object, key, extra.UCARE2],
           );
           let calls = 0;
+
           const store = async () => {
             calls++;
+
             return asset;
           };
+
           const run = () =>
             rewriteCareParent(db, {
               purpose,
@@ -595,6 +624,7 @@ describe.skipIf(!ADMIN_URL)(
               storage,
               store,
             });
+
           await expect(run()).rejects.toThrow("Storage ownership unverified");
           expect(calls).toBe(0);
           await db.query("update storage.objects set owner=$1 where id=$2", [
@@ -643,6 +673,7 @@ describe.skipIf(!ADMIN_URL)(
       async (purpose) => {
         await tx(async () => {
           const thread = purpose === "care-thread";
+
           const [table, column, parent, command] = thread
             ? [
                 "member_care_activities",
@@ -656,13 +687,16 @@ describe.skipIf(!ADMIN_URL)(
                 extra.noteA1,
                 "create_care_private_note",
               ];
+
           const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
           const peer = { sub: "UCARE2", headers: scope("TA", extra.mCare2) };
+
           const started = await asPersist(
             "authenticated",
             author,
             `select public.start_care_media_upload('${id.TA}','${purpose}',128,'image/png') as asset`,
           );
+
           expect(started.code, started.message).toBeNull();
           const asset = started.rows[0]!.asset as string;
           await db.query(
@@ -671,11 +705,14 @@ describe.skipIf(!ADMIN_URL)(
           );
 
           const legacyUrl = `https://storage.example.test/storage/v1/object/public/document-uploads/editor/${id.TA}/${id.UFC}/${randomUUID()}.png`;
+
           const legacyDoc = JSON.stringify({
             type: "doc",
             content: [{ type: "image", attrs: { src: legacyUrl } }],
           });
+
           const legacyHtml = `<p>Legacy</p><img alt="legacy" src="${legacyUrl}"/>`;
+
           const bogusVariantDoc = JSON.stringify({
             type: "doc",
             content: [
@@ -709,11 +746,13 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               })
             : `<p>Empty variant</p><img alt="empty" src="/api/media/${asset}?variant="/>`;
+
           const created = await asPersist(
             "authenticated",
             author,
             `select id from public.${command}('${extra.mA1}','${emptyVariantBody}')`,
           );
+
           expect(created.code, created.message).toBeNull();
           expect(
             (
@@ -753,6 +792,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               })
             : `<p>Edited text</p><img alt="legacy" src="${legacyUrl}"/>`;
+
           await expect(
             db.query(`update public.${table} set ${column}=$1 where id=$2`, [
               textEditPreservingLegacy,
@@ -771,6 +811,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               })
             : `<p>Added</p><img alt="bad" src="${legacyUrl}?extra=1"/>`;
+
           await db.query("savepoint sp_bad_care_src");
           await expect(
             db.query(`update public.${table} set ${column}=$1 where id=$2`, [
@@ -788,6 +829,7 @@ describe.skipIf(!ADMIN_URL)(
                 ],
               })
             : `<p>Migrated</p><img alt="custody" src="/api/media/${asset}"/>`;
+
           await expect(
             db.query(`update public.${table} set ${column}=$1 where id=$2`, [
               replacedWithCustody,
@@ -803,6 +845,7 @@ describe.skipIf(!ADMIN_URL)(
       async (purpose) => {
         await tx(async () => {
           const thread = purpose === "care-thread";
+
           const [table, column, parent, command] = thread
             ? [
                 "member_care_activities",
@@ -816,12 +859,15 @@ describe.skipIf(!ADMIN_URL)(
                 extra.noteA1,
                 "create_care_private_note",
               ];
+
           const author = { sub: "UFC", headers: scope("TA", id.mCare!) };
+
           const started = await asPersist(
             "authenticated",
             author,
             `select public.start_care_media_upload('${id.TA}','${purpose}',128,'image/png') as asset`,
           );
+
           expect(started.code, started.message).toBeNull();
           const asset = started.rows[0]!.asset as string;
           await db.query(
@@ -850,13 +896,16 @@ describe.skipIf(!ADMIN_URL)(
             }),
             `{"type":"doc","broken":"<img src='https://external.example/pixel'/>"`,
           ];
+
           for (const payload of rejectedPayloads) {
             const escaped = payload.replaceAll("'", "''");
+
             const res = await as(
               "authenticated",
               author,
               `select id from public.${command}('${extra.mA1}','${escaped}')`,
             );
+
             expect(res.code, `payload should be rejected: ${payload}`).toBe(
               "22023",
             );
@@ -867,6 +916,7 @@ describe.skipIf(!ADMIN_URL)(
             author,
             `select id from public.${command}('${extra.mA1}','<p>Upper custody</p><IMG SRC="/api/media/${asset}"/>')`,
           );
+
           expect(upperCustody.code, upperCustody.message).toBeNull();
           expect(
             (
@@ -882,6 +932,7 @@ describe.skipIf(!ADMIN_URL)(
             author,
             `select id from public.${command}('${extra.mA1}','{"type":"other","note":"no image"}')`,
           );
+
           expect(nonDocPlain.code, nonDocPlain.message).toBeNull();
 
           const legacyFirstAttr = `https://storage.example.test/storage/v1/object/public/document-uploads/editor/${id.TA}/${id.UFC}/${randomUUID()}.png`;
@@ -928,6 +979,7 @@ describe.skipIf(!ADMIN_URL)(
           author,
           `select id from public.log_care_activity('${extra.mA1}','check_in','Discussed broken <img tag in newsletter & email')`,
         );
+
         expect(literalUnclosed.code, literalUnclosed.message).toBeNull();
 
         const literalEmptyTag = await asPersist(
@@ -935,6 +987,7 @@ describe.skipIf(!ADMIN_URL)(
           author,
           `select id from public.log_care_activity('${extra.mA1}','check_in','Explained <img> tags & Outlook rendering')`,
         );
+
         expect(literalEmptyTag.code, literalEmptyTag.message).toBeNull();
 
         await db.query("savepoint sp_promote_plain_to_thread");
@@ -951,6 +1004,7 @@ describe.skipIf(!ADMIN_URL)(
           author,
           `select public.start_care_media_upload('${id.TA}','care-thread',128,'image/png') as asset`,
         );
+
         expect(activityAssetStart.code, activityAssetStart.message).toBeNull();
         const activityAsset = activityAssetStart.rows[0]!.asset as string;
         await db.query(
@@ -976,11 +1030,13 @@ describe.skipIf(!ADMIN_URL)(
           `<img src="/api/media/${activityAsset}"/><IMAGE SRC="https://evil.example/pixel"/>`,
         ]) {
           const escaped = badActivity.replaceAll("'", "''");
+
           const rejected = await as(
             "authenticated",
             author,
             `select id from public.log_care_activity('${extra.mA1}','check_in','${escaped}')`,
           );
+
           expect(rejected.code, badActivity).toBe("22023");
         }
 
@@ -989,6 +1045,7 @@ describe.skipIf(!ADMIN_URL)(
           author,
           `select id from public.create_care_thread_post('${extra.mA1}','Discussed broken <img tag in newsletter')`,
         );
+
         expect(threadUnclosed.code).toBe("22023");
 
         const orphanA = randomUUID();
@@ -1000,21 +1057,25 @@ describe.skipIf(!ADMIN_URL)(
              ($4,$5,$6,'care-thread','ready',128,'image/png','image/png',repeat('2',64),'orphan-b',128,1,1,clock_timestamp()-interval '3 days')`,
           [orphanA, id.TA, id.UFC, orphanB, id.TB, id.UB],
         );
+
         const fence = (
           await db.query(
             "select public.open_media_purge_run(300)->>'fencing_token' as token",
           )
         ).rows[0].token as string;
+
         await db.query(
           "select public.fail_abandoned_media_uploads($1, 100, $2)",
           [fence, id.TA],
         );
+
         const states = (
           await db.query<{ id: string; status: string }>(
             "select id, status from public.media_assets where id in ($1, $2)",
             [orphanA, orphanB],
           )
         ).rows;
+
         expect(Object.fromEntries(states.map((r) => [r.id, r.status]))).toEqual(
           {
             [orphanA]: "deleted",
@@ -1038,7 +1099,9 @@ describe.skipIf(!ADMIN_URL)(
         `select id, staff_role, is_tenant_admin from authz.memberships where user_id = $1 and tenant_id = $2 and is_active and revoked_at is null`,
         [userId, id.TA],
       );
+
       expect(r.rows).toHaveLength(1);
+
       return r.rows[0] as {
         id: string;
         staff_role: string;
@@ -1059,6 +1122,7 @@ describe.skipIf(!ADMIN_URL)(
       const sentinelPattern = scopeFilter.sentinelPrefix
         ? `%${scopeFilter.sentinelPrefix}%`
         : null;
+
       const r = await client.query<{ audit_count: number; cmd_count: number }>(
         `select
            (select count(*)::int
@@ -1093,6 +1157,7 @@ describe.skipIf(!ADMIN_URL)(
           sentinelPattern,
         ],
       );
+
       return r.rows[0]!;
     }
 
@@ -1107,7 +1172,9 @@ describe.skipIf(!ADMIN_URL)(
             order by 1, 2`,
           [[...CARE_TABLES]],
         );
+
         expect(policies.rows).toHaveLength(4);
+
         for (const row of policies.rows as {
           tbl: string;
           polname: string;
@@ -1116,6 +1183,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(row.qual, row.tbl).not.toMatch(/is_super_admin/i);
           expect(row.qual, row.tbl).toContain("authz.current_tenant_id()");
           expect(row.qual, row.tbl).toContain("member_care");
+
           if (row.tbl === "member_care_private_notes") {
             expect(row.qual).toContain("authz.current_user_id()");
           }
@@ -1150,6 +1218,7 @@ describe.skipIf(!ADMIN_URL)(
               { sub, headers },
               `select count(*)::int as n from public.${tbl}`,
             );
+
             expect(r.code, `${tbl} ${sub}`).toBeNull();
             expect(r.rows[0]!.n, `${tbl} ${sub}`).toBe(0);
           }
@@ -1159,11 +1228,14 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UFC", headers: scope("TA", id.mCare!) },
             `select id, tenant_id from public.${tbl}`,
           );
+
           expect(careRead.code, tbl).toBeNull();
+
           const expectedCount =
             tbl === "member_care_goals" || tbl === "member_care_requirements"
               ? 2
               : 1;
+
           expect(careRead.rows, tbl).toHaveLength(expectedCount);
           expect(
             careRead.rows.every((row) => row.tenant_id === id.TA),
@@ -1176,6 +1248,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UCARE2", headers: scope("TA", extra.mCare2) },
           `select count(*)::int as n from public.member_care_private_notes`,
         );
+
         expect(secondCarePrivate.code).toBeNull();
         expect(secondCarePrivate.rows[0]!.n).toBe(0);
 
@@ -1184,6 +1257,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UFC", headers: scope("TA", id.mFin!) },
           `select health_status from public.missionaries`,
         );
+
         expect(financeHealth.code).toBe("42501");
 
         const crmMissionaries = await as(
@@ -1191,6 +1265,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UDEV", headers: scope("TA", id.mDev!) },
           `select id, profile_id, tenant_id, location, created_at, updated_at from public.missionaries order by id`,
         );
+
         expect(crmMissionaries.code).toBeNull();
         expect(crmMissionaries.rows).toHaveLength(3);
       }));
@@ -1201,6 +1276,7 @@ describe.skipIf(!ADMIN_URL)(
           `update authz.memberships set is_active = false, revoked_at = pg_catalog.now() where id = $1`,
           [id.mCare],
         );
+
         for (const headers of [
           scope("TA", id.mCare!),
           scope("TA", id.mFin!),
@@ -1212,6 +1288,7 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UFC", headers },
             `select count(*)::int as n from public.member_care_private_notes`,
           );
+
           expect(r.code).toBeNull();
           expect(r.rows[0]!.n).toBe(0);
         }
@@ -1221,27 +1298,33 @@ describe.skipIf(!ADMIN_URL)(
             `update public.tenants set status = $1 where id = $2`,
             [status, id.TA],
           );
+
           for (const tbl of CARE_TABLES) {
             const r = await as(
               "authenticated",
               { sub: "UCARE2", headers: scope("TA", extra.mCare2) },
               `select count(*)::int as n from public.${tbl}`,
             );
+
             expect(r.code, `${status} ${tbl}`).toBeNull();
             expect(r.rows[0]!.n, `${status} ${tbl}`).toBe(0);
           }
+
           const dir = await as(
             "authenticated",
             { sub: "UCARE2", headers: scope("TA", extra.mCare2) },
             `select * from public.member_care_directory_rows('${id.TA}')`,
           );
+
           expect(dir.code, status).toBeNull();
           expect(dir.rows).toEqual([]);
+
           const write = await as(
             "authenticated",
             { sub: "UCARE2", headers: scope("TA", extra.mCare2) },
             `select * from public.create_care_thread_post('${extra.mA1}', 'blocked while ${status}')`,
           );
+
           expect(write.code, status).toBe("42501");
         }
       }));
@@ -1256,6 +1339,7 @@ describe.skipIf(!ADMIN_URL)(
              from pg_proc p
             where p.oid = 'public.member_care_directory_rows(uuid,uuid,integer)'::regprocedure`,
         );
+
         expect(meta.rows).toEqual([
           {
             owner: "postgres",
@@ -1272,6 +1356,7 @@ describe.skipIf(!ADMIN_URL)(
           `select id, first_name, display_name, health_status, total_count::int as total_count
              from public.member_care_directory_rows('${id.TA}', null, 2)`,
         );
+
         expect(page.code, page.message).toBeNull();
         expect(page.rows).toHaveLength(2);
         expect(page.rows.map((r) => r.id)).toEqual([extra.mA1, extra.mA2]);
@@ -1283,6 +1368,7 @@ describe.skipIf(!ADMIN_URL)(
           `select id, display_name, health_status, total_count::int as total_count
              from public.member_care_directory_rows('${id.TA}', null, 250)`,
         );
+
         expect(all.code, all.message).toBeNull();
         expect(all.rows.map((r) => r.id)).toEqual([
           extra.mA1,
@@ -1298,6 +1384,7 @@ describe.skipIf(!ADMIN_URL)(
           `select id, health_status, total_count::int as total_count
              from public.member_care_directory_rows('${id.TA}', '${extra.mANoProfile}', 1)`,
         );
+
         expect(detailOutsideLimit.code, detailOutsideLimit.message).toBeNull();
         expect(detailOutsideLimit.rows).toEqual([
           {
@@ -1318,6 +1405,7 @@ describe.skipIf(!ADMIN_URL)(
            values ($1, $2, $3, 'staff', 'member_care', true)`,
           [emptyCare, id.UFC, emptyTenant],
         );
+
         const emptyResult = await as(
           "authenticated",
           {
@@ -1329,10 +1417,12 @@ describe.skipIf(!ADMIN_URL)(
           },
           `select * from public.member_care_directory_rows('${emptyTenant}')`,
         );
+
         expect(emptyResult.code).toBeNull();
         expect(emptyResult.rows).toEqual([]);
 
         const backSuper = await membershipOf(extra.USUPER);
+
         const refusedCases: [
           string,
           Record<string, string> | undefined,
@@ -1352,12 +1442,14 @@ describe.skipIf(!ADMIN_URL)(
             `'${id.TA}'`,
           ],
         ];
+
         for (const [sub, headers, tenantSql] of refusedCases) {
           const r = await as(
             "authenticated",
             { sub, headers },
             `select * from public.member_care_directory_rows(${tenantSql})`,
           );
+
           expect(r.code, `${sub} ${tenantSql}`).toBeNull();
           expect(r.rows, `${sub} ${tenantSql}`).toEqual([]);
         }
@@ -1370,8 +1462,10 @@ describe.skipIf(!ADMIN_URL)(
             "select transaction_timestamp()::text as ts",
           )
         ).rows[0]!.ts;
+
         const case4TenantIds = [id.TA!, id.TB!];
         const case4ActorIds = [id.UFC!, extra.UCARE2, extra.UEMPTYNAME];
+
         const case4ResourceIds: string[] = [
           extra.mA1,
           extra.mA2,
@@ -1384,6 +1478,7 @@ describe.skipIf(!ADMIN_URL)(
           extra.reqA2,
           extra.reqB1,
         ];
+
         expect(
           await scopedAuditCounts(db, {
             tenantIds: case4TenantIds,
@@ -1400,14 +1495,17 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UFC", headers: careHeaders },
           `select id from public.create_care_thread_post('${extra.mA1}', 'SENTINEL_THREAD_SECRET')`,
         );
+
         expect(threadRes.code, threadRes.message).toBeNull();
         case4ResourceIds.push(String(threadRes.rows[0]!.id));
+
         const threadRow = (
           await db.query(
             `select type, title, description, author_user_id, author_name_snapshot from public.member_care_activities where id = $1`,
             [threadRes.rows[0]!.id],
           )
         ).rows[0];
+
         expect(threadRow).toEqual({
           type: "pastoral_note",
           title: "Care thread update",
@@ -1421,13 +1519,16 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UEMPTYNAME", headers: scope("TA", extra.mEmptyName) },
           `select id from public.create_care_private_note('${extra.mA1}', 'SENTINEL_NOTE_FALLBACK')`,
         );
+
         expect(fallbackAuthorRes.code, fallbackAuthorRes.message).toBeNull();
+
         const fallbackRow = (
           await db.query(
             `select author_user_id, author_name_snapshot, content from public.member_care_private_notes where id = $1`,
             [fallbackAuthorRes.rows[0]!.id],
           )
         ).rows[0];
+
         expect(fallbackRow).toEqual({
           author_user_id: extra.UEMPTYNAME,
           author_name_snapshot: extra.UEMPTYNAME,
@@ -1440,14 +1541,17 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UFC", headers: careHeaders },
             `select id from public.log_care_activity('${extra.mA1}', '${dbType}', 'SENTINEL_ACT_${dbType}')`,
           );
+
           expect(actRes.code, `${dbType}: ${actRes.message}`).toBeNull();
           case4ResourceIds.push(String(actRes.rows[0]!.id));
+
           const actRow = (
             await db.query(
               `select type, title, description, author_user_id, author_name_snapshot from public.member_care_activities where id = $1`,
               [actRes.rows[0]!.id],
             )
           ).rows[0];
+
           expect(actRow).toEqual({
             type: dbType,
             title: expectedTitle,
@@ -1462,20 +1566,25 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UFC", headers: careHeaders },
           `select id from public.upsert_care_goal('${extra.mA1}', 'SENTINEL_GOAL_NEW', 'active', '2026-12-31'::date, null)`,
         );
+
         expect(goalInsert.code, goalInsert.message).toBeNull();
+
         const goalUpdate = await asPersist(
           "authenticated",
           { sub: "UFC", headers: careHeaders },
           `select id from public.upsert_care_goal('${extra.mA1}', 'SENTINEL_GOAL_UPD', 'completed', '2027-01-15'::date, '${goalInsert.rows[0]!.id}')`,
         );
+
         expect(goalUpdate.code, goalUpdate.message).toBeNull();
         expect(goalUpdate.rows[0]!.id).toBe(goalInsert.rows[0]!.id);
+
         const goalRow = (
           await db.query(
             `select title, status, updated_by from public.member_care_goals where id = $1`,
             [goalInsert.rows[0]!.id],
           )
         ).rows[0];
+
         expect(goalRow).toEqual({
           title: "SENTINEL_GOAL_UPD",
           status: "completed",
@@ -1487,20 +1596,25 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UFC", headers: careHeaders },
           `select id from public.upsert_care_requirement('${extra.mA1}', 'video_call', 45, 'SENTINEL_REQ_NEW', null)`,
         );
+
         expect(reqInsert.code, reqInsert.message).toBeNull();
+
         const reqUpdate = await asPersist(
           "authenticated",
           { sub: "UFC", headers: careHeaders },
           `select id from public.upsert_care_requirement('${extra.mA1}', 'in_person_visit', 90, 'SENTINEL_REQ_UPD', '${reqInsert.rows[0]!.id}')`,
         );
+
         expect(reqUpdate.code, reqUpdate.message).toBeNull();
         expect(reqUpdate.rows[0]!.id).toBe(reqInsert.rows[0]!.id);
+
         const reqRow = (
           await db.query(
             `select activity_type, interval_days, notes, updated_by from public.member_care_requirements where id = $1`,
             [reqInsert.rows[0]!.id],
           )
         ).rows[0];
+
         expect(reqRow).toEqual({
           activity_type: "in_person_visit",
           interval_days: 90,
@@ -1513,14 +1627,17 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UFC", headers: careHeaders },
           `select id from public.set_manual_attention_flag('${extra.mA1}', false)`,
         );
+
         expect(attnRes.code, attnRes.message).toBeNull();
         expect(attnRes.rows[0]!.id).toBe(extra.mA1);
+
         const attnVal = (
           await db.query(
             `select manual_attention from public.missionaries where id = $1`,
             [extra.mA1],
           )
         ).rows[0]!.manual_attention;
+
         expect(attnVal).toBe(false);
 
         const directInnerCalls = [
@@ -1531,6 +1648,7 @@ describe.skipIf(!ADMIN_URL)(
           `select * from tenant_guard.upsert_care_requirement('${id.TA}', '${extra.mA1}', 'check_in', 30, null, null)`,
           `select * from tenant_guard.set_manual_attention_flag('${id.TA}', '${extra.mA1}', true)`,
         ];
+
         for (const sql of directInnerCalls) {
           for (const headers of [
             { "x-asym-assignment": extra.mCare2 },
@@ -1545,6 +1663,7 @@ describe.skipIf(!ADMIN_URL)(
               { sub: "UCARE2", headers },
               sql,
             );
+
             expect(refused.code, `${sql} ${JSON.stringify(headers)}`).toBe(
               "42501",
             );
@@ -1552,6 +1671,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         const missingId = randomUUID();
+
         const missingSubjectCalls = [
           `select * from public.create_care_thread_post('${missingId}', 'valid')`,
           `select * from public.create_care_private_note('${missingId}', 'valid')`,
@@ -1570,12 +1690,14 @@ describe.skipIf(!ADMIN_URL)(
           `select * from public.upsert_care_goal('${extra.mA1}', 'foreign goal', 'active', null, '${extra.goalB1}')`,
           `select * from public.upsert_care_requirement('${extra.mA1}', 'check_in', 30, 'foreign req', '${extra.reqB1}')`,
         ];
+
         for (const sql of missingSubjectCalls) {
           const authzMissing = await as(
             "authenticated",
             { sub: "UFC", headers: careHeaders },
             sql,
           );
+
           expect(authzMissing.code, `authorized ${sql}`).toBe("P0002");
 
           const unauthzMissing = await as(
@@ -1583,6 +1705,7 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UFC", headers: scope("TA", id.mFin!) },
             sql,
           );
+
           expect(unauthzMissing.code, `unauthorized ${sql}`).toBe("42501");
         }
 
@@ -1597,12 +1720,14 @@ describe.skipIf(!ADMIN_URL)(
           `select * from public.upsert_care_requirement('${extra.mA1}', 'check_in', 0, null, null)`,
           `select * from public.set_manual_attention_flag('${extra.mA1}', null)`,
         ];
+
         for (const sql of invalidInputCalls) {
           const invalid = await as(
             "authenticated",
             { sub: "UFC", headers: careHeaders },
             sql,
           );
+
           expect(invalid.code, sql).toBe("22023");
         }
 
@@ -1612,6 +1737,7 @@ describe.skipIf(!ADMIN_URL)(
             { sub: "UFC", headers: careHeaders },
             `select * from public.create_care_thread_post('${extra.mA1}', 'wrong role')`,
           );
+
           expect(r.code, role).toBe("42501");
         }
 
@@ -1621,6 +1747,7 @@ describe.skipIf(!ADMIN_URL)(
           String(reqInsert.rows[0]!.id),
           missingId,
         );
+
         const afterLogs = await scopedAuditCounts(db, {
           tenantIds: case4TenantIds,
           actorIds: case4ActorIds,
@@ -1628,6 +1755,7 @@ describe.skipIf(!ADMIN_URL)(
           since: auditMarker,
           sentinelPrefix: "SENTINEL_",
         });
+
         expect(afterLogs).toEqual({ audit_count: 0, cmd_count: 0 });
 
         const privs = (
@@ -1640,6 +1768,7 @@ describe.skipIf(!ADMIN_URL)(
                     has_column_privilege('tenant_guard', 'public.missionaries', 'health_status', 'SELECT') as m_health_select`,
           )
         ).rows[0];
+
         expect(privs).toEqual({
           tenants_select: false,
           profiles_select: false,
@@ -1650,24 +1779,33 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await db.query("savepoint tg_lock_probe");
+
         try {
           await db.query("set local role tenant_guard");
           await db.query(`select tenant_guard.enter('${id.TA}')`);
+
           const tenantStatus = await db.query(
             `select private.share_lock_tenant('${id.TA}') as status`,
           );
+
           expect(tenantStatus.rows[0]!.status).toBe("active");
+
           const lockedMembership = await db.query(
             `select id from authz.memberships where tenant_id = '${id.TA}' and id = '${id.mCare}' for share`,
           );
+
           expect(lockedMembership.rows).toHaveLength(1);
+
           const lockedMissionaryShare = await db.query(
             `select id from public.missionaries where tenant_id = '${id.TA}' and id = '${extra.mA1}' for share`,
           );
+
           expect(lockedMissionaryShare.rows).toHaveLength(1);
+
           const lockedMissionaryUpdate = await db.query(
             `select id from public.missionaries where tenant_id = '${id.TA}' and id = '${extra.mA1}' for update`,
           );
+
           expect(lockedMissionaryUpdate.rows).toHaveLength(1);
         } finally {
           await db.query("rollback to savepoint tg_lock_probe");
@@ -1684,6 +1822,7 @@ describe.skipIf(!ADMIN_URL)(
       const goalId = randomUUID();
       await connA.connect();
       await connB.connect();
+
       const pidB = (
         await connB.query<{ pid: number }>("select pg_backend_pid() as pid")
       ).rows[0]!.pid;
@@ -1804,15 +1943,18 @@ describe.skipIf(!ADMIN_URL)(
         for (const [cmdName, cmdSql] of commands) {
           for (const [raceName, raceSql] of races) {
             await resetState();
+
             const raceMarker = (
               await connA.query<{ ts: string }>("select now()::text as ts")
             ).rows[0]!.ts;
+
             const raceAuditScope = {
               tenantIds: [tenantId],
               actorIds: [userId],
               resourceIds: [missionaryId, goalId],
               since: raceMarker,
             };
+
             expect(
               await scopedAuditCounts(connA, raceAuditScope),
               `${cmdName} vs ${raceName} baseline logs`,
@@ -1822,11 +1964,13 @@ describe.skipIf(!ADMIN_URL)(
             await connA.query(raceSql);
 
             await connB.query("begin");
+
             const sessionId = await fixtureSessionId(
               connB,
               "authenticated",
               userId,
             );
+
             await connB.query("set local role authenticated");
             await connB.query(
               `select set_config('request.jwt.claims', $1, true),
@@ -1847,14 +1991,17 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             let settled = false;
+
             const pendingB = connB
               .query(cmdSql)
               .then(() => {
                 settled = true;
+
                 return { code: null as string | null, message: "" };
               })
               .catch((error: { code?: string; message?: string }) => {
                 settled = true;
+
                 return {
                   code: error.code ?? null,
                   message: error.message ?? String(error),
@@ -1863,6 +2010,7 @@ describe.skipIf(!ADMIN_URL)(
 
             const lockDeadline = Date.now() + 5_000;
             let waitEventType: string | null = null;
+
             while (Date.now() < lockDeadline && !settled) {
               const activity = await db.query<{
                 wait_event_type: string | null;
@@ -1870,12 +2018,16 @@ describe.skipIf(!ADMIN_URL)(
                 `select wait_event_type from pg_stat_activity where pid = $1`,
                 [pidB],
               );
+
               waitEventType = activity.rows[0]?.wait_event_type ?? null;
+
               if (waitEventType === "Lock") {
                 break;
               }
+
               await new Promise((resolve) => setTimeout(resolve, 25));
             }
+
             expect(
               waitEventType,
               `${cmdName} vs raw UPDATE (${raceName}) must block with pg_stat_activity.wait_event_type = Lock`,
@@ -1900,6 +2052,7 @@ describe.skipIf(!ADMIN_URL)(
                 [tenantId],
               )
             ).rows[0]!.n;
+
             expect(noteCount, `${cmdName} vs ${raceName} notes`).toBe(0);
 
             const attn = (
@@ -1908,6 +2061,7 @@ describe.skipIf(!ADMIN_URL)(
                 [missionaryId],
               )
             ).rows[0]!.manual_attention;
+
             expect(attn, `${cmdName} vs ${raceName} attention`).toBe(false);
 
             const goalTitle = (
@@ -1916,6 +2070,7 @@ describe.skipIf(!ADMIN_URL)(
                 [goalId],
               )
             ).rows[0]!.title;
+
             expect(goalTitle, `${cmdName} vs ${raceName} goal`).toBe(
               "Initial Goal",
             );
@@ -1941,6 +2096,7 @@ describe.skipIf(!ADMIN_URL)(
               and indexname in ('idx_missionaries_tenant_created_at_id', 'idx_member_care_activities_tenant_occurred_at')
             order by indexname`,
         );
+
         expect(indexes.rows).toHaveLength(2);
 
         const oldReadDir = await as(
@@ -1948,6 +2104,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: null },
           `select m.id, m.health_status, p.display_name from public.missionaries m left join public.profiles p on p.id = m.profile_id where m.tenant_id = '${id.TA}' order by m.created_at desc, m.id desc`,
         );
+
         expect(oldReadDir.code).toBeNull();
         expect(oldReadDir.rows).toHaveLength(3);
 
@@ -1958,6 +2115,7 @@ describe.skipIf(!ADMIN_URL)(
           `insert into public.member_care_activities (tenant_id, missionary_id, author_user_id, author_name_snapshot, type, title, description) values ('${id.TA}', '${extra.mA1}', '${id.UFC}', 'Old Build', 'check_in', 'Check-in', 'old activity') returning id`,
           `insert into public.member_care_requirements (tenant_id, missionary_id, activity_type, interval_days, notes, updated_by) values ('${id.TA}', '${extra.mA1}', 'check_in', 30, 'old req', '${id.UFC}') returning id`,
         ];
+
         for (const sql of oldCareTableWrites) {
           const r = await as("service_role", { sub: null }, sql);
           expect(r.code, `${sql}: ${r.message}`).toBeNull();
@@ -1969,16 +2127,19 @@ describe.skipIf(!ADMIN_URL)(
             `select has_table_privilege('service_role', 'public.missionaries', 'UPDATE') as ok`,
           )
         ).rows[0]!.ok as boolean;
+
         if (!hasServiceMissionaryUpdate) {
           await db.query(
             `grant update on table public.missionaries to service_role`,
           );
         }
+
         const oldAttentionWrite = await as(
           "service_role",
           { sub: null },
           `update public.missionaries set manual_attention = false where tenant_id = '${id.TA}' and id = '${extra.mA1}' returning id`,
         );
+
         expect(oldAttentionWrite.code, oldAttentionWrite.message).toBeNull();
         expect(oldAttentionWrite.rows).toHaveLength(1);
 
@@ -1987,6 +2148,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UDEV", headers: scope("TA", id.mDev!) },
           `select id, missionary_id, type, title, description, occurred_at from public.member_care_activities where tenant_id = '${id.TA}'`,
         );
+
         expect(crmDev.code).toBeNull();
         expect(crmDev.rows).toEqual([]);
 
@@ -1995,6 +2157,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: "UFC", headers: scope("TA", id.mCare!) },
           `select id from public.member_care_activities where tenant_id = '${id.TA}'`,
         );
+
         expect(crmCare.code).toBeNull();
         expect(crmCare.rows.length).toBeGreaterThanOrEqual(1);
       }));

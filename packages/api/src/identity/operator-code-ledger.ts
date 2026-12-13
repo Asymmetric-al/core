@@ -16,7 +16,9 @@ export class OperatorCodeLedgerUnavailableError extends Error {
 
 function ledger() {
   const { client } = getAdminClient();
+
   if (!client) throw new OperatorCodeLedgerUnavailableError();
+
   return client;
 }
 
@@ -25,6 +27,7 @@ export async function operatorCodesLeft(
   now: Date = new Date(),
 ): Promise<boolean> {
   const since = new Date(now.getTime() - DAY_MS).toISOString();
+
   try {
     const { data, error } = await ledger()
       .from("audit_logs")
@@ -35,12 +38,15 @@ export async function operatorCodesLeft(
       .gte("created_at", since)
       .order("created_at", { ascending: false })
       .limit(OPERATOR_CODES_PER_DAY);
+
     if (error || !Array.isArray(data))
       throw new OperatorCodeLedgerUnavailableError();
     const hourAgo = now.getTime() - HOUR_MS;
+
     const inHour = data.filter(
       (row) => Date.parse(String(row.created_at)) >= hourAgo,
     ).length;
+
     return (
       inHour < OPERATOR_CODES_PER_HOUR && data.length < OPERATOR_CODES_PER_DAY
     );
@@ -62,6 +68,7 @@ export async function recordRefusedCode(
       details: {},
       ip_address: addressBlock,
     });
+
     if (error) throw new OperatorCodeLedgerUnavailableError();
   } catch {
     throw new OperatorCodeLedgerUnavailableError();

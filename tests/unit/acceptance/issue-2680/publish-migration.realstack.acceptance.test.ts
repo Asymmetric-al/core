@@ -18,9 +18,11 @@ function checkBlockOf(text: string) {
   const lines = text.split("\n");
   const start = lines.indexOf("-- Check begins");
   const end = lines.indexOf("-- Check ends");
+
   if (start < 0 || end < start) {
     throw new Error("missing Check block in migration header");
   }
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
@@ -30,13 +32,16 @@ function checkBlockOf(text: string) {
 
 function rollbackFilePath() {
   const migDir = path.join(ROOT, "supabase/migrations");
+
   const found = readdirSync(migDir).filter((f) =>
     /^rollback_\d{14}_wp7_3_publish\.sql$/.test(f),
   );
+
   expect(
     found,
     "expected one standalone rollback_<version>_wp7_3_publish.sql file",
   ).toHaveLength(1);
+
   return path.join(migDir, found[0]!);
 }
 
@@ -97,11 +102,15 @@ describe.skipIf(!ADMIN_URL)(
               AND c.relkind IN ('r', 'p')
               AND n.nspname IN ('public', 'private', 'authz', 'auth')`,
         );
+
         const map = new Map<string, number>();
+
         for (const row of res.rows) {
           const rank = lockRank[row.mode] ?? 0;
+
           if (rank > (map.get(row.rel) ?? 0)) map.set(row.rel, rank);
         }
+
         return map;
       };
 
@@ -109,10 +118,12 @@ describe.skipIf(!ADMIN_URL)(
         const start = sql.indexOf("DO $locks$");
         const end = sql.indexOf("$locks$;", start) + "$locks$;".length;
         const locksBlock = sql.slice(start, end);
+
         const rest = sql
           .slice(end)
           .replace(/\s*COMMIT;\s*(SELECT\s+pg_notify\([^)]*\);\s*)?$/i, "")
           .trim();
+
         return { locksBlock, rest };
       };
 
@@ -122,6 +133,7 @@ describe.skipIf(!ADMIN_URL)(
         deadlineMs: number,
       ) => {
         const start = Date.now();
+
         while (Date.now() - start < deadlineMs) {
           const r = (
             await observer.query<{
@@ -132,9 +144,11 @@ describe.skipIf(!ADMIN_URL)(
               [pid],
             )
           ).rows[0];
+
           if (r && (r.wait_event === "PgSleep" || r.blockers > 0)) return true;
           await new Promise((resolve) => setTimeout(resolve, 25));
         }
+
         return false;
       };
 
@@ -158,9 +172,11 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows.map((r) => r.rel),
         );
+
         const { locksBlock, rest } = extractLocksAndRest(sql);
         const tx = new pg.Client({ connectionString: replay.url });
         await tx.connect();
+
         try {
           await tx.query("BEGIN");
           await tx.query("SET LOCAL lock_timeout = '5s'");
@@ -169,13 +185,16 @@ describe.skipIf(!ADMIN_URL)(
           await tx.query(rest);
           const afterRest = await readHeldLocks(tx);
           const escalations: string[] = [];
+
           for (const [rel, rank] of afterRest.entries()) {
             if (!existingBefore.has(rel)) continue;
             const beforeRank = afterLocks.get(rel) ?? 0;
+
             if (rank > beforeRank) {
               escalations.push(`${rel}: ${beforeRank} -> ${rank}`);
             }
           }
+
           expect(escalations, `${label} escalated locks after $locks$`).toEqual(
             [],
           );
@@ -199,6 +218,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.delete_media_asset(uuid,uuid)')`,
         )
       ).rows[0] as { definition: string; owner: string; acl: string[] };
+
       expect(preDeleteMediaState).toBeTruthy();
 
       const preFundsColAcls = (
@@ -225,12 +245,15 @@ describe.skipIf(!ADMIN_URL)(
       const s2 = new pg.Client({ connectionString: replay.url });
       await s1.connect();
       await s2.connect();
+
       try {
         await s1.query("BEGIN");
         await s1.query("LOCK TABLE public.media_uses IN ACCESS SHARE MODE");
+
         const s2Pid = (
           await s2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
         ).rows[0]!.pid;
+
         const migratingT = s2.query(tablesSql).then(
           () => ({
             ok: true as const,
@@ -243,6 +266,7 @@ describe.skipIf(!ADMIN_URL)(
             message: err.message ?? String(err),
           }),
         );
+
         const observedT = await waitForSleepOrBlock(observer, s2Pid, 5000);
         expect(observedT).toBe(true);
         await s1.query(
@@ -274,12 +298,15 @@ describe.skipIf(!ADMIN_URL)(
       const c2 = new pg.Client({ connectionString: replay.url });
       await c1.connect();
       await c2.connect();
+
       try {
         await c1.query("BEGIN");
         await c1.query("LOCK TABLE public.funds IN ROW EXCLUSIVE MODE");
+
         const c2Pid = (
           await c2.query<{ pid: number }>("SELECT pg_backend_pid() AS pid")
         ).rows[0]!.pid;
+
         const migratingC = c2.query(commandsSql).then(
           () => ({
             ok: true as const,
@@ -292,6 +319,7 @@ describe.skipIf(!ADMIN_URL)(
             message: err.message ?? String(err),
           }),
         );
+
         const observedC = await waitForSleepOrBlock(observer, c2Pid, 5000);
         expect(observedC).toBe(true);
         await c1.query(
@@ -320,6 +348,7 @@ describe.skipIf(!ADMIN_URL)(
       const busyRunner = new pg.Client({ connectionString: replay.url });
       await busyHolder.connect();
       await busyRunner.connect();
+
       try {
         await busyHolder.query("BEGIN");
         await busyHolder.query(
@@ -393,6 +422,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const psqlBin = process.env.PSQL_BIN?.trim() || "psql";
       const { connection, env } = psqlConnection(replay.url);
+
       const runDownPsql = () =>
         spawnSync(psqlBin, [connection, "-X", "-f", downFile], {
           encoding: "utf8",
@@ -418,6 +448,7 @@ describe.skipIf(!ADMIN_URL)(
 
       const downBusyHolder = new pg.Client({ connectionString: replay.url });
       await downBusyHolder.connect();
+
       try {
         await downBusyHolder.query("BEGIN");
         await downBusyHolder.query(
@@ -549,6 +580,7 @@ describe.skipIf(!ADMIN_URL)(
           [tablesVersion, commandsVersion],
         )
       ).rows;
+
       expect(remainingLedger).toEqual([]);
 
       const postDeleteMediaState = (
@@ -565,6 +597,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE p.oid = pg_catalog.to_regprocedure('tenant_guard.delete_media_asset(uuid,uuid)')`,
         )
       ).rows[0] as { definition: string; owner: string; acl: string[] };
+
       expect(postDeleteMediaState).toEqual(preDeleteMediaState);
 
       const postFundsColAcls = (
@@ -584,6 +617,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY 1`,
         )
       ).rows;
+
       expect(postFundsColAcls).toEqual(preFundsColAcls);
 
       const leftoverTriggers = (
@@ -594,6 +628,7 @@ describe.skipIf(!ADMIN_URL)(
               AND NOT tgisinternal`,
         )
       ).rows;
+
       expect(leftoverTriggers).toEqual([]);
 
       await observer.query(tablesSql);

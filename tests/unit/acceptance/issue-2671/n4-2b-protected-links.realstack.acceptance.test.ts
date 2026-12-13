@@ -22,6 +22,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4 2b: every protected-link call admits the name as the lookup does, a recovery recipient stays eligible to the end, a press seals as it redeems, a verified session can be stashed, and registration and invitation links go only where they may (real stack)",
   () => {
     const f = protectedLinkFixtures(ADMIN_URL, "n4-2b");
+
     const {
       admin,
       tenantA,
@@ -112,6 +113,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await press(link, mine, { sealed: landingSeal })).toMatchObject({
         status: "redeemed",
       });
+
       return { link, mine, landingSeal };
     }
 
@@ -123,6 +125,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         await confirm(done.link, done.mine, CORE, ["recovery", who.user]),
       ).toEqual({ status: "opened" });
+
       return done;
     }
 
@@ -139,6 +142,7 @@ describe.skipIf(!ADMIN_URL)(
                               'admit_invitation_link_recipient', 'home_name_generation', 'name_home_generation')
           order by 1`,
       );
+
       expect(calls.rows).toHaveLength(9);
       expect(
         calls.rows
@@ -146,6 +150,7 @@ describe.skipIf(!ADMIN_URL)(
           .filter((signature) => /generation/.test(signature)),
         "N5 part 2 dropped the public generation wrappers",
       ).toEqual(["tenant_guard.home_name_generation(uuid,text)"]);
+
       const columns = await admin.query(
         `select c.column_name::text as name,
                 has_column_privilege('service_role', 'public.membership_invitations', c.column_name, 'SELECT') as readable
@@ -153,16 +158,19 @@ describe.skipIf(!ADMIN_URL)(
           where c.table_schema = 'public' and c.table_name = 'membership_invitations'
           order by 1`,
       );
+
       expect(
         columns.rows.filter((row) => row.readable).map((row) => row.name),
         "service_role reads only an invitation's selector and organization, to anchor its link (N5 part 2)",
       ).toEqual(["selector", "tenant_id"]);
+
       for (const row of calls.rows)
         expect(row, row.signature).toMatchObject({
           anon: false,
           authenticated: false,
           service_role: true,
         });
+
       const helpers = await admin.query(
         `select p.oid::regprocedure::text as signature,
                 has_function_privilege('service_role', p.oid, 'EXECUTE') as service,
@@ -172,6 +180,7 @@ describe.skipIf(!ADMIN_URL)(
             and p.proname in ('protected_link_host', 'recovery_recipient_eligible', 'digests_equal', 'login_awaits_confirmation', 'live_invitation_expiry', 'invitation_admits_link')
           order by 1`,
       );
+
       expect(helpers.rows.map((row) => row.signature)).toEqual([
         "private.digests_equal(bytea,bytea)",
         "private.invitation_admits_link(uuid,text,text,uuid,timestamp with time zone)",
@@ -180,6 +189,7 @@ describe.skipIf(!ADMIN_URL)(
         "private.protected_link_host(uuid,bigint,text)",
         "private.recovery_recipient_eligible(uuid,uuid)",
       ]);
+
       for (const row of helpers.rows)
         expect(row, row.signature).toMatchObject({
           service: false,
@@ -192,6 +202,7 @@ describe.skipIf(!ADMIN_URL)(
         admin
           .query("select private.digests_equal($1, $2) as r", [a, b])
           .then((result) => result.rows[0].r as boolean);
+
       const left = randomBytes(32);
       expect(await equal(left, Buffer.from(left))).toBe(true);
       const other = Buffer.from(left);
@@ -212,8 +223,10 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         await admitLink("no-such-site", "staff", "recovery", inA.email),
       ).toBe(false);
+
       const generations = await asService(async (c) => {
         const answers: boolean[] = [];
+
         for (const generation of [g.A, g.A2, g.claimed])
           answers.push(
             (
@@ -223,8 +236,10 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].r as boolean,
           );
+
         return answers;
       });
+
       expect(generations, "an organization's own name generations").toEqual([
         false,
         false,
@@ -245,6 +260,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("refuses sealing an unsealed landing, confirming a sealed one and using an opened one under an organization's name generation, and sealing once the login's epoch moved (items 15, 48, amended by N5 part 2)", async () => {
       const refused = { status: "refused" };
+
       const redeemed = async (who: Login) => {
         const link = await issue(who, { tenant: tenantC });
         const mine = landing();
@@ -254,8 +270,10 @@ describe.skipIf(!ADMIN_URL)(
             [link.selector, "staff", verifierDigest(link), CORE, null, mine],
           ),
         ).toMatchObject({ status: "redeemed" });
+
         return { link, mine };
       };
+
       const sealer = await staff(tenantC);
       const unsealed = await redeemed(sealer);
       const confirmer = await staff(tenantC);
@@ -349,6 +367,7 @@ describe.skipIf(!ADMIN_URL)(
       await member(who, tenantB);
       const inA = await pressed(who, tenantA);
       const inB = await pressed(who, tenantB);
+
       for (const [done, generation] of [
         [inA, CORE],
         [inB, CORE],
@@ -363,10 +382,12 @@ describe.skipIf(!ADMIN_URL)(
           ]),
         ).toEqual({ status: "opened" });
       }
+
       const answers = await Promise.all([
         consume(inA.link, inA.mine, CORE, ["recovery", who.user]),
         consume(inB.link, inB.mine, CORE, ["recovery", who.user]),
       ]);
+
       expect(answers.map((a) => a.status).sort()).toEqual([
         "landed",
         "refused",
@@ -533,14 +554,17 @@ describe.skipIf(!ADMIN_URL)(
       const revoked = await login();
       const handed = await login();
       const lapsed = await login();
+
       const newcomerInvitation = await f.invitation(newcomer.email, "staff", {
         expiresIn: "3 days",
       });
+
       const existingInvitation = await f.invitation(
         existing.email,
         "missionary",
         { expiresIn: "2 days" },
       );
+
       const unusable = new Map<Login, string>([
         [
           revoked,
@@ -560,6 +584,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       ]);
+
       const day = 24 * 60 * 60;
       expect(
         (
@@ -577,6 +602,7 @@ describe.skipIf(!ADMIN_URL)(
         ).answer,
         "clamped to its invitation (fix round F4)",
       ).toMatchObject({ issued: true });
+
       const clamped = await admin.query(
         `select l.expires_at = i.expires_at as same
            from public.protected_action_links l
@@ -585,6 +611,7 @@ describe.skipIf(!ADMIN_URL)(
           where l.recipient_email_normalized = $1 and l.kind = 'invitation' and l.status = 'issued'`,
         [existing.email],
       );
+
       expect(clamped.rows).toEqual([{ same: true }]);
       expect(
         (
@@ -594,6 +621,7 @@ describe.skipIf(!ADMIN_URL)(
         ).answer,
         "only the invitation's own role",
       ).toEqual({ issued: false });
+
       const byAddress = await call(
         "select public.issue_invitation_link($1, null, $2, $3, $4, $5, $6, $7) as r",
         [
@@ -606,14 +634,18 @@ describe.skipIf(!ADMIN_URL)(
           day,
         ],
       );
+
       expect(byAddress, "the login its address already has").toMatchObject({
         issued: true,
       });
+
       const recipient = await admin.query(
         "select recipient_user_id from public.protected_action_links where recipient_email_normalized = $1 and kind = 'invitation' and status = 'issued'",
         [existing.email],
       );
+
       expect(recipient.rows).toEqual([{ recipient_user_id: existing.user }]);
+
       for (const [who, selector] of unusable)
         expect(
           (await f.issueInvitation(who, selector)).answer,
@@ -635,9 +667,11 @@ describe.skipIf(!ADMIN_URL)(
         ).answer,
       ).toEqual({ issued: false });
       const seven = await login();
+
       const sevenInvitation = await f.invitation(seven.email, "staff", {
         expiresIn: "10 days",
       });
+
       expect(
         (
           await f.issueInvitation(seven, sevenInvitation, {
@@ -667,9 +701,11 @@ describe.skipIf(!ADMIN_URL)(
       const invited = await login({ confirmed: false });
       const elsewhere = await login();
       const invitation = await f.invitation(invited.email, "staff");
+
       const elsewhereInvitation = await f.invitation(elsewhere.email, "staff", {
         tenant: f.tenantB,
       });
+
       const admit = (selector: string, surface: string, email: string) =>
         asService(
           async (c) =>
@@ -680,6 +716,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].r as boolean,
         );
+
       expect(await admit(invitation, "staff", invited.email)).toBe(true);
       expect(await admit(invitation, "missionary", invited.email)).toBe(false);
       expect(await admit(invitation, "donor_account", invited.email)).toBe(
@@ -697,17 +734,21 @@ describe.skipIf(!ADMIN_URL)(
       const { rows } = await admin.query(
         "select count(*)::int as n from pg_proc where pronamespace = 'public'::regnamespace and proname = 'name_home_generation'",
       );
+
       expect(rows[0].n).toBe(0);
     });
 
     it("issues an invitation link whose asked lifetime runs a little past its invitation, ending with the invitation; one with less than a minute left is refused (fix round F4)", async () => {
       const who = await login({ confirmed: false });
+
       const soon = await f.invitation(who.email, "staff", {
         expiresIn: "120 seconds",
       });
+
       expect(
         (await f.issueInvitation(who, soon, { lifetime: 125 })).answer,
       ).toMatchObject({ issued: true });
+
       const ends = await admin.query(
         `select l.expires_at <= i.expires_at as within
            from public.protected_action_links l
@@ -716,11 +757,14 @@ describe.skipIf(!ADMIN_URL)(
           where l.recipient_email_normalized = $1 and l.kind = 'invitation' and l.status = 'issued'`,
         [who.email],
       );
+
       expect(ends.rows).toEqual([{ within: true }]);
       const late = await login({ confirmed: false });
+
       const lapsing = await f.invitation(late.email, "staff", {
         expiresIn: "30 seconds",
       });
+
       expect((await f.issueInvitation(late, lapsing)).answer).toEqual({
         issued: false,
       });
@@ -728,11 +772,13 @@ describe.skipIf(!ADMIN_URL)(
 
     it("stops an invitation link at press, read, open, stash and confirm once its invitation is revoked, before any provider call; a link whose invitation its recipient accepted keeps its landing to the end (fix round F2)", async () => {
       const refused = { status: "refused" };
+
       const revoke = (selector: string) =>
         admin.query(
           "update public.membership_invitations set status = 'revoked', revoked_at = now() where selector = $1",
           [selector],
         );
+
       const early = await login({ confirmed: false });
       const earlyInvitation = await f.invitation(early.email, "staff");
       const earlyLink = await f.issueInvitation(early, earlyInvitation);
@@ -824,7 +870,9 @@ describe.skipIf(!ADMIN_URL)(
                               'confirm_protected_landing', 'consume_protected_landing')
           order by 1`,
       );
+
       expect(rows).toHaveLength(8);
+
       for (const row of rows) {
         expect(row.def, row.name).toContain(
           "private.digests_equal(v_link.landing_digest",
@@ -839,12 +887,14 @@ describe.skipIf(!ADMIN_URL)(
       const { rows } = await admin.query(
         "select count(*)::int as n from pg_proc where pronamespace = 'public'::regnamespace and proname = 'admit_recovery_recipient'",
       );
+
       expect(rows[0].n).toBe(0);
     });
 
     it("answers, when a sealed landing opens, whether its login still awaits confirmation", async () => {
       const waiting = await login({ confirmed: false });
       const known = await login();
+
       for (const [who, awaits] of [
         [waiting, true],
         [known, false],
@@ -868,6 +918,7 @@ describe.skipIf(!ADMIN_URL)(
     it("extends a held issuance lease to cover the send, only for its holder, only while held, and never past five minutes (issue 2877 item 23)", async () => {
       const account = `n4-2b-lease-${randomUUID()}@example.test`;
       f.trackLeaseAccount(account);
+
       const token = await asService(
         async (c) =>
           (
@@ -876,6 +927,7 @@ describe.skipIf(!ADMIN_URL)(
             ])
           ).rows[0].r as string,
       );
+
       const extend = (who: string, holder: string, seconds: number) =>
         asService(
           async (c) =>
@@ -886,6 +938,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].r as boolean,
         );
+
       const expiry = async () =>
         (
           await admin.query(
@@ -893,6 +946,7 @@ describe.skipIf(!ADMIN_URL)(
             [account],
           )
         ).rows[0].s as number;
+
       expect(await extend(account, randomUUID(), 300)).toBe(false);
       expect(await extend(account, token, 301)).toBe(false);
       expect(await extend(account, token, 0)).toBe(false);

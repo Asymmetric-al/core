@@ -61,6 +61,7 @@ async function resolveDonorOwnAvatarState(
   const { data, error } = await (
     sessionClient as unknown as DonorAvatarStateClient
   ).rpc("donor_own_avatar_state");
+
   if (error) {
     if (error.code === "21000" || error.hint === "multiple_donor_records") {
       return {
@@ -71,15 +72,20 @@ async function resolveDonorOwnAvatarState(
             : null,
       };
     }
+
     throw toApiHttpError(error, error.message);
   }
+
   const row = Array.isArray(data) ? (data[0] ?? null) : data;
+
   if (row?.state === "current" && typeof row.asset_id === "string") {
     return { cleared: false, url: `/api/media/${row.asset_id}` };
   }
+
   if (row?.state === "cleared") {
     return { cleared: true, url: null };
   }
+
   return {
     cleared: false,
     url:
@@ -97,6 +103,7 @@ async function resolveDonorOwnAvatarUrl(
     sessionClient,
     profileAvatarUrl,
   );
+
   return state.url;
 }
 
@@ -119,9 +126,11 @@ const profilePatchSchema = z
 
 function fullNameFromProfilePatch(input: z.infer<typeof profilePatchSchema>) {
   if (input.displayName?.trim()) return input.displayName.trim();
+
   const parts = [input.firstName, input.lastName]
     .filter((part): part is string => Boolean(part?.trim()))
     .map((part) => part.trim());
+
   return parts.length > 0 ? parts.join(" ") : undefined;
 }
 
@@ -155,7 +164,9 @@ function serializeSocialLinks(raw: unknown): OwnSocialLinks | null {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     return null;
   }
+
   const record = raw as Record<string, unknown>;
+
   return {
     facebook: typeof record.facebook === "string" ? record.facebook : null,
     instagram: typeof record.instagram === "string" ? record.instagram : null,
@@ -213,9 +224,11 @@ async function projectOwnProfileResponse(input: {
   missionary: OwnMissionaryRow | null;
 }): Promise<{ profile: OwnProfileRow; missionary: OwnMissionaryRow | null }> {
   const assignment = input.ctx.assignment;
+
   if (!assignment) {
     return { profile: input.profile, missionary: input.missionary };
   }
+
   const [profilePolicies, missionaryPolicies] = await Promise.all([
     loadPortalFieldPolicy(input.sessionClient, input.surface, "profiles"),
     input.missionary
@@ -283,9 +296,11 @@ async function projectOwnProfileResponse(input: {
 
 export const GET = withOperation(async ({ sessionClient, auth, request }) => {
   const ctx = auth as AuthenticatedContext;
+
   const scope = hasContextRoleClass(ctx, "missionary")
     ? missionaryScope(ctx)
     : null;
+
   const isDonor = !scope && hasContextRoleClass(ctx, "donor");
   const surface = scope ? "missionary" : isDonor ? "donor" : "mission_control";
 
@@ -293,24 +308,30 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
     sessionClient,
     ctx.profileId,
   );
+
   if (profileError) throw toApiHttpError(profileError, profileError.message);
 
   let missionaryRow: OwnMissionaryRow | null = null;
+
   if (scope) {
     const { data: missionary, error } =
       await findWorkspaceRecord(sessionClient);
+
     if (error) throw toApiHttpError(error, error.message);
+
     if (missionary) {
       missionaryRow = missionary;
     }
   }
 
   let profileResponseRow: OwnProfileRow = profile;
+
   if (isDonor) {
     const donorAvatarUrl = await resolveDonorOwnAvatarUrl(
       sessionClient,
       profile.avatar_url,
     );
+
     profileResponseRow = { ...profile, avatar_url: donorAvatarUrl };
   }
 
@@ -338,19 +359,24 @@ export const GET = withOperation(async ({ sessionClient, auth, request }) => {
 
 export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   const ctx = auth as AuthenticatedContext;
+
   const scope = hasContextRoleClass(ctx, "missionary")
     ? missionaryScope(ctx)
     : null;
+
   const isDonor = !scope && hasContextRoleClass(ctx, "donor");
   const surface = scope ? "missionary" : isDonor ? "donor" : "mission_control";
 
   const patch = profilePatchSchema.parse(await ensureJsonBody(request));
   let missionaryRow: OwnMissionaryRow | null = null;
+
   if (scope) {
     const { data, error } = await findWorkspaceRecord(sessionClient);
+
     if (error) throw toApiHttpError(error, error.message);
     missionaryRow = data;
   }
+
   if (
     scope &&
     (patch.coverUrl != null ||
@@ -359,12 +385,14 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   ) {
     throw new ApiHttpError(400, "Choose a profile photo from your uploads.");
   }
+
   if (isDonor && patch.coverUrl != null) {
     throw new ApiHttpError(
       400,
       "Cover photos are not supported for donor accounts.",
     );
   }
+
   const storedAvatar =
     !scope && typeof patch.avatarUrl === "string"
       ? await sessionClient
@@ -373,6 +401,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
           .eq("id", ctx.profileId)
           .maybeSingle()
       : null;
+
   if (storedAvatar?.error) {
     throw toApiHttpError(storedAvatar.error, storedAvatar.error.message);
   }
@@ -386,6 +415,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
       : null;
 
   let donorAvatarAssetToSet: string | null | undefined;
+
   if (isDonor && patch.avatarUrl !== undefined) {
     if (patch.avatarUrl === null) {
       donorAvatarAssetToSet = null;
@@ -394,20 +424,24 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
         ? false
         : patch.avatarUrl === storedAvatar?.data?.avatar_url ||
           patch.avatarUrl === currentDonorAvatarState?.url;
+
       if (!unchanged) {
         const canonical = custodyImagePath(patch.avatarUrl);
+
         if (!canonical || patch.avatarUrl.includes("?")) {
           throw new ApiHttpError(
             400,
             "Choose a profile photo from your uploads.",
           );
         }
+
         donorAvatarAssetToSet = canonical.slice("/api/media/".length);
       }
     }
   }
 
   const owner = { tenantId: ctx.tenantId, userId: ctx.userId };
+
   const writeAvatar =
     !scope &&
     !isDonor &&
@@ -416,6 +450,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
       purpose: "avatars",
       stored: [storedAvatar?.data?.avatar_url],
     });
+
   const writeCover =
     !scope &&
     !isDonor &&
@@ -431,16 +466,21 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   if (patch.firstName !== undefined) {
     profileUpdate.first_name = patch.firstName || null;
   }
+
   if (patch.lastName !== undefined) {
     profileUpdate.last_name = patch.lastName || null;
   }
+
   if (!scope && patch.displayName !== undefined) {
     profileUpdate.display_name = patch.displayName || null;
   }
+
   if (patch.phone !== undefined) {
     profileUpdate.phone = patch.phone || null;
+
     if (scope) missionaryUpdate.phone = patch.phone || null;
   }
+
   if (writeAvatar) {
     profileUpdate.avatar_url = patch.avatarUrl || null;
   }
@@ -448,6 +488,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   const fullName = fullNameFromProfilePatch(
     scope ? { firstName: patch.firstName, lastName: patch.lastName } : patch,
   );
+
   if (fullName !== undefined) {
     profileUpdate.full_name = fullName;
   }
@@ -455,18 +496,23 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   if (!scope && patch.bio !== undefined) {
     missionaryUpdate.bio = patch.bio || null;
   }
+
   if (!scope && patch.tagline !== undefined) {
     missionaryUpdate.tagline = patch.tagline || null;
   }
+
   if (patch.missionField !== undefined) {
     missionaryUpdate.mission_field = patch.missionField || null;
   }
+
   if (patch.location !== undefined) {
     missionaryUpdate.location = patch.location || null;
   }
+
   if (writeCover) {
     missionaryUpdate.cover_url = patch.coverUrl || null;
   }
+
   if (patch.socialLinks !== undefined) {
     missionaryUpdate.social_links = patch.socialLinks;
   }
@@ -490,6 +536,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
         p_asset_id: donorAvatarAssetToSet,
       },
     );
+
     if (avatarError) {
       if (avatarError.code === "42501" || avatarError.code === "22023") {
         throw new ApiHttpError(
@@ -497,6 +544,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
           "Choose a profile photo from your uploads.",
         );
       }
+
       throw toApiHttpError(avatarError, avatarError.message);
     }
   }
@@ -504,9 +552,11 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   let revision: ProfileRevision | null = null;
   let publicBlockedCode: string | null = null;
   let publicProfileNotice: string | null = null;
+
   const hasPersonalWrites =
     Object.keys(missionaryUpdate).length > 0 ||
     Object.keys(profileUpdate).length > 0;
+
   if (missionaryRow) {
     try {
       revision = await submitProfileChanges(
@@ -528,6 +578,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
             "Your personal details were saved, but your public profile can’t be changed while another sign-in’s revision is waiting for review.";
         }
       }
+
       if (publicBlockedCode) {
         revision = await readOwnProfileRevision(request, ctx, missionaryRow.id);
       } else {
@@ -537,6 +588,7 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
   }
 
   let updatedProfile: OwnProfileRow | null = null;
+
   if (hasPersonalWrites) {
     const { data: updateResult, error } = await commandClient(
       sessionClient,
@@ -545,35 +597,43 @@ export const PATCH = withOperation(async ({ sessionClient, auth, request }) => {
       p_profile_patch: profileUpdate,
       p_missionary_patch: missionaryUpdate,
     });
+
     if (error) throw toApiHttpError(error, error.message);
+
     const parsed = updateResult as {
       profile?: OwnProfileRow | null;
       missionary?: OwnMissionaryRow | null;
     } | null;
+
     if (parsed?.profile) {
       updatedProfile = parsed.profile;
     }
+
     if (parsed?.missionary) {
       missionaryRow = parsed.missionary;
     }
   }
 
   let profile: OwnProfileRow;
+
   if (updatedProfile) {
     profile = updatedProfile;
   } else {
     const { data: fetchedProfile, error: profileError } =
       await findFullProfileById(sessionClient, ctx.profileId);
+
     if (profileError) throw toApiHttpError(profileError, profileError.message);
     profile = fetchedProfile;
   }
 
   let responseProfile: OwnProfileRow = profile;
+
   if (isDonor) {
     const donorAvatarUrl = await resolveDonorOwnAvatarUrl(
       sessionClient,
       profile.avatar_url,
     );
+
     responseProfile = { ...profile, avatar_url: donorAvatarUrl };
   }
 

@@ -53,20 +53,25 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
       const identity = resolveEveSpecialistIdentity(
         context.session.auth.current,
       );
+
       const rootSessionId =
         context.session.parent?.rootSessionId ?? context.session.id;
+
       const access = await resolveEveRuntimeDbAccess({
         auth: context.session.auth.current,
         rootSessionId,
         sessionId: context.session.id,
       });
+
       if (!access) {
         throw new Error("Eve's shared-context store is unavailable.");
       }
+
       const clientArgs =
         access.kind === "session"
           ? { sessionClient: access.sessionClient }
           : { supabaseAdmin: access.supabaseAdmin };
+
       await claimEveSpecialistSession({
         identity,
         sessionId: rootSessionId,
@@ -77,6 +82,7 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
         sessionId: context.session.id,
         ...clientArgs,
       });
+
       const store =
         access.kind === "session"
           ? createSessionEveSharedContextStore(
@@ -84,10 +90,12 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
               identity.tenantId,
             )
           : createEveSharedContextStore(access.supabaseAdmin);
+
       const auditStore =
         access.kind === "session"
           ? createSessionEveAuditStore(access.sessionClient, identity.tenantId)
           : createEveAuditStore(access.supabaseAdmin);
+
       if (request.operation === "read") {
         return readEveSharedContext({
           identity,
@@ -95,6 +103,7 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
           store,
         });
       }
+
       if (request.operation === "resolve") {
         return resolveEveSharedContextConflict({
           accountableRunId: rootSessionId,
@@ -112,6 +121,7 @@ export function createEveSharedContextTool(specialistId: EveSpecialistId) {
           store,
         });
       }
+
       return writeEveSharedContext({
         accountableRunId: rootSessionId,
         auditStore,

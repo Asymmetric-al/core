@@ -51,21 +51,26 @@ type PendingCookie = {
 function normalizeCookieOptions(options?: PendingCookie["options"]) {
   if (!options) return undefined;
   const { sameSite, ...rest } = options;
+
   if (typeof sameSite === "boolean") {
     return rest;
   }
+
   return sameSite ? { ...rest, sameSite } : rest;
 }
 
 function parseCookieHeader(cookieHeader: string | null) {
   if (!cookieHeader) return [];
+
   return cookieHeader
     .split(";")
     .map((part) => part.trim())
     .filter(Boolean)
     .map((pair) => {
       const idx = pair.indexOf("=");
+
       if (idx === -1) return { name: pair, value: "" };
+
       return {
         name: pair.slice(0, idx),
         value: decodeURIComponent(pair.slice(idx + 1)),
@@ -75,6 +80,7 @@ function parseCookieHeader(cookieHeader: string | null) {
 
 function getDemoConfig() {
   const password = serverEnv.DEMO_PASSWORD;
+
   const emails: Record<AppRole, string | undefined> = {
     admin: serverEnv.DEMO_ADMIN_EMAIL,
     missionary: serverEnv.DEMO_MISSIONARY_EMAIL,
@@ -105,6 +111,7 @@ function appRoleToUserRole(role: AppRole): UserRole | null {
   if (role === "admin" || role === "missionary" || role === "donor") {
     return role;
   }
+
   return null;
 }
 
@@ -126,6 +133,7 @@ function getE2EBypassReadiness(): E2EBypassReadiness {
         "No E2E signing key for this datasource. Loopback and the example.supabase.co placeholder work with no setup; a real Supabase project requires an explicit E2E_AUTH_SECRET.",
     };
   }
+
   if (!isSupabaseDatasourceAllowedForE2EBypass(getSupabasePublicConfig().url)) {
     return {
       ready: false,
@@ -133,7 +141,9 @@ function getE2EBypassReadiness(): E2EBypassReadiness {
         "Supabase datasource is not allowlisted (E2E_AUTH_ALLOWED_SUPABASE_REFS).",
     };
   }
+
   const tenantId = process.env.E2E_AUTH_TENANT_ID;
+
   if (!isCanonicalE2EAuthTenantId(tenantId)) {
     return {
       ready: false,
@@ -141,6 +151,7 @@ function getE2EBypassReadiness(): E2EBypassReadiness {
         "E2E_AUTH_TENANT_ID must name the organization the bypass signs in to, as a lowercase canonical UUID.",
     };
   }
+
   return { ready: true, tenantId };
 }
 
@@ -154,9 +165,11 @@ function createAuthClient(request: Request) {
   }
 
   const policy = sessionCookiePolicyForRequest(request);
+
   if (!policy) {
     return { supabase: null, pendingCookies, pendingHeaders };
   }
+
   const requestCookies = parseCookieHeader(request.headers.get("cookie"));
 
   const session = sessionCookieClient(policy, {
@@ -174,6 +187,7 @@ function createAuthClient(request: Request) {
       });
     },
   });
+
   const supabase = createServerClient(url, key, session.options);
 
   return { supabase, pendingCookies, pendingHeaders };
@@ -192,6 +206,7 @@ function isDemoEndpointEnabled() {
   ) {
     return false;
   }
+
   return true;
 }
 
@@ -212,18 +227,23 @@ function buildAvailabilityResponse(
 
 function toSafeDemoError(rawMessage: string | undefined) {
   const message = rawMessage?.toLowerCase() ?? "";
+
   if (message.includes("invalid login credentials")) {
     return "Invalid login credentials";
   }
+
   return "Demo login is not configured.";
 }
 
 export async function GET(request: Request) {
   const refusal = refuseUnlessCoreName(request);
+
   if (refusal) return refusal;
+
   if (isE2EAuthBypassEnabled()) {
     const readiness = getE2EBypassReadiness();
     const available = readiness.ready;
+
     return NextResponse.json({
       availableRoles: {
         admin: available,
@@ -235,6 +255,7 @@ export async function GET(request: Request) {
         : { reason: `E2E bypass misconfigured: ${readiness.reason}` }),
     });
   }
+
   if (!isDemoEndpointEnabled()) {
     return NextResponse.json(
       buildAvailabilityResponse(
@@ -245,12 +266,15 @@ export async function GET(request: Request) {
   }
 
   const { availability } = getDemoConfig();
+
   return NextResponse.json(buildAvailabilityResponse(availability));
 }
 
 export async function POST(request: Request) {
   const refusal = refuseUnlessCoreName(request);
+
   if (refusal) return refusal;
+
   if (!isDemoEndpointEnabled()) {
     return NextResponse.json(
       {
@@ -281,6 +305,7 @@ export async function POST(request: Request) {
       // cookie the middleware would reject: require the signing secret and an
       // allowlisted datasource before granting a bypass session.
       const readiness = getE2EBypassReadiness();
+
       if (!readiness.ready) {
         return NextResponse.json(
           {
@@ -294,6 +319,7 @@ export async function POST(request: Request) {
       }
 
       const e2eRole = appRoleToUserRole(role);
+
       if (!e2eRole) {
         return NextResponse.json(
           {
@@ -305,9 +331,11 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
+
       const cookieName = getE2EAuthCookieNameForRequest(request);
       const response = NextResponse.json({ ok: true, role, bypass: true });
       const secure = new URL(request.url).protocol === "https:";
+
       if (cookieName) {
         response.cookies.set(
           cookieName,
@@ -346,6 +374,7 @@ export async function POST(request: Request) {
 
     const { supabase, pendingCookies, pendingHeaders } =
       createAuthClient(request);
+
     if (!supabase) {
       return NextResponse.json(
         {
@@ -361,6 +390,7 @@ export async function POST(request: Request) {
       email,
       password,
     });
+
     if (signInError) {
       return NextResponse.json(
         {
@@ -380,6 +410,7 @@ export async function POST(request: Request) {
       { ok: true },
       { headers: pendingHeaders },
     );
+
     pendingCookies.forEach((cookie) => {
       response.cookies.set(
         cookie.name,
@@ -387,6 +418,7 @@ export async function POST(request: Request) {
         normalizeCookieOptions(cookie.options),
       );
     });
+
     return markSharedOriginSessionChange(response);
   } catch (error) {
     // The shared reader refuses a body that is not JSON (fix check G1).
@@ -395,6 +427,7 @@ export async function POST(request: Request) {
         { ok: false, error: error.message, code: "DEMO_UNSUPPORTED_BODY" },
         { status: 415 },
       );
+
     return NextResponse.json(
       { ok: false, error: "Internal server error", code: "DEMO_SERVER_ERROR" },
       { status: 500 },

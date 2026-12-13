@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 vi.mock("@asym/auth/auth-screen", () => ({
   requireAnonymousVisitor: async () => ({ nextPath: null }),
 }));
+
 vi.mock("@asym/env", () => ({ serverEnv: { DEMO_ONLY_LOGIN: false } }));
 
 import AdminForgotPasswordPage from "../../../apps/admin/app/(auth)/forgot-password/page";
@@ -49,6 +50,7 @@ describe("missionary sign-in", () => {
     const element = await MissionaryLoginPage({
       searchParams: Promise.resolve({}),
     });
+
     expect(element.props.showRegisterLink).toBe(false);
     expect(element.props.accountNote).toBe(
       "Missionary accounts are set up by invitation from your organization.",

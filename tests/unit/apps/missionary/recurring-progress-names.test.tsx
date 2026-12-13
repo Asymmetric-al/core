@@ -45,13 +45,16 @@ beforeAll(() => {
     }),
   });
 });
+
 afterEach(cleanup);
 
 it("names each recurring gift's progress by its amount and frequency", () => {
   render(<DonorsPageDetailRecurring />);
+
   const names = screen
     .getAllByRole("progressbar")
     .map((bar) => bar.getAttribute("aria-label"));
+
   expect(names).toEqual([
     "Recurring gift progress, $50.00 monthly",
     "Recurring gift progress, $1,200.00 annually",

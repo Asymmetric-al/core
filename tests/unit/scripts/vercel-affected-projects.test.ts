@@ -112,6 +112,7 @@ describe("Vercel affected-project deployment controls", () => {
       args: string[];
       options: { input?: string };
     }> = [];
+
     const patchedProjectIds = new Set<string>();
 
     const runCommand = (
@@ -122,9 +123,11 @@ describe("Vercel affected-project deployment controls", () => {
       calls.push({ command, args, options });
 
       const endpoint = args[1] ?? "";
+
       const project = VERCEL_PROJECTS.find((item) =>
         endpoint.includes(item.id),
       );
+
       if (!project) {
         throw new Error(`unexpected endpoint: ${endpoint}`);
       }
@@ -134,6 +137,7 @@ describe("Vercel affected-project deployment controls", () => {
         expect(options.input).toBe(
           `${JSON.stringify(createAffectedProjectsPatch(true))}\n`,
         );
+
         return projectJson(project, true);
       }
 
@@ -141,11 +145,13 @@ describe("Vercel affected-project deployment controls", () => {
     };
 
     const snapshots: unknown[] = [];
+
     const result = setAffectedProjectDeployments({
       enabled: true,
       runCommand,
       writeSnapshot: (statuses, options) => {
         snapshots.push(createSnapshotPayload(statuses, options));
+
         return "/tmp/asym-vercel-affected-projects-test.json";
       },
     });

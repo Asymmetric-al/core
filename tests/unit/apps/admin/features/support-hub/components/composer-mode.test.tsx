@@ -29,7 +29,9 @@ const loadComposerModules = async () => ({
   recovery:
     await import("../../../../../../../apps/admin/features/support-hub/hooks/use-support-failure-recovery"),
 });
+
 type ComposerModules = Awaited<ReturnType<typeof loadComposerModules>>;
+
 const agentState = vi.hoisted(() => ({
   agents: [] as Array<{
     id: string;
@@ -39,10 +41,12 @@ const agentState = vi.hoisted(() => ({
     avatarUrl: null;
   }>,
 }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: agentState.agents }) }),
 );
+
 let ComposerActions: ComposerModules["actions"]["ComposerActions"];
 let useConversationComposer: ComposerModules["composer"]["useConversationComposer"];
 let SupportFailureRecoveryProvider: ComposerModules["recovery"]["SupportFailureRecoveryProvider"];
@@ -60,12 +64,14 @@ vi.mock(
     useCurrentSupportAgentId: () => "agent-1",
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversation",
   () => ({
     useSupportConversation: () => ({ data: undefined }),
   }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -74,6 +80,7 @@ beforeEach(() => {
   getQueryClient().clear();
   agentState.agents = [];
 });
+
 afterEach(() => {
   cleanup();
   getQueryClient().clear();
@@ -127,9 +134,11 @@ describe("ComposerActions a11y / mode switch", () => {
         onSaveDraft={() => undefined}
       />,
     );
+
     const sendButton = screen.getByRole("button", {
       name: /^Recording reply$/i,
     });
+
     expect(sendButton.getAttribute("aria-busy")).toBe("true");
     expect((sendButton as HTMLButtonElement).disabled).toBe(false);
     expect(sendButton.getAttribute("aria-disabled")).toBe("true");
@@ -151,9 +160,11 @@ describe("ComposerActions a11y / mode switch", () => {
         onSaveDraft={() => undefined}
       />,
     );
+
     const sendButton = screen.getByRole("button", {
       name: /^Record reply$/i,
     });
+
     expect((sendButton as HTMLButtonElement).disabled).toBe(true);
   });
 });
@@ -176,6 +187,7 @@ function ComposerHarness({
         }
       : null,
   });
+
   return (
     <>
       <button type="button" onClick={() => composer.setMode("note")}>
@@ -228,10 +240,12 @@ describe("Composer initiating action through the real mutation hooks", () => {
         avatarUrl: null,
       },
     ];
+
     const fetchMock = vi.fn(
       (_input: RequestInfo | URL, _init?: RequestInit) =>
         new Promise<Response>(() => undefined),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     render(
       <QueryProvider>
@@ -297,12 +311,15 @@ describe("Composer initiating action through the real mutation hooks", () => {
     "keeps only $initial focusable and preserves its payload/reset",
     async ({ mode, initial, pending, peer, mutationMode, endpoint }) => {
       let finish: ((response: Response) => void) | undefined;
+
       const held = new Promise<Response>((resolve) => {
         finish = resolve;
       });
+
       const fetchMock = vi.fn(
         (_input: RequestInfo | URL, _init?: RequestInit) => held,
       );
+
       vi.stubGlobal("fetch", fetchMock);
       render(
         <QueryProvider>
@@ -311,16 +328,19 @@ describe("Composer initiating action through the real mutation hooks", () => {
           </SupportFailureRecoveryProvider>
         </QueryProvider>,
       );
+
       if (mode === "note")
         fireEvent.click(
           screen.getByRole("button", { name: "Use internal note" }),
         );
       const body = screen.getByRole("textbox", { name: "Composer body" });
       fireEvent.change(body, { target: { value: bodyJson } });
+
       const initiator = screen.getByRole("button", {
         name: initial,
         exact: true,
       });
+
       initiator.focus();
       fireEvent.click(initiator);
       await waitFor(() =>
@@ -336,6 +356,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
       const cancel = screen.getByRole("button", { name: "Cancel" });
       expect(cancel.hasAttribute("disabled")).toBe(true);
       fireEvent.click(cancel);
+
       if (peer) {
         const sibling = screen.getByRole("button", { name: peer, exact: true });
         expect(sibling.hasAttribute("disabled")).toBe(true);
@@ -343,6 +364,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
         expect(sibling.getAttribute("aria-busy")).not.toBe("true");
         fireEvent.click(sibling);
       }
+
       fireEvent.click(initiator);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       const [url, request] = fetchMock.mock.calls[0] ?? [];
@@ -355,6 +377,7 @@ describe("Composer initiating action through the real mutation hooks", () => {
         conversationId: "conversation-1",
         authorAgentId: "agent-1",
       });
+
       if (mutationMode)
         expect(payload).toMatchObject({
           mode: mutationMode,

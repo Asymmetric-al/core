@@ -5,5 +5,6 @@ const routeUuid =
 
 export function requireRouteUuid(value: string): string {
   if (!routeUuid.test(value)) throw new ApiHttpError(404, "Not found");
+
   return value;
 }

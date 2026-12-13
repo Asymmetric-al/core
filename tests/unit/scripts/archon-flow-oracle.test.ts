@@ -23,6 +23,7 @@ import { decideRound } from "../../../scripts/archon-factory/pack/deliver/script
 const PACK = path.resolve("scripts/archon-factory/pack");
 const RUN = "run-0123456789abcdef";
 const ORACLE = "Correct AC1 to use the new formula.";
+
 const gitExecutable = execFileSync(
   process.platform === "win32" ? "where.exe" : "which",
   [process.platform === "win32" ? "git.exe" : "git"],
@@ -30,6 +31,7 @@ const gitExecutable = execFileSync(
 )
   .trim()
   .split(/\r?\n/)[0];
+
 const roots: string[] = [];
 
 function acceptanceCallers({
@@ -84,9 +86,11 @@ function acceptanceCallers({
   `,
   );
   const state = () => JSON.parse(readFileSync(stateFile, "utf8"));
+
   const runStage = (stage: string, inputs: Record<string, unknown> = {}) => {
     writeFileSync(stateFile, JSON.stringify({ ...state(), inputs }));
     const source = path.join(PACK, "deliver/scripts", `${stage}.ts`);
+
     const script = stripTypeScriptTypes(readFileSync(source, "utf8")).replace(
       /(from\s+)(["'])(\.[^"']+)\2/g,
       (_match, from, quote, specifier) => {
@@ -94,15 +98,19 @@ function acceptanceCallers({
           specifier === "../../.shared/round.mjs"
             ? shim
             : path.resolve(path.dirname(source), specifier);
+
         return `${from}${quote}${pathToFileURL(target).href}${quote}`;
       },
     );
+
     const entry = `${root}/${stage}.mjs`;
     writeFileSync(entry, script);
+
     return JSON.parse(
       execFileSync(process.execPath, [entry], { encoding: "utf8" }),
     );
   };
+
   const define = () =>
     runStage("after-define", {
       planned: "yes",
@@ -114,6 +122,7 @@ function acceptanceCallers({
         checks_run: [],
       },
     });
+
   return { repo, root, git, write, state, runStage, define };
 }
 
@@ -126,13 +135,17 @@ async function oracleRound() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-flow-oracle-")),
   ).replace(/\\/g, "/");
+
   roots.push(root);
   const repo = `${root}/repo`;
+
   const write = (file: string, text: string) => {
     mkdirSync(path.posix.dirname(`${repo}/${file}`), { recursive: true });
     writeFileSync(`${repo}/${file}`, text);
   };
+
   mkdirSync(repo);
+
   const git = (...args: string[]) =>
     execFileSync(
       gitExecutable,
@@ -149,6 +162,7 @@ async function oracleRound() {
         },
       },
     ).trim();
+
   git("init", "--quiet", "--initial-branch", "factory-oracle");
   write("src/value.js", "export const value = 1;\n");
   write("src/remove.js", "export const obsolete = true;\n");
@@ -158,9 +172,11 @@ async function oracleRound() {
   git("commit", "--quiet", "-m", "fixture base");
   const base = git("rev-parse", "HEAD");
   const criteria = [{ id: "AC1", statement: "value equals 2" }];
+
   const tests = [
     ["tests/value.test.js", git("rev-parse", "HEAD:tests/value.test.js")],
   ];
+
   const value = {
     ...createAssignment({
       issue: 23,
@@ -192,6 +208,7 @@ async function oracleRound() {
       run: "run-earlier000",
     },
   };
+
   write("src/value.js", "export const value = 2;\n");
   git("add", "src/value.js");
   write(
@@ -200,6 +217,7 @@ async function oracleRound() {
   );
   write("src/partial.js", "export const unfinished = true;\n");
   rmSync(`${repo}/src/remove.js`);
+
   const frozen = await freezeCandidate({
     git: createGit({ executable: gitExecutable }),
     repo,
@@ -223,10 +241,12 @@ async function oracleRound() {
       );
     },
   });
+
   const decision = decideRound({
     ledger: { freeze: frozen.stop.entry },
     item: { run: { route: "initial" } },
   });
+
   expect(decision).toMatchObject({
     outcome: "continue",
     route: "oracle",
@@ -236,6 +256,7 @@ async function oracleRound() {
     },
   });
   value.brief.repair = decision.repair;
+
   return acceptanceCallers({ root, repo, value, git, write });
 }
 
@@ -256,15 +277,18 @@ describe("oracle continuation through the real acceptance callers", () => {
     "preserves a BLOCKED build's dirty implementation and finish repair after Ezra (test correction: %s)",
     async (correctTests) => {
       const fixture = await oracleRound();
+
       const before = fixture.git(
         "status",
         "--porcelain=v1",
         "--untracked-files=all",
       );
+
       const stagedBefore = fixture.git("diff", "--cached", "--binary");
       const assignment = fixture.runStage("after-scope");
       expect(assignment).toMatchObject({ define: "yes", build: "yes" });
       expect(assignment.ezra_assignment).toContain(ORACLE);
+
       if (correctTests)
         fixture.write("tests/value.test.js", "expect(value).toBe(3);\n");
       const result = fixture.define();

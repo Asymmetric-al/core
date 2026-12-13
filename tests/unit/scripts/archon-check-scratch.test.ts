@@ -14,6 +14,7 @@ import { scratchTargets } from "../../../scripts/archon-factory/pack/.shared/rou
 // archon-check-executor.test.ts).
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });

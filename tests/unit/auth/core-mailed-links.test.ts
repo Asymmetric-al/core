@@ -22,16 +22,20 @@ vi.mock("next/server", async (importActual) => ({
     h.after.push(task);
   },
 }));
+
 vi.mock("../../../packages/api/src/auth/website-hand-off", () => ({
   readEntrySite: h.entry,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-mail", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   readAuthSender: h.sender,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   generateProviderToken: h.token,
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   readSoleRecoveryAssignment: h.sole,
   issueProtectedLink: h.issue,
@@ -41,6 +45,7 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   releaseLinkIssuanceLease: h.release,
   extendLinkIssuanceLease: h.extend,
 }));
+
 vi.mock("../../../packages/api/src/identity/auth-mail-store", () => ({
   authMailConsent: h.consent,
   deliverAuthMail: h.deliver,
@@ -63,6 +68,7 @@ const MEMBERSHIP_B = "b0b0b0b0-0000-4000-8000-0000000000b1";
 const USER = "6b2a1c0d-9e8f-4a7b-8c6d-5e4f3a2b1c0d";
 const HASH = "pkce_5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b";
 const LEASE = "6f1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+
 const SENDER = (tenant: string) => ({
   apiKey: "re_fixture",
   fromEmail: `care@${tenant.slice(-1)}.example.test`,
@@ -89,6 +95,7 @@ function ask(
 ) {
   const host = options.host ?? "give.asymmetric.al";
   const base = options.base ?? "";
+
   return route(
     new Request(
       `https://${host}${base}${options.path ?? "/api/auth/recovery"}`,
@@ -134,6 +141,7 @@ describe.each([
     if (paths) vi.stubEnv("CORE_SERVE_UNDER_PATHS", paths);
     else vi.stubEnv("CORE_SERVE_UNDER_PATHS", "");
     h.after.length = 0;
+
     for (const fn of Object.values(h))
       if (typeof fn === "function" && "mockReset" in fn) fn.mockReset();
     h.entry.mockResolvedValue(null);
@@ -228,15 +236,18 @@ describe.each([
 
   it("recovery sends nothing for two organizations, none, an unknown address or a missing sender, and answers every case alike", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "");
+
     const sent = await answerOf(
       await (async () => {
         h.sole.mockResolvedValueOnce({
           membershipId: MEMBERSHIP_B,
           tenantId: TENANT_B,
         });
+
         return ask(recovery);
       })(),
     );
+
     await settle();
     expect(h.deliver).toHaveBeenCalledTimes(1);
     h.deliver.mockClear();
@@ -253,11 +264,13 @@ describe.each([
       },
       () => h.sole.mockRejectedValueOnce(new Error("down")),
     ];
+
     for (const arrange of cases) {
       arrange();
       expect(await answerOf(await ask(recovery))).toEqual(sent);
       await settle();
     }
+
     expect(h.deliver).not.toHaveBeenCalled();
     expect(JSON.parse(sent.body)).toEqual(RECOVERY_SENT);
     expect(RECOVERY_SENT.message).toMatch(/organization.s website/);
@@ -269,17 +282,21 @@ describe.each([
       membershipId: MEMBERSHIP_B,
       tenantId: TENANT_B,
     });
+
     const without = await answerOf(
       await ask(registration, { path: "/api/auth/registration" }),
     );
+
     await settle();
     expect(h.deliver).not.toHaveBeenCalled();
     expect(h.sole).not.toHaveBeenCalled();
 
     h.entry.mockResolvedValue({ siteId: SITE_A, tenantId: TENANT_A });
+
     const withSite = await answerOf(
       await ask(registration, { path: "/api/auth/registration" }),
     );
+
     await settle();
     expect(withSite).toEqual(without);
     expect(JSON.parse(without.body)).toEqual(REGISTRATION_SENT);
@@ -305,6 +322,7 @@ describe.each([
     });
     const plain = await answerOf(await ask(recovery));
     await settle();
+
     const forged = [
       {
         headers: { "x-asym-name-tenant": TENANT_A, "x-asym-tenant": TENANT_A },
@@ -312,10 +330,12 @@ describe.each([
       { path: `/api/auth/recovery?tenant=${TENANT_A}&site=${SITE_A}` },
       { body: { tenant: TENANT_A, tenantId: TENANT_A, site: SITE_A } },
     ];
+
     for (const options of forged) {
       expect(await answerOf(await ask(recovery, options))).toEqual(plain);
       await settle();
     }
+
     expect(mailedUnder()).toEqual(Array(4).fill(TENANT_B));
     expect(
       h.consent.mock.calls.every(([asked]) => asked.tenantId === TENANT_B),

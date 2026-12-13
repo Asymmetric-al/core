@@ -1,6 +1,8 @@
 export const LOCAL_SUPABASE_URL = "http://127.0.0.1:54321";
+
 export const LOCAL_DATABASE_URL =
   "postgresql://postgres:postgres@127.0.0.1:54322/postgres";
+
 export const LOCAL_ADMIN_URL = "http://127.0.0.1:3030";
 export const LOCAL_DONOR_URL = "http://127.0.0.1:3000";
 export const LOCAL_PLAYWRIGHT_DONOR_URL = "http://127.0.0.1:3005";

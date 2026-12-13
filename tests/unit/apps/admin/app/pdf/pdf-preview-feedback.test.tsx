@@ -7,6 +7,7 @@ import {
 } from "../../../../../../apps/admin/app/(app)/pdf/native-pdf-document-builder-section";
 
 afterEach(cleanup);
+
 describe("native authoring preview", () => {
   it.each([
     ["idle", "Not previewed yet"],
@@ -15,12 +16,14 @@ describe("native authoring preview", () => {
     ["error", "Preview failed"],
   ] as const)("announces the %s state honestly", (status, label) => {
     const onPreview = vi.fn();
+
     const preview: NativePreviewState = {
       status,
       html: "",
       diagnostics: [],
       error: status === "error" ? "Invalid document" : null,
     };
+
     render(
       <NativePdfDocumentBuilderSection
         templateText="{}"
@@ -31,10 +34,12 @@ describe("native authoring preview", () => {
     );
     expect(screen.getByRole("status").textContent).toContain(label);
     expect(screen.queryByText("Preview ready")).toBeNull();
+
     if (status === "loading") {
       fireEvent.click(screen.getByRole("button", { name: /Preview/ }));
       expect(onPreview).not.toHaveBeenCalled();
     }
+
     if (status === "error")
       expect(screen.getByRole("alert").textContent).toContain(
         "Invalid document",

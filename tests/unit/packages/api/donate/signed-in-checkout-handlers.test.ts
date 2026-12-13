@@ -16,6 +16,7 @@ const OPERATION = "44444444-4444-4444-8444-444444444444";
 const SITE = "66666666-6666-4666-8666-666666666666";
 const CORE = "give.asymmetric.al";
 const ORGANIZATION = "give.example.org";
+
 const ACTOR = {
   user_id: "77777777-7777-4777-8777-777777777777",
   email: "dana@example.test",
@@ -26,9 +27,11 @@ type Answer = {
   data: unknown;
   error: { code?: string; message: string; details?: string } | null;
 };
+
 type Call = { fn: string; step?: string; args: Record<string, unknown> };
 
 const ok = (data: unknown): Answer => ({ data, error: null });
+
 const refused = (code: string, message: string): Answer => ({
   data: null,
   error: { code, message },
@@ -46,15 +49,18 @@ const CREATED = {
 
 function rpcFor(answers: Record<string, Answer | undefined>) {
   const calls: Call[] = [];
+
   const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
     const step = typeof args.p_step === "string" ? args.p_step : undefined;
     calls.push({ fn, step, args });
+
     return (
       answers[step ? `${fn}:${step}` : fn] ??
       answers[step ?? fn] ??
       refused("XX000", "unexpected_call")
     );
   });
+
   return { rpc, calls };
 }
 
@@ -103,6 +109,7 @@ function intake(
   const resolveActor = vi.fn(async () => actor);
   const sendFirst = vi.fn(async () => ({ paymentIntentId: "pi_first1" }));
   const clientSecret = vi.fn(async () => "pi_first1_secret_abc");
+
   const deps = {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
@@ -112,6 +119,7 @@ function intake(
     sendFirst,
     clientSecret,
   } as GuestIntakeDeps;
+
   return {
     handler: createGuestIntakeHandler(deps),
     rpc,
@@ -128,30 +136,35 @@ function config(
 ) {
   const { rpc, calls } = rpcFor(answers);
   const resolveActor = vi.fn(async () => actor);
+
   const deps = {
     enabled: () => true,
     publishableKey: () => "pk_test_abc123",
     rpc: () => rpc as never,
     resolveActor,
   } as GivingConfigDeps;
+
   return { handler: createGivingConfigHandler(deps), rpc, calls, resolveActor };
 }
 
 describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designation", () => {
   it("giving disabled answers before resolving the session actor", async () => {
     const resolveActor = vi.fn(async () => ACTOR);
+
     const handler = createGivingConfigHandler({
       enabled: () => false,
       publishableKey: () => "pk_test_abc123",
       rpc: () => vi.fn(async () => ({ data: null, error: null })),
       resolveActor,
     });
+
     const response = await handler(
       post(CORE, "/api/checkout/config", {
         surface: "donor_account",
         targets: [{ fundId: FUND }],
       }),
     );
+
     expect(response.status).toBe(503);
     expect(resolveActor).not.toHaveBeenCalled();
   });
@@ -160,6 +173,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
     it("on Core's name, nobody signed in answers 401 before any call, for a known or an absent designation", async () => {
       for (const fund of [FUND, "99999999-9999-4999-8999-999999999999"]) {
         const t = intake(SIGNED_IN_FLOW, null);
+
         const response = await t.handler(
           post(
             CORE,
@@ -167,11 +181,14 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
             intakeBody({ lines: [{ fundId: fund, amountCents: 2500 }] }),
           ),
         );
+
         expect(response.status, fund).toBe(401);
         expect(await response.json()).toEqual({ error: "sign_in_required" });
         expect(t.rpc).not.toHaveBeenCalled();
       }
+
       const guest = intake(SIGNED_IN_FLOW, null);
+
       const asGuest = await guest.handler(
         post(
           CORE,
@@ -179,6 +196,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           intakeBody({ mode: "guest", surface: "website" }),
         ),
       );
+
       expect(asGuest.status).toBe(400);
       expect(await asGuest.json()).toEqual({ error: "invalid_request" });
       expect(guest.resolveActor).not.toHaveBeenCalled();
@@ -187,6 +205,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
     it("on Core's name the challenge is checked before the session is read: a failed challenge answers challenge_failed and reads no session", async () => {
       const t = intake(SIGNED_IN_FLOW, ACTOR);
+
       const failing = createGuestIntakeHandler({
         enabled: () => true,
         challengeSecret: () => "1x0000000000000000000000000000000AA",
@@ -199,6 +218,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         sendFirst: t.sendFirst,
         clientSecret: t.clientSecret,
       } as GuestIntakeDeps);
+
       const response = await failing(post(CORE, "/api/donate", intakeBody()));
       expect(response.status).toBe(400);
       expect(await response.json()).toEqual({ error: "challenge_failed" });
@@ -220,6 +240,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         "signed_in_gift_for_fund:check",
         "signed_in_gift_for_fund:checked_begin",
       ]);
+
       for (const c of t.calls) {
         expect(c.args.p_fund_id).toBe(FUND);
         expect(c.args.p_request).toMatchObject({
@@ -232,6 +253,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           fee_cover: 0,
         });
       }
+
       expect(t.calls[2]!.args.p_request).toMatchObject({
         repeat_check: "clear",
       });
@@ -240,6 +262,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
     it("a gift whose first line is a worker goes through the worker wrapper", async () => {
       const t = intake(SIGNED_IN_FLOW, ACTOR);
+
       const response = await t.handler(
         post(
           CORE,
@@ -247,6 +270,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           intakeBody({ lines: [{ missionaryId: WORKER, amountCents: 2500 }] }),
         ),
       );
+
       expect(response.status).toBe(200);
       expect(new Set(t.calls.map((c) => c.fn))).toEqual(
         new Set(["signed_in_gift_for_worker"]),
@@ -256,6 +280,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
     it("AL-2681: signed-in intake passes trimmed legal first and last name to the designation wrapper, maps blank names to null, and refuses control characters with 400", async () => {
       const t = intake(SIGNED_IN_FLOW, ACTOR);
+
       const response = await t.handler(
         post(
           CORE,
@@ -269,7 +294,9 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           }),
         ),
       );
+
       expect(response.status).toBe(200);
+
       for (const c of t.calls) {
         expect(c.args.p_request).toMatchObject({
           contact: {
@@ -282,6 +309,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
       }
 
       const blank = intake(SIGNED_IN_FLOW, ACTOR);
+
       const blankRes = await blank.handler(
         post(
           CORE,
@@ -295,6 +323,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           }),
         ),
       );
+
       expect(blankRes.status).toBe(200);
       expect(blank.calls[2]!.args.p_request).toMatchObject({
         contact: {
@@ -307,6 +336,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
       for (const badName of ["Ada\u0000", "Ada\u202ELovelace", "Ada\nLine"]) {
         const bad = intake(SIGNED_IN_FLOW, ACTOR);
+
         const badRes = await bad.handler(
           post(
             CORE,
@@ -320,6 +350,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
             }),
           ),
         );
+
         expect(badRes.status, JSON.stringify(badName)).toBe(400);
         expect(await badRes.json()).toEqual({ error: "invalid_request" });
         expect(bad.rpc).not.toHaveBeenCalled();
@@ -335,9 +366,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           },
           ACTOR,
         );
+
         const response = await t.handler(
           post(CORE, "/api/donate", intakeBody()),
         );
+
         expect(response.status, at).toBe(403);
         expect(await response.json(), at).toEqual({
           error: "no_donor_account",
@@ -358,9 +391,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         refused("42501", "permission denied for function signed_in_gift"),
       ]) {
         const t = intake({ ...SIGNED_IN_FLOW, limit: error }, ACTOR);
+
         const response = await t.handler(
           post(CORE, "/api/donate", intakeBody()),
         );
+
         expect(response.status, error.error!.message).toBe(503);
         expect(t.sendFirst).not.toHaveBeenCalled();
       }
@@ -373,9 +408,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         { mode: "signed_in", surface: "donor_account" },
       ]) {
         const t = intake(SIGNED_IN_FLOW, ACTOR);
+
         const response = await t.handler(
           post(ORGANIZATION, "/api/donate", intakeBody(over)),
         );
+
         expect(response.status, JSON.stringify(over)).toBe(400);
         expect(t.resolveActor).not.toHaveBeenCalled();
         expect(t.rpc).not.toHaveBeenCalled();
@@ -393,6 +430,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         },
         ACTOR,
       );
+
       const response = await t.handler(
         post(
           ORGANIZATION,
@@ -409,6 +447,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           }),
         ),
       );
+
       expect(response.status).toBe(200);
       expect(response.headers.get("set-cookie")).toBeNull();
       expect(t.resolveActor).not.toHaveBeenCalled();
@@ -435,9 +474,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
     it("on Core's name, nobody signed in answers 401 before any call", async () => {
       const t = config({}, null);
+
       const response = await t.handler(
         post(CORE, "/api/donate/config", { targets, surface: "donor_account" }),
       );
+
       expect(response.status).toBe(401);
       expect(t.rpc).not.toHaveBeenCalled();
     });
@@ -454,9 +495,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           },
           ACTOR,
         );
+
         const response = await t.handler(
           post(CORE, "/api/donate/config", body),
         );
+
         expect(response.status, JSON.stringify(body)).toBe(503);
         expect(await response.json()).toEqual({ error: "giving_unavailable" });
         expect(t.resolveActor).not.toHaveBeenCalled();
@@ -475,6 +518,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         },
         ACTOR,
       );
+
       const response = await t.handler(
         post(CORE, "/api/donate/config", {
           targets,
@@ -482,6 +526,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           sourceSiteId: SITE,
         }),
       );
+
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
         publishableKey: "pk_test_abc123",
@@ -507,6 +552,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
     it("on Core's name, a held payment's key in the config body goes into the config step's request; a key that is not 1 to 200 characters goes nowhere, and an organization's name never passes one", async () => {
       const KEY = "4b1f3c1e-8a5e-4a5b-9d1e-0c1d2e3f4a5b";
+
       for (const [key, sent] of [
         [KEY, KEY],
         ["", undefined],
@@ -523,6 +569,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           },
           ACTOR,
         );
+
         const response = await t.handler(
           post(CORE, "/api/donate/config", {
             targets,
@@ -530,8 +577,10 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
             key,
           }),
         );
+
         expect(response.status, String(key)).toBe(200);
         const request = (t.calls[0]!.args as { p_request: object }).p_request;
+
         if (sent === undefined)
           expect(request, String(key)).not.toHaveProperty("key");
         else expect(request).toMatchObject({ key: sent });
@@ -549,15 +598,18 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         },
         ACTOR,
       );
+
       const asGuest = await guest.handler(
         post(ORGANIZATION, "/api/donate/config", { targets, key: KEY }),
       );
+
       expect(asGuest.status).toBe(200);
       expect(JSON.stringify(guest.calls)).not.toContain(KEY);
     });
 
     it("on Core's name, the host of the giver's public return goes into the config step's request; anything that is not a host name goes nowhere, and an organization's name never passes one", async () => {
       const ALIAS = "events.example.test";
+
       for (const [returnHost, sent] of [
         [ALIAS, ALIAS],
         ["Events.Example.Test", undefined],
@@ -577,6 +629,7 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           },
           ACTOR,
         );
+
         const response = await t.handler(
           post(CORE, "/api/donate/config", {
             targets,
@@ -584,8 +637,10 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
             returnHost,
           }),
         );
+
         expect(response.status, String(returnHost)).toBe(200);
         const request = (t.calls[0]!.args as { p_request: object }).p_request;
+
         if (sent === undefined)
           expect(request, String(returnHost)).not.toHaveProperty("return_host");
         else expect(request).toMatchObject({ return_host: sent });
@@ -603,12 +658,14 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         },
         ACTOR,
       );
+
       const asGuest = await guest.handler(
         post(ORGANIZATION, "/api/donate/config", {
           targets,
           returnHost: ALIAS,
         }),
       );
+
       expect(asGuest.status).toBe(200);
       expect(JSON.stringify(guest.calls)).not.toContain(ALIAS);
     });
@@ -621,9 +678,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         },
         ACTOR,
       );
+
       const response = await t.handler(
         post(CORE, "/api/donate/config", { targets, surface: "donor_account" }),
       );
+
       expect(response.status).toBe(403);
       expect(await response.json()).toEqual({
         error: "no_donor_account",
@@ -633,12 +692,14 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
 
     it("on an organization's name the account area is refused without reading a session, and a guest's config stays the website's", async () => {
       const refusedArea = config({}, ACTOR);
+
       const response = await refusedArea.handler(
         post(ORGANIZATION, "/api/donate/config", {
           targets,
           surface: "donor_account",
         }),
       );
+
       expect(response.status).toBe(503);
       expect(refusedArea.resolveActor).not.toHaveBeenCalled();
       expect(refusedArea.rpc).not.toHaveBeenCalled();
@@ -655,9 +716,11 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         },
         ACTOR,
       );
+
       const asGuest = await guest.handler(
         post(ORGANIZATION, "/api/donate/config", { targets }),
       );
+
       expect(asGuest.status).toBe(200);
       expect(guest.resolveActor).not.toHaveBeenCalled();
       expect(guest.calls).toEqual([
@@ -685,12 +748,14 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
           },
           ACTOR,
         );
+
         const response = await t.handler(
           post(CORE, "/api/donate/config", {
             targets,
             surface: "donor_account",
           }),
         );
+
         expect(response.status, String(flag)).toBe(200);
         expect(await response.json(), String(flag)).toEqual({
           publishableKey: "pk_test_abc123",
@@ -711,12 +776,14 @@ describe("AL-2671 N5 part 2 PR 2: a signed-in gift on Core enters by its designa
         },
         ACTOR,
       );
+
       const legacyRes = await legacy.handler(
         post(CORE, "/api/donate/config", {
           targets,
           surface: "donor_account",
         }),
       );
+
       expect(legacyRes.status).toBe(200);
       expect(await legacyRes.json()).not.toHaveProperty("needsLegalName");
     });

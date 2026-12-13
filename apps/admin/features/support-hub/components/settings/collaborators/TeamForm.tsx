@@ -26,6 +26,7 @@ export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {
   const nameRef = React.useRef<HTMLInputElement>(null);
   const [submitted, setSubmitted] = React.useState(false);
   const nameMissing = submitted && !name.trim();
+
   const isDirty =
     !team ||
     name !== team.name ||
@@ -35,10 +36,13 @@ export function TeamForm({ team, onSaved, onCancel }: TeamFormProps) {
   const handleSave = async () => {
     setSubmitted(true);
     const trimmedName = name.trim();
+
     if (!trimmedName) {
       requestAnimationFrame(() => nameRef.current?.focus());
+
       return;
     }
+
     try {
       await saveTeam.mutateAsync({
         id: team?.id,

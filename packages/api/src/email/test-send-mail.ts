@@ -105,6 +105,7 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
       );
     case "suppressed": {
       const decision = consentDecisionOf(outcome.consent);
+
       if (!decision.allowed) {
         return answer(
           {
@@ -116,8 +117,10 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
           422,
         );
       }
+
       break;
     }
+
     case "failed":
       return answer(
         {
@@ -133,6 +136,7 @@ function answerOf(outcome: MailOutcome, warnings?: unknown) {
     case "unknown":
       return mayStillArrive();
   }
+
   return answer(
     {
       success: false,
@@ -159,37 +163,46 @@ export async function deliverTestSend(input: {
   warnings?: unknown;
 }) {
   const client = input.supabaseAdmin;
+
   if (!client) return recordsUnavailable();
+
   if (!isBareMailbox(input.toEmail))
     return answerOf(unaddressableMail(), input.warnings);
   const request = crypto.randomUUID();
   const dependencies = defaultMailDependencies(client);
   let called = false;
   let outcome: MailOutcome;
+
   try {
     const [admin] = await listTenantMembers(client, input.tenantId, {
       profileIds: [input.askerId],
       role: "staff",
       tenantAdmin: true,
     });
+
     if (!admin) return recordsUnavailable();
     let settingsId = input.settingsId;
+
     if (settingsId === undefined) {
       const { data, error } = await client
         .from("tenant_email_settings")
         .select("id")
         .eq("tenant_id", input.tenantId)
         .single();
+
       if (error || typeof data?.id !== "string") return recordsUnavailable();
       settingsId = data.id;
     }
+
     const prepared = await mailClient(client).rpc("mail_prepare_test_request", {
       p_expected_tenant_id: input.tenantId,
       p_membership_id: admin.membershipId,
       p_settings_id: settingsId,
       p_request_id: request,
     });
+
     if (prepared.error) throw new Error(prepared.error.message);
+
     if (!isRecord(prepared.data) || prepared.data.id !== request)
       return recordsUnavailable();
     outcome = await deliverMail(
@@ -218,6 +231,7 @@ export async function deliverTestSend(input: {
         readSender: async () => input.sender,
         sendEmail: (...args) => {
           called = true;
+
           return dependencies.sendEmail(...args);
         },
       },
@@ -229,7 +243,9 @@ export async function deliverTestSend(input: {
       request,
       called ? 502 : 503,
     );
+
     return called ? mayStillArrive() : recordsUnavailable();
   }
+
   return answerOf(outcome, input.warnings);
 }

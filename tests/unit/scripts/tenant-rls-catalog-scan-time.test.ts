@@ -21,18 +21,22 @@ import {
 
 const itPosix = process.platform === "win32" ? it.skip : it;
 const temporary = mkdtempSync(path.join(tmpdir(), "catalog-gate-jit-"));
+
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
 
 const root = fileURLToPath(new URL("../../..", import.meta.url));
 const NAME = "TENANT_RLS_CATALOG_SQL";
 const DEFINER = "scripts/verify/tenant-rls-catalog.mjs";
+
 const TEXT_READERS = new Set([
   "tests/unit/acceptance/issue-2253/static.acceptance.test.ts",
   "tests/unit/scripts/tenant-rls-catalog-scan-time.test.ts",
   "tests/unit/scripts/tenant-rls-catalog.test.ts",
 ]);
+
 const DATABASE_MODULE =
   /^(?:pg|pg-.+|postgres|@supabase\/.+|@neondatabase\/.+|@vercel\/postgres)$|(?:^|\/)psql(?:\.mjs)?$/;
+
 const PSQL_PROGRAM = /(?:^|\/)psql$/;
 const BUILDS_THE_STATEMENT = `const CATALOG_STATEMENT = ${NAME}.replace("\\n", "\\nset local jit = off;\\n");`;
 const printer = ts.createPrinter({ removeComments: true });
@@ -84,6 +88,7 @@ function lineOf(source: ts.SourceFile, node: ts.Node): number {
 
 function namesTheQuery(node: ts.Node): boolean {
   if (ts.isIdentifier(node)) return node.text === NAME;
+
   return (
     (ts.isStringLiteralLike(node) ||
       ts.isTemplateHead(node) ||
@@ -102,12 +107,15 @@ function linesNaming(
   const tree = parsed(source);
   const lines = source.text.split("\n");
   const found = new Set<number>();
+
   const visit = (node: ts.Node): void => {
     if (namesTheQuery(node) && !allowed(node, tree))
       found.add(lineOf(tree, node));
     ts.forEachChild(node, visit);
   };
+
   visit(tree);
+
   return [...found]
     .sort((a, b) => a - b)
     .map((line) => `${source.file}:${line} ${lines[line - 1]?.trim()}`);
@@ -116,6 +124,7 @@ function linesNaming(
 function printedStatement(text: string): string {
   const tree = parsed({ file: "statement.mjs", text });
   const [statement] = tree.statements;
+
   return statement
     ? printer.printNode(ts.EmitHint.Unspecified, statement, tree)
     : "";
@@ -123,16 +132,20 @@ function printedStatement(text: string): string {
 
 function allowedInTheDefiner(node: ts.Node, tree: ts.SourceFile): boolean {
   let statement = node;
+
   while (statement.parent && statement.parent !== tree)
     statement = statement.parent;
+
   if (
     ts.isVariableStatement(statement) &&
     isExport(statement) &&
     (statement.declarationList.flags & ts.NodeFlags.Const) !== 0
   ) {
     const [declaration, ...more] = statement.declarationList.declarations;
+
     return more.length === 0 && declaration?.name === node;
   }
+
   return (
     printer.printNode(ts.EmitHint.Unspecified, statement, tree) ===
     printedStatement(BUILDS_THE_STATEMENT)
@@ -142,6 +155,7 @@ function allowedInTheDefiner(node: ts.Node, tree: ts.SourceFile): boolean {
 function isQueryCall(node: ts.Node): boolean {
   if (!ts.isCallExpression(node)) return false;
   const callee = node.expression;
+
   return (
     (ts.isPropertyAccessExpression(callee) && callee.name.text === "query") ||
     (ts.isElementAccessExpression(callee) &&
@@ -152,6 +166,7 @@ function isQueryCall(node: ts.Node): boolean {
 
 function isModuleName(node: ts.StringLiteralLike): boolean {
   const parent = node.parent;
+
   return (
     ((ts.isImportDeclaration(parent) || ts.isExportDeclaration(parent)) &&
       parent.moduleSpecifier === node) ||
@@ -178,6 +193,7 @@ function isExport(node: ts.Node): boolean {
 function readerSends(reader: Source): string[] {
   const source = parsed(reader);
   const found: string[] = [];
+
   const visit = (node: ts.Node): void => {
     const what = isQueryCall(node)
       ? "a query call"
@@ -188,10 +204,13 @@ function readerSends(reader: Source): string[] {
               PSQL_PROGRAM.test(node.text))
           ? `a database client, "${node.text}"`
           : null;
+
     if (what) found.push(`${reader.file}:${lineOf(source, node)} ${what}`);
     ts.forEachChild(node, visit);
   };
+
   visit(source);
+
   return found;
 }
 
@@ -207,6 +226,7 @@ function offencesIn(sources: Source[]): string[] {
 
 function catalogStatement(): string {
   const [marker, ...query] = TENANT_RLS_CATALOG_SQL.split("\n");
+
   return [marker, "set local jit = off;", ...query].join("\n");
 }
 
@@ -227,6 +247,7 @@ console.log("{}");
       psqlBin: psql,
     }),
   ).toThrow(/snapshot has no/);
+
   return readFileSync(calls, "utf8")
     .trim()
     .split("\n")
@@ -251,14 +272,17 @@ describe("AL-2675: the catalog gate's scan time", () => {
   it("tests both names before it reads the body for the plain name, and both arms end in the same full pattern, in both recursions", () => {
     const plain = "'^[a-z_][a-z0-9_]*$'";
     const body = "(rp.prosrc || coalesce(pg_get_function_sqlbody(rp.oid), ''))";
+
     const literal = (text: string) =>
       text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
     const construction = new RegExp(
       `${literal(
         `case when q.proname ~ ${plain} and qn.nspname ~ ${plain} then case when ${body} !~* q.proname then false else `,
       )}(${literal(`${body} ~* (`)}.+?\\)) end else \\1 end`,
       "g",
     );
+
     const flat = TENANT_RLS_CATALOG_SQL.replace(/\s+/g, " ");
     expect(flat.match(construction) ?? []).toHaveLength(2);
   });
@@ -267,12 +291,15 @@ describe("AL-2675: the catalog gate's scan time", () => {
     const sent: unknown[] = [];
     const setResult = { command: "SET", rows: [] };
     const queryResult = { command: "SELECT", rows: [["{}"]] };
+
     const client = {
       query: async (config: unknown) => {
         sent.push(config);
+
         return [setResult, queryResult];
       },
     };
+
     expect(await queryTenantRlsCatalog(client, { rowMode: "array" })).toBe(
       queryResult,
     );
@@ -291,6 +318,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
     const set = { command: "SET", rows: [] };
     const select = { command: "SELECT", rows: [["{}"]] };
     const insert = { command: "INSERT", rows: [] };
+
     const answers: { command?: string; rows: unknown[] }[][] = [
       [select, select],
       [set, set],
@@ -298,13 +326,16 @@ describe("AL-2675: the catalog gate's scan time", () => {
       [set, insert],
       [{ rows: [] }, select],
     ];
+
     const accepted: unknown[] = [];
+
     for (const answer of answers) {
       await queryTenantRlsCatalog({ query: async () => answer }).then(
         () => accepted.push(answer.map((result) => result.command)),
         (error: unknown) => expect(String(error)).toMatch(/two results/),
       );
     }
+
     expect(accepted).toEqual([]);
   });
 
@@ -317,6 +348,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
   it("refuses a text reader that sends or shares the query in any shape, since a reader reads the text and sends nothing", () => {
     const reader = "tests/unit/scripts/tenant-rls-catalog.test.ts";
     const module = "../../../scripts/verify/tenant-rls-catalog.mjs";
+
     const rewrites = [
       `import { ${NAME} as q } from "${module}";\nawait db.query(q);`,
       `export { ${NAME} as catalog } from "${module}";`,
@@ -327,6 +359,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
       `import pg from "pg";\nconst sql = ${NAME};`,
       `spawnSync("psql", ["-c", ${NAME}]);`,
     ];
+
     expect(
       rewrites.filter(
         (text) => offencesIn([{ file: reader, text }]).length === 0,
@@ -336,6 +369,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
 
   it("reads the code after an inline comment, and drops only what is comment", () => {
     const elsewhere = "tests/unit/elsewhere.test.ts";
+
     const hidden = [
       { file: elsewhere, text: `/* a note */ await db.query(${NAME});` },
       {
@@ -347,6 +381,7 @@ describe("AL-2675: the catalog gate's scan time", () => {
         text: `export const ${NAME} = \`-- marker\`;\n/* a note */ await db.query(${NAME});`,
       },
     ];
+
     expect(
       hidden.filter((source) => offencesIn([source]).length === 0),
     ).toEqual([]);
@@ -366,11 +401,13 @@ describe("AL-2675: the catalog gate's scan time", () => {
     expect(
       offencesIn([{ file: DEFINER, text: `${declares}\n${builds}` }]),
     ).toEqual([]);
+
     const rewrites = [
       `${declares}\n${builds.replace("off", "on")}`,
       `${declares}\n${builds}\n${NAME}.replace(/[\\s\\S]*/, (sql) => (pool.query(sql), sql));`,
       `${declares}\n${builds}\nexport const bare = await db.query(\n  ${NAME}.replace("\\n", "\\n"),\n);`,
     ];
+
     expect(
       rewrites.filter(
         (text) => offencesIn([{ file: DEFINER, text }]).length === 0,

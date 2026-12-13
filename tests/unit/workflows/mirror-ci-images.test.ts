@@ -9,21 +9,26 @@ import {
 
 const FILE = ".github/workflows/mirror-ci-images.yml";
 const source = readFileSync(FILE, "utf8");
+
 const doc = parseWorkflowSource(source) as unknown as {
   on: Record<string, unknown>;
   permissions: unknown;
   concurrency: unknown;
   jobs: Record<string, Record<string, unknown>>;
 };
+
 type Step = Record<string, unknown> & { env?: Record<string, string> };
+
 const jobs = Object.entries(doc.jobs);
 const steps = (jobs[0]?.[1].steps ?? []) as Step[];
+
 const list = JSON.parse(readFileSync(".github/ci-images.json", "utf8")) as {
   images: { source: string; digest: string; mirror: string }[];
 };
 
 const POSTGRES_DIGEST =
   "sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24";
+
 const POSTGREST_DIGEST =
   "sha256:d155c6718ed9a9f990d159a2ab7c0a3f16944dbb6d0a0344557421042acfe0df";
 
@@ -48,7 +53,9 @@ describe("the list of mirrored CI images (.github/ci-images.json)", () => {
 
 const grantsPackageWrite = (permissions: unknown) => {
   if (typeof permissions === "string") return /write/.test(permissions);
+
   if (!permissions || typeof permissions !== "object") return false;
+
   return /write/.test(
     String((permissions as Record<string, unknown>).packages ?? ""),
   );
@@ -59,14 +66,17 @@ function mayWritePackages(text: string): boolean {
     permissions?: unknown;
     jobs?: Record<string, { permissions?: unknown }>;
   };
+
   const jobPermissions = Object.values(parsed.jobs ?? {}).map(
     (job) => job.permissions,
   );
+
   if (
     parsed.permissions === undefined &&
     jobPermissions.some((permissions) => permissions === undefined)
   )
     return true;
+
   return [parsed.permissions, ...jobPermissions].some(grantsPackageWrite);
 }
 
@@ -95,6 +105,7 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
 
   it("counts every way a workflow can grant packages: write", () => {
     expect(mayWritePackages(READ_ONLY)).toBe(false);
+
     for (const writer of [
       READ_ONLY.replace("  contents: read", "  packages: write"),
       READ_ONLY.replace("  contents: read", '  packages: "write"'),
@@ -117,6 +128,7 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
       contents: "read",
       packages: "write",
     });
+
     for (const [, job] of jobs) expect(job.permissions).toBeUndefined();
   });
 
@@ -126,6 +138,7 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
       .filter((file) =>
         mayWritePackages(readFileSync(`.github/workflows/${file}`, "utf8")),
       );
+
     expect(writers).toEqual(["mirror-ci-images.yml"]);
   });
 
@@ -141,6 +154,7 @@ describe("Mirror CI images workflow: the only writer of the organization's packa
     const mirror = steps.filter((step) =>
       String(step.run ?? "").includes("mirror-ci-images.mjs"),
     );
+
     expect(mirror).toHaveLength(1);
     expect(mirror[0]?.run).toBe(
       "node scripts/github/mirror-ci-images.mjs .github/ci-images.json",

@@ -20,6 +20,7 @@ test.describe("Donation flow", () => {
 
     page.on("request", (request) => {
       const requestUrl = new URL(request.url());
+
       if (requestUrl.pathname === "/api/donate") {
         donateApiRequests.push(request.url());
       }
@@ -51,11 +52,13 @@ test.describe("Donation flow", () => {
     page,
   }) => {
     const session = await installDemoSessionInBrowser(page, "donor");
+
     if (!session.ok) {
       requireDemoSetup(
         `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
       );
     }
+
     test.skip(
       !session.synthetic,
       "This run's demo session is a verified sign-in; the verified case covers it.",
@@ -65,7 +68,9 @@ test.describe("Donation flow", () => {
     page.on("request", (request) => {
       if (request.method() !== "POST") return;
       const path = new URL(request.url()).pathname;
+
       if (path === "/api/donate") donatePosts.push(request.url());
+
       if (path === "/api/checkout/config") configPosts.push(request.url());
     });
 
@@ -82,6 +87,7 @@ test.describe("Donation flow", () => {
       page.getByRole("heading", { name: /secure payment/i }),
     ).toHaveCount(0);
     expect(configPosts).toHaveLength(0);
+
     const config = await page.evaluate(async () => {
       const response = await fetch("/api/checkout/config", {
         method: "POST",
@@ -91,8 +97,10 @@ test.describe("Donation flow", () => {
           surface: "donor_account",
         }),
       });
+
       return { status: response.status, body: await response.json() };
     });
+
     expect(config).toEqual({
       status: 503,
       body: { error: "giving_unavailable" },
@@ -104,11 +112,13 @@ test.describe("Donation flow", () => {
     page,
   }) => {
     const session = await installDemoSessionInBrowser(page, "donor");
+
     if (!session.ok) {
       requireDemoSetup(
         `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
       );
     }
+
     test.skip(
       session.synthetic,
       "This run's demo session is synthetic, not a verified sign-in; the synthetic case covers it.",

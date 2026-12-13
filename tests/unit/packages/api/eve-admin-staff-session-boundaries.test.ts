@@ -8,7 +8,9 @@ const h = vi.hoisted(() => ({
 vi.mock("../../../../packages/auth/staff-bearer-session", () => ({
   readBearerStaffSession: h.bearer,
 }));
+
 vi.mock("@asym/auth/context", () => ({ getAuthContext: h.auth }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://project.supabase.co",
@@ -64,9 +66,11 @@ describe("the assistant's own session check (AL-2671 N5 part 2 PR 1b, test 10)",
 
   it("refuses with 401 a person who is also a donor once their staff session has expired, even with two spaces before the bearer token", async () => {
     h.bearer.mockResolvedValue({ state: "expired" });
+
     const refusal = await authorizeEveAdminRouteRequest(
       assistant({ authorization: "Bearer  fixture-token" }),
     ).catch((error: unknown) => error);
+
     expect(refusal).toBeInstanceOf(EveRouteAuthError);
     expect((refusal as EveRouteAuthError).status).toBe(401);
     expect(h.bearer).toHaveBeenCalledWith("fixture-token", null, false);

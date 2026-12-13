@@ -34,8 +34,10 @@ vi.mock(
 );
 
 const { createGit, ensureIssueRepo } = gitModule as Record<string, any>;
+
 const { ensureInstall, nodeModulesMounts, runInIssueRepo, sha256 } =
   roundModule as Record<string, any>;
+
 const {
   FULL_PREFLIGHT_ENV,
   crashedTool,
@@ -51,10 +53,12 @@ const gitExecutable =
         .trim()
         .split(/\r?\n/)[0]
     : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+
 const RUN = "run-0123456789abcdef";
 const IMAGE = `sha256:${"c".repeat(64)}`;
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
@@ -81,6 +85,7 @@ async function issueRound() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-round-")),
   ).replace(/\\/g, "/");
+
   roots.push(root);
   const upstream = `${root}/upstream`;
   mkdirSync(`${upstream}/.husky`, { recursive: true });
@@ -93,6 +98,7 @@ async function issueRound() {
   );
   plain(upstream, "add", ".");
   plain(upstream, "commit", "--quiet", "-m", "base");
+
   const paths = {
     root,
     mirror: `${root}/mirror.git`,
@@ -100,6 +106,7 @@ async function issueRound() {
     cache: `${root}/cache`,
     runs: `${root}/runs`,
   };
+
   plain(root, "init", "--quiet", "--bare", paths.mirror);
   plain(
     root,
@@ -121,6 +128,7 @@ async function issueRound() {
     "origin/develop",
   );
   const ledger: Record<string, unknown> = {};
+
   return {
     root,
     round: {
@@ -165,8 +173,10 @@ const passed = (stdout = "", overrides: Record<string, unknown> = {}) =>
   }));
 
 type RoundFixture = Awaited<ReturnType<typeof issueRound>>["round"];
+
 const lockDigest = (round: RoundFixture) =>
   sha256(readFileSync(`${round.where.repo}/bun.lock`, "utf8"));
+
 // A completed seed: its directory plus the marker only trusted code writes.
 function seedFor(round: RoundFixture) {
   const seed = `${round.paths.cache}/bun-seed/${lockDigest(round)}`;
@@ -175,6 +185,7 @@ function seedFor(round: RoundFixture) {
     `${seed}.json`,
     JSON.stringify({ v: 1, lockDigest: lockDigest(round) }),
   );
+
   return seed;
 }
 
@@ -182,10 +193,12 @@ describe("runInIssueRepo", () => {
   it("acquires shared capacity before trusted candidate code and records uncertain cleanup", async () => {
     const { round, ledger } = await issueRound();
     let original: any;
+
     const execute = vi.fn(async (input: any) => {
       const owner = JSON.parse(
         readFileSync(`${round.paths.root}/locks/check-slot-0/owner`, "utf8"),
       );
+
       expect(owner.attempt).toBe(input.attempt);
       original = {
         status: "passed",
@@ -198,13 +211,16 @@ describe("runInIssueRepo", () => {
           "core.archon.issue": "7",
         },
       };
+
       return original;
     });
+
     const error = await runInIssueRepo(
       round,
       { command: ["true"], timeoutMs: 1000 },
       { execute },
     ).catch((error: any) => error);
+
     expect(error.name).toBe("CheckCleanupError");
     expect(error.receipt).toBe(original);
     expect(ledger["executor-cleanup"]).toMatchObject({
@@ -319,13 +335,17 @@ describe("runInIssueRepo", () => {
   it("restores the clone's trusted Git metadata before the container starts", async () => {
     const { round } = await issueRound();
     const config = `${round.where.repo}/.git/config`;
+
     const trusted = JSON.parse(
       readFileSync(round.where.trust, "utf8"),
     ).repoConfig;
+
     appendFileSync(config, '[merge "evil"]\n\tdriver = touch pwned\n');
     let seen = "";
+
     const execute = vi.fn(async () => {
       seen = readFileSync(config, "utf8");
+
       return {
         status: "passed",
         exitCode: 0,
@@ -335,6 +355,7 @@ describe("runInIssueRepo", () => {
         stderr: "",
       };
     });
+
     await runInIssueRepo(
       round,
       { command: ["git", "merge"], timeoutMs: 1000 },
@@ -347,25 +368,30 @@ describe("runInIssueRepo", () => {
 describe("prepareRoleView", () => {
   it("restores the clone's trusted Git metadata before reading the candidate on the host", async () => {
     const { root, round } = await issueRound();
+
     const head = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
       encoding: "utf8",
     }).trim();
+
     const trusted = JSON.parse(
       readFileSync(round.where.trust, "utf8"),
     ).repoConfig;
+
     appendFileSync(
       `${round.where.repo}/.git/config`,
       "[core]\n\tfsmonitor = touch pwned\n",
     );
     mkdirSync(`${root}/views`, { recursive: true });
     let context = { v: 1, runId: RUN, nodes: {} as Record<string, unknown> };
+
     const viewRound = {
       ...round,
       paths: { ...round.paths, views: `${root}/views` },
       materials: (role: string) => {
         const dir = `${root}/materials/${role}`;
         mkdirSync(dir, { recursive: true });
+
         return dir;
       },
       context: {
@@ -393,10 +419,12 @@ describe("prepareRoleView", () => {
 describe("prepareRoleView change evidence", () => {
   it("gives a read-only role the changed paths and the diff, computed from Git by the factory", async () => {
     const { root, round } = await issueRound();
+
     const base = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
       encoding: "utf8",
     }).trim();
+
     mkdirSync(`${round.where.repo}/docs`, { recursive: true });
     writeFileSync(`${round.where.repo}/docs/guide.md`, "changed line" + "\n");
     plain(round.where.repo, "add", "docs/guide.md");
@@ -413,18 +441,22 @@ describe("prepareRoleView change evidence", () => {
       "-m",
       "candidate",
     );
+
     const candidate = execFileSync(gitExecutable, ["rev-parse", "HEAD"], {
       cwd: round.where.repo,
       encoding: "utf8",
     }).trim();
+
     mkdirSync(`${root}/views`, { recursive: true });
     let context = { v: 1, runId: RUN, nodes: {} as Record<string, unknown> };
+
     const viewRound = {
       ...round,
       paths: { ...round.paths, views: `${root}/views` },
       materials: (role: string) => {
         const dir = `${root}/materials/${role}`;
         mkdirSync(dir, { recursive: true });
+
         return dir;
       },
       context: {
@@ -467,6 +499,7 @@ describe("ensureInstall", () => {
     "rejects passed installs without positive cleanup and reuse evidence: %j",
     async (flags) => {
       const { round } = await issueRound();
+
       const receipt = {
         status: "passed",
         exitCode: 0,
@@ -480,10 +513,12 @@ describe("ensureInstall", () => {
         stdout: "complete stdout",
         stderr: "complete stderr",
       };
+
       const error = await ensureInstall(round, {
         clean: true,
         execute: vi.fn(async () => receipt),
       }).catch((value: unknown) => value);
+
       expect(error.name).toBe("CheckCleanupError");
       expect(error.receipt).toBe(receipt);
       expect(existsSync(`${round.where.root}/install.json`)).toBe(false);
@@ -493,6 +528,7 @@ describe("ensureInstall", () => {
   it("seeds the lockfile's cache without lifecycle scripts, then installs from a private view of it", async () => {
     const { round } = await issueRound();
     const repo = round.where.repo;
+
     for (const dir of [
       "node_modules/vitest",
       "apps/admin/node_modules/x",
@@ -508,6 +544,7 @@ describe("ensureInstall", () => {
       JSON.stringify({ lockDigest: "x" }),
     );
     const present: string[][] = [];
+
     const execute = vi.fn(async () => {
       present.push(
         [
@@ -518,6 +555,7 @@ describe("ensureInstall", () => {
       );
       // Each install leaves a tree behind, as the real one does.
       mkdirSync(`${repo}/node_modules/left-by-install`, { recursive: true });
+
       return {
         status: "passed",
         exitCode: 0,
@@ -532,6 +570,7 @@ describe("ensureInstall", () => {
     const result = await ensureInstall(round, { clean: true, execute });
 
     const seed = `${round.paths.cache}/bun-seed/${lockDigest(round)}`;
+
     const [seeding, install] = execute.mock.calls.map(([input]) => ({
       command: input.command,
       network: input.network,
@@ -540,6 +579,7 @@ describe("ensureInstall", () => {
       ),
       cacheDirectory: input.env.BUN_INSTALL_CACHE_DIR,
     }));
+
     expect(execute).toHaveBeenCalledTimes(2);
     expect(result).toMatchObject({ reused: false, seeded: true });
     // Neither install inherits a tree: not the writer's, not the seeding one.
@@ -591,12 +631,14 @@ describe("ensureInstall", () => {
       },
     ]) {
       const { round } = await issueRound();
+
       const execute = vi.fn(async () => ({
         ...receipt,
         labels: { "core.archon.attempt": "attempt-1" },
         stdout: "",
         stderr: "registry unavailable",
       }));
+
       await expect(
         ensureInstall(round, { clean: true, execute }),
       ).rejects.toThrow();
@@ -710,12 +752,14 @@ describe("Core hooks are pinned and must be seen to run", () => {
   it("accepts the full profile's pass line and refuses the fast profile's", () => {
     const shim = "core-factory: pre-push hook passed\n";
     const full = completionLines({ profile: "full", ran: 20, seconds: 1 });
+
     const fast = completionLines({
       profile: "fast",
       ran: 6,
       skipped: 9,
       seconds: 1,
     });
+
     expect(
       hookEvidence("pre-push", {
         stdout: `${full.join("\n")}\n${shim}`,
@@ -732,6 +776,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("runs every hooked push with the full pre-push profile selected", async () => {
     const { round } = await issueRound();
+
     const execute = vi
       .fn()
       .mockResolvedValueOnce({
@@ -751,12 +796,14 @@ describe("Core hooks are pinned and must be seen to run", () => {
         cleanupConfirmed: true,
         reusable: true,
       });
+
     await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
     expect(execute.mock.calls.length).toBe(2);
+
     for (const [input] of execute.mock.calls)
       expect(input.env).toMatchObject({ ASYM_PRE_PUSH_PROFILE: "full" });
   });
@@ -815,11 +862,13 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("refuses to publish when the pre-push receipt does not show the hook and preflight ran", async () => {
     const { round, ledger } = await issueRound();
+
     const result = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute: passed("Everything up-to-date\n") },
     );
+
     expect({
       ok: result.ok,
       code: result.blocked?.code,
@@ -833,6 +882,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("returns a failed pre-push as an implementation repair in the shared repair shape", async () => {
     const { round } = await issueRound();
+
     const result = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
@@ -843,6 +893,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
         }),
       },
     );
+
     expect(result.repair).toEqual({
       acceptance: [],
       implementation: [expect.stringContaining("ci:preflight")],
@@ -855,6 +906,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("runs the pre-push hook once more when a tool in it crashed", async () => {
     const { round, ledger } = await issueRound();
+
     const execute = vi
       .fn()
       .mockResolvedValueOnce({
@@ -873,11 +925,13 @@ describe("Core hooks are pinned and must be seen to run", () => {
         cleanupConfirmed: true,
         reusable: true,
       });
+
     const result = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
+
     expect({
       runs: execute.mock.calls.length,
       // The second run passed without hook evidence: the usual refusal, so
@@ -896,11 +950,13 @@ describe("Core hooks are pinned and must be seen to run", () => {
   it("returns a repair when the tool crashes again on the second run", async () => {
     const { round } = await issueRound();
     const execute = passed(CRASHED, { status: "failed", exitCode: 1 });
+
     const result = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
       { execute },
     );
+
     expect({
       runs: execute.mock.calls.length,
       source: result.repair?.source,
@@ -910,10 +966,12 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("does not run a failed pre-push again when no tool crashed", async () => {
     const { round } = await issueRound();
+
     const execute = passed("==> CI preflight: lint\n", {
       status: "failed",
       exitCode: 1,
     });
+
     await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
@@ -941,6 +999,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
 
   it("records an uncertain host push as push-unknown instead of crashing", async () => {
     const { round, ledger } = await issueRound();
+
     const result = await publishCandidate(
       round,
       { branch: "factory/7-x", candidate: "a".repeat(40) },
@@ -950,6 +1009,7 @@ describe("Core hooks are pinned and must be seen to run", () => {
         ),
       },
     );
+
     expect({
       ok: result.ok,
       code: result.blocked?.code,
@@ -962,11 +1022,13 @@ describe("Core hooks are pinned and must be seen to run", () => {
     async (branch) => {
       const { round } = await issueRound();
       const execute = passed();
+
       const result = await publishCandidate(
         round,
         { branch, candidate: "a".repeat(40) },
         { execute },
       );
+
       expect({
         ok: result.ok,
         code: result.blocked?.code,

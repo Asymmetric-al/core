@@ -46,15 +46,18 @@ export function mediaDetailsErrors(
   details: MediaDetails,
 ): Partial<Record<MediaDetailsField, string>> {
   const errors: Partial<Record<MediaDetailsField, string>> = {};
+
   if (!details.alt.trim()) {
     errors.alt = "Describe the image for people who cannot see it.";
   }
+
   for (const field of ["alt", "credit", "folder"] as const) {
     if ((details[field]?.trim().length ?? 0) > MEDIA_TEXT_MAX_LENGTH) {
       errors[field] =
         `${DETAIL_LABELS[field]} can be at most ${MEDIA_TEXT_MAX_LENGTH} characters.`;
     }
   }
+
   return errors;
 }
 
@@ -64,6 +67,7 @@ export function mediaAddress(
 ): string | null {
   if (!HEX_UUID.test(id)) return null;
   const path = `/api/media/${id.toLowerCase()}`;
+
   return withAppBasePath(variant ? `${path}?variant=${variant}` : path);
 }
 
@@ -95,7 +99,9 @@ const mediaErrorAnswer = z.union([
 ]);
 
 export type MediaStartAnswer = z.infer<typeof mediaStartAnswer>;
+
 export type MediaRegistrationAnswer = z.infer<typeof mediaRegistrationAnswer>;
+
 export type MediaErrorAnswer = z.infer<typeof mediaErrorAnswer>;
 
 async function parseAnswer<T>(
@@ -103,12 +109,15 @@ async function parseAnswer<T>(
   schema: z.ZodType<T>,
 ): Promise<T | null> {
   const parsed = schema.safeParse(await response.json().catch(() => undefined));
+
   return parsed.success ? parsed.data : null;
 }
 
 async function messageOf(response: Response, fallback: string) {
   const answer = await parseAnswer(response, mediaErrorAnswer);
+
   if (!answer) return fallback;
+
   return "error" in answer ? answer.error : answer.errors[0]!.message;
 }
 
@@ -128,17 +137,20 @@ export async function registerUploadedMedia(
     assetId,
     message,
   });
+
   const response = await attempt(() =>
     fetch(withAppBasePath(REGISTER_PATH), {
       ...jsonPost({ assetId, ...details }),
       credentials: "same-origin",
     }),
   );
+
   if (!response) {
     return notAdded(
       `The image was stored but not added to the library. ${NO_CONNECTION}`,
     );
   }
+
   if (!response.ok) {
     return notAdded(
       await messageOf(
@@ -147,12 +159,15 @@ export async function registerUploadedMedia(
       ),
     );
   }
+
   const added = await parseAnswer(response, mediaRegistrationAnswer);
+
   if (added?.id !== assetId.toLowerCase()) {
     return notAdded(
       "The image was stored, but the library's answer could not be read. Try again.",
     );
   }
+
   return { ok: true, id: added.id };
 }
 
@@ -167,6 +182,7 @@ export async function uploadMediaFile(
       message: "Choose a JPEG, PNG or WebP image.",
     };
   }
+
   if (file.size > MEDIA_UPLOAD_MAX_BYTES) {
     return {
       ok: false,
@@ -174,16 +190,20 @@ export async function uploadMediaFile(
       message: "This image is larger than 15 MB.",
     };
   }
+
   const [detailsError] = Object.values(mediaDetailsErrors(details));
+
   if (detailsError) {
     return { ok: false, stage: "start", message: detailsError };
   }
+
   const start = await attempt(() =>
     ownApiFetch(
       "/api/cms/media/start",
       jsonPost({ byteSize: file.size, mimeType: file.type }),
     ),
   );
+
   if (!start) {
     return {
       ok: false,
@@ -191,6 +211,7 @@ export async function uploadMediaFile(
       message: `The upload could not start. ${NO_CONNECTION}`,
     };
   }
+
   if (!start.ok) {
     return {
       ok: false,
@@ -198,7 +219,9 @@ export async function uploadMediaFile(
       message: await messageOf(start, "The upload could not start."),
     };
   }
+
   const started = await parseAnswer(start, mediaStartAnswer);
+
   if (!started) {
     return {
       ok: false,
@@ -206,7 +229,9 @@ export async function uploadMediaFile(
       message: "The upload could not start. Try again.",
     };
   }
+
   const { assetId, signedUrl } = started;
+
   const stored = await attempt(() =>
     fetch(signedUrl, {
       method: "PUT",
@@ -214,6 +239,7 @@ export async function uploadMediaFile(
       body: file,
     }),
   );
+
   if (!stored?.ok) {
     return {
       ok: false,
@@ -222,9 +248,11 @@ export async function uploadMediaFile(
       message: "The file could not be stored. Try again.",
     };
   }
+
   const finalized = await attempt(() =>
     ownApiFetch("/api/cms/media/finalize", jsonPost({ assetId })),
   );
+
   if (!finalized) {
     return {
       ok: false,
@@ -233,6 +261,7 @@ export async function uploadMediaFile(
       message: `The image could not be checked. ${NO_CONNECTION}`,
     };
   }
+
   if (!finalized.ok) {
     return {
       ok: false,
@@ -241,6 +270,7 @@ export async function uploadMediaFile(
       message: await messageOf(finalized, "The image could not be checked."),
     };
   }
+
   return registerUploadedMedia(assetId, details);
 }
 
@@ -248,30 +278,35 @@ export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
   const deleted = await attempt(() =>
     ownApiFetch("/api/cms/media/delete", jsonPost({ assetId: id })),
   );
+
   if (!deleted) {
     return {
       ok: false,
       message: `The image could not be deleted. ${NO_CONNECTION}`,
     };
   }
+
   if (!deleted.ok && deleted.status !== 404) {
     return {
       ok: false,
       message: await messageOf(deleted, "The image could not be deleted."),
     };
   }
+
   const removed = await attempt(() =>
     fetch(withAppBasePath(REMOVE_PATH), {
       ...jsonPost({ assetId: id }),
       credentials: "same-origin",
     }),
   );
+
   if (!removed) {
     return {
       ok: false,
       message: `The image was deleted but is still listed. ${NO_CONNECTION}`,
     };
   }
+
   if (!removed.ok) {
     return {
       ok: false,
@@ -281,6 +316,7 @@ export async function deleteMediaFile(id: string): Promise<MediaDeleteOutcome> {
       ),
     };
   }
+
   return { ok: true };
 }
 
@@ -291,17 +327,20 @@ export async function containMediaFile(
   const response = await attempt(() =>
     ownApiFetch("/api/cms/media/contain", jsonPost({ assetId: id, reason })),
   );
+
   if (!response) {
     return {
       ok: false,
       message: `The image could not be contained. ${NO_CONNECTION}`,
     };
   }
+
   if (!response.ok) {
     return {
       ok: false,
       message: await messageOf(response, "The image could not be contained."),
     };
   }
+
   return { ok: true };
 }

@@ -30,6 +30,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 // #2364 §7/OQ2 supersedes only missionaries' post-state expectations. Keep
 // #2312's original contract while #2364 is still an acceptance-only branch.
 const serverOnlyMissionaries = (t: string) =>
@@ -48,10 +49,13 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     let db: pg.Client;
     const id: Record<string, string> = {};
+
     const KEYS =
       "A B UD1 UD2 UD3 SA SB M1 M2 D1 D2 D3 MA MB MN FA FB FN AA AB AN CA CB F1 F2 F3 FX FN2";
+
     for (const k of KEYS.split(" ")) id[k] = randomUUID();
     const q = (k: string) => `'${id[k]}'`;
+
     /**
      * Tenants A/B. Donor users UD1, UD2 (A) and UD3 (B) with donors D1-D3; staff
      * SA (A) and SB (B); missionary profiles M1 (A) and M2 (B). Rows per table:
@@ -79,6 +83,7 @@ describe.skipIf(!ADMIN_URL)(
         /:([A-Z]+\d?)\b/g,
         (_m, k: string) => q(k),
       );
+
     /** Fixture row keys per table: [tenant A, tenant B, NULL tenant (if nullable)]. */
     const ROWS: Record<string, [string, string, string?]> = {
       missionaries: ["MA", "MB"],
@@ -86,6 +91,7 @@ describe.skipIf(!ADMIN_URL)(
       assets: ["AA", "AB", "AN"],
       campaigns: ["CA", "CB"],
     };
+
     const FOLLOWS = ["F1", "F2", "F3", "FX", "FN2"];
 
     /**
@@ -94,26 +100,33 @@ describe.skipIf(!ADMIN_URL)(
      * when setup fails before the client connects.
      */
     const SCRATCH = `acc2312_c3_${randomBytes(4).toString("hex")}`;
+
     const psql = (url: string, sql: string, args: string[] = []) => {
       const { connection, env } = psqlConnection(url);
+
       return spawnSync(
         process.env.PSQL_BIN?.trim() || "psql",
         [connection, "-X", "-q", "-v", "ON_ERROR_STOP=1", ...args],
         { encoding: "utf8", env, input: sql },
       );
     };
+
     beforeAll(async () => {
       const c = psql(
         ADMIN_URL,
         `create database ${SCRATCH} template template0;`,
       );
+
       expect(c.status, c.stderr).toBe(0);
+
       const url = Object.assign(new URL(ADMIN_URL), {
         pathname: `/${SCRATCH}`,
       }).toString();
+
       const files = readdirSync(H.MIG)
         .filter((f) => /^\d{14}_.+\.sql$/.test(f))
         .sort();
+
       for (const f of [
         "scripts/sql/supabase-compat-bootstrap.sql",
         ...files.map((f) => `${H.MIG}/${f}`),
@@ -126,8 +139,10 @@ describe.skipIf(!ADMIN_URL)(
           "-f",
           f,
         ]);
+
         expect(r.status, `${f}: ${r.stderr}`).toBe(0);
       }
+
       db = new pg.Client({ connectionString: url });
       await db.connect();
     }, 600_000);
@@ -139,12 +154,14 @@ describe.skipIf(!ADMIN_URL)(
           ADMIN_URL,
           `drop database if exists ${SCRATCH} with (force);`,
         );
+
         expect(r.status, r.stderr).toBe(0);
       }
     });
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(FIXTURE);
         await fn();
@@ -152,14 +169,18 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback");
       }
     }
+
     /** tenant: a fixture key, a raw string (malformed), or undefined (no tenant_id key, GUC empty). */
     type Who = { role: string; user?: string; tenant?: string };
+
     const user = (u: string, tenant?: string): Who => ({
       role: "authenticated",
       user: u,
       tenant,
     });
+
     const ANON: Who = { role: "anon" };
+
     /**
      * Amended by AL-2675 (WP2b, second release; record D-18): a signed-in
      * request's tenant is the `x-asym-tenant` header with a live membership
@@ -169,15 +190,19 @@ describe.skipIf(!ADMIN_URL)(
      */
     async function as(who: Who, sql: string) {
       await db.query("savepoint q");
+
       try {
         const sessionId = await fixtureSessionId(
           db,
           who.role,
           who.user ? id[who.user] : null,
         );
+
         await db.query(`set local role ${who.role}`);
+
         const t =
           who.tenant === undefined ? undefined : (id[who.tenant] ?? who.tenant);
+
         const claims = who.user
           ? JSON.stringify({
               session_id: sessionId,
@@ -186,6 +211,7 @@ describe.skipIf(!ADMIN_URL)(
               app_metadata: t === undefined ? {} : { tenant_id: t },
             })
           : "";
+
         await db.query(
           "select set_config('request.jwt.claims', $1, true), set_config('request.jwt.claim.sub', $2, true), set_config('app.current_tenant_id', $3, true), set_config('request.headers', $4, true)",
           [
@@ -199,12 +225,15 @@ describe.skipIf(!ADMIN_URL)(
         );
         const r = await db.query(sql);
         await db.query("rollback to savepoint q");
+
         return { rows: r.rows as Record<string, unknown>[], code: null };
       } catch (e) {
         await db.query("rollback to savepoint q");
+
         return { rows: [], code: (e as { code?: string }).code ?? String(e) };
       }
     }
+
     /**
      * Amended by AL-2675 (WP2b, second release; record D-18): the deparsed
      * qual each policy has on this chain. The second release of WP2b keeps
@@ -225,32 +254,41 @@ describe.skipIf(!ADMIN_URL)(
           : "tenant_id = (SELECT authz.current_tenant_id()) AND ((SELECT authz.staff_read()))" +
             // D-18 (AL-2676): the funds policy also hides the reserved fee-cover fund.
             (t === "funds" ? " AND system_purpose IS NULL" : "");
+
     const keyOf = (v: unknown) =>
       Object.keys(id).find((k) => id[k] === v) ?? String(v);
+
     /** Fixture keys `who` can SELECT from public.<t> (restricted to fixture ids). */
     async function sees(who: Who, t: string, keys: string[]) {
       const r = await as(
         who,
         `select id from public.${t} where id in (${keys.map(q).join(", ")})`,
       );
+
       expect(r.code, `${who.role} select ${t}`).toBeNull();
+
       return r.rows.map((x) => keyOf(x.id)).sort();
     }
+
     /** Re-run the migration inside the current transaction; returns the error message, if any. */
     async function rerun() {
       expect(existsSync(H.MIGRATION), `${H.MIGRATION} must exist (In 1)`).toBe(
         true,
       );
       await db.query("savepoint m");
+
       try {
         await db.query(H.migrationBatch());
         await db.query("release savepoint m");
+
         return null;
       } catch (e) {
         await db.query("rollback to savepoint m");
+
         return (e as Error).message;
       }
     }
+
     const policies = async (t: string) =>
       (
         await db.query(
@@ -265,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
         qual: string;
         with_check: string | null;
       }[];
+
     /** Table ACL as { grantee: sorted privileges } ("PUBLIC" for grantee 0). */
     async function acl(t: string) {
       const r = await db.query(
@@ -274,10 +313,12 @@ describe.skipIf(!ADMIN_URL)(
         where c.oid = $1::regclass group by 1`,
         [`public.${t}`],
       );
+
       return Object.fromEntries(
         r.rows.map((x: { who: string; privs: string[] }) => [x.who, x.privs]),
       ) as Record<string, string[]>;
     }
+
     /**
      * Criterion 3 prepared states: drop every policy on the five tables, then
      * create the given legacy policies (definitions as in 20260216153000 and
@@ -291,14 +332,17 @@ describe.skipIf(!ADMIN_URL)(
           "revoke all (id, profile_id) on public.missionaries from authenticated; alter table public.missionaries force row level security",
         );
       }
+
       await db.query(`do $$ declare r record; begin
       for r in select policyname, tablename from pg_policies where schemaname = 'public' and tablename = any(array['${H.TABLES.join("','")}']) loop
         execute format('drop policy %I on public.%I', r.policyname, r.tablename);
       end loop; end $$`);
+
       for (const t of H.TABLES) {
         await db.query(
           `grant select on table public.${t} to anon, authenticated`,
         );
+
         for (const name of state[t] ?? [])
           await db.query(
             name === "public read"
@@ -309,8 +353,10 @@ describe.skipIf(!ADMIN_URL)(
           );
       }
     }
+
     const all = (names: string[]) =>
       Object.fromEntries(H.TABLES.map((t) => [t, names]));
+
     /** develop's post-backlog state: four "tanstack browser read" plus campaigns "public read". */
     const DEVELOP = () => ({
       ...all(["tanstack browser read"]),
@@ -323,6 +369,7 @@ describe.skipIf(!ADMIN_URL)(
         (t) =>
           tx(async () => {
             const p = await policies(t);
+
             const expected = serverOnlyMissionaries(t)
               ? [
                   {
@@ -369,19 +416,24 @@ describe.skipIf(!ADMIN_URL)(
                       ]
                     : []),
                 ];
+
             expect(p.map((x) => x.policyname)).toEqual(
               expected.map((row) => row.name),
             );
+
             for (const [index, row] of expected.entries()) {
               const withCheckSql = row.withCheck
                 ? ` with check (${row.withCheck})`
                 : "";
+
               await db.query(
                 `create policy acc2312_ref on public.${t} as permissive for ${row.cmd.toLowerCase()} to ${row.role} using (${row.qual})${withCheckSql}`,
               );
+
               const ref = (await policies(t)).find(
                 (x) => x.policyname === "acc2312_ref",
               );
+
               expect(p[index]).toMatchObject({
                 permissive: "PERMISSIVE",
                 cmd: row.cmd,
@@ -404,10 +456,12 @@ describe.skipIf(!ADMIN_URL)(
             expect(a.authenticated ?? []).toEqual(
               serverOnlyMissionaries(t) ? [] : ["SELECT"],
             );
+
             if (serverOnlyMissionaries(t)) {
               const keys = await db.query(
                 "select attname from pg_attribute where attrelid='public.missionaries'::regclass and attnum>0 and not attisdropped and has_column_privilege('authenticated',attrelid,attnum,'SELECT') order by attname",
               );
+
               expect(
                 keys.rows.map((r: { attname: string }) => r.attname),
               ).toEqual([
@@ -420,11 +474,13 @@ describe.skipIf(!ADMIN_URL)(
                 "updated_at",
               ]);
             }
+
             const col = await db.query(
               `select has_any_column_privilege('anon', $1, 'SELECT, INSERT, UPDATE, REFERENCES') as anon,
                     has_any_column_privilege('authenticated', $1, 'INSERT, UPDATE, REFERENCES') as auth`,
               [`public.${t}`],
             );
+
             expect(col.rows[0]).toEqual({ anon: false, auth: false });
           }),
       );
@@ -437,6 +493,7 @@ describe.skipIf(!ADMIN_URL)(
               "select relrowsecurity, relforcerowsecurity from pg_class where oid = $1::regclass",
               [`public.${t}`],
             );
+
             expect(r.rows[0]).toEqual({
               relrowsecurity: true,
               relforcerowsecurity: true,
@@ -448,13 +505,17 @@ describe.skipIf(!ADMIN_URL)(
         it("1: service_role's privileges are equal before and after the migration (develop-state replay)", () =>
           tx(async () => {
             await prepare(DEVELOP());
+
             const before = await Promise.all(
               H.TABLES.map(async (t) => (await acl(t)).service_role ?? []),
             );
+
             expect(await rerun()).toBeNull();
+
             const after = await Promise.all(
               H.TABLES.map(async (t) => (await acl(t)).service_role ?? []),
             );
+
             expect(after).toEqual(before);
           }));
       });
@@ -467,6 +528,7 @@ describe.skipIf(!ADMIN_URL)(
             "select tablename from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = any($1) order by 1",
             [H.TABLES],
           );
+
           expect(r.rows.map((x: { tablename: string }) => x.tablename)).toEqual(
             [],
           );
@@ -503,8 +565,10 @@ describe.skipIf(!ADMIN_URL)(
                 ).code,
               ).toBe("23502");
             }
+
             expect(await sees(user("UD1", "A"), t, keys(t))).toEqual([]);
             expect(await sees(user("UD3", "B"), t, keys(t))).toEqual([]);
+
             if (serverOnlyMissionaries(t)) {
               expect(await sees(user("M1", "A"), t, keys(t))).toEqual(["MA"]);
               expect(await sees(user("M2", "B"), t, keys(t))).toEqual(["MB"]);
@@ -524,12 +588,14 @@ describe.skipIf(!ADMIN_URL)(
           tx(async () => {
             expect(await sees(user("UD1"), t, keys(t))).toEqual([]);
             expect(await sees(user("SA"), t, keys(t))).toEqual([]);
+
             // Amended by AL-2675 (record D-18): a malformed tenant arrives as
             // the request header and is refused with 22P02, not read as none.
             const malformed = await as(
               user("SA", "not-a-uuid"),
               `select id from public.${t} where id in (${keys(t).map(q).join(", ")})`,
             );
+
             expect(malformed.code).toBe("22P02");
           }),
       );
@@ -539,6 +605,7 @@ describe.skipIf(!ADMIN_URL)(
           tx(async () => {
             const who = user("SA", "A");
             const row = q(ROWS[t]![0]);
+
             for (const s of [
               `insert into public.${t} default values`,
               `update public.${t} set tenant_id = tenant_id where id = ${row}`,
@@ -605,11 +672,13 @@ describe.skipIf(!ADMIN_URL)(
             t,
           ).toEqual([H.policyName(t)]);
       };
+
       it('3 (i): all five carry "public read" (live state): succeeds, with criterion 1\'s post-state', () =>
         tx(async () => {
           await prepare(all(["public read"]));
           expect(await rerun()).toBeNull();
           await postState();
+
           for (const t of H.TABLES)
             expect((await acl(t)).anon ?? []).toEqual([]);
         }));

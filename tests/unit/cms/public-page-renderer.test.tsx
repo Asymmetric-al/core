@@ -30,6 +30,7 @@ function renderLinkMarkup(url: unknown, fields?: Record<string, unknown>) {
 
 describe("renderPublicCmsPageContent", () => {
   const assetId = "00000000-0000-4000-8000-0000000000af";
+
   function upload(mediaId: unknown, alt?: unknown, relationTo = "media") {
     return renderToStaticMarkup(
       <>
@@ -50,6 +51,7 @@ describe("renderPublicCmsPageContent", () => {
       </>,
     );
   }
+
   it("renders the published upload as a lazy same-origin image with text alternatives", () => {
     const markup = upload(assetId, "<a>Landscape</a>");
     expect(markup).toContain("<figure><img");
@@ -166,9 +168,11 @@ describe("renderPublicCmsPageContent", () => {
         ],
       },
     };
+
     const markup = renderToStaticMarkup(
       <>{renderPublicCmsPageContent(content, "page_h1")}</>,
     );
+
     expect(markup).toBe("<h2>Authored headline</h2>");
   });
 });
@@ -179,6 +183,7 @@ it("preserves published list structure, check states, tabs and separators", () =
     checked,
     children: [{ type: "text", text: label }],
   });
+
   const children = [
     {
       type: "list",
@@ -197,6 +202,7 @@ it("preserves published list structure, check states, tabs and separators", () =
     { type: "horizontalrule" },
     { type: "tab" },
   ];
+
   const { body } = serializePageForPublish(
     {
       slug: "notes",
@@ -206,9 +212,11 @@ it("preserves published list structure, check states, tabs and separators", () =
     },
     { sitePagePaths: new Map(), mediaAltById: new Map() },
   );
+
   const html = renderToStaticMarkup(
     <>{renderPublicCmsPageContent(body.content, "notes")}</>,
   );
+
   expect(html).toContain('<ol start="4"><li>Fourth</li></ol>');
   expect(html).toContain("<ul><li>Bullet</li></ul>");
   expect(html.match(/type="checkbox"/g)).toHaveLength(2);

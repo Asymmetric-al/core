@@ -160,6 +160,7 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
         ["posted-imported", READY("posted-imported")],
       ]),
     );
+
     expect(byId(snapshot, "line-based")).toMatchObject({
       receiptFile: READY("posted-line-based"),
     });
@@ -170,6 +171,7 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
       receiptFile: READY("posted-imported"),
     });
     expect("receiptFile" in byId(snapshot, "old-path-no-facts")).toBe(false);
+
     for (const donation of snapshot.donations) {
       expect("receiptUrl" in donation, donation.id).toBe(false);
     }
@@ -179,6 +181,7 @@ describe("AL-2681 P4b a gift with frozen receipt facts offers its stored file (r
     const before = built();
     const empty = built(new Map());
     expect(empty).toEqual(before);
+
     for (const donation of before.donations) {
       expect("receiptFile" in donation, donation.id).toBe(false);
     }
@@ -202,6 +205,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       is_anonymous: false,
       posted_at: "2026-03-01T00:00:00Z",
     });
+
     const { client, reads } = fakeAdmin({
       donations: [
         {
@@ -279,14 +283,19 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
         url: `/api/donor/receipt-files/${receiptFixtureId(11)}`,
       },
     });
+
     const moved = snapshot.donations.find(
       (donation) => donation.id === receiptFixtureId(12),
     );
+
     expect(moved && "receiptFile" in moved).toBe(false);
+
     const receiptReads = reads.filter(
       (entry) => entry.table === "donor_own_receipt_file_states",
     );
+
     expect(receiptReads.length).toBeGreaterThan(0);
+
     for (const read of receiptReads) {
       expect(read.filters.tenant_id, read.table).toBe("t-1");
     }
@@ -325,6 +334,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       is_anonymous: false,
       posted_at: `${input.date}T00:00:00Z`,
     });
+
     const donations = Array.from({ length: 251 }, (_, index) => ({
       id: `g-${index + 1}`,
       amount: 1000,
@@ -333,6 +343,7 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
       gift_date: "2026-06-01",
       created_at: "2026-06-01T00:00:00.000Z",
     }));
+
     const { client, reads } = fakeAdmin({
       donations,
       postedLines: [
@@ -358,9 +369,11 @@ describe("AL-2681 P4b the portal snapshot reads the donor's own stored files", (
     expect(shown).toContain("pg-newer");
     expect(shown).not.toContain("pg-older");
     expect(shown).not.toContain("pg-nothing");
+
     const asked = reads
       .filter((entry) => entry.table === "donor_own_receipt_file_states")
       .flatMap((entry) => entry.lists.posted_gift_id ?? []);
+
     expect([...new Set(asked)].sort()).toEqual(["pg-newer", "pg-shown"]);
   });
 });

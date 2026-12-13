@@ -69,6 +69,7 @@ export function App() {
   }, []);
 
   const movable = columns.filter((column) => column.movable);
+
   return (
     <main className="flex min-h-screen flex-col items-end gap-4 bg-background p-6 text-foreground">
       <AgentBridge allow={WEB_STUDIO_AGENT_PERMISSIONS} />
@@ -121,5 +122,6 @@ export function App() {
 
 if (typeof document !== "undefined") {
   const root = document.getElementById("root");
+
   if (root) hydrateRoot(root, <App />);
 }

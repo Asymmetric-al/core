@@ -32,13 +32,17 @@ export function useSupportSignatures(
       ).signatures,
     ...supportApiQueryDefaults,
   });
+
   const data = React.useMemo<SupportSignature[]>(() => {
     const rows = query.data ?? [];
+
     if (!agentId) return rows;
+
     return rows.filter(
       (row) => row.ownerAgentId === null || row.ownerAgentId === agentId,
     );
   }, [agentId, query.data]);
+
   return {
     data,
     isLoading: query.isLoading,

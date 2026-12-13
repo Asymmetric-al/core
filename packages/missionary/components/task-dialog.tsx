@@ -169,6 +169,7 @@ function useMissionaryTaskForm(options: {
     onSubmit: async ({ value, formApi }) => {
       if (!profileId) {
         toast.error("Not authenticated");
+
         return;
       }
 
@@ -188,6 +189,7 @@ function useMissionaryTaskForm(options: {
           due_date: taskData.due_date,
           donor_id: taskData.donor_id,
         });
+
         toast.success(
           task ? "Task updated successfully" : "Task created successfully",
         );
@@ -206,12 +208,16 @@ function useMissionaryTaskForm(options: {
         onClose?.();
       } catch (error: unknown) {
         console.error("Error saving task:", error);
+
         if (onNotSetUp && isWorkerRecordNotSetUpError(error)) {
           onNotSetUp();
+
           return;
         }
+
         const message =
           error instanceof Error ? error.message : "Failed to save task";
+
         toast.error(message);
       }
     },
@@ -517,14 +523,19 @@ export function TaskDialog({
   const setOpen = isControlled ? controlledOnOpenChange : setInternalOpen;
 
   const [donors, setDonors] = React.useState<TaskPartner[]>([]);
+
   const [partnersRead, setPartnersRead] = React.useState<
     "pending" | "loaded" | "failed"
   >("pending");
+
   const [readForOpen, setReadForOpen] = React.useState(open);
+
   if (readForOpen !== open) {
     setReadForOpen(open);
+
     if (open) setPartnersRead("pending");
   }
+
   const [donorSearchOpen, setDonorSearchOpen] = React.useState(false);
   const formRef = React.useRef<HTMLFormElement>(null);
   const notSetUpRef = React.useRef(onNotSetUp);
@@ -533,6 +544,7 @@ export function TaskDialog({
   }, [onNotSetUp]);
 
   const isEditing = !!task;
+
   const initialFormValues = React.useMemo(
     () =>
       createInitialTaskFormValues({
@@ -556,6 +568,7 @@ export function TaskDialog({
 
   const wantsPartners =
     open === true && Boolean(profile?.id) && partnersRead === "pending";
+
   React.useEffect(() => {
     if (!wantsPartners) return;
     const controller = new AbortController();
@@ -567,14 +580,18 @@ export function TaskDialog({
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
+
         if (isWorkerRecordNotSetUpError(error) && notSetUpRef.current) {
           notSetUpRef.current();
+
           return;
         }
+
         console.error("Error fetching partners:", error);
         setPartnersRead("failed");
       },
     );
+
     return () => controller.abort();
   }, [wantsPartners]);
 
@@ -598,6 +615,7 @@ export function TaskDialog({
       onOpenChange={(nextOpen) => {
         if (!nextOpen) {
           handleClose();
+
           return;
         }
 
@@ -708,11 +726,13 @@ function TaskSaveButton({
   formRef: React.RefObject<HTMLFormElement | null>;
 }) {
   const disabled = !canSubmit || isSubmitting;
+
   const saveRef = useParkedSubmit({
     formRef,
     disabled,
     pending: isSubmitting,
   });
+
   return (
     <Button
       ref={saveRef}

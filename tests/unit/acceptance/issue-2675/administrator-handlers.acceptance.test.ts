@@ -34,6 +34,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock(
   "../../../../packages/api/src/email/template-store",
   async (importOriginal) => ({
@@ -41,6 +42,7 @@ vi.mock(
     listEmailTemplates: h.listEmailTemplates,
   }),
 );
+
 vi.mock(
   "../../../../packages/api/src/pdf-templates/store",
   async (importOriginal) => ({
@@ -48,6 +50,7 @@ vi.mock(
     listPdfTemplates: h.listPdfTemplates,
   }),
 );
+
 vi.mock(
   "../../../../packages/api/src/admin/mission-control-automations/store",
   async (importOriginal) => ({
@@ -55,9 +58,11 @@ vi.mock(
     loadMissionControlAutomationDashboard: h.loadAutomations,
   }),
 );
+
 function recordingClient(label: string) {
   function query(name: string) {
     h.touched.push(`query ${label}.${name}`);
+
     if (name === "platform_operator_session")
       return Promise.resolve(
         h.operator
@@ -69,23 +74,29 @@ function recordingClient(label: string) {
       );
     const rows = Promise.resolve({ data: [], error: null, count: 0 });
     const emptyRow = () => Promise.resolve({ data: null, error: null });
+
     const chain: object = new Proxy(
       {},
       {
         get: (_target, prop) => {
           if (prop === "then") return rows.then.bind(rows);
+
           if (prop === "single" || prop === "maybeSingle") return emptyRow;
+
           return () => chain;
         },
       },
     );
+
     return chain;
   }
+
   return new Proxy(
     { from: query, rpc: query },
     {
       get(target, property) {
         if (property !== "then") h.touched.push(`${label}.${String(property)}`);
+
         return Reflect.get(target, property);
       },
     },
@@ -95,9 +106,11 @@ function recordingClient(label: string) {
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: vi.fn(async () => recordingClient("server")),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
@@ -245,6 +258,7 @@ describe("AL-2675 WP2 acceptance: administrator handlers read the flag", () => {
 });
 
 type Membership = AuthContext["memberships"][number];
+
 function member(
   role: Membership["role"],
   staffRole: Membership["staffRole"] = null,
@@ -253,6 +267,7 @@ function member(
   // D-18: the fixture now supplies the selected assignment carried by a resolved session.
   // Each case keeps its original membership class and administrator flag, so the route permission assertions are unchanged.
   const userId = "00000000-0000-4000-8000-0000000000b2";
+
   return {
     userId,
     email: "member@example.test",
@@ -274,10 +289,12 @@ function member(
     isAuthenticated: true,
   };
 }
+
 const url = (path: string) =>
   new NextRequest(`https://app.example.test${path}`, {
     headers: { cookie: "__Host-sb-127-auth-token=session" },
   });
+
 const post = (path: string, body: unknown) =>
   new NextRequest(`https://app.example.test${path}`, {
     method: "POST",
@@ -479,10 +496,12 @@ describe("AL-2675 WP2a sweep: every moved handler family asks for its gate", () 
         h.touched,
         `admitted ${family} must reach its data layer`,
       ).toContainEqual(expect.stringMatching(/^query /));
+
       if (family.startsWith("posted gift")) {
         expect(h.getAdminClient).not.toHaveBeenCalled();
         expect(h.touched).toContain("server.rpc");
       }
+
       expect(response.status, `admitted ${family} response`).toBe(
         expectedStatus,
       );

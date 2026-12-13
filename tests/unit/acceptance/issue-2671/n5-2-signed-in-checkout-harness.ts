@@ -71,6 +71,7 @@ export async function website(
 ): Promise<Website> {
   await role(db, null);
   const host = `site-${randomUUID().slice(0, 8)}.give.example.test`;
+
   const siteId = (
     await db.query(
       `INSERT INTO public.sites (tenant_id, name, is_default, primary_domain)
@@ -78,11 +79,13 @@ export async function website(
       [side.tenant, isDefault, host],
     )
   ).rows[0].id as string;
+
   await db.query(
     `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project, ${PROOFS})
      VALUES ($1, $2, $3, ARRAY['website'], 'donor', now(), now(), now(), now(), now(), now())`,
     [host, side.tenant, siteId],
   );
+
   return { siteId, host };
 }
 
@@ -95,15 +98,18 @@ export async function siteName(
   await role(db, null);
   const host = `alias-${randomUUID().slice(0, 8)}.give.example.test`;
   const proofs = active ? PROOFS : PROOFS.replace(", activation_proved_at", "");
+
   const times = proofs
     .split(",")
     .map(() => "now()")
     .join(", ");
+
   await db.query(
     `INSERT INTO public.site_domains (host, tenant_id, site_id, surfaces, expected_project, ${proofs})
      VALUES ($1, $2, $3, ARRAY['website'], 'donor', ${times})`,
     [host, side.tenant, siteId],
   );
+
   return host;
 }
 
@@ -115,6 +121,7 @@ export async function world(db: pg.Client): Promise<World> {
   await feeFund(db, fx.B);
   const workerA = await worker(db, fx.A, "standard");
   const workerB = await worker(db, fx.B, "standard");
+
   return { A: fx.A, B: fx.B, siteA, siteB, workerA, workerB };
 }
 
@@ -124,6 +131,7 @@ export async function donorAssignment(
   user: string,
 ) {
   await role(db, null);
+
   return (
     await db.query(
       `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
@@ -148,14 +156,17 @@ export async function giver(
     [user, email, confirmed ? new Date() : null],
   );
   const assignments: Record<string, string> = {};
+
   for (const side of donorOf)
     assignments[side.tenant] = await donorAssignment(db, side.tenant, user);
+
   for (const side of staffOf)
     await db.query(
       `INSERT INTO authz.memberships (user_id, tenant_id, role, staff_role, is_active)
        VALUES ($1, $2, 'staff', 'finance', true)`,
       [user, side.tenant],
     );
+
   return { user, email, confirmed, assignments };
 }
 
@@ -177,13 +188,16 @@ export async function settledDonor(
     result: "succeeded",
     provider_object_id: pi,
   });
+
   const event = await storeEvent(db, side, {
     pi,
     amount: gift.amount as number,
     metadata: { asym_operation: operation, asym_intake: gift.donation_id },
   });
+
   const outcome = (await work(db, event.id)).outcome;
   await role(db, null);
+
   const row = (
     await db.query(
       `SELECT d.donor_id, r.party_id
@@ -193,6 +207,7 @@ export async function settledDonor(
       [gift.donation_id],
     )
   ).rows[0] as { donor_id: string | null; party_id: string | null };
+
   return { outcome, donor: row.donor_id, party: row.party_id };
 }
 
@@ -220,6 +235,7 @@ export type StepRequest = {
 export function stepRequest(r: StepRequest) {
   const actor =
     r.actor !== undefined ? r.actor : r.giver ? actorOf(r.giver) : null;
+
   return {
     host: CORE_DONOR_NAME,
     key: r.key ?? randomUUID(),
@@ -283,6 +299,7 @@ export async function step(
   await role(db, as);
   const a = await attempt(db, sql, params);
   await role(db, null);
+
   return a;
 }
 
@@ -291,11 +308,13 @@ export const said = (a: Attempt) =>
 
 export function answer(a: Attempt) {
   if (!a.ok) throw new Error(`refused: ${a.code} ${a.message}`);
+
   return a.rows[0]!.r as Record<string, unknown>;
 }
 
 export async function writes(db: pg.Client, tenants: string[]) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT (SELECT count(*)::int FROM public.donations WHERE tenant_id = ANY($1::uuid[])) AS donations,
@@ -315,6 +334,7 @@ export async function writes(db: pg.Client, tenants: string[]) {
 
 export async function giftRow(db: pg.Client, donationId: string) {
   await role(db, null);
+
   return (
     await db.query(
       `SELECT d.tenant_id, d.site_id, d.entry_surface, d.amount::int,
@@ -344,9 +364,11 @@ export async function suspend(db: pg.Client, tenant: string) {
 
 export async function committedWorld(db: pg.Client) {
   await db.query("BEGIN");
+
   try {
     const w = await world(db);
     await db.query("COMMIT");
+
     return w;
   } catch (error) {
     await db.query("ROLLBACK");
@@ -360,9 +382,11 @@ export async function committedGiver(
   staffOf: Side[] = [],
 ) {
   await db.query("BEGIN");
+
   try {
     const g = await giver(db, donorOf, staffOf);
     await db.query("COMMIT");
+
     return g;
   } catch (error) {
     await db.query("ROLLBACK");
@@ -379,18 +403,21 @@ export async function twoSessions<T>(
   const s2 = new pg.Client({ connectionString: url });
   const opened: pg.Client[] = [];
   let w: World | undefined;
+
   try {
     await s1.connect();
     opened.push(s1);
     await s2.connect();
     opened.push(s2);
     w = await committedWorld(db);
+
     return await fn(s1, s2, w);
   } finally {
     await Promise.all(
       opened.map((client) => client.end().catch(() => undefined)),
     );
     await db.query("ROLLBACK").catch(() => undefined);
+
     if (w) {
       const users = (
         await db.query(
@@ -398,6 +425,7 @@ export async function twoSessions<T>(
           [[w.A.tenant, w.B.tenant]],
         )
       ).rows.map((r) => r.user_id as string);
+
       await removeRest2aTenants(db, { A: w.A, B: w.B });
       await db.query("DELETE FROM auth.users WHERE id = ANY($1::uuid[])", [
         users,
@@ -414,6 +442,7 @@ export async function stepIn(
 ) {
   const { sql, params } = stepArgs(anchor, name, r);
   await client.query("SET ROLE service_role");
+
   try {
     return await client.query(sql, params).then(
       (res) => ({

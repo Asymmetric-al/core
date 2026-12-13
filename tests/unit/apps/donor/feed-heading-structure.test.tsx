@@ -29,6 +29,7 @@ const feed = vi.hoisted(() => ({
   isNextPageError: false,
   realNames: false,
 }));
+
 vi.mock("@asym/database/hooks", async () => ({
   // Like the real hook, which flattens the cached pages on every render and
   // hides them once access is denied, for which a first load and a page load
@@ -43,6 +44,7 @@ vi.mock("@asym/database/hooks", async () => ({
     const real = await vi.importActual<typeof RealFeedPostsModule>(
       "../../../../packages/database/hooks/donor-feed-posts",
     );
+
     return (post: { author_name?: string }) =>
       feed.realNames
         ? real.postAuthorName(post as never)
@@ -54,16 +56,19 @@ vi.mock("@asym/database/hooks", async () => ({
   postCategory: (post: { post_type?: string }) => post.post_type,
   postImages: (post: { images?: string[] }) => post.images ?? [],
 }));
+
 const engagement = vi.hoisted(() => ({
   transport: null as ReturnType<
     typeof EngagementModule.createMemoryEngagementTransport
   > | null,
 }));
+
 // Keep the actual shared reaction UI/engine; inject only its public transport
 // seam so these page tests never contact a service.
 vi.mock("@asym/ui/components/ministry-update", async (importOriginal) => {
   const actual = await importOriginal<typeof EngagementModule>();
   engagement.transport = actual.createMemoryEngagementTransport();
+
   return {
     ...actual,
     ReactionBar: (props: EngagementModule.ReactionBarProps) => (
@@ -71,6 +76,7 @@ vi.mock("@asym/ui/components/ministry-update", async (importOriginal) => {
     ),
   };
 });
+
 // Use the real read-only renderer without loading the unrelated editor barrel.
 vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
   PostContent: (
@@ -104,6 +110,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -113,7 +120,9 @@ it.each(["error", "empty", "post"])(
   "keeps a coherent rendered heading outline in the %s state",
   (state) => {
     if (state === "error") feed.error = new Error("Offline fixture");
+
     if (state === "empty") feed.data = [];
+
     if (state === "post")
       feed.data = [
         {
@@ -142,6 +151,7 @@ it.each(["error", "empty", "post"])(
           ? "No updates yet"
           : "Field update",
     );
+
     if (state === "post") expect(screen.getByText("Anna")).toBeTruthy();
   },
 );
@@ -154,6 +164,7 @@ function twoPosts() {
     prayer_count: 3,
     comment_count: 4,
   };
+
   return [
     {
       ...shared,
@@ -192,6 +203,7 @@ it("shows supported feed capabilities without unfinished actions or mock sharing
 
 function mixedPosts() {
   const [anna, other] = twoPosts();
+
   return [
     { ...anna, post_type: "Story" },
     { ...other, post_type: "Prayer Request" },
@@ -212,14 +224,17 @@ it("filters by the update types that exist, in sentence case", async () => {
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
   const all = within(group).getByRole("button", { name: "All", exact: true });
+
   const story = within(group).getByRole("button", {
     name: "Story",
     exact: true,
   });
+
   const prayer = within(group).getByRole("button", {
     name: "Prayer request",
     exact: true,
   });
+
   expect(all.getAttribute("aria-pressed")).toBe("true");
   expect(within(group).queryByRole("button", { name: "Video" })).toBeNull();
 
@@ -254,9 +269,11 @@ it("scrolls a focused chip clear of the faded edge so its focus ring shows", () 
   feed.data = mixedPosts();
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
+
   const rail = group.closest<HTMLElement>(
     '[data-slot="scroll-area-viewport"]',
   )!;
+
   let scrollLeft = 0;
   Object.defineProperty(rail, "scrollLeft", {
     configurable: true,
@@ -265,9 +282,12 @@ it("scrolls a focused chip clear of the faded edge so its focus ring shows", () 
       scrollLeft = value;
     },
   });
+
   const bounds = (left: number, right: number) =>
     ({ left, right, top: 0, bottom: 32, width: right - left }) as DOMRect;
+
   rail.getBoundingClientRect = () => bounds(0, 300);
+
   // jsdom has no input modality, so each focus says whether it came from
   // the keyboard (:focus-visible) or a pointer.
   const focusFrom = (chip: HTMLElement, keyboard: boolean) => {
@@ -281,6 +301,7 @@ it("scrolls a focused chip clear of the faded edge so its focus ring shows", () 
     name: "Story",
     exact: true,
   });
+
   story.getBoundingClientRect = () => bounds(260, 320);
   focusFrom(story, true);
   // Past the right edge by 20px, plus the 24px edge fade.
@@ -479,6 +500,7 @@ it("never leaves the update type filter without a choice", async () => {
   render(<DonorFeedPage />);
   const group = screen.getByRole("group", { name: "Type of update" });
   const all = within(group).getByRole("button", { name: "All", exact: true });
+
   const story = within(group).getByRole("button", {
     name: "Story",
     exact: true,
@@ -503,6 +525,7 @@ it("keeps the filled and outline button look on the update type chips", () => {
   const [all, other] = within(group).getAllByRole("button");
   expect(all!.className).toMatch(/\bbg-primary\b/);
   expect(other!.className).toMatch(/\bbg-background\b/);
+
   for (const chip of [all!, other!]) {
     expect(chip.className).not.toMatch(/data-pressed:|hover:bg-muted/);
     expect(chip.className).toMatch(/\bh-8\b/);
@@ -541,11 +564,13 @@ it("ties each update's reaction buttons to that update", () => {
   ];
   render(<DonorFeedPage />);
   const [first, second, untitled] = screen.getAllByRole("article");
+
   for (const name of ["Love 2", "Pray 3", "Comments 4"]) {
     expect(
       within(first!).getByRole("button", { name, description: "Field update" }),
     ).toBeTruthy();
   }
+
   expect(
     within(second!).getByRole("button", {
       name: "Love 9",
@@ -666,6 +691,7 @@ function failToLoadFeed() {
   const view = render(<DonorFeedPage />);
   const retry = screen.getByRole("button", { name: "Try again" });
   act(() => retry.focus());
+
   return { view, retry };
 }
 
@@ -945,6 +971,7 @@ it.each([
       feed.isFetching = false;
       feed.error = null;
     }
+
     feed.data = twoPosts();
     view.rerender(<DonorFeedPage />);
     expect(screen.getAllByRole("article")).toHaveLength(2);
@@ -962,11 +989,13 @@ it.each([
   (_case, pressFails) => {
     const { view, retry } = failToLoadFeed();
     fireEvent.click(retry);
+
     if (pressFails) {
       feed.error = new Error("Still offline");
       view.rerender(<DonorFeedPage />);
       expect(document.activeElement).toBe(retry);
     }
+
     feed.error = null;
     feed.data = twoPosts();
     view.rerender(<DonorFeedPage />);
@@ -996,6 +1025,7 @@ function failToRefreshFeed() {
   feed.error = new Error("Still offline");
   view.rerender(<DonorFeedPage />);
   expect(document.activeElement).toBe(retry);
+
   return { view, retry };
 }
 
@@ -1285,10 +1315,12 @@ it("keeps the chosen type's chip pressed once a refresh takes its updates away",
   expect(announced()).toEqual([
     "No updates match: Prayer request, out of 2 loaded",
   ]);
+
   // The filter hiding every update stays on screen, pressed.
   const chip = within(
     screen.getByRole("group", { name: "Type of update" }),
   ).getByRole("button", { name: "Prayer request", exact: true });
+
   expect(chip.getAttribute("aria-pressed")).toBe("true");
 });
 
@@ -1314,6 +1346,7 @@ it("says how many updates match while a filter narrows the feed, from one region
   expect(announced()).toEqual([
     "1 update matches: Prayer request, out of 3 loaded",
   ]);
+
   const region = screen
     .getAllByRole("status")
     .find(
@@ -1321,6 +1354,7 @@ it("says how many updates match while a filter narrows the feed, from one region
         status.textContent ===
         "1 update matches: Prayer request, out of 3 loaded",
     );
+
   expect(atFirstPaint).toContain(region);
 
   fireEvent.click(
@@ -1427,6 +1461,7 @@ it("renders an organization's update, which has no author, under the real author
 
 it("groups updates by worker across logins and keeps unassigned updates together under the organization (AL-2678 r1, C4)", async () => {
   feed.realNames = true;
+
   const cedar = {
     ...organizationPost,
     id: "post-cedar",
@@ -1437,6 +1472,7 @@ it("groups updates by worker across logins and keeps unassigned updates together
     post_author_public_name: "Cedar",
     content: "From the field",
   };
+
   feed.data = [
     cedar,
     {

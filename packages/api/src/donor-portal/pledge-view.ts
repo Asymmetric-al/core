@@ -49,6 +49,7 @@ export interface PledgeView {
 
 function titleCase(value: string): string {
   if (!value) return value;
+
   return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 }
 
@@ -70,6 +71,7 @@ export function formatPledgeDate(
   if (!value) return "—";
 
   const dateOnlyMatch = DATE_ONLY_PATTERN.exec(value);
+
   const date = dateOnlyMatch
     ? new Date(
         Date.UTC(

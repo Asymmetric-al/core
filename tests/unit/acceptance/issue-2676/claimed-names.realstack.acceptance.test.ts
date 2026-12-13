@@ -51,9 +51,11 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       hostA: "",
       hostB: "",
     };
+
     f.hostA = `a-${f.ta}.example.org`;
     f.hostB = `b-${f.tb}.example.org`;
     await db.query("begin");
+
     try {
       await db.query(
         "insert into public.tenants(id,name,slug) values ($1::uuid,'Claims A','claims-'||$1::uuid::text),($2::uuid,'Claims B','claims-'||$2::uuid::text)",
@@ -92,18 +94,21 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         "update public.donor_portal_hosts set primary_domain=$1 where id=$2",
         [f.hostA, f.homeA],
       );
+
       for (const proofs of [1, 2, 3, 4]) {
         await db.query(setProofsSql(f.hostA, proofs));
         expect(await resolveAsAnon(db, f.hostA), `${proofs} proofs`).toEqual(
           [],
         );
       }
+
       const generation = (
         await db.query(
           "select generation from public.site_domains where host=$1",
           [f.hostA],
         )
       ).rows[0]!.generation;
+
       await db.query(setProofsSql(f.hostA, 5));
       expect(await resolveAsAnon(db, f.hostA)).toEqual([
         {
@@ -159,6 +164,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           where has_table_privilege(role_name,'public.site_domains',privilege)
              or case when privilege in ('INSERT','UPDATE') then has_any_column_privilege(role_name,'public.site_domains',privilege) else false end`,
       );
+
       expect(privileges.rows).toEqual([]);
       const tbBefore = await snapshot(db, [f.tb]);
       expect(
@@ -168,6 +174,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           [f.hostA, f.ta, f.siteA],
         ),
       ).toBe("23502");
+
       for (const [column, needs] of [
         ["attached_at", "control"],
         ["routing_proved_at", "attached"],
@@ -185,6 +192,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         ).toBe(column === "attached_at" ? "23502" : "23514");
       const actor = randomUUID();
       await db.query("insert into auth.users(id) values ($1)", [actor]);
+
       for (const column of ["attached_by", "activation_proved_by"])
         expect(
           await expectCode(
@@ -211,6 +219,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       await db.query(
         claimSql({ host: f.hostA, tenant: f.ta, site: f.siteA, proofs: 1 }),
       );
+
       const state = async () =>
         (
           await db.query(
@@ -218,7 +227,9 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
             [f.hostA],
           )
         ).rows[0]!.state;
+
       expect(await state()).toBe("claimed");
+
       for (const [proofs, expected] of [
         [4, "claimed"],
         [5, "ready"],
@@ -227,6 +238,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         await db.query(setProofsSql(f.hostA, proofs));
         expect(await state(), `${proofs} proofs`).toBe(expected);
       }
+
       expect(
         await expectCode(
           db,
@@ -254,6 +266,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           )
         ).rows,
       ).toEqual([{ activation_proved_by: null, state: "active" }]);
+
       const first = BigInt(
         (
           await db.query(
@@ -262,12 +275,14 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           )
         ).rows[0]!.generation,
       );
+
       await db.query("delete from public.site_domains where host=$1", [
         f.hostA,
       ]);
       await db.query(
         claimSql({ host: f.hostA, tenant: f.ta, site: f.siteA, proofs: 1 }),
       );
+
       const second = BigInt(
         (
           await db.query(
@@ -276,6 +291,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           )
         ).rows[0]!.generation,
       );
+
       expect(second > first).toBe(true);
       await db.query("set constraints all immediate");
       expect(await snapshot(db, [f.tb])).toEqual(tbBefore);
@@ -333,6 +349,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         ),
       ).rejects.toMatchObject({ code: "23503" });
       await db.query("rollback to savepoint as_service");
+
       for (const [label, sql] of [
         [
           "website without a Site",
@@ -377,6 +394,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         ],
       ] as [string, string][])
         expect(await expectCode(db, sql), label).toBe("23514");
+
       for (const host of [
         "www.Example.org",
         "example.org.",
@@ -446,15 +464,18 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
            or case when privilege in ('SELECT','INSERT','UPDATE','REFERENCES') then has_any_column_privilege(role_name,$1,privilege) else false end`,
         [`public.${table}`],
       );
+
       const readable: Record<string, string[]> = {
         site_domains: ["generation", "tenant_id"],
         sites: ["id", "tenant_id"],
       };
+
       expect(granted.rows).toEqual(
         readable[table]
           ? [{ role_name: "service_role", privilege: "SELECT" }]
           : [],
       );
+
       if (readable[table])
         expect(
           (
@@ -488,17 +509,20 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       await db.query("savepoint as_guard");
       await db.query("set local role tenant_guard");
       await db.query("select tenant_guard.enter($1)", [f.ta]);
+
       for (const table of SITE_TABLES) {
         const { rows } = await db.query(
           `select tenant_id from public.${table} where tenant_id=any($1::uuid[])`,
           [[f.ta, f.tb]],
         );
+
         expect(rows.length, table).toBeGreaterThan(0);
         expect(
           rows.every((row) => row.tenant_id === f.ta),
           table,
         ).toBe(true);
       }
+
       await db.query("rollback to savepoint as_guard");
     }));
 
@@ -506,6 +530,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     fixture(async (f) => {
       const ascii = `xn--bcher-kva.${f.ta}.org`;
       await db.query(claimSql({ host: ascii, tenant: f.ta, site: f.siteA }));
+
       for (const spelling of [
         ascii,
         ascii.toUpperCase(),
@@ -516,6 +541,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         expect(await resolveAsAnon(db, spelling), spelling).toMatchObject([
           { tenant_id: f.ta, site_id: f.siteA },
         ]);
+
       for (const spelling of [
         ascii.replace("xn--bcher-kva", "bücher"),
         `${ascii}..`,
@@ -554,6 +580,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
     const fields = await db.query(
       "select field_key from public.field_policies where record_type='site_domains' and surface='public' and visible order by 1",
     );
+
     expect(fields.rows.map((row) => row.field_key)).toEqual([
       "generation",
       "site_id",
@@ -561,11 +588,13 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       "surfaces",
       "tenant_id",
     ]);
+
     const output = await db.query(
       `select array_agg(name order by ord) filter (where mode='t') as columns
          from pg_proc p, unnest(p.proargnames, p.proargmodes::text[]) with ordinality as a(name, mode, ord)
         where p.oid='public.resolve_verified_host(text)'::regprocedure`,
     );
+
     expect(output.rows[0]!.columns).toEqual([
       "tenant_id",
       "site_id",
@@ -574,21 +603,26 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
       "state",
       "is_home",
     ]);
+
     const recordTypes = [
       "donor_account_brands",
       "donor_portal_hosts",
       "organization_website_hosts",
       "sites",
     ];
+
     const shownCount = await db.query(
       "select count(*)::int as n from public.field_policies where record_type = any($1::text[]) and surface<>'mission_control' and (visible or editable or exportable)",
       [recordTypes],
     );
+
     expect(shownCount.rows[0]!.n).toBe(4);
+
     const shown = await db.query(
       "select record_type, field_key, surface, visible, editable, exportable from public.field_policies where record_type = any($1::text[]) and surface<>'mission_control' and (visible or editable or exportable) order by record_type, field_key",
       [recordTypes],
     );
+
     expect(shown.rows).toEqual([
       {
         record_type: "donor_portal_hosts",
@@ -623,14 +657,17 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         exportable: false,
       },
     ]);
+
     const sourceDomain = await db.query(
       "select visible from public.field_policies where tenant_id is null and record_type='sites' and field_key='primary_domain' and surface='donor'",
     );
+
     expect(sourceDomain.rows).toEqual([{ visible: false }]);
   });
 
   it("seeds each organization's own active home name, its default Site, and a second Site without a name", async () => {
     const tenants = Object.keys(SEED);
+
     for (const [tenant, slug] of Object.entries(SEED)) {
       const site = (
         await db.query(
@@ -638,8 +675,10 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           [tenant],
         )
       ).rows[0];
+
       expect(site?.primary_domain).toBe(`${slug}.localhost`);
       await db.query("begin");
+
       try {
         expect(await resolveAsAnon(db, `${slug}.localhost`)).toMatchObject([
           {
@@ -654,6 +693,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         await db.query("rollback");
       }
     }
+
     const count = async (table: string) =>
       (
         await db.query(
@@ -661,6 +701,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           [tenants],
         )
       ).rows[0]!.n;
+
     expect({
       sites: await count("sites"),
       site_domains: await count("site_domains"),
@@ -705,6 +746,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
   it("refuses a proof recorded before the one it follows", () =>
     fixture(async (f) => {
       const tbBefore = await snapshot(db, [f.tb]);
+
       for (const [label, columns, values] of [
         ["attached before control", "attached_at", "now() - interval '1 hour'"],
         [
@@ -758,14 +800,17 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
         where s.relkind = 'S' and d.refobjid = any(array['public.sites','public.site_domains','public.donor_portal_hosts','public.donor_account_brands']::regclass[])
         order by 1`,
     );
+
     expect(sequences.rows.map((row) => row.name)).toEqual([
       "site_domains_generation_seq",
     ]);
+
     const granted = await db.query(
       `select role_name, privilege from unnest(array['public','anon','authenticated','service_role','tenant_guard']) role_name
          cross join unnest(array['USAGE','SELECT','UPDATE']) privilege
         where has_sequence_privilege(role_name,'public.site_domains_generation_seq',privilege)`,
     );
+
     expect(granted.rows).toEqual([]);
   });
 
@@ -815,6 +860,7 @@ describe.skipIf(!ADMIN_URL)("the claimed-name record", () => {
           ),
           JSON.stringify(name),
         ).toBe("23514");
+
       for (const name of ["\t", "Brand\n"])
         expect(
           await expectCode(

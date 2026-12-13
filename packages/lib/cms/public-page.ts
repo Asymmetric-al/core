@@ -106,6 +106,7 @@ function readPublicPageSlug(slug: string) {
   const [first = "", ...rest] = normalizePublicCmsPageSlug(
     slug.split("/"),
   ).split("/");
+
   return {
     first: first.replace(/[A-Z]/g, (letter) => letter.toLowerCase()),
     deeper: rest.length > 0,
@@ -118,6 +119,7 @@ export function publicPageFirstSegment(slug: string): string {
 
 export function isReservedPublicPageSlug(slug: string): boolean {
   const { first, deeper } = readPublicPageSlug(slug);
+
   return (
     (!deeper && first === "index") ||
     reservedPublicPageSegments.has(first) ||
@@ -126,6 +128,7 @@ export function isReservedPublicPageSlug(slug: string): boolean {
 }
 
 const PUBLIC_CMS_REVALIDATE_SECONDS = 60;
+
 const SAFE_PUBLIC_CMS_HREF_PROTOCOLS = new Set([
   "http:",
   "https:",
@@ -146,6 +149,7 @@ export function normalizePublicCmsLookupValue(value: string | undefined) {
 export function normalizePublicCmsPageSlug(segments: readonly string[] = []) {
   const normalizedSegments = segments.flatMap((segment) => {
     const mappedValue = normalizePublicCmsLookupValue(segment);
+
     return mappedValue ? [mappedValue] : [];
   });
 
@@ -156,8 +160,10 @@ export function buildPublicCmsReadPath(descriptor: PublicCmsPageDescriptor) {
   switch (descriptor.kind) {
     case "page": {
       const slug = normalizePublicCmsPageSlug(descriptor.slugSegments);
+
       return `/api/cms/public/pages/${encodePathSegments(slug)}`;
     }
+
     case "missionary-giving-page":
       return `/api/cms/public/missionary-pages/${encodeURIComponent(
         normalizePublicCmsLookupValue(descriptor.missionaryId),
@@ -213,6 +219,7 @@ export function sanitizePublicCmsHref(value: unknown) {
   }
 
   const trimmed = value.trim();
+
   if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) {
     return null;
   }
@@ -229,6 +236,7 @@ export function sanitizePublicCmsHref(value: unknown) {
 
   try {
     const parsed = new URL(trimmed);
+
     return SAFE_PUBLIC_CMS_HREF_PROTOCOLS.has(parsed.protocol) ? trimmed : null;
   } catch {
     return null;
@@ -247,9 +255,11 @@ export function buildGivingCheckoutHref({
   frequency?: string | null;
 }) {
   const params = new URLSearchParams();
+
   const normalizedMissionaryId = normalizePublicCmsLookupValue(
     missionaryId ?? undefined,
   );
+
   const normalizedFundId = normalizePublicCmsLookupValue(fundId ?? undefined);
 
   if (normalizedMissionaryId) {
@@ -266,17 +276,20 @@ export function buildGivingCheckoutHref({
       : typeof amount === "string"
         ? amount.trim()
         : "";
+
   if (normalizedAmount) {
     params.set("amount", normalizedAmount);
   }
 
   const normalizedFrequency =
     typeof frequency === "string" ? frequency.trim() : "";
+
   if (normalizedFrequency) {
     params.set("frequency", normalizedFrequency);
   }
 
   const suffix = params.toString();
+
   return suffix ? `/checkout?${suffix}` : "/checkout";
 }
 
@@ -323,6 +336,7 @@ function isPublicCmsPage(value: unknown): value is PublicCmsPage {
   }
 
   const page = value as PublicCmsPage;
+
   return (
     typeof page.id === "string" &&
     typeof page.title === "string" &&
@@ -336,6 +350,7 @@ function isPublicCmsTenant(value: unknown): value is PublicCmsTenantSummary {
   }
 
   const tenant = value as PublicCmsTenantSummary;
+
   return tenant.slug === null || typeof tenant.slug === "string";
 }
 

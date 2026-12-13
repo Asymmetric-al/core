@@ -92,6 +92,7 @@ function toCount(value: unknown): number | undefined {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return undefined;
   }
+
   return Math.max(0, Math.trunc(value));
 }
 
@@ -99,10 +100,12 @@ function toCount(value: unknown): number | undefined {
 function firstCount(...candidates: readonly unknown[]): number {
   for (const candidate of candidates) {
     const count = toCount(candidate);
+
     if (count !== undefined) {
       return count;
     }
   }
+
   return 0;
 }
 
@@ -117,6 +120,7 @@ function firstMine(...candidates: readonly unknown[]): boolean {
       return Boolean(candidate);
     }
   }
+
   return false;
 }
 

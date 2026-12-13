@@ -297,12 +297,17 @@ export function filterGroupsOf(
     id: `group-${condition.id}`,
     conditions: [condition],
   });
+
   if (filter.groups.length === 0) {
     const [first] = filter.conditions;
+
     if (!first) return [];
+
     if (filter.logic === "or") return filter.conditions.map(single);
+
     return [{ id: `group-${first.id}`, conditions: filter.conditions }];
   }
+
   return [
     ...filter.conditions.map(single),
     ...filter.groups.map((group) => ({
@@ -323,10 +328,13 @@ export function filterStateOfGroups(
 ): AdvancedFilterState {
   const filled = groups.filter((group) => group.conditions.length > 0);
   const [first] = filled;
+
   if (!first) return createEmptyFilterState();
+
   if (filled.length === 1) {
     return { logic: "and", conditions: first.conditions, groups: [] };
   }
+
   if (filled.every((group) => group.conditions.length === 1)) {
     return {
       logic: "or",
@@ -334,6 +342,7 @@ export function filterStateOfGroups(
       groups: [],
     };
   }
+
   return {
     logic: "or",
     conditions: [],
@@ -350,6 +359,7 @@ export function serializeFilter(filter: AdvancedFilterState): string {
     if (value instanceof Date) {
       return { __type: "Date", value: value.toISOString() };
     }
+
     return value;
   });
 }
@@ -360,6 +370,7 @@ export function deserializeFilter(str: string): AdvancedFilterState | null {
       if (value && typeof value === "object" && value.__type === "Date") {
         return new Date(value.value);
       }
+
       return value;
     });
   } catch {
@@ -373,18 +384,22 @@ export function isFilterActive(filter: AdvancedFilterState): boolean {
 
 export function countActiveFilters(filter: AdvancedFilterState): number {
   let count = filter.conditions.length;
+
   for (const group of filter.groups) {
     count += countActiveFiltersInGroup(group);
   }
+
   return count;
 }
 
 function countActiveFiltersInGroup(group: FilterGroup): number {
   let count = group.conditions.length;
+
   if (group.groups) {
     for (const g of group.groups) {
       count += countActiveFiltersInGroup(g);
     }
   }
+
   return count;
 }

@@ -18,6 +18,7 @@ describe("native PDF test render feedback", () => {
         success: true,
         render: { status, errors: [] },
       });
+
       expect(feedback.success).toBe(true);
       expect(feedback.description).toContain(
         "No file was saved or downloaded.",
@@ -37,6 +38,7 @@ describe("native PDF test render feedback", () => {
         ],
       },
     });
+
     expect(feedback.success).toBe(false);
     expect(feedback.description).toContain("setup");
     expect(JSON.stringify(feedback)).not.toMatch(/DocRaptor|secret|rollout/);

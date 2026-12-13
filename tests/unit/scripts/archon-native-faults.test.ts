@@ -737,6 +737,7 @@ describe("persisted native wait and immutable hold contract", () => {
       waitingSince: "2000-01-01T00:00:00Z",
       resumeAt: "2000-01-02T00:00:00Z",
     };
+
     const report = failure(
       {
         failure_kind: "fatal",
@@ -758,6 +759,7 @@ describe("persisted native wait and immutable hold contract", () => {
       failure_kind: "fatal",
       provider_failure: { class: "auth", evidence: "expired" },
     });
+
     const fresh = classifyNativeFaults({
       runId: RUN_ID,
       outcomes: { run_id: RUN_ID, first_failed_node: null, nodes: [] },
@@ -824,8 +826,10 @@ describe("trusted pinned native reader", () => {
     async (surface) => {
       const cli = detail([failedEvent({ failure_kind: "exec_failed" })]);
       const { events, ...run } = cli;
+
       const json =
         surface === "cli" ? cli : { run: { ...run, nodes: [] }, events };
+
       const raw = vi.fn().mockResolvedValue({ code: 0, json });
 
       const report = await readNativeFaults({
@@ -867,6 +871,7 @@ describe("trusted pinned native reader", () => {
     "does not degrade unsuccessful or summary-only native reads into normal settlement %j",
     async (response) => {
       const raw = vi.fn().mockResolvedValue(response);
+
       const report = await readNativeFaults({
         archon: { raw },
         runId: RUN_ID,
@@ -892,6 +897,7 @@ describe("trusted pinned native reader", () => {
       fire: vi.fn(),
       resume: vi.fn(),
     };
+
     const report = await readNativeFaults({
       archon,
       runId: RUN_ID,

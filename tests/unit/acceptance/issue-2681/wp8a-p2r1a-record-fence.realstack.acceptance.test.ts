@@ -48,6 +48,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await report(db, intake.operationId, 1, unknown)).toMatchObject({
         outcome: "parked",
       });
+
       return intake;
     }
 
@@ -56,6 +57,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         await grant(db, HOSTED_SERVICE_GRANTS);
         const intake = await guardIntake(db, fx.A);
+
         const assignments = [
           "status = 'abandoned'",
           "attempt_count = attempt_count",
@@ -66,7 +68,9 @@ describe.skipIf(!ADMIN_URL)(
           "last_error_code = 'x'",
           "updated_at = now()",
         ];
+
         const got: string[] = [];
+
         for (const who of ["service_role", "postgres"])
           for (const assignment of assignments) {
             await role(db, who === "postgres" ? null : who);
@@ -81,6 +85,7 @@ describe.skipIf(!ADMIN_URL)(
             );
             await role(db, null);
           }
+
         expect(got).toEqual(
           ["service_role", "postgres"].flatMap((who) =>
             assignments.map(
@@ -90,12 +95,14 @@ describe.skipIf(!ADMIN_URL)(
           ),
         );
         await role(db, "service_role");
+
         const inserted = await attempt(
           db,
           `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, amount, currency, idempotency_key, status, kind)
            VALUES ($1, $2, 10300, 'usd', $3, 'queued', 'provider_request')`,
           [fx.A.tenant, intake.donationId, `key-${randomUUID()}`],
         );
+
         await role(db, null);
         expect(refusal(inserted)).toBe(
           "42501 donation_saga_outbox_kind_mismatch",
@@ -108,25 +115,33 @@ describe.skipIf(!ADMIN_URL)(
         const parked = await parkedRow(fx);
         const other = await parkedRow(fx);
         await role(db, null);
+
         const caseId = (
           await db.query(
             "SELECT id FROM public.payment_repair_cases WHERE operation_id = $1",
             [parked.operationId],
           )
         ).rows[0].id as string;
+
         const run = (sql: string, params: unknown[] = []) =>
           attempt(db, sql, params);
+
         const got: Record<string, string> = {};
+
         const second = await run(
           "INSERT INTO public.payment_repair_cases (tenant_id, kind, operation_id, donation_id) VALUES ($1, 'outcome_unknown', $2, $3)",
           [fx.A.tenant, parked.operationId, parked.donationId],
         );
+
         got["a second open case"] = `${second.code} ${second.constraint}`;
+
         const partial = await run(
           "UPDATE public.payment_repair_cases SET resolution = 'abandoned' WHERE id = $1",
           [caseId],
         );
+
         got["a partial resolution"] = `${partial.code} ${partial.constraint}`;
+
         const resolveWith = (reason: string) =>
           run(
             `UPDATE public.payment_repair_cases
@@ -135,6 +150,7 @@ describe.skipIf(!ADMIN_URL)(
               WHERE id = $1`,
             [caseId, reason],
           );
+
         for (const [label, reason] of [
           [
             "a blank reason",
@@ -150,6 +166,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = await resolveWith(reason);
           got[label] = `${r.code} ${r.constraint}`;
         }
+
         for (const [column, value] of [
           ["operation_id", other.operationId],
           ["donation_id", other.donationId],
@@ -161,8 +178,10 @@ describe.skipIf(!ADMIN_URL)(
             `UPDATE public.payment_repair_cases SET ${column} = $2 WHERE id = $1`,
             [caseId, value],
           );
+
           got[`changed ${column}`] = refusal(r);
         }
+
         got["delete an open case"] = refusal(
           await run("DELETE FROM public.payment_repair_cases WHERE id = $1", [
             caseId,
@@ -201,6 +220,7 @@ describe.skipIf(!ADMIN_URL)(
           "change a resolved case": "23514 payment_repair_case_resolved",
           "delete a resolved case": "23514 payment_repair_case_sealed",
         });
+
         const fiveHundred = await run(
           `UPDATE public.payment_repair_cases
               SET resolution = 'retried', resolution_reason = $2, resolved_by = gen_random_uuid(),
@@ -211,6 +231,7 @@ describe.skipIf(!ADMIN_URL)(
             `${" ".repeat(9)}${"y".repeat(500)}${" ".repeat(9)}`,
           ],
         );
+
         expect(fiveHundred.ok, refusal(fiveHundred)).toBe(true);
       }));
 
@@ -226,6 +247,7 @@ describe.skipIf(!ADMIN_URL)(
           "REVOKE INSERT (max_attempts) ON TABLE public.donation_saga_outbox FROM tenant_guard",
         );
         const got: string[] = [];
+
         for (const column of ["first_sent_at", "send_deadline", "parked_at"]) {
           const r = await guardUpdate(
             db,
@@ -233,8 +255,10 @@ describe.skipIf(!ADMIN_URL)(
             `UPDATE public.donation_saga_outbox SET ${column} = now() WHERE id = $1`,
             [intake.operationId],
           );
+
           got.push(`${column}: ${r.code} ${r.message}`);
         }
+
         expect(got).toEqual(
           ["first_sent_at", "send_deadline", "parked_at"].map(
             (column) =>
@@ -272,10 +296,12 @@ describe.skipIf(!ADMIN_URL)(
         await db.query(
           "REVOKE INSERT (max_attempts) ON TABLE public.donation_saga_outbox FROM tenant_guard",
         );
+
         for (const i of [linked, parked, dead, refused, waiting])
           expect(await claim(db, i.operationId)).toMatchObject({
             outcome: "claimed",
           });
+
         const outcomes = [
           (
             await report(db, linked.operationId, 1, {
@@ -289,6 +315,7 @@ describe.skipIf(!ADMIN_URL)(
             .outcome,
           (await report(db, waiting.operationId, 1, notPerformed)).outcome,
         ];
+
         await makeDue(db, waiting.operationId);
         await windowEndsIn(db, waiting.operationId, 60);
         outcomes.push((await claim(db, waiting.operationId)).outcome);
@@ -305,6 +332,7 @@ describe.skipIf(!ADMIN_URL)(
           "closed",
         ]);
         const star: string[] = [];
+
         for (const table of [
           "public.donation_saga_outbox",
           "public.donations",
@@ -314,10 +342,12 @@ describe.skipIf(!ADMIN_URL)(
           star.push(`${table}: ${r.code}`);
           await role(db, null);
         }
+
         expect(star).toEqual([
           "public.donation_saga_outbox: 42501",
           "public.donations: 42501",
         ]);
+
         const bodies = (
           await db.query(
             `SELECT p.oid::regprocedure::text AS f, pg_get_functiondef(p.oid) AS def
@@ -331,9 +361,12 @@ describe.skipIf(!ADMIN_URL)(
               ORDER BY 1`,
           )
         ).rows as { f: string; def: string }[];
+
         expect(bodies).toHaveLength(5);
+
         const problems = bodies.flatMap(({ f, def }) => {
           const code = def.replace(/'(?:[^']|'')*'/g, "''");
+
           return [
             /\bSELECT\s+(?:[a-z_]+\.)?\*/i.test(code) ? `${f}: SELECT *` : null,
             /\bRETURNING\s+(?:[a-z_]+\.)?\*/i.test(code)
@@ -342,6 +375,7 @@ describe.skipIf(!ADMIN_URL)(
             /%ROWTYPE/i.test(code) ? `${f}: %ROWTYPE` : null,
           ].filter(Boolean);
         });
+
         expect(problems).toEqual([]);
       }));
 
@@ -368,6 +402,7 @@ describe.skipIf(!ADMIN_URL)(
           )}`,
         );
         await role(db, null);
+
         for (const [label, sql] of [
           [
             "update",
@@ -383,6 +418,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, null);
         }
+
         expect(got).toEqual([
           "tenant_guard delete: 42501 permission denied for table donation_saga_outbox",
           "authenticated update: 42501 permission denied for table donation_saga_outbox",

@@ -45,6 +45,7 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await lineIntake(db, fx.A, options);
       const pi = paymentIntent();
       await recordReference(db, intake.donationId, pi);
+
       return { intake, pi };
     }
 
@@ -64,6 +65,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const intakeStatus = async (donationId: string) => {
       await role(db, null);
+
       return (
         await db.query("SELECT status FROM public.donations WHERE id = $1", [
           donationId,
@@ -105,9 +107,11 @@ describe.skipIf(!ADMIN_URL)(
     it("C2 (:1137): two events with one success: the second is no_change; one success observation, one staged gift with its lines once, one audit row", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
+
         const { intake, pi } = await paid(fx, {
           lines: [{ amount: 6000 }, { amount: 4300 }],
         });
+
         const e1 = await storeEvent(db, fx.A, succeeded(pi, intake.amount));
         const e2 = await storeEvent(db, fx.A, succeeded(pi, intake.amount));
         expect((await work(db, e1.id)).outcome).toBe("applied");
@@ -131,6 +135,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const a = await paid(fx);
+
         const success = await event(
           fx,
           a.pi,
@@ -138,6 +143,7 @@ describe.skipIf(!ADMIN_URL)(
           2000,
           a.intake,
         );
+
         const olderProcessing = await event(
           fx,
           a.pi,
@@ -145,6 +151,7 @@ describe.skipIf(!ADMIN_URL)(
           1000,
           a.intake,
         );
+
         expect((await work(db, success.id)).outcome).toBe("applied");
         expect(await work(db, olderProcessing.id)).toMatchObject({
           outcome: "stale",
@@ -154,6 +161,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await intakeStatus(a.intake.donationId)).toBe("completed");
 
         const b = await paid(fx);
+
         const failure = await event(
           fx,
           b.pi,
@@ -161,6 +169,7 @@ describe.skipIf(!ADMIN_URL)(
           2000,
           b.intake,
         );
+
         const older = await event(
           fx,
           b.pi,
@@ -168,6 +177,7 @@ describe.skipIf(!ADMIN_URL)(
           1000,
           b.intake,
         );
+
         expect(await work(db, failure.id)).toMatchObject({
           outcome: "applied",
           status: "failed",
@@ -180,6 +190,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const c = await paid(fx);
         const steps: string[] = [];
+
         for (const [type, at] of [
           ["payment_intent.processing", 1000],
           ["payment_intent.payment_failed", 1100],
@@ -189,6 +200,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = await work(db, e.id);
           steps.push(`${r.outcome} ${r.status}`);
         }
+
         expect(steps).toEqual([
           "applied processing",
           "applied failed",
@@ -205,6 +217,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, pi } = await paid(fx);
+
         const failure = await event(
           fx,
           pi,
@@ -212,6 +225,7 @@ describe.skipIf(!ADMIN_URL)(
           5000,
           intake,
         );
+
         const processing = await event(
           fx,
           pi,
@@ -219,6 +233,7 @@ describe.skipIf(!ADMIN_URL)(
           5000,
           intake,
         );
+
         expect((await work(db, failure.id)).status).toBe("failed");
         expect(await work(db, processing.id)).toMatchObject({
           outcome: "stale",
@@ -236,6 +251,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, pi } = await paid(fx);
+
         const failed = await event(
           fx,
           pi,
@@ -243,6 +259,7 @@ describe.skipIf(!ADMIN_URL)(
           100,
           intake,
         );
+
         expect(await work(db, failed.id)).toMatchObject({
           outcome: "applied",
           status: "failed",
@@ -258,6 +275,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].donor_id,
         ).toBeNull();
+
         const later = await event(
           fx,
           pi,
@@ -265,6 +283,7 @@ describe.skipIf(!ADMIN_URL)(
           200,
           intake,
         );
+
         const done = await work(db, later.id);
         expect(done).toMatchObject({ outcome: "applied", status: "completed" });
         rows = await moneyRows(db, fx.A.tenant);
@@ -278,6 +297,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(done.donor_id).toEqual(expect.any(String));
 
         const second = await paid(fx);
+
         const canceled = await event(
           fx,
           second.pi,
@@ -285,11 +305,13 @@ describe.skipIf(!ADMIN_URL)(
           100,
           second.intake,
         );
+
         expect(await work(db, canceled.id)).toMatchObject({
           outcome: "applied",
           effect: "canceled",
           status: "failed",
         });
+
         const again = await event(
           fx,
           second.pi,
@@ -297,9 +319,11 @@ describe.skipIf(!ADMIN_URL)(
           300,
           second.intake,
         );
+
         expect(await work(db, again.id)).toMatchObject({
           outcome: "no_change",
         });
+
         const processing = await event(
           fx,
           second.pi,
@@ -307,6 +331,7 @@ describe.skipIf(!ADMIN_URL)(
           400,
           second.intake,
         );
+
         expect(await work(db, processing.id)).toMatchObject({
           outcome: "stale",
         });
@@ -318,6 +343,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const fee = await feeFund(db, fx.A);
         const worker = await missionary(db, fx.A);
+
         const { intake, pi } = await paid(fx, {
           lines: [
             { amount: 5000 },
@@ -325,6 +351,7 @@ describe.skipIf(!ADMIN_URL)(
             { fund: fee, fee: true, amount: 300 },
           ],
         });
+
         const e = await storeEvent(db, fx.A, succeeded(pi, intake.amount));
         const r = await work(db, e.id);
         const rows = await moneyRows(db, fx.A.tenant);
@@ -348,6 +375,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         await role(db, null);
+
         const lines = (
           await db.query(
             `SELECT line_number, fund_id, missionary_id, is_fee_cover, amount
@@ -355,12 +383,14 @@ describe.skipIf(!ADMIN_URL)(
             [intake.donationId],
           )
         ).rows;
+
         expect(
           rows.allocations.map(({ staged_gift_id, intake_format, ...a }) => {
             expect([staged_gift_id, intake_format]).toEqual([
               r.staged_gift_id,
               "line_based",
             ]);
+
             return a;
           }),
         ).toEqual(lines);
@@ -385,11 +415,13 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         const single = await paid(fx);
+
         const s = await storeEvent(
           db,
           fx.A,
           succeeded(single.pi, single.intake.amount),
         );
+
         await work(db, s.id);
         await role(db, null);
         expect(
@@ -406,6 +438,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const { intake, pi } = await paid(fx);
+
         const applied = await event(
           fx,
           pi,
@@ -413,6 +446,7 @@ describe.skipIf(!ADMIN_URL)(
           2000,
           intake,
         );
+
         const stale = await event(
           fx,
           pi,
@@ -420,6 +454,7 @@ describe.skipIf(!ADMIN_URL)(
           1000,
           intake,
         );
+
         const contradicted = await event(
           fx,
           pi,
@@ -427,7 +462,9 @@ describe.skipIf(!ADMIN_URL)(
           3000,
           intake,
         );
+
         const outcomes: Record<string, unknown>[] = [];
+
         for (const e of [applied, stale, contradicted] as StoredEvent[])
           outcomes.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
         expect(outcomes.map((o) => `${o.outcome} ${o.reason ?? ""}`)).toEqual([
@@ -437,6 +474,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         const before = digest(await moneyRows(db, fx.A.tenant));
         const again: Record<string, unknown>[] = [];
+
         for (const e of [applied, stale, contradicted] as StoredEvent[])
           again.push(coreOutcome(await core(db, fx.A.tenant, e.id)));
         expect(again).toEqual([

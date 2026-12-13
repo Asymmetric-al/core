@@ -17,6 +17,7 @@ const NAME_CONTROL = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
 
 export function isAcceptableName(value: string): boolean {
   const codePoints = [...value].length;
+
   return (
     codePoints >= 1 &&
     codePoints <= NAME_MAX_CODE_POINTS &&
@@ -129,6 +130,7 @@ export interface SitesRpcClient {
 
 export function siteError(code: SiteErrorCode): NextResponse {
   const { status, text } = SITE_ERRORS[code];
+
   return NextResponse.json({ error: text, code }, { status });
 }
 
@@ -145,6 +147,7 @@ export async function sitesFailure(
     requestId,
     500,
   );
+
   return siteError("SITES_UNAVAILABLE");
 }
 
@@ -155,11 +158,15 @@ export async function commandRefusal(
   requestId: string,
 ): Promise<NextResponse> {
   const staffRefusal = databaseStaffRefusal(error);
+
   if (staffRefusal) return staffRefusal;
   const code = typeof error.code === "string" ? error.code : null;
+
   if (code === "42501") return siteError("NOT_PERMITTED");
   const refusal = code === null ? undefined : refusals[code];
+
   if (refusal) return siteError(refusal);
+
   return sitesFailure(operation, code, requestId);
 }
 
@@ -174,10 +181,13 @@ export function siteFromCommand(
   tenantId: string,
 ): SiteCommandSummary | null {
   const parsed = siteCommandRowSchema.safeParse(data);
+
   if (!parsed.success || !sameTenant(parsed.data.tenant_id, tenantId)) {
     return null;
   }
+
   const { id, name, is_default, status, primary_domain } = parsed.data;
+
   return { id, name, is_default, status, primary_domain };
 }
 
@@ -186,11 +196,14 @@ export function siteIdentityFromCommand(
   tenantId: string,
 ): SiteSummary | null {
   const parsed = siteIdentityCommandRowSchema.safeParse(data);
+
   if (!parsed.success || !sameTenant(parsed.data.tenant_id, tenantId)) {
     return null;
   }
+
   const { id, name, is_default, status, primary_domain, footer_credit } =
     parsed.data;
+
   return { id, name, is_default, status, primary_domain, footer_credit };
 }
 
@@ -199,9 +212,11 @@ export function brandFromCommand(
   tenantId: string,
 ): { display_name: string } | null {
   const parsed = brandCommandRowSchema.safeParse(data);
+
   if (!parsed.success || !sameTenant(parsed.data.tenant_id, tenantId)) {
     return null;
   }
+
   return { display_name: parsed.data.display_name };
 }
 
@@ -211,25 +226,33 @@ export async function readBody<T extends Record<string, unknown>>(
   nameField?: keyof T,
 ): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
   let raw: unknown;
+
   try {
     raw = await ensureJsonBody(request);
   } catch (error) {
     const status = error instanceof ApiHttpError ? error.status : 400;
+
     const message =
       error instanceof ApiHttpError ? error.message : "Invalid JSON body";
+
     return {
       ok: false,
       response: NextResponse.json({ error: message }, { status }),
     };
   }
+
   const parsed = schema.safeParse(raw);
+
   if (!parsed.success) {
     return { ok: false, response: siteError("INVALID_REQUEST") };
   }
+
   const name = nameField === undefined ? undefined : parsed.data[nameField];
+
   if (typeof name === "string" && !isAcceptableName(name)) {
     return { ok: false, response: siteError("INVALID_NAME") };
   }
+
   return { ok: true, data: parsed.data };
 }
 
@@ -239,6 +262,7 @@ export function withNoStore<Args extends unknown[], Result extends Response>(
   return async (...args: Args) => {
     const response = await handler(...args);
     response.headers.set("Cache-Control", "no-store");
+
     return response;
   };
 }

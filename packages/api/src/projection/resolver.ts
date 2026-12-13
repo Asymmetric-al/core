@@ -15,6 +15,7 @@ export function resolveProjection<
       auth: snapshot(input.auth) as ProjectionInput["auth"],
       scope: scopeSnapshot(input.scope),
     };
+
     if (
       !qualified(input) ||
       input.auth.kind !== "human" ||
@@ -22,10 +23,12 @@ export function resolveProjection<
     )
       return { kind: "refused" };
     const { policies } = input;
+
     if (
       !dataObject(policies) ||
       !["surface", "recordType", "get"].every((key) => {
         const descriptor = Object.getOwnPropertyDescriptor(policies, key);
+
         return descriptor && "value" in descriptor;
       }) ||
       policies.surface !== input.surface ||
@@ -35,12 +38,15 @@ export function resolveProjection<
     )
       return { kind: "refused" };
     const removed = new Set<string>();
+
     if (!subtract(input, removed)) return { kind: "refused" };
     const projection: Record<string, unknown> = {};
+
     for (const key of Object.keys(input.row)) {
       if (!removed.has(key) && admits(policies, key, input.auth))
         projection[key] = input.row[key];
     }
+
     return { kind: "allowed", projection: projection as Partial<Row> };
   } catch {
     return { kind: "refused" };

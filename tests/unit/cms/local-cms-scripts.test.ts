@@ -30,6 +30,7 @@ it("leaves seeded tenant identity intact and selects only ordinary funds", () =>
   expect(seed).toMatch(
     /INSERT INTO public\.tenants[\s\S]*?ON CONFLICT \(id\) DO NOTHING;/,
   );
+
   for (const source of [
     seed,
     fs.readFileSync("scripts/cms/verify-local.mjs", "utf8"),
@@ -103,6 +104,7 @@ describe("local CMS setup scripts", () => {
         nodeVersion,
       ).not.toThrow();
     }
+
     expect(() =>
       assertPayloadRuntimeRequirements({
         nodeVersion: "24.11.1",
@@ -125,6 +127,7 @@ describe("local CMS setup scripts", () => {
         "utf8",
       ),
     );
+
     expect(payloadManifest.engines.node).toBe(PAYLOAD_V4_NODE_RANGE);
   });
 
@@ -179,6 +182,7 @@ describe("local CMS setup scripts", () => {
 
   it("builds valid local Lexical and layout seed payloads", () => {
     const richText = createLexicalRichText("Local content");
+
     const layout = createLocalPageLayout({
       headline: "Local CMS Home",
       mediaId: "media_1",
@@ -244,6 +248,7 @@ describe("local CMS script loopback target refusal (WP6 part 2a, W6-R11)", () =>
         binPath,
         `@echo off\r\n"${process.execPath}" "${driverPath}" %*\r\n`,
       );
+
       return { psqlBin: binPath, calledPath };
     }
 
@@ -253,6 +258,7 @@ describe("local CMS script loopback target refusal (WP6 part 2a, W6-R11)", () =>
       `#!/usr/bin/env sh\nexec "${process.execPath}" "${driverPath}" "$@"\n`,
       { mode: 0o755 },
     );
+
     return { psqlBin: binPath, calledPath };
   }
 
@@ -263,6 +269,7 @@ describe("local CMS script loopback target refusal (WP6 part 2a, W6-R11)", () =>
       path.resolve("tests/unit/scripts/release/fixtures/ca/ca.crt"),
       caPath,
     );
+
     const result = spawnSync(
       process.execPath,
       [path.resolve("scripts/cms/seed-local.mjs")],
@@ -286,6 +293,7 @@ describe("local CMS script loopback target refusal (WP6 part 2a, W6-R11)", () =>
 
   it("refuses a hosted database URL in scripts/cms/verify-local.mjs before any connection", () => {
     const { psqlBin, calledPath } = createFakePsql();
+
     const result = spawnSync(
       process.execPath,
       [path.resolve("scripts/cms/verify-local.mjs")],

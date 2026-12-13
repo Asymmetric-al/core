@@ -36,6 +36,7 @@ async function fetchCrmTablePreferences({
   signal: AbortSignal;
 }) {
   const params = new URLSearchParams({ tableId });
+
   const response = await ownApiFetch(
     `/api/admin/crm/table-preferences?${params}`,
     {
@@ -147,14 +148,17 @@ export function useSaveCrmViewSettings(tableId: string) {
       saveCrmTablePreferencePatch({ tableId, patch }),
     onMutate: async (patch) => {
       await queryClient.cancelQueries({ queryKey });
+
       const previous =
         queryClient.getQueryData<CrmTablePreferencesResponse>(queryKey);
+
       if (previous) {
         queryClient.setQueryData<CrmTablePreferencesResponse>(
           queryKey,
           applyCrmTablePreferencePatch(previous, patch),
         );
       }
+
       return { previous };
     },
     onError: (_error, _variables, context) => {
@@ -240,14 +244,17 @@ export function useSaveCrmRowActionPin(tableId: string) {
       saveCrmRowActionPin({ tableId, pinnedActionId }),
     onMutate: async (pinnedActionId) => {
       await queryClient.cancelQueries({ queryKey });
+
       const previous =
         queryClient.getQueryData<CrmTablePreferencesResponse>(queryKey);
+
       if (previous) {
         queryClient.setQueryData<CrmTablePreferencesResponse>(
           queryKey,
           applyCrmRowActionPin(previous, pinnedActionId),
         );
       }
+
       return { previous };
     },
     onError: (_error, _variables, context) => {

@@ -73,24 +73,31 @@ function createCappedClient(tables: Record<string, Row[]>) {
     },
     { cap: POSTGREST_MAX_ROWS },
   );
+
   const answer = (name: string, rows: readonly Row[]) =>
     new StrictTableQuery(name, rows, { cap: POSTGREST_MAX_ROWS });
+
   return {
     rpc(name: string, args?: Row) {
       if (name === "missionary_own_workspace_record") {
         return strict.from("missionaries");
       }
+
       if (name === "missionary_own_partners") {
         const all = tables.donors ?? [];
         const offset = typeof args?.p_offset === "number" ? args.p_offset : 0;
+
         const limit =
           typeof args?.p_limit === "number" ? args.p_limit : all.length;
+
         return answer(name, all.slice(offset, offset + limit));
       }
+
       if (name === "missionary_own_donor_activities") {
         const ids = Array.isArray(args?.p_donor_ids)
           ? (args.p_donor_ids as string[])
           : [];
+
         return answer(
           name,
           (tables.donor_activities ?? []).filter((row) =>
@@ -98,18 +105,23 @@ function createCappedClient(tables: Record<string, Row[]>) {
           ),
         );
       }
+
       if (name === "missionary_posted_effective_lines") {
         return answer(name, []);
       }
+
       if (name === "missionary_own_tasks") {
         return strict.from("missionary_tasks");
       }
+
       if (name === "missionary_own_legacy_adjustments") {
         return answer(name, tables.contribution_adjustments ?? []);
       }
+
       if (name === "missionary_own_legacy_gifts") {
         return this.from("donations");
       }
+
       throw new Error(`Unexpected RPC ${name}`);
     },
     from: (table: string) => strict.from(table),
@@ -217,6 +229,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     expect(Object.hasOwn(partner, "giving_preferences")).toBe(false);
 
     const serialized = JSON.stringify(partner);
+
     for (const forbidden of [
       "CONFIDENTIAL_PASTORAL_CARE_NOTE",
       "SENSITIVE_SECURITY_TAG",
@@ -266,6 +279,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
     );
 
     expect(PARTNER_EXPORT_COLUMNS.length).toBeGreaterThan(0);
+
     for (const column of PARTNER_EXPORT_COLUMNS) {
       expect(allowedExportFields.has(column.fieldKey)).toBe(true);
     }
@@ -305,6 +319,7 @@ describe("Audit 2 H-2: missionary partner projection and CSV export respect mani
 
     expect(headerLine).toBe('"Avatar URL"');
     expect(rowLine).toBe('"https://cdn.example.test/ada.png"');
+
     for (const forbidden of [
       "Ada Lovelace",
       "ada@example.test",

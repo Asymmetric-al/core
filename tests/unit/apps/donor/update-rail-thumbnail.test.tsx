@@ -55,6 +55,7 @@ describe("UpdateRailThumbnail", () => {
         initials="SJ"
       />,
     );
+
     expect(container.querySelector("img")?.getAttribute("src")).toContain(
       "photo-author",
     );

@@ -50,25 +50,31 @@ export function ConversationAssigneeMenu({
   const currentAgentId = useCurrentSupportAgentId();
   const assign = useAssignSupportConversation();
   const roundRobin = useApplyRoundRobinAssignment();
+
   const handleRoundRobin = async () => {
     try {
       const next = await roundRobin.mutateAsync({
         conversationId: conversation.id,
         authorAgentId: currentAgentId ?? undefined,
       });
+
       if (!next) toast.info("No other agent is available.");
     } catch (error) {
       toastSupportWriteFailure(error, ASSIGN_FAILED);
     }
   };
+
   const reportAssignFailure = useEffectEvent((error: Error) =>
     toastSupportWriteFailure(error, ASSIGN_FAILED),
   );
+
   useEffect(() => {
     if (assign.error) reportAssignFailure(assign.error);
   }, [assign.error]);
+
   const assignTo = (assigneeAgentId: string | null) =>
     assign.mutate({ conversationId: conversation.id, assigneeAgentId });
+
   const held = assign.heldFor({
     conversationId: conversation.id,
     assigneeAgentId: null,

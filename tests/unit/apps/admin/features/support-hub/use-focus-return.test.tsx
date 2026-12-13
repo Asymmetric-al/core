@@ -13,6 +13,7 @@ afterEach(() => {
 
 function Detail({ active }: { active: boolean }) {
   useFocusReturn(active);
+
   return null;
 }
 
@@ -61,6 +62,7 @@ describe("useFocusReturn", () => {
 function Pane({ recordKey }: { recordKey: string }) {
   const container = React.useRef<HTMLDivElement | null>(null);
   useFocusReturn(true, { key: recordKey, container });
+
   return (
     <div ref={container}>
       <button type="button">Close</button>
@@ -72,6 +74,7 @@ function button(name: string) {
   const element = document.createElement("button");
   element.textContent = name;
   document.body.appendChild(element);
+
   return element;
 }
 

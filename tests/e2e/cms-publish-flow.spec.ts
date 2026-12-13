@@ -18,9 +18,11 @@ import {
 async function deleteNavigationDirectly(id: string | number) {
   const connectionString =
     process.env.PAYLOAD_DATABASE_URI || process.env.DATABASE_URL;
+
   if (!connectionString) return;
   const client = new pg.Client({ connectionString });
   await client.connect();
+
   try {
     await client.query("delete from cms.navigation where id = $1", [
       String(id),
@@ -72,6 +74,7 @@ test.describe("@cms CMS publish flow guards", () => {
       const originalLabel = `Publish dialog guard ${stamp}`;
       const unsavedLabel = `Unsaved dialog edit ${stamp}`;
       const siteId = await siteOf(page, adminBaseURL);
+
       const created = await page.request.post(
         `${adminBaseURL}/web-studio/api/navigation`,
         {
@@ -83,10 +86,13 @@ test.describe("@cms CMS publish flow guards", () => {
           },
         },
       );
+
       expect(created.status(), await created.text()).toBe(201);
+
       const createdBody = (await created.json()) as {
         doc: { id: string; updatedAt: string };
       };
+
       documentId = String(createdBody.doc.id);
       const originalUpdatedAt = createdBody.doc.updatedAt;
 
@@ -163,11 +169,14 @@ test.describe("@cms CMS publish flow guards", () => {
       const saveRequests: string[] = [];
       page.on("request", (request) => {
         const url = new URL(request.url());
+
         if (url.pathname !== `/web-studio/api/navigation/${documentId}`) {
           return;
         }
+
         const method = request.method();
         const override = request.headers()["x-payload-http-method-override"];
+
         if (method === "PATCH" || (method === "POST" && override !== "GET")) {
           saveRequests.push(`${method} ${url.pathname}`);
         }
@@ -186,6 +195,7 @@ test.describe("@cms CMS publish flow guards", () => {
       const publishDialog = page.getByRole("dialog", {
         name: /Publish navigation/i,
       });
+
       await expect(publishDialog).toBeVisible();
       await publishDialog.getByRole("button", { name: "Publish now" }).click();
       await expect(publishDialog).toHaveCount(0);
@@ -198,11 +208,14 @@ test.describe("@cms CMS publish flow guards", () => {
       const afterPublishRes = await page.request.get(
         `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
       );
+
       expect(afterPublishRes.ok()).toBe(true);
+
       const afterPublishDoc = (await afterPublishRes.json()) as {
         label: string;
         updatedAt: string;
       };
+
       expect(afterPublishDoc.label).toBe(originalLabel);
       expect(afterPublishDoc.updatedAt).toBe(originalUpdatedAt);
 
@@ -212,9 +225,11 @@ test.describe("@cms CMS publish flow guards", () => {
       ).toBeVisible();
 
       await publishButton.click();
+
       const modifiedPublishDialog = page.getByRole("dialog", {
         name: /Publish navigation/i,
       });
+
       await expect(modifiedPublishDialog).toBeVisible();
       await expect(
         modifiedPublishDialog.getByRole("button", { name: "Publish now" }),
@@ -236,9 +251,11 @@ test.describe("@cms CMS publish flow guards", () => {
       ).toBeVisible();
 
       await withdrawButton.click();
+
       const withdrawDialog = page.getByRole("dialog", {
         name: /Withdraw from site/i,
       });
+
       await expect(withdrawDialog).toBeVisible();
       await withdrawDialog
         .getByLabel("Reason")
@@ -259,11 +276,14 @@ test.describe("@cms CMS publish flow guards", () => {
       const afterWithdrawRes = await page.request.get(
         `${adminBaseURL}/web-studio/api/navigation/${documentId}?depth=0`,
       );
+
       expect(afterWithdrawRes.ok()).toBe(true);
+
       const afterWithdrawDoc = (await afterWithdrawRes.json()) as {
         label: string;
         updatedAt: string;
       };
+
       expect(afterWithdrawDoc.label).toBe(originalLabel);
       expect(afterWithdrawDoc.updatedAt).toBe(originalUpdatedAt);
     } finally {
@@ -277,6 +297,7 @@ test.describe("@cms CMS publish flow guards", () => {
           await deleteNavigationDirectly(documentId);
         }
       }
+
       await page.request
         .post(`${adminBaseURL}/api/auth/signout`, {
           headers: { Origin: new URL(adminBaseURL).origin },

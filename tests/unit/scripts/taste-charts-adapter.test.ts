@@ -15,15 +15,19 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyTasteChartCompatibility } from "../../../scripts/lib/taste-charts-adapter.mjs";
 
 const repo = process.cwd();
+
 const fixturePath = path.join(
   repo,
   "tests/fixtures/managed-skill-refresh/design-taste-frontend/assets/charts.js.raw",
 );
+
 const canonicalPath = path.join(
   repo,
   "docs/ai/skills/design-taste-frontend/assets/charts.js",
 );
+
 const roots: string[] = [];
+
 const hash = (content: string) =>
   createHash("sha256").update(content).digest("hex");
 
@@ -34,6 +38,7 @@ async function fixture() {
   await mkdir(path.join(root, "assets"));
   const file = path.join(root, "assets/charts.js");
   await cp(fixturePath, file);
+
   return { root, file };
 }
 
@@ -87,12 +92,14 @@ describe("reviewed Taste chart refresh repair", () => {
     async (kind) => {
       const { root, file } = await fixture();
       const raw = await readFile(file, "utf8");
+
       const changed =
         kind === "upstream drift"
           ? raw.replace("function ring(", "function unreviewedRing(")
           : (await readFile(canonicalPath, "utf8")) +
             "\n// mixed stale copy\n" +
             raw;
+
       expect(changed).not.toBe(raw);
       await writeFile(file, changed);
       await expect(applyTasteChartCompatibility(root)).rejects.toThrow(

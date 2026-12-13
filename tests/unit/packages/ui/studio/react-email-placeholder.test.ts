@@ -70,6 +70,7 @@ function createEmptyEmailEditor() {
   editor.view.dispatch(
     editor.state.tr.setSelection(new AllSelection(editor.state.doc)),
   );
+
   return { editor, element };
 }
 
@@ -184,13 +185,16 @@ describe("revealEmptyPlaceholders", () => {
     function lightMutedForeground(): string {
       const root = globalsCss.match(/:root\s*\{([\s\S]*?)\n\}/);
       const value = root?.[1]?.match(/--muted-foreground:\s*([^;]+);/)?.[1];
+
       if (!value) throw new Error("light --muted-foreground not found");
+
       return value.trim();
     }
 
     // OKLCH to WCAG relative luminance (via OKLab and linear sRGB).
     function luminance(oklch: string): number {
       const parts = oklch.match(/oklch\(([\d.]+)\s+([\d.]+)\s+([\d.]+)\)/);
+
       if (!parts) throw new Error(`not an oklch colour: ${oklch}`);
       const [l, c, h] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
       const a = c * Math.cos((h * Math.PI) / 180);
@@ -202,6 +206,7 @@ describe("revealEmptyPlaceholders", () => {
       const g = -1.2684380046 * l_ + 2.6097574011 * m_ - 0.3413193965 * s_;
       const bl = -0.0041960863 * l_ - 0.7034186147 * m_ + 1.707614701 * s_;
       const clamp = (v: number) => Math.min(1, Math.max(0, v));
+
       return 0.2126 * clamp(r) + 0.7152 * clamp(g) + 0.0722 * clamp(bl);
     }
 
@@ -211,6 +216,7 @@ describe("revealEmptyPlaceholders", () => {
       const pinned = EMAIL_PROMPT_CLASSES.match(
         /\[&_p\.is-email-prompt\]:\[--muted-foreground:([^\]]+)\]/,
       )?.[1];
+
       expect(pinned?.replaceAll("_", " ")).toBe(lightMutedForeground());
       expect(EMAIL_PROMPT_CLASSES).toContain(
         "[&_p.is-email-prompt]:before:text-muted-foreground",

@@ -11,6 +11,7 @@ import {
 
 const signingKey = Buffer.from("local-resend-signing-fixture-no-provider");
 const secret = `whsec_${signingKey.toString("base64")}`;
+
 const payload = JSON.stringify({
   type: "email.received",
   created_at: "2026-10-22T12:00:00.000Z",
@@ -19,9 +20,11 @@ const payload = JSON.stringify({
 
 function signedHeaders(timestamp = Math.floor(Date.now() / 1_000)) {
   const id = "msg_local_fixture";
+
   const signature = createHmac("sha256", signingKey)
     .update(`${id}.${timestamp}.${payload}`)
     .digest("base64");
+
   return {
     "svix-id": id,
     "svix-timestamp": String(timestamp),
@@ -59,6 +62,7 @@ describe("real Resend SDK security boundaries", () => {
     "rejects a webhook with a tampered %s",
     (field) => {
       const headers = signedHeaders();
+
       const result = verifyResendWebhookSignature({
         apiKey: "re_local_fixture",
         secret,
@@ -78,6 +82,7 @@ describe("real Resend SDK security boundaries", () => {
             : {}),
         },
       });
+
       expect(result).toMatchObject({
         success: false,
         errorCode: RESEND_ERROR_CODES.WEBHOOK_SIGNATURE_INVALID,
@@ -93,6 +98,7 @@ describe("real Resend SDK security boundaries", () => {
       payload,
       headers: signedHeaders(Math.floor(Date.now() / 1_000) - 600),
     });
+
     expect(result).toMatchObject({
       success: false,
       errorCode: RESEND_ERROR_CODES.WEBHOOK_SIGNATURE_INVALID,
@@ -114,10 +120,12 @@ describe("real Resend SDK security boundaries", () => {
     " email_local_fixture ",
   ])("rejects dot-segment inbound ID %s before fetch", async (emailId) => {
     const email = await getReceivedEmail("re_local_fixture", emailId);
+
     const attachments = await listReceivedEmailAttachments(
       "re_local_fixture",
       emailId,
     );
+
     expect(email).toMatchObject({
       success: false,
       errorCode: RESEND_ERROR_CODES.VALIDATION_ERROR,

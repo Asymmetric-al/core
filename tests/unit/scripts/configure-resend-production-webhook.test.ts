@@ -20,6 +20,7 @@ import {
 
 function makeResponse(body: unknown, init: { status?: number } = {}) {
   const status = init.status ?? 200;
+
   return {
     ok: status >= 200 && status < 300,
     status,
@@ -35,6 +36,7 @@ function makeFetch(routes: Record<string, unknown[]>) {
     const method = init.method ?? "GET";
     const key = `${method} ${parsed.pathname}`;
     const bodies = routes[key];
+
     if (!bodies || bodies.length === 0) {
       throw new Error(`Unexpected request: ${key}`);
     }
@@ -49,6 +51,7 @@ function makeFetch(routes: Record<string, unknown[]>) {
     });
 
     const body = bodies.shift();
+
     return makeResponse(body);
   };
 
@@ -170,6 +173,7 @@ describe("configureResendWebhook", () => {
     const { fetchImpl, calls } = makeFetch({
       "GET /webhooks": [{ object: "list", data: [] }],
     });
+
     const result = await configureResendWebhook({
       apiKey: "re_test",
       dryRun: true,
@@ -190,6 +194,7 @@ describe("configureResendWebhook", () => {
   it("creates a missing webhook and exports the returned signing secret", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "resend-webhook-test-"));
     const githubEnvPath = path.join(dir, "github-env");
+
     const { fetchImpl, calls } = makeFetch({
       "GET /webhooks": [{ object: "list", data: [] }],
       "POST /webhooks": [

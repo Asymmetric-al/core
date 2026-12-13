@@ -65,6 +65,7 @@ afterEach(() => {
 function renderListHook() {
   const wrapper = ({ children }: { children: ReactNode }) =>
     createElement(QueryProvider, null, children);
+
   return renderHook(() => useAdminContributions(), { wrapper });
 }
 
@@ -137,10 +138,12 @@ describe("useAdminContributions", () => {
     let call = 0;
     fetchMock.mockImplementation(async () => {
       call += 1;
+
       const ids = Array.from(
         { length: ADMIN_CONTRIBUTIONS_PAGE_SIZE },
         (_, index) => `p${call}-${index}`,
       );
+
       return okJson(page(ids, { hasMore: true, nextCursor: `c${call}` }));
     });
 

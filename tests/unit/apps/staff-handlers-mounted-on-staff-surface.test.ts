@@ -33,8 +33,11 @@ import {
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const APPS = ["admin", "donor", "missionary"] as const;
+
 type App = (typeof APPS)[number];
+
 type RoleClass = "staff" | "donor" | "missionary";
+
 const EXT = [".ts", ".tsx", ".js", ".mjs"];
 
 const CROSS_SURFACE_MEDIA_ROUTES = new Set([
@@ -45,7 +48,9 @@ const CROSS_SURFACE_MEDIA_ROUTES = new Set([
 function proxyClass(app: App): RoleClass {
   const text = readFileSync(join(root, `apps/${app}/proxy.ts`), "utf8");
   const match = text.match(/roleClass:\s*["'](staff|donor|missionary)["']/);
+
   if (!match) throw new Error(`apps/${app}/proxy.ts names no role class`);
+
   return match[1] as RoleClass;
 }
 
@@ -56,25 +61,32 @@ function holdable(roleClass: RoleClass): Set<string> {
       ? subject.startsWith("staff:") || subject === "tenant_admin"
       : subject === `member:${roleClass}`,
   );
+
   const capabilities = new Set<string>();
+
   for (const subject of subjects)
     for (const bundle of ROLE_DEFAULT_BUNDLES[
       subject as keyof typeof ROLE_DEFAULT_BUNDLES
     ])
       for (const capability of CAPABILITY_BUNDLES[bundle])
         capabilities.add(capability);
+
   return capabilities;
 }
 
 function exportTarget(value: unknown): string | null {
   if (typeof value === "string") return value;
+
   if (value && typeof value === "object") {
     const conditions = value as Record<string, unknown>;
+
     for (const key of ["import", "default", "require", "types"]) {
       const target = exportTarget(conditions[key]);
+
       if (target) return target;
     }
   }
+
   return null;
 }
 
@@ -82,19 +94,24 @@ const packages = new Map<
   string,
   { dir: string; exports: Map<string, string> }
 >();
+
 for (const manifest of globSync("packages/*/package.json", { cwd: root })) {
   const json = JSON.parse(readFileSync(join(root, manifest), "utf8")) as {
     name?: string;
     exports?: Record<string, unknown> | string;
   };
+
   if (!json.name) continue;
   const exports = new Map<string, string>();
+
   if (typeof json.exports === "string") exports.set(".", json.exports);
   else
     for (const [key, value] of Object.entries(json.exports ?? {})) {
       const target = exportTarget(value);
+
       if (target) exports.set(key, target);
     }
+
   packages.set(json.name, { dir: dirname(manifest), exports });
 }
 
@@ -109,28 +126,37 @@ function resolveFile(base: string): string | null {
       existsSync(join(root, candidate))
     )
       return candidate.replaceAll("\\", "/");
+
   return null;
 }
 
 function resolveImport(from: string, specifier: string): string | null {
   if (specifier.startsWith("."))
     return resolveFile(join(dirname(from), specifier));
+
   if (specifier.startsWith("@/")) {
     const app = from.match(/^apps\/([^/]+)\//)?.[1];
+
     return app ? resolveFile(join("apps", app, specifier.slice(2))) : null;
   }
+
   const parts = specifier.split("/");
+
   const name = specifier.startsWith("@")
     ? parts.slice(0, 2).join("/")
     : parts[0]!;
+
   const pkg = packages.get(name);
+
   if (!pkg) return null;
   const target = pkg.exports.get("." + specifier.slice(name.length));
+
   return target ? resolveFile(join(pkg.dir, target)) : null;
 }
 
 function importsOf(file: string): string[] {
   const text = readFileSync(join(root, file), "utf8");
+
   return [...text.matchAll(/(?:import|export)\s[^;]*?from\s+["']([^"']+)["']/g)]
     .filter((m) => !/^(?:import|export)\s+type\s/.test(m[0]))
     .map((m) => resolveImport(file, m[1]!))
@@ -141,10 +167,13 @@ function importsOf(file: string): string[] {
 function handlerSources(route: string): string[] {
   const seen = new Set([route]);
   let level = [route];
+
   for (let depth = 0; depth < 2; depth++) {
     level = level.flatMap(importsOf).filter((f) => !seen.has(f));
+
     for (const f of level) seen.add(f);
   }
+
   return [...seen];
 }
 
@@ -161,18 +190,23 @@ const DEFINES_CHECKS = (file: string) =>
 function requirements(files: string[]) {
   const capabilities = new Set<string>();
   let administrator = false;
+
   for (const file of files) {
     if (DEFINES_CHECKS(file)) continue;
+
     const text = readFileSync(join(root, file), "utf8").replace(
       /function\s+(?:requireTenantAdministrator|isTenantAdministrator|requireCapability|hasContextCapability)\s*\(/g,
       "function definition(",
     );
+
     for (const m of text.matchAll(
       /(?:requireCapability|hasContextCapability)\(\s*[\w.]+\s*,\s*["']([^"']+)["']/g,
     ))
       capabilities.add(m[1]!);
+
     for (const m of text.matchAll(/\bcapability:\s*["']([^"']+)["']/g))
       capabilities.add(m[1]!);
+
     if (
       /requireTenantAdministrator\(|isTenantAdministrator\(|tenantAdministrator:\s*true/.test(
         text,
@@ -180,20 +214,24 @@ function requirements(files: string[]) {
     )
       administrator = true;
   }
+
   return { capabilities, administrator };
 }
 
 function unreachableChecks() {
   const findings: string[] = [];
+
   for (const app of APPS) {
     const roleClass = proxyClass(app);
     const canHold = holdable(roleClass);
+
     for (const route of globSync(`apps/${app}/app/**/route.{ts,tsx}`, {
       cwd: root,
     }).map((p) => p.replaceAll("\\", "/"))) {
       const { capabilities, administrator } = requirements(
         handlerSources(route),
       );
+
       if (
         CROSS_SURFACE_MEDIA_ROUTES.has(route) &&
         !administrator &&
@@ -202,16 +240,19 @@ function unreachableChecks() {
       )
         continue;
       const beyond = [...capabilities].filter((c) => !canHold.has(c));
+
       if (beyond.length > 0)
         findings.push(
           `${route} (${roleClass}) requires ${beyond.sort().join(", ")}`,
         );
+
       if (administrator && roleClass !== "staff")
         findings.push(
           `${route} (${roleClass}) requires the tenant-administrator flag`,
         );
     }
   }
+
   return findings.sort();
 }
 
@@ -232,9 +273,11 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
       "packages/graphql/index.ts",
       "packages/graphql/handler.ts",
     ]);
+
     const routes = globSync("apps/*/app/**/route.{ts,tsx,js,mjs}", {
       cwd: root,
     }).map((p) => p.replaceAll("\\", "/"));
+
     expect(routes.length).toBeGreaterThan(100);
     expect(
       routes
@@ -271,6 +314,7 @@ describe("staff handlers are mounted on the staff surface (AL-2675 F9)", () => {
     expect(
       existsSync(join(root, "apps/admin/app/api/media/[assetId]/route.ts")),
     ).toBe(true);
+
     for (const route of CROSS_SURFACE_MEDIA_ROUTES) {
       expect(existsSync(join(root, route))).toBe(true);
       const sources = handlerSources(route);

@@ -22,6 +22,7 @@ const MAIL_POLICIES_ADDED_IN_20261229010000 = [
   "email_send_logs",
   "tenant_email_settings",
 ];
+
 export const REVIEW_LATER = [
   ...MAIL_POLICIES_ADDED_IN_20261229010000.map(
     (table) => `NO_POLICY_UNLISTED|${table}|`,
@@ -40,6 +41,7 @@ export const REVIEW_LATER = [
 export function reviewKey(failure: GateFailure) {
   if (failure.function) return `${failure.code}|${failure.function}`;
   const policy = /policy "([^"]+)"/.exec(failure.detail ?? "")?.[1] ?? "";
+
   return `${failure.code}|${failure.table ?? ""}|${policy}`;
 }
 

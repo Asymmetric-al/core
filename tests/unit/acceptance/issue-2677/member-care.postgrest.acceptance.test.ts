@@ -40,11 +40,13 @@ vi.mock("@asym/database/supabase/admin", () => ({
       adminGuard.adminClientCalls += 1;
       throw new Error("Member Care handler used the service key");
     }
+
     const client = createClient(
       process.env.MEMBER_CARE_IT_SUPABASE_URL!,
       process.env.MEMBER_CARE_IT_SERVICE_ROLE_KEY!,
       { auth: { persistSession: false, autoRefreshToken: false } },
     );
+
     return { client, error: null };
   },
   createAdminClient: () => {
@@ -52,6 +54,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
       adminGuard.adminClientCalls += 1;
       throw new Error("Member Care handler used the service key");
     }
+
     return createClient(
       process.env.MEMBER_CARE_IT_SUPABASE_URL!,
       process.env.MEMBER_CARE_IT_SERVICE_ROLE_KEY!,
@@ -133,13 +136,17 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           (path.startsWith("/api/admin/") ? "staff" : "missionary"),
         "sec-fetch-site": "same-origin",
       };
+
       if (opts.tenantId) headers["x-asym-tenant"] = opts.tenantId;
+
       if (opts.assignmentId) headers["x-asym-assignment"] = opts.assignmentId;
+
       if (opts.contentType !== undefined && opts.contentType !== null) {
         headers["content-type"] = opts.contentType;
       } else if (opts.body !== undefined && opts.contentType === undefined) {
         headers["content-type"] = "application/json";
       }
+
       return new NextRequest(new URL(path, url), {
         method: opts.method ?? "GET",
         headers,
@@ -153,6 +160,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
     ) {
       const email = `wp4b1-${label}-${runTag}@example.test`;
       const password = `Wp4b1-${runTag}-Pass!`;
+
       const res = await fetch(`${url}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
@@ -170,10 +178,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           },
         }),
       });
+
       expect(res.status, await res.clone().text()).toBe(200);
       const { id } = (await res.json()) as { id: string };
       createdUserIds.push(id);
       await db.query("delete from authz.memberships where user_id = $1", [id]);
+
       return { userId: id, email, password };
     }
 
@@ -181,13 +191,16 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       const client = createClient(url!, anonKey, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
       const { data, error } = await client.auth.signInWithPassword({
         email,
         password,
       });
+
       if (error || !data.session) {
         throw new Error(`Sign-in failed for ${email}: ${error?.message}`);
       }
+
       return data.session.access_token;
     }
 
@@ -199,7 +212,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         ...createdGoalIds,
         ...createdRequirementIds,
       ];
+
       const sentinelPattern = `%${runTag}%`;
+
       const [audit, crm] = await Promise.all([
         db.query<{ c: string }>(
           `select count(*)::text as c
@@ -225,6 +240,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           [createdUserIds, resourceIds, sentinelPattern, since],
         ),
       ]);
+
       return {
         audit: Number(audit.rows[0]!.c),
         crm: Number(crm.rows[0]!.c),
@@ -235,10 +251,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
       const database = process.env.MEMBER_CARE_IT_ADMIN_DATABASE_URL;
       anonKey = process.env.MEMBER_CARE_IT_ANON_KEY ?? "";
       serviceRoleKey = process.env.MEMBER_CARE_IT_SERVICE_ROLE_KEY ?? "";
+
       const isLocal = (value?: string) =>
         Boolean(
           value && ["127.0.0.1", "localhost"].includes(new URL(value).hostname),
         );
+
       if (!isLocal(url) || !isLocal(database) || !anonKey || !serviceRoleKey) {
         throw new Error(
           "Member Care PostgREST suite requires local Supabase URL, database URL, anon key, and service role key",
@@ -256,6 +274,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         "select id, tenant_id from public.legal_entities where tenant_id = any($1::uuid[]) order by tenant_id",
         [[tenantA, tenantB]],
       );
+
       expect(entities.rows.map((r) => r.tenant_id)).toEqual([tenantA, tenantB]);
       [entityA, entityB] = entities.rows.map((r) => r.id) as [string, string];
 
@@ -263,6 +282,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         firstName: "Care",
         lastName: "Alpha",
       });
+
       const careAInA = randomUUID();
       const careAInB = randomUUID();
       await db.query(
@@ -282,6 +302,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         firstName: "Care",
         lastName: "Second",
       });
+
       const careA2InA = randomUUID();
       await db.query(
         `insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin)
@@ -299,6 +320,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         firstName: "Dual",
         lastName: "Role",
       });
+
       const dualCareId = randomUUID();
       const dualFinId = randomUUID();
       await db.query(
@@ -318,10 +340,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         firstName: "Backfill",
         lastName: "Admin",
       });
+
       await db.query(
         "update public.profiles set role = 'admin', tenant_id = $2 where user_id = $1",
         [uBackfill.userId, tenantA],
       );
+
       const backfilled = await db.query<{
         id: string;
         staff_role: string;
@@ -358,6 +382,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
          returning id, staff_role::text, is_tenant_admin`,
         [uBackfill.userId],
       );
+
       expect(backfilled.rows).toEqual([
         {
           id: expect.any(String),
@@ -376,6 +401,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         firstName: "Legacy",
         lastName: "Super",
       });
+
       await db.query(
         "update public.profiles set role = 'super_admin', tenant_id = $2 where user_id = $1",
         [uSuper.userId, tenantA],
@@ -397,6 +423,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         firstName: "Mina",
         lastName: "Field",
       });
+
       const misAssignmentId = randomUUID();
       await db.query(
         `insert into authz.memberships (id, user_id, tenant_id, role)
@@ -414,6 +441,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         firstName: "Peer",
         lastName: "Worker",
       });
+
       const peerAssignmentId = randomUUID();
       await db.query(
         `insert into authz.memberships (id, user_id, tenant_id, role)
@@ -433,6 +461,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           [uMis.userId],
         )
       ).rows[0]!.id;
+
       const uPeerProfileId = (
         await db.query<{ id: string }>(
           "select id from public.profiles where user_id = $1",
@@ -555,6 +584,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
     afterAll(async () => {
       vi.unstubAllEnvs();
+
       if (db) {
         try {
           await db.query(
@@ -585,10 +615,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             "delete from public.account_links where party_id = any($1::uuid[])",
             [createdMissionaryIds],
           );
+
           const donorParties = await db.query<{ party_id: string }>(
             "select party_id from public.donors where id = any($1::uuid[]) and party_id is not null",
             [createdDonorIds],
           );
+
           await db.query(
             "delete from public.donors where id = any($1::uuid[])",
             [createdDonorIds],
@@ -618,6 +650,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           await db.end();
         }
       }
+
       for (const userId of createdUserIds) {
         await fetch(`${url}/auth/v1/admin/users/${userId}`, {
           method: "DELETE",
@@ -634,6 +667,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         "packages/api/src/reads/member-care.ts",
         "utf8",
       );
+
       expect(readsSource).not.toContain('"use cache"');
       expect(readsSource).not.toContain("'use cache'");
 
@@ -647,12 +681,15 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           assignmentId: careA.assignments.A,
         }),
       );
+
       expect(dashRes.status).toBe(200);
+
       const dash = (await dashRes.json()) as {
         personnelTotal: number;
         personnel: Array<{ id: string; nameMissing: boolean; name: string }>;
         lastContacts: Record<string, Record<string, string>>;
       };
+
       const idsInDash = dash.personnel.map((p) => p.id);
       expect(idsInDash).toContain(mA1);
       expect(idsInDash).toContain(mA2);
@@ -678,6 +715,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           assignmentId: careA.assignments.A,
         }),
       );
+
       expect(dirRes.status).toBe(200);
       expect(Number(dirRes.headers.get("X-Total-Count"))).toBe(
         dash.personnelTotal,
@@ -694,6 +732,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { params: Promise.resolve({ id: mA1 }) },
       );
+
       expect(detailOk.status).toBe(200);
       expect(
         ((await detailOk.json()) as { personnel: { id: string } }).personnel.id,
@@ -707,16 +746,19 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           }),
           { params: Promise.resolve({ id: badId }) },
         );
+
         expect(detailMiss.status).toBe(404);
       }
 
       const auditMarker = (
         await db.query<{ ts: string }>("select now()::text as ts")
       ).rows[0]!.ts;
+
       expect(await scopedAuditCounts(auditMarker)).toEqual({
         audit: 0,
         crm: 0,
       });
+
       const consoleErrorSpy = vi
         .spyOn(console, "error")
         .mockImplementation(() => undefined);
@@ -727,6 +769,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         const sentinelGoal = `SENTINEL_GOAL_${runTag}`;
         const sentinelActivity = `SENTINEL_ACTIVITY_${runTag}`;
         const sentinelReq = `SENTINEL_REQ_${runTag}`;
+
         const allSentinels = [
           sentinelThread,
           sentinelNote,
@@ -849,6 +892,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               body: JSON.stringify(spec.validBody(mA1)),
             }),
           );
+
           expect(okRes.status, `${spec.name} ok`).toBe(spec.okStatus);
           const okJson = (await okRes.json()) as { id: string };
           expect(okJson.id, `${spec.name} id`).toMatch(
@@ -864,6 +908,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               body: "plain text body",
             }),
           );
+
           expect(nonJsonRes.status, `${spec.name} 415`).toBe(415);
           expect(await nonJsonRes.json()).toMatchObject({
             error: expect.any(String),
@@ -878,6 +923,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               body: "{bad-json",
             }),
           );
+
           expect(malformedRes.status, `${spec.name} malformed`).toBe(
             spec.malformedStatus,
           );
@@ -894,6 +940,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               body: JSON.stringify(spec.invalidBody),
             }),
           );
+
           expect(invalidRes.status, `${spec.name} 422`).toBe(422);
           expect(await invalidRes.json()).toMatchObject({
             error: "Invalid request payload.",
@@ -909,6 +956,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               body: JSON.stringify(spec.validBody(randomUUID())),
             }),
           );
+
           expect(missingRes.status, `${spec.name} missing 404`).toBe(404);
           const missingBody = await missingRes.json();
           expect(missingBody).toEqual({
@@ -924,6 +972,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               body: JSON.stringify(spec.validBody(mB1)),
             }),
           );
+
           expect(foreignRes.status, `${spec.name} foreign 404`).toBe(404);
           expect(await foreignRes.json()).toEqual({
             error: "Not found",
@@ -944,6 +993,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             }),
           }),
         );
+
         expect(foreignGoalRes.status).toBe(404);
         expect(await foreignGoalRes.json()).toEqual({
           error: "Not found",
@@ -963,6 +1013,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             }),
           }),
         );
+
         expect(foreignReqRes.status).toBe(404);
         expect(await foreignReqRes.json()).toEqual({
           error: "Not found",
@@ -971,6 +1022,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
         expect(consoleErrorSpy).not.toHaveBeenCalled();
         const serializedCalls = JSON.stringify(consoleErrorSpy.mock.calls);
+
         for (const sentinel of allSentinels) {
           expect(serializedCalls).not.toContain(sentinel);
         }
@@ -991,12 +1043,14 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           [mB1],
         )
       ).rows[0]!.manual_attention;
+
       expect(tenantBAttention).toBe(true);
     });
 
     it("reads the care dashboard for the same person as care and then as finance in one process, each from its own session (D-18, ADR 0012)", async () => {
       adminGuard.allowAdminClient = false;
       adminGuard.adminClientCalls = 0;
+
       const sessionFor = (assignmentId: string) =>
         createRequestSessionClient(
           scopedRequest("/", dualRole, { tenantId: tenantA, assignmentId }),
@@ -1007,6 +1061,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         await sessionFor(dualRole.assignments.care!),
         tenantA,
       );
+
       expect(asCare.personnel.map((person) => person.id)).toContain(mA1);
       expect(asCare.lastContacts[mA1]).toHaveProperty("Check-in");
 
@@ -1014,6 +1069,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         await sessionFor(dualRole.assignments.finance!),
         tenantA,
       );
+
       expect(asFinance.personnelTotal).toBe(0);
       expect(asFinance.personnel).toEqual([]);
       expect(asFinance.activities).toEqual([]);
@@ -1031,13 +1087,16 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           assignmentId: dualRole.assignments.care,
         }),
       );
+
       expect(careRes.status).toBe(200);
+
       const financeRes = await getDashboard(
         scopedRequest("/api/admin/member-care/dashboard", dualRole, {
           tenantId: tenantA,
           assignmentId: dualRole.assignments.finance,
         }),
       );
+
       expect(financeRes.status).toBe(403);
       expect(adminGuard.adminClientCalls).toBe(0);
     });
@@ -1052,6 +1111,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           assignmentId: careA.assignments.A,
         }),
       );
+
       expect([401, 403]).toContain(mismatchDash.status);
 
       const mismatchWrite = await postThread(
@@ -1062,6 +1122,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           body: JSON.stringify({ personnelId: mB1, content: "Cross tenant" }),
         }),
       );
+
       expect([401, 403]).toContain(mismatchWrite.status);
 
       const dashBRes = await getDashboard(
@@ -1070,10 +1131,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           assignmentId: careA.assignments.B,
         }),
       );
+
       expect(dashBRes.status).toBe(200);
+
       const dashB = (await dashBRes.json()) as {
         personnel: Array<{ id: string }>;
       };
+
       expect(dashB.personnel.map((p) => p.id)).toContain(mB1);
       expect(dashB.personnel.map((p) => p.id)).not.toContain(mA1);
 
@@ -1084,6 +1148,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { tenantId: tenantA, assignmentId: careA.assignments.A! },
       );
+
       for (const [table, ownId, otherId] of [
         ["member_care_activities", actPastoralA1, actB1],
         ["member_care_goals", goalA1, goalB1],
@@ -1093,6 +1158,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           .from(table)
           .select("id")
           .in("id", [ownId, otherId]);
+
         expect(res.error, table).toBeNull();
         expect(res.data, table).toEqual([{ id: ownId }]);
       }
@@ -1102,6 +1168,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         p_personnel_id: null,
         p_limit: 250,
       });
+
       expect(unauthRpc.error).toBeNull();
       expect(unauthRpc.data).toEqual([]);
 
@@ -1109,16 +1176,20 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         auth: { persistSession: false, autoRefreshToken: false },
         global: { headers: { Authorization: `Bearer ${careA.token}` } },
       });
+
       const noScopeRead = await noScopeClient.rpc(
         "member_care_directory_rows",
         { p_tenant_id: tenantA, p_personnel_id: null, p_limit: 250 },
       );
+
       expect(noScopeRead.error).toBeNull();
       expect(noScopeRead.data).toEqual([]);
+
       const noScopeWrite = await noScopeClient.rpc("create_care_thread_post", {
         p_personnel_id: mA1,
         p_content: "no scope",
       });
+
       expect(noScopeWrite.error?.code).toBe("42501");
 
       expect(adminGuard.adminClientCalls).toBe(0);
@@ -1139,10 +1210,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           }),
         }),
       );
+
       expect(noteCreateRes.status).toBe(201);
+
       const { id: createdNoteId } = (await noteCreateRes.json()) as {
         id: string;
       };
+
       createdNoteIds.push(createdNoteId);
 
       const dualCareDetail = await getDetail(
@@ -1152,12 +1226,15 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { params: Promise.resolve({ id: mA1 }) },
       );
+
       expect(dualCareDetail.status).toBe(200);
+
       const dualNotes = (
         (await dualCareDetail.json()) as {
           privateNotes: Array<{ id: string }>;
         }
       ).privateNotes;
+
       expect(dualNotes.map((n) => n.id)).toContain(createdNoteId);
 
       const secondCareDetail = await getDetail(
@@ -1167,6 +1244,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { params: Promise.resolve({ id: mA1 }) },
       );
+
       expect(secondCareDetail.status).toBe(200);
       expect(
         (
@@ -1183,10 +1261,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { tenantId: tenantA, assignmentId: careA2.assignments.A! },
       );
+
       const careA2DirectNotes = await careA2Client
         .from("member_care_private_notes")
         .select("id")
         .eq("id", createdNoteId);
+
       expect(careA2DirectNotes.error).toBeNull();
       expect(careA2DirectNotes.data).toEqual([]);
 
@@ -1219,6 +1299,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             assignmentId: caller.assignmentId,
           }),
         );
+
         expect(dashRes.status, `${caller.label} dash`).toBe(403);
 
         const dirRes = await getDirectory(
@@ -1227,6 +1308,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             assignmentId: caller.assignmentId,
           }),
         );
+
         expect(dirRes.status, `${caller.label} dir`).toBe(403);
 
         const detailRes = await getDetail(
@@ -1240,6 +1322,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           ),
           { params: Promise.resolve({ id: mA1 }) },
         );
+
         expect(detailRes.status, `${caller.label} detail`).toBe(403);
 
         const writeCalls = [
@@ -1311,6 +1394,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             }),
           ),
         ];
+
         for (const res of await Promise.all(writeCalls)) {
           expect(res.status, `${caller.label} write`).toBe(403);
         }
@@ -1322,6 +1406,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           }),
           { tenantId: tenantA, assignmentId: caller.assignmentId },
         );
+
         for (const table of [
           "member_care_activities",
           "member_care_goals",
@@ -1332,11 +1417,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           expect(tableRes.error, `${caller.label} ${table}`).toBeNull();
           expect(tableRes.data, `${caller.label} ${table}`).toEqual([]);
         }
+
         const dirRpc = await direct.rpc("member_care_directory_rows", {
           p_tenant_id: tenantA,
           p_personnel_id: null,
           p_limit: 250,
         });
+
         expect(dirRpc.error).toBeNull();
         expect(dirRpc.data).toEqual([]);
 
@@ -1344,6 +1431,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           .from("missionaries")
           .select("health_status")
           .limit(1);
+
         expect(careCol.error?.code, `${caller.label} health_status`).toBe(
           "42501",
         );
@@ -1352,6 +1440,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           p_personnel_id: mA1,
           p_content: "blocked",
         });
+
         expect(rpcRefusal.error?.code, `${caller.label} rpc`).toBe("42501");
       }
 
@@ -1367,6 +1456,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { params: Promise.resolve({ id: mA1 }) },
       );
+
       expect(afterRevokeFinanceDetail.status).toBe(403);
 
       const afterRevokeDirectFinance = await createRequestSessionClient(
@@ -1376,10 +1466,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { tenantId: tenantA, assignmentId: dualRole.assignments.finance! },
       );
+
       const afterRevokeNotes = await afterRevokeDirectFinance
         .from("member_care_private_notes")
         .select("id")
         .eq("id", createdNoteId);
+
       expect(afterRevokeNotes.error).toBeNull();
       expect(afterRevokeNotes.data).toEqual([]);
 
@@ -1390,10 +1482,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         }),
         { tenantId: tenantA, assignmentId: dualRole.assignments.care! },
       );
+
       const afterRevokeStaleNotes = await afterRevokeStaleCareClient
         .from("member_care_private_notes")
         .select("id")
         .eq("id", createdNoteId);
+
       expect(afterRevokeStaleNotes.error).toBeNull();
       expect(afterRevokeStaleNotes.data).toEqual([]);
 
@@ -1507,6 +1601,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             }),
             { tenantId: tenantA, assignmentId: careA.assignments.A! },
           );
+
           for (const table of [
             "member_care_activities",
             "member_care_goals",
@@ -1517,11 +1612,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             expect(res.error, `${status} ${table}`).toBeNull();
             expect(res.data, `${status} ${table}`).toEqual([]);
           }
+
           const dirRpc = await direct.rpc("member_care_directory_rows", {
             p_tenant_id: tenantA,
             p_personnel_id: null,
             p_limit: 250,
           });
+
           expect(dirRpc.error).toBeNull();
           expect(dirRpc.data).toEqual([]);
 
@@ -1554,6 +1651,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
               p_manual_attention: true,
             }),
           ];
+
           for (const res of await Promise.all(writeRpcs)) {
             expect(res.error?.code, `${status} rpc`).toBe("42501");
           }
@@ -1578,7 +1676,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           assignmentId: backfillAdmin.assignments.A,
         }),
       );
+
       expect(nonCareRes.status).toBe(200);
+
       const nonCare = (await nonCareRes.json()) as {
         report: {
           excludedCareActivityCount: number;
@@ -1589,6 +1689,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           domain: string;
         }>;
       };
+
       expect(nonCare.report.excludedCareActivityCount).toBe(0);
       expect(nonCare.report.recentActivityCount).toBe(0);
       expect(nonCare.report.domainCounts.activity).toBe(0);
@@ -1601,7 +1702,9 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           assignmentId: careA.assignments.A,
         }),
       );
+
       expect(careRes.status).toBe(200);
+
       const careBody = (await careRes.json()) as {
         report: {
           excludedCareActivityCount: number;
@@ -1609,6 +1712,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           domainCounts: { activity: number };
         };
       };
+
       expect(careBody.report.excludedCareActivityCount).toBeGreaterThanOrEqual(
         1,
       );
@@ -1618,6 +1722,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
 
     it("excludes all care fields and extra keys on GET /api/missionaries, GET /api/profile, and PATCH /api/profile through real PostgREST (W4b-R11)", async () => {
       adminGuard.allowAdminClient = true;
+
       try {
         const dirRes = await getMissionaries(
           scopedRequest(
@@ -1629,15 +1734,19 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             },
           ),
         );
+
         expect(dirRes.status).toBe(200);
+
         const dirBody = (await dirRes.json()) as {
           missionaries: Array<Record<string, unknown>>;
         };
+
         expect(dirBody.missionaries.length).toBeGreaterThanOrEqual(2);
         const ownEntry = dirBody.missionaries.find((m) => m.id === mA1);
         const peerEntry = dirBody.missionaries.find((m) => m.id === mA2);
         expect(ownEntry).toBeDefined();
         expect(peerEntry).toBeDefined();
+
         for (const entry of [ownEntry!, peerEntry!]) {
           expect(Object.keys(entry).sort()).toEqual(["id", "profile"]);
           expect(
@@ -1651,10 +1760,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             assignmentId: missionaryActor.assignments.A,
           }),
         );
+
         expect(getRes.status).toBe(200);
+
         const getBody = (await getRes.json()) as {
           profile: Record<string, unknown>;
         };
+
         expect(Object.keys(getBody.profile).sort()).toEqual([
           "avatar_url",
           "display_name",
@@ -1680,6 +1792,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
         expect(gotMis.social_links).not.toHaveProperty("secret_key");
 
         const updatedField = `Updated Field ${runTag}`;
+
         const patchRes = await patchProfile(
           scopedRequest("/api/profile", missionaryActor, {
             tenantId: tenantA,
@@ -1691,10 +1804,13 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             }),
           }),
         );
+
         expect(patchRes.status).toBe(200);
+
         const patchBody = (await patchRes.json()) as {
           profile: Record<string, unknown>;
         };
+
         expect(Object.keys(patchBody.profile).sort()).toEqual([
           "avatar_url",
           "display_name",
@@ -1704,10 +1820,12 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
           "missionary",
           "public_revision",
         ]);
+
         const patchedMis = patchBody.profile.missionary as Record<
           string,
           unknown
         >;
+
         expect(Object.keys(patchedMis).sort()).toEqual([
           "bio",
           "cover_url",
@@ -1730,6 +1848,7 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             [mA1],
           )
         ).rows[0]!.mission_field;
+
         expect(storedField).toBe(updatedField);
 
         const peerGetRes = await getProfile(
@@ -1738,12 +1857,15 @@ describe.skipIf(!url && process.env.MEMBER_CARE_IT_REQUIRED !== "1")(
             assignmentId: peerMissionaryActor.assignments.A,
           }),
         );
+
         expect(peerGetRes.status).toBe(200);
+
         const peerMis = (
           (await peerGetRes.json()) as {
             profile: { missionary: Record<string, unknown> };
           }
         ).profile.missionary;
+
         expect(Object.keys(peerMis).sort()).toEqual([
           "bio",
           "cover_url",

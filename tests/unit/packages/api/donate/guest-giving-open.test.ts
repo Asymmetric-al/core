@@ -19,6 +19,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   }),
   createAnonymousClient: () => {
     made.anonymous += 1;
+
     return {
       rpc: async () => ({
         data: [{ connected_account_id: "acct_1", way_back_host: null }],
@@ -31,6 +32,7 @@ vi.mock("@asym/database/supabase/server", () => ({
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => {
     made.admin += 1;
+
     return {
       client: {
         rpc: async () => ({
@@ -57,6 +59,7 @@ vi.mock(
 
 const { POST: configRead } =
   await import("../../../../../packages/api/src/donate/guest/config-route");
+
 const { POST: intake } =
   await import("../../../../../packages/api/src/donate/guest/intake-route");
 
@@ -96,6 +99,7 @@ const gift = {
 beforeEach(() => {
   made.anonymous = 0;
   made.admin = 0;
+
   for (const [name, value] of Object.entries(OPEN)) vi.stubEnv(name, value);
   vi.stubGlobal(
     "fetch",
@@ -126,9 +130,11 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
     async (_control, missing) => {
       for (const [name, value] of Object.entries(missing))
         vi.stubEnv(name, value);
+
       const read = await configRead(
         post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
       );
+
       const sent = await intake(post("/api/donate", gift));
       expect([read.status, await read.json()]).toEqual([
         503,
@@ -146,14 +152,17 @@ describe("AL-2681 B fix round X9: giving is open is one question, asked the same
     const read = await configRead(
       post("/api/checkout/config", { targets: [{ fundId: FUND }] }),
     );
+
     expect(read.status).toBe(200);
     expect(made.anonymous).toBe(1);
   });
 
   it("the proxy asks the very predicate the routes ask", async () => {
     const policy = await import("../../../../../apps/donor/lib/route-policy");
+
     const shared =
       await import("../../../../../packages/api/src/donate/guest/giving-open");
+
     expect(policy.isGuestGivingOpen).toBe(shared.isGuestGivingOpen);
   });
 });
@@ -169,6 +178,7 @@ describe("AL-2681 WP8c fix round R1: the published testing keys open giving only
   it("locally, in CI and on an ordinary preview the testing keys open it", async () => {
     const { isGuestGivingOpen } =
       await import("../../../../../packages/api/src/donate/guest/giving-open");
+
     for (const where of [
       {},
       { CI: "true" },
@@ -180,6 +190,7 @@ describe("AL-2681 WP8c fix round R1: the published testing keys open giving only
   it("on production, the hosted development target or staging a testing secret or site key keeps it shut; real keys open it", async () => {
     const { isGuestGivingOpen } =
       await import("../../../../../packages/api/src/donate/guest/giving-open");
+
     for (const where of [
       { VERCEL_ENV: "production" },
       { VERCEL_ENV: "preview", VERCEL_TARGET_ENV: "core-development" },

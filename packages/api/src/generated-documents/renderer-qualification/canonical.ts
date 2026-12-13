@@ -19,7 +19,9 @@ export const RENDERER_QUALIFICATION_SERIALIZER_VERSION = "1";
  */
 export function compareQualificationKeys(left: string, right: string): number {
   if (left < right) return -1;
+
   if (left > right) return 1;
+
   return 0;
 }
 
@@ -27,9 +29,11 @@ function canonicalize(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(canonicalize);
   }
+
   if (typeof value !== "object" || value === null) {
     return value;
   }
+
   return Object.fromEntries(
     Object.entries(value as Record<string, unknown>)
       .filter(([, child]) => child !== undefined)

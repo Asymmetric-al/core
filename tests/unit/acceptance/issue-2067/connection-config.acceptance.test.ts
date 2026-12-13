@@ -72,10 +72,13 @@ import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
+
 vi.mock("node:fs", async (importOriginal) =>
   (await import("./scripted-allowlist")).mockFs(await importOriginal()),
 );
+
 vi.mock("node:fs/promises", async (importOriginal) =>
   (await import("./scripted-allowlist")).mockFsPromises(await importOriginal()),
 );
@@ -84,6 +87,7 @@ const GATE_SOURCE = "scripts/document-cutover/assess-document-cutover.ts";
 const REF = "acceptance2067major1ref";
 const OWNER = { id: "acceptance-2067-major1-owner", role: "platform_owner" };
 const POOLER_HOST = "aws-0-us-east-1.pooler.supabase.com";
+
 /** Runtime-built fake password; never a real credential. */
 const PASSWORD = ["acceptance", "2067", "major1", "not", "a", "pw"].join("-");
 const LOGIN = `${READER_ROLE}.${REF}`;
@@ -135,11 +139,13 @@ async function go(env: Record<string, string>, setup?: () => void) {
   const runMarker = proofRunMarker();
   const before = listProofFiles();
   const store = new InMemoryDocumentCutoverProofStore();
+
   const result = await runCommand({
     argv: decisionArgs("go", OWNER, markedStatement(runMarker)),
     env: { ...hostedTargetEnv(REF), ...env },
     store,
   });
+
   return {
     exitCode: result.exitCode,
     output: `${result.stdout}\n${result.stderr}`,
@@ -165,10 +171,13 @@ function expectNoPgEnvInfluence(
       (field) => `${field}=${String(attempt.effective?.[field])}`,
     ),
   );
+
   expect(leaks, "connection fields taken from PG* variables").toEqual([]);
+
   const carried = JSON.stringify(
     fakePg.connectAttempts.map((attempt) => attempt.effective),
   );
+
   const distinctive = Object.entries(pgEnv)
     .filter(([key]) =>
       ["PGHOST", "PGDATABASE", "PGPASSWORD", "PGOPTIONS", "PGAPPNAME"].includes(
@@ -176,6 +185,7 @@ function expectNoPgEnvInfluence(
       ),
     )
     .map(([, value]) => value);
+
   expect(
     distinctive.filter(
       (value) => carried.includes(value) || run.output.includes(value),
@@ -190,6 +200,7 @@ describe("PR #2169 MAJOR-1 (a) — query parameters on the reader URL", () => {
     expect(run.stored).toHaveLength(1);
     expect(run.stored[0]?.outcome).toBe("clean_preproduction_proof");
     expect(fakePg.connectAttempts.length).toBeGreaterThan(0);
+
     for (const attempt of fakePg.connectAttempts) {
       expect(attempt.effective?.host).toBe(POOLER_HOST);
       expect(attempt.effective?.port).toBe(6543);
@@ -232,6 +243,7 @@ describe("PR #2169 MAJOR-1 (a) — query parameters on the reader URL", () => {
           `:6543/postgres?sslmode=require&${param}`,
         ),
       });
+
       expectRejectedBeforeConnecting(run);
     },
   );
@@ -256,6 +268,7 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
         ...distinctivePgEnv(),
         DOCUMENT_CUTOVER_DATABASE_URL: url(),
       });
+
       expectRejectedBeforeConnecting(run);
     },
   );
@@ -264,10 +277,12 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
     "control URL with %s set to a distinctive value: still one clean proof, and the effective pg connection is identical to the one without it",
     async (key) => {
       const pgEnv = { [key]: distinctivePgEnv()[key] as string };
+
       const run = await go({
         ...pgEnv,
         DOCUMENT_CUTOVER_DATABASE_URL: CONTROL_URL,
       });
+
       expect(run.exitCode, run.output).toBe(0);
       expect(run.stored).toHaveLength(1);
       expectNoPgEnvInfluence(run, pgEnv);
@@ -296,6 +311,7 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
         ...distinctivePgEnv(),
         DOCUMENT_CUTOVER_DATABASE_URL: url(),
       });
+
       expectRejectedBeforeConnecting(run);
     },
   );
@@ -334,14 +350,17 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
     pgEnv: (port: number) => Record<string, string>,
   ): Promise<{ status: number | null; output: string; accepted: number }> {
     let accepted = 0;
+
     const server = createServer((socket) => {
       accepted += 1;
       socket.destroy();
     });
+
     await new Promise<void>((resolve) =>
       server.listen(0, "127.0.0.1", resolve),
     );
     const port = (server.address() as { port: number }).port;
+
     try {
       const child = spawn("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
@@ -353,12 +372,15 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
           ...pgEnv(port),
         },
       });
+
       let output = "";
       child.stdout.on("data", (chunk) => (output += String(chunk)));
       child.stderr.on("data", (chunk) => (output += String(chunk)));
+
       const status = await new Promise<number | null>((resolve) =>
         child.on("close", resolve),
       );
+
       return { status, output, accepted };
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -371,6 +393,7 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
         `postgresql://${LOGIN}:${PASSWORD}@db.${REF}.supabase.co/postgres?host=127.0.0.1`,
       (port) => ({ PGPORT: String(port), PGUSER: "postgres" }),
     );
+
     expect(run.accepted, run.output).toBe(0);
     expect(run.status, run.output).not.toBe(0);
   }, 150_000);
@@ -381,6 +404,7 @@ describe("PR #2169 MAJOR-1 (b) — non-empty host; PG* variables are never used"
         `postgresql://${LOGIN}:${PASSWORD}@db.${REF}.supabase.co:5432/postgres?host=127.0.0.1&port=${port}`,
       () => ({}),
     );
+
     expect(run.accepted, run.output).toBe(0);
     expect(run.status, run.output).not.toBe(0);
   }, 150_000);
@@ -392,6 +416,7 @@ describe("PR #2169 MAJOR-1 (c) — session_user AND current_user must be the rea
       fakePg.sessionUserOverride = "postgres";
       fakePg.currentRoleOverride = READER_ROLE;
     });
+
     expect(run.exitCode, run.output).not.toBe(0);
     // Follow-up ruling 5: the message names `session_user` exactly.
     expect(run.output).toContain("session_user");
@@ -411,6 +436,7 @@ describe("PR #2169 MAJOR-1 (c) — session_user AND current_user must be the rea
       fakePg.sessionUserOverride = "acceptance_2067_login";
       fakePg.currentRoleOverride = READER_ROLE;
     });
+
     expect(run.exitCode, run.output).not.toBe(0);
     expect(run.output).toContain("session_user");
     expect(run.stored).toEqual([]);
@@ -420,6 +446,7 @@ describe("PR #2169 MAJOR-1 (c) — session_user AND current_user must be the rea
     const run = await go({ DOCUMENT_CUTOVER_DATABASE_URL: CONTROL_URL }, () => {
       fakePg.currentRoleOverride = "postgres";
     });
+
     expect(run.exitCode, run.output).not.toBe(0);
     expect(run.stored).toEqual([]);
   });
@@ -439,12 +466,15 @@ describe("PR #2169 MAJOR-1 (d) — 'PG* variables are never used' stays true", (
     const lines = gateSource()
       .split("\n")
       .filter((line) => /\bPG(\*|[A-Z]{2,})/.test(line));
+
     expect(lines.length).toBeGreaterThan(0);
     // A statement may wrap over lines; check the sentence around each hit.
     const text = gateSource().replace(/\s*\n\s*(\*\s*)?/g, " ");
+
     const sentences = text
       .split(/(?<=[.;])\s/)
       .filter((sentence) => /\bPG(\*|[A-Z]{2,})/.test(sentence));
+
     expect(
       sentences.filter((sentence) => !/\bnever\b/i.test(sentence)),
     ).toEqual([]);
@@ -460,11 +490,13 @@ describe("PR #2169 MAJOR-1 (d) — 'PG* variables are never used' stays true", (
     "with every PG* variable set, %s: the blocker says PG* variables are never used, nothing connects, no PG* value is echoed, no proof",
     async (_label, url) => {
       const pgEnv = distinctivePgEnv();
+
       const run = await go({
         ...pgEnv,
         ...(url ? { DOCUMENT_CUTOVER_DATABASE_URL: url } : {}),
         ...(url ? {} : { DOCUMENT_CUTOVER_DATABASE_URL: "" }),
       });
+
       expect(run.exitCode, run.output).not.toBe(0);
       expect(run.output).toMatch(/PG\*[^.]*never (used|read)/i);
       expect(fakePg.connectAttempts).toEqual([]);
@@ -502,13 +534,17 @@ describe("PR #2169 MINOR-4 (f) — PRIVILEGED_ROLES", () => {
     "static: PRIVILEGED_ROLES in the gate lists %s",
     (role) => {
       const source = readFileSync(path.join(REPO_ROOT, GATE_SOURCE), "utf8");
+
       const list = /\bPRIVILEGED_ROLES\b[^=]*=\s*\[([\s\S]*?)\]/.exec(
         source,
       )?.[1];
+
       expect(list, "no PRIVILEGED_ROLES array in the gate").toBeDefined();
+
       const roles = [...(list ?? "").matchAll(/["'`]([a-z_]+)["'`]/g)].map(
         (match) => match[1],
       );
+
       expect(roles).toContain(role);
     },
   );
@@ -528,10 +564,13 @@ describe("PR #2169 MINOR-4 (f) — PRIVILEGED_ROLES", () => {
               memberOf: [],
             });
           }
+
           const reader = fakePg.roles.get(READER_ROLE);
+
           if (reader) reader.memberOf = [...reader.memberOf, role];
         },
       );
+
       expect(run.exitCode, run.output).not.toBe(0);
       expect(run.output).toContain(role);
       expect(run.stored).toEqual([]);
@@ -568,6 +607,7 @@ function loopbackEnv(databaseUrl: string): Record<string, string> {
  */
 function rejectUnauthorizedOf(ssl: unknown): unknown {
   let value = ssl;
+
   if (typeof value === "string") {
     try {
       value = JSON.parse(value) as unknown;
@@ -575,6 +615,7 @@ function rejectUnauthorizedOf(ssl: unknown): unknown {
       return undefined;
     }
   }
+
   return value && typeof value === "object"
     ? (value as { rejectUnauthorized?: unknown }).rejectUnauthorized
     : undefined;
@@ -618,9 +659,11 @@ describe("PR #2169 round 3 ruling 1 (MINOR-A, refined in 6312607834) — TLS on 
         const run = await go({
           DOCUMENT_CUTOVER_DATABASE_URL: url(`?sslmode=${mode}`),
         });
+
         expect(run.exitCode, run.output).toBe(0);
         expect(run.stored).toHaveLength(1);
         expect(fakePg.connectAttempts.length).toBeGreaterThan(0);
+
         for (const attempt of fakePg.connectAttempts) {
           expect(attempt.gateConfig.ssl).not.toBe(false);
           expect(rejectUnauthorizedOf(attempt.effective?.ssl)).toBe(true);
@@ -648,6 +691,7 @@ describe("PR #2169 round 3 ruling 1 (MINOR-A, refined in 6312607834) — TLS on 
           fakePg.tlsFailure = code;
         },
       );
+
       expect(run.exitCode, run.output).not.toBe(0);
       expect(run.output).toContain("NODE_EXTRA_CA_CERTS");
       expect(run.output).toMatch(/root CA/i);
@@ -664,6 +708,7 @@ describe("PR #2169 round 3 ruling 1 (MINOR-A, refined in 6312607834) — TLS on 
         `postgresql://${READER_ROLE}:${PASSWORD}@127.0.0.1:54322/postgres`,
       ),
     );
+
     expect(run.exitCode, run.output).toBe(0);
     expect(run.stored).toHaveLength(1);
     expect(fakePg.connectAttempts.length).toBeGreaterThan(0);
@@ -677,6 +722,7 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
   it("[::1] is either loopback (pg is handed the address ::1, never the bracketed text it would DNS-resolve) or rejected with a clear message before connecting", async () => {
     const run = await go(loopbackEnv(IPV6_LOOPBACK_URL(54322)));
     expect(run.output).not.toMatch(/ENOTFOUND/);
+
     if (fakePg.connectAttempts.length === 0) {
       expect(run.exitCode, run.output).not.toBe(0);
       expect(run.output).toMatch(/::1|IPv6/i);
@@ -685,18 +731,22 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
       for (const attempt of fakePg.connectAttempts) {
         expect(attempt.effective?.host).toBe("::1");
       }
+
       expect(run.exitCode, run.output).toBe(0);
     }
   });
 
   it("real subprocess: [::1] with a listener on ::1 — the gate reaches the listener or names [::1]/IPv6 in its blocker, and never fails with ENOTFOUND", async () => {
     let accepted = 0;
+
     const server = createServer((socket) => {
       accepted += 1;
       socket.destroy();
     });
+
     await new Promise<void>((resolve) => server.listen(0, "::1", resolve));
     const port = (server.address() as { port: number }).port;
+
     try {
       const child = spawn("bun", ["run", "cutover:assess:documents"], {
         cwd: REPO_ROOT,
@@ -707,11 +757,13 @@ describe("PR #2169 round 3 ruling 3 — [::1], empty host and multi-host URLs", 
           DOCUMENT_CUTOVER_DATABASE_URL: IPV6_LOOPBACK_URL(port),
         },
       });
+
       let output = "";
       child.stdout.on("data", (chunk) => (output += String(chunk)));
       child.stderr.on("data", (chunk) => (output += String(chunk)));
       await new Promise<number | null>((resolve) => child.on("close", resolve));
       expect(output).not.toMatch(/ENOTFOUND/);
+
       if (accepted === 0) expect(output).toMatch(/::1|IPv6/i);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));

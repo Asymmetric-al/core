@@ -124,6 +124,7 @@ export function validateEmailTemplateForActivation(input: {
   const binding = getContributionCorrectionTemplateBinding(
     input.editorMetadata,
   );
+
   if (!binding) {
     return;
   }
@@ -149,6 +150,7 @@ export function validateEmailTemplateForActivation(input: {
 }
 
 type TemplateContext = { params: Promise<{ templateId: string }> };
+
 type RestoreContext = {
   params: Promise<{ templateId: string; version: string }>;
 };
@@ -157,6 +159,7 @@ const ADMINISTRATOR = { tenantAdministrator: true } as const;
 
 export const GET = withOperation(async ({ auth, sessionClient }) => {
   const templates = await listEmailTemplates(sessionClient, auth.tenantId);
+
   return NextResponse.json(
     { success: true, templates } satisfies EmailTemplatesAnswer,
     { status: 200 },
@@ -183,6 +186,7 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
 export const GET_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
     const { templateId } = await context!.params;
+
     const template = await readEmailTemplate(
       sessionClient,
       auth.tenantId,
@@ -240,6 +244,7 @@ export const DELETE_TEMPLATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
     const { templateId } = await context!.params;
     await deleteEmailTemplate(sessionClient, auth.tenantId, templateId);
+
     return new NextResponse(null, { status: 204 });
   },
   ADMINISTRATOR,
@@ -248,6 +253,7 @@ export const DELETE_TEMPLATE = withOperation<TemplateContext>(
 export const POST_DUPLICATE = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
     const { templateId } = await context!.params;
+
     const result = await duplicateEmailTemplate({
       client: sessionClient,
       tenantId: auth.tenantId,
@@ -262,6 +268,7 @@ export const POST_DUPLICATE = withOperation<TemplateContext>(
 export const POST_EXPORT = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
     const { templateId } = await context!.params;
+
     const template = await requireEmailTemplate(
       sessionClient,
       auth.tenantId,
@@ -299,6 +306,7 @@ export const GET_VERSIONS = withOperation<TemplateContext>(
   async ({ auth, sessionClient }, context) => {
     const { templateId } = await context!.params;
     await requireEmailTemplate(sessionClient, auth.tenantId, templateId);
+
     const versions = await listEmailTemplateVersions(
       sessionClient,
       auth.tenantId,

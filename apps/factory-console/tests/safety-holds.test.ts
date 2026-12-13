@@ -12,6 +12,7 @@ import type { ControlRun } from "../src/server/control";
 function controlHarness(result: ControlRun) {
   const fixture = harness();
   const calls: string[][] = [];
+
   const factory = new Factory({
     auth: fixture.auth,
     settings: factoryConfiguration({}),
@@ -21,18 +22,21 @@ function controlHarness(result: ControlRun) {
     control: {
       async run(args) {
         calls.push([...args]);
+
         return result;
       },
     },
     engine: fixture.archon,
     ids: fixture.ids,
   });
+
   return { ...fixture, factory, calls };
 }
 
 describe("native safety-hold serialization", () => {
   it("keeps the owning run and typed fault diagnostics through issue detail", async () => {
     const { factory, state } = harness();
+
     const nativeFaults = {
       schema: "core-native-faults/v1",
       runId: RUN.repair,
@@ -53,6 +57,7 @@ describe("native safety-hold serialization", () => {
       ],
       wait: null,
     };
+
     state.set("core/issues/101", {
       ...(state.value("core/issues/101") ?? {}),
       nativeFaults: {
@@ -88,6 +93,7 @@ describe("native safety-hold serialization", () => {
     "keeps %s wait diagnostics without exporting native sessions or payloads",
     async (kind) => {
       const { factory, state } = harness();
+
       const wait = {
         owner: kind === "quota" ? "node" : "loop_group",
         nodeId: "wait-for-owner",
@@ -98,6 +104,7 @@ describe("native safety-hold serialization", () => {
           ? {}
           : { resumeAt: "2026-11-12T12:00:00.000Z" }),
       };
+
       const nativeFaults = {
         schema: "core-native-faults/v1",
         runId: RUN.repair,
@@ -109,6 +116,7 @@ describe("native safety-hold serialization", () => {
         faults: [],
         wait,
       };
+
       state.set("core/issues/101", {
         ...(state.value("core/issues/101") ?? {}),
         nativeFaults: {
@@ -132,6 +140,7 @@ describe("native safety-hold serialization", () => {
 
   it("bounds and scrubs native diagnostic lists and text without changing the stored evidence", async () => {
     const { factory, state } = harness();
+
     const rawFault = {
       nodeId: "build ghp_abcdefghijklmnopqrstuv /srv/private/build",
       eventId: "event-1",
@@ -141,7 +150,9 @@ describe("native safety-hold serialization", () => {
       retryAfterMs: null,
       output: "PRIVATE-NODE-OUTPUT",
     };
+
     const reason = "provider-auth ".repeat(1000);
+
     const nativeFaults = {
       schema: "core-native-faults/v1",
       runId: RUN.repair,
@@ -153,6 +164,7 @@ describe("native safety-hold serialization", () => {
       faults: Array.from({ length: 50 }, () => ({ ...rawFault })),
       wait: null,
     };
+
     state.set("core/issues/101", {
       ...(state.value("core/issues/101") ?? {}),
       nativeFaults,
@@ -182,6 +194,7 @@ describe("native safety-hold serialization", () => {
 
   it("keeps unavailable native run evidence explicitly unavailable", async () => {
     const { factory, state } = harness();
+
     const nativeFaults = {
       schema: "core-native-faults/v1",
       runId: null,
@@ -193,6 +206,7 @@ describe("native safety-hold serialization", () => {
       faults: [],
       wait: null,
     };
+
     state.set("core/issues/101", {
       ...(state.value("core/issues/101") ?? {}),
       nativeFaults,
@@ -249,6 +263,7 @@ describe("native safety-hold controls", () => {
         timedOut: false,
         overflow: false,
       });
+
       state.set("core/issues/104", {
         ...(state.value("core/issues/104") ?? {}),
         nativeFaults: {
@@ -297,6 +312,7 @@ describe("native safety-hold controls", () => {
         json: { ok: false, code: "native-fault-held" },
         ...capture,
       });
+
       const action: ControlAction = {
         kind: "issue",
         issue: 104,
@@ -324,6 +340,7 @@ describe("native safety-hold controls", () => {
       timedOut: false,
       overflow: false,
     });
+
     state.set("core/issues/101", {
       ...(state.value("core/issues/101") ?? {}),
       control: "hold",

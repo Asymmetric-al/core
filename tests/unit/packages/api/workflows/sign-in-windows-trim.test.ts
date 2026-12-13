@@ -10,12 +10,15 @@ const state = vi.hoisted(() => ({
 vi.mock("../../../../../packages/api/src/workflows/admin-client", () => ({
   requireWorkflowAdminClient: () => state.client(),
 }));
+
 vi.mock("../../../../../packages/api/src/workflows/recovery", () => ({
   runDispatchRecoveryScan: state.scan,
 }));
+
 vi.mock("../../../../../packages/api/src/identity/sign-in-limits", () => ({
   trimSignInWindows: state.trim,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/admin/contribution-operations/pending-refund-sweep",
   () => ({
@@ -52,9 +55,11 @@ describe("the sign-in limits' ended windows go on a schedule that already runs (
 
   it("a trim that fails does not fail the scan, and is logged with a countable code (AL-2681 part C-2b fix round F2: the result also carries the refund sweep)", async () => {
     state.trim.mockRejectedValueOnce(new Error("unavailable"));
+
     const errors = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     const { result } = await oneTick();
     expect(result).toMatchObject({ retried: 0 });
     expect(JSON.stringify(errors.mock.calls)).toContain(

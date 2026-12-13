@@ -17,6 +17,7 @@ export function createAdminEveAuditIdentity(
   options?: { tenantId?: string; platformOperator?: boolean },
 ): EveVerifiedAuditIdentity {
   const operator = options?.platformOperator === true;
+
   return {
     actorId: auth.userId,
     actorProfileId: auth.profileId,

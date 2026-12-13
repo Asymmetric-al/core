@@ -14,15 +14,19 @@ import { describe, expect, it } from "vitest";
 const text = (f: string) => readFileSync(f, "utf8");
 const flat = (s: string) => s.replace(/\s+/g, " ");
 const md = () => text("docs/ci.md");
+
 /** Body of a heading's section up to the next heading of the same or higher level. */
 const section = (doc: string, heading: RegExp) => {
   const lines = doc.split("\n");
   const at = lines.findIndex((l) => heading.test(l));
+
   if (at < 0) return "";
   const level = /^#+/.exec(lines[at]!)![0].length;
+
   const end = lines.findIndex(
     (l, i) => i > at && (/^#+ /.exec(l)?.[0].trim().length ?? 99) <= level,
   );
+
   return flat(lines.slice(at, end < 0 ? undefined : end).join("\n"));
 };
 
@@ -34,6 +38,7 @@ describe("#2153 OQ-5: CODEOWNERS comments point to #2156", () => {
         .filter((l) => /^\s*#/.test(l))
         .join(" "),
     );
+
     expect(notes).toMatch(/#2156\b/);
     expect(notes).toMatch(
       /(per-role|identit|roles?)[^#]{0,120}#2156\b|#2156\b[^#]{0,120}(per-role|identit|roles?)/i,

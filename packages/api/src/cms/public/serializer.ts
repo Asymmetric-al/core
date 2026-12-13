@@ -64,6 +64,7 @@ export function serializePublicPage(
   };
 
   const updatedAt = readOptionalString(doc.updatedAt);
+
   if (updatedAt !== null) {
     page.updatedAt = updatedAt;
   }
@@ -80,6 +81,7 @@ export function serializePublicNavigation(
   doc: UnknownRecord,
 ): SerializedPublicNavigation {
   const rawItems = Array.isArray(doc.items) ? doc.items : [];
+
   const items = rawItems
     .map(serializePublicNavigationItem)
     .filter((item): item is SerializedPublicNavigationItem => item !== null);
@@ -91,6 +93,7 @@ export function serializePublicNavigation(
   };
 
   const updatedAt = readOptionalString(doc.updatedAt);
+
   if (updatedAt !== null) {
     navigation.updatedAt = updatedAt;
   }
@@ -117,6 +120,7 @@ export function serializePublicUpdate(
   };
 
   const updatedAt = readOptionalString(doc.updatedAt);
+
   if (updatedAt !== null) {
     update.updatedAt = updatedAt;
   }
@@ -132,6 +136,7 @@ function serializePublicNavigationItem(
   }
 
   const item = value as UnknownRecord;
+
   return {
     id: readOptionalString(item.id),
     label: readRequiredString(item.label),
@@ -163,6 +168,7 @@ function serializePublicBlock(
   }
 
   const block = value as UnknownRecord;
+
   const base = {
     id: readOptionalString(block.id),
     blockName: readOptionalString(block.blockName),
@@ -256,6 +262,7 @@ function serializeFaqItem(value: unknown): SerializedPublicFaqItem | null {
   }
 
   const item = value as UnknownRecord;
+
   return {
     id: readOptionalString(item.id),
     question: readRequiredString(item.question),
@@ -271,6 +278,7 @@ function serializeImpactStat(
   }
 
   const item = value as UnknownRecord;
+
   return {
     id: readOptionalString(item.id),
     value: readRequiredString(item.value),
@@ -289,6 +297,7 @@ function serializePublicMediaValue(value: unknown): SerializedPublicMediaValue {
   }
 
   const media = value as UnknownRecord;
+
   const variants =
     media.variants && typeof media.variants === "object"
       ? (media.variants as UnknownRecord)
@@ -309,11 +318,13 @@ function serializePublicMediaValue(value: unknown): SerializedPublicMediaValue {
   };
 
   const filename = readOptionalString(media.filename);
+
   if (filename !== null) {
     serialized.filename = filename;
   }
 
   const caption = readOptionalString(media.caption);
+
   if (caption !== null) {
     serialized.caption = caption;
   }
@@ -344,6 +355,7 @@ function readRelationshipId(value: unknown): string | null {
 
   if (value && typeof value === "object") {
     const related = value as UnknownRecord;
+
     if (typeof related.id === "string" || typeof related.id === "number") {
       return String(related.id);
     }

@@ -29,17 +29,22 @@ export function StaffProofPrompt() {
       setError("");
       setOpen(true);
     }
+
     window.addEventListener(STAFF_PROOF_EVENT, show);
+
     return () => window.removeEventListener(STAFF_PROOF_EVENT, show);
   }, []);
+
   async function confirm(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (busy) return;
     const form = event.currentTarget;
     const password = String(new FormData(form).get("password") ?? "");
     form.reset();
     setBusy(true);
     setError("");
+
     try {
       await readRoute(
         () =>
@@ -58,6 +63,7 @@ export function StaffProofPrompt() {
       setBusy(false);
     }
   }
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent data-sentry-block>

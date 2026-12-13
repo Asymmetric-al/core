@@ -10,6 +10,7 @@ import {
 } from "../../../../../packages/api/tests/fixtures/strict-table-client";
 
 type Row = Record<string, unknown>;
+
 type Settled = Awaited<StrictTableQuery>;
 
 const TYPED = "Shared@Example.org";
@@ -65,8 +66,10 @@ function afterEachRead(query: StrictTableQuery, after: () => void) {
   ): PromiseLike<A | B> => {
     const settled = settle();
     after();
+
     return settled.then(resolve, reject);
   };
+
   return query;
 }
 
@@ -77,17 +80,22 @@ function withoutRetiredColumns(query: StrictTableQuery, filtered: string[]) {
     string,
     (column: string, ...rest: unknown[]) => unknown
   >;
+
   for (const method of ["eq", "in", "is", "neq", "not", "or"]) {
     const original = target[method];
+
     if (typeof original !== "function") continue;
     target[method] = (column: string, ...rest: unknown[]) => {
       filtered.push(column);
+
       if (RETIRED_DONOR_COLUMNS.has(column)) {
         throw new Error(`column donors.${column} does not exist (42703)`);
       }
+
       return original.call(query, column, ...rest);
     };
   }
+
   return query;
 }
 
@@ -95,12 +103,14 @@ function suppressionRead(failing: boolean) {
   const result = failing
     ? { data: null, error: UNAVAILABLE }
     : { data: [], error: null };
+
   const chain = {
     select: () => chain,
     eq: () => chain,
     ilike: () => chain,
     limit: () => Promise.resolve(result),
   };
+
   return chain;
 }
 
@@ -117,11 +127,14 @@ function database(world: World, hooks: Hooks) {
     },
     hooks.failing ? { failures: { [hooks.failing]: UNAVAILABLE } } : {},
   );
+
   return {
     rpc: async (name: string, args: Row) => {
       if (hooks.failing === name) return { data: null, error: UNAVAILABLE };
+
       if (name === "normalize_email" || name === "mail_suppression_key")
         return { data: keyOf(args.raw), error: null };
+
       if (name === "login_ids_at_address")
         return {
           data: (world.logins ?? [])
@@ -129,14 +142,17 @@ function database(world: World, hooks: Hooks) {
             .map((login) => login.id),
           error: null,
         };
+
       return { data: null, error: { message: `unexpected ${name}` } };
     },
     from(table: string) {
       if (table === "email_suppressions")
         return suppressionRead(hooks.failing === table);
+
       const query = afterEachRead(tables.from(table), () =>
         hooks.afterRead?.(table),
       );
+
       return table === "donors"
         ? withoutRetiredColumns(query, donorFilters)
         : query;
@@ -224,12 +240,15 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
         donor({ email: KEY, email_normalized: KEY, do_not_contact: true }),
       ],
     };
+
     let donorReads = 0;
+
     const leave = (table: string) => {
       if (table !== "donors" || (donorReads += 1) > 1) return;
       world.donors[0]!.email = "elsewhere@example.org";
       world.donors[0]!.email_normalized = "elsewhere@example.org";
     };
+
     expect(
       await typedSend(world, "transactional", { afterRead: leave }),
     ).toEqual({ allowed: false, reason: "do_not_contact" });
@@ -256,11 +275,14 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
           }),
         ],
       };
+
       let donorReads = 0;
+
       const optOutMidway = (table: string) => {
         if (table !== "donors" || (donorReads += 1) > 1) return;
         world.donors[0]!.do_not_contact = !flaggedFirst;
       };
+
       expect(
         await typedSend(world, "transactional", { afterRead: optOutMidway }),
       ).toEqual({ allowed: false, reason: "do_not_contact" });
@@ -299,6 +321,7 @@ describe("evaluateEmailConsent for a typed address: every donor of the organizat
   it("records whether any donor of the organization was found, by any read", async () => {
     const found = async (world: World) =>
       (await evaluateEmailConsentRecord(consentInput(world))).flags.donor_found;
+
     expect(await found(LINKED_LOGIN)).toBe(false);
     expect(
       await found({

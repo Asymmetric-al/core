@@ -13,6 +13,7 @@ export function triggerMap(on: unknown): Record<string, unknown> {
   if (!isRecord(on)) {
     throw new Error(`on: is not a map of triggers: ${JSON.stringify(on)}`);
   }
+
   return on;
 }
 
@@ -24,9 +25,11 @@ export function expectPushBranches(
   expect(isRecord(push) ? Object.keys(push) : push, "push filters").toEqual([
     "branches",
   ]);
+
   const listed =
     isRecord(push) && Array.isArray(push.branches)
       ? [...push.branches].sort()
       : push;
+
   expect(listed, "push branches").toEqual([...branches].sort());
 }

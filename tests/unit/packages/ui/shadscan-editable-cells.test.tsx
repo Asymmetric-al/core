@@ -11,6 +11,7 @@ it("names the numeric editor with its table column rather than only a placeholde
   const cell = {
     column: { id: "amount", columnDef: { meta: { label: "Gift amount" } } },
   } as never;
+
   render(
     <NumberCell value={10} isEditing cell={cell} row={undefined as never} />,
   );
@@ -25,6 +26,7 @@ it.each([false, true])(
     const cell = {
       column: { id: "name", columnDef: { meta: { label: "Partner name" } } },
     } as never;
+
     render(
       <TextCell
         value="Conrad"

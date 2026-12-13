@@ -23,12 +23,15 @@ function getColumnHeader<TData extends RowData>(
   column: Column<TData, unknown>,
 ): string {
   const columnDef = column.columnDef;
+
   if (typeof columnDef.header === "string") {
     return columnDef.header;
   }
+
   if (columnDef.meta?.label) {
     return columnDef.meta.label;
   }
+
   return column.id;
 }
 
@@ -37,7 +40,9 @@ function getCellValue<TData extends RowData>(
   columnId: string,
 ): unknown {
   const cell = row.getAllCells().find((c) => c.column.id === columnId);
+
   if (!cell) return "";
+
   return cell.getValue();
 }
 
@@ -45,12 +50,15 @@ function formatValue(value: unknown): string {
   if (value === null || value === undefined) {
     return "";
   }
+
   if (value instanceof Date) {
     return format(value, "yyyy-MM-dd HH:mm:ss");
   }
+
   if (typeof value === "object") {
     return JSON.stringify(value);
   }
+
   return String(value);
 }
 
@@ -74,12 +82,16 @@ export function exportToCSV<TData extends RowData>(
 
   const exportColumns = allColumns.filter((column) => {
     if (excludeColumnIds.has(column.id)) return false;
+
     if (includeColumnIds && !includeColumnIds.has(column.id)) return false;
+
     if (!column.getIsVisible()) return false;
+
     return true;
   });
 
   let rows: Row<TData>[];
+
   if (onlySelected) {
     rows = table.getSelectedRowModel().rows;
   } else if (onlyFiltered) {
@@ -94,6 +106,7 @@ export function exportToCSV<TData extends RowData>(
     const headerRow = exportColumns
       .map((column) => csvSafeCell(getColumnHeader(column)))
       .join(delimiter);
+
     lines.push(headerRow);
   }
 
@@ -108,6 +121,7 @@ export function exportToCSV<TData extends RowData>(
 
       return csvSafeCell(formatValue(value));
     });
+
     lines.push(values.join(delimiter));
   }
 
@@ -121,6 +135,7 @@ export function downloadCSV(
   const blob = new Blob([CSV_UTF8_BOM + csv], {
     type: "text/csv;charset=utf-8;",
   });
+
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.setAttribute("href", url);
@@ -172,8 +187,10 @@ export function getExportRowCount<TData extends RowData>(
   if (onlySelected) {
     return table.getSelectedRowModel().rows.length;
   }
+
   if (onlyFiltered) {
     return table.getFilteredRowModel().rows.length;
   }
+
   return table.getCoreRowModel().rows.length;
 }

@@ -28,6 +28,7 @@ const VIEWPORTS = [
   { label: "1280", width: 1280, height: 900, phone: false },
   { label: "375", width: 375, height: 812, phone: true },
 ] as const;
+
 type Viewport = (typeof VIEWPORTS)[number];
 
 const HYDRATION = /hydrat|did not match|server rendered html/i;
@@ -44,7 +45,9 @@ type KeyRecord = {
   repeat: boolean;
   defaultPrevented: boolean;
 };
+
 type AgentTool = { name: string; execute: (input: unknown) => unknown };
+
 type SpecWindow = Window & {
   __keyLog?: KeyRecord[];
   __tools?: Map<string, AgentTool>;
@@ -54,6 +57,7 @@ type SpecWindow = Window & {
 // Console and hydration
 
 type Collected = { hydration: string[]; errors: string[] };
+
 const consoleOf = new WeakMap<Page, Collected>();
 
 function collectConsole(page: Page) {
@@ -61,11 +65,13 @@ function collectConsole(page: Page) {
   consoleOf.set(page, collected);
   page.on("console", (message) => {
     const text = `${message.type()}: ${message.text()}`;
+
     if (HYDRATION.test(message.text())) collected.hydration.push(text);
     else if (message.type() === "error") collected.errors.push(text);
   });
   page.on("pageerror", (error) => {
     const text = `pageerror: ${error.message}`;
+
     if (HYDRATION.test(error.message)) collected.hydration.push(text);
     else collected.errors.push(text);
   });
@@ -98,13 +104,16 @@ async function requireMissionControl(
   playwright: PlaywrightWorkerArgs["playwright"],
 ) {
   const request = await playwright.request.newContext();
+
   try {
     const availability = new URL("/api/auth/demo-account", adminBaseURL);
+
     const response = await request
       .get(availability.toString(), { timeout: 120_000 })
       .catch((error: unknown) =>
         error instanceof Error ? error : new Error(String(error)),
       );
+
     if (response instanceof Error) {
       // No server listening skips the block; a server that hangs or errors fails it.
       if (!/ECONNREFUSED/.test(response.message)) throw response;
@@ -112,8 +121,10 @@ async function requireMissionControl(
         true,
         `The Mission Control server at ${adminBaseURL} did not answer: ${response.message}`,
       );
+
       return;
     }
+
     // A working server answers 200, with each role's availability inside.
     expect(
       response.status(),
@@ -239,6 +250,7 @@ function installWebMcpStandIn() {
         options?.signal?.addEventListener("abort", () =>
           tools.delete(tool.name),
         );
+
         return Promise.resolve();
       },
     },
@@ -254,7 +266,9 @@ function callTool(page: Page, name: string, input: unknown) {
   return page.evaluate(
     async ([toolName, toolInput]) => {
       const tool = (window as SpecWindow).__tools?.get(toolName);
+
       if (!tool) return { missing: toolName };
+
       try {
         return { result: await tool.execute(toolInput) };
       } catch (error) {
@@ -274,6 +288,7 @@ const TENANT = "00000000-0000-0000-0000-000000000001";
 const STAMP = "2026-11-10T15:00:00.000Z";
 
 type Json = Record<string, unknown>;
+
 type SentRequest = { method: string; path: string; body: Json | null };
 
 const LABELS = [
@@ -343,6 +358,7 @@ function conversationFixture(
 ) {
   const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
   const due = new Date(Date.now() + 6 * 60 * 60_000).toISOString();
+
   return {
     id: `conversation-${index}`,
     tenantId: TENANT,
@@ -378,6 +394,7 @@ function conversationFixture(
 
 function messageFixture(conversation: Json) {
   const text = `Hello, a question about “${String(conversation.subject)}”.`;
+
   return {
     id: `${String(conversation.id)}-message-1`,
     tenantId: TENANT,
@@ -434,10 +451,13 @@ class SupportApiStub {
    */
   holdWrites() {
     let release: () => void = () => {};
+
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+
     this.held = held;
+
     return () => {
       if (this.held === held) this.held = null;
       release();
@@ -453,12 +473,16 @@ class SupportApiStub {
     const url = new URL(request.url());
     const path = url.pathname.replace(/^\/api\/admin\/support\//, "");
     const method = request.method();
+
     if (method !== "GET") {
       const body = (request.postDataJSON() as Json | null) ?? null;
       this.sent.push({ method, path, body });
+
       if (this.held) await this.held;
+
       return route.fulfill({ json: this.write(method, path, body) });
     }
+
     return route.fulfill({ json: this.read(path) });
   }
 
@@ -469,14 +493,19 @@ class SupportApiStub {
   private read(path: string): Json {
     const access = { agentId: "e2e-admin-user", canManageAll: true };
     const conversation = /^conversations\/([^/]+)$/.exec(path);
+
     if (conversation) {
       return { conversation: this.conversation(conversation[1]!) ?? null };
     }
+
     const messages = /^conversations\/([^/]+)\/messages$/.exec(path);
+
     if (messages) {
       const row = this.conversation(messages[1]!);
+
       return { messages: row ? [messageFixture(row)] : [] };
     }
+
     switch (path) {
       case "conversations":
         return { conversations: this.conversations };
@@ -513,28 +542,37 @@ class SupportApiStub {
 
   private write(method: string, path: string, body: Json | null): Json {
     const macro = /^macros\/([^/]+)$/.exec(path);
+
     if (macro && method === "PATCH" && body) {
       const saved = { ...macroFixture([]), ...body, updatedAt: STAMP };
       this.macros = this.macros.map((row) =>
         row.id === macro[1] ? saved : row,
       );
+
       return { macro: saved };
     }
+
     const action = /^conversations\/([^/]+)\/([a-z-]+)$/.exec(path);
+
     if (action) {
       const row = this.conversation(action[1]!);
+
       if (row && action[2] === "status" && body?.status) {
         row.status = body.status;
       }
+
       if (row && action[2] === "snooze" && body?.snoozedUntil) {
         row.status = "snoozed";
         row.snoozedUntil = body.snoozedUntil;
       }
+
       if (action[2] === "replies" || action[2] === "notes") {
         return { message: row ? messageFixture(row) : null };
       }
+
       return { conversation: row ?? null };
     }
+
     return {};
   }
 }
@@ -543,6 +581,7 @@ class SupportApiStub {
 // The suites
 
 test.use({ reducedMotion: "reduce" });
+
 // The dev-only Next.js overlay covers bottom-left controls; see the helper.
 test.beforeEach(async ({ context }) => {
   await hideNextDevOverlay(context);
@@ -564,6 +603,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
   // fails the test.
   test.afterEach(async ({ page }, testInfo) => {
     const collected = consoleOf.get(page);
+
     if (!collected) return;
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
@@ -575,9 +615,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       context,
     }, testInfo) => {
       await context.addInitScript(installWebMcpStandIn);
+
       const api = new SupportApiStub({
         macros: [macroFixture([URGENT, BILLING, SNOOZE, URGENT])],
       });
+
       await api.install(page);
       const edit = page.getByRole("button", { name: "Edit Triage billing" });
       await openMissionControl(
@@ -590,6 +632,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       const sheet = page.getByRole("dialog", { name: "Edit “Triage billing”" });
       const list = sheet.getByRole("list", { name: "Macro actions" });
       const rows = list.getByRole("listitem");
+
       // What each row sets, top to bottom: a label's name or the snooze hours.
       const shown = () =>
         rows.evaluateAll((items) =>
@@ -597,11 +640,13 @@ test.describe("UI SDK flows in the real Mission Control", () => {
             const field = item.querySelector<HTMLElement>(
               '[aria-label^="Action "][aria-label$=" label"], [aria-label$=" hours to snooze"]',
             );
+
             return field instanceof HTMLInputElement
               ? `${field.value} hours`
               : (field?.textContent?.trim() ?? "");
           }),
         );
+
       const save = sheet.getByRole("button", { name: "Save changes" });
       const macroWrites = () => api.writes(/^macros\//);
 
@@ -610,6 +655,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         await expect(sheet).toBeVisible();
         await expect(rows).toHaveCount(4);
       };
+
       const saveAndExpect = async (actions: MacroAction[]) => {
         const before = macroWrites().length;
         await save.click();
@@ -644,12 +690,14 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         "initial-draft-2",
         "initial-draft-3",
       ];
+
       const LIST = {
         component: "sortable-list",
         label: "Macro actions",
         actions: ["move"],
         value: ROW_KEYS,
       };
+
       // The editor names each row by its place, its type and what it sets,
       // so the two "Add label Urgent" rows still differ.
       const ROW_LABELS = [
@@ -658,15 +706,19 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         "Action 3: Snooze",
         "Action 4: Add label Urgent",
       ];
+
       type Found = {
         result?: {
           value?: string[];
           items?: { value: string; label: string }[];
         }[];
       };
+
       const itemsOf = (found: unknown) => (found as Found).result?.[0]?.items;
+
       const itemLabels = (found: unknown) =>
         (itemsOf(found) ?? []).map((item) => item.label);
+
       const rowItems = (keys: string[], labels: string[]) =>
         keys.map((value, index) => ({ value, label: labels[index] }));
 
@@ -691,18 +743,22 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       // A move by a name taken from the snapshot reorders the rendered rows.
       const billingName = itemLabels(snapshot)[1]!;
       expect(billingName).toBe("Action 2: Add label Billing");
+
       const moved = await callTool(page, "act", {
         steps: [
           { ref: "Macro actions", action: "move", args: [billingName, 0] },
         ],
       });
+
       await attachJson(testInfo, "act", moved);
+
       const movedKeys = [
         ROW_KEYS[1]!,
         ROW_KEYS[0]!,
         ROW_KEYS[2]!,
         ROW_KEYS[3]!,
       ];
+
       expect(moved).toMatchObject({
         result: {
           ok: true,
@@ -744,9 +800,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       // ArrowDown moves it and Space drops it, with focus on the handle.
       await openEditor();
       expect(await shown()).toEqual(["Billing", "Urgent", "4 hours", "Urgent"]);
+
       const firstHandle = sheet.getByRole("button", {
         name: "Reorder action 1: Add label",
       });
+
       await firstHandle.focus();
       await expect(firstHandle).toBeFocused();
 
@@ -772,9 +830,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await page.keyboard.press("Space");
       await expect(firstHandle).toHaveAttribute("aria-pressed", "true");
       await page.keyboard.press("ArrowDown");
+
       const movedHandle = sheet.getByRole("button", {
         name: "Reorder action 2: Add label",
       });
+
       await expect(movedHandle).toHaveAttribute("aria-pressed", "true");
       await expect(movedHandle).toBeFocused();
       await page.keyboard.press("Space");
@@ -787,9 +847,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       // 3. A pointer drags the first row's handle below the second row.
       await openEditor();
       expect(await shown()).toEqual(["Urgent", "Billing", "4 hours", "Urgent"]);
+
       const handle = sheet.getByRole("button", {
         name: "Reorder action 1: Add label",
       });
+
       await handle.scrollIntoViewIfNeeded();
       const from = await handle.boundingBox();
       const target = await rows.nth(1).boundingBox();
@@ -814,24 +876,29 @@ test.describe("UI SDK flows in the real Mission Control", () => {
     }, testInfo) => {
       const api = new SupportApiStub({ conversations: inboxConversations() });
       await api.install(page);
+
       const card = (index: number) =>
         page.getByRole("button", {
           name: new RegExp(`^${SUBJECTS[index - 1]}, from `),
         });
+
       await openMissionControl(page, "/support", viewport, card(1));
       await snap(page, testInfo, `inbox-${viewport.label}`);
       const selected = () => new URL(page.url()).searchParams.get("id");
       const conversationWrites = () => api.writes(/^conversations\//);
       // Every write the flow makes, so a late duplicate PATCH is caught.
       const WRITES = viewport.phone ? 2 : 3;
+
       // The board's lanes are regions named by status and count.
       const lane = (status: string) =>
         page.getByRole("region", {
           name: new RegExp(`^${status} conversations, `),
         });
+
       // The phone opens a conversation in a sheet named by its subject.
       const sheet = (index: number) =>
         page.getByRole("dialog", { name: SUBJECTS[index - 1] });
+
       const sincePress = async (count: number) =>
         (await pressedKeys(page)).slice(-count).map((key) => ({
           key: key.key,
@@ -871,6 +938,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         const pane = page.getByRole("complementary", {
           name: "Conversation detail",
         });
+
         await page.keyboard.press("s");
         const snoozeMenu = page.getByRole("menu");
         await expect(snoozeMenu).toBeVisible();
@@ -996,18 +1064,21 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         ).toBeVisible();
         await expect(sheet(1)).toBeFocused();
         await snap(page, testInfo, `inbox-j-${viewport.label}`);
+
         const focusInSheet = () =>
           page.evaluate(() =>
             Boolean(
               document.activeElement?.closest('[role="dialog"][data-open]'),
             ),
           );
+
         // Under the sheet the board is inert, so a card is found in its
         // lane by the lane's name and the card's id.
         const inLane = (status: string, id: string) =>
           page.locator(
             `[aria-label^="${status} conversations"] [data-conversation-id="${id}"]`,
           );
+
         // The first conversation's card in a lane, named for its status.
         const firstCardIn = (status: string) =>
           lane(status).getByRole("button", {
@@ -1047,8 +1118,10 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         const sheetHelp = page.getByRole("dialog", {
           name: "Keyboard shortcuts",
         });
+
         await page.keyboard.press("Shift+?");
         await expect(sheetHelp).toBeVisible();
+
         const sheetRows = await sheetHelp
           .locator("li")
           .evaluateAll((items) =>
@@ -1056,6 +1129,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
               (item) => item.firstElementChild?.textContent?.trim() ?? "",
             ),
           );
+
         await attachJson(testInfo, "phone-sheet-shortcut-help", sheetRows);
         expect([...sheetRows].sort()).toEqual(
           [
@@ -1209,9 +1283,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       // Typing in the search field types: no key moves, resolves or
       // snoozes anything, and none is taken from the field.
       const selectedBefore = selected();
+
       const search = page.getByRole("textbox", {
         name: "Search conversations",
       });
+
       await search.click();
       await expect(search).toBeFocused();
       await page.keyboard.type("jkes");
@@ -1271,9 +1347,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       const supportPalette = page.getByRole("dialog", {
         name: "Support hub commands",
       });
+
       const missionControlPalette = page.getByRole("dialog", {
         name: "Mission Control navigation",
       });
+
       await card(3).focus();
       await page.keyboard.press("Control+K");
       await expect(supportPalette).toBeVisible();
@@ -1295,12 +1373,14 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
       await page.keyboard.press("Shift+?");
       await expect(help).toBeVisible();
+
       const rows = await help.locator("li").evaluateAll((items) =>
         items.map((item) => ({
           description: item.firstElementChild?.textContent?.trim() ?? "",
           spoken: item.querySelector(".sr-only")?.textContent ?? "",
         })),
       );
+
       await attachJson(testInfo, "inbox-shortcut-help", rows);
       // Exactly what works there: the inbox's Ctrl+K replaces Mission
       // Control's page search, which is not listed.
@@ -1329,22 +1409,27 @@ test.describe("UI SDK flows in the real Mission Control", () => {
     }, testInfo) => {
       const api = new SupportApiStub({ conversations: inboxConversations() });
       await api.install(page);
+
       const card = page.getByRole("button", {
         name: new RegExp(`^${SUBJECTS[2]}, from `),
       });
+
       await openMissionControl(page, "/support", viewport, card);
       // Placeholder Supabase serves no profile, so the demo admin has no
       // email and Support Hub cannot match them to an agent: it says so.
       await expect(page.getByText("Support agent setup")).toBeVisible();
+
       const setupToasts = page.locator("[data-sonner-toast]").filter({
         hasText:
           "You’re not set up as a support agent yet. Ask a support admin to set you up as an agent.",
       });
 
       await card.click();
+
       const detail = viewport.phone
         ? page.getByRole("dialog", { name: SUBJECTS[2] })
         : page.getByRole("complementary", { name: "Conversation detail" });
+
       await expect(
         detail.getByRole("region", { name: "Messages" }),
       ).toContainText("Hello, a question about");
@@ -1357,9 +1442,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         const composer = detail.getByRole("group", {
           name: "Conversation composer",
         });
+
         if (mode.tab === "Internal note") {
           await composer.getByRole("tab", { name: "Internal note" }).click();
         }
+
         const editor = composer.getByRole("textbox", { name: mode.editor });
         await editor.click();
         await expect(editor).toBeFocused();
@@ -1400,6 +1487,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       const saves: SentRequest[] = [];
       await page.route("**/api/email/templates**", async (route) => {
         const request = route.request();
+
         if (request.method() !== "GET") {
           saves.push({
             method: request.method(),
@@ -1407,15 +1495,18 @@ test.describe("UI SDK flows in the real Mission Control", () => {
             body: (request.postDataJSON() as Json | null) ?? null,
           });
         }
+
         await route.fulfill({ json: { success: true, templates: [] } });
       });
       const name = page.getByRole("textbox", { name: "Template name" });
       await openMissionControl(page, "/email", viewport, name);
       // The React Email editor is local; the studio is ready once it is.
       await expect(name).toBeEnabled({ timeout: 120_000 });
+
       const saveDialog = page.getByRole("dialog", {
         name: "Save email template",
       });
+
       const openDialogs = page.locator(
         '[role="dialog"][data-open], [role="alertdialog"][data-open]',
       );
@@ -1440,9 +1531,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await focusBody(page);
       const before = (await pressedKeys(page)).length;
       await page.keyboard.down("Control");
+
       for (let press = 0; press < 4; press += 1) {
         await page.keyboard.down("s");
       }
+
       await page.keyboard.up("s");
       await page.keyboard.up("Control");
       await expect(saveDialog).toBeVisible();
@@ -1499,11 +1592,14 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         requests.push(`${route.request().method()} ${route.request().url()}`);
         await route.fulfill({ json: { success: true, templates: [] } });
       });
+
       const more = page.getByRole("button", {
         name: "More PDF template actions",
       });
+
       await openMissionControl(page, "/pdf", viewport, more);
       await snap(page, testInfo, `pdf-${viewport.label}`);
+
       const openDialogs = page.locator(
         '[role="dialog"][data-open], [role="alertdialog"][data-open]',
       );
@@ -1512,9 +1608,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       const before = (await pressedKeys(page)).length;
       await page.keyboard.press("Control+S");
       await page.keyboard.down("Control");
+
       for (let press = 0; press < 4; press += 1) {
         await page.keyboard.down("s");
       }
+
       await page.keyboard.up("s");
       await page.keyboard.up("Control");
       await nextFrames(page);
@@ -1549,6 +1647,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       const writes: SentRequest[] = [];
       await page.route("**/api/pdf-templates**", async (route) => {
         const request = route.request();
+
         if (request.method() !== "GET") {
           writes.push({
             method: request.method(),
@@ -1556,29 +1655,38 @@ test.describe("UI SDK flows in the real Mission Control", () => {
             body: (request.postDataJSON() as Json | null) ?? null,
           });
         }
+
         await route.fulfill({ json: { success: true, templates: [] } });
       });
+
       const more = page.getByRole("button", {
         name: "More PDF template actions",
       });
+
       await openMissionControl(page, "/pdf", viewport, more, nativePdfBaseURL);
+
       const saveDialog = page.getByRole("dialog", {
         name: "Save PDF Template",
       });
+
       const openDialogs = page.locator(
         '[role="dialog"][data-open], [role="alertdialog"][data-open]',
       );
 
       // That server has the flag on: its menu offers a native document.
       await more.click();
+
       const newNative = page.getByRole("menuitem", {
         name: "New native document",
       });
+
       await expect(newNative).toBeVisible();
       await newNative.click();
+
       const source = page.getByRole("textbox", {
         name: "PDF template source",
       });
+
       await expect(source).toBeVisible();
       await expect(source).toHaveValue(/"name": "Untitled document"/);
       await snap(page, testInfo, `pdf-native-${viewport.label}`);
@@ -1603,9 +1711,11 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await focusBody(page);
       const before = (await pressedKeys(page)).length;
       await page.keyboard.down("Control");
+
       for (let press = 0; press < 4; press += 1) {
         await page.keyboard.down("s");
       }
+
       await page.keyboard.up("s");
       await page.keyboard.up("Control");
       await expect(saveDialog).toBeVisible();
@@ -1689,6 +1799,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
           : route.abort(),
       );
       const place = page.getByRole("button", { name: "Place on map" });
+
       // Twice: a mismatch used to depend on the server's shared locations
       // state, so one clean load proved little.
       for (let load = 0; load < 2; load += 1) {
@@ -1696,10 +1807,13 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         // Enabled once the browser has loaded the locations without error.
         await expect(place).toBeEnabled({ timeout: 120_000 });
       }
+
       expect(consoleOf.get(page)!.hydration, "hydration errors").toEqual([]);
+
       const hint = page.getByText(
         "Click the map to place a pin. Press Escape to cancel.",
       );
+
       const editor = page.getByRole("dialog");
       const map = page.locator(".maplibregl-canvas");
       await expect(map).toBeVisible();

@@ -17,13 +17,16 @@ async function readInChunks<Row>(
   }>,
 ) {
   const rows: Row[] = [];
+
   for (let start = 0; start < ids.length; start += SELECTION_LOOKUP_CHUNK) {
     const { data, error } = await read(
       ids.slice(start, start + SELECTION_LOOKUP_CHUNK),
     );
+
     if (error) throw new Error(error.message);
     rows.push(...(data ?? []));
   }
+
   return rows;
 }
 
@@ -34,6 +37,7 @@ export async function assertSelectionInTenant(input: {
 }) {
   const { supabaseAdmin, tenantId, records } = input;
   const donationIds = [...new Set(records.map((record) => lower(record.id)))];
+
   const donations = await readInChunks(donationIds, (chunk) =>
     supabaseAdmin
       .from("donations")
@@ -41,7 +45,9 @@ export async function assertSelectionInTenant(input: {
       .eq("tenant_id", tenantId)
       .in("id", chunk),
   );
+
   const foundDonations = new Set(donations.map((row) => lower(row.id)));
+
   if (donationIds.some((id) => !foundDonations.has(id)))
     throw new ApiHttpError(400, SELECTION_NOT_FOUND);
 
@@ -55,8 +61,10 @@ export async function assertSelectionInTenant(input: {
         ]
       : [],
   );
+
   if (!pairs.length) return;
   const stagedGiftIds = [...new Set(pairs.map((pair) => pair.stagedGiftId))];
+
   const stagedGifts = await readInChunks(stagedGiftIds, (chunk) =>
     supabaseAdmin
       .from("staged_gifts")
@@ -64,12 +72,14 @@ export async function assertSelectionInTenant(input: {
       .eq("tenant_id", tenantId)
       .in("id", chunk),
   );
+
   const donationOf = new Map(
     stagedGifts.map((row) => [
       lower(row.id),
       row.donation_id === null ? null : lower(row.donation_id),
     ]),
   );
+
   if (
     pairs.some((pair) => donationOf.get(pair.stagedGiftId) !== pair.donationId)
   )

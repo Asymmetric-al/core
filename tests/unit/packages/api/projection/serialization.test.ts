@@ -5,6 +5,7 @@ import { resolveProjection } from "../../../../../packages/api/src/projection/in
 
 function project(value: unknown) {
   const x = fixture();
+
   return resolveProjection({
     ...x,
     row: { ...x.row, address: value },
@@ -26,6 +27,7 @@ describe("serialization of the validated supplied data graph", () => {
         enumerable: false,
         value: () => {
           executions++;
+
           return { private_identity: "WITHHELD", processor: "sk_private" };
         },
       });
@@ -50,6 +52,7 @@ describe("serialization of the validated supplied data graph", () => {
         enumerable: false,
         get: () => {
           executions++;
+
           return () => "WITHHELD";
         },
       });
@@ -72,6 +75,7 @@ describe("serialization of the validated supplied data graph", () => {
       enumerable: false,
       get: () => {
         executions++;
+
         return "WITHHELD";
       },
     });
@@ -100,6 +104,7 @@ describe("serialization of the validated supplied data graph", () => {
       Object.defineProperty(accessor, key, {
         get: () => {
           executions++;
+
           return "WITHHELD";
         },
       });
@@ -130,6 +135,7 @@ describe("serialization of the validated supplied data graph", () => {
     expect(JSON.stringify(result)).toBe(
       '{"kind":"allowed","projection":{"address":[null,false,0,null,null]}}',
     );
+
     if (result.kind !== "allowed")
       throw new Error("Expected qualified plain data");
     const supplied = result.projection.address as unknown[];
@@ -144,6 +150,7 @@ describe("serialization of the validated supplied data graph", () => {
       city: "London",
       items: [null, false, 0, "", { named: "Ada" }],
     };
+
     const result = project(value);
     expect(result).toEqual({ kind: "allowed", projection: { address: value } });
     expect(JSON.stringify(result)).toBe(

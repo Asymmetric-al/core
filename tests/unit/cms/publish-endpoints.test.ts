@@ -26,6 +26,7 @@ vi.mock("../../../apps/admin/src/cms/ports/service-port", () => ({
 vi.mock("../../../apps/admin/src/cms/ports/actor-port", async (orig) => {
   const actual =
     await orig<typeof import("../../../apps/admin/src/cms/ports/actor-port")>();
+
   return {
     ...actual,
     actorFind: mocks.actorFind,
@@ -79,6 +80,7 @@ function makeReq(
     },
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
   };
+
   return Object.assign(new Request(url, init), {
     user,
     payload: {},
@@ -161,6 +163,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         siteId: SITE,
       }) as never,
     );
+
     expect(empty.status).toBe(400);
 
     const sampleRead = {
@@ -182,6 +185,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
       mediaAltById: new Map<string, string>(),
     };
+
     mocks.readPublishDocuments
       .mockResolvedValueOnce(sampleRead)
       .mockResolvedValueOnce({ ok: false, reason: "page_version_moved" });
@@ -197,6 +201,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         reach: "listed",
       }) as never,
     );
+
     expect(moved.status).toBe(409);
     expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
   });
@@ -224,11 +229,14 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         sitePagePaths: new Map([[PAGE_DOC, "/about"]]),
         mediaAltById: new Map(),
       });
+
       const refusal = {
         data: null,
         error: { code: "42501", message: "Staff verification required.", hint },
       };
+
       mocks.rpc.mockResolvedValueOnce(refusal).mockResolvedValueOnce(refusal);
+
       const publish = await webStudioPublishEndpoint.handler(
         makeReq(
           "https://admin.test/web-studio/api/web-studio/publish",
@@ -236,6 +244,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           { siteId: SITE, page, reach: "listed" },
         ) as never,
       );
+
       const withdraw = await webStudioWithdrawEndpoint.handler(
         makeReq(
           "https://admin.test/web-studio/api/web-studio/withdraw",
@@ -249,10 +258,12 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           },
         ) as never,
       );
+
       expect(mocks.rpc.mock.calls.map(([command]) => command)).toEqual([
         "request_site_publish",
         "withdraw_site_release",
       ]);
+
       for (const response of [publish, withdraw]) {
         expect(response.status).toBe(hint === "SESSION_EXPIRED" ? 401 : 403);
         expect(await response.json()).toMatchObject({ code: hint });
@@ -261,12 +272,14 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           hint === "FRESH_PROOF_REQUIRED" ? "required" : null,
         );
       }
+
       expect(mocks.fulfilSitePublish).not.toHaveBeenCalled();
     },
   );
 
   it("publishes an atomic page + navigation set through request_site_publish then fulfilSitePublish", async () => {
     const navUpdatedAt = "2026-12-01T07:30:00.000Z";
+
     const readyRead = {
       ok: true as const,
       pageVersion: {
@@ -293,6 +306,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       sitePagePaths: new Map([[PAGE_DOC, "/"]]),
       mediaAltById: new Map<string, string>(),
     };
+
     mocks.readPublishDocuments.mockResolvedValue(readyRead);
     mocks.rpc.mockResolvedValueOnce({
       data: { intent_id: INTENT, resolved_reach: "listed" },
@@ -319,6 +333,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         reach: "listed",
       }) as never,
     );
+
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
     expect(mocks.rpc).toHaveBeenCalledWith(
@@ -361,6 +376,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         reason: "   \u200B  ",
       }) as never,
     );
+
     expect(bad.status).toBe(400);
     expect(mocks.rpc).not.toHaveBeenCalled();
 
@@ -373,6 +389,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       },
       error: null,
     });
+
     const ok = await webStudioWithdrawEndpoint.handler(
       makeReq("https://admin.test/web-studio/api/web-studio/withdraw", "POST", {
         siteId: SITE,
@@ -382,6 +399,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         expectedReleaseId: PAGE_REL,
       }) as never,
     );
+
     expect(ok.status).toBe(200);
     expect(ok.headers.get("cache-control")).toBe("private, no-store");
     expect(mocks.rpc).toHaveBeenCalledWith("withdraw_site_release", {
@@ -404,6 +422,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           body,
         ) as never,
       );
+
     const base = {
       siteId: SITE,
       docKind: "page",
@@ -415,13 +434,16 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       const res = await send(
         expectedReleaseId === undefined ? base : { ...base, expectedReleaseId },
       );
+
       expect(res.status, String(expectedReleaseId)).toBe(400);
     }
+
     expect(mocks.rpc).not.toHaveBeenCalled();
     expect(mocks.from).not.toHaveBeenCalled();
 
     const message =
       "This document was published again since you looked. Review the newer version before withdrawing it.";
+
     mocks.rpc.mockResolvedValueOnce({
       data: null,
       error: { code: "40001", message, hint: "release_changed" },
@@ -449,6 +471,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       const chain = {
         select: (cols: string) => {
           selects[table] = cols;
+
           return chain;
         },
         eq: () => chain,
@@ -466,6 +489,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
               error: null,
             };
           }
+
           if (table === "site_releases") {
             return {
               data: {
@@ -477,15 +501,18 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
               error: null,
             };
           }
+
           if (table === "publication_reach_defaults") {
             return {
               data: { default_reach: "link_only" },
               error: null,
             };
           }
+
           return { data: null, error: null };
         },
       };
+
       return chain;
     });
     mocks.actorFind.mockResolvedValueOnce([
@@ -499,6 +526,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
     const findVersions = vi.fn().mockResolvedValue({
       docs: [{ id: PAGE_VER }],
     });
+
     const req = Object.assign(
       makeReq(
         `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
@@ -508,6 +536,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
       ),
       { payload: { findVersions } },
     );
+
     const res = await webStudioHeadsEndpoint.handler(req as never);
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("private, no-store");
@@ -565,8 +594,10 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         eq: () => chain,
         maybeSingle: async () => ({ data: null, error: null }),
       };
+
       return chain;
     });
+
     const heads = () =>
       webStudioHeadsEndpoint.handler(
         makeReq(
@@ -576,6 +607,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           makeUser("finance"),
         ) as never,
       );
+
     mocks.rpc.mockResolvedValueOnce({ data: [], error: null });
     const none = await heads();
     expect(none.status).toBe(200);
@@ -603,15 +635,19 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
               error: null,
             };
           }
+
           if (table === "site_releases") {
             return { data: null, error: { message: "column missing" } };
           }
+
           return { data: null, error: null };
         },
       };
+
       return chain;
     });
     mocks.actorFind.mockResolvedValueOnce([]);
+
     const res = await webStudioHeadsEndpoint.handler(
       makeReq(
         `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
@@ -620,15 +656,18 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         makeUser("finance"),
       ) as never,
     );
+
     expect(res.status).toBe(503);
   });
 
   it("B14: heads endpoint returns 503 without marking Web Studio no_session refusal when no Core session is open", async () => {
     mocks.openCoreSession.mockResolvedValueOnce(null);
+
     const req = makeReq(
       `https://admin.test/web-studio/api/web-studio/heads?docKind=page&docId=${PAGE_DOC}&siteId=${SITE}`,
       "GET",
     );
+
     const res = await webStudioHeadsEndpoint.handler(req as never);
     expect(res.status).toBe(503);
     expect(readWebStudioRefusal(req as never)).toBeNull();
@@ -676,6 +715,7 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
           details: `worker_id=${workerId}`,
         },
       });
+
       return webStudioPublishEndpoint.handler(
         makeReq(
           "https://admin.test/web-studio/api/web-studio/publish",
@@ -728,12 +768,15 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
               error: null,
             };
           }
+
           if (table === "publication_reach_defaults") {
             return { data: { default_reach: "listed" }, error: null };
           }
+
           return { data: null, error: null };
         },
       };
+
       return chain;
     });
 
@@ -745,13 +788,16 @@ describe("AL-2680 Web Studio publish, withdraw and heads endpoints", () => {
         makeUser("finance"),
       ) as never,
     );
+
     expect(res.status).toBe(200);
+
     const body = (await res.json()) as {
       head: {
         withdrawalCause?: string | null;
         sourceUpdatedAt?: string | null;
       };
     };
+
     expect(body.head.withdrawalCause).toBe("worker_restriction");
     expect(body.head.sourceUpdatedAt).toBeNull();
   });

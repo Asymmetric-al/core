@@ -14,7 +14,9 @@ const nav = vi.hoisted(() => ({
   prefetch: vi.fn(),
   refresh: vi.fn(),
 }));
+
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 const loadDocument = vi.hoisted(() =>
   vi.fn<typeof DocumentReload.loadDocument>(),
 );
@@ -30,10 +32,12 @@ vi.mock("next/navigation", () => ({
     refresh: nav.refresh,
   }),
 }));
+
 vi.mock("next/link", async () => {
   const { formatUrl } = await vi.importActual<typeof FormatUrl>(
     "next/dist/shared/lib/router/utils/format-url",
   );
+
   return {
     default: ({
       href,
@@ -53,10 +57,12 @@ vi.mock("next/link", async () => {
     ),
   };
 });
+
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return { ...actual, reloadDocument, loadDocument };
   },
 );
@@ -65,6 +71,7 @@ const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
 const USER = "00000000-0000-4000-8000-0000000000a1";
 const ROW = "00000000-0000-4000-8000-000000000101";
+
 const financeA = {
   userId: USER,
   tenantId: TA,
@@ -75,6 +82,7 @@ const financeA = {
 
 async function load() {
   vi.resetModules();
+
   return import("../../../packages/auth/tenant-navigation");
 }
 
@@ -166,6 +174,7 @@ afterEach(() => {
 describe("with paths on, pages on Core's name keep the organization in their address (issue 2671 carry item 10)", () => {
   it("renders a page under /<organization>~finance for that scope, never as a scope mismatch", async () => {
     const { TenantDocument } = await load();
+
     const { container } = render(
       <Boundary>
         <TenantDocument scope={financeA}>
@@ -173,6 +182,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
         </TenantDocument>
       </Boundary>,
     );
+
     expect(screen.getByText("page")).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(
@@ -187,12 +197,15 @@ describe("with paths on, pages on Core's name keep the organization in their add
     const mod = await load();
     nav.pathname = pathname;
     loadDocumentAt(pathname);
+
     const page = () => (
       <mod.TenantSegmentBoundary>
         <p>app</p>
       </mod.TenantSegmentBoundary>
     );
+
     const view = render(page());
+
     return (address: string) => {
       nav.pathname = address;
       view.rerender(page());
@@ -219,6 +232,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
 
   it("copies a link with the organization and sub-role, and links into Web Studio name the organization and its row", async () => {
     const { TenantDocument, TenantLink, useCopiedLinkHref } = await load();
+
     function Page() {
       return (
         <>
@@ -230,6 +244,7 @@ describe("with paths on, pages on Core's name keep the organization in their add
         </>
       );
     }
+
     render(
       <TenantDocument scope={financeA}>
         <Page />
@@ -241,10 +256,12 @@ describe("with paths on, pages on Core's name keep the organization in their add
     expect(screen.getByText("Care").getAttribute("href")).toBe(
       `/${TA}~finance/care`,
     );
+
     const studio = new URL(
       screen.getByText("Web Studio").getAttribute("href")!,
       "https://one.asymmetric.al",
     );
+
     expect(studio.pathname).toBe("/web-studio");
     expect(studio.searchParams.get("organization")).toBe(TA);
     expect(studio.searchParams.get("assignment")).toBe(ROW);
@@ -308,14 +325,17 @@ describe("each branch of the document's address prefix, a link's segment and a c
   async function pushFrom(paths: boolean, loaded: string, target: string) {
     inMode(paths, loaded);
     const mod = await load();
+
     function Push() {
       const router = mod.useTenantRouter();
+
       return (
         <button type="button" onClick={() => router.push(target)}>
           go
         </button>
       );
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <Push />
@@ -324,12 +344,16 @@ describe("each branch of the document's address prefix, a link's segment and a c
     fireEvent.click(screen.getByRole("button", { name: "go" }));
     const loads = loadDocument.mock.calls;
     const soft = nav.push.mock.calls;
+
     if (loads.length === 1 && soft.length === 0) {
       const [address, options] = loads[0]!;
+
       return `load ${address}${options?.replace ? " replacing" : ""}`;
     }
+
     if (loads.length === 0 && soft.length === 1)
       return `soft ${soft[0]!.slice(0, 1).join(" ")}${soft[0]!.length > 1 ? " with options" : ""}`;
+
     return `loads ${loads.length}, soft ${soft.length}`;
   }
 
@@ -433,13 +457,16 @@ describe("each branch of the document's address prefix, a link's segment and a c
   ])("a copied link under %s is %s", async (_label, paths, prefix, copied) => {
     inMode(paths, "/");
     const { useCopiedLinkHref } = await load();
+
     const { DocumentScopeProvider } =
       await import("../../../packages/database/document-scope");
+
     function Copy() {
       return (
         <p data-testid="copied">{useCopiedLinkHref()("/contributions/c-1")}</p>
       );
     }
+
     render(
       <DocumentScopeProvider scope={{ ...financeA, addressPrefix: prefix }}>
         <Copy />

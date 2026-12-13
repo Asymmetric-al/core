@@ -11,8 +11,10 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const CORE_DONOR = "donor.claim-link.example.test";
 const secret = () => randomBytes(32).toString("base64url");
+
 const sha256 = (text: string) =>
   createHash("sha256").update(text, "utf8").digest();
+
 const hex = (bytes: Buffer) => `decode('${bytes.toString("hex")}', 'hex')`;
 const RECEIVED = [{ r: { status: "received" } }];
 const LINKED = [{ r: { status: "linked" } }];
@@ -38,6 +40,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function savepoint(fn: () => Promise<void>) {
       await db.query("savepoint link_case");
+
       try {
         await fn();
       } finally {
@@ -59,12 +62,14 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("select set_config('app.current_tenant_id', $1, true)", [
         id[tenant],
       ]);
+
       const party = (
         await db.query(
           "select public.donor_party_for_insert($1, null, 'New giver', $2) as p",
           [id[tenant], email],
         )
       ).rows[0].p as string;
+
       id[k] = (
         await db.query(
           "select private.insert_giver_donor($1, $2, 'New giver', $3, null) as d",
@@ -78,12 +83,14 @@ describe.skipIf(!ADMIN_URL)(
       sub,
       headers: { "x-asym-tenant": id[tenant] },
     });
+
     const start = (sub: string, tenant = "TA") =>
       act(
         "authenticated",
         inOrg(sub, tenant) as never,
         `select public.start_account_claim('${id[tenant]}') as r`,
       );
+
     const redeem = (sub: string, token: string, tenant = "TA") =>
       act(
         "authenticated",
@@ -100,6 +107,7 @@ describe.skipIf(!ADMIN_URL)(
       const selector = secret();
       const sealed = randomBytes(64);
       const verifierDigest = randomBytes(32);
+
       const out = await act(
         role,
         {} as never,
@@ -107,6 +115,7 @@ describe.skipIf(!ADMIN_URL)(
           verifierDigest,
         )}, ${hex(sealed)}, ${hex(sha256(token))}) as r`,
       );
+
       return {
         token,
         selector,
@@ -124,6 +133,7 @@ describe.skipIf(!ADMIN_URL)(
           [id[tenant], id[user]],
         )
       ).rows;
+
     const linksOf = async (user: string) =>
       (
         await db.query(
@@ -141,6 +151,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await db.connect();
       await db.query("begin");
+
       for (const t of ["TA", "TB"]) {
         await db.query(
           "insert into public.tenants (id, name, slug) values ($1::uuid, 'claim link', 'claim-link-' || $1::text)",
@@ -157,6 +168,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].id as string;
       }
+
       await db.query(
         "insert into private.core_surface_hosts (surface, host) values ('donor_account', $1) on conflict (surface) do update set host = excluded.host",
         [CORE_DONOR],
@@ -232,9 +244,11 @@ describe.skipIf(!ADMIN_URL)(
         ]);
         await giverDonor("after-move", "TA", newEmail);
         expect((await start("U")).rows).toEqual(RECEIVED);
+
         const pending = (await claims("U")).filter(
           (c) => c.status === "pending",
         );
+
         expect(pending).toHaveLength(1);
         await db.query(
           "select set_config('test.claim_address_before_lock', $1, true)",
@@ -323,12 +337,14 @@ describe.skipIf(!ADMIN_URL)(
         await start("U", "TB");
         const first = await issue("STA", "U");
         const other = await issue("STB", "U");
+
         const end = () =>
           act(
             "service_role",
             {} as never,
             `select public.end_unsent_protected_link('${first.selector}', ${hex(first.verifierDigest)}) as r`,
           );
+
         expect((await end()).rows[0]?.r).toMatchObject({ ended: true });
         expect((await claims("U"))[0]).toMatchObject({ status: "expired" });
         expect((await redeem("U", first.token)).rows).toEqual(REFUSED);
@@ -418,9 +434,11 @@ describe.skipIf(!ADMIN_URL)(
         await login("U");
         await giverDonor("dU", "TA", mail("U"));
         await start("U");
+
         for (const role of ["anon", "authenticated"]) {
           expect((await issue("STA", "U", role)).code, role).toBe("42501");
         }
+
         const grants = (
           await db.query(
             `select format('%s.%s(%s)', p.pronamespace::regnamespace, p.proname, oidvectortypes(p.proargtypes)) as fn, coalesce(array_agg(a.grantee::regrole::text order by a.grantee::regrole::text) filter (where a.privilege_type = 'EXECUTE'), '{}') as executes
@@ -430,6 +448,7 @@ describe.skipIf(!ADMIN_URL)(
               group by p.oid`,
           )
         ).rows;
+
         expect(grants).toEqual(
           expect.arrayContaining([
             {

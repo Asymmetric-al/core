@@ -80,14 +80,17 @@ function parseArrayItemsResiliently<T>(
 ): { items: T[]; omitted: number } {
   const items: T[] = [];
   let omitted = 0;
+
   for (const item of rawItems) {
     const parsed = schema.safeParse(item);
+
     if (parsed.success) {
       items.push(parsed.data);
     } else {
       omitted += 1;
     }
   }
+
   return { items, omitted };
 }
 
@@ -107,17 +110,21 @@ export function parseTenantOnboardingPayload(
   raw: unknown,
 ): { ok: true; data: ParsedTenantOnboarding } | { ok: false } {
   const envelope = tenantOnboardingEnvelopeSchema.safeParse(raw);
+
   if (!envelope.success) {
     return { ok: false };
   }
+
   const domains = parseArrayItemsResiliently(
     envelope.data.domains,
     domainRecordSchema,
   );
+
   const attempts = parseArrayItemsResiliently(
     envelope.data.attempts,
     domainAttemptRecordSchema,
   );
+
   return {
     ok: true,
     data: {
@@ -137,17 +144,21 @@ export function parseOperatorOnboardingPayload(
   raw: unknown,
 ): { ok: true; data: ParsedOperatorOnboarding } | { ok: false } {
   const envelope = operatorOnboardingEnvelopeSchema.safeParse(raw);
+
   if (!envelope.success) {
     return { ok: false };
   }
+
   const domains = parseArrayItemsResiliently(
     envelope.data.domains,
     domainRecordSchema,
   );
+
   const attempts = parseArrayItemsResiliently(
     envelope.data.attempts,
     domainAttemptRecordSchema,
   );
+
   return {
     ok: true,
     data: {
@@ -214,8 +225,10 @@ export function decorateDomainView(domain: DomainRecord): DecoratedDomainView {
     claim_challenge_sha256: _claimChallengeSha256,
     ...publicDomain
   } = domain;
+
   const isDonorFront = publicDomain.expected_project === "donor";
   const attached = publicDomain.attached_at !== null;
+
   const pointing =
     isDonorFront && attached
       ? { visible: true, records: expectedPointingRecords(publicDomain.host) }
@@ -249,6 +262,7 @@ export async function parseJsonBody<T>(
   requestId: string,
 ): Promise<{ ok: true; data: T } | { ok: false; response: NextResponse }> {
   let raw: unknown;
+
   try {
     raw = await request.json();
   } catch {
@@ -264,7 +278,9 @@ export async function parseJsonBody<T>(
       ),
     };
   }
+
   const parsed = schema.safeParse(raw);
+
   if (!parsed.success) {
     return {
       ok: false,
@@ -278,6 +294,7 @@ export async function parseJsonBody<T>(
       ),
     };
   }
+
   return { ok: true, data: parsed.data };
 }
 
@@ -298,6 +315,7 @@ export function withDomainNoStore<TArgs extends unknown[]>(
   return async (...args: TArgs) => {
     const response = await handler(...args);
     response.headers.set("Cache-Control", "no-store");
+
     return response;
   };
 }

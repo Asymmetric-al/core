@@ -11,6 +11,7 @@ import { buildSentryNextConfigOptions } from "../../scripts/sentry/next-config.m
 import type { NextConfig } from "next";
 
 const WORKSPACE_ROOT = resolveMonorepoRoot(import.meta.url);
+
 loadWorkspaceEnvironment(WORKSPACE_ROOT);
 
 /**
@@ -45,6 +46,7 @@ const nextConfig: NextConfig & {
       { key: "Vercel-CDN-Cache-Control", value: "no-store" },
       { key: "Referrer-Policy", value: "no-referrer" },
     ];
+
     return [
       ...securityHeaderRules("missionary", {
         basePath: underPaths.basePath,

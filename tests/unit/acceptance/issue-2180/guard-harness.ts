@@ -18,6 +18,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { expect } from "vitest";
 
 export type Workflows = Record<string, string>;
+
 export type Guard = {
   loadWorkflows: (dir?: string) => Workflows;
   selfHostedRunnerProblems: (workflows: Workflows) => string[];
@@ -28,6 +29,7 @@ export type Guard = {
 export const GUARD_FILE = "tests/unit/helpers/self-hosted-runner-guard.ts";
 const GUARD_SPECIFIER = "../../helpers/self-hosted-runner-guard";
 export const DOC = "docs/ops/self-hosted-runners.md";
+
 const EXPORTS = [
   "loadWorkflows",
   "selfHostedRunnerProblems",
@@ -37,20 +39,24 @@ const EXPORTS = [
 /** Import the guard at run time so a missing file fails each test by name. */
 export async function guard(): Promise<Guard> {
   let mod: Record<string, unknown>;
+
   try {
     mod = (await import(/* @vite-ignore */ GUARD_SPECIFIER)) as never;
   } catch (error) {
     return expect.fail(`${GUARD_FILE} is missing: ${String(error)}`);
   }
+
   for (const name of EXPORTS) {
     expect(typeof mod[name], `${GUARD_FILE} must export ${name}()`).toBe(
       "function",
     );
   }
+
   return mod as unknown as Guard;
 }
 
 export const WORKFLOW_DIR = ".github/workflows";
+
 /** The real tree, read by the test itself (not by the guard's loader). */
 export function realTree(): Workflows {
   return Object.fromEntries(
@@ -64,6 +70,7 @@ export function realTree(): Workflows {
 /** Replace `from` (asserting its hit count, so a drift can't hide a no-op). */
 export function mutate(text: string, from: string, to: string, count = 1) {
   expect(text.split(from).length - 1, `occurrences of ${from}`).toBe(count);
+
   return text.split(from).join(to);
 }
 
@@ -75,6 +82,7 @@ export function treeWith(file: string, source: string): Workflows {
 /** The real tree with `file` edited by one exact replacement. */
 export function mutated(file: string, from: string, to: string, count = 1) {
   const tree = realTree();
+
   return { ...tree, [file]: mutate(tree[file]!, from, to, count) };
 }
 
@@ -91,12 +99,14 @@ export function workflow(on: string, job: string, jobId = "probe") {
     "",
   ].join("\n");
 }
+
 export const STEP = "    steps:\n      - run: echo ok";
 export const PROXMOX = "[self-hosted, linux, x64, proxmox]";
 export const hostedJob = `    runs-on: ubuntu-latest\n${STEP}`;
 export const runsOnJob = (runsOn: string) => `    runs-on: ${runsOn}\n${STEP}`;
 
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 /** `<file> <job|on> [R#] <reason>; see docs/ops/self-hosted-runners.md` (§1.1). */
 export const PROBLEM_FORMAT =
   /^(?:\.github\/workflows\/)?(\S+\.ya?ml) (\S+) \[R([123])\] (\S.*); see docs\/ops\/self-hosted-runners\.md$/;
@@ -109,6 +119,7 @@ export function matching(
   slot?: string,
 ) {
   const lead = `^(?:\\.github/workflows/)?${escape(file)} ${slot ? escape(slot) : "\\S+"} \\[R${rule}\\] `;
+
   return problems.filter((p) => new RegExp(lead).test(p));
 }
 
@@ -123,6 +134,7 @@ export function expectProblem(
   const hits = matching(problems, file, rule, slot).filter(
     (p) => !mention || p.includes(mention),
   );
+
   const want = `${file} ${slot ?? "<job|on>"} [R${rule}]${mention ? ` …${mention}…` : ""}`;
   expect(
     hits,

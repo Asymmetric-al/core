@@ -175,19 +175,25 @@ function lifetimeGivingNote(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
   if (!detail) return null;
+
   if (detail.giftHistoryTruncated) {
     return "Includes gifts beyond the 100 listed";
   }
+
   let listedCents = 0;
+
   for (const gift of detail.giftHistory) {
     // Lifetime giving is shown in USD; another currency can't be compared.
     if (gift.shared.currencyCode.toUpperCase() !== "USD") return null;
+
     if (gift.shared.paymentStatus !== "completed") continue;
     listedCents += gift.shared.amountNetOfRefunds
       ? gift.shared.amountCents
       : gift.shared.amountCents - gift.shared.refundedAmountCents;
   }
+
   const beyondCents = detail.support.lifetimeGivingCents - listedCents;
+
   return beyondCents > 0
     ? `Includes ${formatCrmMoneyCents(beyondCents)} not in the gift list`
     : null;
@@ -224,9 +230,11 @@ function DetailDrawerIdentity({
 }) {
   const lifetimeGivingCents =
     detail?.support.lifetimeGivingCents ?? contact.lifetimeGiving;
+
   const lastGift = formatCrmDate(
     detail?.support.lastGiftAt ?? contact.lastGiftAt,
   );
+
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-start gap-4">
@@ -299,11 +307,13 @@ function topFundName(
   detail: CrmDonorDetailResponse | undefined,
 ): string | null {
   let top: { fundName: string; amountCents: number } | null = null;
+
   for (const fund of detail?.support.byFund ?? []) {
     if (fund.amountCents > 0 && (!top || fund.amountCents > top.amountCents)) {
       top = fund;
     }
   }
+
   return top?.fundName ?? null;
 }
 
@@ -320,6 +330,7 @@ function DetailDrawerHighlights({
   topFund: string | null;
 }) {
   if (!notes && !topFund) return null;
+
   return (
     <section
       aria-label="Highlights"
@@ -366,15 +377,18 @@ function DetailDrawerNoteComposer({
   const saveRef = useRef<HTMLButtonElement>(null);
   const parkedRef = useRef(false);
   const saveDisabled = isSaving || !noteBody.trim();
+
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     onSave();
   };
+
   // A disabled submit button drops focus to the page, so focus waits on the
   // busy form, then goes to Save, or to the note box a saved note emptied.
   // Only parked focus moves on: Safari focuses the form on a button click.
   useLayoutEffect(() => {
     const save = saveRef.current;
+
     if (saveDisabled && document.activeElement === save) {
       if (isSaving) {
         formRef.current?.focus({ preventScroll: true });
@@ -382,10 +396,13 @@ function DetailDrawerNoteComposer({
       } else {
         fieldRef.current?.focus();
       }
+
       return;
     }
+
     if (isSaving || !parkedRef.current) return;
     parkedRef.current = false;
+
     if (document.activeElement !== formRef.current) return;
     (saveDisabled ? fieldRef.current : save)?.focus();
   }, [isSaving, saveDisabled]);
@@ -438,6 +455,7 @@ function DetailDrawerTimeline({
   timeline: DrawerTimelineEntry[];
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h3 id={headingId} className="text-sm font-semibold text-foreground">
@@ -562,10 +580,12 @@ function DetailDrawerSupportStatus({
       </span>
     );
   }
+
   // Lifetime giving already leads the summary above the tabs; this field
   // describes ongoing support.
   const { activeRecurringCommitments, atRiskCommitments, lapsedCommitments } =
     detail.support;
+
   return (
     <span className="flex flex-col gap-0.5">
       <span className="font-medium tabular-nums">
@@ -601,9 +621,11 @@ function DetailDrawerSupportedMissionaries({
       </span>
     );
   }
+
   const supported = detail.support.byMissionary
     .filter((row) => row.missionaryId !== null)
     .sort((left, right) => right.amountCents - left.amountCents);
+
   if (supported.length === 0) {
     return (
       <span className="text-muted-foreground">
@@ -611,6 +633,7 @@ function DetailDrawerSupportedMissionaries({
       </span>
     );
   }
+
   return (
     <span className="flex flex-col gap-0.5">
       <ul className="flex flex-col gap-0.5 font-medium">
@@ -827,6 +850,7 @@ export function DetailDrawer({
 
   const display = contact.displayName || "Unnamed record";
   const detail = detailQuery.data;
+
   // Cached detail stays on screen through a failed background refresh.
   const detailState: DetailState = detail
     ? "ready"
@@ -851,6 +875,7 @@ export function DetailDrawer({
 
   const saveNote = async () => {
     const trimmed = noteBody.trim();
+
     if (!trimmed) {
       return;
     }
@@ -930,11 +955,13 @@ export function DetailDrawer({
                   onOpenGift={onOpenGift}
                   onRefreshGifts={async () => {
                     const refreshed = await detailQuery.refetch();
+
                     if (refreshed.isError) {
                       throw refreshed.error instanceof Error
                         ? refreshed.error
                         : new Error("Could not refresh the CRM gift history.");
                     }
+
                     onRowRefresh?.();
                   }}
                   onRetryDetail={() => void detailQuery.refetch()}

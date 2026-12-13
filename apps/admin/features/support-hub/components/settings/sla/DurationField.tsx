@@ -1,4 +1,5 @@
 "use client";
+
 import { FieldError } from "@asym/ui/components/shadcn/field";
 import { Input } from "@asym/ui/components/shadcn/input";
 import {
@@ -29,6 +30,7 @@ export function DurationField({
     { value: "hours", label: "Hours" },
     { value: "days", label: "Days" },
   ] as const;
+
   return (
     <div className="space-y-2">
       <div className="flex gap-2">

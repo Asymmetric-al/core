@@ -113,6 +113,7 @@ function GivingTrendCard({
   committedCurrency: string | null;
 }) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
@@ -165,15 +166,19 @@ function DashboardHomeContent({
   const name = firstName(snapshot?.profile?.displayName);
   const title = name ? `Welcome back, ${name}` : "Welcome back";
   const description = "Here’s what needs you and how your support is doing.";
+
   // Offline, a load with nothing cached waits for the connection: pending
   // and paused, not `isLoading`. It has not answered, so it still loads.
   const portalLoading =
     portalQuery.isLoading || (portalQuery.isPending && portalQuery.isPaused);
+
   const notSetUp =
     isWorkerRecordNotSetUpError(portalQuery.error) ||
     isWorkerRecordNotSetUpError(metrics.error) ||
     isWorkerRecordNotSetUpError(followRequests.error);
+
   const portalRetryButton = React.useRef<HTMLButtonElement>(null);
+
   const { failureView, ...portalRetry } = useLoadRetry({
     retryRef: portalRetryButton,
     error: portalQuery.error,
@@ -181,7 +186,9 @@ function DashboardHomeContent({
     onRetry: portalQuery.refetch,
     landing: pageHeading,
   });
+
   const [inUse, setInUse] = React.useState(false);
+
   if (!inUse && !notSetUp && (!portalLoading || portalRetry.retrying))
     setInUse(true);
 
@@ -252,6 +259,7 @@ function DashboardHomeContent({
   const committedCents = support?.monthlyCommittedCents ?? null;
   const committedCurrency = support?.monthlyCommittedCurrency ?? null;
   const formatDay = (value: string) => formatDate(value, SHORT_DAY);
+
   const needsYou = buildNeedsYou({
     snapshot,
     followRequestCount: followRequests.error
@@ -259,7 +267,9 @@ function DashboardHomeContent({
       : (followRequests.data ?? 0),
     formatDay,
   });
+
   const urgent = needsYou.some((item) => item.tone === "urgent");
+
   const needsYouCard = (
     <div className="min-w-0 lg:col-span-5 lg:col-start-8 lg:row-start-1">
       <NeedsYouCard items={needsYou} />
@@ -317,6 +327,7 @@ function DashboardHomeContent({
 
 function DashboardHomeWithAuth({ belowHeaderSlot }: DashboardHomeProps) {
   const { profile, loading } = useAuth();
+
   return (
     <DashboardHomeContent
       missionaryId={loading ? "" : (profile?.id ?? "")}
@@ -337,5 +348,6 @@ export const DashboardHome: React.FC<DashboardHomeProps> = ({
       />
     );
   }
+
   return <DashboardHomeWithAuth belowHeaderSlot={belowHeaderSlot} />;
 };

@@ -6,6 +6,7 @@ const TB = "00000000-0000-4000-8000-00000000000b";
 const NOT_THEIRS = "00000000-0000-4000-8000-0000000000ff";
 
 let next = 0x200;
+
 function row(
   tenant: string,
   staffRole: string,
@@ -20,6 +21,7 @@ function row(
   updated_at: string;
 } {
   next += 1;
+
   return {
     id: `00000000-0000-4000-8000-${next.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -44,6 +46,7 @@ function supabaseClient() {
     auth: { getSession: mocks.getSession, getUser: mocks.getUser },
     from: (table: string) => {
       if (table !== "profiles") throw new Error(`unexpected table ${table}`);
+
       return {
         select: () => ({ eq: () => ({ single: mocks.profile }) }),
       };
@@ -72,23 +75,28 @@ vi.mock("@asym/auth/staff-bearer-session", () => ({
 }));
 
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({ getAll: () => [], set: vi.fn() }),
   headers: async () => ({ get: () => null }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://example.supabase.co",
     key: "unit-test-public-key",
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: vi.fn(supabaseClient),
   parseCookieHeader: () => [],
 }));
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: vi.fn(supabaseClient),
 }));
@@ -114,7 +122,9 @@ async function refusal(request: Request) {
     () => null,
     (caught: unknown) => caught,
   );
+
   expect(error).toBeInstanceOf(EveRouteAuthError);
+
   return {
     reason: (error as EveRouteAuthError).reason,
     status: (error as EveRouteAuthError).status,

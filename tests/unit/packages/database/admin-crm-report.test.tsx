@@ -36,6 +36,7 @@ function Wrapper({ children }: { children: React.ReactNode }) {
 function reportFetch() {
   return vi.fn(async (input: RequestInfo | URL) => {
     const url = new URL(String(input), "http://localhost");
+
     return {
       ok: true,
       json: async () => ({
@@ -85,6 +86,7 @@ describe("crmReportExportHref", () => {
         search: null,
       },
     });
+
     const url = new URL(href, "http://localhost");
 
     expect(url.pathname).toBe("/api/admin/crm/reports/export");
@@ -135,6 +137,7 @@ describe("useAdminCrmReport", () => {
             release = resolve;
           });
         }
+
         return fetchMock(input);
       }),
     );
@@ -146,6 +149,7 @@ describe("useAdminCrmReport", () => {
         initialProps: { period: crmReportPeriodRange("all") },
       },
     );
+
     await waitFor(() => expect(result.current.report).not.toBeNull());
 
     rerender({ period: crmReportPeriodRange("30d") });

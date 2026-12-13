@@ -31,15 +31,19 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
+
       const resolved =
         fn === "admit_public_request_v2" ? state.admitAnswer : state.answer;
+
       const answer =
         state.stalledRpc === fn
           ? new Promise<never>(() => undefined)
           : Promise.resolve(resolved);
+
       return Object.assign(answer, {
         abortSignal: (signal: AbortSignal) => {
           state.signals.push({ fn, signal });
+
           return answer;
         },
       });
@@ -264,10 +268,12 @@ describe("readPublicRelease", () => {
   it("throws when read_public_release does not answer within admission's bound, aborts read_public_release, and keeps nothing: a read out of time is not a not-found", async () => {
     vi.useFakeTimers();
     state.stalledRpc = "read_public_release";
+
     const outcome = readPublicRelease(HOST, "/about-us", R1, S1, GEN).then(
       () => "answered",
       (error: Error) => error.message,
     );
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
     expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
       "waiting",
@@ -292,10 +298,12 @@ describe("readPublicRelease", () => {
   it("throws when admit_public_request_v2 does not answer within admission's bound, aborts admission before read_public_release runs, and keeps nothing", async () => {
     vi.useFakeTimers();
     state.stalledRpc = "admit_public_request_v2";
+
     const outcome = readPublicRelease(HOST, "/about-us", R1, S1, GEN).then(
       () => "answered",
       (error: Error) => error.message,
     );
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS - 1);
     expect(await Promise.race([outcome, Promise.resolve("waiting")])).toBe(
       "waiting",

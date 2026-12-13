@@ -15,21 +15,28 @@ import {
 } from "../helpers/self-hosted-runner-guard";
 
 const PROXMOX = "[self-hosted, linux, x64, proxmox]";
+
 const REMOTE =
   "other/repo/.github/workflows/x.yml@0123456789abcdef0123456789abcdef01234567";
+
 const FORMAT =
   /^(\S+\.ya?ml) (\S+) \[R([123])\] \S.*; see docs\/ops\/self-hosted-runners\.md$/;
 
 const real = loadWorkflows();
 const tree = (extra: Workflows): Workflows => ({ ...real, ...extra });
+
 const edit = (file: string, from: string, to: string): Workflows => {
   expect(real[file]).toContain(from);
+
   return tree({ [file]: real[file]!.replace(from, to) });
 };
+
 const workflow = (on: string, jobs: string) =>
   `name: Probe\non: ${on}\npermissions:\n  contents: read\njobs:\n${jobs}\n`;
+
 const job = (id: string, body: string) =>
   `  ${id}:\n${body}\n    steps:\n      - run: echo ok`;
+
 const call = (id: string, uses: string) => `  ${id}:\n    uses: ${uses}`;
 
 /** `file slot [R#]` heads of every problem, checking the full format on each. */
@@ -37,6 +44,7 @@ function heads(workflows: Workflows): string[] {
   return selfHostedRunnerProblems(workflows).map((problem) => {
     const match = FORMAT.exec(problem);
     expect(match, problem).not.toBeNull();
+
     return `${match![1]} ${match![2]} [R${match![3]}]`;
   });
 }
@@ -71,6 +79,7 @@ describe("R1 reachability allowlist", () => {
         "\njobs:\n",
         `\njobs:\n${call("remote", REMOTE)}\n`,
       );
+
       expect(heads(mutated)).toEqual([`${file} remote [R1]`]);
     });
   }
@@ -89,6 +98,7 @@ describe("R1 reachability allowlist", () => {
           "\njobs:\n",
           `\njobs:\n${job("local", `    runs-on: ${placement}`)}\n`,
         );
+
         expect(heads(mutated)).toEqual([`${file} local [R1]`]);
       });
     }
@@ -105,6 +115,7 @@ describe("R1 reachability allowlist", () => {
         job("local", `    runs-on: ${PROXMOX}`),
       ),
     });
+
     expect(heads(mutated)).toEqual([
       "caller.yml nested [R1]",
       "local.yml local [R1]",
@@ -117,6 +128,7 @@ describe("R1 reachability allowlist", () => {
       "push",
       call("ghost", "./.github/workflows/ghost.yml"),
     );
+
     expect(heads(tree({ "caller.yml": caller }))).toEqual([
       "caller.yml ghost [R1]",
     ]);
@@ -135,6 +147,7 @@ describe("R1 reachability allowlist", () => {
       "push",
       `${call("to-b", "./.github/workflows/b.yml")}\n${job("own", `    runs-on: ${PROXMOX}`)}`,
     );
+
     const b = workflow("push", call("to-a", "./.github/workflows/a.yml"));
     const cyclic = tree({ "a.yml": a, "b.yml": b });
     expect(reachableWorkflows(cyclic)).toContain("b.yml");
@@ -150,6 +163,7 @@ describe("R2 trigger allowlist", () => {
       "[push, schedule, workflow_run]",
       job("probe", `    runs-on: ${PROXMOX}`),
     );
+
     const problems = selfHostedRunnerProblems(tree({ "probe.yml": probe }));
     const r2 = problems.filter((p) => p.startsWith("probe.yml on [R2]"));
     expect(r2).toHaveLength(2);
@@ -163,6 +177,7 @@ describe("R2 trigger allowlist", () => {
       "[schedule, repository_dispatch]",
       job("probe", "    runs-on: ubuntu-latest"),
     );
+
     expect(selfHostedRunnerProblems(tree({ "hosted.yml": hosted }))).toEqual(
       [],
     );
@@ -177,6 +192,7 @@ describe("R3 privileged-trigger hygiene", () => {
       "  contents: read\n",
       "  contents: write\n",
     );
+
     source = source.replace(
       "    runs-on: ubuntu-latest\n",
       "    runs-on: ubuntu-latest\n    permissions: write-all\n",
@@ -199,6 +215,7 @@ describe("R3 privileged-trigger hygiene", () => {
       job("report", "    runs-on: ubuntu-latest\n    secrets: inherit"),
       "",
     ].join("\n");
+
     const problems = selfHostedRunnerProblems(tree({ "comment.yml": source }));
     expect(problems).toEqual([
       expect.stringMatching(/^comment\.yml on \[R3\] \(e\) workflow-level env/),
@@ -236,6 +253,7 @@ describe("R3 privileged-trigger hygiene", () => {
       const problems = selfHostedRunnerProblems(
         tree({ "echo.yml": echoing(expression) }),
       );
+
       expect(problems).toEqual([
         expect.stringMatching(/^echo\.yml report \[R3\] \(f\) /),
       ]);

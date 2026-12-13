@@ -40,7 +40,9 @@ describe("contribution operations action executor", () => {
       status: "sent",
       sendLogId: "send_1",
     });
+
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi
       .fn()
       .mockResolvedValue(makeCanonicalContribution());
@@ -87,6 +89,7 @@ describe("contribution operations action executor", () => {
   it("passes contribution identity to staged gift approval adapters", async () => {
     const approveStagedGift = vi.fn().mockResolvedValue(undefined);
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi
       .fn()
       .mockResolvedValue(makeCanonicalContribution());
@@ -121,6 +124,7 @@ describe("contribution operations action executor", () => {
   it("normalizes top-level staged gift IDs before calling staged adapters", async () => {
     const approveStagedGift = vi.fn().mockResolvedValue(undefined);
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi
       .fn()
       .mockResolvedValue(makeCanonicalContribution());
@@ -159,6 +163,7 @@ describe("contribution operations action executor", () => {
   it("rejects a stale expectedRevision before resending a receipt", async () => {
     const sendReceipt = vi.fn();
     const appendAuditEvent = vi.fn();
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       ...makeCanonicalContribution(),
       revision: "rev-current",
@@ -189,6 +194,7 @@ describe("contribution operations action executor", () => {
   it("rejects a stale expectedRevision before approving a staged gift", async () => {
     const approveStagedGift = vi.fn();
     const appendAuditEvent = vi.fn();
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       ...makeCanonicalContribution(),
       revision: "rev-current",
@@ -222,7 +228,9 @@ describe("contribution operations action executor", () => {
       status: "sent",
       sendLogId: "send_1",
     });
+
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       ...makeCanonicalContribution(),
       revision: "rev-current",
@@ -256,7 +264,9 @@ describe("contribution operations action executor", () => {
       status: "sent",
       sendLogId: "send_1",
     });
+
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi
       .fn()
       .mockResolvedValue(makeCanonicalContribution());
@@ -304,7 +314,9 @@ describe("contribution operations action executor", () => {
       const sendReceipt = vi
         .fn()
         .mockResolvedValue({ status, sendLogId: "send_1" });
+
       const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
       const loadContributionDetail = vi
         .fn()
         .mockResolvedValue(makeCanonicalContribution());
@@ -335,7 +347,9 @@ describe("contribution operations action executor", () => {
     const sendReceipt = vi
       .fn()
       .mockResolvedValue({ status: "already_sent", sendLogId: "send_1" });
+
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi
       .fn()
       .mockResolvedValue(makeCanonicalContribution());
@@ -390,6 +404,7 @@ describe("contribution operations action executor", () => {
       const loadContributionDetail = vi
         .fn()
         .mockResolvedValue(makeCanonicalContribution("staged_expected"));
+
       const actionDependencies = {
         ...dependencies,
         loadContributionDetail,
@@ -415,10 +430,12 @@ describe("contribution operations action executor", () => {
         contributionId: "donation_1",
       });
       expect(actionDependencies.appendAuditEvent).not.toHaveBeenCalled();
+
       for (const adapterKey of ["sendReceipt", "approveStagedGift"] as const) {
         const adapter = (
           actionDependencies as Record<typeof adapterKey, unknown>
         )[adapterKey];
+
         if (adapter) {
           expect(adapter).not.toHaveBeenCalled();
         }
@@ -449,10 +466,12 @@ describe("contribution operations action executor", () => {
   it("creates correction and audit records for donor relinking", async () => {
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const relinkDonor = vi.fn().mockResolvedValue({
       before: { donorId: "donor_old" },
       after: { donorId: "donor_new" },
     });
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
       donor: { id: "donor_new" },
@@ -510,6 +529,7 @@ describe("contribution operations action executor", () => {
     const relinkDonor = vi.fn();
     const createCorrectionRequest = vi.fn().mockResolvedValue("request_7");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -553,18 +573,22 @@ describe("contribution operations action executor", () => {
       before: { donorId: "donor_old" },
       after: { donorId: "donor_new" },
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
       donor: { id: "donor_new" },
     });
+
     const sharedDependencies = {
       relinkDonor,
       createCorrectionRecord,
       appendAuditEvent,
       loadContributionDetail,
     };
+
     const baseInput = {
       tenantId: "tenant_1",
       actorProfileId: "profile_1",
@@ -595,6 +619,7 @@ describe("contribution operations action executor", () => {
     const idempotencyKeys = relinkDonor.mock.calls.map(
       ([call]) => call.idempotencyKey,
     );
+
     expect(idempotencyKeys[0]).toMatch(
       /^contribution-action\/tenant_1\/donation_1\/donor_relink\/confirmation-[0-9a-f]{32}$/,
     );
@@ -607,8 +632,10 @@ describe("contribution operations action executor", () => {
       before: { amount: 1000 },
       after: { amount: 1200 },
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
       amount: { value: 1200 },
@@ -666,6 +693,7 @@ describe("contribution operations action executor", () => {
       requested: { choice: "email" as const },
       confirmed: { choice: "email" as const },
     };
+
     const applyCorrection = vi.fn().mockResolvedValue({
       before: { amount: 1000 },
       after: { amount: 1200 },
@@ -674,8 +702,10 @@ describe("contribution operations action executor", () => {
       idempotentReplay: false,
       receiptOutcome,
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
       amount: { value: 1200 },
@@ -730,17 +760,21 @@ describe("contribution operations action executor", () => {
       before: { amount: 1000 },
       after: { amount: 1200 },
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
+
     const sharedDependencies = {
       applyCorrection,
       createCorrectionRecord,
       appendAuditEvent,
       loadContributionDetail,
     };
+
     const baseInput = {
       tenantId: "tenant_1",
       actorProfileId: "profile_1",
@@ -777,6 +811,7 @@ describe("contribution operations action executor", () => {
     const idempotencyKeys = applyCorrection.mock.calls.map(
       ([call]) => call.idempotencyKey,
     );
+
     expect(idempotencyKeys[0]).toMatch(
       /^correction\/tenant_1\/donation_1\/amount_correction\/confirmation-[0-9a-f]{32}$/,
     );
@@ -815,12 +850,15 @@ describe("contribution operations action executor", () => {
       payload: { amount: 1200 },
       reason: "Approved correction request",
     });
+
     const applyCorrection = vi.fn().mockResolvedValue({
       before: { amount: 1000 },
       after: { amount: 1200 },
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
       amount: { value: 1200 },
@@ -963,13 +1001,16 @@ describe("contribution operations action executor", () => {
       payload: { amount: 500 },
       reason: "Approved refund request",
     });
+
     const refundContribution = vi.fn().mockResolvedValue({
       provider: "stripe",
       status: "succeeded",
       referenceId: "refund_1",
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1040,8 +1081,10 @@ describe("contribution operations action executor", () => {
       errorMessage: "Refund failed for donor@example.com",
       raw: { cardholderName: "Sensitive Name" },
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1077,8 +1120,10 @@ describe("contribution operations action executor", () => {
         }),
       }),
     );
+
     const correctionProviderOutcome =
       createCorrectionRecord.mock.calls[0]?.[0]?.providerOutcome;
+
     const auditProviderOutcome =
       appendAuditEvent.mock.calls[0]?.[0]?.providerOutcome;
 
@@ -1107,11 +1152,15 @@ describe("contribution operations action executor", () => {
       status: "pending",
       referenceId: "re_pending_1",
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
+
     const linkAndReconcilePendingRefundAttempt = vi
       .fn()
       .mockResolvedValue(undefined);
+
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1169,6 +1218,7 @@ describe("contribution operations action executor", () => {
       status: "pending",
       referenceId: "   ",
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const linkAndReconcilePendingRefundAttempt = vi.fn();
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
@@ -1247,6 +1297,7 @@ describe("contribution operations action executor", () => {
       status: "succeeded",
       referenceId: "re_succeeded_1",
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const linkAndReconcilePendingRefundAttempt = vi.fn();
 
@@ -1277,6 +1328,7 @@ describe("contribution operations action executor", () => {
   it("F3: a replay returns the recovered correction and audit without recording them again", async () => {
     const createCorrectionRecord = vi.fn(),
       appendAuditEvent = vi.fn();
+
     const result = await executeContributionAction({
       tenantId: "tenant_1",
       actorProfileId: "profile_1",
@@ -1304,6 +1356,7 @@ describe("contribution operations action executor", () => {
         loadContributionDetail: vi.fn().mockResolvedValue({ id: "donation_1" }),
       },
     });
+
     expect(result).toMatchObject({
       idempotentReplay: true,
       correctionId: "corr_recovered",
@@ -1322,8 +1375,10 @@ describe("contribution operations action executor", () => {
       errorMessage:
         "The Stripe refund succeeded but no local donation record matched the refunded charge. Reconcile the gift against the provider reference.",
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1373,8 +1428,10 @@ describe("contribution operations action executor", () => {
       errorMessage:
         "Refund amount exceeds the provider's remaining refundable amount of $50.00. A refund may still be pending provider confirmation.",
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1439,17 +1496,21 @@ describe("contribution operations action executor", () => {
       status: "succeeded",
       referenceId: "refund_1",
     });
+
     const createCorrectionRecord = vi.fn().mockResolvedValue("correction_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
+
     const sharedDependencies = {
       refundContribution,
       createCorrectionRecord,
       appendAuditEvent,
       loadContributionDetail,
     };
+
     const baseInput = {
       tenantId: "tenant_1",
       actorProfileId: "profile_1",
@@ -1486,6 +1547,7 @@ describe("contribution operations action executor", () => {
     const idempotencyKeys = refundContribution.mock.calls.map(
       ([call]) => call.idempotencyKey,
     );
+
     expect(idempotencyKeys[0]).toMatch(
       /^contribution-action\/tenant_1\/donation_1\/refund\/confirmation-[0-9a-f]{32}$/,
     );
@@ -1530,6 +1592,7 @@ describe("contribution operations action executor", () => {
     const refundContribution = vi.fn();
     const createCorrectionRequest = vi.fn().mockResolvedValue("request_9");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1621,6 +1684,7 @@ describe("contribution operations action executor", () => {
     const applyCorrection = vi.fn();
     const createCorrectionRequest = vi.fn().mockResolvedValue("request_1");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1734,6 +1798,7 @@ describe("contribution operations action executor", () => {
     const applyCorrection = vi.fn();
     const createCorrectionRequest = vi.fn().mockResolvedValue("request_9");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1775,6 +1840,7 @@ describe("contribution operations action executor", () => {
     const applyCorrection = vi.fn();
     const createCorrectionRequest = vi.fn().mockResolvedValue("request_2");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1833,8 +1899,10 @@ describe("contribution operations action executor", () => {
       }),
     );
     const firstKey = createCorrectionRequest.mock.calls[0]?.[0]?.idempotencyKey;
+
     const secondKey =
       createCorrectionRequest.mock.calls[1]?.[0]?.idempotencyKey;
+
     expect(secondKey).not.toBe(firstKey);
   });
 
@@ -1842,6 +1910,7 @@ describe("contribution operations action executor", () => {
     const applyCorrection = vi.fn();
     const createCorrectionRequest = vi.fn().mockResolvedValue("request_2");
     const appendAuditEvent = vi.fn().mockResolvedValue("audit_1");
+
     const loadContributionDetail = vi.fn().mockResolvedValue({
       id: "donation_1",
     });
@@ -1921,8 +1990,10 @@ describe("contribution operations action executor", () => {
       }),
     );
     const firstKey = createCorrectionRequest.mock.calls[0]?.[0]?.idempotencyKey;
+
     const secondKey =
       createCorrectionRequest.mock.calls[1]?.[0]?.idempotencyKey;
+
     expect(secondKey).not.toBe(firstKey);
   });
 

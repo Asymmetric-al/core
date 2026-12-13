@@ -32,10 +32,12 @@ export async function insertRow(
       [`public.${table}`],
     )
   ).rows as Record<string, string>[];
+
   const values: Record<string, string> = {
     ...Object.fromEntries(
       cols.map((c) => {
         const typ = c.typ!;
+
         const v =
           c.kind === "e"
             ? `'${c.label}'::${typ}`
@@ -54,12 +56,14 @@ export async function insertRow(
                         : c.cat === "A"
                           ? `'{}'::${typ}`
                           : "null";
+
         return [c.name!, v];
       }),
     ),
     ...(OVERRIDES[table] ?? {}),
     ...given,
   };
+
   const names = Object.keys(values);
   await db.query(
     `insert into public.${table} (${names.map((n) => `"${n}"`).join(", ")}) values (${names.map((n) => values[n]).join(", ")})`,
@@ -73,8 +77,10 @@ export async function removeTenants(
   { logins = true }: { logins?: boolean } = {},
 ) {
   await db.query("begin");
+
   try {
     await db.query("set local session_replication_role = replica");
+
     const tables = (
       await db.query(
         `select format('%I.%I', n.nspname, c.relname) t
@@ -83,10 +89,12 @@ export async function removeTenants(
           where c.relkind in ('r', 'p') and n.nspname in ('public', 'authz', 'private')`,
       )
     ).rows as { t: string }[];
+
     for (const { t } of tables)
       await db.query(`delete from ${t} where tenant_id = any($1::uuid[])`, [
         tenants,
       ]);
+
     for (const sql of [
       "delete from authz.platform_operators where user_id = any($1::uuid[])",
       "delete from authz.memberships where user_id = any($1::uuid[])",

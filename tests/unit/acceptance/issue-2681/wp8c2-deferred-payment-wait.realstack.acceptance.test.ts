@@ -27,6 +27,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("requires a migrated database", () =>
 );
 
 const db = new pg.Client({ connectionString: ADMIN_URL });
+
 const {
   service,
   defer,
@@ -55,6 +56,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         const { A } = await seedTwoTenants(db),
           gift = await intake(A),
           pi = paymentIntent();
+
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, kind);
         const stage = await stageLinkedGift(A, pi, gift.donationId);
@@ -96,6 +98,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         const { A } = await seedTwoTenants(db),
           pi = paymentIntent(),
           first = await defer(A, pi, kind);
+
         for (let n = 2; n <= 7; n++) {
           expect((await drain(first)).outcome).toBe("waiting_for_evidence");
           expect(await fields(first)).toMatchObject({ attempts: n, budget: 8 });
@@ -106,6 +109,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           });
           await age(first);
         }
+
         expect((await drain(first)).outcome).toBe("needs_review");
         const [parked] = await cases(A);
         expect(parked).toMatchObject({
@@ -115,17 +119,21 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           status: "open",
         });
         expect(parked.description).toMatch(/outside Core/i);
+
         const second = await defer(
             A,
             pi,
             kind === "refund" ? "dispute" : "refund",
           ),
           third = await defer(A, pi, kind);
+
         expect(await openTasks(A)).toHaveLength(1);
+
         for (const extra of [second, third]) {
           await age(extra, 7);
           await drain(extra);
         }
+
         for (const e of [first, second, third]) {
           await age(e);
           expect(await claim(e)).toMatchObject({
@@ -139,6 +147,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
             evidence: e.objectId,
           });
         }
+
         expect(await cases(A)).toHaveLength(1);
         expect(await openTasks(A)).toEqual([
           { id: parked.task, description: parked.description },
@@ -150,6 +159,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
       const ids: string[] = [];
+
       for (let i = 0; i < 30; i++) {
         const e = await defer(A, paymentIntent(), "refund");
         await age(e, 41);
@@ -164,6 +174,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         });
         ids.push(e.id);
       }
+
       expect(await cases(A)).toHaveLength(30);
       const { pi } = await pay(db, await intake(A));
       const real = await defer(A, pi, "refund");
@@ -175,8 +186,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     (kind) =>
       twoSessions(db, ADMIN_URL, async (worker, _writer, { A }) => {
         await db.query("begin");
+
         const gift = await intake(A),
           pi = paymentIntent();
+
         await recordReference(db, gift.donationId, pi);
         const event = await defer(A, pi, kind);
         await age(event, 7);
@@ -206,6 +219,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db),
         e = await defer(A, paymentIntent(), "dispute");
+
       await age(e, 7);
       const got = await claim(e);
       expect(got.attempt).toBe(8);
@@ -222,6 +236,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       const { A } = await seedTwoTenants(db);
       const event = "evt_" + randomUUID().replaceAll("-", "");
       await role(db, "service_role");
+
       const id = (
         await db.query(
           `insert into public.stripe_connect_events
@@ -239,6 +254,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           ],
         )
       ).rows[0].id;
+
       await role(db, null);
       expect(await claimEvent(db, id)).toMatchObject({
         claimed: false,
@@ -251,8 +267,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
   it("recovers a payment staged between an old exhausted wait and its first upgrade pass", () =>
     inTx(db, async () => {
       const { A } = await seedTwoTenants(db);
+
       const gift = await intake(A),
         pi = paymentIntent();
+
       await recordReference(db, gift.donationId, pi);
       const e = await defer(A, pi, "refund");
       expect((await drain(e)).outcome).toBe("waiting_for_evidence");
@@ -275,12 +293,16 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
     (kind) =>
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
+
         const gift = await intake(A),
           pi = paymentIntent();
+
         await recordReference(db, gift.donationId, pi);
+
         const e = await defer(A, pi, kind, {
           status: kind === "refund" ? "succeeded" : "lost",
         });
+
         await age(e, 7);
         expect(await claim(e)).toMatchObject({ claimed: true, attempt: 8 });
         const stage = await stageLinkedGift(A, pi, gift.donationId);
@@ -317,6 +339,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           claimed: false,
           terminal: true,
         });
+
         if (kind === "refund") {
           expect(await amounts(A)).toMatchObject({
             posted: 10000,
@@ -379,10 +402,13 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         const { A } = await seedTwoTenants(db),
           gift = await intake(A),
           pi = paymentIntent();
+
         await recordReference(db, gift.donationId, pi);
+
         const e = await defer(A, pi, kind, {
           status: kind === "refund" ? "succeeded" : "won",
         });
+
         await age(e, 7);
         expect((await claim(e)).attempt).toBe(8);
         await db.query(
@@ -443,8 +469,10 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         const { A } = await seedTwoTenants(db),
           gift = await intake(A),
           pi = paymentIntent();
+
         const early =
           timing === "unlinked before" ? await defer(A, pi, "refund") : null;
+
         await pay(db, gift, pi);
         const e = early ?? (await defer(A, pi, "refund"));
         await db.query(
@@ -465,6 +493,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
            and e.processing_outcome->>'staged_gift_id'=s.id::text`,
           [gift.donationId],
         );
+
         if (timing === "duplicate success") {
           const duplicate = await storeEvent(db, A, { pi, amount: 10000 });
           expect(await work(db, duplicate.id)).toMatchObject({
@@ -481,6 +510,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
             ).rows,
           ).toEqual([{ stage: null, effect_kind: null }]);
         }
+
         if (timing === "missing creator link") {
           expect(
             (
@@ -493,6 +523,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
             ).rowCount,
           ).toBe(1);
         }
+
         await db.query(
           `update public.stripe_connect_events set process_attempts=8,next_attempt_at=now()-interval '1 minute',
              processing_outcome=processing_outcome||jsonb_build_object('outcome','refund_claimed','refund_attempt',$2::int)
@@ -520,6 +551,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
       const { A } = await seedTwoTenants(db),
         pi = paymentIntent(),
         e = await defer(A, pi, "refund");
+
       await age(e, 7);
       await drain(e);
       await pay(db, await intake(A), pi);
@@ -543,16 +575,19 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         const { A } = await seedTwoTenants(db),
           gift = await intake(A),
           pi = paymentIntent();
+
         if (when === "bound before success")
           await recordReference(db, gift.donationId, pi);
         const e = await defer(A, pi, "refund");
         expect((await drain(e)).outcome).toBe("waiting_for_evidence");
+
         if (when !== "inside") {
           await age(e, 7);
           await drain(e);
           expect(await due([e.id])).toEqual([]);
           expect(await cases(A)).toHaveLength(when === "after" ? 1 : 0);
         }
+
         if (when === "bound before success") {
           const success = await storeEvent(db, A, { pi, amount: 10000 });
           expect((await work(db, success.id)).outcome).toBe("applied");
@@ -564,6 +599,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
             stage.id,
           ]),
         ).toMatchObject({ outcome: "waiting", waiting_on: "deferred_event" });
+
         if (when === "inside") await age(e);
         expect(await due([e.id])).toEqual([e.id]);
         expect((await drain(e)).outcome).toBe("applied");
@@ -578,6 +614,7 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
         expect((await fields(e)).description).not.toMatch(
           /changed no money|review and post/i,
         );
+
         if (when === "after")
           expect(await cases(A)).toMatchObject([
             {
@@ -590,10 +627,12 @@ describe.skipIf(!ADMIN_URL)("bounded deferred payment evidence", () => {
           claimed: false,
           terminal: true,
         });
+
         const failure = await defer(A, pi, "refund", {
           status: "failed",
           objectId: e.objectId,
         });
+
         await drain(failure);
         expect((await fields(failure)).description).toMatch(/reinstat.*4000/i);
         await drain(

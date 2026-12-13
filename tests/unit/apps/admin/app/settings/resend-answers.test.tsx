@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: mocks.ownApiFetch,
 }));
+
 vi.mock("sonner", () => ({ toast: mocks.toast }));
 
 import ResendSettingsPage from "../../../../../../apps/admin/app/(app)/settings/integrations/resend/page-client";
@@ -50,6 +51,7 @@ beforeEach(() => {
     }),
   });
 });
+
 afterEach(() => {
   cleanup();
   forgetUnconfirmedWrites();
@@ -90,8 +92,10 @@ describe("The email delivery screen reads the connection route's answer through 
 
 const UNKNOWN_CONNECT =
   "Resend may have been connected, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const UNKNOWN_DISCONNECT =
   "Resend may have been disconnected, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
+
 const UNKNOWN_TEST_SEND =
   "The test email may have been sent, but its answer couldn’t be read. Check the inbox before you send another.";
 
@@ -100,6 +104,7 @@ const answerOf = (body: unknown, status = 200) =>
     status,
     headers: { "content-type": "application/json" },
   });
+
 const cutOff = (raw: string, status = 200) =>
   new Response(raw, {
     status,
@@ -114,9 +119,11 @@ const throwsAfterSending: Answer = async () => {
 
 function heldRead() {
   let answer: (response: Response) => void = () => {};
+
   const promise = new Promise<Response>((resolve) => {
     answer = resolve;
   });
+
   return { promise, answer: (response: Response) => answer(response) };
 }
 
@@ -127,8 +134,10 @@ function serve(replies: Record<string, Answer[]>) {
     calls.push(key);
     const queue = replies[key] ?? [];
     const next = queue.length > 1 ? queue.shift() : queue[0];
+
     return next ? next() : new Promise<Response>(() => {});
   });
+
   return calls;
 }
 
@@ -200,6 +209,7 @@ async function disconnect() {
   fireEvent.click(await screen.findByRole("button", { name: "Disconnect" }));
   const dialog = await screen.findByRole("alertdialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect" }));
+
   return dialog;
 }
 
@@ -212,6 +222,7 @@ async function sendTest() {
     target: { value: "me@example.org" },
   });
   fireEvent.click(within(dialog).getByRole("button", { name: "Send test" }));
+
   return dialog;
 }
 
@@ -234,10 +245,12 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     "after %s, says Resend may have been connected, reads the connection again at once, and keeps Connect unavailable until that read succeeds",
     async (_, answer) => {
       const reread = heldRead();
+
       const calls = serve({
         [READ]: [async () => answerOf(disconnectedState), () => reread.promise],
         "POST /api/email/connect": [answer],
       });
+
       render(<ResendSettingsPage />);
       await connect();
 
@@ -306,6 +319,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
             path === "/api/email/test-send" && init?.method === "POST",
         )
         .map(([, init]) => JSON.parse(String(init.body)));
+
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]).toMatchObject({ toEmail: "me@example.org" });
     expect(sent()[0].apiKey).toBeUndefined();
@@ -321,6 +335,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       ],
       "POST /api/email/connect": [async () => cutOff('{"success":')],
     });
+
     render(<ResendSettingsPage />);
     await connect();
 
@@ -349,6 +364,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
           ),
       ],
     });
+
     render(<ResendSettingsPage />);
     await connect();
 
@@ -412,10 +428,12 @@ describe("an email delivery write whose outcome is unknown is never offered agai
     "after %s, says Resend may have been disconnected, reads the connection again at once, and keeps Disconnect unavailable until that read succeeds",
     async (_, answer) => {
       const reread = heldRead();
+
       const calls = serve({
         [READ]: [async () => answerOf(connectedState), () => reread.promise],
         "DELETE /api/email/connect": [answer],
       });
+
       render(<ResendSettingsPage />);
       const dialog = await disconnect();
 
@@ -450,6 +468,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
           answerOf({ error: "Only an administrator can disconnect." }, 403),
       ],
     });
+
     render(<ResendSettingsPage />);
     const dialog = await disconnect();
 
@@ -590,6 +609,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
           answerOf({ success: true, messageId: "m-2", auditLogged: true }),
       ],
     });
+
     render(<ResendSettingsPage />);
     const dialog = await sendTest();
     await within(dialog).findByText("The test email may have been sent");
@@ -627,6 +647,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       [READ]: [async () => answerOf(connectedState)],
       "POST /api/email/test-send": [async () => cutOff('{"success":true,')],
     });
+
     const first = render(<ResendSettingsPage />);
     const dialog = await sendTest();
     await within(dialog).findByText("The test email may have been sent");
@@ -689,6 +710,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       ],
       "DELETE /api/email/connect": [async () => cutOff('{"success":true,')],
     });
+
     render(<ResendSettingsPage />);
     const dialog = await disconnect();
     await waitFor(() =>
@@ -707,6 +729,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
 
   it("keeps a disconnect unconfirmed when a read that succeeds arrives after a newer one that failed, since the screen shows the newer", async () => {
     const older = heldRead();
+
     const calls = serve({
       [READ]: [
         async () => answerOf(connectedState),
@@ -716,6 +739,7 @@ describe("an email delivery write whose outcome is unknown is never offered agai
       ],
       "DELETE /api/email/connect": [async () => cutOff('{"success":true,')],
     });
+
     render(<ResendSettingsPage />);
     const dialog = await disconnect();
     await waitFor(() =>

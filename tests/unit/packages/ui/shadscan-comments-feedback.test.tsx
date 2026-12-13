@@ -28,6 +28,7 @@ vi.mock("sonner", () => ({
 }));
 
 const clients: QueryClient[] = [];
+
 afterEach(() => {
   cleanup();
   clients.splice(0).forEach((client) => client.clear());
@@ -38,7 +39,9 @@ function renderComments(transport: EngagementTransport) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+
   clients.push(client);
+
   return render(
     <QueryClientProvider client={client}>
       <CommentsDialog
@@ -53,17 +56,20 @@ function renderComments(transport: EngagementTransport) {
 
 it("communicates pending comment submission without allowing a duplicate", async () => {
   let accept: (value: { persisted: false }) => void = () => {};
+
   const addComment = vi.fn(
     () =>
       new Promise<{ persisted: false }>((resolve) => {
         accept = resolve;
       }),
   );
+
   const transport: EngagementTransport = {
     listComments: vi.fn().mockResolvedValue([]),
     addComment,
     setReaction: vi.fn().mockResolvedValue({ applied: true }),
   };
+
   renderComments(transport);
   await screen.findByText("No comments yet. Be the first to comment!");
   const input = screen.getByRole("textbox", { name: "Comment text" });
@@ -86,12 +92,14 @@ function pendingPosts() {
     accept: (value: { persisted: false }) => void;
     fail: (error: Error) => void;
   }> = [];
+
   const addComment = vi.fn(
     () =>
       new Promise<{ persisted: false }>((accept, fail) => {
         posts.push({ accept, fail });
       }),
   );
+
   return { posts, addComment };
 }
 
@@ -102,9 +110,11 @@ async function composer(addComment: EngagementTransport["addComment"]) {
     setReaction: vi.fn().mockResolvedValue({ applied: true }),
   });
   await screen.findByText("No comments yet. Be the first to comment!");
+
   const input = screen.getByRole<HTMLInputElement>("textbox", {
     name: "Comment text",
   });
+
   return { input, form: input.closest("form")! };
 }
 
@@ -172,6 +182,7 @@ it("shows a comment fetch failure distinctly from an empty thread and supports r
     .fn()
     .mockRejectedValueOnce(new Error("Offline"))
     .mockResolvedValue([]);
+
   renderComments({ listComments, addComment: vi.fn(), setReaction: vi.fn() });
   expect((await screen.findByRole("alert")).textContent).toContain(
     "Couldn't load comments",
@@ -191,12 +202,14 @@ type Attempt = {
 
 function deferredComments() {
   const attempts: Attempt[] = [];
+
   const listComments = vi.fn(
     () =>
       new Promise<UpdateComment[]>((resolve, reject) => {
         attempts.push({ resolve, reject });
       }),
   );
+
   return { attempts, listComments };
 }
 

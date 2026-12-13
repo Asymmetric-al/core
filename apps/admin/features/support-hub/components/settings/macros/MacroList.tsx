@@ -31,16 +31,19 @@ import type { SupportMacro } from "../../../types";
 export function MacroList() {
   const query = useSupportMacros();
   const macros = query.data;
+
   const listState = {
     isLoading: query.isLoading,
     isError: query.isError,
     itemCount: macros.length,
   };
+
   const deleteMacro = useDeleteSupportMacro();
   const editor = useSettingsEditor<SupportMacro>();
   const editingMacro = editor.record;
 
   const confirm = useConfirm();
+
   const handleDelete = async (macro: SupportMacro) => {
     await confirm({
       title: `Delete the ${macro.name} macro?`,

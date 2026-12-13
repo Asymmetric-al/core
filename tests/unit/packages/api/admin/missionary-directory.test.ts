@@ -89,6 +89,7 @@ describe("admin missionary directory", () => {
     const body = (await response.json()) as {
       missionaries: Array<Record<string, unknown>>;
     };
+
     expect(body.missionaries).toEqual([
       {
         id: "m-labeled",

@@ -18,6 +18,7 @@ const staffPostAuthorRowSchema = z.object({
 const staffPostAuthorRowsSchema = z.array(staffPostAuthorRowSchema);
 
 type StaffPostAuthor = ModerationPostsAnswer["posts"][number]["author"];
+
 type ModerationPostRow = Omit<ModerationPostsAnswer["posts"][number], "author">;
 
 export async function withStaffPostAuthors<T extends { id: string }>(
@@ -25,14 +26,18 @@ export async function withStaffPostAuthors<T extends { id: string }>(
   posts: T[],
 ): Promise<(T & { author: StaffPostAuthor })[]> {
   if (posts.length === 0) return [];
+
   const { data, error } = await sessionClient.rpc("staff_post_authors", {
     p_post_ids: posts.map((post) => post.id),
   });
+
   if (error) throw error;
   const parsed = staffPostAuthorRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid staff post authors response.");
   }
+
   const authors = new Map<string, StaffPostAuthor>(
     parsed.data.map((row) => [
       row.post_id,
@@ -46,6 +51,7 @@ export async function withStaffPostAuthors<T extends { id: string }>(
         : null,
     ]),
   );
+
   return posts.map((post) => ({
     ...(withheldImages(post) as T),
     author: authors.get(post.id) ?? null,
@@ -77,14 +83,18 @@ export const GET = withOperation(
 
     if (statuses.length === 1) query = query.eq("status", statuses[0]!);
     else if (statuses.length > 1) query = query.in("status", statuses);
+
     if (reviewStates.length === 1)
       query = query.eq("review_state", reviewStates[0]!);
     else if (reviewStates.length > 1)
       query = query.in("review_state", reviewStates);
+
     if (visibility) query = query.eq("visibility", visibility);
+
     if (postType) query = query.eq("post_type", postType);
 
     const { data: posts, error, count: filteredCount } = await query;
+
     if (error)
       return NextResponse.json({ error: error.message }, { status: 500 });
 
@@ -93,9 +103,12 @@ export const GET = withOperation(
         .from("posts")
         .select("*", { count: "exact", head: true })
         .eq("tenant_id", ctx.tenantId);
+
       if (column && value) count = count.eq(column, value);
+
       return count;
     };
+
     const flagged = await counted("status", "flagged");
     const hidden = await counted("status", "hidden");
     const total = await counted();
@@ -103,8 +116,10 @@ export const GET = withOperation(
 
     const countError =
       flagged.error ?? hidden.error ?? total.error ?? waiting.error;
+
     if (countError)
       return NextResponse.json({ error: countError.message }, { status: 500 });
+
     if (
       filteredCount === null ||
       flagged.count === null ||
@@ -117,6 +132,7 @@ export const GET = withOperation(
         { status: 500 },
       );
     }
+
     return NextResponse.json(
       {
         total: filteredCount,

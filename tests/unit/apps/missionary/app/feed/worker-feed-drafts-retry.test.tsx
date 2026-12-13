@@ -14,9 +14,11 @@ import { renderWithDrafts } from "../../../../fixtures/retained-drafts";
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   refreshPendingFollowRequestCount: vi.fn(),
 }));
+
 // The editor loads lazily and is not what these tests are about.
 vi.mock("next/dynamic", () => ({
   default: () =>
@@ -24,6 +26,7 @@ vi.mock("next/dynamic", () => ({
       return null;
     },
 }));
+
 vi.mock(
   "../../../../../../apps/missionary/app/feed/feed-follow-requests",
   () => ({ FollowerRequestsCard: () => null }),
@@ -51,6 +54,7 @@ const draft = {
 };
 
 const fetchMock = vi.fn<typeof fetch>();
+
 // The first drafts load fails; each later one waits for the test to answer.
 let draftLoads = 0;
 let answerDrafts: (response: Response) => void = () => {};
@@ -74,15 +78,20 @@ beforeEach(() => {
   }));
   fetchMock.mockImplementation(async (input) => {
     const url = String(input);
+
     if (url.startsWith("/api/posts?status=published"))
       return json(200, { posts: [] });
+
     if (url.startsWith("/api/posts?status=draft")) {
       draftLoads += 1;
+
       if (draftLoads === 1) return json(500, { error: "unavailable" });
+
       return new Promise<Response>((resolve) => {
         answerDrafts = resolve;
       });
     }
+
     if (url.startsWith("/api/follower-requests?"))
       return json(200, { requests: [] });
     throw new Error(`unexpected ${url}`);
@@ -105,6 +114,7 @@ async function retryDrafts() {
   act(() => button.focus());
   fireEvent.click(button);
   await waitFor(() => expect(draftLoads).toBe(2));
+
   return { button, firstAlert };
 }
 

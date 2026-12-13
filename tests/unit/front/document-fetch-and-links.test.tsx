@@ -28,6 +28,7 @@ vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       loadDocument: loadMock.loadDocument,
@@ -38,6 +39,7 @@ vi.mock(
 
 vi.mock("@asym/database/document-reload", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
+
   return {
     ...actual,
     loadDocument: loadMock.loadDocument,
@@ -96,15 +98,19 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
             : input instanceof URL
               ? input.href
               : input.url;
+
         sent.push({ url, headers: new Headers(init?.headers) });
+
         return new Response("{}", { status: 200 });
       },
     ) as typeof fetch;
 
     const { DocumentScopeProvider, retireDocumentScope } =
       await import("../../../packages/database/document-scope");
+
     const { WEB_STUDIO_SEGMENT } =
       await import("../../../packages/auth/web-studio");
+
     const { installWebStudioDocumentFetch } =
       await import("../../../apps/admin/src/cms-ui/web-studio/shell/web-studio-document-fetch");
 
@@ -143,6 +149,7 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
     const retiredRest = await window.fetch("/admin/web-studio/api/pages/1", {
       method: "PATCH",
     });
+
     const retiredAction = await window.fetch(
       "/admin/web-studio/collections/pages/1",
       {
@@ -150,6 +157,7 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
         headers: { "next-action": "act1" },
       },
     );
+
     expect(retiredRest.status).toBe(401);
     expect(retiredAction.status).toBe(401);
     expect(sent).toHaveLength(0);
@@ -171,8 +179,10 @@ describe("Item 6c: Web Studio fetch wrapper and document scope under /admin", ()
         await import("../../../packages/auth/tenant-navigation");
 
       let router: ReturnType<typeof useTenantRouter> | null = null;
+
       function Probe() {
         router = useTenantRouter();
+
         return <p>Inside tenant</p>;
       }
 
@@ -214,6 +224,7 @@ describe("Item 6g & 6i: copied links and map worker URL", () => {
   it("prefixes copied contribution and saved-view links when on and leaves them unprefixed when off", async () => {
     const { contributionCopyUrl } =
       await import("../../../apps/admin/app/(app)/contributions/columns");
+
     const { savedViewCopyUrl } =
       await import("../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList");
 

@@ -12,6 +12,7 @@ import {
 import { withOperation } from "../../shared/with-operation";
 
 const confirmation = { reason: z.string(), confirmed: z.boolean() };
+
 const policy = z.strictObject({
   ownershipMode: z.enum([
     "separation_of_duties",
@@ -22,6 +23,7 @@ const policy = z.strictObject({
   suppressed: z.array(z.string()),
   ...confirmation,
 });
+
 const change = z.strictObject({
   giftId: z.guid(),
   action: z.enum(POSTED_CHANGE_ACTIONS),
@@ -32,6 +34,7 @@ const change = z.strictObject({
   revision: z.number().int().nonnegative(),
   ...confirmation,
 });
+
 const decision = z.strictObject({
   requestId: z.guid(),
   decision: z.enum(["approve", "reject"]),
@@ -44,19 +47,24 @@ function result(
 ) {
   if (error) {
     const staffRefusal = databaseStaffRefusal(error);
+
     if (staffRefusal) return staffRefusal;
+
     if (error.code === "42501" || error.code === "22004")
       throw new ApiHttpError(
         403,
         "You do not have permission for this request.",
       );
+
     if (error.code === "P0002")
       throw new ApiHttpError(404, "Gift or request not found.");
+
     if (error.code === "22023" || error.code === "22P02")
       throw new ApiHttpError(
         400,
         error.code === "22023" ? error.message : "Invalid identifier.",
       );
+
     if (
       error.code === "40001" ||
       error.code === "55000" ||
@@ -66,6 +74,7 @@ function result(
         409,
         "The gift or request changed. Refresh it before continuing.",
       );
+
     if (error.code === "23505")
       throw new ApiHttpError(
         409,
@@ -73,6 +82,7 @@ function result(
       );
     throw new ApiHttpError(500, "Could not load or record the approval.");
   }
+
   return NextResponse.json(data, {
     headers: { "Cache-Control": "private, no-store" },
   });
@@ -82,6 +92,7 @@ export const postedPolicyPUT = withOperation(
   async ({ request, requestId, sessionClient }) => {
     try {
       const body = policy.parse(await ensureJsonBody(request));
+
       const { data, error } = await sessionClient.rpc(
         "set_contribution_approval_policy",
         {
@@ -92,6 +103,7 @@ export const postedPolicyPUT = withOperation(
           p_confirmed: body.confirmed,
         },
       );
+
       return result(data, error);
     } catch (error) {
       return toErrorResponse(
@@ -116,6 +128,7 @@ export const postedChangesPOST = withOperation(
             ? "contributions.run_refunds"
             : "contributions.apply_corrections",
       );
+
       if (body.execute) {
         const { data, error } = await sessionClient.rpc(
           "apply_posted_gift_item",
@@ -129,8 +142,10 @@ export const postedChangesPOST = withOperation(
             p_confirmed: body.confirmed,
           },
         );
+
         return result(data, error);
       }
+
       const { data, error } = await sessionClient.rpc(
         "request_contribution_change",
         {
@@ -143,6 +158,7 @@ export const postedChangesPOST = withOperation(
           p_direct: body.direct,
         },
       );
+
       return result(data, error);
     } catch (error) {
       return toErrorResponse(error, "Could not request a change.", requestId);
@@ -155,6 +171,7 @@ export const postedChangesPATCH = withOperation(
   async ({ request, requestId, sessionClient }) => {
     try {
       const body = decision.parse(await ensureJsonBody(request));
+
       const { data, error } = await sessionClient.rpc(
         "decide_contribution_change_request",
         {
@@ -164,6 +181,7 @@ export const postedChangesPATCH = withOperation(
           p_confirmed: body.confirmed,
         },
       );
+
       return result(data, error);
     } catch (error) {
       return toErrorResponse(
@@ -180,12 +198,14 @@ export const postedChangesGET = withOperation(
   async ({ request, requestId, sessionClient }) => {
     try {
       const params = new URL(request.url).searchParams;
+
       const args = z
         .union([
           z.strictObject({ donationId: z.guid() }),
           z.strictObject({ giftId: z.guid() }),
         ])
         .parse(Object.fromEntries(params));
+
       const { data, error } = await sessionClient.rpc(
         "read_contribution_change_approvals",
         {
@@ -193,6 +213,7 @@ export const postedChangesGET = withOperation(
           p_by_donation: "donationId" in args,
         },
       );
+
       return result(data, error);
     } catch (error) {
       return toErrorResponse(error, "Could not load gift requests.", requestId);

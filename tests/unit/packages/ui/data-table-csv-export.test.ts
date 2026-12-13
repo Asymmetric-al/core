@@ -41,6 +41,7 @@ describe("exportToCSV — formula injection neutralization", () => {
       [{ id: "formula", header: "Formula" }],
       [{ formula: "=1+1" }],
     );
+
     const csv = exportToCSV(table);
     // header row then data row; the cell should be neutralized to '=1+1
     expect(csv).toBe('"Formula"\n"\'=1+1"');
@@ -56,6 +57,7 @@ describe("exportToCSV — formula injection neutralization", () => {
       ],
       [{ plus: "+1", minus: "-1", at: "@x", tab: "\tindented" }],
     );
+
     const csv = exportToCSV(table);
     const dataLine = csv.split("\n")[1];
     expect(dataLine).toBe('"\'+1","\'-1","\'@x","\'\tindented"');
@@ -69,6 +71,7 @@ describe("exportToCSV — formula injection neutralization", () => {
       ],
       [{ cr: "\r=1+1", lf: "\n=1+1" }],
     );
+
     const csv = exportToCSV(table);
     expect(csv).toBe('"CR","LF"\n"\'\r=1+1","\'\n=1+1"');
   });
@@ -84,6 +87,7 @@ describe("exportToCSV — formula injection neutralization", () => {
       [{ id: "name", header: "Name" }],
       [{ name: "Acme Inc" }],
     );
+
     const csv = exportToCSV(table);
     expect(csv).toBe('"Name"\n"Acme Inc"');
   });
@@ -93,6 +97,7 @@ describe("exportToCSV — formula injection neutralization", () => {
       [{ id: "col", header: "=SUM(A1:A10)" }],
       [{ col: "safe" }],
     );
+
     const csv = exportToCSV(table);
     const headerLine = csv.split("\n")[0];
     expect(headerLine).toBe('"\'=SUM(A1:A10)"');

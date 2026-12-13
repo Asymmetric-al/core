@@ -8,9 +8,11 @@ type PreviewCollectionSlug = "pages";
 
 function normalizeSlugPath(slug: string) {
   const trimmed = slug.trim();
+
   if (!trimmed || trimmed === "home") {
     return "";
   }
+
   return trimmed
     .split("/")
     .map((segment) => encodeURIComponent(segment))
@@ -22,6 +24,7 @@ function normalizeSlugPath(slug: string) {
  */
 export function buildDonorPreviewPathForPageSlug(slug: string): string {
   const path = normalizeSlugPath(slug);
+
   return path ? `/${path}` : "/";
 }
 
@@ -52,6 +55,7 @@ export function createWebStudioAuthenticatedPreviewURL(
 ): GeneratePreviewURL {
   return (doc) => {
     const id = readDocumentId(doc as Record<string, unknown>);
+
     if (!id) {
       return withAppBasePath(
         `/web-studio/collections/${encodeURIComponent(collectionSlug)}`,

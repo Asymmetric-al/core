@@ -32,6 +32,7 @@ const gitExecutable =
     : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
@@ -41,9 +42,11 @@ function repository() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-boundary-context-")),
   ).replace(/\\/g, "/");
+
   roots.push(root);
   const repo = `${root}/repo`;
   mkdirSync(`${repo}/docs/ai`, { recursive: true });
+
   const git = (...args: string[]) =>
     execFileSync(
       gitExecutable,
@@ -60,17 +63,20 @@ function repository() {
         },
       },
     ).trim();
+
   git("init", "--quiet");
   writeFileSync(`${repo}/AGENTS.md`, "# Committed agents\n");
   writeFileSync(`${repo}/docs/ai/document-authority.md`, "authority\n");
   writeFileSync(`${root}/secret.txt`, "HOST-SECRET\n");
   git("add", ".");
+
   // A committed symlink entry (mode 120000) whose target is a host secret.
   const target = execFileSync(gitExecutable, ["hash-object", "-w", "--stdin"], {
     cwd: repo,
     input: `${root}/secret.txt`,
     encoding: "utf8",
   }).trim();
+
   git(
     "update-index",
     "--add",
@@ -79,6 +85,7 @@ function repository() {
   );
   git("commit", "--quiet", "-m", "base");
   const revision = git("rev-parse", "HEAD");
+
   return {
     root,
     repo,
@@ -155,12 +162,14 @@ describe("collectGoverning", () => {
 
   it("includes nothing when there is no recorded revision", async () => {
     const { repo, git } = repository();
+
     const { excerpts, sources } = await collectGoverning({
       git,
       repo,
       revision: null,
       referenced: ["AGENTS.md"],
     });
+
     expect({ excerpts, sources }).toEqual({
       excerpts: [],
       sources: [{ path: "AGENTS.md", bytes: 0, included: false }],
@@ -169,6 +178,7 @@ describe("collectGoverning", () => {
 
   it("stops including files once the budget is spent", async () => {
     const { repo, revision, git } = repository();
+
     const { sources } = await collectGoverning({
       git,
       repo,
@@ -176,6 +186,7 @@ describe("collectGoverning", () => {
       referenced: ["AGENTS.md", "docs/ai/document-authority.md"],
       budget: 20,
     });
+
     expect(sources).toEqual([
       { path: "AGENTS.md", bytes: 19, included: true },
       { path: "docs/ai/document-authority.md", bytes: 10, included: false },

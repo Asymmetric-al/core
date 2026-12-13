@@ -37,10 +37,15 @@ import {
 } from "@/features/mission-control/route-answer";
 
 export type ModerationAuthor = z.infer<typeof moderationAuthorSchema>;
+
 export type ModerationPost = z.infer<typeof moderationPostSchema>;
+
 export type ModerationComment = z.infer<typeof moderationCommentSchema>;
+
 export type ModerationPostsResponse = ModerationPostsAnswer;
+
 export type PublicationPolicy = z.infer<typeof publicationPolicySchema>;
+
 export type PublicationMode = PublicationPolicy["mode"];
 
 const LOAD_REFUSED = "Could not load moderation data.";
@@ -65,11 +70,13 @@ function getAnswer<Schema extends z.ZodType>(
 
 export function useModerationScope() {
   const { tenant, user, role } = useMC();
+
   return ["moderation", tenant?.id, user?.id, user?.role, role] as const;
 }
 
 export function useModerationFeed() {
   const scope = useModerationScope();
+
   const options = {
     // The endpoint resolves tenant and permissions from the session cookie.
     // Shell identity only partitions the cache; it is not a read prerequisite.
@@ -78,6 +85,7 @@ export function useModerationFeed() {
     gcTime: 0,
     refetchOnWindowFocus: false,
   } as const;
+
   const posts = useQuery({
     ...options,
     queryKey: [...scope, "posts"],
@@ -88,6 +96,7 @@ export function useModerationFeed() {
         signal,
       ),
   });
+
   const review = useQuery({
     ...options,
     queryKey: [...scope, "review"],
@@ -98,6 +107,7 @@ export function useModerationFeed() {
         signal,
       ),
   });
+
   const comments = useQuery({
     ...options,
     queryKey: [...scope, "comments"],
@@ -108,6 +118,7 @@ export function useModerationFeed() {
         signal,
       ),
   });
+
   const policies = useQuery({
     ...options,
     queryKey: [...scope, "policies"],
@@ -118,10 +129,12 @@ export function useModerationFeed() {
         signal,
       ),
   });
+
   return { posts, review, comments, policies };
 }
 
 export type ModerationProfile = z.infer<typeof moderationProfileSchema>;
+
 export type ModerationProfileWorker = NonNullable<ModerationProfile["worker"]>;
 
 type ModerationScope = ReturnType<typeof useModerationScope>;
@@ -164,12 +177,15 @@ export async function readModeration(
   scope: ModerationScope,
 ): Promise<ReadResult<ModerationRead>> {
   const cache = queryClient.getQueryCache();
+
   const before = new Map(
     cache
       .findAll({ queryKey: scope })
       .map((query) => [query, query.state.dataUpdateCount]),
   );
+
   await queryClient.refetchQueries({ queryKey: scope, type: "active" });
+
   for (
     let fetching = cache.findAll({ queryKey: scope, fetchStatus: "fetching" });
     fetching.length > 0;
@@ -180,6 +196,7 @@ export async function readModeration(
     );
   const read: ModerationRead = { posts: [], profiles: [], policies: null };
   let answered = false;
+
   for (const query of cache.findAll({ queryKey: scope })) {
     if (
       query.state.status !== "success" ||
@@ -188,6 +205,7 @@ export async function readModeration(
       continue;
     answered = true;
     const kind = query.queryKey[scope.length];
+
     if (kind === "posts" || kind === "review")
       read.posts.push(
         ...(queryClient.getQueryData<ModerationPostsAnswer>(query.queryKey)
@@ -203,6 +221,7 @@ export async function readModeration(
         queryClient.getQueryData<PublicationPoliciesAnswer>(query.queryKey)
           ?.policies ?? null;
   }
+
   if (
     cache.findAll({ queryKey: [...scope, "profiles"], type: "active" })
       .length === 0
@@ -210,11 +229,13 @@ export async function readModeration(
     const first = await queryClient
       .fetchQuery(profileReviews(scope, 0))
       .catch(() => null);
+
     if (first) {
       answered = true;
       read.profiles.push(...first.revisions);
     }
   }
+
   return { isSuccess: answered, data: read };
 }
 
@@ -256,21 +277,26 @@ async function sendJson(
     headers: { accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify(body),
   }).catch(() => null);
+
   if (!response) return { status: null, error: null, unknown: true };
   const answer: unknown = await response.json().catch(() => null);
+
   if (response.ok)
     return {
       status: response.status,
       error: null,
       unknown: !moderationReceiptSchema.safeParse(answer).success,
     };
+
   if (
     moderationUnconfirmedSchema.safeParse(answer).success ||
     UNWRITTEN.has(response.status)
   )
     return { status: response.status, error: null, unknown: true };
   const said = readRefusalError(answer);
+
   if (said) return { status: response.status, error: said, unknown: false };
+
   return response.status < 500
     ? { status: response.status, error: refused, unknown: false }
     : { status: response.status, error: null, unknown: true };
@@ -283,10 +309,13 @@ type ReviewTarget = Pick<ModerationPost, "id" | "content_version"> & {
 export function useModerationActions() {
   const queryClient = useQueryClient();
   const notices = useContext(ModerationNotice);
+
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: ["moderation"] });
+
   const newestListed = (id: string) => {
     let latest: ModerationPost | null = null;
+
     for (const [, data] of queryClient.getQueriesData<
       Partial<ModerationPostsResponse>
     >({ queryKey: ["moderation"] }))
@@ -297,8 +326,10 @@ export function useModerationActions() {
             (post.content_version ?? 0) > (latest.content_version ?? 0))
         )
           latest = post;
+
     return latest;
   };
+
   const decide = async (
     post: ReviewTarget,
     decision: "approve" | "reject" | "withdraw",
@@ -306,6 +337,7 @@ export function useModerationActions() {
   ): Promise<Sent> => {
     const key = decisionKey.post(post.id);
     const request = notices.begin(key);
+
     const sent = await sendJson(
       `/api/admin/posts/${encodeURIComponent(post.id)}/review`,
       "POST",
@@ -318,6 +350,7 @@ export function useModerationActions() {
           },
       "Nothing was changed. Reload the update and try again.",
     );
+
     if (sent.unknown && request.report())
       notices.unconfirmed(
         key,
@@ -331,10 +364,12 @@ export function useModerationActions() {
     )
       notices.settle(key);
     await refresh();
+
     return request.latest()
       ? sent
       : { status: null, error: null, unknown: false };
   };
+
   return {
     held: {
       post: (id: string) => notices.held(decisionKey.post(id)),
@@ -350,6 +385,7 @@ export function useModerationActions() {
     reject: async (post: ReviewTarget, reason: string) => {
       const sent = await decide(post, "reject", reason);
       const latest = sent.status === 409 ? newestListed(post.id) : null;
+
       return {
         error: sent.error,
         changedTo:
@@ -365,12 +401,14 @@ export function useModerationActions() {
     ) => {
       const key = decisionKey.profile(revision.id);
       const request = notices.begin(key);
+
       const result = await sendJson(
         "/api/admin/profile-revisions",
         "POST",
         { revisionId: revision.id, decision, reason },
         "The profile decision failed.",
       );
+
       if (result.unknown && request.report())
         notices.unconfirmed(
           key,
@@ -385,6 +423,7 @@ export function useModerationActions() {
       )
         notices.settle(key);
       await refresh();
+
       return request.latest() ? result.error : null;
     },
     setPolicy: async (
@@ -398,12 +437,14 @@ export function useModerationActions() {
     ) => {
       const key = decisionKey.policy(policy.ministryAssignmentId, policy.path);
       const request = notices.begin(key);
+
       const sent = await sendJson(
         "/api/admin/publication-policies",
         "PUT",
         policy,
         "Nothing was changed. Reload the policy and try again.",
       );
+
       if (sent.unknown && request.report())
         notices.unconfirmed(
           key,
@@ -413,6 +454,7 @@ export function useModerationActions() {
       else if (sent.status !== null && sent.status < 300 && request.report())
         notices.settle(key);
       await refresh();
+
       return request.latest() ? sent.error : null;
     },
   };

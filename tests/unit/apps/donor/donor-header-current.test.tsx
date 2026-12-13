@@ -13,16 +13,20 @@ import { afterEach, expect, it, vi } from "vitest";
 const navigation = vi.hoisted(() => ({
   pathname: "/donor-dashboard/settings",
 }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => navigation.pathname,
   useRouter: () => ({ push: vi.fn() }),
 }));
+
 vi.mock("@asym/auth/client-session", () => ({
   signOutClientSession: vi.fn(),
 }));
+
 vi.mock("@asym/database/hooks", () => ({
   useDonorPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({
     user: null,
@@ -73,6 +77,7 @@ it("leaves Settings unmarked on other pages", () => {
   const settings = within(screen.getByRole("banner")).getByRole("link", {
     name: "Settings",
   });
+
   expect(settings.getAttribute("aria-current")).toBeNull();
   expect(settings.parentElement!.className).not.toMatch(/after:bg-foreground/);
 });
@@ -102,18 +107,23 @@ it("opens the keyboard shortcuts from the account menu, showing their Shift+? ke
   const trigger = screen.getByRole("button", {
     name: "Account menu for Avery Lopez",
   });
+
   trigger.focus();
   fireEvent.click(trigger);
+
   const item = await screen.findByRole("menuitem", {
     name: "Keyboard shortcuts",
   });
+
   expect(item.getAttribute("aria-keyshortcuts")).toBe("Shift+?");
   expect(item.querySelector("kbd")?.textContent).toContain("Shift+?");
 
   fireEvent.click(item);
+
   const help = await screen.findByRole("dialog", {
     name: "Keyboard shortcuts",
   });
+
   expect(within(help).getByText("Search donor navigation")).toBeTruthy();
   fireEvent.keyDown(help, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -128,9 +138,11 @@ it("fits the header on tablets: short tab names and no brand name below xl", () 
   navigation.pathname = "/donor-dashboard/history";
   render(<DonorPortalHeader />);
   const [tabs] = screen.getAllByRole("navigation", { name: "Donor workspace" });
+
   for (const link of within(tabs!).getAllByRole("link")) {
     expect(link.className).toMatch(/whitespace-nowrap/);
   }
+
   const giving = within(tabs!).getByRole("link", { name: /Giving history/ });
   const [short, full] = [...giving.querySelectorAll("span")];
   expect(short?.textContent).toBe("Giving");

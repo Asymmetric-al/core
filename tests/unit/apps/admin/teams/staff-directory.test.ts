@@ -112,6 +112,7 @@ describe("staff-directory", () => {
         ],
       }),
     });
+
     vi.stubGlobal("fetch", fetchMock);
 
     const rows = await loadStaffAccounts(new AbortController().signal);

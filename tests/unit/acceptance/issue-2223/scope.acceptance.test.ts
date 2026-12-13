@@ -17,6 +17,7 @@ describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
     const { scripts } = JSON.parse(read("package.json")) as {
       scripts: Record<string, string>;
     };
+
     expect(scripts["verify:e2e"]).toBe("bun scripts/verify-e2e.mjs");
     expect(scripts["verify:e2e:loop"]).toBe("bun scripts/verify-e2e-loop.mjs");
     expect(scripts["test:e2e"]).toBe(
@@ -27,6 +28,7 @@ describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
     const { tasks } = JSON.parse(read("turbo.json")) as {
       tasks: Record<string, unknown>;
     };
+
     expect(tasks["verify:e2e"]).toEqual({ cache: false });
     expect(tasks["verify:e2e:loop"]).toEqual({
       cache: false,
@@ -35,6 +37,7 @@ describe("#2223 criteria 7, 10: callers and protected config unchanged", () => {
   });
   it("no workflow runs verify:e2e or the loop (not added to any gate)", () => {
     const dir = ".github/workflows";
+
     for (const f of readdirSync(dir))
       expect(read(path.join(dir, f)), f).not.toMatch(/verify[-:]e2e/);
   });
@@ -55,8 +58,10 @@ describe("#2223 spec §2.4: getting-started.md documents the real default projec
     const row = read("docs/guides/development/getting-started.md")
       .split("\n")
       .find((l) => l.includes("`VERIFY_E2E_PROJECTS`"));
+
     expect(row).toBeDefined();
     expect(row).not.toMatch(/Only Chromium/i);
+
     for (const p of [
       "chromium",
       "mobile-chrome",

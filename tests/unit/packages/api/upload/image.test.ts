@@ -25,12 +25,14 @@ const VALID: Record<ProfileImageType, Uint8Array[]> = {
   "image/gif": [bytes("GIF87a"), bytes("GIF89a", 1, 0)],
   "image/webp": [bytes("RIFF", 0x24, 0, 0, 0, "WEBPVP8 ")],
 };
+
 const INVALID: Record<ProfileImageType, Uint8Array[]> = {
   "image/jpeg": [bytes(0xff, 0xd8, 0xfe), bytes(0x89, "PNG\r\n\x1a\n")],
   "image/png": [bytes(0x89, "PNG\r\n\x1a"), bytes(0x89, "PNX\r\n\x1a\n")],
   "image/gif": [bytes("GIF88a"), bytes("gif89a")],
   "image/webp": [bytes("RIFF", 0, 0, 0, 0, "WAVE"), bytes("RIFX0000WEBP")],
 };
+
 const TYPES = Object.keys(VALID) as ProfileImageType[];
 
 describe("#2308 C13 image signature sniffer (B)", () => {
@@ -89,6 +91,7 @@ describe("#2308 C14 key and extension helpers (B)", () => {
 
   it("accepts only the four image types", () => {
     for (const type of TYPES) expect(isProfileImageType(type)).toBe(true);
+
     for (const type of [
       "",
       "text/plain",
@@ -115,12 +118,14 @@ describe("#2308 C14 key and extension helpers (B)", () => {
     const keys = new Set(
       Array.from({ length: 20 }, () => buildProfileImageKey(input)),
     );
+
     expect(keys.size).toBe(20);
   });
 
   it("only lets the two purposes through, so client path text never reaches the key", () => {
     expect(parseUploadPurpose("avatars")).toBe("avatars");
     expect(parseUploadPurpose("covers")).toBe("covers");
+
     for (const value of [
       null,
       "",

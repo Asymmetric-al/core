@@ -188,6 +188,7 @@ function PartnerCombobox() {
 // A TanStack form select, composed like the missionary add-partner dialog.
 function GivingFrequencyField() {
   const form = useAsymForm({ defaultValues: { frequency: "monthly" } });
+
   return (
     <form.AppForm>
       <form.AppField name="frequency">
@@ -243,6 +244,7 @@ function LabelCombobox() {
 // Composed like the shared navigation command palette.
 function PageCommandPalette() {
   const [open, setOpen] = useState(false);
+
   return (
     <>
       <Button
@@ -283,9 +285,11 @@ function PageCommandPalette() {
 // Composed like the email studio's Insert merge tag menu.
 function MergeTagMenu() {
   const [query, setQuery] = useState("");
+
   const tags = MERGE_TAGS.filter((tag) =>
     tag.toLowerCase().includes(query.trim().toLowerCase()),
   );
+
   return (
     <DropdownMenuFilterProvider
       filter={null}
@@ -339,9 +343,12 @@ export function App() {
     // generated ids removed so they compare across runs.
     window.__checkPattern = async (selector, pattern) => {
       const root = document.querySelector(selector);
+
       if (!root) return [`No element matches ${selector}`];
+
       try {
         await checkPattern(root, pattern as Parameters<typeof checkPattern>[1]);
+
         return [];
       } catch (error) {
         return String(error instanceof Error ? error.message : error)

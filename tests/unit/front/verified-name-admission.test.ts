@@ -21,12 +21,14 @@ const NAME = "x-asym-name-tenant";
 const PAYLOAD_SECRET = "unit-test-name-admission-secret";
 
 let nextId = 0x500;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
   staffRole: string | null = null,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -37,6 +39,7 @@ function row(
     updated_at: "2026-11-25T09:00:00.000000+00:00",
   };
 }
+
 const P_DEV_A = row(TA, "staff", "development");
 const P_FIN_A = row(TA, "staff", "finance");
 const P_DEV_B = row(TB, "staff", "development");
@@ -84,16 +87,19 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         if (state.refreshCookie) {
           options.cookies.setAll([{ name: "sb-refreshed", value: "fresh" }], {
             "Cache-Control": "private, no-store",
           });
         }
+
         return { data: { user: state.userId ? { id: state.userId } : null } };
       },
     },
     rpc: async (fn: string) => {
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
@@ -104,11 +110,13 @@ vi.mock("@supabase/supabase-js", () => ({
     if (state.offMode)
       throw new Error("no lookup client when the switch is off");
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
         if (fn !== "resolve_verified_host") throw new Error(fn);
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -165,6 +173,7 @@ async function stamped(
   const key = app === "admin" ? adminKey : missionaryKey;
   const stamp = await signFrontStamp(NAME_ORIGIN, `/${app}`, key);
   const internal = app === "admin" ? ADMIN_INTERNAL : MISSIONARY_INTERNAL;
+
   const request = new NextRequest(`${internal}/${app}${path}`, {
     ...init,
     headers: {
@@ -175,6 +184,7 @@ async function stamped(
     },
     nextConfig: { basePath: `/${app}` },
   });
+
   return app === "admin"
     ? adminModule.proxy(request)
     : missionaryModule.proxy(request);
@@ -182,10 +192,12 @@ async function stamped(
 
 function unstamped(app: "admin" | "missionary", path: string, init: Init = {}) {
   const internal = app === "admin" ? ADMIN_INTERNAL : MISSIONARY_INTERNAL;
+
   const request = new NextRequest(`${internal}/${app}${path}`, {
     ...init,
     nextConfig: { basePath: `/${app}` },
   });
+
   return app === "admin"
     ? adminModule.proxy(request)
     : missionaryModule.proxy(request);
@@ -308,6 +320,7 @@ describe.each([
 ] as const)("off (switch %s): today's behavior, no lookup", (_label, value) => {
   beforeEach(() => {
     state.offMode = true;
+
     if (value === undefined) vi.stubEnv("CORE_SERVE_UNDER_PATHS", undefined);
     else vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
     vi.stubEnv("CORE_APP_BASE_PATH", "");
@@ -342,10 +355,12 @@ describe.each([
         "x-asym-tenant": TA,
         "x-asym-assignment": P_DEV_A.id,
       });
+
       expect(forwarded(response, NAME), path).toBeNull();
       expect(forwarded(response, "x-asym-tenant"), path).toBe(TA);
       expect(forwarded(response, "x-asym-assignment"), path).toBe(P_DEV_A.id);
     }
+
     expect(state.lookupClients).toBe(0);
   });
 
@@ -353,9 +368,11 @@ describe.each([
     const without = await missionaryModule.proxy(
       new NextRequest(`${MISSIONARY_INTERNAL}/`),
     );
+
     const response = await missionaryModule.proxy(
       new NextRequest(`${MISSIONARY_INTERNAL}/`, { headers: { [NAME]: TB } }),
     );
+
     expect(response.headers.get("location")).toBe(
       without.headers.get("location"),
     );

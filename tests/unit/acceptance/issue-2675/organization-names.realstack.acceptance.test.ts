@@ -44,6 +44,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
     const as = asRole(db, id);
+
     const keyOf = (v: unknown) =>
       Object.keys(id).find((k) => id[k] === v) ?? String(v);
 
@@ -52,6 +53,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixtureSql(id));
         await fn();
@@ -64,6 +66,7 @@ describe.skipIf(!ADMIN_URL)(
     async function names(sub: string | null) {
       const r = await as("authenticated", { sub }, CALL);
       expect(r.code, r.message).toBeNull();
+
       return r.rows
         .map((row) => ({ tenant: keyOf(row.tenant_id), name: row.name }))
         .sort((a, b) => a.tenant.localeCompare(b.tenant));
@@ -83,6 +86,7 @@ describe.skipIf(!ADMIN_URL)(
           where p.oid = $1::regprocedure`,
         [FN],
       );
+
       return r.rows[0] as {
         prosecdef: boolean;
         provolatile: string;
@@ -138,6 +142,7 @@ describe.skipIf(!ADMIN_URL)(
                 ),
               ),
             ].sort();
+
             expect(
               await names(user),
               `${user} sees the names of its own live tenants and no others`,
@@ -186,9 +191,11 @@ describe.skipIf(!ADMIN_URL)(
           expect((await proc()).grantees).toEqual(
             expect.arrayContaining(["PUBLIC", "anon", "service_role"]),
           );
+
           const body = read(migration("current_user_organizations"))
             .replace(/^\s*BEGIN;\s*$/m, "")
             .replace(/^\s*COMMIT;\s*$/m, "");
+
           expect(body).toContain(FN);
           await db.query(body);
           expect((await proc()).grantees).toEqual(["authenticated"]);

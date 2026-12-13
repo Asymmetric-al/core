@@ -17,6 +17,7 @@ import {
 
 const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies the annual export database",
   () => expect(ADMIN_URL).toBeTruthy(),
@@ -26,6 +27,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   beforeAll(() => db.connect());
   afterAll(() => db.end());
+
   async function viewer(
     side: Side,
     kind: "donor" | "staff" | "missionary" = "donor",
@@ -36,38 +38,46 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       user,
       user + "@example.test",
     ]);
+
     if (withProfile)
       await db.query(
         "INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
         [user, user + "@example.test"],
       );
     else await db.query("DELETE FROM public.profiles WHERE user_id=$1", [user]);
+
     const assignment = (
       await db.query(
         "INSERT INTO authz.memberships(user_id,tenant_id,role,staff_role) VALUES($1,$2,$3::authz.membership_role,CASE WHEN $3::authz.membership_role='staff' THEN 'finance'::authz.staff_role END) RETURNING id",
         [user, side.tenant, kind],
       )
     ).rows[0].id;
+
     const donor = await existingDonor(db, side, {
       name: "Avery Donor",
       email: user + "@example.test",
     });
+
     await db.query(
       "INSERT INTO public.account_links(tenant_id,user_id,party_id,linked_via) SELECT tenant_id,$1,party_id,'account_claim' FROM public.donors WHERE id=$2",
       [user, donor],
     );
+
     return { user, tenant: side.tenant, assignment, donor };
   }
+
   it("returns 1,001 owned gifts once across numbered pages, including an anonymous previous-system gift, with separate currency and refund/dispute reversal amounts (D-18, AL-2681: refunded includes dispute_reversal net of dispute_reinstatement so gross - refunded matches donor_portal_login_lifetime)", () =>
     inTx(db, async () => {
       const { A, B } = await seedTwoTenants(db),
         owner = await viewer(A),
         peer = await viewer(A),
         outsider = await viewer(B);
+
       const legacy = await db.query(
         "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) SELECT $1,$2,125,'jpy','completed','2024-02-01'::date FROM generate_series(1,999) RETURNING id",
         [A.tenant, owner.donor],
       );
+
       const worker = (
         await db.query(
           `WITH party AS (
@@ -78,12 +88,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           [A.tenant, A.entity],
         )
       ).rows[0].id;
+
       const workerFund = (
         await db.query(
           "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,'Staff-only worker fund',$3,'direct_link_only') RETURNING id",
           [A.tenant, A.entity, worker],
         )
       ).rows[0].id;
+
       const legacyWorkerGift = legacy.rows[0].id;
       expect(
         (
@@ -111,6 +123,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,8000),($1,$2,$3,'usd',2,$4,4000)",
         [A.tenant, imported, A.entity, A.fund],
       );
+
       for (const [kind, delta] of [
         ["refund_reversal", -2000],
         ["refund_reinstatement", 500],
@@ -121,6 +134,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           [A.tenant, imported, A.entity, kind, delta],
         );
       }
+
       for (const other of [peer, outsider])
         await db.query(
           "INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date) VALUES($1,$2,999,'usd','completed','2024-02-01')",
@@ -168,11 +182,13 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         currency: "USD",
         source: "previous_system",
       });
+
       for (const id of [legacyWorkerGift, posted]) {
         expect(gifts.find((gift) => gift.id === id)?.designation).toBe(
           "Project",
         );
       }
+
       expect(JSON.stringify(gifts)).not.toMatch(
         /Private worker name|Withdrawn alias|Staff-only worker fund/,
       );
@@ -186,17 +202,20 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       ).toBe(1);
       const publishable = await asCaller(db, owner, sql, [2024]);
       const namedGifts = publishable.rows.flatMap((r) => r.gifts);
+
       for (const id of [legacyWorkerGift, posted]) {
         expect(namedGifts.find((gift) => gift.id === id)?.designation).toBe(
           "Withdrawn alias",
         );
       }
+
       for (const other of [peer, outsider]) {
         const own = await asCaller(db, other, sql, [2024]);
         expect(own.rows.flatMap((r) => r.gifts)).toEqual([
           expect.objectContaining({ gross: 999 }),
         ]);
       }
+
       for (const who of [
         await viewer(A, "staff"),
         await viewer(A, "missionary"),
@@ -214,6 +233,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
     const donor = await viewer(A);
     const finance = await staff(db, A, "finance");
     const workerId = await worker(db, A, "standard");
+
     const newFunds = await db.query<{
       id: string;
       missionary_id: string | null;
@@ -223,13 +243,17 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
               ($1,$2,'Internal worker fund',$3,'direct_link_only') RETURNING id, missionary_id`,
       [A.tenant, A.entity, workerId],
     );
+
     const newFund = newFunds.rows.find((f) => f.missionary_id === null)!.id;
+
     const workerFund = newFunds.rows.find(
       (f) => f.missionary_id === workerId,
     )!.id;
+
     const { donationId } = await giftIntake(db, A, {
       lines: [{ amount: 1000 }],
     });
+
     expect(
       (
         await db.query(
@@ -245,17 +269,20 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
        VALUES ($1,$2,$3,$1::uuid::text,'manual',$4,$5,1000,'usd','2024-12-31','issuer_tax_id_missing','issuer_tax_id_missing','human')`,
       [gift, A.tenant, donationId, donor.donor, A.entity],
     );
+
     const line = await db.query<{ id: string }>(
       `INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount)
        VALUES ($1,$2,$3,'usd',1,$4,1000) RETURNING id`,
       [A.tenant, gift, A.entity, initial === "worker" ? workerFund : A.fund],
     );
+
     await db.query("SET CONSTRAINTS ALL IMMEDIATE");
     await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
       RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
         SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
 
     let revision = 0;
+
     async function correct(
       action: string,
       proposal: { fundId: string } | { designation: string },
@@ -272,19 +299,23 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           { lineId: line.rows[0]!.id, ...proposal },
         ],
       );
+
       expect(result.ok, result.message).toBe(true);
       revision++;
     }
+
     async function names(
       field: "fund_name" | "worker_public_name",
       historyName: string,
       exportName = historyName,
     ) {
       await db.query("SET LOCAL ROLE service_role");
+
       const history = await db.query(
         "SELECT fund_name, worker_public_name FROM public.line_based_gift_lines($1,ARRAY[$2::uuid])",
         [A.tenant, donationId],
       );
+
       await db.query("RESET ROLE");
       expect(history.rows).toEqual([
         expect.objectContaining({ [field]: historyName }),
@@ -303,8 +334,10 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           ],
         },
       ]);
+
       return JSON.stringify(annual.rows);
     }
+
     async function protectWorker(
       doNotPublish: boolean,
       securityLevel: "standard" | "restricted" = "standard",
@@ -315,8 +348,10 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           WHERE (p.tenant_id,p.id)=(m.tenant_id,m.party_id) AND m.tenant_id=$1 AND m.id=$2`,
         [A.tenant, workerId, doNotPublish, securityLevel],
       );
+
       expect(changed.rowCount).toBe(1);
     }
+
     return {
       newFund,
       workerFund,
@@ -382,11 +417,13 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       await gift.designate("Field team placement");
       await gift.names("fund_name", "Field team placement");
       await gift.protectWorker(true);
+
       const document = await gift.names(
         "worker_public_name",
         "Field partner",
         "Project",
       );
+
       expect(document).not.toContain("Field team placement");
       expect(document).not.toContain("Field partner");
     }));
@@ -405,6 +442,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const { A } = await seedTwoTenants(db);
       const owner = await viewer(A);
       const finance = await staff(db, A, "finance");
+
       const newFund = (
         await db.query<{ id: string }>(
           "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'Relief fund','direct_link_only') RETURNING id",
@@ -476,6 +514,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
          VALUES ($1,$2,$1::uuid::text,'manual',$3,$4,2500,'usd','2024-06-10','issuer_tax_id_missing','issuer_tax_id_missing','human')`,
         [retargeted, A.tenant, owner.donor, A.entity],
       );
+
       const retargetLine = (
         await db.query<{ id: string }>(
           "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount) VALUES($1,$2,$3,'usd',1,$4,2500) RETURNING id",
@@ -507,6 +546,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           "SELECT pg_temp.apply_successor($1,$2,$3,$4,$5,'Reviewed adjustment',true)",
           [giftId, revision, randomUUID(), action, proposal],
         );
+
         expect(res.ok, res.message).toBe(true);
       };
 
@@ -529,6 +569,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           [A.tenant, fullyRefunded],
         )
       ).rows[0];
+
       expect(refundState?.is_void).toBe(true);
 
       const annual = await asCaller(db, owner, sql, [2024]);
@@ -536,6 +577,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       expect(annual.rows).toHaveLength(1);
       expect(Number(annual.rows[0]!.page_number)).toBe(1);
       expect(Number(annual.rows[0]!.gift_count)).toBe(4);
+
       const gifts = annual.rows[0]!.gifts as Array<{
         id: string;
         gross: number;
@@ -543,6 +585,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         designation: string;
         source: string;
       }>;
+
       expect(gifts.map((g) => g.id)).toEqual([
         amountCorrected,
         fullyRefunded,
@@ -634,12 +677,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       const outsider = await viewer(B);
       const finance = await staff(db, A, "finance");
       const financeB = await staff(db, B, "finance");
+
       const reliefFund = (
         await db.query<{ id: string }>(
           "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'Relief fund','direct_link_only') RETURNING id",
           [A.tenant, A.entity],
         )
       ).rows[0]!.id;
+
       const hiddenWorker = (
         await db.query<{ id: string }>(
           `WITH party AS (
@@ -650,12 +695,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           [A.tenant, A.entity],
         )
       ).rows[0]!.id;
+
       const hiddenFund = (
         await db.query<{ id: string }>(
           "INSERT INTO public.funds(tenant_id,legal_entity_id,name,missionary_id,public_visibility) VALUES($1,$2,'Internal hidden fund',$3,'direct_link_only') RETURNING id",
           [A.tenant, A.entity, hiddenWorker],
         )
       ).rows[0]!.id;
+
       const feeFundId = await feeFund(db, A);
 
       const postGift = async (
@@ -694,6 +741,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
             outside ? "import" : "human",
           ],
         );
+
         const primaryLineId = (
           await db.query<{ id: string }>(
             "INSERT INTO public.posted_gift_lines(tenant_id,posted_gift_id,legal_entity_id,currency,line_number,fund_id,amount,is_fee_cover) VALUES($1,$2,$3,'usd',1,$4,$5,false) RETURNING id",
@@ -706,7 +754,9 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
             ],
           )
         ).rows[0]!.id;
+
         let feeLineId: string | null = null;
+
         if (fee > 0) {
           feeLineId = (
             await db.query<{ id: string }>(
@@ -715,6 +765,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
             )
           ).rows[0]!.id;
         }
+
         return { giftId, primaryLineId, feeLineId };
       };
 
@@ -745,6 +796,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         date: "2024-01-10",
         amount: 10000,
       });
+
       await addEntry(
         A,
         partialDispute.giftId,
@@ -758,6 +810,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         date: "2024-02-10",
         amount: 8000,
       });
+
       await addEntry(
         A,
         fullDispute.giftId,
@@ -771,6 +824,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         date: "2024-03-10",
         amount: 6000,
       });
+
       await addEntry(
         A,
         wonFullDispute.giftId,
@@ -784,6 +838,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         date: "2024-03-20",
         amount: 7000,
       });
+
       await addEntry(
         A,
         wonPartialDispute.giftId,
@@ -805,23 +860,28 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         date: "2024-04-10",
         amount: 5000,
       });
+
       const upCorrected = await postGift(A, owner.donor, {
         date: "2024-05-10",
         amount: 5000,
       });
+
       const combined = await postGift(A, owner.donor, {
         date: "2024-06-10",
         amount: 10000,
       });
+
       const feeCovered = await postGift(A, owner.donor, {
         date: "2024-07-10",
         amount: 1050,
         fee: 50,
       });
+
       const zeroedManual = await postGift(A, owner.donor, {
         date: "2024-08-10",
         amount: 3000,
       });
+
       await addEntry(
         A,
         zeroedManual.giftId,
@@ -830,12 +890,14 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         "manual-zero",
         zeroedManual.primaryLineId,
       );
+
       const voidedImport = await postGift(A, owner.donor, {
         date: "2024-08-20",
         amount: 9000,
         kind: "import",
         outside: true,
       });
+
       const hiddenTarget = await postGift(A, owner.donor, {
         date: "2024-09-10",
         amount: 4000,
@@ -846,6 +908,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         date: "2024-06-15",
         amount: 4500,
       });
+
       await addEntry(
         A,
         peerGift.giftId,
@@ -859,6 +922,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         date: "2024-06-15",
         amount: 9500,
       });
+
       await addEntry(
         B,
         outsiderGift.giftId,
@@ -886,6 +950,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
           "SELECT pg_temp.apply_successor($1,$2,$3,$4,$5,'Reviewed adjustment',true)",
           [giftId, revision, randomUUID(), action, proposal],
         );
+
         expect(res.ok, res.message).toBe(true);
       };
 
@@ -975,6 +1040,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
         const res = await asCaller(db, who, sql, [2024]);
         expect(res.ok, res.message).toBe(true);
         expect(res.rows).toHaveLength(1);
+
         return res.rows[0]!.gifts as Array<{
           id: string;
           gross: number;
@@ -995,6 +1061,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
             [side.tenant, who.donor, who.user],
           )
         ).rows[0]!;
+
         const effective = (
           await db.query<{ total_cents: string }>(
             `SELECT COALESCE(SUM(per_gift.total_cents), 0)::bigint::text AS total_cents
@@ -1014,6 +1081,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
             [side.tenant, who.donor],
           )
         ).rows[0]!;
+
         return {
           lifetimeCents: Number(lifetime.given_cents),
           effectiveCents: Number(effective.total_cents),
@@ -1091,6 +1159,7 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       expect(JSON.stringify(afterWin)).not.toMatch(
         /Hidden worker legal|Hidden worker alias|Internal hidden fund/,
       );
+
       for (const item of afterWin) {
         expect(item.gross).toBeGreaterThanOrEqual(0);
         expect(item.refunded).toBeGreaterThanOrEqual(0);
@@ -1098,10 +1167,12 @@ describe.skipIf(!ADMIN_URL)("donor annual activity on PostgreSQL", () => {
       }
 
       const afterTotals = await readLifetimeAndEffective(A, owner);
+
       const annualNet = afterWin.reduce(
         (sum, g) => sum + (g.gross - g.refunded),
         0,
       );
+
       expect(annualNet).toBe(38950);
       expect(annualNet).toBe(afterTotals.lifetimeCents);
       expect(annualNet).toBe(afterTotals.effectiveCents);

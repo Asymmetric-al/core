@@ -43,9 +43,11 @@ describe.skipIf(!ADMIN_URL)(
     async function asOwner(sql: string, params: unknown[]): Promise<Refusal> {
       await role(db, null);
       await db.query("SAVEPOINT wp8d_2_studio");
+
       try {
         const result = await db.query(sql, params);
         await db.query("RELEASE SAVEPOINT wp8d_2_studio");
+
         return {
           ok: true,
           rows: result.rows as Array<Record<string, unknown>>,
@@ -53,6 +55,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT wp8d_2_studio");
         const e = error as Refusal;
+
         return {
           ok: false,
           rows: [],
@@ -87,6 +90,7 @@ describe.skipIf(!ADMIN_URL)(
       const adminA = await staff(db, fx.A, "admin");
       const adminB = await staff(db, fx.B, "admin");
       const fee = await feeFund(db, fx.A);
+
       const listed = await createFund(
         adminA,
         fx.A.tenant,
@@ -95,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
         "listed",
         "Where help is needed most",
       );
+
       const direct = await createFund(
         adminA,
         fx.A.tenant,
@@ -103,6 +108,7 @@ describe.skipIf(!ADMIN_URL)(
         "direct_link_only",
         null,
       );
+
       const hidden = await createFund(
         adminA,
         fx.A.tenant,
@@ -111,6 +117,7 @@ describe.skipIf(!ADMIN_URL)(
         "hidden",
         "Hidden note",
       );
+
       const closed = await createFund(
         adminA,
         fx.A.tenant,
@@ -119,6 +126,7 @@ describe.skipIf(!ADMIN_URL)(
         "listed",
         "Closed note",
       );
+
       outcomeOf(
         await asCaller(
           db,
@@ -133,6 +141,7 @@ describe.skipIf(!ADMIN_URL)(
         [[listed, direct]],
       );
       const workerA = await worker(db, fx.A, "standard");
+
       const missionFund = (
         await db.query(
           `INSERT INTO public.funds (tenant_id, legal_entity_id, name, description, missionary_id)
@@ -140,6 +149,7 @@ describe.skipIf(!ADMIN_URL)(
           [fx.A.tenant, fx.A.entity, workerA],
         )
       ).rows[0].id as string;
+
       return {
         fx,
         adminA,
@@ -160,8 +170,10 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT * FROM public.web_studio_fund_subject($1, $2)",
         [tenant, fund],
       );
+
       if (!answer.ok)
         throw new Error(`refused: ${answer.code} ${answer.message}`);
+
       return answer.rows;
     }
 
@@ -255,11 +267,13 @@ describe.skipIf(!ADMIN_URL)(
           direct,
           missionFund,
         ]);
+
         expect(passed.ok).toBe(true);
       }));
 
     const PUBLISH =
       "SELECT private.check_publish_worker_safety($1, '{}'::uuid[], $2::uuid[], 'listed') AS r";
+
     const CHANGES = {
       close:
         "SELECT public.close_organization_fund($1, $2, 'Closed while a page was being published') AS r",
@@ -289,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function beginAs(client: pg.Client, who: Staff | null) {
       await client.query("BEGIN");
+
       if (!who) return;
       await client.query(
         `SELECT set_config('request.jwt.claims', $1, true),
@@ -314,6 +329,7 @@ describe.skipIf(!ADMIN_URL)(
       const fx = await seedTwoTenants(db);
       const adminA = await staff(db, fx.A, "admin");
       await db.query("BEGIN");
+
       try {
         const fund = await createFund(
           adminA,
@@ -323,7 +339,9 @@ describe.skipIf(!ADMIN_URL)(
           "listed",
           null,
         );
+
         await db.query("COMMIT");
+
         return { fx, adminA, fund };
       } catch (error) {
         await db.query("ROLLBACK").catch(() => undefined);
@@ -334,6 +352,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function fundState(fund: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT is_active, public_visibility FROM public.funds WHERE id = $1",
@@ -348,6 +367,7 @@ describe.skipIf(!ADMIN_URL)(
         const blocker = new pg.Client({ connectionString: ADMIN_URL });
         const waiter = new pg.Client({ connectionString: ADMIN_URL });
         await Promise.all([blocker.connect(), waiter.connect()]);
+
         try {
           await beginAs(blocker, adminA);
           expect(
@@ -386,6 +406,7 @@ describe.skipIf(!ADMIN_URL)(
         const blocker = new pg.Client({ connectionString: ADMIN_URL });
         const waiter = new pg.Client({ connectionString: ADMIN_URL });
         await Promise.all([blocker.connect(), waiter.connect()]);
+
         try {
           await beginAs(blocker, null);
           expect((await send(blocker, PUBLISH, [fx.A.tenant, [fund]])).ok).toBe(

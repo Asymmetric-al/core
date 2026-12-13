@@ -49,6 +49,7 @@ describe("NavTabs", () => {
     function RouterLink(props: React.ComponentProps<"a">) {
       return <a data-router="" {...props} />;
     }
+
     render(
       <NavTabs aria-label="Sections">
         <NavTabsLink href="/a" render={<RouterLink href="/a" />}>

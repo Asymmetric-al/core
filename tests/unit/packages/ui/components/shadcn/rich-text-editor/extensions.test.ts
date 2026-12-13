@@ -23,6 +23,7 @@ describe("rich-text-editor/extensions", () => {
       createDefaultExtensions(),
       "starterKit",
     ) as { options?: Record<string, unknown> };
+
     const viewerStarterKit = getExtension(viewerExtensions, "starterKit") as {
       options?: Record<string, unknown>;
     };
@@ -31,6 +32,7 @@ describe("rich-text-editor/extensions", () => {
       string,
       unknown
     >;
+
     const viewerLinkOptions = viewerStarterKit.options?.link as Record<
       string,
       unknown
@@ -47,6 +49,7 @@ describe("rich-text-editor/extensions", () => {
     ) as {
       options?: Record<string, unknown>;
     };
+
     const image = getExtension(createDefaultExtensions(), "image") as {
       options?: Record<string, unknown>;
     };
@@ -100,6 +103,7 @@ describe("rich-text-editor/extensions", () => {
       createDefaultExtensions(),
       "starterKit",
     ) as { options?: Record<string, unknown> };
+
     const link = starterKit.options?.link as Record<string, unknown>;
 
     expect(link.defaultProtocol).toBe("https");

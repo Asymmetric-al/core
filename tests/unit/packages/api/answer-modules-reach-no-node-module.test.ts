@@ -10,6 +10,7 @@ const APPS = join(ROOT, "apps");
 const PACKAGES = join(ROOT, "packages");
 const ANSWER_MODULE = /(?:^|[/-])answers?$/;
 const SOURCE = /\.(?:ts|tsx)$/;
+
 const SKIPPED_DIRECTORIES = new Set([
   "node_modules",
   ".next",
@@ -18,6 +19,7 @@ const SKIPPED_DIRECTORIES = new Set([
   "out",
   "coverage",
 ]);
+
 const NODE_MODULES = new Set(
   builtinModules.flatMap((name) => [name, `node:${name}`]),
 );
@@ -26,7 +28,9 @@ function sourceFiles(directory: string): string[] {
   return readdirSync(directory).flatMap((entry) => {
     if (SKIPPED_DIRECTORIES.has(entry)) return [];
     const path = join(directory, entry);
+
     if (statSync(path).isDirectory()) return sourceFiles(path);
+
     return SOURCE.test(entry) ? [path] : [];
   });
 }
@@ -45,13 +49,16 @@ function specifiersIn(file: string, text: string): string[] {
     false,
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
+
   const specifiers: string[] = [];
+
   const named = (expression: ts.Expression | undefined) =>
     specifiers.push(
       expression && ts.isStringLiteralLike(expression)
         ? expression.text
         : NOT_A_LITERAL,
     );
+
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && !node.importClause?.isTypeOnly) {
       named(node.moduleSpecifier);
@@ -75,20 +82,27 @@ function specifiersIn(file: string, text: string): string[] {
     ) {
       named(node.arguments[0]);
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(source);
+
   return specifiers;
 }
 
 const appAliases = new Map(
   readdirSync(APPS).flatMap((app) => {
     const config = join(APPS, app, "tsconfig.json");
+
     if (!existsSync(config)) return [];
+
     const { config: parsed } = ts.readConfigFile(config, ts.sys.readFile) as {
       config?: { compilerOptions?: { paths?: Record<string, string[]> } };
     };
+
     const target = parsed?.compilerOptions?.paths?.["@/*"]?.[0];
+
     return target ? [[app, target] as const] : [];
   }),
 );
@@ -96,6 +110,7 @@ const appAliases = new Map(
 function resolveAppAlias(from: string, specifier: string): string | null {
   const [app] = relative(APPS, from).split(/[\\/]/);
   const target = app ? appAliases.get(app) : undefined;
+
   return target
     ? join(APPS, app!, target.replace("*", specifier.slice("@/".length)))
     : null;
@@ -111,19 +126,24 @@ const workspacePackages = new Map(
       const manifest = JSON.parse(
         readFileSync(join(directory, "package.json"), "utf8"),
       ) as { name: string; exports?: Record<string, unknown> };
+
       return [manifest.name, { directory, exports: manifest.exports ?? {} }];
     }),
 );
 
 function exportTarget(value: unknown): string | null {
   if (typeof value === "string") return value;
+
   if (value && typeof value === "object") {
     const conditions = value as Record<string, unknown>;
+
     for (const key of ["import", "default", "types"]) {
       const target = exportTarget(conditions[key]);
+
       if (target) return target;
     }
   }
+
   return null;
 }
 
@@ -131,6 +151,7 @@ const VENDORED_IN_SCOPE = new Set(["@asym/pdf-template-schema"]);
 
 function packageOf(specifier: string) {
   const [scope, name] = specifier.split("/");
+
   return `${scope}/${name}`;
 }
 
@@ -147,15 +168,19 @@ function leafPackage(specifier: string) {
 
 function resolveWorkspace(specifier: string): string | null {
   const workspace = workspaceOf(specifier);
+
   if (!workspace) return null;
   const rest = specifier.split("/").slice(2);
   const subpath = rest.length ? `./${rest.join("/")}` : ".";
   const exact = exportTarget(workspace.exports[subpath]);
+
   if (exact) return join(workspace.directory, exact);
+
   for (const [pattern, value] of Object.entries(workspace.exports)) {
     if (!pattern.endsWith("/*")) continue;
     const prefix = pattern.slice(0, -1);
     const target = exportTarget(value);
+
     if (subpath.startsWith(prefix) && target) {
       return join(
         workspace.directory,
@@ -163,6 +188,7 @@ function resolveWorkspace(specifier: string): string | null {
       );
     }
   }
+
   return null;
 }
 
@@ -175,6 +201,7 @@ function resolveFile(base: string): string | null {
     join(base, "index.tsx"),
     base.replace(/\.js$/, ".ts"),
   ];
+
   return (
     candidates.find(
       (candidate) => existsSync(candidate) && statSync(candidate).isFile(),
@@ -192,6 +219,7 @@ function step(from: string, specifier: string): Step {
   if (NODE_MODULES.has(specifier) || specifier === "server-only") {
     return { kind: "forbidden" };
   }
+
   const target = specifier.startsWith(".")
     ? resolve(dirname(from), specifier)
     : specifier.startsWith("@/")
@@ -201,22 +229,28 @@ function step(from: string, specifier: string): Step {
         : leafPackage(specifier)
           ? undefined
           : null;
+
   if (target === undefined && specifier !== NOT_A_LITERAL) {
     return { kind: "leaf" };
   }
+
   const path = target ? resolveFile(target) : null;
+
   return path ? { kind: "file", path } : { kind: "unresolved" };
 }
 
 function forbiddenReaches(entry: string): string[] {
   const reaches: string[] = [];
   const seen = new Set<string>();
+
   const walk = (file: string, chain: string[]) => {
     if (seen.has(file)) return;
     seen.add(file);
+
     for (const specifier of runtimeSpecifiers(file)) {
       const next = step(file, specifier);
       const here = [...chain, relative(ROOT, file)];
+
       if (next.kind === "forbidden" || next.kind === "unresolved") {
         reaches.push(
           [
@@ -229,16 +263,20 @@ function forbiddenReaches(entry: string): string[] {
       }
     }
   };
+
   walk(entry, []);
+
   return reaches;
 }
 
 function answerEntries(files: string[]): string[] {
   const entries = new Set<string>();
+
   for (const file of files) {
     for (const specifier of runtimeSpecifiers(file)) {
       if (!ANSWER_MODULE.test(specifier)) continue;
       const next = step(file, specifier);
+
       if (next.kind === "leaf" || next.kind === "forbidden") continue;
       entries.add(
         next.kind === "file"
@@ -247,6 +285,7 @@ function answerEntries(files: string[]): string[] {
       );
     }
   }
+
   return [...entries].sort();
 }
 

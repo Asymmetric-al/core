@@ -12,6 +12,7 @@ function readRepoFile(path: string) {
 function actionsGroupSource(source: string) {
   const groupStart = source.indexOf("<DropdownMenuGroup>");
   const groupEnd = source.indexOf("</DropdownMenuGroup>", groupStart);
+
   return source.slice(groupStart, groupEnd);
 }
 

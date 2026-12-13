@@ -128,6 +128,7 @@ export function resolveSharedFundDisplayName(
   if (fund?.system_purpose === "fee_cover") {
     return SHARED_FEE_COVER_FUND_NAME;
   }
+
   return fund?.name?.trim() || SHARED_GENERAL_FUND_NAME;
 }
 
@@ -208,6 +209,7 @@ export function canonicalizeSharedPaymentStatusInput(
   if (typeof status !== "string") {
     return status;
   }
+
   return status.trim().toLowerCase();
 }
 
@@ -215,15 +217,18 @@ export function normalizeSharedPaymentStatus(
   status: string | null | undefined,
 ): SharedContributionPaymentStatus {
   const canonicalStatus = canonicalizeSharedPaymentStatusInput(status);
+
   if (
     typeof canonicalStatus === "string" &&
     SETTLED_DONATION_STATUS_SET.has(canonicalStatus)
   ) {
     return "completed";
   }
+
   if (canonicalStatus === "failed" || canonicalStatus === "refunded") {
     return canonicalStatus;
   }
+
   // Unknown money state is never presented as settled. Processing, pending,
   // null, and unrecognized legacy values all stay pending until confirmed.
   return "pending";
@@ -279,6 +284,7 @@ export function deriveSharedRefundState(
   if (donation.refund_amount <= 0) {
     return "none";
   }
+
   return donation.refund_amount >= donation.amount
     ? "refunded"
     : "partial_refund";
@@ -298,9 +304,11 @@ export function deriveSharedRecurringLinkState(
   if (donation.pledge_id) {
     return "agreement_linked";
   }
+
   if (donation.is_recurring || donation.recurring_interval) {
     return "provider_only";
   }
+
   return "none";
 }
 
@@ -310,12 +318,15 @@ export function deriveSharedCorrectionState(
   if (!corrections || corrections.length === 0) {
     return "none";
   }
+
   if (corrections.some((correction) => correction.status === "pending")) {
     return "pending";
   }
+
   if (corrections.some((correction) => correction.status === "applied")) {
     return "applied";
   }
+
   return "none";
 }
 
@@ -324,11 +335,13 @@ export function deriveSharedDonorName(
   profile: SharedContributionProfileInput | null,
 ): string {
   const donorName = donor?.name?.trim();
+
   if (donorName) {
     return donorName;
   }
 
   const displayName = profile?.display_name?.trim();
+
   if (displayName) {
     return displayName;
   }
@@ -337,11 +350,13 @@ export function deriveSharedDonorName(
     .filter(Boolean)
     .join(" ")
     .trim();
+
   if (fullName) {
     return fullName;
   }
 
   const email = donor?.email?.trim() || profile?.email?.trim();
+
   if (email) {
     return email;
   }
@@ -360,10 +375,12 @@ function buildFallbackDesignationSummary(input: {
   missionary: BuildSharedContributionRowFieldsInput["missionary"];
 }): SharedContributionDesignationSummary {
   const { donation, fund, missionary } = input;
+
   const missionaryId =
     missionary?.id ?? donation.missionary_id ?? fund?.missionary_id ?? null;
 
   let missionaryName: string | null = null;
+
   if (missionaryId !== null) {
     if (missionary?.id === missionaryId) {
       missionaryName = missionary.display_name?.trim() || null;
@@ -385,6 +402,7 @@ export function buildSharedContributionRowFields(
   input: BuildSharedContributionRowFieldsInput,
 ): SharedContributionRowContract {
   const { donation, donor, profile, fund, missionary, stagedGift } = input;
+
   const refundState = deriveSharedRefundState({
     amount: input.refundBasis?.originalAmountCents ?? donation.amount,
     refund_amount: donation.refund_amount,

@@ -105,6 +105,7 @@ describe("buildMissionaryDashboardView", () => {
         },
       }),
     );
+
     expect(over.support?.remainingCents).toBeNull();
     expect(over.support?.percentFunded).toBeNull();
     expect(over.support?.hasGoal).toBe(false);
@@ -115,6 +116,7 @@ describe("buildMissionaryDashboardView", () => {
       snapshot(),
       new Date(2026, 6, 12),
     );
+
     expect(view.pendingTasks).toEqual([
       {
         id: "t1",
@@ -138,6 +140,7 @@ describe("buildMissionaryDashboardView", () => {
       snapshot(),
       new Date(2026, 6, 10, 23),
     );
+
     expect(view.pendingTasks[0]?.overdue).toBe(false);
   });
 
@@ -158,16 +161,19 @@ describe("buildMissionaryDashboardView", () => {
       snapshot(),
       new Date(2026, 6, 12),
     );
+
     // Only things that need action are alerts. The relationship count is not
     // an alert, and "active" here would contradict the Partners page, which
     // counts lapsed and at-risk partners separately.
     expect(view.alerts).toEqual([
       { id: "tasks", text: "1 of 2 open tasks is overdue", severity: "high" },
     ]);
+
     const onTime = buildMissionaryDashboardView(
       snapshot(),
       new Date(2026, 6, 1),
     );
+
     expect(onTime.alerts).toEqual([
       { id: "tasks", text: "2 open tasks", severity: "medium" },
     ]);
@@ -186,6 +192,7 @@ describe("buildMissionaryDashboardView", () => {
         },
       }),
     );
+
     expect(emptyish.alerts).toEqual([]);
   });
 });

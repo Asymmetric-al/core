@@ -77,7 +77,9 @@ async function signInThroughCore(
       ok?: boolean;
       error?: unknown;
     }>(response);
+
     if (ok && body?.ok === true) return null;
+
     return typeof body?.error === "string" && body.error.trim()
       ? body.error
       : SIGN_IN_FALLBACK;
@@ -259,6 +261,7 @@ export function LoginScreen({
   const handleFullLogin = React.useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
+
       if (submissionInFlight.current) return;
       submissionInFlight.current = true;
       setError(null);

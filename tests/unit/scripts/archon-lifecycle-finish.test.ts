@@ -14,12 +14,14 @@ import {
 // retry or reopen resumes (wiring-bugs#9).
 
 type Lease = { runId: string; live: boolean } | null;
+
 type Doc = {
   name: string;
   revision: number;
   value: Record<string, any>;
   lease: Lease;
 };
+
 type Args = Record<string, unknown>;
 
 const T0 = "2026-11-11T09:00:00.000Z";
@@ -57,6 +59,7 @@ function claimed(document: Doc, runId: string): Doc {
     policyRevision: POLICY,
     now: T1,
   });
+
   return observed(plan.value, document.revision + 1, { runId, live: true });
 }
 
@@ -67,6 +70,7 @@ function finish(document: Doc, runId: string, args: Args) {
 function cycle(document: Doc, runId: string, args: Args): Doc {
   const active = claimed(document, runId);
   const plan = finish(active, runId, args);
+
   return observed(plan.value, active.revision + 1, { runId, live: false });
 }
 
@@ -84,6 +88,7 @@ function control(
     installed: { policyRevision: POLICY },
     ...extra,
   });
+
   return observed(plan.value, document.revision + 1, document.lease);
 }
 
@@ -95,6 +100,7 @@ function code(action: () => unknown) {
       return (error as Refusal & { code: string }).code;
     throw error;
   }
+
   return "accepted";
 }
 
@@ -104,11 +110,13 @@ describe("external merges (I3)", () => {
       observed({ ...assign(), status: "waiting", route: "feedback", round: 2 }),
       "run-3",
     );
+
     const plan = finish(active, "run-3", {
       outcome: "MERGED",
       external: true,
       summary: "PR #501 is merged",
     });
+
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
@@ -144,10 +152,12 @@ describe("external merges (I3)", () => {
 
   it("records an authorized factory merge without the external note", () => {
     const active = claimed(observed(assign({ endState: "MERGED" })), "run-1");
+
     const plan = finish(active, "run-1", {
       outcome: "MERGED",
       summary: "Merged",
     });
+
     expect({
       status: plan.value.status,
       external: plan.value.history.at(-1).external,
@@ -164,12 +174,14 @@ describe("parked rounds (I4)", () => {
 
   it("parks the round on the run's route with the areas, their holders and the time", () => {
     const active = claimed(observed(assign()), "run-1");
+
     const plan = finish(active, "run-1", {
       outcome: "parked",
       parked,
       summary: "Waiting for migrations",
       limits: LIMITS,
     });
+
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
@@ -198,11 +210,13 @@ describe("parked rounds (I4)", () => {
       fingerprint: "fp-a",
       limits: LIMITS,
     });
+
     const before = {
       workRounds: document.value.workRounds,
       feedbackRounds: document.value.feedbackRounds,
       repeats: document.value.repeats,
     };
+
     document = cycle(document, "run-2", {
       outcome: "parked",
       parked,
@@ -220,6 +234,7 @@ describe("parked rounds (I4)", () => {
       outcome: "parked",
       parked,
     });
+
     expect(claimed(document, "run-2").value.parked).toBeNull();
   });
 });
@@ -232,6 +247,7 @@ describe("round budgets (lease-control#5)", () => {
       route: "feedback",
       limits: LIMITS,
     });
+
     for (let round = 2; round <= 11; round += 1)
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
@@ -253,6 +269,7 @@ describe("round budgets (lease-control#5)", () => {
 
   it("bounds feedback polling by maxFeedbackRounds", () => {
     let document = observed(assign());
+
     for (let round = 1; round <= 12; round += 1)
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
@@ -260,11 +277,13 @@ describe("round budgets (lease-control#5)", () => {
         limits: LIMITS,
       });
     const active = claimed(document, "run-13");
+
     const plan = finish(active, "run-13", {
       outcome: "continue",
       route: "feedback",
       limits: LIMITS,
     });
+
     expect({ outcome: plan.outcome, blocker: plan.value.blocker }).toEqual({
       outcome: "BLOCKED",
       blocker: {
@@ -280,6 +299,7 @@ describe("round budgets (lease-control#5)", () => {
 
   it("blocks the work round that would exceed maxRounds, keeping its route for retry", () => {
     let document = observed(assign());
+
     for (let round = 1; round <= 7; round += 1)
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
@@ -288,11 +308,13 @@ describe("round budgets (lease-control#5)", () => {
       });
     expect(document.value.status).toBe("waiting");
     const active = claimed(document, "run-8");
+
     const plan = finish(active, "run-8", {
       outcome: "continue",
       route: "repair",
       limits: LIMITS,
     });
+
     expect({ outcome: plan.outcome, blocker: plan.value.blocker }).toEqual({
       outcome: "BLOCKED",
       blocker: {
@@ -307,6 +329,7 @@ describe("round budgets (lease-control#5)", () => {
 
   it("does not count feedback rounds toward the work-round limit", () => {
     let document = observed(assign());
+
     for (let round = 1; round <= 10; round += 1)
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
@@ -322,6 +345,7 @@ describe("round budgets (lease-control#5)", () => {
 
   it("gives retry a new baseline for both budgets", () => {
     let document = observed(assign());
+
     for (let round = 1; round <= 8; round += 1)
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
@@ -349,6 +373,7 @@ describe("round budgets (lease-control#5)", () => {
 
   it("lets a retried round-limited issue take more work rounds", () => {
     let document = observed(assign());
+
     for (let round = 1; round <= 8; round += 1)
       document = cycle(document, `run-${round}`, {
         outcome: "continue",
@@ -376,11 +401,13 @@ describe("a stop that lands after context (lease-control#9)", () => {
   it("settles a continuing round as stopped, keeping the route it would have continued on", () => {
     const active = claimed(observed(assign()), "run-1");
     const stopping = control(active, "stop", "req-stop-0001");
+
     const plan = finish(stopping, "run-1", {
       outcome: "continue",
       route: "repair",
       limits: LIMITS,
     });
+
     expect({
       outcome: plan.outcome,
       status: plan.value.status,
@@ -397,14 +424,17 @@ describe("a stop that lands after context (lease-control#9)", () => {
   it("lets reopen undo that stop and resume the pending route", () => {
     const active = claimed(observed(assign()), "run-1");
     const stopping = control(active, "stop", "req-stop-0001");
+
     const plan = finish(stopping, "run-1", {
       outcome: "continue",
       route: "repair",
     });
+
     const stopped = observed(plan.value, stopping.revision + 1, {
       runId: "run-1",
       live: false,
     });
+
     const reopened = control(stopped, "reopen", "req-reopen-0001");
     expect({
       control: reopened.value.control,
@@ -427,11 +457,13 @@ describe("a stop that lands after context (lease-control#9)", () => {
 describe("consecutive no-progress (lease-control#10)", () => {
   it("does not block a progressing issue whose transient failures are not consecutive", () => {
     let document = observed(assign());
+
     const fail = {
       outcome: "continue",
       route: "repair",
       fingerprint: "failed:context",
     };
+
     document = cycle(document, "run-1", { ...fail, limits: LIMITS });
     document = cycle(document, "run-2", {
       outcome: "continue",
@@ -455,11 +487,13 @@ describe("consecutive no-progress (lease-control#10)", () => {
 
   it("restarts the streak when a round records a new head, even with the same problem", () => {
     let document = observed(assign());
+
     const repeat = {
       outcome: "continue",
       route: "repair",
       fingerprint: "review:M1",
     };
+
     document = cycle(document, "run-1", {
       ...repeat,
       fields: { head: "1".repeat(40) },
@@ -480,6 +514,7 @@ describe("consecutive no-progress (lease-control#10)", () => {
 
   it("restarts the streak when the problem differs", () => {
     let document = observed(assign());
+
     for (const [index, fingerprint] of [
       "fp-a",
       "fp-a",
@@ -501,6 +536,7 @@ describe("consecutive no-progress (lease-control#10)", () => {
       fingerprint: "no-change",
       limits: { ...LIMITS, noProgressRepeats: 1 },
     };
+
     const once = cycle(observed(assign()), "run-1", repeat);
     const active = claimed(once, "run-2");
     expect(finish(active, "run-2", repeat).outcome).toBe("BLOCKED");
@@ -513,11 +549,14 @@ describe("the route a retry or reopen resumes (wiring-bugs#9)", () => {
       outcome: "continue",
       route: "repair",
     });
+
     const active = claimed(repairing, "run-2");
+
     const plan = finish(active, "run-2", {
       outcome: "BLOCKED",
       blocker: { code: "acceptance-strays", detail: "x" },
     });
+
     expect(plan.value.blocker.route).toBe("repair");
   });
 
@@ -527,10 +566,12 @@ describe("the route a retry or reopen resumes (wiring-bugs#9)", () => {
       route: "repair",
       fingerprint: "no-change",
     };
+
     let document = cycle(observed(assign()), "run-1", {
       outcome: "continue",
       route: "feedback",
     });
+
     document = cycle(document, "run-2", repeat);
     document = cycle(document, "run-3", repeat);
     const active = claimed(document, "run-4");
@@ -543,12 +584,14 @@ describe("the route a retry or reopen resumes (wiring-bugs#9)", () => {
 
   it("retries a repair that a feedback round decided but could not schedule on repair, not feedback", () => {
     const limits = { ...LIMITS, maxRounds: 2 };
+
     let document = cycle(observed(assign()), "run-1", {
       outcome: "continue",
       route: "feedback",
       fields: { pr: { number: 7, url: "https://example.invalid/pull/7" } },
       limits,
     });
+
     document = cycle(document, "run-2", {
       outcome: "continue",
       route: "repair",
@@ -580,6 +623,7 @@ describe("the route a retry or reopen resumes (wiring-bugs#9)", () => {
       route: "feedback",
       fields: { pr: { number: 7, url: "https://example.invalid/pull/7" } },
     });
+
     document = cycle(document, "run-2", {
       outcome: "continue",
       route: "repair",
@@ -596,6 +640,7 @@ describe("the route a retry or reopen resumes (wiring-bugs#9)", () => {
       outcome: "continue",
       route: "oracle",
     });
+
     const stopped = cycle(repairing, "run-2", { outcome: "stopped" });
     expect({
       status: stopped.value.status,

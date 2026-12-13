@@ -7,8 +7,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { psql } from "./support/test-database";
 
 const roots: string[] = [];
+
 afterEach(() => {
   vi.unstubAllEnvs();
+
   for (const dir of roots.splice(0))
     rmSync(dir, { recursive: true, force: true });
 });
@@ -26,6 +28,7 @@ describe.skipIf(process.platform === "win32")(
         { mode: 0o755 },
       );
       vi.stubEnv("PATH", `${root}${path.delimiter}${process.env.PATH ?? ""}`);
+
       const hosted =
         "postgresql://postgres.abcdefghijklmnopqrst@aws-0-us-west-2.pooler.supabase.com:5432/postgres?sslmode=verify-full&sslrootcert=%2Fjob%2Froot.crt";
 

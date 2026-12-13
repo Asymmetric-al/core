@@ -29,6 +29,7 @@ import {
 } from "../../../scripts/react-doctor-first-party.mjs";
 
 type Diagnostic = Record<string, unknown> & { filePath: string };
+
 type Scan = {
   target: string;
   complete: boolean;
@@ -39,6 +40,7 @@ type Scan = {
 
 const configHash = "c".repeat(64);
 const roots: string[] = [];
+
 const gitEnvironment = repositoryGitEnvironment({
   ...process.env,
   GIT_AUTHOR_NAME: "React Doctor fixture",
@@ -50,16 +52,19 @@ const gitEnvironment = repositoryGitEnvironment({
 function tempRoot(prefix: string) {
   const root = mkdtempSync(path.join(tmpdir(), prefix));
   roots.push(root);
+
   return root;
 }
 
 afterEach(() => {
   for (const root of roots.splice(0)) {
     const snapshotRecord = path.join(root, "audit", "snapshot.json");
+
     if (existsSync(snapshotRecord)) {
       const { snapshot } = JSON.parse(readFileSync(snapshotRecord, "utf8"));
       rmSync(path.dirname(snapshot), { recursive: true, force: true });
     }
+
     rmSync(root, { recursive: true, force: true });
   }
 });
@@ -115,7 +120,9 @@ function git(root: string, args: string[]) {
     ],
     { cwd: root, env: gitEnvironment, encoding: "utf8" },
   );
+
   expect(result.status, result.stderr).toBe(0);
+
   return result.stdout.trim();
 }
 
@@ -161,18 +168,22 @@ function divergedRepository(root = tempRoot("core-doctor-changed-")) {
   write(root, "apps/admin/package.json", '{"dependencies":{"x":"1"}}\n');
   write(root, "apps/admin/untracked.tsx", "export const Untracked = 1;\n");
   write(root, "apps/admin/ignored.tsx", "export const Ignored = 1;\n");
+
   return root;
 }
 
 // Building the repository costs many Git calls, so tests that only read it
 // share one copy. Tests that edit the source build their own.
 let readOnlyRepository: string | undefined;
+
 function sharedRepository() {
   readOnlyRepository ??= divergedRepository(
     mkdtempSync(path.join(tmpdir(), "core-doctor-shared-")),
   );
+
   return readOnlyRepository;
 }
+
 afterAll(() => {
   if (readOnlyRepository)
     rmSync(readOnlyRepository, { recursive: true, force: true });
@@ -215,6 +226,7 @@ function fakeScanner(
   return ({ target, directory }: { target: string; directory: string }) => {
     onScan(target);
     const diagnostics = findings[target] ?? [];
+
     const report = {
       schemaVersion: 3,
       version: REACT_DOCTOR_VERSION,
@@ -247,6 +259,7 @@ function fakeScanner(
         },
       ],
     };
+
     return { status: 0, stdout: JSON.stringify(report), stderr: "" };
   };
 }
@@ -257,11 +270,13 @@ type ScanResult = {
   stderr: string;
   error?: Error;
 };
+
 type Scanner = (input: { target: string; directory: string }) => ScanResult;
 
 function runCommand(args: string[], root: string, scanTarget: Scanner) {
   const logs: string[] = [];
   const errors: string[] = [];
+
   const exitCode = runReactDoctorAuditCommand(args, {
     root,
     log: (message: string) => logs.push(message),
@@ -269,6 +284,7 @@ function runCommand(args: string[], root: string, scanTarget: Scanner) {
     runAudit: (options: Record<string, unknown>) =>
       runReactDoctorAudit({ ...options, scanTarget }),
   });
+
   return { exitCode, logs, errors };
 }
 
@@ -281,6 +297,7 @@ describe("React Doctor advisory exit rules", () => {
       }),
       configHash,
     });
+
     expect(report.exitCode).toBe(0);
     expect(report.findings.findings).toHaveLength(2);
   });
@@ -324,6 +341,7 @@ describe("React Doctor advisory exit rules", () => {
 
   it("reports every failure as unavailable evidence with exit code 1", () => {
     const errors: string[] = [];
+
     const exitCode = runReactDoctorAuditCommand([], {
       root: "/unused",
       log: () => {},
@@ -334,6 +352,7 @@ describe("React Doctor advisory exit rules", () => {
         );
       },
     });
+
     expect(exitCode).toBe(1);
     expect(errors).toEqual([
       "React Doctor audit evidence is unavailable: The audit did not complete every required target exactly once.",
@@ -343,12 +362,14 @@ describe("React Doctor advisory exit rules", () => {
   it("rejects --check and other unknown arguments before any scan", () => {
     const runAudit = vi.fn();
     const errors: string[] = [];
+
     const exitCode = runReactDoctorAuditCommand(["--check"], {
       root: "/unused",
       log: () => {},
       logError: (message: string) => errors.push(message),
       runAudit,
     });
+
     expect(exitCode).toBe(1);
     expect(runAudit).not.toHaveBeenCalled();
     expect(errors).toEqual([
@@ -467,6 +488,7 @@ describe("React Doctor findings and summary", () => {
       }),
       configHash,
     });
+
     expect(report.findings.findings.map((finding) => finding.file)).toEqual([
       "apps/admin/B.tsx",
       "apps/admin/_z.tsx",
@@ -534,6 +556,7 @@ describe("React Doctor changed-file view", () => {
       configHash,
       changedSince,
     });
+
     expect(report.listed.map((finding) => finding.file)).toEqual(changedFiles);
     expect(report.findings.baseRevision).toEqual({
       revision: "develop",
@@ -548,6 +571,7 @@ describe("React Doctor changed-file view", () => {
         .filter((finding: { changed: boolean }) => finding.changed)
         .map((finding: { file: string }) => finding.file),
     ).toEqual(changedFiles);
+
     for (const file of changedFiles)
       expect(report.summary).toContain(`### \`${file}\``);
     expect(report.summary).toContain("| `apps/admin` | 8 |");
@@ -557,11 +581,13 @@ describe("React Doctor changed-file view", () => {
     const root = sharedRepository();
     const changedSince = resolveChangedSince(root, "develop");
     expect(changedSince.files).not.toContain("apps/admin/base-only.tsx");
+
     const report = createReactDoctorReport({
       scans: completeScans(findingsInEveryFixtureFile()),
       configHash,
       changedSince,
     });
+
     for (const file of [
       "apps/admin/base-only.tsx",
       "apps/admin/stable.tsx",
@@ -602,6 +628,7 @@ describe("React Doctor audit run", () => {
     (raw) => {
       const root = sharedRepository();
       const output = path.join(tempRoot("core-doctor-output-"), "audit");
+
       const { exitCode, logs, errors } = runCommand(
         [
           `--output=${output}`,
@@ -611,11 +638,14 @@ describe("React Doctor audit run", () => {
         root,
         fakeScanner(findingsInEveryFixtureFile()),
       );
+
       expect(errors).toEqual([]);
       expect(exitCode).toBe(0);
+
       const findings = JSON.parse(
         readFileSync(path.join(output, "findings.json"), "utf8"),
       );
+
       expect(findings.profile).toBe(raw ? "raw" : "applicable");
       expect(findings.totals.findings).toBe(9);
       expect(findings.baseRevision.revision).toBe("develop");
@@ -633,6 +663,7 @@ describe("React Doctor audit run", () => {
   it("reports a scan with skipped checks as unavailable evidence and writes no summary", () => {
     const root = sharedRepository();
     const output = path.join(tempRoot("core-doctor-output-"), "audit");
+
     const { exitCode, logs, errors } = runCommand(
       [`--output=${output}`],
       root,
@@ -640,6 +671,7 @@ describe("React Doctor audit run", () => {
         "packages/lib": { skippedChecks: ["dead-code"] },
       }),
     );
+
     expect(exitCode).toBe(1);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toMatch(
@@ -654,6 +686,7 @@ describe("React Doctor audit run", () => {
   const timedOut = Object.assign(new Error("spawnSync node ETIMEDOUT"), {
     code: "ETIMEDOUT",
   });
+
   it.each<[string, ScanResult, RegExp]>([
     [
       "a scanner that exits non-zero",
@@ -688,14 +721,17 @@ describe("React Doctor audit run", () => {
       const root = sharedRepository();
       const output = path.join(tempRoot("core-doctor-output-"), "audit");
       const scanned: string[] = [];
+
       const { exitCode, errors } = runCommand(
         [`--output=${output}`],
         root,
         ({ target }) => {
           scanned.push(target);
+
           return result;
         },
       );
+
       expect(exitCode).toBe(1);
       expect(errors).toHaveLength(1);
       expect(errors[0]).toMatch(
@@ -712,11 +748,13 @@ describe("React Doctor audit run", () => {
   it("reports a finding outside its target as unavailable evidence and writes no report", () => {
     const root = sharedRepository();
     const output = path.join(tempRoot("core-doctor-output-"), "audit");
+
     const { exitCode, errors } = runCommand(
       [`--output=${output}`],
       root,
       fakeScanner({ "apps/admin": [diagnostic("../../outside.tsx")] }),
     );
+
     expect(exitCode).toBe(1);
     expect(errors[0]).toMatch(
       /^React Doctor audit evidence is unavailable: A apps\/admin diagnostic names a file outside its target: \.\.\/\.\.\/outside\.tsx$/,
@@ -730,14 +768,17 @@ describe("React Doctor audit run", () => {
     const output = path.join(tempRoot("core-doctor-output-"), "audit");
     write(output, "findings.json", "{}\n");
     const scanned: string[] = [];
+
     const { exitCode, errors } = runCommand(
       [`--output=${output}`],
       root,
       ({ target }) => {
         scanned.push(target);
+
         return { status: 1, stdout: "", stderr: "" };
       },
     );
+
     expect(exitCode).toBe(1);
     expect(errors).toEqual([
       "React Doctor audit evidence is unavailable: Audit output already contains evidence; choose a fresh, empty output directory.",
@@ -751,6 +792,7 @@ describe("React Doctor audit run", () => {
   it("reports source drift during the scan as unavailable evidence", () => {
     const root = divergedRepository();
     const output = path.join(tempRoot("core-doctor-output-"), "audit");
+
     const { exitCode, errors } = runCommand(
       [`--output=${output}`],
       root,
@@ -759,6 +801,7 @@ describe("React Doctor audit run", () => {
           write(root, "apps/admin/stable.tsx", "export const Stable = 2;\n");
       }),
     );
+
     expect(exitCode).toBe(1);
     expect(errors[0]).toMatch(
       /^React Doctor audit evidence is unavailable: Audit source changed during the scan/,

@@ -32,6 +32,7 @@ function RequestRow({
 }) {
   const [pending, setPending] = useState<"accept" | "decline" | null>(null);
   const nameId = useId();
+
   // The page removes the row as soon as it asks the server, and puts it
   // back if the server refuses, so this only guards double clicks.
   const resolve = async (approved: boolean) => {
@@ -122,6 +123,7 @@ export function FollowerRequestsCard({
   // so the toggle and the collapse are phone-only CSS.
   const [expanded, setExpanded] = useState(false);
   const loadRetryButton = useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error: loadFailed && !isLoadingRequests,
@@ -129,6 +131,7 @@ export function FollowerRequestsCard({
     onRetry,
     landing: () => headingRef.current,
   });
+
   const count = pendingRequests.length;
   const hasRequests = !isLoadingRequests && !loadFailed && count > 0;
   const isEmpty = !isLoadingRequests && !loadFailed && count === 0;
@@ -147,6 +150,7 @@ export function FollowerRequestsCard({
     });
     await answered;
   };
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>

@@ -62,6 +62,7 @@ describe("AL-2671 issue 2874 item 32, point 6: no toolchain is led from the brow
         SANITIZE_ENTRY: path.join(ROOT, "packages/lib/html/sanitize.ts"),
       },
     });
+
     const line = run.stdout.trim().split("\n").at(-1) ?? "";
     expect(line, run.stderr).toMatch(/^\{/);
     expect(JSON.parse(line)).toEqual({

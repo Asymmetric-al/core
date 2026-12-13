@@ -49,13 +49,17 @@ function useSelectionBarFocusReturn() {
 
   useLayoutEffect(() => {
     const bar = barRef.current;
+
     // React runs this cleanup just before it takes the bar out of the page.
     return () => {
       const active = document.activeElement;
+
       if (!bar || !active) return;
+
       if (!bar.contains(active) && active !== lastInside.current) return;
       const grid = bar.closest('[data-slot="data-grid-panel"]');
       const from = cameFrom.current;
+
       const restore = () => {
         for (const target of [
           grid?.contains(from) && from?.closest(GRID_ROW) ? from : null,
@@ -66,9 +70,11 @@ function useSelectionBarFocusReturn() {
         ]) {
           if (!target?.isConnected) continue;
           target.focus();
+
           if (document.activeElement === target) return;
         }
       };
+
       restore();
       // The same update can remove that element too: look again after it.
       queueMicrotask(() => {
@@ -81,6 +87,7 @@ function useSelectionBarFocusReturn() {
     ref: barRef,
     onFocus(event: FocusEvent<HTMLElement>) {
       const from = event.relatedTarget;
+
       // React bubbles focus from a menu the bar opened, so that is inside too.
       if (
         from instanceof HTMLElement &&
@@ -89,6 +96,7 @@ function useSelectionBarFocusReturn() {
       ) {
         cameFrom.current = from;
       }
+
       lastInside.current = event.target;
     },
   };
@@ -103,6 +111,7 @@ export function SelectionBarToolbar(
   props: Omit<ComponentProps<typeof Toolbar>, "ref" | "onFocus">,
 ) {
   const focusReturn = useSelectionBarFocusReturn();
+
   return <Toolbar {...props} {...focusReturn} />;
 }
 
@@ -118,6 +127,7 @@ function SelectionBarActions({
 }: Pick<DataGridSelectionBarProps, "onClear" | "children">) {
   const focusReturn = useSelectionBarFocusReturn();
   const content = Children.toArray(children);
+
   return (
     <div
       {...focusReturn}
@@ -179,6 +189,7 @@ export function DataGridSelectionBar({
   const active = count > 0;
   const label = `${count} ${count === 1 ? noun : `${noun}s`} selected`;
   const countId = useId();
+
   return (
     <div
       role={active ? "group" : undefined}

@@ -23,11 +23,13 @@ function takeClipboardResetMark(): boolean {
   const marked = document.cookie
     .split(";")
     .some((pair) => pair.trim() === `${CLIPBOARD_RESET_COOKIE}=1`);
+
   if (marked) {
     const secure = location.protocol === "https:" ? "; Secure" : "";
     // oxlint-disable-next-line unicorn/no-document-cookie -- Next.js supports Safari 16.4 and Firefox 111, which have no Cookie Store API, and the reset mark must clear in the same task that reads it (AL-2728)
     document.cookie = `${CLIPBOARD_RESET_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax${secure}`;
   }
+
   return marked;
 }
 
@@ -35,6 +37,7 @@ export function PayloadClipboardReset() {
   useEffect(() => {
     clearPayloadClipboard();
   }, []);
+
   return null;
 }
 
@@ -43,6 +46,7 @@ function PayloadClipboardMarkReader() {
   useEffect(() => {
     if (takeClipboardResetMark()) clearPayloadClipboard();
   }, [pathname]);
+
   return null;
 }
 
@@ -50,11 +54,13 @@ export function PayloadClipboardGuard() {
   useEffect(() => {
     const atSignOut = registerClientSessionCleanup(() => clearPayloadClipboard);
     const atSessionChange = registerSessionChangeCleanup(clearPayloadClipboard);
+
     return () => {
       atSignOut();
       atSessionChange();
     };
   }, []);
+
   return (
     <Suspense fallback={null}>
       <PayloadClipboardMarkReader />

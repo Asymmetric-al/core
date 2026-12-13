@@ -28,9 +28,11 @@ import type { LocaleProbeReport } from "../oracle";
 
 it("reports the catalog digest seams under the process locale", async () => {
   const outFile = process.env.ACC_2206_PROBE_OUT;
+
   if (!outFile) throw new Error("ACC_2206_PROBE_OUT is not set");
 
   const manifest = buildDocumentPurposeCatalogManifest();
+
   // tribute.notification@1 is a governed-business purpose: with its one
   // launch gate passed it is admitted under the default fail-closed port.
   const admission = await admitDocumentPurpose(
@@ -74,5 +76,6 @@ it("reports the catalog digest seams under the process locale", async () => {
     canonicalSample: canonicalizeDocumentPurposeValue(canonicalSampleInput()),
     admissionDigest: admission.admitted ? admission.catalog_digest : null,
   };
+
   writeFileSync(outFile, JSON.stringify(report));
 });

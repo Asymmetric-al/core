@@ -37,10 +37,13 @@ export function EmailStudioMergeTagMenu({
   disabled,
 }: EmailStudioMergeTagMenuProps) {
   const [query, setQuery] = useState("");
+
   const tags = useMemo(() => {
     const normalized = query.trim().toLowerCase();
+
     return getMergeTagDefinitions(DEFAULT_MERGE_TAG_REGISTRY).filter((tag) => {
       if (!normalized) return true;
+
       return (
         tag.key.toLowerCase().includes(normalized) ||
         tag.label.toLowerCase().includes(normalized) ||

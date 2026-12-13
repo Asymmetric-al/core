@@ -72,8 +72,10 @@ function git(cwd: string, args: string[]) {
 
 function gitOk(cwd: string, args: string[]) {
   const r = git(cwd, args);
+
   if (r.status !== 0)
     throw new Error(`fixture git ${args.join(" ")} failed: ${r.stderr}`);
+
   return r.stdout.trim();
 }
 
@@ -94,6 +96,7 @@ function buildOuter(): Outer {
   const worktree = path.join(base, "outer-wt");
   mkdirSync(outer);
   gitOk(outer, ["init", "-q"]);
+
   for (let i = 0; i < TRACKED; i++)
     writeFileSync(
       path.join(outer, `tracked-${String(i).padStart(2, "0")}.txt`),
@@ -103,6 +106,7 @@ function buildOuter(): Outer {
   gitOk(outer, ["commit", "-q", "-m", "acc2526 fixture"]);
   gitOk(outer, ["worktree", "add", "-q", "-b", "outer-wt", worktree]);
   const worktreeGitDir = gitOk(worktree, ["rev-parse", "--absolute-git-dir"]);
+
   return {
     base,
     outer,
@@ -121,6 +125,7 @@ type Snapshot = {
 
 function snapshot(o: Outer): Snapshot {
   const status = git(o.outer, ["status", "--porcelain"]);
+
   return {
     config: readFileSync(o.config, "utf8"),
     bare: git(o.outer, [
@@ -150,6 +155,7 @@ type Child = {
 /** Runs one test file in a child Vitest from this checkout's root. */
 function childVitest(file: string, env: NodeJS.ProcessEnv, dir: string): Child {
   const report = path.join(dir, `report-${path.basename(file)}.json`);
+
   const r = spawnSync(
     process.execPath,
     [
@@ -164,6 +170,7 @@ function childVitest(file: string, env: NodeJS.ProcessEnv, dir: string): Child {
     ],
     { cwd: REPO, env, encoding: "utf8", timeout: SETUP_TIMEOUT - 30_000 },
   );
+
   const json = existsSync(report)
     ? (JSON.parse(readFileSync(report, "utf8")) as {
         success?: boolean;
@@ -171,6 +178,7 @@ function childVitest(file: string, env: NodeJS.ProcessEnv, dir: string): Child {
         numFailedTests?: number;
       })
     : {};
+
   return {
     status: r.status,
     success: json.success,
@@ -222,11 +230,14 @@ describe.each(SCENARIOS)(
     beforeAll(() => {
       o = buildOuter();
       before = snapshot(o);
+
       // Preconditions: a real linked-worktree hook GIT_DIR on a healthy repo.
       if (o.worktreeGitDir.endsWith(`${path.sep}.git`))
         throw new Error(`worktree GIT_DIR ends in /.git: ${o.worktreeGitDir}`);
+
       if (before.bare !== "false" || before.mainStatus.status !== 0)
         throw new Error(`outer fixture unhealthy: ${JSON.stringify(before)}`);
+
       if (before.index.split("\n").filter(Boolean).length !== TRACKED)
         throw new Error(`worktree index fixture: ${before.index}`);
       child = childVitest(
@@ -273,13 +284,16 @@ describe("#2526 unit suite launched with every checkout-local Git variable set",
 
   beforeAll(() => {
     base = realpathSync(mkdtempSync(path.join(tmpdir(), "acc2526-env-")));
+
     const names = gitOk(base, ["rev-parse", "--local-env-vars"])
       .split("\n")
       .filter(Boolean);
+
     // Values point into the temp dir; nothing in this checkout is targeted.
     const hostile: Record<string, string> = Object.fromEntries(
       names.map((name) => [name, path.join(base, `hostile-${name}`)]),
     );
+
     Object.assign(hostile, {
       GIT_PREFIX: "",
       GIT_CONFIG_PARAMETERS: "'core.bare'='true'",

@@ -33,6 +33,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: async () => mocks.auth,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -40,6 +41,7 @@ vi.mock(
     createRequestSessionClient: async () => mocks.sessionClient,
   }),
 );
+
 vi.mock("@asym/database/supabase/post-interactions", () => ({
   fetchUserPostInteractions: async () => [],
   toUserPostInteractionSets: () => ({
@@ -85,6 +87,7 @@ function makeChain(result: { data: unknown; error: unknown }) {
       onRejected?: (reason: unknown) => unknown,
     ) => Promise.resolve(result).then(onFulfilled, onRejected),
   };
+
   return chain;
 }
 
@@ -110,12 +113,15 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         if (table === "field_policies") {
           const filters: Record<string, unknown> = {};
+
           const q: Record<string, unknown> = {
             select: () => q,
             eq: (col: string, val: unknown) => {
               filters[col] = val;
+
               return q;
             },
             is: () => q,
@@ -129,8 +135,10 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
                 error: null,
               }).then(ok),
           };
+
           return q;
         }
+
         return makeChain({ data: [], error: null });
       },
       rpc(fn: string) {
@@ -152,6 +160,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         if (fn === "missionary_own_partners") {
           return makeChain({
             data: [
@@ -172,6 +181,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         return makeChain({ data: [], error: null });
       },
     };
@@ -198,6 +208,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         ? { ...row, visible: false }
         : row,
     );
+
     const client = {
       from(table: string) {
         if (table === "profiles") {
@@ -215,12 +226,15 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         if (table === "field_policies") {
           const filters: Record<string, unknown> = {};
+
           const q: Record<string, unknown> = {
             select: () => q,
             eq: (col: string, val: unknown) => {
               filters[col] = val;
+
               return q;
             },
             is: () => q,
@@ -234,14 +248,17 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
                 error: null,
               }).then(ok),
           };
+
           return q;
         }
+
         if (table === "account_links") {
           return makeChain({
             data: { party_id: "66666666-6666-4666-8666-666666666660" },
             error: null,
           });
         }
+
         if (table === "donors") {
           return makeChain({
             data: [
@@ -282,9 +299,11 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         if (table === "donor_feed_preferences") {
           return makeChain({ data: null, error: null });
         }
+
         return makeChain({ data: [], error: null });
       },
       rpc(fn: string) {
@@ -326,6 +345,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         if (fn === "donor_own_gift_page") {
           return makeChain({
             data: [
@@ -354,15 +374,18 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         if (fn === "donor_own_lifetime") {
           return makeChain({
             data: [{ given_cents: 0, gift_count: 1 }],
             error: null,
           });
         }
+
         if (fn === "donor_own_refund_entry_count") {
           return Promise.resolve({ data: 0, error: null });
         }
+
         if (fn === "donor_own_pledges") {
           return Promise.resolve({
             data: [
@@ -389,15 +412,18 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         if (fn === "donor_own_avatar_state") {
           return Promise.resolve({
             data: [{ state: "none", asset_id: null }],
             error: null,
           });
         }
+
         if (fn === "donor_own_receipt_file_states") {
           return Promise.resolve({ data: [], error: null });
         }
+
         return makeChain({ data: [], error: null });
       },
     };
@@ -431,6 +457,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         }),
       }),
     };
+
     await expect(
       loadPostedEffectiveLinesForMissionary(workerNotSetUpClient),
     ).rejects.toSatisfy(
@@ -451,6 +478,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
         }),
       }),
     };
+
     await expect(
       loadPostedEffectiveLinesForStaff(forbiddenClient),
     ).rejects.toSatisfy(
@@ -484,6 +512,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         if (table === "field_policies") {
           return makeChain({
             data: MANIFEST_ROWS.filter(
@@ -492,6 +521,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         return makeChain({ data: [], error: null });
       },
       rpc(fn: string) {
@@ -505,26 +535,32 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             },
           });
         }
+
         return makeChain({ data: null, error: null });
       },
     };
 
     const { GET } = await import("../../../../packages/api/src/profile/index");
+
     const res = await GET(
       new NextRequest("http://localhost/api/profile", {
         headers: { authorization: "Bearer test-token" },
       }),
     );
+
     expect(res.status).toBe(200);
+
     const body = (await res.json()) as {
       profile: { avatar_url: string | null; first_name: string | null };
     };
+
     expect(body.profile.first_name).toBe("Multi");
     expect(body.profile.avatar_url).toBe("https://cdn.example/legacy.png");
   });
 
   it("B6: writeMissionaryTask returns the committed task with donor: null if post-write donor enrichment fails", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
     try {
       const client = {
         rpc(fn: string) {
@@ -548,12 +584,14 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
               error: null,
             });
           }
+
           if (fn === "missionary_own_partners") {
             return makeChain({
               data: null,
               error: { code: "57014", message: "transient enrichment timeout" },
             });
           }
+
           return makeChain({ data: null, error: null });
         },
       };
@@ -621,6 +659,7 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         return makeChain({ data: [], error: null });
       },
       rpc(fn: string) {
@@ -630,16 +669,19 @@ describe("WP4b Wave 2A Fix Round 1 regressions (A10, B4-B7)", () => {
             error: null,
           });
         }
+
         return makeChain({ data: [], error: null });
       },
     };
 
     const { GET } = await import("../../../../packages/api/src/posts/index");
+
     const res = await GET(
       new NextRequest("http://localhost/api/posts", {
         headers: { authorization: "Bearer test-token" },
       }),
     );
+
     expect(res.status).toBe(400);
   });
 });

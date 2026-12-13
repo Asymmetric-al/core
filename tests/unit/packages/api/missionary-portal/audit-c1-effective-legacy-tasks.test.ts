@@ -29,16 +29,20 @@ type Row = Record<string, unknown>;
 
 function createFakeClient(tables: Record<string, Row[]>) {
   const strict = strictTableClient(tables);
+
   const answer = (name: string, rows: readonly Row[]) =>
     new StrictTableQuery(name, rows);
+
   return {
     rpc(name: string, args?: Row) {
       if (name === "missionary_own_workspace_record") {
         return strict.from("missionaries");
       }
+
       if (name === "missionary_own_partners") {
         return strict.from("donors");
       }
+
       if (
         name === "missionary_posted_effective_lines" ||
         name === "posted_gift_effective_lines_for_staff" ||
@@ -46,13 +50,16 @@ function createFakeClient(tables: Record<string, Row[]>) {
       ) {
         return answer(name, []);
       }
+
       if (name === "missionary_own_tasks") {
         return strict.from("missionary_tasks");
       }
+
       if (name === "missionary_own_legacy_adjustments") {
         const ids = Array.isArray(args?.p_donation_ids)
           ? (args.p_donation_ids as string[])
           : [];
+
         return answer(
           name,
           (tables.contribution_adjustments ?? []).filter(
@@ -61,6 +68,7 @@ function createFakeClient(tables: Record<string, Row[]>) {
           ),
         );
       }
+
       if (name === "missionary_own_legacy_gifts") {
         const correctionsOf = (row: Row) =>
           (tables.contribution_adjustments ?? [])
@@ -70,6 +78,7 @@ function createFakeClient(tables: Record<string, Row[]>) {
                 adjustment.donation_id === row.id,
             )
             .map(mapContributionAdjustmentRow);
+
         return answer(
           name,
           (tables.donations ?? [])
@@ -84,6 +93,7 @@ function createFakeClient(tables: Record<string, Row[]>) {
             .filter((row): row is Row => row !== null),
         );
       }
+
       throw new Error(`Unexpected RPC ${name}`);
     },
     from: (table: string) => strict.from(table),
@@ -222,6 +232,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
       profileId: PROFILE,
       tenantId: TENANT,
     });
+
     const homeGifts = recentGifts(snapshot, 10);
 
     expect(homeGifts.map((g) => [g.id, g.amountCents, g.name])).toEqual([
@@ -237,11 +248,14 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
       "2026-01-01T00:00:00.000Z",
       { tenantId: TENANT, useMissionaryReader: true },
     );
+
     expect(historyRes.error).toBeNull();
     const analytics = projectMetricsMoney(historyRes.data ?? []);
+
     const analyticsSettled = analytics.donations.filter(
       (g) => g.status === "completed",
     );
+
     expect(analyticsSettled.map((g) => [g.id, g.amount])).toEqual([
       ["gift-corrected", 15_075],
       ["gift-partial-refund", 6_750],
@@ -258,6 +272,7 @@ describe("Audit 3 H5: Missionary Home, Analytics, and Staff Reports agree on cor
         filters: { search: null, dateFrom: null, dateTo: null },
       },
     });
+
     const workerRow = report.rows.find((row) => row.id === WORKER);
     expect(workerRow?.amountCents).toBe(15_075 + 6_750);
     expect(workerRow?.giftCount).toBe(2);
@@ -283,6 +298,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       gift_date: `2026-08-${day}T00:00:00.000Z`,
       created_at: `2026-08-${day}T00:00:00.000Z`,
     });
+
     const partner = (id: string, name: string) => ({
       id,
       tenant_id: TENANT,
@@ -352,6 +368,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       profileId: PROFILE,
       tenantId: TENANT,
     });
+
     const home = new Map(
       recentGifts(snapshot, 10).map((gift) => [
         gift.id,
@@ -365,7 +382,9 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       "2026-01-01T00:00:00.000Z",
       { tenantId: TENANT, useMissionaryReader: true },
     );
+
     expect(historyRes.error).toBeNull();
+
     const analytics = new Map(
       projectMetricsMoney(historyRes.data ?? []).donations.map((gift) => [
         gift.id,
@@ -381,6 +400,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
         filters: { search: null, dateFrom: null, dateTo: null },
       },
     });
+
     const reports = new Map(
       report.rows.map((row) => [
         row.id,
@@ -402,6 +422,7 @@ describe("Audit C1 F2: a corrected currency reaches Missionary Home and Analytic
       status: "completed",
       missionary_id: WORKER,
     };
+
     expect(toWorkerLegacyGift(stored, [], WORKER)?.currency).toBe("Usd");
     expect(
       toWorkerLegacyGift(

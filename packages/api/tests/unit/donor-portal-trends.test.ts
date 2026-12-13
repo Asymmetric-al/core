@@ -18,6 +18,7 @@ describe("buildGivingTrends", () => {
       d("2026-01-20T00:00:00Z", 2500),
       d("2026-03-02T00:00:00Z", 5000),
     ]);
+
     expect(out.map((p) => p.monthKey)).toEqual(["2026-01", "2026-03"]);
     expect(out[0]).toMatchObject({
       monthKey: "2026-01",
@@ -39,6 +40,7 @@ describe("buildGivingTrends", () => {
       d("2026-02-02", 2000, "Failed"),
       d("2026-02-03", 3000, "Paid"),
     ]);
+
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({
       monthKey: "2026-02",
@@ -57,6 +59,7 @@ describe("buildGivingTrends", () => {
       d("not-a-date", 1000),
       d("2026-05-01", 2000),
     ]);
+
     expect(out.map((p) => p.monthKey)).toEqual(["2026-05"]);
   });
 
@@ -65,6 +68,7 @@ describe("buildGivingTrends", () => {
       d("2026-05-01", Number.NaN),
       d("2026-05-02", 2500),
     ]);
+
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({
       monthKey: "2026-05",

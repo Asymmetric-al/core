@@ -14,6 +14,7 @@ import {
 
 const build = { supabase: "20261111164500", payload: "20261022_002412_x" };
 const BYPASS = "bypass-secret-fixture";
+
 /** A request as the release job sends it, with the deployment-protection bypass header. */
 const fromReleaseJob = () =>
   new Request("https://admin-1.vercel.app/api/health/migrations", {
@@ -28,6 +29,7 @@ function deps(
     data: result.data ?? null,
     error: result.error ?? null,
   }));
+
   return {
     rpc,
     deps: {
@@ -50,6 +52,7 @@ async function call(
   request: Request | "none" = fromReleaseJob(),
 ) {
   const response = await handler(request === "none" ? undefined : request);
+
   return {
     status: response.status,
     body: await response.json(),
@@ -62,6 +65,7 @@ describe("migration health route", () => {
     "reports the built switch %s only in authenticated release detail",
     async (value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+
       try {
         const {
           getClient,
@@ -72,6 +76,7 @@ describe("migration health route", () => {
         } = deps({
           data: { environment: "shared", expected_heads: build },
         }).deps;
+
         const get = createMigrationHealthHandler("donor", {
           getClient,
           connection,
@@ -79,6 +84,7 @@ describe("migration health route", () => {
           readSupabaseUrl,
           readBypassSecret,
         });
+
         expect((await call(get)).body.release.serveUnderPaths).toBe(
           value === "1",
         );
@@ -92,9 +98,11 @@ describe("migration health route", () => {
     const { rpc, deps: d } = deps({
       data: { environment: "shared", expected_heads: build },
     });
+
     const { status, body, headers } = await call(
       createMigrationHealthHandler("admin", d),
     );
+
     expect(rpc).toHaveBeenCalledWith("platform_health");
     expect(d.connection).toHaveBeenCalled();
     expect(status).toBe(200);
@@ -124,9 +132,11 @@ describe("migration health route", () => {
         expected_heads: { supabase: "20261110120000", payload: build.payload },
       },
     });
+
     const { status, body } = await call(
       createMigrationHealthHandler("donor", d),
     );
+
     expect(status).toBe(503);
     expect(body.status).toBe("behind");
     expect(body.migrations.supabase.state).toBe("behind");
@@ -142,9 +152,11 @@ describe("migration health route", () => {
         },
       },
     });
+
     const { status, body } = await call(
       createMigrationHealthHandler("missionary", d),
     );
+
     expect(status).toBe(200);
     expect(body.migrations.supabase.state).toBe("ahead");
   });
@@ -154,9 +166,11 @@ describe("migration health route", () => {
       { data: { environment: "shared", expected_heads: build } },
       { readBuildHeads: () => undefined },
     );
+
     const { status, body } = await call(
       createMigrationHealthHandler("admin", d),
     );
+
     expect(status).toBe(503);
     expect(body.status).toBe("unknown");
   });
@@ -169,9 +183,11 @@ describe("migration health route", () => {
           "Could not find the function public.platform_health postgres://u:p@h/db",
       },
     });
+
     const missingResult = await call(
       createMigrationHealthHandler("admin", missing),
     );
+
     expect(missingResult.status).toBe(503);
     expect(missingResult.body).toMatchObject({
       status: "error",
@@ -183,9 +199,11 @@ describe("migration health route", () => {
       {},
       { getClient: () => ({ client: null, error: "missing key" }) },
     );
+
     const noClientResult = await call(
       createMigrationHealthHandler("admin", noClient),
     );
+
     expect(noClientResult.status).toBe(503);
     expect(noClientResult.body.error).toEqual({
       code: "admin_client_unavailable",
@@ -194,6 +212,7 @@ describe("migration health route", () => {
     const { deps: malformed } = deps({
       data: { environment: "staging", expected_heads: {} },
     });
+
     expect(
       (await call(createMigrationHealthHandler("admin", malformed))).body.error,
     ).toEqual({
@@ -225,10 +244,12 @@ describe("migration health route", () => {
         { data: { environment: "shared", expected_heads: build } },
         { readBypassSecret: () => secret },
       ).deps;
+
       const ok = await call(
         createMigrationHealthHandler("admin", equal),
         request,
       );
+
       expect([ok.status, ok.body]).toEqual([200, { status: "ok" }]);
       expect(ok.headers.get("cache-control")).toBe("no-store");
 
@@ -244,20 +265,24 @@ describe("migration health route", () => {
         },
         { readBypassSecret: () => secret },
       ).deps;
+
       const late = await call(
         createMigrationHealthHandler("admin", behind),
         request,
       );
+
       expect([late.status, late.body]).toEqual([503, { status: "behind" }]);
 
       const broken = deps(
         { error: { code: "PGRST202", message: "missing" } },
         { readBypassSecret: () => secret },
       ).deps;
+
       const failed = await call(
         createMigrationHealthHandler("admin", broken),
         request,
       );
+
       expect([failed.status, failed.body]).toEqual([503, { status: "error" }]);
     },
   );
@@ -267,6 +292,7 @@ describe("migration health route", () => {
       "packages/api/src/health/migrations.ts",
       "utf8",
     );
+
     expect(source).toContain(`process.env.${BUILD_MIGRATION_HEADS_ENV}`);
   });
 
@@ -274,14 +300,17 @@ describe("migration health route", () => {
     const prevId = process.env.VERCEL_DEPLOYMENT_ID;
     const prevSha = process.env.VERCEL_GIT_COMMIT_SHA;
     const prevEnv = process.env.VERCEL_ENV;
+
     try {
       process.env.VERCEL_DEPLOYMENT_ID = "dpl_runtime123";
       process.env.VERCEL_GIT_COMMIT_SHA = "a".repeat(40);
       process.env.VERCEL_ENV = "production";
+
       const rpc = vi.fn(async () => ({
         data: { environment: "shared", expected_heads: build },
         error: null,
       }));
+
       const handler = createMigrationHealthHandler("admin", {
         connection: vi.fn(async () => {}),
         getClient: () => ({ client: { rpc }, error: null }),
@@ -302,6 +331,7 @@ describe("migration health route", () => {
         handler,
         new Request("https://admin.asymmetric.al/api/health/migrations"),
       );
+
       expect(unauthed.status).toBe(200);
       expect(unauthed.body).toEqual({ status: "ok" });
 
@@ -312,8 +342,10 @@ describe("migration health route", () => {
     } finally {
       if (prevId === undefined) delete process.env.VERCEL_DEPLOYMENT_ID;
       else process.env.VERCEL_DEPLOYMENT_ID = prevId;
+
       if (prevSha === undefined) delete process.env.VERCEL_GIT_COMMIT_SHA;
       else process.env.VERCEL_GIT_COMMIT_SHA = prevSha;
+
       if (prevEnv === undefined) delete process.env.VERCEL_ENV;
       else process.env.VERCEL_ENV = prevEnv;
     }
@@ -321,6 +353,7 @@ describe("migration health route", () => {
 
   describe("the verdict on Payload's database pool (832)", () => {
     const healthyData = { environment: "shared", expected_heads: build };
+
     const anonymous = () =>
       new Request("https://admin.asymmetric.al/api/health/migrations");
 
@@ -346,6 +379,7 @@ describe("migration health route", () => {
           { data: healthyData },
           { readCmsPool: async () => verdict },
         );
+
         expect(
           (await call(createMigrationHealthHandler("admin", d))).body.cmsPool,
         ).toBe(verdict);
@@ -365,6 +399,7 @@ describe("migration health route", () => {
           { data: healthyData },
           { readCmsPool: readCmsPool as never },
         );
+
         const { body } = await call(createMigrationHealthHandler("admin", d));
         expect(body.cmsPool).toBe("unavailable");
         expect(JSON.stringify(body)).not.toMatch(
@@ -375,11 +410,13 @@ describe("migration health route", () => {
 
     it(`answers unavailable when the check has not answered after ${CMS_POOL_CHECK_TIMEOUT_MS} ms`, async () => {
       vi.useFakeTimers();
+
       try {
         const { deps: d } = deps(
           { data: healthyData },
           { readCmsPool: () => new Promise<never>(() => {}) },
         );
+
         const answered = call(createMigrationHealthHandler("admin", d));
         await vi.advanceTimersByTimeAsync(CMS_POOL_CHECK_TIMEOUT_MS);
         expect((await answered).body.cmsPool).toBe("unavailable");

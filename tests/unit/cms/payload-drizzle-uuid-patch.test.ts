@@ -6,18 +6,22 @@ import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const PATCH_KEY = "@payloadcms/drizzle@4.0.0-beta.9";
+
 const PATCH_FILE =
   "apps/admin/patches/@payloadcms%2Fdrizzle@4.0.0-beta.9.patch";
 
 const adminRequire = createRequire(path.resolve("apps/admin/package.json"));
 const dbPostgresEntry = adminRequire.resolve("@payloadcms/db-postgres");
 const dbPostgresRequire = createRequire(dbPostgresEntry);
+
 const drizzleDist = path.dirname(
   dbPostgresRequire.resolve("@payloadcms/drizzle"),
 );
+
 const pgCoreUrl = pathToFileURL(
   dbPostgresRequire.resolve("@payloadcms/db-postgres/drizzle/pg-core"),
 ).href;
+
 const drizzleOrmUrl = pathToFileURL(
   dbPostgresRequire.resolve("@payloadcms/db-postgres/drizzle"),
 ).href;
@@ -28,10 +32,12 @@ const NON_RFC_HEX_UUIDS = [
   "00000000-0000-0000-0000-000000000001",
   "FFBEAFC8-F85F-A2C9-5493-D62F5003E3B8",
 ];
+
 const RFC_UUIDS = [
   "57000000-0000-4000-8000-000000000001",
   "00000000-0000-4000-8000-0000000e2e10",
 ];
+
 const NOT_UUIDS = [
   "not-a-uuid",
   "null",
@@ -43,6 +49,7 @@ type Sanitize = (args: Record<string, unknown>) => {
   operator: string;
   value: unknown;
 };
+
 type ColumnLookup = (args: Record<string, unknown>) => {
   columns?: Array<{ idType: string }>;
 };
@@ -122,6 +129,7 @@ function sanitizePolymorphic(operator: string, val: unknown[]) {
   }) as unknown as {
     columns?: Array<{ value: unknown }>;
   };
+
   return (result.columns ?? []).map((column) => column.value);
 }
 
@@ -130,7 +138,9 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
     const manifest = JSON.parse(readFileSync("package.json", "utf8")) as {
       patchedDependencies?: Record<string, string>;
     };
+
     const registered = manifest.patchedDependencies?.[PATCH_KEY];
+
     if (registered !== undefined) {
       expect(registered).toBe(PATCH_FILE);
       expect(existsSync(PATCH_FILE)).toBe(true);
@@ -157,10 +167,12 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
     (operator) => {
       const values = sanitizePolymorphic(operator, NON_RFC_HEX_UUIDS);
       expect(values).toEqual([NON_RFC_HEX_UUIDS, NON_RFC_HEX_UUIDS]);
+
       const mixed = sanitizePolymorphic(operator, [
         NON_RFC_HEX_UUIDS[0]!,
         "not-a-uuid",
       ]);
+
       expect(mixed).toEqual([[NON_RFC_HEX_UUIDS[0]], [NON_RFC_HEX_UUIDS[0]]]);
     },
   );
@@ -174,7 +186,9 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
       mediaID: pgUuid("media_id"),
       notesID: pgVarchar("notes_id"),
     });
+
     const things = pgTable("things", { id: pgUuid("id").primaryKey() });
+
     const lookupAdapter = {
       ...adapter,
       name: "postgres",
@@ -192,6 +206,7 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
         },
       },
     };
+
     const lookup = (value: unknown) =>
       getTableColumnFromPath({
         adapter: lookupAdapter,
@@ -209,6 +224,7 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
         tableName: "things",
         value,
       });
+
     for (const id of NON_RFC_HEX_UUIDS) {
       expect(lookup(id).columns?.map((column) => column.idType)).toEqual([
         "uuid",
@@ -219,6 +235,7 @@ describe("WP6 part 2b: the installed @payloadcms/drizzle accepts every PostgreSQ
         "text",
       ]);
     }
+
     expect(
       lookup("not-a-uuid").columns?.map((column) => column.idType),
     ).toEqual(["text"]);

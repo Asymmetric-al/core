@@ -45,6 +45,7 @@ describe.skipIf(!ADMIN_URL)(
     async function paidGift(intake: GiftIntake) {
       await pay(db, intake);
       const gift = await giftOf(db, intake.donationId);
+
       return { gift: gift!, holds: await holdsOf(db, gift!.id as string) };
     }
 
@@ -53,15 +54,18 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const email = uniqueEmail();
+
           const donorId = await existingDonor(db, fx.A, {
             name: "Ann Lee",
             email,
           });
+
           const { gift, holds } = await paidGift(
             await giftIntake(db, fx.A, {
               contact: { email, first: "Bob", last: "Lee" },
             }),
           );
+
           expect(reasons(holds)).toEqual(["name_mismatch"]);
           expect(holds[0]!.details).toEqual({ donor_id: donorId });
           expect(gift).toMatchObject({
@@ -76,44 +80,53 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const email = uniqueEmail();
           await existingDonor(db, fx.A, { name: "Ann Lee", email });
+
           const same = await paidGift(
             await giftIntake(db, fx.A, {
               contact: { email, first: " ANN　", last: " lee﻿" },
             }),
           );
+
           expect(same.holds).toEqual([]);
           const email2 = uniqueEmail();
           await existingDonor(db, fx.A, { name: "Ann  Lee", email: email2 });
+
           const doubled = await paidGift(
             await giftIntake(db, fx.A, {
               contact: { email: email2, first: "Ann", last: "Lee" },
             }),
           );
+
           expect(reasons(doubled.holds)).toEqual(["name_mismatch"]);
         }));
 
       it("possible duplicate on a miss, by street and city and by street and postal code; the new donor is still written, with the intake's own address, and the gift points to it, not to the twin (D-18, AL-2681 fix round F14: the assertion now tells a new donor from the twin); a weak signal alone never holds", () =>
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
+
           const twin = await existingDonor(db, fx.A, {
             name: "Ann Lee",
             email: uniqueEmail("other"),
             address: ADDRESS,
           });
+
           const ownAddress = {
             street: " 1 main st",
             city: "SPRINGFIELD",
             zip: "22222",
           };
+
           const cityIntake = await giftIntake(db, fx.A, {
             contact: { first: "Ann", last: "Lee", address: ownAddress },
           });
+
           const byCity = await paidGift(cityIntake);
           expect(reasons(byCity.holds)).toEqual(["possible_duplicate"]);
           expect(byCity.holds[0]!.details).toMatchObject({
             candidates: [twin],
           });
           await role(db, null);
+
           const stored = (
             await db.query(
               `SELECT dn.id, dn.address, d.donor_id AS intake_donor
@@ -123,9 +136,11 @@ describe.skipIf(!ADMIN_URL)(
               [cityIntake.donationId],
             )
           ).rows[0] as { id: string; address: unknown; intake_donor: string };
+
           expect(stored.id).not.toBe(twin);
           expect(stored.address).toEqual(ownAddress);
           expect(byCity.gift.donor_id).toBe(stored.id);
+
           const byZip = await paidGift(
             await giftIntake(db, fx.A, {
               contact: {
@@ -139,7 +154,9 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           );
+
           expect(reasons(byZip.holds)).toEqual(["possible_duplicate"]);
+
           for (const contact of [
             { first: "Ann", last: "Lee" },
             {
@@ -159,6 +176,7 @@ describe.skipIf(!ADMIN_URL)(
       it("a line for a restricted or high-risk worker waits; standard and sensitive do not", () =>
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
+
           for (const [level, held] of [
             ["standard", false],
             ["sensitive", false],
@@ -166,11 +184,13 @@ describe.skipIf(!ADMIN_URL)(
             ["high_risk", true],
           ] as const) {
             const w = await worker(db, fx.A, level);
+
             const { holds } = await paidGift(
               await giftIntake(db, fx.A, {
                 lines: [{ missionary: w, amount: 5000 }],
               }),
             );
+
             expect([level, reasons(holds)]).toEqual([
               level,
               held ? ["restricted_worker"] : [],
@@ -181,6 +201,7 @@ describe.skipIf(!ADMIN_URL)(
       it("the threshold: no policy row and NULL hold nothing; one cent below holds nothing; equal and one cent above hold", () =>
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
+
           const held = async () =>
             reasons(
               (
@@ -189,6 +210,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).holds,
             );
+
           await role(db, null);
           await db.query(
             "DELETE FROM public.contribution_approval_policies WHERE tenant_id = $1",
@@ -208,6 +230,7 @@ describe.skipIf(!ADMIN_URL)(
       it("a currency other than usd holds as threshold_currency_unknown when a threshold is set (no entity can be non-usd today, so the rule is read on its helper)", () =>
         inTx(db, async () => {
           await role(db, null);
+
           const r = await db.query(
             `SELECT private.money_large_gift_hold(100, 'eur', 50) AS eur,
                     private.money_large_gift_hold(100, 'eur', NULL) AS eur_unset,
@@ -215,6 +238,7 @@ describe.skipIf(!ADMIN_URL)(
                     private.money_large_gift_hold(50, 'usd', 50) AS equal,
                     private.money_large_gift_hold(50, NULL, 50) AS no_currency`,
           );
+
           expect(r.rows[0]).toEqual({
             eur: "threshold_currency_unknown",
             eur_unset: null,
@@ -229,10 +253,13 @@ describe.skipIf(!ADMIN_URL)(
       async function heldGift() {
         const fx = await seedTwoTenants(db);
         const w = await worker(db, fx.A, "restricted");
+
         const intake = await giftIntake(db, fx.A, {
           lines: [{ missionary: w, amount: 5000 }],
         });
+
         const { gift, holds } = await paidGift(intake);
+
         return { fx, intake, gift, hold: holds[0]! };
       }
 
@@ -310,8 +337,10 @@ describe.skipIf(!ADMIN_URL)(
           await grant(db, [
             "GRANT UPDATE ON TABLE public.staged_gifts TO service_role",
           ]);
+
           for (const roleName of ["service_role", null]) {
             await role(db, roleName);
+
             for (const set of [
               "status = 'ready_to_post', reviewed_at = now(), crm_post_status = 'not_required'",
               "status = 'posted'",
@@ -323,6 +352,7 @@ describe.skipIf(!ADMIN_URL)(
                 `UPDATE public.staged_gifts SET ${set} WHERE id = $1 AND status = 'needs_review'`,
                 [gift.id],
               );
+
               expect([set, r.code, r.message]).toEqual([
                 set,
                 "23514",
@@ -330,12 +360,15 @@ describe.skipIf(!ADMIN_URL)(
               ]);
             }
           }
+
           await role(db, "service_role");
+
           const refunded = await attempt(
             db,
             "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = $1 RETURNING status",
             [gift.id],
           );
+
           expect(refunded.rows).toEqual([{ status: "refunded" }]);
           await role(db, null);
         }));
@@ -343,6 +376,7 @@ describe.skipIf(!ADMIN_URL)(
       it("resolution: refused without contributions.apply_corrections, without x-asym-tenant, from organization B, with a reason blank after the trim or outside 3 to 500 characters; then the command clears it, audits it, records the re-check, and the gift may move on (D-18, AL-2681 WP8b PR 2a: ready_to_post is retired and line-based posted requires a posted_gifts row, so the cleared gift advances through approve_and_post_staged_gift)", () =>
         inTx(db, async () => {
           const { fx, gift, hold } = await heldGift();
+
           const resolve = (
             who: Awaited<ReturnType<typeof staff>>,
             reason: string,
@@ -355,6 +389,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, hold.id, reason],
               headers,
             );
+
           const finance = await staff(db, fx.A, "finance");
           const developer = await staff(db, fx.A, "development");
           const other = await staff(db, fx.B, "finance");
@@ -384,11 +419,14 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).code,
           ).toBe("42501");
+
           for (const bad of ["", "  ", " 　ab﻿", "x".repeat(501)])
             expect((await resolve(finance, bad)).code).toBe("22023");
+
           const done = outcomeOf(
             await resolve(finance, " Checked the worker's file "),
           );
+
           expect(done).toMatchObject({
             hold_id: hold.id,
             open_holds: 0,
@@ -400,10 +438,12 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(after!.resolved_at).not.toBeNull();
           await role(db, null);
+
           const audit = await db.query(
             "SELECT user_id, details FROM public.audit_logs WHERE tenant_id = $1 AND action = 'gift_hold_resolved'",
             [fx.A.tenant],
           );
+
           expect(audit.rows).toHaveLength(1);
           expect(audit.rows[0].user_id).toBe(finance.user);
           expect((await resolve(finance, "Again please")).code).toBe("55000");
@@ -418,12 +458,14 @@ describe.skipIf(!ADMIN_URL)(
             ).code,
           ).toBe("23514");
           await role(db, null);
+
           const rev = (
             await db.query(
               "SELECT updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
               [gift.id],
             )
           ).rows[0]!.updated_at as string;
+
           const approved = outcomeOf(
             await asCaller(
               db,
@@ -438,12 +480,15 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ),
           );
+
           expect(approved.posted_gift_id).toBeTruthy();
           await role(db, null);
+
           const promoted = await db.query(
             "SELECT status FROM public.staged_gifts WHERE id = $1",
             [gift.id],
           );
+
           expect(promoted.rows).toEqual([{ status: "posted" }]);
         }));
 
@@ -451,21 +496,25 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const email = uniqueEmail();
+
           const donorId = await existingDonor(db, fx.A, {
             name: "Ann Lee",
             email,
           });
+
           const { holds } = await paidGift(
             await giftIntake(db, fx.A, {
               contact: { email, first: "Bob", last: "Lee" },
             }),
           );
+
           await role(db, null);
           await db.query(
             "UPDATE public.donors SET name = 'Bob Lee' WHERE id = $1",
             [donorId],
           );
           const finance = await staff(db, fx.A, "finance");
+
           const done = outcomeOf(
             await asCaller(
               db,
@@ -474,6 +523,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, holds[0]!.id, "The donor's name was corrected"],
             ),
           );
+
           expect(done.recheck).toEqual({ rechecked: true, holds: false });
         }));
     });
@@ -487,6 +537,7 @@ describe.skipIf(!ADMIN_URL)(
             "DELETE FROM public.contribution_approval_policies WHERE tenant_id = $1",
             [fx.A.tenant],
           );
+
           const set = (
             who: Awaited<ReturnType<typeof staff>>,
             cents: number | null,
@@ -498,6 +549,7 @@ describe.skipIf(!ADMIN_URL)(
               "SELECT public.set_large_gift_threshold($1, $2, $3) AS r",
               [tenant, cents, "Board policy"],
             );
+
           const admin = await staff(db, fx.A, "admin");
           const finance = await staff(db, fx.A, "finance");
           const otherAdmin = await staff(db, fx.B, "admin");
@@ -512,10 +564,12 @@ describe.skipIf(!ADMIN_URL)(
             large_gift_threshold_cents: null,
           });
           await role(db, null);
+
           const rows = await db.query(
             "SELECT large_gift_threshold_cents, ownership_mode FROM public.contribution_approval_policies WHERE tenant_id = $1",
             [fx.A.tenant],
           );
+
           expect(rows.rows).toEqual([
             {
               large_gift_threshold_cents: null,
@@ -547,6 +601,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const w = await worker(db, fx.A, "standard");
         const fee = await feeFund(db, fx.A);
+
         const { holds } = await paidGift(
           await giftIntake(db, fx.A, {
             lines: [
@@ -555,6 +610,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           }),
         );
+
         expect(holds).toEqual([]);
       }));
   },

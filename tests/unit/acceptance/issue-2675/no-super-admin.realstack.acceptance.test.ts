@@ -31,6 +31,7 @@ const USERS = [
   "UZ",
   "UO",
 ] as const;
+
 type User = (typeof USERS)[number];
 
 const ROWS: [string, User, "TA" | "TB", string, string | null, boolean][] = [
@@ -52,7 +53,9 @@ const ROWS: [string, User, "TA" | "TB", string, string | null, boolean][] = [
   ["mZ", "UZ", "TA", "staff", "development", false],
   ["mO", "UO", "TA", "staff", "development", false],
 ];
+
 const PEOPLE_ROWS = ROWS.filter(([m]) => m !== "mZ" && m !== "mO");
+
 const TA_STAFF = [
   "mPA",
   "mSGs",
@@ -63,6 +66,7 @@ const TA_STAFF = [
   "mMob",
   "mHr",
 ];
+
 const TB_STAFF = ["mPB", "mB"];
 
 const READ_KEYS: Record<string, { column: string; keys: string[] }> = {
@@ -86,6 +90,7 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const reader = new pg.Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
+
     for (const k of [
       "TA",
       "TB",
@@ -96,11 +101,14 @@ describe.skipIf(!ADMIN_URL)(
       ),
     ])
       id[k] = randomUUID();
+
     for (const k of "agAdm agDev vWork vAdm vDev vNull vB fpA fpB".split(" "))
       id[k] = `acc2675b-${k}-${id.TA!.slice(0, 8)}`;
     const q = (k: string) => `'${id[k]}'`;
+
     const keyOf = (value: unknown) =>
       Object.keys(id).find((k) => id[k] === value) ?? String(value);
+
     const users = USERS.map(q).join(", ");
 
     const insertRow = (table: string, given: Record<string, string>) =>
@@ -108,6 +116,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function fixture() {
       await db.query("begin");
+
       try {
         await db.query(
           `insert into public.tenants (id, name, slug) values (${q("TA")}, 'acc2675b A', 'acc2675b-' || ${q("TA")}), (${q("TB")}, 'acc2675b B', 'acc2675b-' || ${q("TB")})`,
@@ -128,6 +137,7 @@ describe.skipIf(!ADMIN_URL)(
           `insert into authz.platform_operators (user_id, added_by, reason) values (${q("UO")}, 'acceptance', 'WP2c rest B fixture')`,
         );
         await db.query("set local session_replication_role = replica");
+
         for (const [d, tenant, profile] of [
           ["dSG", "TA", "USG"],
           ["dMG", "TA", "UMG"],
@@ -141,6 +151,7 @@ describe.skipIf(!ADMIN_URL)(
             profile_id: profile ? q(profile) : "null",
             email: `'${d.toLowerCase()}-${id[d]}@example.org'`,
           });
+
         for (const [m, tenant, profile] of [
           ["misMG", "TA", "UMG"],
           ["misMIS", "TA", "UMIS"],
@@ -163,6 +174,7 @@ describe.skipIf(!ADMIN_URL)(
                select tenant_id, profile_id, party_id from public.donors where id in (${q("dSG")}, ${q("dMG")}, ${q("dDON")})
                union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("misMG")}, ${q("misMIS")})) as linked;`,
         );
+
         for (const [g, tenant, donor, missionary] of [
           ["g1", "TA", "dSG", "misMIS"],
           ["g2", "TA", "dMG", "misMIS"],
@@ -176,6 +188,7 @@ describe.skipIf(!ADMIN_URL)(
             donor_id: q(donor),
             missionary_id: q(missionary),
           });
+
         for (const [k, tenant] of [
           ["aA", "TA"],
           ["aB", "TB"],
@@ -186,6 +199,7 @@ describe.skipIf(!ADMIN_URL)(
             action: "'acc2675b.safety'",
             resource_type: "'acc2675b'",
           });
+
         for (const [k, tenant] of [
           ["tkA", "TA"],
           ["tkB", "TB"],
@@ -195,6 +209,7 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: q(tenant),
             public_id: `'acc2675b-${id[k]}'`,
           });
+
         for (const [k, tenant] of [
           ["fpA", "TA"],
           ["fpB", "TB"],
@@ -205,6 +220,7 @@ describe.skipIf(!ADMIN_URL)(
             field_key: q(k),
             surface: "'admin'",
           });
+
         for (const [k, tenant, purpose] of [
           ["fA", "TA", null],
           ["fAfee", "TA", "fee_cover"],
@@ -216,6 +232,7 @@ describe.skipIf(!ADMIN_URL)(
             system_purpose: purpose ? `'${purpose}'` : "null",
             fund_kind: purpose ? "'system'" : "'other'",
           });
+
         for (const [k, user] of [
           ["agAdm", "UADM"],
           ["agDev", "UDEV"],
@@ -226,6 +243,7 @@ describe.skipIf(!ADMIN_URL)(
             user_id: q(user),
             email: `'${k.toLowerCase()}@example.org'`,
           });
+
         for (const [k, tenant, scope, owner] of [
           ["vWork", "TA", "workspace", null],
           ["vAdm", "TA", "personal", "agAdm"],
@@ -240,6 +258,7 @@ describe.skipIf(!ADMIN_URL)(
             owner_agent_id: owner ? q(owner) : "null",
             slug: q(k),
           });
+
         for (const [k, tenant, visibility] of [
           ["nStd", "TA", "standard"],
           ["nRes", "TA", "restricted"],
@@ -250,6 +269,7 @@ describe.skipIf(!ADMIN_URL)(
             tenant_id: q(tenant),
             visibility: `'${visibility}'`,
           });
+
         for (const [k, donor] of [
           ["pDON", "dDON"],
           ["pSG", "dSG"],
@@ -264,6 +284,7 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback");
         throw error;
       }
+
       await db.query("begin");
       await db.query("set local session_replication_role = replica");
       await db.query(
@@ -291,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
     }, 120_000);
 
     type Read = { keys: string[]; code: string | null };
+
     async function as(
       who: User,
       headers: Record<string, string>,
@@ -298,12 +320,14 @@ describe.skipIf(!ADMIN_URL)(
       aal = "aal1",
     ): Promise<{ rows: Record<string, unknown>[]; code: string | null }> {
       await reader.query("begin");
+
       try {
         const sessionId = await fixtureSessionId(
           reader,
           "authenticated",
           id[who],
         );
+
         await reader.query("set local role authenticated");
         await reader.query(
           `select set_config('request.jwt.claims', $1, true),
@@ -319,6 +343,7 @@ describe.skipIf(!ADMIN_URL)(
             JSON.stringify(headers),
           ],
         );
+
         return { rows: (await reader.query(sql)).rows, code: null };
       } catch (error) {
         return { rows: [], code: (error as { code?: string }).code ?? "?" };
@@ -326,6 +351,7 @@ describe.skipIf(!ADMIN_URL)(
         await reader.query("rollback");
       }
     }
+
     async function reads(
       who: User,
       headers: Record<string, string>,
@@ -333,24 +359,30 @@ describe.skipIf(!ADMIN_URL)(
       aal = "aal1",
     ): Promise<Read> {
       const { column, keys } = READ_KEYS[table]!;
+
       const r = await as(
         who,
         headers,
         `select ${column}::text k from public.${table} where ${column}::text in (${keys.map(q).join(", ")})`,
         aal,
       );
+
       return {
         keys: r.rows.map((row) => keyOf(row.k)).sort(),
         code: r.code,
       };
     }
+
     const tenantOf = (m: string) => ROWS.find((r) => r[0] === m)![2];
     const userOf = (m: string) => ROWS.find((r) => r[0] === m)![1];
+
     const under = (m: string) => ({
       "x-asym-tenant": id[tenantOf(m)]!,
       "x-asym-assignment": id[m]!,
     });
+
     const only = (t: "TA" | "TB") => ({ "x-asym-tenant": id[t]! });
+
     const read = (keys: string[]): Read => ({
       keys: [...keys].sort(),
       code: null,
@@ -362,6 +394,7 @@ describe.skipIf(!ADMIN_URL)(
       "support_tickets",
       "field_policies",
     ];
+
     const OWN_A: Record<string, string[]> = {
       audit_logs: ["aA"],
       donors: ["dSG", "dMG", "dDON", "dOther"],
@@ -394,6 +427,7 @@ describe.skipIf(!ADMIN_URL)(
             headers,
             "select count(*)::int n from public.field_policies where tenant_id is null",
           );
+
         const n = (r: { rows: Record<string, unknown>[] }) => r.rows[0]?.n;
         expect(n(await globals("UDON", under("mDon")))).toBeGreaterThan(0);
         expect(n(await globals("UMIS", under("mMis")))).toBeGreaterThan(0);
@@ -486,6 +520,7 @@ describe.skipIf(!ADMIN_URL)(
               await reads(userOf(m), under(m), table),
               `${table} under ${m}`,
             ).toEqual(read(expected[table]!(m)));
+
           for (const who of ["UX", "UDON", "UADM"] as const)
             expect(
               await reads(who, {}, table),
@@ -496,6 +531,7 @@ describe.skipIf(!ADMIN_URL)(
       it("a write policy refuses as before: a donor's note, a staff member's feed preference for a donor, a staff member's audit row", async () => {
         const insert = (who: User, m: string, sql: string) =>
           as(who, under(m), sql);
+
         expect(
           (
             await insert(

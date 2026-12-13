@@ -26,6 +26,7 @@ function boneyardBuildScripts(
   pkg: Record<string, unknown>,
 ): Record<string, string> {
   const scripts = pkg.scripts as Record<string, string>;
+
   return Object.fromEntries(
     Object.entries(scripts).filter(([key]) => key.startsWith("boneyard:")),
   );
@@ -63,19 +64,23 @@ describe("boneyard maintenance contract", () => {
         dependencies?: Record<string, string>;
         peerDependencies?: Record<string, string>;
       };
+
       const version =
         pkg.devDependencies?.["boneyard-js"] ??
         pkg.dependencies?.["boneyard-js"] ??
         pkg.peerDependencies?.["boneyard-js"];
+
       expect(version, relativePath).toBe("1.10.0");
     }
   });
 
   it("uses origin-only URLs in root boneyard build scripts, with no donor capture script (AL-2676: the donor capture route is gone)", () => {
     const scripts = boneyardBuildScripts(parsePackageJson());
+
     const buildScripts = Object.entries(scripts).filter(([, command]) =>
       /\bboneyard-js(?:@[^\s]+)?\s+build\s/.test(command),
     );
+
     const expectedNames = Object.keys(expectedBoneyardBuildScriptOrigins);
 
     expect(buildScripts.map(([name]) => name).toSorted()).toEqual(

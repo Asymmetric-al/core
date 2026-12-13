@@ -20,6 +20,7 @@ describe("AL-2671 N4 2c fix round R8: the change of e-mail journey allows one re
       "127.0.0.1:34201 document GET /rest/v1/profiles true",
       "127.0.0.1:34201 xhr GET /rest/v1/profiles false",
     ];
+
     expect(requestsOffName([...others, PROFILE_READ], SUPABASE)).toEqual(
       others,
     );

@@ -23,9 +23,12 @@ sharp.cache(false);
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const LEGACY_PROFILE_AVATAR_PREFIX = "/storage/v1/object/public/profiles/";
+
 const CUSTODY_MEDIA_PREFIX_RE =
   /^\/(?:(?:admin|missionary)\/)?api\/media\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:$|\?)/i;
+
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 const HOSTED_SUPABASE_REF = /^([a-z0-9-]+)\.supabase\.co$/i;
 const SUPABASE_HOST = /(?:^|\.)supabase\.(?:co|com)$/i;
@@ -60,28 +63,35 @@ function requireValidUuid(value: string): string {
   if (typeof value !== "string" || !UUID_RE.test(value)) {
     throw new ApiHttpError(404, "Media asset not found");
   }
+
   return value.toLowerCase();
 }
 
 function hostedSupabaseRef(hostname: string): string | null {
   const match = HOSTED_SUPABASE_REF.exec(hostname);
+
   return match ? match[1]!.toLowerCase() : null;
 }
 
 function parseTargetUrl(raw: string, label: string): URL {
   let parsed: URL;
+
   try {
     parsed = new URL(raw);
   } catch {
     throw new Error(`Invalid ${label} URL`);
   }
+
   const host = parsed.hostname.toLowerCase();
+
   const allowedProtocol =
     parsed.protocol === "https:" ||
     (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(host));
+
   if (!allowedProtocol || parsed.username || parsed.password) {
     throw new Error(`Invalid ${label} origin`);
   }
+
   return parsed;
 }
 
@@ -91,9 +101,11 @@ export function assertMatchingDonorAvatarTarget(input: {
   expectedProjectRef?: string;
 }): { supabaseOrigin: string; storageOrigin: string } {
   const clientUrl = parseTargetUrl(input.supabaseUrl, "Supabase client");
+
   const originUrl = input.origin
     ? parseTargetUrl(input.origin, "storage origin")
     : clientUrl;
+
   const clientHost = clientUrl.hostname.toLowerCase();
   const originHost = originUrl.hostname.toLowerCase();
   const clientRef = hostedSupabaseRef(clientHost);
@@ -113,6 +125,7 @@ export function assertMatchingDonorAvatarTarget(input: {
         "Supabase client and origin targets do not match expected project ref",
       );
     }
+
     return {
       supabaseOrigin: clientUrl.origin,
       storageOrigin: originUrl.origin,
@@ -125,6 +138,7 @@ export function assertMatchingDonorAvatarTarget(input: {
         "Supabase client and origin targets identify different projects",
       );
     }
+
     return {
       supabaseOrigin: clientUrl.origin,
       storageOrigin: originUrl.origin,
@@ -154,8 +168,10 @@ export function assertMatchingDonorAvatarTarget(input: {
 
 function isSafeLegacyPathSegment(segment: string): boolean {
   if (!segment || /%(2f|5c)/i.test(segment)) return false;
+
   try {
     const decoded = decodeURIComponent(segment);
+
     return decoded !== "." && decoded !== "..";
   } catch {
     return false;
@@ -168,11 +184,13 @@ export function parseLegacyDonorAvatarObjectKey(
 ): string | null {
   if (!url || /[?#\\]/.test(url)) return null;
   let parsed: URL;
+
   try {
     parsed = new URL(url);
   } catch {
     return null;
   }
+
   if (
     parsed.href !== url ||
     parsed.origin !== expected.origin ||
@@ -182,8 +200,10 @@ export function parseLegacyDonorAvatarObjectKey(
   ) {
     return null;
   }
+
   const objectKey = parsed.pathname.slice(LEGACY_PROFILE_AVATAR_PREFIX.length);
   const [purpose, tenantSegment, userSegment, ...rest] = objectKey.split("/");
+
   if (
     !expected.tenantId ||
     !expected.userId ||
@@ -195,6 +215,7 @@ export function parseLegacyDonorAvatarObjectKey(
   ) {
     return null;
   }
+
   return objectKey;
 }
 
@@ -202,9 +223,11 @@ function isAlreadyExistsStorageError(error: unknown): boolean {
   if (!error || typeof error !== "object") {
     return false;
   }
+
   const record = error as { statusCode?: string | number; message?: string };
   const status = String(record.statusCode ?? "");
   const message = String(record.message ?? "").toLowerCase();
+
   return (
     status === "409" ||
     message.includes("already exists") ||
@@ -226,6 +249,7 @@ async function markFailedIfUploading(
     .eq("id", assetId)
     .eq("tenant_id", tenantId)
     .eq("status", "uploading");
+
   if (error) {
     throw new ApiHttpError(500, "Failed to record failed media asset state");
   }
@@ -240,7 +264,9 @@ async function assertZeroMetadata(bytes: Buffer): Promise<{
     limitInputPixels: MEDIA_MAX_PIXELS,
     failOn: "error",
   }).metadata();
+
   const mimeType = meta.format ? FORMAT_TO_MIME[meta.format] : undefined;
+
   if (
     !mimeType ||
     typeof meta.width !== "number" ||
@@ -258,6 +284,7 @@ async function assertZeroMetadata(bytes: Buffer): Promise<{
       "Stored media failed metadata sanitization verification",
     );
   }
+
   return {
     width: meta.width,
     height: meta.height,
@@ -273,9 +300,11 @@ async function encodeImageFormat(
   if (mimeType === "image/jpeg") {
     return pipeline.jpeg({ quality, mozjpeg: false }).toBuffer();
   }
+
   if (mimeType === "image/webp") {
     return pipeline.webp({ quality }).toBuffer();
   }
+
   return pipeline.png({ compressionLevel: 9 }).toBuffer();
 }
 
@@ -289,6 +318,7 @@ async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
   if (rawBytes.byteLength === 0) {
     throw new ApiHttpError(400, "Uploaded media object is empty");
   }
+
   if (rawBytes.byteLength > MEDIA_MAX_BYTES) {
     throw new ApiHttpError(413, "Uploaded media exceeds maximum byte limit");
   }
@@ -296,6 +326,7 @@ async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
   const container = validateStrictImageContainer(rawBytes);
 
   let probe: Metadata;
+
   try {
     probe = await sharp(rawBytes, {
       limitInputPixels: MEDIA_MAX_PIXELS,
@@ -303,13 +334,16 @@ async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
     }).metadata();
   } catch (error) {
     const message = error instanceof Error ? error.message : "";
+
     if (/pixel limit/i.test(message)) {
       throw new ApiHttpError(422, "Image exceeds 25 megapixel limit");
     }
+
     throw new ApiHttpError(415, "Unsupported or corrupted image file");
   }
 
   const mimeType = probe.format ? FORMAT_TO_MIME[probe.format] : undefined;
+
   if (!mimeType || mimeType !== container.mimeType) {
     throw new ApiHttpError(
       415,
@@ -331,6 +365,7 @@ async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
   }
 
   let masterBytes: Buffer;
+
   try {
     masterBytes = await encodeImageFormat(
       sharp(rawBytes, {
@@ -354,6 +389,7 @@ async function sanitizeMasterImage(rawBytes: Buffer): Promise<{
         mimeType,
         quality,
       );
+
       if (masterBytes.byteLength <= MEDIA_MAX_BYTES) {
         break;
       }
@@ -387,6 +423,7 @@ async function encodeBoundedVariant(
   mimeType: MediaMimeType;
 }> {
   let variantMime: MediaMimeType = sourceMimeType;
+
   let bytes = await encodeImageFormat(
     sharp(masterBytes, {
       limitInputPixels: MEDIA_MAX_PIXELS,
@@ -432,6 +469,7 @@ async function encodeBoundedVariant(
           variantMime,
           quality,
         );
+
         if (bytes.byteLength <= MEDIA_MAX_VARIANT_BYTES) {
           break;
         }
@@ -444,6 +482,7 @@ async function encodeBoundedVariant(
   }
 
   const verified = await assertZeroMetadata(bytes);
+
   return {
     bytes,
     width: verified.width,
@@ -461,6 +500,7 @@ async function uploadObjectIfAbsent(
   const { error } = await admin.storage
     .from(MEDIA_BUCKET)
     .upload(key, bytes, { contentType: mimeType, upsert: false });
+
   if (error && !isAlreadyExistsStorageError(error)) {
     throw new ApiHttpError(502, "Failed to persist sanitized media object");
   }
@@ -472,12 +512,15 @@ async function verifyStoredObjectMetadata(
   expected: { byteSize: number; mimeType: MediaMimeType; sha256: string },
 ): Promise<void> {
   const { data, error } = await admin.storage.from(MEDIA_BUCKET).download(key);
+
   if (error || !data) {
     throw new ApiHttpError(502, "Failed to verify persisted media object");
   }
+
   const bytes = Buffer.from(await data.arrayBuffer());
   const verified = await assertZeroMetadata(bytes);
   const actualHash = createHash("sha256").update(bytes).digest("hex");
+
   if (
     bytes.byteLength !== expected.byteSize ||
     verified.mimeType !== expected.mimeType ||
@@ -491,10 +534,13 @@ function parseFinalizeOutcome(data: unknown): string {
   if (!data || typeof data !== "object") {
     throw new ApiHttpError(500, "Invalid finalize RPC response");
   }
+
   const record = data as Record<string, unknown>;
+
   if (typeof record.outcome !== "string") {
     throw new ApiHttpError(500, "Invalid finalize RPC response");
   }
+
   return record.outcome;
 }
 
@@ -510,22 +556,28 @@ export async function runLegacyDonorAvatarBackfill(
 ): Promise<LegacyDonorAvatarBackfillSummary> {
   const originRaw =
     options?.origin?.trim() || process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+
   let origin: string | null = null;
+
   if (originRaw) {
     try {
       const u = new URL(originRaw);
+
       if (u.protocol === "https:" || u.protocol === "http:") origin = u.origin;
     } catch {
       origin = null;
     }
   }
+
   if (!origin) {
     throw new ApiHttpError(
       503,
       "Storage origin is not configured for backfill",
     );
   }
+
   const limit = Math.max(1, Math.min(options?.limit ?? 100, 500));
+
   const summary: LegacyDonorAvatarBackfillSummary = {
     scanned: 0,
     migrated: 0,
@@ -542,13 +594,17 @@ export async function runLegacyDonorAvatarBackfill(
     .not("party_id", "is", null)
     .order("id", { ascending: true })
     .limit(limit);
+
   if (options?.tenantId) {
     donorQuery = donorQuery.eq("tenant_id", requireValidUuid(options.tenantId));
   }
+
   if (options?.afterId) {
     donorQuery = donorQuery.gt("id", requireValidUuid(options.afterId));
   }
+
   const { data: donors, error: donorError } = await donorQuery;
+
   if (donorError) {
     throw new ApiHttpError(500, "Failed to list donors for avatar backfill");
   }
@@ -559,30 +615,36 @@ export async function runLegacyDonorAvatarBackfill(
     party_id: string | null;
     avatar_url: string | null;
   }>;
+
   if (donorRows.length === limit) {
     summary.nextAfterId = donorRows[donorRows.length - 1]!.id;
   }
 
   for (const donor of donorRows) {
     summary.scanned += 1;
+
     if (!donor.party_id) {
       summary.skippedUnownedOrInvalid += 1;
       continue;
     }
+
     const { data: links, error: linkError } = await admin
       .from("account_links")
       .select("user_id")
       .eq("tenant_id", donor.tenant_id)
       .eq("party_id", donor.party_id)
       .limit(2);
+
     if (linkError) {
       summary.failed += 1;
       continue;
     }
+
     if (!Array.isArray(links) || links.length !== 1) {
       summary.skippedUnownedOrInvalid += 1;
       continue;
     }
+
     const userId = String((links[0] as { user_id: string }).user_id);
 
     const { data: profileRow, error: profileError } = await admin
@@ -590,27 +652,34 @@ export async function runLegacyDonorAvatarBackfill(
       .select("id, avatar_url")
       .eq("user_id", userId)
       .maybeSingle();
+
     if (profileError) {
       summary.failed += 1;
       continue;
     }
+
     const profileAvatar =
       (profileRow as { avatar_url?: string | null } | null)?.avatar_url ?? null;
+
     const tenantAvatar = donor.avatar_url ?? null;
     let candidateUrl: string | null = null;
+
     if (tenantAvatar) {
       if (CUSTODY_MEDIA_PREFIX_RE.test(tenantAvatar)) {
         summary.skippedAlreadyCustody += 1;
         continue;
       }
+
       candidateUrl = tenantAvatar;
     } else if (profileAvatar) {
       if (CUSTODY_MEDIA_PREFIX_RE.test(profileAvatar)) {
         summary.skippedUnownedOrInvalid += 1;
         continue;
       }
+
       candidateUrl = profileAvatar;
     }
+
     if (!candidateUrl) {
       summary.skippedUnownedOrInvalid += 1;
       continue;
@@ -621,6 +690,7 @@ export async function runLegacyDonorAvatarBackfill(
       tenantId: donor.tenant_id,
       userId,
     });
+
     if (!objectKey) {
       summary.skippedUnownedOrInvalid += 1;
       continue;
@@ -629,6 +699,7 @@ export async function runLegacyDonorAvatarBackfill(
     const { data: legacyBlob, error: downloadError } = await admin.storage
       .from("profiles")
       .download(objectKey);
+
     if (downloadError || !legacyBlob) {
       summary.failed += 1;
       continue;
@@ -636,6 +707,7 @@ export async function runLegacyDonorAvatarBackfill(
 
     let rawBytes: Buffer;
     let sanitizedMaster: Awaited<ReturnType<typeof sanitizeMasterImage>>;
+
     const encodedVariants: Array<{
       name: MediaVariantName;
       bytes: Buffer;
@@ -644,16 +716,19 @@ export async function runLegacyDonorAvatarBackfill(
       height: number;
       mimeType: MediaMimeType;
     }> = [];
+
     try {
       rawBytes = Buffer.from(await legacyBlob.arrayBuffer());
       sanitizedMaster = await sanitizeMasterImage(rawBytes);
       const variantNames = selectBoundedVariantWidths(sanitizedMaster.width);
+
       for (const name of variantNames) {
         const encoded = await encodeBoundedVariant(
           sanitizedMaster.bytes,
           sanitizedMaster.mimeType,
           MEDIA_VARIANT_WIDTHS[name],
         );
+
         encodedVariants.push({
           name,
           bytes: encoded.bytes,
@@ -683,24 +758,30 @@ export async function runLegacyDonorAvatarBackfill(
         p_mime_type: sanitizedMaster.mimeType,
       },
     );
+
     const assetId =
       started && typeof started === "object" && "asset_id" in started
         ? String((started as Record<string, unknown>).asset_id)
         : null;
+
     if (startError || !assetId || !UUID_RE.test(assetId)) {
       summary.failed += 1;
       continue;
     }
 
     let published = false;
+
     try {
       const generation = crypto.randomUUID();
+
       const masterKey = buildMediaMasterKey(
         donor.tenant_id,
         sanitizedMaster.contentHash,
         generation,
       );
+
       const variantsJson: Record<string, StoredVariantDigestJson> = {};
+
       for (const variant of encodedVariants) {
         variantsJson[variant.name] = {
           key: buildMediaVariantKey(
@@ -732,6 +813,7 @@ export async function runLegacyDonorAvatarBackfill(
           p_now: new Date().toISOString(),
         },
       );
+
       if (declareError || parseFinalizeOutcome(declareData) !== "declared") {
         await markFailedIfUploading(admin, donor.tenant_id, assetId);
         summary.failed += 1;
@@ -744,6 +826,7 @@ export async function runLegacyDonorAvatarBackfill(
         sanitizedMaster.bytes,
         sanitizedMaster.mimeType,
       );
+
       for (const variant of encodedVariants) {
         await uploadObjectIfAbsent(
           admin,
@@ -757,11 +840,13 @@ export async function runLegacyDonorAvatarBackfill(
           variant.mimeType,
         );
       }
+
       await verifyStoredObjectMetadata(admin, masterKey, {
         byteSize: sanitizedMaster.bytes.byteLength,
         mimeType: sanitizedMaster.mimeType,
         sha256: sanitizedMaster.contentHash,
       });
+
       for (const variant of encodedVariants) {
         await verifyStoredObjectMetadata(
           admin,
@@ -789,12 +874,15 @@ export async function runLegacyDonorAvatarBackfill(
           p_expected_master_key: masterKey,
         },
       );
+
       const pubOutcome = pubError ? null : parseFinalizeOutcome(pubData);
+
       if (pubOutcome !== "published" && pubOutcome !== "ready") {
         await markFailedIfUploading(admin, donor.tenant_id, assetId);
         summary.failed += 1;
         continue;
       }
+
       published = true;
 
       const { data: attachData, error: attachError } = await admin.rpc(
@@ -807,6 +895,7 @@ export async function runLegacyDonorAvatarBackfill(
           p_expected_legacy_url: candidateUrl,
         },
       );
+
       if (attachError) {
         await Promise.resolve(
           admin.rpc("discard_backfilled_donor_avatar", {
@@ -819,10 +908,12 @@ export async function runLegacyDonorAvatarBackfill(
         summary.failed += 1;
         continue;
       }
+
       const outcome =
         attachData && typeof attachData === "object" && "outcome" in attachData
           ? String((attachData as Record<string, unknown>).outcome)
           : "";
+
       if (outcome === "migrated") {
         summary.migrated += 1;
       } else {
@@ -843,6 +934,7 @@ export async function runLegacyDonorAvatarBackfill(
           () => undefined,
         );
       }
+
       summary.failed += 1;
     }
   }

@@ -84,6 +84,7 @@ describe("workflow identifier labels", () => {
         summaries={[summary({ workflowName: "new/unknown.workflow" })]}
       />,
     );
+
     expect(view.getByText("new/unknown.workflow")).toBeTruthy();
   });
 });
@@ -96,10 +97,13 @@ describe("WorkflowSummariesTable (#298)", () => {
         subjectId: `outbox-${index + 1}`,
       }),
     );
+
     render(<WorkflowSummariesTable summaries={runs} />);
+
     const table = within(
       screen.getByRole("region", { name: "Workflow runs" }),
     ).getByRole("table");
+
     expect(table.querySelectorAll("tbody tr")).toHaveLength(15);
   });
 
@@ -108,6 +112,7 @@ describe("WorkflowSummariesTable (#298)", () => {
 
     expect(screen.getByRole("region", { name: "Workflow runs" })).toBeTruthy();
     expect(screen.getByRole("table")).toBeTruthy();
+
     for (const header of [
       "Workflow",
       "Record",
@@ -206,14 +211,17 @@ describe("WorkflowSummariesTable (#298)", () => {
         notification: { level: "urgent", reason: "Needs staff review." },
       }),
     ];
+
     const { rerender } = render(
       <WorkflowSummariesTable summaries={runs} status="urgent" />,
     );
+
     const rowNames = () =>
       Array.from(
         screen.getByRole("table").querySelectorAll("tbody tr"),
         (row) => row.textContent ?? "",
       );
+
     expect(rowNames()).toHaveLength(1);
     expect(rowNames()[0]).toContain("donations/saga.recovery.requested");
 
@@ -383,10 +391,12 @@ describe("WorkflowSummariesTable on phones", () => {
     const card = screen.getByRole("list", { name: "Workflow runs" });
     const id = within(card).getByText("8f14e45f…5e6f");
     expect(id.className).not.toContain("break-all");
+
     // A button touch can reach carries the full value, not only a title.
     const copy = within(card).getByRole("button", {
       name: `Copy record ID ${longId}`,
     });
+
     fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledWith(longId);
     await vi.waitFor(() =>
@@ -422,9 +432,11 @@ describe("WorkflowSummariesTable on phones", () => {
 
   it("gives the desktop search room for its whole placeholder", () => {
     render(<WorkflowSummariesTable summaries={[summary()]} />);
+
     const search = screen.getByRole("searchbox", {
       name: "Search workflow runs",
     });
+
     expect(search.getAttribute("placeholder")).toBe(
       "Search by workflow or record…",
     );
@@ -454,6 +466,7 @@ describe("workflowStateRank", () => {
       "dead_letter",
       "failed",
     ];
+
     expect(
       [...states].sort((a, b) => workflowStateRank(a) - workflowStateRank(b)),
     ).toEqual([
@@ -483,6 +496,7 @@ describe("summarizeWorkflowRuns", () => {
       summary({ state: "failed" }),
       summary({ state: "dead_letter" }),
     ]);
+
     expect(counts).toEqual({
       inProgress: 3,
       waitingOnStaff: 1,
@@ -515,6 +529,7 @@ describe("parseWorkflowStatusFilter", () => {
       "failedOrStopped",
     );
     expect(parseWorkflowStatusFilter("urgent")).toBe("urgent");
+
     for (const value of [
       null,
       undefined,

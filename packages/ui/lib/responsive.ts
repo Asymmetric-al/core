@@ -15,4 +15,5 @@ export {
   RESPONSIVE_CLASSES,
   getResponsiveValue,
 } from "@asym/lib/responsive";
+
 export type { Breakpoint, ResponsiveValue } from "@asym/lib/responsive";

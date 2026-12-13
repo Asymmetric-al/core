@@ -26,17 +26,21 @@ export function evaluateEveDynamicWorkflowControl(input: {
   if (!input.currentGovernance) {
     return { allowed: false, reason: "governance_blocked" };
   }
+
   const activeRuns = evaluateEveGovernance(input.currentGovernance, {
     approvalGranted: input.approvalGranted,
     domain: "active_runs",
   });
+
   const dynamicWorkflows = evaluateEveGovernance(input.currentGovernance, {
     approvalGranted: input.approvalGranted,
     domain: "dynamic_workflows",
   });
+
   if (!activeRuns.allowed || !dynamicWorkflows.allowed) {
     return { allowed: false, reason: "governance_blocked" };
   }
+
   if (
     input.preparedGovernanceStateVersion !== undefined &&
     input.preparedGovernanceStateVersion !==
@@ -44,14 +48,18 @@ export function evaluateEveDynamicWorkflowControl(input: {
   ) {
     return { allowed: false, reason: "governance_changed" };
   }
+
   if (input.hasBlockingContextConflict) {
     return { allowed: false, reason: "context_conflict" };
   }
+
   if (input.requiresApproval && !input.approvalGranted) {
     return { allowed: false, reason: "approval_required" };
   }
+
   if (input.policy.decision !== "allow") {
     return { allowed: false, reason: "budget_blocked" };
   }
+
   return { allowed: true, reason: "workflow_allowed" };
 }

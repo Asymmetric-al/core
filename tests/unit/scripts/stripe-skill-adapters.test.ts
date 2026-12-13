@@ -12,13 +12,17 @@ import {
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { restoreStripeCoreGuidance } from "../../../scripts/lib/stripe-skill-adapters.mjs";
+
 const repo = process.cwd();
 const source = path.join(repo, "tests/fixtures/stripe-skill-refresh");
 const roots: string[] = [];
+
 async function putRaw(from: string, to: string) {
   await mkdir(to, { recursive: true });
+
   for (const entry of await readdir(from, { withFileTypes: true })) {
     if (entry.name === "source-manifest.json") continue;
+
     if (entry.isDirectory())
       await putRaw(path.join(from, entry.name), path.join(to, entry.name));
     else
@@ -28,11 +32,13 @@ async function putRaw(from: string, to: string) {
       );
   }
 }
+
 const credentialBoundary = [
   "Never print, copy, commit or rotate credentials",
   "Product provisioning, CLI/plugin installs, terms acceptance",
   "require the corresponding explicit task scope",
 ];
+
 async function fixture() {
   await mkdir(path.join(repo, ".tmp"), { recursive: true });
   const root = await mkdtemp(path.join(repo, ".tmp/stripe-adapter-test-"));
@@ -43,8 +49,10 @@ async function fixture() {
     path.join(root, "scripts/refresh-overlays/stripe-core-guidance.json"),
   );
   await putRaw(source, path.join(root, ".agents/skills"));
+
   return root;
 }
+
 async function withSync(root: string) {
   await cp(
     path.join(repo, "scripts/sync-agent-skills.mjs"),
@@ -58,24 +66,29 @@ async function withSync(root: string) {
     path.join(root, "docs/ai/skills/fixture/SKILL.md"),
     "---\nname: fixture\ndescription: Fixture\n---\n",
   );
+
   return () =>
     spawnSync(process.execPath, ["scripts/sync-agent-skills.mjs"], {
       cwd: root,
       encoding: "utf8",
     });
 }
+
 afterEach(async () => {
   for (const root of roots.splice(0))
     await rm(root, { recursive: true, force: true });
 });
+
 describe("current official Stripe bundle adapters", () => {
   it("keeps exact reviewed hosted source fixture hashes without claiming a Git commit", async () => {
     const manifest = JSON.parse(
       await readFile(path.join(source, "source-manifest.json"), "utf8"),
     );
+
     expect(manifest.sourceIndexSha256).toBe(
       "4c8c92ec74c77fd0654fe80493c4ad0936dfe0df001d7d804aefc05c08d7d640",
     );
+
     for (const [file, hash] of Object.entries(manifest.files))
       expect(
         createHash("sha256")
@@ -88,27 +101,32 @@ describe("current official Stripe bundle adapters", () => {
     const run = await withSync(root);
     const result = run();
     expect(result.status, result.stdout + result.stderr).toBe(0);
+
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       for (const name of ["stripe-best-practices", "upgrade-stripe"]) {
         const content = await readFile(
           path.join(root, runtime, "skills", name, "SKILL.md"),
           "utf8",
         );
+
         expect(content).toContain("packages/api/src/stripe/api-version.ts");
         expect(content).toContain("packages/api/package.json");
         expect(content).toContain(
           "never side effects of installing or refreshing",
         );
+
         for (const sentence of credentialBoundary)
           expect(content).toContain(sentence);
         expect(content).not.toContain(
           "Always use the latest API version and SDK",
         );
       }
+
       const payments = await readFile(
         path.join(root, runtime, "skills/stripe-best-practices/SKILL.md"),
         "utf8",
       );
+
       expect(payments).toContain("Preserve Core's quoted payment method");
       expect(payments).not.toContain("Never include");
       expect(payments).not.toContain(
@@ -116,10 +134,12 @@ describe("current official Stripe bundle adapters", () => {
       );
       expect(payments).toContain("2026-11-18.endive");
     }
+
     const before = await readFile(
       path.join(root, ".agents/skills/stripe-best-practices/SKILL.md"),
       "utf8",
     );
+
     const second = run();
     expect(second.status, second.stdout + second.stderr).toBe(0);
     expect(
@@ -136,12 +156,15 @@ describe("current official Stripe bundle adapters", () => {
     });
     const result = (await withSync(root))();
     expect(result.status, result.stdout + result.stderr).toBe(0);
+
     for (const runtime of [".agents", ".cursor", ".claude"]) {
       const text = await readFile(
         path.join(root, runtime, "skills/upgrade-stripe/SKILL.md"),
         "utf8",
       );
+
       expect(text).toContain("<!-- CORE-OVERLAY-START -->");
+
       for (const sentence of credentialBoundary)
         expect(text).toContain(sentence);
       await expect(
@@ -153,10 +176,12 @@ describe("current official Stripe bundle adapters", () => {
   });
   it("rejects source drift before writing any Stripe file", async () => {
     const root = await fixture();
+
     const file = path.join(
       root,
       ".agents/skills/stripe-best-practices/SKILL.md",
     );
+
     const before = await readFile(file, "utf8");
     const upgrade = path.join(root, ".agents/skills/upgrade-stripe/SKILL.md");
     await writeFile(

@@ -37,10 +37,13 @@ async function askCoreToRegister(address: string): Promise<string | null> {
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ email: address }),
   });
+
   if (response.ok) return null;
+
   const { body } = await readJsonBody<{ code?: unknown; error?: unknown }>(
     response,
   );
+
   return body?.code === "REGISTRATION_MAIL_UNAVAILABLE" &&
     typeof body.error === "string"
     ? body.error
@@ -63,6 +66,7 @@ export function RegisterScreen({
   const handleSubmit = React.useCallback(
     async (event: React.FormEvent<HTMLFormElement>) => {
       event.preventDefault();
+
       if (!enabled || submissionInFlight.current) return;
       submissionInFlight.current = true;
       setIsSubmitting(true);
@@ -72,10 +76,13 @@ export function RegisterScreen({
         setNotice(null);
         const address = email.trim().toLowerCase();
         const refusal = await askCoreToRegister(address);
+
         if (refusal) {
           setError(refusal);
+
           return;
         }
+
         setNotice(
           `If ${address} can register here, we’ve sent it a link to choose your password and finish creating your account. It works once, in whichever browser you open it in. If nothing arrives in a few minutes, you may already have an account: sign in, or reset your password.`,
         );

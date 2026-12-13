@@ -20,14 +20,17 @@ import { isCoreName } from "../../../../packages/auth/core-names";
 vi.mock("@asym/database/supabase/config", async () =>
   (await import("./operator-area-proxy-harness")).supabaseConfigModule(),
 );
+
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
 );
+
 vi.mock("@supabase/supabase-js", async () =>
   (await import("./operator-area-proxy-harness")).supabaseJsModule(),
 );
 
 const { proxy } = await import("../../../../apps/admin/proxy");
+
 const { frontNotFound, frontRefusal, signFrontStamp } =
   await import("../../../../packages/auth/front");
 
@@ -77,6 +80,7 @@ describe.each(MODES)(
             frontNotFound(),
           );
         }
+
         expectNoSessionRead();
       },
     );
@@ -107,6 +111,7 @@ describe.each(MODES)(
       "x.ops.example:3130",
     ])("refuses the unlisted host %j before any session read", async (host) => {
       const core = isCoreName(host.trim(), process.env);
+
       for (const path of ["/operator", "/operator/does-not-exist"]) {
         const response = await proxy(request(mode, path, { host }));
         await expectSameAs(
@@ -114,6 +119,7 @@ describe.each(MODES)(
           mode.name === "on" && core ? frontRefusal() : frontNotFound(),
         );
       }
+
       expectNoSessionRead();
     });
 
@@ -254,6 +260,7 @@ describe.each(MODES)(
       "admits an operator's %s with the four protected headers and strips every x-asym-* request header",
       async (method) => {
         state.user = { id: USER };
+
         const response = await proxy(
           request(mode, "/operator", {
             method,
@@ -269,6 +276,7 @@ describe.each(MODES)(
             },
           }),
         );
+
         expect(response.status).toBe(200);
         expect(response.headers.get("x-middleware-next")).toBe("1");
         expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
@@ -277,9 +285,11 @@ describe.each(MODES)(
           "no-store",
         );
         expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+
         const overridden = (
           response.headers.get("x-middleware-override-headers") ?? ""
         ).split(",");
+
         expect(overridden).toContain("host");
         expect(overridden.filter((name) => name.startsWith("x-asym-"))).toEqual(
           [],
@@ -295,6 +305,7 @@ describe.each(MODES)(
 
     it("admits an operator on every path of the area", async () => {
       state.user = { id: USER };
+
       for (const path of ["/operator/", "/operator/zzz", "/%6Fperator"]) {
         const response = await proxy(request(mode, path));
         expect(response.status, path).toBe(200);
@@ -307,11 +318,13 @@ describe.each(MODES)(
     it("carries a refresh's cookies to the browser and to the page, and still marks the answer private", async () => {
       state.user = { id: USER };
       state.refresh = true;
+
       const response = await proxy(
         request(mode, "/operator", {
           headers: { cookie: "sb-test-auth-token=old-session" },
         }),
       );
+
       expect(response.status).toBe(200);
       expect(response.headers.get("set-cookie")).toContain(
         "sb-test-auth-token=rotated-session",
@@ -361,12 +374,14 @@ describe.each(MODES)(
 
     it("refuses cross-origin POST and non-GET/HEAD/POST methods on /api/operator/domains before any session read", async () => {
       state.user = { id: USER };
+
       for (const method of ["PUT", "PATCH", "DELETE"]) {
         await expectSameAs(
           await proxy(request(mode, "/api/operator/domains", { method })),
           frontNotFound(),
         );
       }
+
       const crossOrigin = await proxy(
         request(mode, "/api/operator/domains", {
           method: "POST",
@@ -376,6 +391,7 @@ describe.each(MODES)(
           },
         }),
       );
+
       expect(crossOrigin.status).toBe(403);
       expect(crossOrigin.headers.get("cache-control")).toBe("no-store");
       expectNoSessionRead();
@@ -399,6 +415,7 @@ describe.each(MODES)(
       );
 
       state.listAnswer = { data: true, error: null };
+
       const getRes = await proxy(
         request(mode, "/api/operator/domains", {
           headers: {
@@ -407,6 +424,7 @@ describe.each(MODES)(
           },
         }),
       );
+
       expect(getRes.status).toBe(200);
       expect(getRes.headers.get("x-middleware-next")).toBe("1");
       expect(getRes.headers.get("cache-control")).toBe(PROTECTED_CACHE);
@@ -427,6 +445,7 @@ describe.each(MODES)(
           },
         }),
       );
+
       expect(postRes.status).toBe(200);
       expect(postRes.headers.get("x-middleware-next")).toBe("1");
       expect(postRes.headers.get("cache-control")).toBe(PROTECTED_CACHE);
@@ -458,12 +477,14 @@ describe.each(MODES)(
       "admits an operator's %s %s, uncached, with every x-asym-* request header removed",
       async (method, path, headers) => {
         state.user = { id: USER };
+
         const response = await proxy(
           request(mode, path, {
             method,
             headers: { ...headers, "x-asym-tenant": TENANT },
           }),
         );
+
         expect(response.status).toBe(200);
         expect(response.headers.get("x-middleware-next")).toBe("1");
         expect(response.headers.get("cache-control")).toBe(PROTECTED_CACHE);
@@ -491,6 +512,7 @@ describe.each(MODES)(
           frontNotFound(),
         );
       }
+
       expectNoSessionRead();
     });
 
@@ -508,6 +530,7 @@ describe.each(MODES)(
 
     it("refuses a write from another site with 403 before any session read", async () => {
       state.user = { id: USER };
+
       const response = await proxy(
         request(mode, "/api/operator/mfa/verify", {
           method: "POST",
@@ -518,6 +541,7 @@ describe.each(MODES)(
           },
         }),
       );
+
       expect(response.status).toBe(403);
       expectNoSessionRead();
     });

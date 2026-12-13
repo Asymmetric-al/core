@@ -173,10 +173,12 @@ function DetailBody({
   if (isLoading && !conversation) {
     return <DetailSkeleton />;
   }
+
   if (!conversation && isError && !isNotFound) {
     const accessDenied =
       error instanceof SupportApiError &&
       (error.status === 401 || error.status === 403);
+
     return (
       <Alert variant="destructive">
         <AlertTitle>Couldn’t load conversation</AlertTitle>
@@ -194,6 +196,7 @@ function DetailBody({
       </Alert>
     );
   }
+
   if (!conversation) {
     return <ConversationNotFound onClose={onClose} />;
   }

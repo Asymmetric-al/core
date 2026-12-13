@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAuthMiddleware } from "../../../packages/auth/middleware";
 
 const session = vi.hoisted(() => ({ rpc: vi.fn(), signOut: vi.fn() }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     rpc: session.rpc,
@@ -12,17 +13,22 @@ vi.mock("@supabase/ssr", () => ({
     },
   }),
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://local-db.example",
     key: "fixture",
   }),
 }));
+
 const bearer = vi.hoisted(() => vi.fn());
+
 vi.mock("../../../packages/auth/staff-bearer-session", () => ({
   readBearerStaffSession: bearer,
 }));
+
 const tenant = "00000000-0000-0000-0000-000000000001";
+
 const gate = createAuthMiddleware({
   roleClass: "staff",
   tenantAddress: true,
@@ -36,6 +42,7 @@ beforeEach(() => {
     .mockResolvedValue({ data: { state: "expired" }, error: null });
   session.signOut.mockReset().mockResolvedValue({ error: null });
 });
+
 afterEach(() => vi.unstubAllEnvs());
 
 describe.each([false, true])(
@@ -50,21 +57,25 @@ describe.each([false, true])(
     ] as const)("ends the shared session on %s", async (path, status) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", on ? "1" : undefined);
       const host = on ? "give-hope-demo.localhost" : "admin.localhost";
+
       const req = new NextRequest("http://" + host + path, {
         headers: {
           host,
           cookie: "sb-local-db-auth-token.0=fixture; asym-session=fixture",
         },
       });
+
       const response = await gate(
         req,
         on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
       );
+
       expect(response.status).toBe(status);
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(response.cookies.get("sb-local-db-auth-token.0")?.maxAge).toBe(0);
       expect(response.cookies.get("asym-session")?.maxAge).toBe(0);
       expect(session.signOut).toHaveBeenCalledWith({ scope: "local" });
+
       if (status === 307)
         expect(new URL(response.headers.get("location")!).pathname).toMatch(
           /\/login$/,
@@ -77,9 +88,11 @@ it.each([" ", "  "])(
   "checks the same staff bearer as the API handler for scheme separator %j",
   async (space) => {
     bearer.mockResolvedValue({ state: "expired" });
+
     const body = Buffer.from(
       JSON.stringify({ role: "authenticated" }),
     ).toString("base64url");
+
     const res = await gate(
       new NextRequest("http://admin.localhost/api/admin/reports", {
         headers: {
@@ -88,6 +101,7 @@ it.each([" ", "  "])(
         },
       }),
     );
+
     expect(res.status).toBe(401);
     expect(res.headers.get("cache-control")).toContain("no-store");
   },
@@ -107,9 +121,11 @@ describe.each([false, true])(
           proof: null,
         });
         const host = on ? "give-hope-demo.localhost" : "admin.localhost";
+
         const claims = Buffer.from(
           JSON.stringify({ role: "authenticated" }),
         ).toString("base64url");
+
         const response = await gate(
           new NextRequest("http://" + host + path, {
             headers: {
@@ -120,6 +136,7 @@ describe.each([false, true])(
           }),
           on ? { nameTenantId: tenant, nameGeneration: 1 } : {},
         );
+
         expect(response.status).toBe(401);
         expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
           p_tenant_id: null,
@@ -139,6 +156,7 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
   const { rebaseLocation } = await import("../../../packages/auth/front");
   const upstream = "https://admin.asymmetric.al";
   const origin = "https://ministry.example.org";
+
   const req = new NextRequest(upstream + "/account", {
     headers: {
       host: new URL(origin).host,
@@ -146,6 +164,7 @@ it("the admitted front keeps an expiry redirect on Core when the upstream is the
         "__Host-sb-local-db-auth-token.0=fixture; __Host-asym-session=fixture",
     },
   });
+
   const result = await gate(req, { nameTenantId: tenant, nameGeneration: 1 });
   expect(rebaseLocation(result, upstream, origin).headers.get("location")).toBe(
     upstream + "/login",
@@ -166,6 +185,7 @@ it.each([
       },
     }),
   );
+
   expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
     p_tenant_id: null,
     p_touch: false,
@@ -204,6 +224,7 @@ describe.each([
       "answers 503 SESSION_UNAVAILABLE on %s and admits nothing",
       async (path) => {
         failSessionCheck();
+
         const response = await gate(
           new NextRequest("http://admin.localhost" + path, {
             headers: {
@@ -212,6 +233,7 @@ describe.each([
             },
           }),
         );
+
         expect(session.rpc).toHaveBeenCalledWith("check_staff_session", {
           p_tenant_id: null,
           p_touch: expect.any(Boolean),

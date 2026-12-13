@@ -16,5 +16,6 @@ export {
  */
 export function documentStorageKey(base: string): string | null {
   const scope = getDocumentScope();
+
   return scope ? `${base}::${scope.userId}::${scope.tenantId}` : null;
 }

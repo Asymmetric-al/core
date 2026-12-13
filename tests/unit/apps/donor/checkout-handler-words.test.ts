@@ -48,6 +48,7 @@ const refused = (code: string, message: string, details?: string): Answer => ({
 function mount(c: Case) {
   const sendFirst = vi.fn(async () => ({ paymentIntentId: "pi_first1" }));
   const clientSecret = vi.fn(async () => "pi_first1_secret_abc");
+
   const rpc = vi.fn(async (fn: string) =>
     fn === "take_intake_attempt"
       ? (c.attempt ?? {
@@ -56,6 +57,7 @@ function mount(c: Case) {
         })
       : (c.begin ?? { data: OPEN, error: null }),
   );
+
   const deps: GuestIntakeDeps = {
     enabled: () => true,
     challengeSecret: () => "1x0000000000000000000000000000000AA",
@@ -66,6 +68,7 @@ function mount(c: Case) {
     resolveActor: async () => null,
     ...c.over,
   };
+
   return { handler: createGuestIntakeHandler(deps), sendFirst, clientSecret };
 }
 

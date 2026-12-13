@@ -74,6 +74,7 @@ export const EditorRoot = React.forwardRef<HTMLDivElement, RichTextEditorProps>(
       ],
       [placeholder, extraExtensions],
     );
+
     const lastSyncedValueRef = React.useRef(value);
     const editable = !disabled && !readOnly;
 
@@ -126,6 +127,7 @@ export const EditorRoot = React.forwardRef<HTMLDivElement, RichTextEditorProps>(
 
         editor.commands.clearContent(false);
         lastSyncedValueRef.current = value;
+
         return;
       }
 
@@ -184,6 +186,7 @@ export function EditorContent({
 }: Omit<React.ComponentProps<typeof TipTapEditorContent>, "editor">) {
   const ctx = useOptionalEditorContext();
   const editor = ctx?.editor ?? null;
+
   return (
     <TipTapEditorContent
       {...props}

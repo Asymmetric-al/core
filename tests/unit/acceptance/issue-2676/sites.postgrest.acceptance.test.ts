@@ -26,11 +26,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       membership = randomUUID(),
       site = randomUUID(),
       home = randomUUID();
+
     const host = `ready.${tenant}.example.org`;
     let db: pg.Client | undefined;
     let user: string | undefined;
     let token: string;
     let created: string | undefined;
+
     async function api(
       path: string,
       key: string,
@@ -50,8 +52,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         body: body ? JSON.stringify(body) : undefined,
       });
     }
+
     const rpc = (name: string, key: string, bearer: string, args: object) =>
       api(`rest/v1/rpc/${name}`, key, bearer, args);
+
     const args = (): Record<string, object> => ({
       create_site: { p_tenant_id: tenant, p_name: "Second Site" },
       set_site_status: {
@@ -74,27 +78,33 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         )
       )
         throw Error("A disposable local Supabase stack is required");
+
       const credentials = {
         email: `wp3-sites-${tenant}@example.test`,
         password: randomUUID(),
       };
+
       const signup = await api("auth/v1/admin/users", service, service, {
         ...credentials,
         email_confirm: true,
       });
+
       expect(signup.ok, `Auth fixture status: ${signup.status}`).toBe(true);
       user = (await signup.json()).id;
+
       const login = await api(
         "auth/v1/token?grant_type=password",
         anon,
         anon,
         credentials,
       );
+
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
       token = (await login.json()).access_token;
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants(id,name,slug) values ($1,'Sites fixture',$1::uuid::text)",
@@ -133,6 +143,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       try {
         if (db) {
           await db.query("begin");
+
           try {
             for (const table of [
               "private.domain_onboarding_enabled_tenants",
@@ -176,6 +187,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const lookup = await rpc("resolve_verified_host", anon!, anon!, {
         p_host: host.toUpperCase(),
       });
+
       expect(lookup.status).toBe(200);
       expect(await lookup.json()).toMatchObject([
         {
@@ -186,6 +198,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           is_home: false,
         },
       ]);
+
       for (const [name, body] of Object.entries(args())) {
         const response = await rpc(name, anon!, anon!, body);
         expect(response.status, name).not.toBe(200);
@@ -199,22 +212,26 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(response.status, name).not.toBe(200);
         expect((await response.json()).code, name).toBe("42501");
       }
+
       const grants = await db!.query(
         `select f.name, r.role_name, has_function_privilege(r.role_name, f.name::regprocedure, 'EXECUTE') as granted
            from unnest($1::text[]) f(name) cross join unnest(array['anon','service_role','authenticated']) r(role_name)
           order by 1, 2`,
         [COMMANDS.flatMap((fn) => [`public.${fn}`, `tenant_guard.${fn}`])],
       );
+
       expect(
         grants.rows.filter(
           (row) => row.granted !== (row.role_name === "authenticated"),
         ),
       ).toEqual([]);
+
       const lookupAcl = await db!.query(
         `select coalesce(array_agg(case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end order by case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end), '{}') as grantees
            from pg_proc p, aclexplode(p.proacl) a
           where p.oid = 'public.resolve_verified_host(text)'::regprocedure and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
       );
+
       expect(lookupAcl.rows[0]!.grantees).toEqual([
         "anon",
         "authenticated",
@@ -228,6 +245,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
            cross join unnest(array['USAGE','SELECT','UPDATE']) privilege
           where has_sequence_privilege(role_name,'public.site_domains_generation_seq',privilege)`,
       );
+
       expect(granted.rows).toEqual([]);
     });
 
@@ -248,11 +266,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             (table === "site_domains" || table === "sites")
           )
             continue;
+
           const response = await api(
             `rest/v1/${table}?select=tenant_id&tenant_id=eq.${tenant}`,
             key,
             bearer,
           );
+
           const body = await response.json();
           expect(response.status, `${label} ${table}`).not.toBe(200);
           expect(body.code, `${label} ${table}`).toBe("42501");
@@ -265,13 +285,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         service!,
         service!,
       );
+
       expect(granted.status).toBe(200);
+
       for (const columns of ["host", "*", "tenant_id,host"]) {
         const response = await api(
           `rest/v1/site_domains?select=${columns}&tenant_id=eq.${tenant}`,
           service!,
           service!,
         );
+
         expect(response.status, columns).not.toBe(200);
         expect((await response.json()).code, columns).toBe("42501");
       }
@@ -283,13 +306,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         service!,
         service!,
       );
+
       expect(granted.status).toBe(200);
+
       for (const columns of ["name", "*", "tenant_id,status"]) {
         const response = await api(
           `rest/v1/sites?select=${columns}&tenant_id=eq.${tenant}`,
           service!,
           service!,
         );
+
         expect(response.status, columns).not.toBe(200);
         expect((await response.json()).code, columns).toBe("42501");
       }
@@ -300,8 +326,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         const response = await rpc(name, anon!, token, args()[name]!);
         const body = await response.json();
         expect(response.status, `${name}: ${body?.message}`).toBe(200);
+
         return body;
       };
+
       const second = await call("create_site");
       expect(second).toMatchObject({
         tenant_id: tenant,
@@ -318,17 +346,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         tenant_id: tenant,
         display_name: "Renamed",
       });
+
       const designated = await rpc(
         "designate_home",
         anon!,
         token,
         args().designate_home!,
       );
+
       expect(designated.status).toBe(403);
       expect((await designated.json()).code).toBe("42501");
+
       const lookup = await rpc("resolve_verified_host", anon!, anon!, {
         p_host: host,
       });
+
       expect(lookup.status).toBe(200);
       expect(await lookup.json()).toMatchObject([
         { tenant_id: tenant, site_id: site, is_home: false },
@@ -343,9 +375,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     const tenant = randomUUID(),
       site = randomUUID(),
       homeRecord = randomUUID();
+
     const homeHost = `home.${tenant}.example.org`;
     const siteHost = `site.${tenant}.example.org`;
     let db: pg.Client | undefined;
+
     const homeRead = (host: string) =>
       fetch(`${url}/rest/v1/rpc/resolve_home_host`, {
         method: "POST",
@@ -371,6 +405,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants(id,name,slug) values ($1,'Home read fixture',$1::uuid::text)",
@@ -400,6 +435,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     afterAll(async () => {
       if (!db) return;
       await db.query("begin");
+
       try {
         for (const table of [
           "public.donor_portal_hosts",
@@ -434,6 +470,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                   where p.oid = 'public.resolve_home_host(text)'::regprocedure
                     and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner) g`,
       );
+
       expect(acl.rows[0]!.grantees).not.toContain("PUBLIC");
       expect(acl.rows[0]!.grantees).toEqual([
         "anon",
@@ -455,18 +492,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       otherSite = randomUUID(),
       otherHome = randomUUID(),
       forgedAssignment = randomUUID();
+
     const ENV_KEYS = [
       "NEXT_PUBLIC_SUPABASE_URL",
       "NEXT_PUBLIC_SUPABASE_ANON_KEY",
       "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     ] as const;
+
     const savedEnv: Partial<Record<(typeof ENV_KEYS)[number], string>> = {};
     let db: pg.Client | undefined;
     let user: string | undefined;
     let token = "";
     let forged = false;
     let unmock: (() => void) | undefined;
+
     type Handler = (request: Request) => Promise<Response>;
+
     let routes:
       | { read: Handler; create: Handler; status: Handler; brand: Handler }
       | undefined;
@@ -509,23 +550,29 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             : authFor(tenant, membership),
       }));
       unmock = () => vi.doUnmock("@asym/auth/context");
+
       const settings =
         await import("../../../../packages/api/src/admin/sites/settings");
+
       const status =
         await import("../../../../packages/api/src/admin/sites/status");
+
       const brand =
         await import("../../../../packages/api/src/admin/sites/brand");
+
       routes = {
         read: settings.GET as unknown as Handler,
         create: settings.POST as unknown as Handler,
         status: status.POST as unknown as Handler,
         brand: brand.POST as unknown as Handler,
       };
+
       return routes;
     }
 
     const routeRequest = async (path: string, body?: object) => {
       const { NextRequest } = await import("next/server");
+
       return new NextRequest(`http://localhost${path}`, {
         method: body ? "POST" : "GET",
         headers: {
@@ -576,6 +623,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         )
       )
         throw Error("A disposable local Supabase stack is required");
+
       const authApi = (path: string, key: string, body: object) =>
         fetch(`${url}/auth/v1/${path}`, {
           method: "POST",
@@ -586,26 +634,32 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
           body: JSON.stringify(body),
         });
+
       const credentials = {
         email: `wp3-site-settings-${tenant}@example.test`,
         password: randomUUID(),
       };
+
       const signup = await authApi("admin/users", service, {
         ...credentials,
         email_confirm: true,
       });
+
       expect(signup.ok, `Auth fixture status: ${signup.status}`).toBe(true);
       user = (await signup.json()).id;
+
       const login = await authApi(
         "token?grant_type=password",
         anon,
         credentials,
       );
+
       expect(login.ok, `Sign-in status: ${login.status}`).toBe(true);
       token = (await login.json()).access_token;
       db = new pg.Client({ connectionString: database });
       await db.connect();
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants(id,name,slug) values ($1,'Site settings fixture',$1::uuid::text),($2,'Site settings other',$2::uuid::text)",
@@ -633,6 +687,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         await db.query("rollback");
         throw error;
       }
+
       for (const key of ENV_KEYS) savedEnv[key] = process.env[key];
       process.env.NEXT_PUBLIC_SUPABASE_URL = url;
       process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = anon;
@@ -644,10 +699,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         if (savedEnv[key] === undefined) delete process.env[key];
         else process.env[key] = savedEnv[key];
       }
+
       unmock?.();
+
       try {
         if (db) {
           await db.query("begin");
+
           try {
             for (const table of [
               "public.audit_logs",
@@ -705,6 +763,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         ],
         brand: { display_name: "Settings brand" },
       });
+
       for (const [label, key] of [
         ["anon", anon!],
         ["service_role", service!],
@@ -726,9 +785,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       });
 
       const name = `Route Site ${randomUUID().slice(0, 8)}`;
+
       const created = await create(
         await routeRequest("/api/admin/sites", { name }),
       );
+
       const createdBody = await created.json();
       expect(created.status, JSON.stringify(createdBody)).toBe(201);
       const stored = (await sitesOf(tenant)).filter((row) => row.name === name);
@@ -737,12 +798,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(Object.keys(createdBody.site)).not.toContain("tenant_id");
 
       const before = await sitesOf(other);
+
       const foreign = await status(
         await routeRequest("/api/admin/sites/status", {
           siteId: otherSite,
           status: "inactive",
         }),
       );
+
       expect(foreign.status).toBe(404);
       expect((await foreign.json()).code).toBe("SITE_NOT_FOUND");
       expect(await sitesOf(other)).toEqual(before);
@@ -752,6 +815,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           displayName: "Renamed by route",
         }),
       );
+
       expect(renamed.status).toBe(200);
       expect(await renamed.json()).toEqual({
         brand: { display_name: "Renamed by route" },
@@ -768,6 +832,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("refuses a context forged to hold sites.manage in an organization where the person has no row, from the database, writing nothing", async () => {
       const { read, create } = await loadRoutes();
+
       const snapshotOther = async () => ({
         sites: await sitesOf(other),
         audits: (
@@ -777,18 +842,23 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           )
         ).rows[0]!.n,
       });
+
       const before = await snapshotOther();
       forged = true;
+
       try {
         const loaded = await read(await routeRequest("/api/admin/sites"));
         expect(loaded.status).toBe(403);
         expect((await loaded.json()).code).toBe("NOT_PERMITTED");
+
         const created = await create(
           await routeRequest("/api/admin/sites", { name: "Forged Site" }),
         );
+
         expect(created.status).toBe(403);
         expect((await created.json()).code).toBe("FORBIDDEN");
         expect(await snapshotOther()).toEqual(before);
+
         const direct = await fetch(url + "/rest/v1/rpc/create_site", {
           method: "POST",
           headers: {
@@ -803,11 +873,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             p_name: "Refused fixture",
           }),
         });
+
         expect(direct.status).toBe(403);
         expect(await direct.json()).toMatchObject({ code: "42501" });
       } finally {
         forged = false;
       }
+
       expect(await snapshotOther()).toEqual(before);
     });
   },

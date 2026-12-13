@@ -160,14 +160,18 @@ export function payloadSessionRoleIssueCodeOf(
   error: unknown,
 ): PayloadSessionRoleIssueCode | null {
   let current = error;
+
   for (let depth = 0; depth < 5 && current instanceof Error; depth += 1) {
     const { message } = current;
+
     const found = SESSION_ROLE_ISSUE_TEXT.find(([, text]) =>
       message.includes(text),
     );
+
     if (found) return found[0];
     current = current.cause;
   }
+
   return null;
 }
 
@@ -188,6 +192,7 @@ function readSessionRoles(
         ),
       PAYLOAD_SESSION_ROLE_CHECK_TIMEOUT_MS,
     );
+
     Promise.resolve()
       .then(() => client.query(PAYLOAD_SESSION_ROLE_QUERY))
       .then(
@@ -354,32 +359,40 @@ function resolveVerifiedDatabaseConnection(input: {
   if (input.ca === undefined || input.ca === "") {
     return { connectionString: input.connectionString };
   }
+
   const fail = (message: string): never => {
     throw new PayloadDatabaseConfigurationError({
       code: "supavisor-ssl-mode",
       message,
     });
   };
+
   if (!input.ca.trim()) {
     return fail(
       "PAYLOAD_DATABASE_SSL_CA must contain a non-empty CA certificate.",
     );
   }
+
   let url: URL;
+
   try {
     url = new URL(input.connectionString);
   } catch {
     return fail("Payload CA verification requires a valid Postgres URL.");
   }
+
   if (!["postgres:", "postgresql:"].includes(url.protocol)) {
     return fail("Payload CA verification requires a valid Postgres URL.");
   }
+
   const modes = url.searchParams.getAll("sslmode");
+
   if (modes.length !== 1 || modes[0] !== "verify-full") {
     return fail(
       "PAYLOAD_DATABASE_SSL_CA requires exactly one sslmode=verify-full.",
     );
   }
+
   for (const option of [
     "ssl",
     "sslrootcert",
@@ -393,9 +406,11 @@ function resolveVerifiedDatabaseConnection(input: {
       );
     }
   }
+
   // pg's URI SSL parsing replaces the entire ssl object. Remove the verified
   // mode after validation so it cannot discard the supplied CA.
   url.searchParams.delete("sslmode");
+
   return {
     connectionString: url.toString(),
     ssl: { ca: input.ca, rejectUnauthorized: true },
@@ -411,6 +426,7 @@ function resolvePayloadDatabasePoolOptions(input: {
   const configuredPoolMax = parsePayloadDatabasePoolMax(
     input.env.PAYLOAD_DATABASE_POOL_MAX,
   );
+
   const shouldBoundPool =
     configuredPoolMax !== null ||
     input.isProtectedDeployment ||
@@ -420,6 +436,7 @@ function resolvePayloadDatabasePoolOptions(input: {
     connectionString: input.connectionString,
     ca: input.env.PAYLOAD_DATABASE_SSL_CA,
   });
+
   if (!shouldBoundPool) {
     return connection;
   }
@@ -558,14 +575,18 @@ export function resolvePayloadDatabaseConfig(
   env: PayloadDatabaseEnv = process.env,
 ): PayloadDatabaseConfig {
   const selectedEnv = firstNonEmptyEnv(env);
+
   const connectionString =
     selectedEnv?.value ?? DEFAULT_LOCAL_PAYLOAD_DATABASE_URL;
+
   const source = selectedEnv?.key ?? "default-local";
   const host = getConnectionHost(connectionString);
   const sslModes = getConnectionSslModes(connectionString);
   const sslMode = sslModes.length === 1 ? (sslModes[0] ?? null) : null;
+
   const hasSingleVerifyFullSslMode =
     sslModes.length === 1 && sslModes[0] === "verify-full";
+
   const isDefaultLocal = !selectedEnv;
   const isDirectSupabaseHost = isDirectSupabaseDatabaseHost(host);
   const isLoopbackHost = isLoopbackDatabaseUrl(connectionString);
@@ -573,6 +594,7 @@ export function resolvePayloadDatabaseConfig(
   const isSupavisorPoolerDatabaseHost = isSupavisorPoolerHost(host);
   const isVercelRuntime = isVercelPayloadRuntime(env);
   const loginRole = getConnectionLoginRole(connectionString);
+
   const issue = getPayloadDatabaseConfigurationIssue({
     hasMigrationCredential: Boolean(
       env[PAYLOAD_MIGRATION_DATABASE_ENV_KEY]?.trim(),
@@ -588,12 +610,14 @@ export function resolvePayloadDatabaseConfig(
     hasVerifiedCa: Boolean(env.PAYLOAD_DATABASE_SSL_CA?.trim()),
     loginRole,
   });
+
   const pool = resolvePayloadDatabasePoolOptions({
     connectionString,
     env,
     isProtectedDeployment,
     isVercelRuntime,
   });
+
   const warning = combineWarnings(
     getPayloadDatabaseConfigurationWarning({
       isDefaultLocal,

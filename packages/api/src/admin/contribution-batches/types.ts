@@ -4,7 +4,9 @@ import type {
 } from "../contribution-operations/types";
 
 export type ContributionBatchRiskLevel = "low" | "high";
+
 export type ContributionBatchExecutionMode = "immediate" | "background";
+
 export type ContributionBatchStatus =
   | "running"
   | "complete"
@@ -35,6 +37,7 @@ export interface ContributionBatchApiResponse {
   };
   nextAction?: ContributionBatchNextAction | null;
 }
+
 export type ContributionBatchItemStatus = "succeeded" | "skipped" | "failed";
 
 export interface ContributionBatchRecord {

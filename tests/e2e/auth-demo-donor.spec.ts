@@ -8,6 +8,7 @@ test("donor demo login redirects and persists session", async ({ page }) => {
     roles?: Record<string, boolean>;
     availableRoles?: Record<string, boolean>;
   };
+
   const roles = payload.roles ?? payload.availableRoles ?? {};
   test.skip(!roles.donor, "Donor demo account is not configured.");
 

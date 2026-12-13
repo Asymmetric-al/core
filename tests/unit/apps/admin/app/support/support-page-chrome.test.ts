@@ -2,8 +2,10 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { expect, it } from "vitest";
+
 const source = (path: string) =>
   readFileSync(resolve("apps/admin/app/(app)/support", path), "utf8");
+
 it("keeps metadata in server route wrappers", () => {
   for (const route of [
     "page.tsx",
@@ -22,14 +24,17 @@ it("keeps metadata in server route wrappers", () => {
     expect(source(route)).toContain("export const metadata");
   }
 });
+
 it("loads the current compact four-metric inbox geometry", () => {
   expect(source("loading.tsx")).toContain("SupportInboxSkeleton");
+
   const skeleton = readFileSync(
     resolve(
       "apps/admin/features/support-hub/components/SupportInboxSkeleton.tsx",
     ),
     "utf8",
   );
+
   expect(skeleton).toContain('role="status"');
   expect(skeleton).toContain("length: 4");
   expect(skeleton).not.toContain("length: 6");
@@ -44,6 +49,7 @@ it("uses the settings navigation label as the page heading and leaves breadcrumb
     ),
     "utf8",
   );
+
   expect(shell).toContain("supportPageLabel(pathname)");
   expect(shell).toContain('title={section === "settings" ? leafLabel : title}');
   expect(shell).not.toContain("breadcrumbs=");
@@ -59,6 +65,7 @@ it("leaves ticket breadcrumbs to the app shell and keeps one section navigation 
   ]) {
     expect(source(route)).not.toContain("breadcrumbs=");
   }
+
   expect(
     source("tickets/[id]/page.tsx").match(/<SupportSubNav section="tickets"/g),
   ).toHaveLength(2);

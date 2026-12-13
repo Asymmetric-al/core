@@ -27,8 +27,10 @@ const PROTECTED = {
 
 async function loadWith(overrides: Record<string, string>) {
   vi.resetModules();
+
   for (const [key, value] of Object.entries({ ...PROTECTED, ...overrides }))
     vi.stubEnv(key, value);
+
   return import("../../../../packages/env/src/schema");
 }
 

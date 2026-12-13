@@ -22,6 +22,7 @@ const {
   sessionClient,
 } = vi.hoisted(() => {
   const rpcCalls: Array<{ name: string; params: Record<string, unknown> }> = [];
+
   return {
     AUTH_TENANT_ID: "11111111-1111-4111-8111-111111111111",
     AUTH_PROFILE_ID: "22222222-2222-4222-8222-222222222222",
@@ -33,6 +34,7 @@ const {
     sessionClient: {
       rpc: async (name: string, params: Record<string, unknown>) => {
         rpcCalls.push({ name, params });
+
         if (name === "save_crm_user_table_preference") {
           return {
             data: {
@@ -43,6 +45,7 @@ const {
             error: null,
           };
         }
+
         throw new Error(`Unexpected RPC: ${name}`);
       },
     },
@@ -66,6 +69,7 @@ vi.mock("@asym/database/supabase/admin", () => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async (scope: unknown) => {
     cookieClientScopes.push(scope);
+
     return sessionClient;
   },
 }));
@@ -73,12 +77,14 @@ vi.mock("@asym/database/supabase/server", () => ({
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (_url: string, _key: string, options: unknown) => {
     bearerClientOptions.push(options);
+
     return sessionClient;
   },
 }));
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@asym/auth/context")>();
+
   const auth = {
     isAuthenticated: true,
     userId: "user-1",
@@ -106,6 +112,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => {
       isTenantAdmin: true,
     },
   };
+
   return {
     ...actual,
     getAuthContext: async () => auth,
@@ -152,6 +159,7 @@ describe("admin/crm/table-preferences PUT handler", () => {
       "x-asym-tenant": "99999999-9999-4999-8999-999999999999",
       "x-asym-assignment": "88888888-8888-4888-8888-888888888888",
     };
+
     const resolved = {
       "x-asym-tenant": AUTH_TENANT_ID,
       "x-asym-assignment": AUTH_ASSIGNMENT_ID,
@@ -163,6 +171,7 @@ describe("admin/crm/table-preferences PUT handler", () => {
         forged,
       ),
     );
+
     expect(cookie.status).toBe(200);
     expect(cookieClientScopes).toEqual([
       { tenantId: AUTH_TENANT_ID, assignmentId: AUTH_ASSIGNMENT_ID },
@@ -174,6 +183,7 @@ describe("admin/crm/table-preferences PUT handler", () => {
         { ...forged, authorization: "Bearer caller-access-token" },
       ),
     );
+
     expect(bearer.status).toBe(200);
     expect(bearerClientOptions).toHaveLength(1);
     expect(bearerClientOptions[0]).toMatchObject({
@@ -210,6 +220,7 @@ describe("admin/crm/table-preferences PUT handler", () => {
     const payload = (await response.json()) as {
       user: { actionId: string | null };
     };
+
     expect(payload.user.actionId).toBe("resend_receipt");
     expect(bearerClientOptions).toEqual([]);
   });

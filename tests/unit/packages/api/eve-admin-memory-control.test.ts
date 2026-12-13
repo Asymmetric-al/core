@@ -5,9 +5,11 @@ import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 const appendMock = vi.fn();
 const loadEntryMock = vi.fn();
+
 vi.mock("../../../../packages/api/src/eve/audit/store", () => ({
   createEveAuditStore: () => ({ append: appendMock }),
 }));
+
 vi.mock("../../../../packages/api/src/eve/admin-memory/store", () => ({
   loadEveAdminMemoryEntryById: loadEntryMock,
 }));
@@ -53,9 +55,12 @@ describe("Eve admin-memory control", () => {
 
   it("audits an exclusion category without calling the persistence RPC or copying the value", async () => {
     const rpc = vi.fn();
+
     const { createEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
+
     const secret = "password: do-not-copy-me";
+
     const result = await createEveAdminMemory({
       auth,
       category: "preference",
@@ -64,6 +69,7 @@ describe("Eve admin-memory control", () => {
       source: "manual",
       supabaseAdmin: { rpc } as unknown as AdminSupabaseClient,
     });
+
     expect(result).toEqual({ stored: false, exclusions: ["credential"] });
     expect(rpc).not.toHaveBeenCalled();
     expect(JSON.stringify(appendMock.mock.calls)).not.toContain(secret);
@@ -81,8 +87,10 @@ describe("Eve admin-memory control", () => {
     const entry = { id: entryId, title: "Updates" };
     const rpc = vi.fn().mockResolvedValue({ data: entryId, error: null });
     loadEntryMock.mockResolvedValue(entry);
+
     const { createEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
+
     await expect(
       createEveAdminMemory({
         auth,
@@ -105,6 +113,7 @@ describe("Eve admin-memory control", () => {
 
   it("maps a database-only create exclusion sentinel to a rejected write", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+
     const { createEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
 
@@ -125,6 +134,7 @@ describe("Eve admin-memory control", () => {
     "rejects a bare %s before calling the create RPC and keeps it out of audit evidence",
     async (_label, candidate) => {
       const rpc = vi.fn();
+
       const { createEveAdminMemory } =
         await import("../../../../packages/api/src/eve/admin-memory/control");
 
@@ -151,6 +161,7 @@ describe("Eve admin-memory control", () => {
     const entry = { id: entryId, title: "Choice" };
     const rpc = vi.fn().mockResolvedValue({ data: 2, error: null });
     loadEntryMock.mockResolvedValue(entry);
+
     const { updateEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
 
@@ -176,6 +187,7 @@ describe("Eve admin-memory control", () => {
 
   it("maps a database-only update exclusion sentinel to a rejected write", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+
     const { updateEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
 
@@ -195,6 +207,7 @@ describe("Eve admin-memory control", () => {
 
   it("deletes memory through the tenant-bound RPC", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+
     const { deleteEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
 
@@ -217,6 +230,7 @@ describe("Eve admin-memory control", () => {
 
   it("sets auto-save through the tenant-bound RPC", async () => {
     const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+
     const { setEveAdminMemoryAutoSave } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
 
@@ -241,6 +255,7 @@ describe("Eve admin-memory control", () => {
     "rejects a bare %s before calling the update RPC and keeps it out of audit evidence",
     async (_label, candidate) => {
       const rpc = vi.fn();
+
       const { updateEveAdminMemory } =
         await import("../../../../packages/api/src/eve/admin-memory/control");
 
@@ -268,8 +283,10 @@ describe("Eve admin-memory control", () => {
       data: null,
       error: { message: "stale_eve_admin_memory" },
     });
+
     const { updateEveAdminMemory } =
       await import("../../../../packages/api/src/eve/admin-memory/control");
+
     await expect(
       updateEveAdminMemory({
         auth,

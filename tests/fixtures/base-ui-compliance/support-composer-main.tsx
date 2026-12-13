@@ -69,8 +69,11 @@ const client = new QueryClient({
     mutations: { retry: false },
   },
 });
+
 client.setQueryData(supportHubQueryKeys.agents, [agent]);
+
 client.setQueryData(supportHubQueryKeys.cannedResponses, []);
+
 client.setQueryData(
   supportHubQueryKeys.conversation(conversation.id),
   conversation,

@@ -24,6 +24,7 @@ const rows = [
     stagedGiftId: "00000000-0000-4000-8000-000000000102",
   }),
 ];
+
 const fetchBatch = vi.fn<typeof fetch>(
   () => new Promise<Response>(() => undefined),
 );
@@ -50,6 +51,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", fetchBatch);
   fetchBatch.mockClear();
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -69,14 +71,17 @@ describe("Contribution mobile card selection", () => {
         onSelectContribution={onOpen}
       />,
     );
+
     const first = await screen.findByRole("checkbox", {
       name: checkboxLabel(0),
       exact: true,
     });
+
     const second = screen.getByRole("checkbox", {
       name: checkboxLabel(1),
       exact: true,
     });
+
     expect(first.closest("button")).toBeNull();
     fireEvent.click(first);
     fireEvent.click(second);
@@ -91,10 +96,12 @@ describe("Contribution mobile card selection", () => {
         exact: true,
       }),
     );
+
     const dialog = await screen.findByRole("alertdialog", {
       name: "Send receipts?",
       exact: true,
     });
+
     expect(within(dialog).getByText(/2 selected contributions/)).toBeTruthy();
     expect(fetchBatch).not.toHaveBeenCalled();
     fireEvent.click(
@@ -118,6 +125,7 @@ describe("Contribution mobile card selection", () => {
 
   it("keeps selection tied to the stable record ID after reordered input and leaves detail navigation independent", async () => {
     const onOpen = vi.fn();
+
     const view = render(
       <ContributionsMainBody
         data={rows}
@@ -125,6 +133,7 @@ describe("Contribution mobile card selection", () => {
         onSelectContribution={onOpen}
       />,
     );
+
     fireEvent.click(
       await screen.findByRole("checkbox", {
         name: checkboxLabel(0),
@@ -138,10 +147,12 @@ describe("Contribution mobile card selection", () => {
         onSelectContribution={onOpen}
       />,
     );
+
     const first = screen.getByRole("checkbox", {
       name: checkboxLabel(0),
       exact: true,
     });
+
     expect(first.getAttribute("aria-checked")).toBe("true");
     expect(
       screen
@@ -168,9 +179,11 @@ describe("Contribution mobile card selection", () => {
         onSelectContribution={vi.fn()}
       />,
     );
+
     const primary = await screen.findByRole("button", {
       name: /Fixture Alpha.*General Fund/,
     });
+
     // The donor name, fund and status row share one content column, so the
     // badge starts on the same edge as the name instead of a guessed offset.
     const column = primary.closest<HTMLElement>('[data-slot="item-content"]');

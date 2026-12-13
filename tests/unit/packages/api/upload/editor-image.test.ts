@@ -14,14 +14,17 @@ const h = vi.hoisted(() => ({
   from: vi.fn(),
   upload: vi.fn(),
 }));
+
 vi.mock("../../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: h.issue,
   finalizeMediaUpload: h.finalize,
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock(
   "../../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -49,6 +52,7 @@ function ctx(role: string, isAuthenticated = true) {
           },
         ]
       : membershipsForRole(role, TENANT);
+
   return {
     userId: USER,
     tenantId: TENANT,
@@ -66,6 +70,7 @@ function staffRoleCtx(
 ): AuthModule.AuthContext {
   const assignmentId =
     options.assignmentId ?? "55555555-5555-4555-8555-555555555555";
+
   return {
     userId: USER,
     tenantId: TENANT,
@@ -118,7 +123,9 @@ function req(
     "file",
     new File([new Uint8Array(PNG)], "x.svg", { type: "image/png" }),
   );
+
   for (const [k, v] of Object.entries(fields)) form.set(k, v);
+
   return new Request("http://localhost/api/upload/editor-image", {
     method: "POST",
     headers: token ? { authorization: `Bearer ${token}` } : {},
@@ -212,9 +219,11 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
         token: "fixture",
       });
       h.finalize.mockResolvedValue({ id: asset, status: "ready" });
+
       const res = await adminPOST(
         req({ purpose, path: "ignored", bucket: "profiles" }),
       );
+
       expect(res.status).toBe(201);
       expect(await res.json()).toMatchObject({ url: `/api/media/${asset}` });
       expect(h.client).toHaveBeenCalledWith(
@@ -268,6 +277,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
 
   it("refuses an anonymous request with 401 before reading the multipart body", async () => {
     let bodyRead = false;
+
     const stream = new ReadableStream<Uint8Array>(
       {
         pull(controller) {
@@ -277,6 +287,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       },
       { highWaterMark: 0 },
     );
+
     const request = new Request("http://localhost/api/upload/editor-image", {
       method: "POST",
       headers: { "content-type": "multipart/form-data; boundary=x" },
@@ -297,6 +308,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
   it("refuses an ambiguous assignment with 401 before reading the multipart body", async () => {
     h.auth.mockResolvedValue(ambiguousCtx());
     let bodyRead = false;
+
     const stream = new ReadableStream<Uint8Array>(
       {
         pull(controller) {
@@ -306,6 +318,7 @@ describe("#2407a upload/editor-image handler (B), care purposes only since WP7 2
       },
       { highWaterMark: 0 },
     );
+
     const request = new Request("http://localhost/api/upload/editor-image", {
       method: "POST",
       headers: {

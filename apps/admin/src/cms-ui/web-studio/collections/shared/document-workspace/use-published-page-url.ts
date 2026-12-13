@@ -16,6 +16,7 @@ export function publishedPageURL(
   ) {
     return null;
   }
+
   return `https://${siteHost}${head.path}`;
 }
 

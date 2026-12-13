@@ -9,9 +9,11 @@ import { expect, test } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string;
 let javascript: string;
 let css: string;
@@ -73,15 +75,18 @@ for (const currency of ["USD", "CAD"]) {
     );
     await page.addStyleTag({ content: css });
     await page.addScriptTag({ content: javascript });
+
     const ticks = page.locator(
       ".recharts-yAxis-tick-labels .recharts-cartesian-axis-tick-value",
     );
+
     await expect(ticks.first()).toBeVisible();
     await expect
       .poll(() =>
         ticks.evaluateAll((nodes) =>
           nodes.every((node) => {
             const svg = node.closest("svg")!;
+
             return (
               node.getBoundingClientRect().left >=
               svg.getBoundingClientRect().left - 1
@@ -101,9 +106,11 @@ for (const width of [320, 768, 1280]) {
       }) => {
         const errors: string[] = [],
           requests: string[] = [];
+
         page.on("pageerror", (e) => errors.push(e.message));
         await page.route("**/*", (route) => {
           requests.push(route.request().url());
+
           return route.abort();
         });
         await page.setViewportSize({ width, height: 900 });
@@ -117,12 +124,14 @@ for (const width of [320, 768, 1280]) {
         await expect(page.locator(".recharts-bar-rectangle path")).toHaveCount(
           39,
         );
+
         const sizes = await page.locator("[data-chart]").evaluateAll((nodes) =>
           nodes.map((n) => {
             const r = n.getBoundingClientRect(),
               svg = n
                 .querySelector("svg.recharts-surface")!
                 .getBoundingClientRect();
+
             return {
               width: r.width,
               height: r.height,
@@ -131,21 +140,26 @@ for (const width of [320, 768, 1280]) {
             };
           }),
         );
+
         for (const size of sizes) {
           expect(size.width).toBeGreaterThan(0);
           expect(size.height).toBeGreaterThan(0);
           expect(Math.abs(size.width - size.svgWidth)).toBeLessThan(1.1);
           expect(Math.abs(size.height - size.svgHeight)).toBeLessThan(1.1);
         }
+
         // h-64, then sm:h-72.
         expect(sizes[3]!.height).toBe(width < 640 ? 256 : 288);
+
         const amountBoundaries = await page.locator("h3").evaluateAll((nodes) =>
           nodes.map((n) => {
             const text = document.createRange();
             text.selectNodeContents(n);
             const rect = text.getBoundingClientRect();
+
             const chart =
               n.parentElement!.parentElement!.nextElementSibling!.getBoundingClientRect();
+
             return {
               amount: n.textContent,
               right: rect.right,
@@ -153,14 +167,17 @@ for (const width of [320, 768, 1280]) {
             };
           }),
         );
+
         expect(amountBoundaries.map(({ amount }) => amount)).toEqual([
           // Amounts are stored in cents and shown in dollars.
           "$900719925.5k",
           "-$12,345,678.90",
           "$900719925.5k",
         ]);
+
         for (const amount of amountBoundaries)
           expect(amount.right).toBeLessThanOrEqual(amount.chartLeft + 1);
+
         const tickBounds = await page
           .getByTestId("breakdown")
           .locator(
@@ -172,6 +189,7 @@ for (const width of [320, 768, 1280]) {
                 svg = n
                   .closest("svg.recharts-surface")!
                   .getBoundingClientRect();
+
               return {
                 text: n.textContent,
                 left: r.left - svg.left,
@@ -181,7 +199,9 @@ for (const width of [320, 768, 1280]) {
               };
             }),
           );
+
         expect(tickBounds.length).toBeGreaterThan(0);
+
         for (const tick of tickBounds) {
           expect(
             tick.left,
@@ -189,18 +209,22 @@ for (const width of [320, 768, 1280]) {
           ).toBeGreaterThanOrEqual(0);
           expect(tick.right).toBeLessThanOrEqual(0);
         }
+
         const legendItems = page
           .getByTestId("breakdown")
           .locator(".recharts-legend-wrapper > div > div");
+
         await expect(legendItems).toHaveText([
           "Recurring",
           "One-time",
           "Offline",
         ]);
+
         const bar = page
           .getByTestId("breakdown")
           .locator(".recharts-bar-rectangle path")
           .first();
+
         await bar.hover();
         const tooltip = page.locator(".recharts-tooltip-wrapper");
         await expect(tooltip).toBeVisible();
@@ -212,19 +236,23 @@ for (const width of [320, 768, 1280]) {
         await expect(tooltip).toContainText("Offline");
         await expect(tooltip).toContainText("$0.25");
         await page.mouse.move(0, 0);
+
         // Screen readers get the values from a hidden table, so the plotted
         // area is hidden from them and holds no focus stop of its own.
         const plot = page
           .getByTestId("breakdown")
           .locator("svg.recharts-surface");
+
         await expect(plot).toHaveAttribute("aria-hidden", "true");
         await expect(plot).not.toHaveAttribute("tabindex");
         await expect(
           page.getByTestId("breakdown").getByRole("application"),
         ).toHaveCount(0);
+
         const table = page
           .getByTestId("breakdown")
           .getByRole("table", { name: /^Giving by month/ });
+
         await expect(table).toHaveCount(1);
         await expect(table.getByRole("row")).toHaveCount(14);
         expect(

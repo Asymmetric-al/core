@@ -19,10 +19,12 @@ const h = vi.hoisted(() => ({
   download: vi.fn(),
   toastError: vi.fn(),
 }));
+
 vi.mock("@asym/database/own-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/own-api")>()),
   ownApiDownload: h.download,
 }));
+
 vi.mock("sonner", () => ({ toast: { error: h.toastError } }));
 
 import { OwnApiDownloadError } from "../../../../packages/database/own-api";
@@ -31,6 +33,7 @@ import { useOwnApiDownload } from "../../../../packages/ui/hooks/use-own-api-dow
 
 function StatementButton() {
   const { download, buttonProps } = useOwnApiDownload();
+
   return (
     <Button
       {...buttonProps}
@@ -54,9 +57,11 @@ describe("useOwnApiDownload", () => {
       () => new Promise<void>((resolve) => (finish = resolve)),
     );
     render(<StatementButton />);
+
     const button = screen.getByRole("button", {
       name: "2026 giving statement",
     });
+
     button.focus();
 
     fireEvent.click(button);

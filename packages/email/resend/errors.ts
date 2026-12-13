@@ -69,6 +69,7 @@ export function extractResendErrorDetails(
 
   let retryAfter: number | undefined;
   const retryAfterValue = asNumber(errorLike.retryAfter);
+
   if (retryAfterValue !== null && retryAfterValue >= 0) {
     retryAfter = retryAfterValue;
   }
@@ -90,6 +91,7 @@ function getHeaderValue(headers: unknown, name: string): string | null {
   }
 
   const lowerName = name.toLowerCase();
+
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() !== lowerName) {
       continue;
@@ -108,6 +110,7 @@ export function extractRetryAfterFromThrown(
     const nested = extractRetryAfterSeconds(
       (error as { headers?: unknown }).headers,
     );
+
     if (nested !== undefined) {
       return nested;
     }
@@ -118,16 +121,19 @@ export function extractRetryAfterFromThrown(
 
 export function extractRetryAfterSeconds(headers: unknown): number | undefined {
   const retryAfter = getHeaderValue(headers, "retry-after");
+
   if (!retryAfter) {
     return undefined;
   }
 
   const seconds = asNumber(retryAfter);
+
   if (seconds !== null && seconds >= 0) {
     return seconds;
   }
 
   const dateMs = Date.parse(retryAfter);
+
   if (Number.isFinite(dateMs)) {
     return Math.max(0, Math.ceil((dateMs - Date.now()) / 1000));
   }
@@ -150,6 +156,7 @@ export function isRetryable(details: ResendErrorDetails): boolean {
   }
 
   const message = details.message.toLowerCase();
+
   if (
     message.includes("fetch failed") ||
     message.includes("network") ||
@@ -186,5 +193,6 @@ export function calculateResendRetryDelayMs(
   const exponential = RETRY_CONFIG.baseDelayMs * 2 ** attemptNumber;
   const cappedDelay = Math.min(RETRY_CONFIG.maxDelayMs, exponential);
   const jitter = cappedDelay * RETRY_CONFIG.jitterRatio * Math.random();
+
   return Math.min(RETRY_CONFIG.maxDelayMs, Math.round(cappedDelay + jitter));
 }

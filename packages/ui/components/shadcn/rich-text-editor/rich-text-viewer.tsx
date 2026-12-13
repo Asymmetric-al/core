@@ -18,25 +18,34 @@ import "./tiptap.css";
 function filterCareImages(node: JSONContent): JSONContent | null {
   if (node.type === "image") {
     const allowed = careImageSource(node.attrs?.src);
+
     if (!allowed) return null;
     const rawAttrs = node.attrs ?? {};
     const safeAttrs: Record<string, unknown> = { src: allowed };
+
     if (typeof rawAttrs.alt === "string") safeAttrs.alt = rawAttrs.alt;
+
     if (typeof rawAttrs.title === "string") safeAttrs.title = rawAttrs.title;
+
     if (rawAttrs.width !== undefined) {
       safeAttrs.width = normalizeImageWidth(rawAttrs.width);
     }
+
     return {
       ...node,
       attrs: safeAttrs,
     };
   }
+
   if (!Array.isArray(node.content)) return node;
   const nextContent: JSONContent[] = [];
+
   for (const child of node.content) {
     const filtered = filterCareImages(child);
+
     if (filtered) nextContent.push(filtered);
   }
+
   return { ...node, content: nextContent };
 }
 
@@ -59,11 +68,13 @@ export function RichTextViewer({
   imagePolicy = "default",
 }: RichTextViewerProps) {
   const content = React.useMemo(() => parseContent(value), [value]);
+
   const contentClassName = cn(
     "tiptap prose prose-sm max-w-none dark:prose-invert",
     size === "responsive" && "sm:prose-base",
     className,
   );
+
   const renderedContent = React.useMemo(() => {
     if (typeof content !== "object") {
       return null;

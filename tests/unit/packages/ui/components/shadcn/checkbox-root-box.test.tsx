@@ -11,7 +11,9 @@ function rootOf(name: string) {
   const root = screen
     .getByRole("checkbox", { name })
     .closest<HTMLElement>('[data-slot="checkbox"]');
+
   expect(root).not.toBeNull();
+
   return root!;
 }
 

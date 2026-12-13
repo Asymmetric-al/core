@@ -30,6 +30,7 @@ let directory: string;
 let source: string;
 let recorder: string;
 let record: string;
+
 beforeAll(() => {
   directory = mkdtempSync(join(root, ".tmp-quality-tsrs-"));
   source = join(directory, "promise.ts");
@@ -79,12 +80,15 @@ beforeAll(() => {
   );
   record = join(directory, "backend-calls.jsonl");
   writeFileSync(record, "");
+
   const recordingScript = join(
     root,
     "tests/fixtures/quality/record-backend.cjs",
   );
+
   let target = join(directory, "record-backend.cjs");
   recorder = target;
+
   if (process.platform === "win32") {
     const modules = join(directory, "node_modules");
     target = join(modules, "tsrs/bin/tsrs-lint");
@@ -97,6 +101,7 @@ beforeAll(() => {
       join(dirname(recorder), "tsrs-lint.bunx"),
     );
   }
+
   copyFileSync(recordingScript, target);
   chmodSync(target, 0o755);
   writeFileSync(
@@ -104,6 +109,7 @@ beforeAll(() => {
     JSON.stringify({ backend: realBackend, record }),
   );
 });
+
 afterAll(() => removeFixture(root, directory));
 
 const locations = [
@@ -111,6 +117,7 @@ const locations = [
   { name: "workspace", cwd: join(root, "apps/factory-console") },
   { name: "outside repository", cwd: tmpdir() },
 ];
+
 it.each(locations)(
   "reports the typed finding from $name",
   { timeout },
@@ -124,43 +131,51 @@ it.each(locations)(
       ],
       cwd,
     );
+
     expect(result.status, result.output).toBe(1);
     expect(JSON.parse(result.stdout).diagnostics).toContainEqual(
       expect.objectContaining({ code: rule }),
     );
   },
 );
+
 it.each(locations)(
   "records the real backend invocation from $name",
   { timeout },
   ({ cwd }) => {
     const previous = readFileSync(record, "utf8").length;
+
     const result = invoke(
       ["--typed", "--format", "json", source],
       cwd,
       launcher,
       recorder,
     );
+
     expect(result.status, result.output).toBe(1);
     expect(JSON.parse(result.stdout).diagnostics).toContainEqual(
       expect.objectContaining({ code: rule }),
     );
+
     const calls = readFileSync(record, "utf8")
       .slice(previous)
       .trim()
       .split("\n");
+
     expect(calls.map((line) => JSON.parse(line))).toContainEqual({
       args: expect.arrayContaining(["headless"]),
       fast: "0",
     });
   },
 );
+
 it(
   "reports a narrowing cast and a cast from any without asking for a comment",
   { timeout },
   () => {
     vi.stubEnv("CORE_LINT_AUDIT_PENDING", "1");
     let result: ReturnType<typeof invoke>;
+
     try {
       result = invoke([
         "--typed",
@@ -171,28 +186,35 @@ it(
     } finally {
       vi.unstubAllEnvs();
     }
+
     expect(result).toMatchObject({ status: 1 });
     const parsed: unknown = JSON.parse(result.stdout);
+
     const cast = (line: number) => ({
       code: "typescript(no-unsafe-type-assertion)",
       labels: [{ span: { line } }],
     });
+
     expect(parsed).toMatchObject({ diagnostics: [cast(1), cast(2)] });
   },
 );
+
 it(
   "reports a void of a call that returns nothing and a void of a value, but not a void of a promise",
   { timeout },
   () => {
     const meaninglessVoid = "typescript(no-meaningless-void-operator)";
+
     const result = invoke([
       "--typed",
       "--format",
       "json",
       join(directory, "voids.ts"),
     ]);
+
     expect(result).toMatchObject({ status: 1 });
     const parsed: unknown = JSON.parse(result.stdout);
+
     const report = z
       .object({
         diagnostics: z.array(
@@ -203,20 +225,24 @@ it(
         ),
       })
       .parse(parsed);
+
     const lines = report.diagnostics
       .filter(({ code }) => code === meaninglessVoid)
       .map(({ labels }) => labels.map(({ span }) => span.line));
+
     expect(lines).toHaveLength(2);
     expect(lines).toContainEqual([2]);
     expect(lines).toContainEqual([6]);
   },
 );
+
 it("does not report the typed rule without --typed", { timeout }, () => {
   const result = invoke(["--format", "json", source]);
   expect(result.status, result.output).toBe(0);
   expect(JSON.parse(result.stdout)).toMatchObject({ number_of_files: 1 });
   expect(result.stdout).not.toContain(rule);
 });
+
 it(
   "treats a rejected tsconfig as a tool failure even alongside a finding",
   { timeout },
@@ -239,6 +265,7 @@ it(
     expect(result.status, result.output).toBe(2);
   },
 );
+
 it(
   "keeps JS rules and the bundled plugin active without TS rules or ESLint suppressions",
   { timeout },
@@ -249,6 +276,7 @@ it(
       "json",
       join(directory, "plain.js"),
     ]);
+
     expect(result.status, result.output).toBe(1);
     expect(JSON.parse(result.stdout).diagnostics).toEqual(
       expect.arrayContaining([
@@ -259,6 +287,7 @@ it(
     expect(result.stdout).not.toContain(rule);
   },
 );
+
 it("reports an absent selected backend as tool failure", { timeout }, () => {
   const result = invoke(
     ["--typed", source],
@@ -266,9 +295,11 @@ it("reports an absent selected backend as tool failure", { timeout }, () => {
     launcher,
     join(directory, "absent-tsrs-lint"),
   );
+
   expect(result.status, result.output).toBe(2);
   expect(result.output).toContain("absent-tsrs-lint");
 });
+
 it(
   "preserves a started backend's failure instead of counting a finding",
   { timeout },
@@ -279,11 +310,13 @@ it(
       launcher,
       process.execPath,
     );
+
     expect(result.status, result.output).toBe(2);
     expect(result.output).toContain("Error running type-aware linter");
     expect(result.output).not.toContain("Oxlint failed");
   },
 );
+
 it.each([
   { name: "text", format: [] },
   { name: "JSON", format: ["--format", "json"] },
@@ -297,11 +330,13 @@ it.each([
       launcher,
       process.execPath,
     );
+
     expect(result.status, result.output).toBe(2);
     expect(result.output).toContain("Error running type-aware linter");
     expect(result.output).not.toContain("Oxlint failed");
   },
 );
+
 const backendFailures = [
   'Error running type-aware linter: "exit status: signal: 9 (SIGKILL)"',
   "Failed to find type-aware linter executable: OXLINT_TSGOLINT_PATH points to '/missing/tsrs-lint' which does not exist",
@@ -319,6 +354,7 @@ const backendFailures = [
   "Failed to join stdout processing thread",
   "Failed to find tsgolint executable. Go profiling requires the `oxlint-tsgolint` package.",
 ];
+
 it.each(
   backendFailures.flatMap((message) => [
     { line: message, form: "bare" },
@@ -330,6 +366,7 @@ it.each(
     expect(toolFailure.test(`${line}\n`)).toBe(true);
   },
 );
+
 const findingReport = (line: string) =>
   [
     "  x eslint(no-debugger): `debugger` statement is not allowed",
@@ -338,14 +375,17 @@ const findingReport = (line: string) =>
     "   : ^^^^^^^^^",
     "   `----",
   ].join("\n");
+
 it("matches a backend failure printed beside a finding as a tool failure", () => {
   const output = [
     findingReport(" 1 | debugger;"),
     'Error running type-aware linter: "exit status: exit status: 1"',
     "Found 0 warnings and 1 error.",
   ].join("\n");
+
   expect(toolFailure.test(output)).toBe(true);
 });
+
 it("does not match a backend message quoted in a source snippet", () => {
   const output = [
     findingReport(
@@ -353,17 +393,21 @@ it("does not match a backend message quoted in a source snippet", () => {
     ),
     "Found 0 warnings and 1 error.",
   ].join("\n");
+
   expect(toolFailure.test(output)).toBe(false);
 });
+
 it("runs the pinned TSRS version", { timeout }, () => {
   const result = spawnSync(
     join(root, "node_modules/.bin", bin("tsrs")),
     ["--version"],
     { encoding: "utf8", shell: false, timeout: timeout - 10_000 },
   );
+
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toMatch(/\btsrs 7\.1\.0-beta\.tsrs7\b/);
 });
+
 it("has no alternate type-aware backend installed", { timeout }, () => {
   for (const name of ["oxlint-tsgolint", "@oxlint-tsgolint"])
     expect(existsSync(join(root, "node_modules", name))).toBe(false);

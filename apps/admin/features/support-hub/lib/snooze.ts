@@ -28,6 +28,7 @@ export function resolveSnoozeUntil(
   now: Date | string,
 ): Date {
   const from = toDate(now);
+
   switch (key) {
     case "in-1-hour":
       return new Date(from.getTime() + HOUR_MS);
@@ -44,6 +45,7 @@ export function resolveSnoozeUntil(
       return new Date(from.getTime() + 7 * DAY_MS);
     default: {
       const exhaustive: never = key;
+
       return exhaustive;
     }
   }
@@ -69,19 +71,25 @@ export function formatSnoozeTime(
   now: Date | string,
 ): string {
   const wake = toDate(target);
+
   const time = new Intl.DateTimeFormat(undefined, {
     hour: "numeric",
     minute: "2-digit",
   }).format(wake);
+
   const days = Math.round(
     (startOfLocalDay(wake) - startOfLocalDay(toDate(now))) / DAY_MS,
   );
+
   if (days === 0) return `Today, ${time}`;
+
   if (days === 1) return `Tomorrow, ${time}`;
+
   const day = new Intl.DateTimeFormat(undefined, {
     weekday: "short",
     month: "short",
     day: "numeric",
   }).format(wake);
+
   return `${day}, ${time}`;
 }

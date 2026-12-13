@@ -28,12 +28,14 @@ const NAME_GEN = "x-asym-name-generation";
 const CLAIM = "x-asym-scope-generation";
 
 let nextId = 0xa00;
+
 function row(
   tenant: string,
   role: "donor" | "missionary" | "staff",
   staffRole: string | null = null,
 ) {
   nextId += 1;
+
   return {
     id: `00000000-0000-4000-8000-${nextId.toString(16).padStart(12, "0")}`,
     user_id: USER,
@@ -44,6 +46,7 @@ function row(
     updated_at: "2026-11-26T09:00:00.000000+00:00",
   };
 }
+
 const P_DEV_A = row(TA, "staff", "development");
 const P_FIN_A = row(TA, "staff", "finance");
 const P_DEV_B = row(TB, "staff", "development");
@@ -55,11 +58,14 @@ type Answer = { data: unknown; error: unknown };
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -81,6 +87,7 @@ function sessionClient() {
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return {
           data: { user: state.userId ? { id: state.userId } : null },
           error: null,
@@ -89,6 +96,7 @@ function sessionClient() {
     },
     from: (table: string) => {
       if (table !== "profiles") throw new Error(table);
+
       return {
         select: () => ({
           eq: () => ({
@@ -100,6 +108,7 @@ function sessionClient() {
     rpc: async (fn: string) => {
       if (fn !== "current_user_assignments") throw new Error(fn);
       state.rowReads += 1;
+
       return { data: state.rows, error: null };
     },
   };
@@ -112,6 +121,7 @@ function chain(): unknown {
         return (resolve: (value: unknown) => void) =>
           resolve({ data: [], error: null, count: 0 });
       }
+
       return (..._args: unknown[]) => {
         if (
           typeof key === "string" &&
@@ -119,6 +129,7 @@ function chain(): unknown {
         ) {
           state.writes.push(key);
         }
+
         return chain();
       };
     },
@@ -132,35 +143,43 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => sessionClient(),
   parseCookieHeader: () => [],
 }));
+
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: { p_host: string }) => {
       if (fn !== "resolve_verified_host") throw new Error(fn);
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host);
+
       return { abortSignal: () => Promise.resolve(answer) };
     },
   }),
 }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({ getAll: () => [], get: () => undefined }),
   headers: async () => new Headers(),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: chain(), error: null }),
 }));
+
 vi.mock("next/cache", () => ({ revalidateTag: vi.fn(), updateTag: vi.fn() }));
 
 const adminModule = await import("../../../apps/admin/proxy");
 const missionaryModule = await import("../../../apps/missionary/proxy");
 const donorModule = await import("../../../apps/donor/proxy");
 const locations = await import("../../../packages/api/src/admin/locations");
+
 const followerRequests =
   await import("../../../packages/api/src/follower-requests");
+
 const posts = await import("../../../packages/api/src/posts");
 
 function home(
@@ -190,6 +209,7 @@ const ADMIN_INTERNAL = "http://localhost:25361";
 const MISSIONARY_INTERNAL = "http://localhost:25362";
 
 type App = "admin" | "missionary";
+
 type Init = {
   method?: string;
   headers?: Record<string, string>;
@@ -219,6 +239,7 @@ async function stamped(app: App, path: string, init: Init = {}) {
   selectApp(app);
   const stamp = await signFrontStamp(ORIGIN, `/${app}`, keys[app]);
   const internal = internalOf(app);
+
   const request = new NextRequest(`${internal}/${app}${path}`, {
     ...init,
     headers: {
@@ -229,6 +250,7 @@ async function stamped(app: App, path: string, init: Init = {}) {
     },
     nextConfig: { basePath: `/${app}` },
   });
+
   return proxyOf(app)(request);
 }
 
@@ -240,16 +262,21 @@ function forwardedHeaders(response: Response): Headers {
   const names = (response.headers.get("x-middleware-override-headers") ?? "")
     .split(",")
     .filter(Boolean);
+
   const headers = new Headers();
+
   for (const name of names) {
     const value = forwarded(response, name);
+
     if (value !== null) headers.set(name, value);
   }
+
   return headers;
 }
 
 function handed(response: Response, url: string, init: Init = {}) {
   expect(response.headers.get("x-middleware-next")).toBe("1");
+
   return new NextRequest(url, {
     method: init.method,
     body: init.body,
@@ -323,16 +350,19 @@ describe.each([
       "%s: no lookup, no trusted generation, and a client's copy of it is removed",
       async (app) => {
         state.userId = null;
+
         for (const path of ["/login", "/api/x"]) {
           const request = new NextRequest(`${internalOf(app)}${path}`, {
             headers: CLIENT,
           });
+
           const response = await proxyOf(app)(request);
           expect(forwarded(response, NAME_GEN), path).toBeNull();
           expect(forwarded(response, CLAIM), path).toBe(
             path === "/api/x" ? "6" : null,
           );
         }
+
         expect(state.lookups).toEqual([]);
       },
     );
@@ -344,9 +374,11 @@ describe.each([
       "%s %s: the proxy answers no configuration redirect (guard)",
       async (app, path) => {
         state.userId = null;
+
         const response = await proxyOf(app)(
           new NextRequest(`${internalOf(app)}${path}`),
         );
+
         expect(response.status).not.toBe(308);
         expect(response.headers.get("location") ?? "").not.toMatch(/\/feed$/);
         expect(

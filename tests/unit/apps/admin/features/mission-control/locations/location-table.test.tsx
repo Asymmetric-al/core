@@ -98,9 +98,11 @@ describe("Locations list", () => {
       <LocationTable data={LOCATIONS} onEdit={vi.fn()} onDelete={vi.fn()} />,
     );
     const grid = screen.getByRole("table");
+
     for (const header of ["Location", "Type", "Status", "Last updated"]) {
       expect(within(grid).getByText(header)).toBeTruthy();
     }
+
     expect(within(grid).getByText("Amazon Medical Center")).toBeTruthy();
     expect(within(grid).getByText("-3.1000, -60.0200")).toBeTruthy();
     expect(within(grid).getByText("Project")).toBeTruthy();
@@ -196,6 +198,7 @@ describe("Locations list", () => {
       { target: { value: "project" } },
     );
     const grid = screen.getByRole("table");
+
     for (let n = 1; n <= 7; n += 1) {
       expect(within(grid).getByText(`Clinic ${n}`)).toBeTruthy();
     }
@@ -205,6 +208,7 @@ describe("Locations list", () => {
     const view = render(
       <LocationTable data={MANY} onEdit={vi.fn()} onDelete={vi.fn()} />,
     );
+
     fireEvent.click(screen.getByRole("button", { name: "Go to page 2" }));
     view.rerender(
       <LocationTable
@@ -269,15 +273,18 @@ describe("Locations list", () => {
           onDelete={vi.fn()}
         />,
       );
+
       const order = () =>
         screen
           .getAllByRole("button", {
             name: /^(Amazon Medical Center|Nairobi team house)$/,
           })
           .map((button) => button.textContent);
+
       expect(order()).toEqual(["Amazon Medical Center", "Nairobi team house"]);
 
       fireEvent.click(screen.getByRole("combobox", { name: "Sort locations" }));
+
       for (const label of [
         "Location: A–Z",
         "Location: Z–A",
@@ -290,9 +297,11 @@ describe("Locations list", () => {
       ]) {
         expect(await screen.findByRole("option", { name: label })).toBeTruthy();
       }
+
       const newest = screen.getByRole("option", {
         name: "Last updated: newest",
       });
+
       fireEvent.pointerDown(newest, { pointerType: "mouse" });
       fireEvent.click(newest);
       expect(order()).toEqual(["Nairobi team house", "Amazon Medical Center"]);

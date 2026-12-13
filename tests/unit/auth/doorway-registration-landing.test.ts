@@ -19,6 +19,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -29,6 +30,7 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   openProtectedLanding: h.open,
   confirmProtectedLanding: h.confirm,
@@ -36,10 +38,12 @@ vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   consumeProtectedLanding: h.consume,
   advanceLoginLinkEpoch: h.advance,
 }));
+
 vi.mock("../../../packages/api/src/auth/auth-links", () => ({
   redeemProviderToken: h.redeem,
   visitorForwardingFetch: () => undefined,
 }));
+
 vi.mock(
   "../../../packages/api/src/identity/sign-in-limits",
   async (importActual) => ({
@@ -56,6 +60,7 @@ import {
 
 const TENANT = "1f1e2d3c-4b5a-4968-8776-655443322110";
 const SELECTOR = "s".repeat(43);
+
 const USER = {
   id: "2d4c6b8a-0f1e-4d3c-9b2a-1e0f9d8c7b6a",
   aud: "authenticated",
@@ -65,7 +70,9 @@ const USER = {
   user_metadata: {},
   created_at: "2026-11-01T00:00:00Z",
 };
+
 const HASH = "pkce_7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
+
 const LINK = {
   tenantId: TENANT,
   nameGeneration: 7,
@@ -73,11 +80,14 @@ const LINK = {
   kind: "registration",
   selector: SELECTOR,
 };
+
 const WEAK = "a refused phrase";
 const STRONG = "a far stronger phrase";
 const now = () => Math.floor(Date.now() / 1000);
+
 const part = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
+
 const jwt = (method: string) =>
   [
     part({ alg: "HS256", typ: "JWT" }),
@@ -104,36 +114,48 @@ function provider(
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
+
       const call = {
         method: init?.method ?? "GET",
         url,
         body: String(init?.body ?? ""),
         auth: new Headers(init?.headers).get("authorization") ?? "",
       };
+
       calls.push(call);
+
       if (url.endsWith("/auth/v1/user") && call.method === "GET")
         return Response.json(USER);
+
       if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
         const typed = (JSON.parse(call.body) as { password: string }).password;
         h.timeline.push(
           typed === WEAK || typed === STRONG ? `save:${typed}` : "save:unkept",
         );
+
         if (refuse.includes(typed))
           return Response.json(
             { code: 422, error_code: "weak_password", msg: "weak" },
             { status: 422 },
           );
+
         if (options.down?.includes(typed))
           return Response.json({}, { status: 503 });
+
         return Response.json(USER);
       }
+
       if (url.includes("/auth/v1/logout")) {
         h.timeline.push("end");
+
         return new Response(null, { status: 204 });
       }
+
       if (url.includes("grant_type=password")) {
         h.timeline.push("sign-in");
+
         if (options.signInDown) return Response.json({}, { status: 503 });
+
         return Response.json({
           access_token: jwt("password"),
           token_type: "bearer",
@@ -143,9 +165,11 @@ function provider(
           user: USER,
         });
       }
+
       return Response.json({}, { status: 404 });
     }),
   );
+
   return calls;
 }
 
@@ -168,17 +192,22 @@ function context(landingId: string) {
 
 const form = (password: string) =>
   new URLSearchParams({ step: "password", password });
+
 const producer = () => doorwayProducer("registration")!;
+
 const authCookies = () =>
   Array.from(h.jar.keys()).filter((name) => /auth-token/.test(name));
+
 const authSetCookies = (response: Response) =>
   response.headers
     .getSetCookie()
     .filter((cookie) => /^sb-.*auth-token/.test(cookie));
+
 const landingCleared = (response: Response) =>
   response.headers
     .getSetCookie()
     .some((cookie) => cookie.startsWith("asym_landing=;"));
+
 const saves = (calls: Call[]) =>
   calls
     .filter((call) => call.method === "PUT")
@@ -189,6 +218,7 @@ beforeEach(() => {
   vi.stubEnv("CORE_APP_BASE_PATH", "");
   h.jar.clear();
   h.timeline.length = 0;
+
   for (const fn of [
     h.open,
     h.confirm,
@@ -201,10 +231,12 @@ beforeEach(() => {
     fn.mockReset();
   h.confirm.mockImplementation(async () => {
     h.timeline.push("confirm");
+
     return true;
   });
   h.consume.mockImplementation(async () => {
     h.timeline.push("use");
+
     return true;
   });
   h.stash.mockResolvedValue(true);
@@ -216,6 +248,7 @@ beforeEach(() => {
     userId: USER.id,
   });
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -325,7 +358,9 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
             failures -= 1;
             throw new Error("database");
           }
+
           written = sealed;
+
           return true;
         },
       );
@@ -388,7 +423,9 @@ describe("AL-2671 N4 2c item zero: the landing step around the password save", (
           failures -= 1;
           throw new Error("database");
         }
+
         written = sealed;
+
         return true;
       },
     );

@@ -49,6 +49,7 @@ import {
 } from "../../../packages/ui/components/shadcn/sheet";
 import { TooltipProvider } from "../../../packages/ui/components/shadcn/tooltip";
 import { EmailStudioProviderStatus } from "../../../packages/ui/components/studio/EmailStudioProviderStatus";
+
 export function DisplayContracts() {
   return (
     <section aria-label="Display primitives">

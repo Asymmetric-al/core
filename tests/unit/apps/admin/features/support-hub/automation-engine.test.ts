@@ -102,6 +102,7 @@ describe("evaluateSupportAutomationRule", () => {
       buildRule({ enabled: false }),
       { conversation: BASE_CONVERSATION },
     );
+
     expect(result.matches).toBe(false);
     expect(result.plannedActions).toEqual([]);
   });
@@ -116,6 +117,7 @@ describe("evaluateSupportAutomationRule", () => {
       }),
       { conversation: BASE_CONVERSATION },
     );
+
     expect(result.matches).toBe(true);
     expect(result.reasons).toHaveLength(2);
     expect(result.reasons.every((reason) => reason.length > 0)).toBe(true);
@@ -128,6 +130,7 @@ describe("evaluateSupportAutomationRule", () => {
       }),
       { conversation: BASE_CONVERSATION },
     );
+
     expect(result.matches).toBe(false);
     expect(result.plannedActions).toEqual([]);
   });
@@ -140,6 +143,7 @@ describe("evaluateSupportAutomationRule", () => {
       }),
       { conversation: BASE_CONVERSATION, message: MESSAGE },
     );
+
     expect(result.matches).toBe(true);
   });
 
@@ -155,6 +159,7 @@ describe("evaluateSupportAutomationRule", () => {
       }),
       { conversation: BASE_CONVERSATION },
     );
+
     expect(result.plannedActions.map((action) => action.kind)).toEqual([
       "assign_agent",
       "set_priority",

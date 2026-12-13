@@ -13,6 +13,7 @@ function createSingleChainMock<T>(result: {
   const from = vi.fn().mockReturnValue(query);
   const rpc = vi.fn();
   const supabase = { from, rpc } as never;
+
   return { supabase, from, select, eq, rpc };
 }
 
@@ -29,6 +30,7 @@ describe("api/profile/queries", () => {
       data: { id: "profile-1", tenant_id: "tenant-1" },
       error: null,
     };
+
     const mock = createSingleChainMock(result);
 
     const response = await findFullProfileById(mock.supabase, "profile-1");

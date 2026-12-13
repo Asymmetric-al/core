@@ -27,6 +27,7 @@ import {
 afterAll(removeTempDirs);
 
 const output = (r: RunResult) => `${r.stdout}\n${r.stderr}`;
+
 const why = (r: RunResult) =>
   `status=${r.status} signal=${r.signal}\nstdout:\n${r.stdout.slice(-1500)}\nstderr:\n${r.stderr.slice(-1500)}`;
 
@@ -126,6 +127,7 @@ const MIXED: Record<string, Fixture> = {
   },
   campaigns: { status: 200, rows: [{ goal_amount: 500, current_amount: 300 }] },
 };
+
 const MIXED_LINES = [
   "donations.amount: YES | samples=2 | min=1000 median=1000 max=2599 | decimals=0 nonHundredMultiples=1",
   "  -> Found integer values not divisible by 100 (e.g. 2599), which strongly suggests cents.",
@@ -207,6 +209,7 @@ describe.each(PRESENT_CASES)(
       const authLines = lines(r.stdout).filter((l) =>
         /^auth key in use/i.test(l),
       );
+
       for (const l of authLines)
         expect(l, why(r)).toBe(`Auth key in use: ${KEY_VAR}`);
     });

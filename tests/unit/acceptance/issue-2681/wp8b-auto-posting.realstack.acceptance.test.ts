@@ -77,6 +77,7 @@ describe.skipIf(!ADMIN_URL)(
       const adminA = await staff(db, fx.A, "admin");
       const adminB = await staff(db, fx.B, "admin");
       const financeA = await staff(db, fx.A, "finance");
+
       return { fx, adminA, adminB, financeA };
     }
 
@@ -101,6 +102,7 @@ describe.skipIf(!ADMIN_URL)(
       const intake = await giftIntake(db, side, options);
       const paid = await pay(db, intake);
       const gift = (await giftOf(db, intake.donationId))!;
+
       return { intake, paid, id: gift.id as string };
     }
 
@@ -112,6 +114,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, "service_role");
       const answer = await attempt(db, sql, params);
       await role(db, null);
+
       return answer;
     }
 
@@ -125,15 +128,18 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT d.id FROM public.money_due_work($1) AS d WHERE d.kind = 'auto_post'",
         [limit],
       );
+
       if (!listed.ok)
         throw new Error(
           `money_due_work refused: ${listed.code} ${listed.message}`,
         );
+
       return listed.rows.map((r) => r.id as string);
     }
 
     async function postedOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT p.id, p.posted_by_mode, p.posted_by_user_id, p.posted_by_assignment_id,
@@ -147,6 +153,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function stateOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT status, review_reason, updated_at::text AS updated_at FROM public.staged_gifts WHERE id = $1",
@@ -157,6 +164,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function approve(finance: Staff, giftId: string) {
       const rev = (await stateOf(giftId)).updated_at as string;
+
       return asCaller(
         db,
         finance,
@@ -180,6 +188,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function partyOf(missionaryId: string) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT party_id FROM public.missionaries WHERE id = $1",
@@ -210,29 +219,36 @@ describe.skipIf(!ADMIN_URL)(
       if (kind === "name_mismatch") {
         const email = uniqueEmail("mismatch");
         await existingDonor(db, side, { name: "Ann Lee", email });
+
         return paidGift(side, {
           contact: { email, first: "Bob", last: "Lee" },
         });
       }
+
       if (kind === "possible_duplicate") {
         await existingDonor(db, side, {
           name: "Ann Lee",
           email: uniqueEmail("twin"),
           address: TWIN_ADDRESS,
         });
+
         return paidGift(side, {
           contact: { first: "Ann", last: "Lee", address: OWN_ADDRESS },
         });
       }
+
       if (kind === "large_gift") {
         await setThreshold(db, side, 1000);
+
         return paidGift(side, { lines: [{ amount: 5000 }] });
       }
+
       const w = await worker(
         db,
         side,
         kind === "high_risk_worker" ? "high_risk" : "restricted",
       );
+
       return paidGift(side, { lines: [{ missionary: w, amount: 3000 }] });
     }
 
@@ -249,6 +265,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function workerFund(side: Side, missionaryId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `INSERT INTO public.funds (tenant_id, legal_entity_id, name, missionary_id, public_visibility)
@@ -260,6 +277,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function postedLinesOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT l.fund_id, l.missionary_id, l.amount::int AS amount
@@ -282,6 +300,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function factsOf(giftId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT f.lines_snapshot
@@ -298,6 +317,7 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA } = await world();
         expect(await setting(adminA, true)).toBe(2);
         const w = await worker(db, fx.A, "standard");
+
         const { id } = await paidGift(fx.A, {
           lines: [{ amount: 4000 }, { missionary: w, amount: 2000 }],
         });
@@ -415,6 +435,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT tenant_guard.auto_post_staged_gift($1::uuid, $2::uuid) AS r",
           [fx.B.tenant, a.id],
         );
+
         expect(crossed).toMatchObject({ ok: false, code: "42501" });
         expect(await postedOf(a.id)).toEqual([]);
 
@@ -472,9 +493,11 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA } = await world();
         await setting(adminA, true);
         const w = await worker(db, fx.A, "restricted");
+
         const restricted = await paidGift(fx.A, {
           lines: [{ missionary: w, amount: 2700 }],
         });
+
         const large = await heldGift(fx.A, "large_gift");
 
         await setLevel(adminA, w, "standard");
@@ -496,12 +519,15 @@ describe.skipIf(!ADMIN_URL)(
         await setting(adminA, true);
         const w = await worker(db, fx.A, "standard");
         const wBackstop = await worker(db, fx.A, "standard");
+
         const restricted = await paidGift(fx.A, {
           lines: [{ amount: 1000 }, { missionary: w, amount: 2500 }],
         });
+
         const backstop = await paidGift(fx.A, {
           lines: [{ missionary: wBackstop, amount: 2100 }],
         });
+
         const large = await paidGift(fx.A, { lines: [{ amount: 9000 }] });
         expect(await holdsOf(db, restricted.id)).toEqual([]);
         expect(await holdsOf(db, backstop.id)).toEqual([]);
@@ -514,6 +540,7 @@ describe.skipIf(!ADMIN_URL)(
           db,
           restricted.id,
         );
+
         expect(immediateOthers).toEqual([]);
         expect(immediateHold).toMatchObject({
           reason: "restricted_worker",
@@ -548,10 +575,12 @@ describe.skipIf(!ADMIN_URL)(
           details: { missionary_ids: [w] },
           resolved_at: null,
         });
+
         const [backstopHold, ...backstopOthers] = await holdsOf(
           db,
           backstop.id,
         );
+
         expect(backstopOthers).toEqual([]);
         expect(backstopHold).toMatchObject({
           reason: "restricted_worker",
@@ -564,6 +593,7 @@ describe.skipIf(!ADMIN_URL)(
           currency: "usd",
           threshold_cents: 5000,
         });
+
         for (const id of [restricted.id, backstop.id, large.id])
           expect(await stateOf(id)).toMatchObject({
             status: "needs_review",
@@ -573,6 +603,7 @@ describe.skipIf(!ADMIN_URL)(
         await setLevel(adminA, w, "standard");
         await setLevel(adminA, wBackstop, "standard");
         await setThreshold(db, fx.A, 1_000_000);
+
         for (const id of [restricted.id, backstop.id, large.id]) {
           expect(await outcome(id)).toMatchObject({
             outcome: "held",
@@ -590,15 +621,18 @@ describe.skipIf(!ADMIN_URL)(
         await setting(adminA, true);
         const w = await worker(db, fx.A, "standard");
         const fund = await workerFund(fx.A, w);
+
         const throughFund = await paidGift(fx.A, {
           lines: [{ amount: 1000 }, { fund, amount: 2600 }],
         });
+
         const bothForms = await paidGift(fx.A, {
           lines: [
             { fund, amount: 1500 },
             { missionary: w, amount: 900 },
           ],
         });
+
         for (const { id } of [throughFund, bothForms]) {
           expect(await holdsOf(db, id)).toEqual([]);
           expect(await due(500)).toContain(id);
@@ -643,13 +677,16 @@ describe.skipIf(!ADMIN_URL)(
         const general = await orgFund(adminA, fx.A, "General Fund");
         const closing = await orgFund(adminA, fx.A, "Closing Fund");
         const hiding = await orgFund(adminA, fx.A, "Hiding Fund");
+
         const gifts = [
           { fund: own, amount: 2600 },
           { fund: general, amount: 2700 },
           { fund: closing, amount: 2800 },
           { fund: hiding, amount: 2900 },
         ];
+
         const staged = [];
+
         for (const line of gifts)
           staged.push({ line, gift: await paidGift(fx.A, { lines: [line] }) });
         outcomeOf(
@@ -692,6 +729,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const reserved = await paidGift(fx.A, { lines: [{ amount: 2200 }] });
         await role(db, null);
+
         const reservation = (
           await db.query(
             `INSERT INTO public.contribution_refund_attempts
@@ -702,6 +740,7 @@ describe.skipIf(!ADMIN_URL)(
         ).rows[0].id as string;
 
         const disputed = await paidGift(fx.A, { lines: [{ amount: 2300 }] });
+
         const dispute = await storeEvent(db, fx.A, {
           type: "charge.dispute.created",
           payload: (e) => ({
@@ -720,6 +759,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         const deferred = await paidGift(fx.A, { lines: [{ amount: 2400 }] });
+
         const refund = await storeEvent(db, fx.A, {
           type: "charge.refunded",
           payload: (e) => ({
@@ -737,6 +777,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           }),
         });
+
         const claimed = await claimEvent(db, refund.id);
         expect(
           outcomeOf(
@@ -753,7 +794,9 @@ describe.skipIf(!ADMIN_URL)(
           [disputed.id, "deferred_event"],
           [deferred.id, "deferred_event"],
         ] as const;
+
         const listed = await due(500);
+
         for (const [id, on] of waiting) {
           expect(await outcome(id)).toMatchObject({
             outcome: "waiting",
@@ -793,6 +836,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const relisted = await due(500);
+
         for (const [id] of waiting) {
           expect(relisted).toContain(id);
           expect(await outcome(id)).toMatchObject({ outcome: "posted" });
@@ -807,6 +851,7 @@ describe.skipIf(!ADMIN_URL)(
         const reserved = await paidGift(fx.A, { lines: [{ amount: 6000 }] });
         expect(await holdsOf(db, reserved.id)).toEqual([]);
         await role(db, null);
+
         const reservation = (
           await db.query(
             `INSERT INTO public.contribution_refund_attempts
@@ -815,6 +860,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, reserved.intake.donationId, `refund:${randomUUID()}`],
           )
         ).rows[0].id as string;
+
         await setThreshold(db, fx.A, 5000);
 
         expect(await outcome(reserved.id)).toMatchObject({
@@ -851,6 +897,7 @@ describe.skipIf(!ADMIN_URL)(
         const { fx, adminA } = await world();
         await setting(adminA, true);
         const gifts: string[] = [];
+
         for (const [i, amount] of [1100, 1200, 1300].entries()) {
           const g = await paidGift(fx.A, { lines: [{ amount }] });
           await age(g.id, i);
@@ -858,6 +905,7 @@ describe.skipIf(!ADMIN_URL)(
         }
 
         expect(await due(2)).toEqual([gifts[0], gifts[1]]);
+
         for (const id of [gifts[0]!, gifts[1]!])
           expect(await outcome(id)).toMatchObject({ outcome: "posted" });
 
@@ -880,9 +928,11 @@ describe.skipIf(!ADMIN_URL)(
         const toGeneral = await paidGift(fx.A, {
           lines: [{ fund: general, amount: 3000 }],
         });
+
         const toClosed = await paidGift(fx.A, {
           lines: [{ fund: closing, amount: 3100 }],
         });
+
         outcomeOf(
           await asCaller(
             db,
@@ -891,12 +941,15 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, closing],
           ),
         );
+
         const withFee = await paidGift(fx.A, {
           lines: [{ amount: 3000 }, { fund: fee, fee: true, amount: 120 }],
         });
+
         const partlyRefunded = await paidGift(fx.A, {
           lines: [{ amount: 3200 }],
         });
+
         await replica(
           db,
           "UPDATE public.donations SET refund_amount = 500 WHERE id = $1",
@@ -938,6 +991,7 @@ describe.skipIf(!ADMIN_URL)(
         async function inSavepoint<T>(fn: () => Promise<T>) {
           await role(db, null);
           await db.query("SAVEPOINT auto_posting_parity");
+
           try {
             return await fn();
           } finally {
@@ -949,16 +1003,20 @@ describe.skipIf(!ADMIN_URL)(
         for (const c of cases) {
           const byPerson = await inSavepoint(async () => {
             const a = await approve(financeA, c.id);
+
             return { posted: a.ok, facts: await factsOf(c.id) };
           });
+
           const byWorker = await inSavepoint(async () => {
             const w = await autoPost(c.id);
+
             return {
               posted: w.ok && (w.rows[0]!.r as Outcome).outcome === "posted",
               answer: w.ok ? (w.rows[0]!.r as Outcome) : null,
               facts: await factsOf(c.id),
             };
           });
+
           expect({ case: c.label, person: byPerson.posted }).toEqual({
             case: c.label,
             person: c.posts,
@@ -971,16 +1029,19 @@ describe.skipIf(!ADMIN_URL)(
             case: c.label,
             facts: byPerson.facts,
           });
+
           if (!c.posts)
             expect(byWorker.answer).toMatchObject({
               outcome: "refused",
               refusal: "staged_gift_refunded_or_closed",
             });
         }
+
         expect(
           (
             (await inSavepoint(async () => {
               await outcome(toGeneral.id);
+
               return factsOf(toGeneral.id);
             })) as Array<Array<Record<string, unknown>>>
           )[0]![0],

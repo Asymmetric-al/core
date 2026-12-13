@@ -17,7 +17,9 @@ describe("UI SDK real-app specs", () => {
     const scripts = (
       JSON.parse(read("package.json")) as { scripts: Record<string, string> }
     ).scripts;
+
     const script = scripts["test:e2e:ui-sdk-real-apps"] ?? "";
+
     for (const spec of SPECS) expect(script, spec).toContain(spec);
     expect(script).toMatch(/^UI_SDK_REAL_APPS_REQUIRED=1 /);
   });
@@ -28,11 +30,13 @@ describe("UI SDK real-app specs", () => {
       expect(source, spec).toContain(
         'import { skipUnlessRequired } from "./ui-sdk-real-apps-required";',
       );
+
       // The server check lives in a requireApp-style helper that runs before
       // any test; nothing in it may skip without the helper.
       const start = source.search(
         /async function require(App|MissionControl)\(/,
       );
+
       expect(start, spec).toBeGreaterThan(-1);
       const end = source.indexOf("\n}\n", start);
       const check = source.slice(start, end);

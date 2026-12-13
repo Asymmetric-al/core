@@ -41,7 +41,9 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const json = (file: string) =>
   JSON.parse(readFileSync(file, "utf8")) as unknown;
+
 type Failure = { code: string; table?: string; function?: string };
+
 /** Every function this suite plants is named acc2674_*. */
 const planted = (failures: Failure[]) =>
   failures
@@ -51,8 +53,10 @@ const planted = (failures: Failure[]) =>
 
 const DEF = (schema: string, name: string, extra = "set search_path = ''") =>
   `create function ${schema}.${name}() returns int language sql security definer ${extra} as 'select 1';`;
+
 const REVOKE = (fn: string) =>
   `revoke all on function ${fn} from public, anon, authenticated, service_role;`;
+
 /** A tenant_guard human entry point with the given PL/pgSQL block, owned by the guard. */
 const HUMAN_BLOCK = (name: string, block: string) =>
   `create function tenant_guard.${name}(p_tenant_id uuid) returns jsonb language plpgsql security definer set search_path = '' as $$ ${block} $$;
@@ -60,8 +64,10 @@ const HUMAN_BLOCK = (name: string, block: string) =>
    grant create on schema tenant_guard to tenant_guard;
    alter function tenant_guard.${name}(uuid) owner to tenant_guard;
    revoke create on schema tenant_guard from tenant_guard;`;
+
 const HUMAN = (name: string, body: string) =>
   HUMAN_BLOCK(name, `begin ${body} return '{}'::jsonb; end`);
+
 const PREAMBLE = "perform tenant_guard.begin_human_command(p_tenant_id);";
 
 const CASES: [string, string, string[], unknown?][] = [
@@ -344,12 +350,15 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
     allowlist = json(ANON_DEFINER_ALLOWLIST_PATH),
   ) {
     await db.query("begin");
+
     try {
       if (sql) await db.query(sql);
       const r = await queryTenantRlsCatalog(db);
+
       const snapshot = JSON.parse(
         Object.values(r.rows[0] as object)[0] as string,
       );
+
       // Amended by AL-2675 (WP2b, second release; record D-18): the gate
       // reads a fourth list, the reviewed policy exceptions, as its runner
       // does, so each case still sees exactly the violations it plants.
@@ -392,8 +401,10 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
                   and (p.prosrc || coalesce(pg_get_function_sqlbody(p.oid), '')) ~* '(tenant_guard|platform)'), '{}') bodies
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace`,
     );
+
     const CALL =
       /(?:^|[^A-Za-z0-9_$."])"?(?:tenant_guard|platform)"?\s*\.\s*"?[a-z_][a-z0-9_$]*"?\s*\(/i;
+
     return {
       human: rows[0].human as number,
       platform: rows[0].platform as number,
@@ -424,6 +435,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
   /* Council round 3, lens 1 A4: the counts match code, not comments. Amended under D-18 (AL-2681, TP2 section 11, ruling W8-R36): acc2674_calls_worker takes no tenant parameter and forwards the tenant it reads from a stored row, the one shape the worker-wrapper checks accept, so it still tests comment-dot wrapper counting. */
   it("counts a function that calls into a command schema as a wrapper, and not one that names it only in a comment", async () => {
     await db.query("begin");
+
     try {
       const before = await ownCounts();
       await db.query(
@@ -439,6 +451,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
       const after = await ownCounts();
       expect(after.wrappers).toBe(before.wrappers + 1);
       const r = await queryTenantRlsCatalog(db);
+
       const gate = evaluateTenantRlsCatalog(
         JSON.parse(Object.values(r.rows[0] as object)[0] as string),
         json(TENANT_RLS_EXCEPTIONS_PATH),
@@ -450,6 +463,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         undefined,
         json(SESSION_CLAIM_REVIEW_PATH),
       );
+
       expect(gate.failures).toEqual([]);
       expect(gate.counts.wrappers).toBe(after.wrappers);
     } finally {
@@ -511,6 +525,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
             }
           : json(ANON_DEFINER_ALLOWLIST_PATH),
       );
+
       if (expected.length) expect(planted(r.failures)).toEqual(expected);
       else
         expect(
@@ -535,6 +550,7 @@ describe.skipIf(!ADMIN_URL)("AL-2674 catalog gate (real stack)", () => {
         ],
       },
     );
+
     expect(r.failures).toEqual([]);
     expect(r.counts.anonAllowed).toBe(13);
   });

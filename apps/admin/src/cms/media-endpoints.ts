@@ -47,6 +47,7 @@ type Parsed<T> = { ok: true; value: T } | { ok: false; response: Response };
 
 async function openSession(req: PayloadRequest) {
   const session = await openCoreSession(req);
+
   if (session) return session;
   markWebStudioRefusal(req, "no_session");
   throw new Forbidden(req.t);
@@ -58,6 +59,7 @@ async function readBody<T>(
 ): Promise<Parsed<T>> {
   try {
     const raw = await ensureJsonBody(req as unknown as Request);
+
     return { ok: true, value: schema.parse(raw) };
   } catch (error) {
     if (error instanceof ApiHttpError && error.status === 415) {
@@ -66,6 +68,7 @@ async function readBody<T>(
         response: json({ errors: [{ message: error.message }] }, 415),
       };
     }
+
     return {
       ok: false,
       response: json({ error: "Invalid request body" }, 400),
@@ -79,27 +82,33 @@ export const webStudioMediaRegisterEndpoint: Endpoint = {
   handler: async (req): Promise<Response> => {
     const actor = requireEditingActor(req);
     const body = await readBody(req, registerSchema);
+
     if (!body.ok) return body.response;
     const session = await openSession(req);
     const custody = await readMediaCustody(session, body.value.assetId);
+
     if (custody.kind === "unreadable") {
       return json({ error: UNREADABLE_MESSAGE }, 503);
     }
+
     if (custody.kind === "missing") {
       return json(
         { error: "No file with this id is in this organization." },
         404,
       );
     }
+
     if (custody.asset.status === "uploading") {
       return json({ error: "The file has not finished uploading." }, 409);
     }
+
     if (custody.asset.status !== "ready") {
       return json(
         { error: "No file with this id is in this organization." },
         404,
       );
     }
+
     try {
       const doc = await registerMediaRecord(req.payload, {
         id: custody.asset.id,
@@ -108,6 +117,7 @@ export const webStudioMediaRegisterEndpoint: Endpoint = {
         credit: body.value.credit,
         folder: body.value.folder,
       });
+
       return json({ id: String(doc.id) });
     } catch (error) {
       if (isAnotherOrganizationRefusal(error)) {
@@ -116,6 +126,7 @@ export const webStudioMediaRegisterEndpoint: Endpoint = {
           409,
         );
       }
+
       throw error;
     }
   },
@@ -127,20 +138,25 @@ export const webStudioMediaRemoveEndpoint: Endpoint = {
   handler: async (req): Promise<Response> => {
     const actor = requireEditingActor(req);
     const body = await readBody(req, removeSchema);
+
     if (!body.ok) return body.response;
     const session = await openSession(req);
     const custody = await readMediaCustody(session, body.value.assetId);
+
     if (custody.kind === "unreadable") {
       return json({ error: UNREADABLE_MESSAGE }, 503);
     }
+
     if (custody.kind === "found" && custody.asset.status !== "deleted") {
       return json({ error: "Delete the stored file first." }, 409);
     }
+
     try {
       await deleteMediaRecord(req.payload, body.value.assetId, actor.tenantId);
     } catch (error) {
       if (!isAnotherOrganizationRefusal(error)) throw error;
     }
+
     return json({ id: body.value.assetId });
   },
 };

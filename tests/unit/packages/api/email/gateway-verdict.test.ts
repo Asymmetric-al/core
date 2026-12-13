@@ -51,6 +51,7 @@ function deliverWith(
 ) {
   const logs: Array<Record<string, unknown>> = [];
   const world = { logs, gift: () => undefined };
+
   const client: MailRpcClient = {
     rpc: async (name: string, args: Record<string, unknown>) =>
       name === "mail_delivery_settle_anchored" && settled
@@ -60,7 +61,9 @@ function deliverWith(
             error: { code: "42883", message: name },
           }),
   };
+
   const sendEmail = vi.fn().mockResolvedValue(result);
+
   return {
     client,
     logs,
@@ -102,6 +105,7 @@ it.each([
       error_message: errorMessage,
       current_claim: false,
     });
+
     expect(await mail.run()).toMatchObject({
       status,
       errorCode,
@@ -110,11 +114,13 @@ it.each([
     });
   },
 );
+
 it("refuses a Unicode recipient domain at the gateway before opening a delivery", async () => {
   const mail = deliverWith(ended(422), {
     ...submission,
     recipient: { ...submission.recipient, email: "reader@bücher.de" },
   });
+
   expect(await mail.run()).toMatchObject({
     status: "not_sent",
     errorCode: "recipient_invalid",
@@ -148,6 +154,7 @@ describe("AL-2681 P3b: a provider 408 is a call with no answer, never a refusal"
 
 describe("mail delivery opening", () => {
   const open = "mail_delivery_open_anchored";
+
   const sent: EmailSendResult = {
     success: true,
     messageId: "accepted",
@@ -157,10 +164,12 @@ describe("mail delivery opening", () => {
 
   it("opens the identical submission after a database deadlock and calls the sender once", async () => {
     const mail = deliverWith(sent);
+
     const rpc = vi.spyOn(mail.client, "rpc").mockResolvedValueOnce({
       data: null,
       error: { code: "40P01", message: "opening deadlocked" },
     });
+
     await expect(mail.run()).resolves.toMatchObject({
       status: "sent",
       messageId: "accepted",
@@ -186,12 +195,14 @@ describe("mail delivery opening", () => {
     async (_case, codes) => {
       const mail = deliverWith(sent);
       const rpc = vi.spyOn(mail.client, "rpc");
+
       for (const [index, code] of codes.entries()) {
         rpc.mockResolvedValueOnce({
           data: null,
           error: { code, message: `open ${index + 1} failed` },
         });
       }
+
       await expect(mail.run()).rejects.toMatchObject({
         code: codes.at(-1),
         message: `open ${codes.length} failed`,

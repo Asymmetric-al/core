@@ -16,6 +16,7 @@ vi.mock(
     ),
   }),
 );
+
 // Payload-backed per-user lists have their own test file.
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/dashboard/your-documents",
@@ -25,6 +26,7 @@ vi.mock(
     ),
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: ({ href, ...props }: React.ComponentProps<"a">) => (
     <a href={href} {...props} />
@@ -34,6 +36,7 @@ vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
 afterEach(cleanup);
 
 type CountArgs = { collection: string; where?: unknown };
+
 type FindArgs = { collection: string };
 
 function fakePayload({
@@ -55,31 +58,39 @@ function fakePayload({
     navigation: 1,
     media: 6,
   };
+
   const updated: Record<string, string> = {
     pages: "2026-11-07T21:06:00.000Z",
     navigation: "2026-11-07T22:30:00.000Z",
     media: "2026-11-01T09:00:00.000Z",
   };
+
   const titleFields: Record<string, string> = {
     pages: "title",
     navigation: "label",
     media: "alt",
   };
+
   return {
     logger: { error: vi.fn() },
     count: vi.fn(async ({ collection, where }: CountArgs) => {
       if (collection === failCountFor) throw new Error("database down");
+
       if (where && collection === failDraftCountFor) {
         throw new Error("draft count down");
       }
+
       return { totalDocs: where ? 1 : (totals[collection] ?? 0) };
     }),
     find: vi.fn(async ({ collection }: FindArgs) => {
       if (failRecentFor === "all" || failRecentFor.includes(collection)) {
         throw new Error("recent documents unavailable");
       }
+
       const updatedAt = updated[collection];
+
       if (!updatedAt) return { docs: [] };
+
       return {
         docs: [
           {
@@ -93,12 +104,14 @@ function fakePayload({
     }),
     findVersions: vi.fn(async ({ where }: { where: unknown }) => {
       if (failVersions) throw new Error("versions down");
+
       const ids =
         (
           where as {
             and: Array<{ parent?: { in?: string[] } }>;
           }
         ).and.find((clause) => clause.parent)?.parent?.in ?? [];
+
       return {
         docs: ids
           .filter((id) => publishedParents.includes(id))
@@ -123,6 +136,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
   it("counts every native collection through tenant-scoped Local API reads", async () => {
     const payload = fakePayload();
     const req = { user: { id: 1 } };
+
     const data = await loadWebStudioDashboardData({
       payload: payload as never,
       req: req as never,
@@ -141,15 +155,18 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
     const pages = data.groups
       .flatMap((group) => group.collections)
       .find((collection) => collection.slug === "pages");
+
     expect(pages).toMatchObject({
       title: "Pages",
       href: "/web-studio/collections/pages",
       total: 14,
       drafts: 1,
     });
+
     const media = data.groups
       .flatMap((group) => group.collections)
       .find((collection) => collection.slug === "media");
+
     expect(media).toMatchObject({ total: 6, drafts: null });
 
     expect(data.recent.map((doc) => doc.title)).toEqual([
@@ -171,6 +188,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
 
   it("lists no administration, whatever the reader may read", async () => {
     const payload = fakePayload();
+
     const data = await loadWebStudioDashboardData({
       payload: payload as never,
       req: { user: { id: 1 } } as never,
@@ -181,6 +199,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
         },
       } as never,
     });
+
     expect(Object.keys(data).sort()).toEqual([
       "groups",
       "recent",
@@ -194,17 +213,20 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
   it("marks a live document with a newer draft as changed, like the lists", async () => {
     const payload = fakePayload({ publishedParents: ["pages-1"] });
     const req = { user: { id: 1 } };
+
     const data = await loadWebStudioDashboardData({
       payload: payload as never,
       req: req as never,
       permissions: { collections: {} } as never,
     });
+
     expect(
       data.recent.find((doc) => doc.collectionSlug === "pages"),
     ).toMatchObject({ status: "changed" });
     expect(
       data.recent.find((doc) => doc.collectionSlug === "navigation"),
     ).toMatchObject({ status: null });
+
     for (const call of payload.findVersions.mock.calls) {
       expect(call[0]).toMatchObject({ overrideAccess: false, req });
     }
@@ -219,6 +241,7 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       req: { user: { id: 1 } } as never,
       permissions: { collections: {} } as never,
     });
+
     expect(
       data.recent.find((doc) => doc.collectionSlug === "pages"),
     ).toMatchObject({ status: "unknown" });
@@ -234,9 +257,11 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
         req: { user: { id: 1 } } as never,
         permissions: { collections: {} } as never,
       });
+
       expect(data.recentFailedCollections).toBeGreaterThan(0);
       render(<WebStudioDashboard data={data} />);
       expect(screen.queryByText("No documents yet")).toBeNull();
+
       if (failRecentFor === "all") {
         expect(data.recent).toEqual([]);
         expect(
@@ -256,11 +281,13 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
   it("shows the true empty state only after successful recent reads", async () => {
     const payload = fakePayload();
     payload.find.mockResolvedValue({ docs: [] });
+
     const data = await loadWebStudioDashboardData({
       payload: payload as never,
       req: {} as never,
       permissions: undefined,
     });
+
     expect(data.recentFailedCollections).toBe(0);
     render(<WebStudioDashboard data={data} />);
     expect(screen.getByText("No documents yet")).toBeTruthy();
@@ -272,9 +299,11 @@ describe("loadWebStudioDashboardData (D-18: WP6 part 2b leaves pages, navigation
       req: { user: { id: 1 } } as never,
       permissions: { collections: {} } as never,
     });
+
     const pages = data.groups
       .flatMap((group) => group.collections)
       .find((collection) => collection.slug === "pages");
+
     expect(pages).toMatchObject({ total: null, drafts: null });
   });
 });
@@ -358,9 +387,11 @@ describe("WebStudioDashboard (D-18: WP6 part 2b starts every page from New page 
       screen.getByRole("heading", { level: 1, name: "Web Studio" }),
     ).toBeTruthy();
     const create = screen.getByRole("region", { name: "Create" });
+
     const hrefs = within(create)
       .getAllByRole("link")
       .map((link) => link.getAttribute("href"));
+
     expect(hrefs).toEqual(
       expect.arrayContaining([
         "/web-studio/pages/new-from-template",
@@ -436,11 +467,13 @@ describe("WebStudioDashboard (D-18: WP6 part 2b starts every page from New page 
     // screen reader order is the visual order: on wide screens recent work
     // is one column (left) and the directory the next (right).
     const layout = directory.parentElement!;
+
     for (const element of layout.querySelectorAll("*")) {
       expect(String(element.getAttribute("class") ?? "")).not.toMatch(
         /(?:^|\s)(?:\S+:)?(?:col-start|row-start|col-end|row-end|order)-/,
       );
     }
+
     expect(layout.className).not.toMatch(/(?:^|\s)(?:\S+:)?order-/);
     const column = yours.parentElement!;
     expect(column.contains(recent)).toBe(true);
@@ -465,12 +498,15 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
       req,
       permissions: { collections: {} } as never,
     });
+
     const calls = [
       ...payload.count.mock.calls,
       ...payload.find.mock.calls,
       ...payload.findVersions.mock.calls,
     ].map(([args]) => args as unknown as Record<string, unknown>);
+
     expect(calls.length).toBeLessThanOrEqual(10);
+
     for (const args of calls) {
       expect(args.req).toBe(req);
       expect(args.overrideAccess).toBe(false);
@@ -479,14 +515,17 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
 
   it("shows a failed draft count as an error, never as no drafts, and reports it", async () => {
     const payload = fakePayload({ failDraftCountFor: "pages" });
+
     const data = await loadWebStudioDashboardData({
       payload: payload as never,
       req,
       permissions: { collections: {} } as never,
     });
+
     const pages = data.groups
       .flatMap((group) => group.collections)
       .find((collection) => collection.slug === "pages");
+
     expect(pages).toMatchObject({
       total: 14,
       drafts: null,
@@ -499,11 +538,13 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
 
   it("shows a failed version-status read as an unknown status, and reports it", async () => {
     const payload = fakePayload({ failVersions: true });
+
     const data = await loadWebStudioDashboardData({
       payload: payload as never,
       req,
       permissions: { collections: {} } as never,
     });
+
     expect(
       data.recent.find((doc) => doc.collectionSlug === "pages"),
     ).toMatchObject({ status: "unknown" });
@@ -517,6 +558,7 @@ describe("the dashboard's budget and its failures (WP6 rest, pull request 2, inv
       failCountFor: "media",
       failRecentFor: ["navigation"],
     });
+
     await loadWebStudioDashboardData({
       payload: payload as never,
       req,

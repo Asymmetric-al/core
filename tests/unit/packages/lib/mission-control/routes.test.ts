@@ -16,6 +16,7 @@ describe("resolveMissionControlHref", () => {
 
   it("keeps canonical tile routes and quick actions in the admin app namespace", () => {
     const contributionsTile = TILES.find((tile) => tile.id === "contributions");
+
     // Quick actions point at routes that exist (the old "New batch"
     // shortcut linked to an unbuilt /contributions/batches/new page).
     const viewAction = contributionsTile?.quickActions.find(
@@ -26,6 +27,7 @@ describe("resolveMissionControlHref", () => {
     expect(resolveMissionControlHref(viewAction?.href ?? "/missing")).toBe(
       "/contributions",
     );
+
     for (const tile of TILES) {
       for (const action of tile.quickActions) {
         expect(resolveMissionControlHref(action.href)).not.toMatch(/^\/mc\b/);

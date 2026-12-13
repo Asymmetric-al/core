@@ -70,6 +70,7 @@ function Region({
   children: React.ReactNode;
 }) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId} className={className}>
       <CardHeader>
@@ -93,6 +94,7 @@ function StatRegion({
   comparison: string;
 }) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
@@ -126,6 +128,7 @@ function YearOverYearTable({
   currency: string;
 }) {
   const { period, rows } = yearOverYearTable(months);
+
   return (
     <Collapsible className="mt-3 min-w-0">
       <CollapsibleTrigger
@@ -187,19 +190,26 @@ function changeSentence(
   currency: string | null,
 ) {
   if (!currency) return MONEY_UNAVAILABLE;
+
   if (changePct === null) return "Nothing to compare with from the year before";
+
   if (changePct === 0)
     return `The same as the 12 months before (${formatMoney(priorCents, currency)})`;
+
   return `${changePct > 0 ? "Up" : "Down"} ${Math.abs(changePct)}% on the 12 months before (${formatMoney(priorCents, currency)})`;
 }
 
 function typicalGiftDescription(year: ReturnType<typeof givingYear>) {
   if (year.giftCount === 0) return "No completed gifts in this period";
+
   if (!year.currency) {
     const count = year.giftCount === 1 ? "One gift" : `${year.giftCount} gifts`;
+
     return `${count}. ${MONEY_UNAVAILABLE}`;
   }
+
   if (year.giftCount === 1) return "One completed gift in the last 12 months";
+
   return `Middle of ${year.giftCount} gifts · average ${formatMoney(year.averageGiftCents, year.currency)}`;
 }
 
@@ -209,11 +219,13 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
   const retention = partnerRetention(gifts, now);
   const mix = givingMix(gifts, now);
   const months = monthlyYearOverYear(gifts, now);
+
   const chartData = months.map((month) => ({
     label: month.label,
     thisYear: month.thisYearCents,
     lastYear: month.lastYearCents,
   }));
+
   const bestMonth = [...months].sort(
     (a, b) => b.thisYearCents - a.thisYearCents,
   )[0];
@@ -255,7 +267,9 @@ function AnalyticsContent({ gifts }: { gifts: AnalyticsGift[] }) {
     (row): row is typeof row & { cents: number } =>
       row.cents !== null && row.cents > 0,
   );
+
   const mixTotal = mixRows.reduce((sum, row) => sum + row.cents, 0);
+
   const share = (cents: number) =>
     mixTotal > 0 ? Math.round((cents / mixTotal) * 100) : 0;
 
@@ -379,6 +393,7 @@ export default function AnalyticsPage() {
   const metrics = useDonationMetrics(loading ? "" : (profile?.id ?? ""));
   const gifts = metrics.gifts ?? [];
   const loadRetryButton = React.useRef<HTMLButtonElement>(null);
+
   const { failureView, ...loadRetry } = useLoadRetry({
     retryRef: loadRetryButton,
     error: metrics.error,

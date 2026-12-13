@@ -11,6 +11,7 @@ export async function GET(request: Request) {
   return withSupportHubAccess(request, async () => {
     try {
       const teams = await listSupportTeams();
+
       return Response.json({ teams });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to list teams.");
@@ -21,9 +22,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return withSupportHubAccess(request, async () => {
     const body = await readJsonBody(request, saveTeamSchema);
+
     if (!body.ok) return body.response;
+
     try {
       const team = await saveSupportTeam(body.body);
+
       return Response.json({ team }, { status: 201 });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to save team.");

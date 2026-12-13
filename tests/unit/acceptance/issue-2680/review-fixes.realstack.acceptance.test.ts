@@ -52,6 +52,7 @@ const BASE_COLUMNS = [
   "updated_at",
   "visibility",
 ];
+
 const REVIEW_COLUMNS = [
   "author_user_id",
   "content_version",
@@ -62,6 +63,7 @@ const REVIEW_COLUMNS = [
   "reviewed_by_assignment_id",
   "worker_withheld",
 ];
+
 const SERVICE_UPDATES = [
   "comment_count",
   "content",
@@ -106,23 +108,30 @@ describe.skipIf(!ADMIN_URL)(
 
     const read = (caller: Who, sql: string) =>
       queryAs("authenticated", caller as never, sql);
+
     const refusedToAnon = async (sql: string) => {
       const r = await queryAs("anon", {}, sql);
       expect(r.code, `${sql}: ${r.message}`).toBe("42501");
       expect(r.message).toMatch(/^permission denied for table /);
     };
+
     const anonRefused = (post: string) =>
       refusedToAnon(`select id from public.posts where id = ${lit(post)}`);
+
     const act = (caller: Who, sql: string) =>
       writeAs("authenticated", caller as never, sql);
+
     const sees = async (caller: Who, post: string) => {
       const r = await read(
         caller,
         `select id from public.posts where id = ${lit(post)}`,
       );
+
       expect(r.code, r.message).toBeNull();
+
       return r.rows.length === 1;
     };
+
     const submit = async (
       caller: Who,
       title: string,
@@ -132,18 +141,24 @@ describe.skipIf(!ADMIN_URL)(
         caller,
         submitSql(id.TA, options.post ?? null, title, options),
       );
+
       expect(r.code, r.message).toBeNull();
+
       return r.rows[0]!.id as string;
     };
+
     const approve = async (post: string) => {
       const r = await act(
         reviewer,
         approveSql(id.TA, post, await versionOf(db, post)),
       );
+
       expect(r.code, r.message).toBeNull();
     };
+
     const command = (sql: string) =>
       act(admin, sql).then((r) => expect(r.code, r.message).toBeNull());
+
     const restrict = (
       party: string,
       level: string,
@@ -153,10 +168,12 @@ describe.skipIf(!ADMIN_URL)(
       command(
         `select public.restrict_worker_publication(${lit(id.TA)}, ${lit(party)}, ${lit(level)}, ${lit(alias)}, ${doNotPublish === null ? "null" : doNotPublish}, 'Threat reported') as r`,
       );
+
     const automatic = () =>
       command(
         `select public.set_publication_policy(${lit(id.TA)}, ${lit(id.mA)}, 'update', 'automatic', 'Trusted writer')`,
       );
+
     const state = async (post: string) =>
       (
         await db.query(
@@ -164,6 +181,7 @@ describe.skipIf(!ADMIN_URL)(
           [post],
         )
       ).rows[0] as Record<string, unknown>;
+
     const audits = async (post: string) =>
       (
         await db.query(
@@ -171,8 +189,10 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, post],
         )
       ).rows;
+
     const inSavepoint = async (body: () => Promise<void>) => {
       await db.query("savepoint s");
+
       try {
         await body();
       } finally {
@@ -204,10 +224,12 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
           [id.TA, id.UML, id.pM2],
         );
+
         const shared = await act(
           secondMissionary,
           submitSql(id.TA, null, "Shared profile"),
         );
+
         expect(shared.code).toBe("42501");
         expect(shared.message).toBe(NO_MINISTRY);
         expect(await counts(db, id.TA)).toEqual(before);
@@ -217,10 +239,12 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         await automatic();
         await restrict(id.pM2, "restricted", "Cedar", null);
+
         const inserted = await db.query(
           "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Crossed', 'Body', 'published', 'public') returning id",
           [id.TA, id.UM2, id.mA],
         );
+
         const post = inserted.rows[0].id as string;
         expect(await state(post)).toMatchObject({
           ministry_assignment_id: id.m2,
@@ -229,6 +253,7 @@ describe.skipIf(!ADMIN_URL)(
           author_user_id: id.UM2,
         });
         await anonRefused(post);
+
         for (const caller of [follower, nonFollower])
           expect(await sees(caller, post)).toBe(false);
       }));
@@ -238,6 +263,7 @@ describe.skipIf(!ADMIN_URL)(
         const post = await submit(missionary, "Version one");
         const seen = await versionOf(db, post);
         await submit(missionary, "Version two", { post });
+
         for (const sql of [
           approveSql(id.TA, post, seen),
           rejectSql(id.TA, post, seen, "Too long"),
@@ -246,6 +272,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.code, sql).toBe("22023");
           expect(r.message).toBe(CHANGED);
         }
+
         expect(await state(post)).toMatchObject({
           title: "Version two",
           review_state: "submitted",
@@ -274,6 +301,7 @@ describe.skipIf(!ADMIN_URL)(
         const post = await submit(missionary, "Service key");
         await approve(post);
         const target = `where id = ${lit(post)}`;
+
         for (const sql of [
           `update public.posts set review_state = 'approved' ${target}`,
           `update public.posts set reviewed_by = null ${target}`,
@@ -290,6 +318,7 @@ describe.skipIf(!ADMIN_URL)(
           const r = await queryAs("service_role", {}, sql);
           expect(r.code, sql).toBe("42501");
         }
+
         const privileges = await db.query(
           `select attname,
                   has_column_privilege('service_role', 'public.posts', attname, 'UPDATE') as can_update
@@ -297,16 +326,19 @@ describe.skipIf(!ADMIN_URL)(
             where attrelid = 'public.posts'::regclass and attnum > 0 and not attisdropped
             order by attname`,
         );
+
         expect(
           privileges.rows
             .filter((r) => r.can_update)
             .map((r) => r.attname as string),
         ).toEqual(SERVICE_UPDATES);
+
         const edit = await writeAs(
           "service_role",
           {},
           `update public.posts set content = 'Edited by the service key', updated_at = now() ${target}`,
         );
+
         expect(edit.code, edit.message).toBeNull();
         expect(await state(post)).toMatchObject({ review_state: "submitted" });
         expect(await sees(follower, post)).toBe(false);
@@ -317,6 +349,7 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         const post = await submit(missionary, "Public words");
         await approve(post);
+
         for (const column of [...REVIEW_COLUMNS, ...BASE_COLUMNS])
           await refusedToAnon(
             `select ${column} from public.posts where id = ${lit(post)}`,
@@ -324,18 +357,21 @@ describe.skipIf(!ADMIN_URL)(
         await refusedToAnon(
           `select id, content, like_count, prayer_count, fires_count, comment_count from public.posts where id = ${lit(post)}`,
         );
+
         const readable = await db.query(
           `select attname from pg_catalog.pg_attribute
             where attrelid = 'public.posts'::regclass and attnum > 0 and not attisdropped
               and has_column_privilege('anon', 'public.posts', attname, 'SELECT')
             order by attname`,
         );
+
         expect(readable.rows.map((r) => r.attname)).toEqual([]);
       }));
 
     it("S6: under automatic, an author's edit of an update a reviewer rejected or withdrew, or the author withdrew, waits again instead of being approved; an approved one stays approved", () =>
       inSavepoint(async () => {
         const rejected = await submit(missionary, "Rejected first");
+
         const reject = await act(
           reviewer,
           rejectSql(
@@ -345,25 +381,30 @@ describe.skipIf(!ADMIN_URL)(
             "Names a village",
           ),
         );
+
         expect(reject.code, reject.message).toBeNull();
         const pulled = await submit(missionary, "Withdrawn by a reviewer");
         await approve(pulled);
+
         const pull = await act(
           reviewer,
           withdrawSql(id.TA, pulled, "Names a partner"),
         );
+
         expect(pull.code, pull.message).toBeNull();
         const own = await submit(missionary, "Withdrawn by its author");
         const ownPull = await act(missionary, withdrawOwnSql(id.TA, own));
         expect(ownPull.code, ownPull.message).toBeNull();
 
         await automatic();
+
         for (const post of [rejected, pulled, own]) {
           await submit(missionary, "Edited after", { post });
           expect((await state(post)).review_state, post).toBe("submitted");
           expect(await sees(follower, post)).toBe(false);
           await anonRefused(post);
         }
+
         const straight = await submit(missionary, "Approved under automatic");
         expect((await state(straight)).review_state).toBe("approved");
         await submit(missionary, "Edited under automatic", { post: straight });
@@ -372,6 +413,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const unread = async (post: string) => {
       await anonRefused(post);
+
       for (const caller of [follower, nonFollower])
         expect(await sees(caller, post)).toBe(false);
     };
@@ -379,10 +421,12 @@ describe.skipIf(!ADMIN_URL)(
     it("G1: under automatic, an update a reviewer rejected stays waiting through its author's second edit, and no one but its author and a reviewer reads it", () =>
       inSavepoint(async () => {
         const post = await submit(missionary, "Rejected, then edited twice");
+
         const reject = await act(
           reviewer,
           rejectSql(id.TA, post, await versionOf(db, post), "Names a village"),
         );
+
         expect(reject.code, reject.message).toBeNull();
         await automatic();
         await submit(missionary, "First edit", { post });
@@ -396,10 +440,12 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         const post = await submit(missionary, "Withdrawn, then edited twice");
         await approve(post);
+
         const pull = await act(
           reviewer,
           withdrawSql(id.TA, post, "Names a partner"),
         );
+
         expect(pull.code, pull.message).toBeNull();
         await automatic();
         await submit(missionary, "First edit", { post });
@@ -453,6 +499,7 @@ describe.skipIf(!ADMIN_URL)(
           const version = await versionOf(db, post);
           expect(await sees(follower, post)).toBe(true);
           await restrict(id.pM2, "restricted", "Cedar", null);
+
           if (move === "login only") {
             await db.query(
               "update public.posts set missionary_id = $1 where id = $2",
@@ -464,6 +511,7 @@ describe.skipIf(!ADMIN_URL)(
               [id.UM2, post, id.m2],
             );
           }
+
           expect(await state(post)).toMatchObject({
             author_user_id: id.UM,
             ministry_assignment_id: id.m2,
@@ -487,6 +535,7 @@ describe.skipIf(!ADMIN_URL)(
         const post = await submit(missionary, "Commented");
         await approve(post);
         const waiting = await submit(missionary, "Commented while waiting");
+
         for (const target of [post, waiting])
           await db.query(
             "select public.atomic_add_post_comment($1, $2, $3, 'Praying')",
@@ -538,6 +587,7 @@ describe.skipIf(!ADMIN_URL)(
     it("C2: the author cannot withdraw an update a reviewer rejected or withdrew, or one already withdrawn (22023): the decision and its reason stand and no withdrawal is written", () =>
       inSavepoint(async () => {
         const rejected = await submit(missionary, "Rejected");
+
         const reject = await act(
           reviewer,
           rejectSql(
@@ -547,13 +597,16 @@ describe.skipIf(!ADMIN_URL)(
             "Names a village",
           ),
         );
+
         expect(reject.code, reject.message).toBeNull();
         const pulled = await submit(missionary, "Pulled");
         await approve(pulled);
+
         const pull = await act(
           reviewer,
           withdrawSql(id.TA, pulled, "Names a partner"),
         );
+
         expect(pull.code, pull.message).toBeNull();
         const own = await submit(missionary, "Own");
         expect(
@@ -573,10 +626,12 @@ describe.skipIf(!ADMIN_URL)(
             review_reason: reason,
           });
         }
+
         const withdrawals = await db.query(
           "select count(*)::int n from public.audit_logs where tenant_id = $1 and action = 'ministry_update.withdraw_own'",
           [id.TA],
         );
+
         expect(withdrawals.rows[0].n).toBe(1);
       }));
 
@@ -592,6 +647,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(await sees(follower, post)).toBe(false);
         expect(await sees(nonFollower, post)).toBe(false);
         expect(await sees(reviewer, post)).toBe(true);
+
         for (const status of ["hidden", "flagged"]) {
           const moderated = await submit(missionary, `Becomes ${status}`);
           await approve(moderated);
@@ -601,6 +657,7 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           expect(await sees(reviewer, moderated), status).toBe(true);
           await anonRefused(moderated);
+
           for (const caller of [follower, nonFollower])
             expect(await sees(caller, moderated), status).toBe(false);
         }
@@ -612,6 +669,7 @@ describe.skipIf(!ADMIN_URL)(
         await approve(post);
         await restrict(id.pM2, "high_risk", "Oak", null);
         await anonRefused(post);
+
         for (const caller of [follower, nonFollower, missionary])
           expect(await sees(caller, post)).toBe(false);
         expect(await sees(secondMissionary, post)).toBe(true);
@@ -623,6 +681,7 @@ describe.skipIf(!ADMIN_URL)(
         const post = await submit(secondMissionary, "For M2's partners", {
           visibility: "partners_only",
         });
+
         await approve(post);
         expect(await sees(follower, post)).toBe(false);
         expect(await sees(nonFollower, post)).toBe(false);
@@ -657,10 +716,12 @@ describe.skipIf(!ADMIN_URL)(
           },
         ]);
         const rejected = await submit(missionary, "Rejected");
+
         const r = await act(
           reviewer,
           rejectSql(id.TA, rejected, await versionOf(db, rejected), "Too long"),
         );
+
         expect(r.code, r.message).toBeNull();
         expect(await audits(rejected)).toEqual([
           {
@@ -682,6 +743,7 @@ describe.skipIf(!ADMIN_URL)(
       inSavepoint(async () => {
         const post = await submit(missionary, "Someone else's");
         const before = await counts(db, id.TA);
+
         for (const sql of [
           submitSql(id.TA, null, "No worker"),
           submitSql(id.TA, post, "No worker"),
@@ -691,6 +753,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(r.code, sql).toBe("42501");
           expect(r.message).toBe(NO_MINISTRY);
         }
+
         expect(await counts(db, id.TA)).toEqual(before);
       }));
 
@@ -698,15 +761,20 @@ describe.skipIf(!ADMIN_URL)(
       const roles = await db.query(
         "select unnest(enum_range(null::authz.staff_role))::text as role order by 1",
       );
+
       expect(roles.rows.map((r) => r.role)).toEqual([...STAFF_ROLES].sort());
+
       for (const role of STAFF_ROLES) {
         const held = await db.query(
           "select 'updates.review' = any(authz.assignment_capabilities($1)) as holds",
           [id[`m_${role}`]],
         );
+
         expect(held.rows[0].holds, role).toBe(true);
       }
+
       await db.query("savepoint no_role");
+
       const bare = await db
         .query(
           "insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_active) values ($1, $2, $3, 'staff', null, true)",
@@ -716,6 +784,7 @@ describe.skipIf(!ADMIN_URL)(
           () => "inserted",
           (e: { code?: string }) => e.code,
         );
+
       await db.query("rollback to savepoint no_role");
       expect(bare).toBe("23514");
     });

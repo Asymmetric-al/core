@@ -151,6 +151,7 @@ export function StudioFieldError({
   message: string | undefined;
 }) {
   if (!message) return null;
+
   return <FieldError id={studioFieldErrorId(fieldId)}>{message}</FieldError>;
 }
 
@@ -159,6 +160,7 @@ export function describedBy(
   ...ids: Array<string | false | null | undefined>
 ): string | undefined {
   const value = ids.filter(Boolean).join(" ");
+
   return value || undefined;
 }
 
@@ -177,7 +179,9 @@ export function useStudioFieldErrors<K extends string>(
     // Commit first so the field is already marked invalid when focused.
     flushSync(() => setErrors(next));
     const first = invalid[0];
+
     if (first) document.getElementById(fieldIds[first])?.focus();
+
     return invalid.length === 0;
   };
 
@@ -186,6 +190,7 @@ export function useStudioFieldErrors<K extends string>(
       if (!current[key]) return current;
       const next = { ...current };
       delete next[key];
+
       return next;
     });
   };
@@ -227,9 +232,12 @@ export function StudioSelectField({
   const generatedId = useId();
   const id = idProp ?? generatedId;
   const labelId = `${id}-label`;
+
   const hasNote =
     children !== null && children !== undefined && children !== false;
+
   const noteId = hasNote ? `${id}-note` : null;
+
   return (
     <div
       className="flex flex-col gap-2"

@@ -125,6 +125,7 @@ describe("Eve shared run context", () => {
 
   it("preserves both claims inside an explicit disagreement", () => {
     const first = prepare(validWrite()).claim;
+
     const second = prepare(
       validWrite({
         value: { summary: "The route does not verify the current admin." },
@@ -167,6 +168,7 @@ describe("Eve shared run context", () => {
       claimIds: [crypto.randomUUID(), crypto.randomUUID()],
       createdAt: "2026-07-18T00:00:00.000Z",
     };
+
     expect(
       hasBlockingEveSharedContextConflict({
         fieldPaths: [base.fieldPath],
@@ -199,6 +201,7 @@ describe("Eve shared run context", () => {
       claims: [],
       conflicts: [],
     });
+
     const identity = createServiceEveSessionIdentity({
       initiatorId: "verified-initiator",
       initiatorType: "system",
@@ -222,12 +225,14 @@ describe("Eve shared run context", () => {
     const append = vi.fn().mockResolvedValue(undefined);
     const appendClaim = vi.fn();
     const authorize = vi.fn();
+
     const identity = createServiceEveSessionIdentity({
       initiatorId: "verified-initiator",
       initiatorType: "system",
       serviceId: "eve-service",
       tenantId,
     });
+
     const store = {
       appendClaim,
       loadSnapshot: vi.fn().mockResolvedValue({
@@ -260,6 +265,7 @@ describe("Eve shared run context", () => {
 
   it("records a governed resolution without deleting competing claims", async () => {
     const first = prepare(validWrite()).claim;
+
     const second = prepare(
       validWrite({
         value: { summary: "Competing conclusion." },
@@ -269,18 +275,22 @@ describe("Eve shared run context", () => {
       }),
       [first],
     );
+
     const conflict = second.conflict!;
     const appendResolution = vi.fn().mockResolvedValue(undefined);
+
     const identity = createServiceEveSessionIdentity({
       initiatorId: "verified-initiator",
       initiatorType: "system",
       serviceId: "eve-service",
       tenantId,
     });
+
     const store = {
       appendResolution,
       loadConflict: vi.fn().mockResolvedValue(conflict),
     } as unknown as EveSharedContextStore;
+
     const auditAppend = vi.fn().mockResolvedValue(undefined);
 
     const resolution = await resolveEveSharedContextConflict({

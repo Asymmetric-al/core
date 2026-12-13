@@ -65,6 +65,7 @@ describe("issue #2183 done criterion 2", () => {
 
   it('criterion 2: "A unit test in `tests/unit/eve-github-trigger-authorization.test.ts` shows ..." (static: the file exercises 301_899_336 and the three kept IDs)', () => {
     const source = readRepoFile(CRITERION_2_TEST_FILE);
+
     const missing = [
       ["301_899_336", /301_?899_?336/],
       ["206_951_365", /206_?951_?365/],
@@ -75,6 +76,7 @@ describe("issue #2183 done criterion 2", () => {
     ]
       .filter(([, pattern]) => !(pattern as RegExp).test(source))
       .map(([name]) => name);
+
     expect(
       missing,
       `${CRITERION_2_TEST_FILE} does not mention: ${missing.join(", ")}`,

@@ -13,16 +13,20 @@ import { expect } from "vitest";
  * order). If it is renumbered, change only this line.
  */
 export const MIGRATION = "supabase/migrations/20261025110000_person_anchor.sql";
+
 /** Spec §2 In 8: the rollback is `rollback_` + the migration's file name. */
 export const ROLLBACK = MIGRATION.replace(/([^/]+)$/, "rollback_$1");
+
 /** #2254's migration (hard dependency, §9): this slice sorts after it. */
 export const V2_MIGRATION =
   "supabase/migrations/20261024140000_identity_email_normalizer_and_donor_keys.sql";
+
 export const DOC = "docs/security/identity-person-anchor.md";
 export const FP = "docs/security/field-policies";
 export const V3 = "repository-supplement-v3-person-anchor.json";
 export const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 export const POLICY = "persons_staff_select";
+
 /** Spec §1.2: [table, FK name, CHECK name]. */
 export const SEAMS = (["missionaries", "profiles"] as const).map(
   (t) =>
@@ -32,11 +36,13 @@ export const SEAMS = (["missionaries", "profiles"] as const).map(
       `${t}_person_requires_tenant_check`,
     ] as const,
 );
+
 export const CONSTRAINTS = SEAMS.flatMap(([, fk, ck]) => [fk, ck]);
 
 export const SURFACES = "mission_control donor missionary public export".split(
   " ",
 );
+
 /** In 5 / OQ6: 10 rows, `security`, (F,F,F) on all five surfaces. */
 export const NEW_ROWS = SEAMS.flatMap(([record_type]) =>
   SURFACES.map((surface) => ({
@@ -124,6 +130,7 @@ export const READER_FUNCTIONS: Record<string, boolean> = {
   admin_missionary_directory_rows: true,
   admin_comment_authors: true,
 };
+
 /** §1.3 policy rows ("schema.table policy", sorted): #2256's profiles policy,
  * #2406's profiles-bucket folder policies, and #2407a's editor-image folder
  * policies. Each storage policy reads profiles.tenant_id. */
@@ -134,6 +141,7 @@ export const READER_POLICIES = [
   "storage.objects profiles owner folder insert",
   "storage.objects profiles owner folder update",
 ];
+
 /**
  * §1.3 app rows (files). Amended by AL-2675 (WP2a; NR-20, A08): the auth
  * context, the proxies' role resolver and the Payload strategy resolve the
@@ -171,8 +179,10 @@ export const READER_APPS: string[] = [];
 export function profileQueryFilterHits(file: string, text: string): string[] {
   const hits: string[] = [];
   const lineOf = (index: number) => text.slice(0, index).split("\n").length;
+
   const FILTER =
     /\.(?:eq|neq|in|is|filter|not)\(\s*["'`](?:tenant_id|role)["'`]|\.match\(\s*\{[^}]*\b(?:tenant_id|role)\b|\.or\(\s*["'`][^"'`]*\b(?:tenant_id|role)\./;
+
   const report = (index: number, snippet: string) =>
     hits.push(
       `${file}:${lineOf(index)} ${snippet.replace(/\s+/g, " ").trim().slice(0, 120)}`,
@@ -180,50 +190,64 @@ export function profileQueryFilterHits(file: string, text: string): string[] {
 
   for (const m of text.matchAll(/\.from\(\s*["'`]profiles["'`]\s*\)/g)) {
     const rest = text.slice(m.index! + m[0].length);
+
     // The chain ends at its statement's end or at the next query, whichever
     // comes first (a Promise.all or a ternary holds several queries).
     const ends = [rest.indexOf(";"), rest.search(/\.from\(/)].filter(
       (i) => i >= 0,
     );
+
     const chain = ends.length > 0 ? rest.slice(0, Math.min(...ends)) : rest;
+
     if (FILTER.test(chain)) report(m.index!, m[0] + chain);
     const before = text.slice(0, m.index!);
     const assigned = /(?:let|const|var)\s+(\w+)\s*=\s*[\w.\s]*$/.exec(before);
+
     if (assigned) {
       const name = assigned[1]!;
+
       const later = new RegExp(
         String.raw`\b${name}\s*(?:=\s*${name}\s*)?\.(?:eq|neq|in|is|filter|not)\(\s*["'\`](?:tenant_id|role)["'\`]`,
         "g",
       );
+
       for (const l of text.matchAll(later)) report(l.index!, l[0]);
     }
   }
+
   for (const m of text.matchAll(
     /\b\w*[Tt]enant\w*\(\s*[^,()]+,\s*["'`]profiles["'`]/g,
   ))
     report(m.index!, m[0]);
+
   // A filter on profiles joined from another table.
   for (const m of text.matchAll(
     /\.(?:eq|neq|in|is|filter|not)\(\s*["'`]profiles\.(?:tenant_id|role)["'`]/g,
   ))
     report(m.index!, m[0]);
+
   for (const m of text.matchAll(
     /\.or\(\s*(["'`])[^"'`]*\b(?:tenant_id|role)\.[^"'`]*\1\s*,\s*\{[^}]*\b(?:referencedTable|foreignTable)\s*:\s*["'`]profiles["'`]/g,
   ))
     report(m.index!, m[0]);
+
   return hits;
 }
 
 export const read = (p: string) =>
   existsSync(p) ? readFileSync(p, "utf8") : "";
+
 /** SQL with comments removed (executable text only). */
 export const code = (sql: string) =>
   sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
+
 /** Reads a pinned file after asserting it exists, so no scan passes on a missing file. */
 export function sqlFile(p: string): string {
   expect(existsSync(p), `${p} must exist`).toBe(true);
+
   return read(p);
 }
+
 /** The statements between the file's `BEGIN;` and `COMMIT;` lines, for re-application inside a test transaction. */
 export function body(p: string): string {
   const lines = sqlFile(p).split("\n");
@@ -231,8 +255,10 @@ export function body(p: string): string {
   const b = trimmed.indexOf("BEGIN;");
   const c = trimmed.lastIndexOf("COMMIT;");
   expect(b >= 0 && c > b, `${p}: BEGIN; ... COMMIT; lines`).toBe(true);
+
   return lines.slice(b + 1, c).join("\n");
 }
+
 /** Top-level statements with comments removed, string literals blanked, whitespace collapsed. */
 export const statements = (sql: string) =>
   code(sql)

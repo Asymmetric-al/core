@@ -8,9 +8,11 @@ describe("replace_staged_gift_allocations migration invariant", () => {
       "../../../../../../supabase/migrations/",
       import.meta.url,
     );
+
     const [file, ...others] = readdirSync(directory).filter((name) =>
       /^\d{14}_staged_gift_allocations_expected_status\.sql$/.test(name),
     );
+
     expect(file).toBeDefined();
     expect(others).toEqual([]);
     const migration = readFileSync(new URL(file!, directory), "utf8");

@@ -10,6 +10,7 @@ import { perImporterAtAlias } from "./vitest.per-importer-alias.mts";
 import { pinWorkspacePackages } from "./vitest.pin-workspace-packages.mts";
 
 const rootDir = fileURLToPath(new URL(".", import.meta.url));
+
 const libraryRequire = createRequire(
   new URL("./packages/lib/package.json", import.meta.url),
 );

@@ -8,12 +8,14 @@ describe("report readiness", () => {
   it("retries only failed dependencies and never treats failures as ready zero series", async () => {
     const failed = vi.fn(async () => ({ isError: false })),
       ready = vi.fn();
+
     const { result } = renderHook(() =>
       useReportStatus([
         { isError: true, isReady: false, refetch: failed },
         { isReady: true, refetch: ready },
       ]),
     );
+
     expect(result.current.isError).toBe(true);
     await act(async () => result.current.retry());
     expect(failed).toHaveBeenCalledOnce();
@@ -31,15 +33,18 @@ describe("report readiness", () => {
   });
   it("reports a retry as running until its refetches settle and ignores presses meanwhile", async () => {
     let settle: (value: unknown) => void = () => {};
+
     const refetch = vi.fn(
       () =>
         new Promise((resolve) => {
           settle = resolve;
         }),
     );
+
     const { result } = renderHook(() =>
       useReportStatus([{ isError: true, refetch }]),
     );
+
     act(() => result.current.retry());
     expect(result.current.isRetrying).toBe(true);
     act(() => result.current.retry());
@@ -63,6 +68,7 @@ describe("report readiness", () => {
       const { result } = renderHook(() =>
         useReportStatus([{ isError: true, refetch }]),
       );
+
       await act(async () => result.current.retry());
       expect(result.current.isRetrying).toBe(false);
       expect(result.current.failedRetries).toBe(1);

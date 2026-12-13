@@ -33,6 +33,7 @@ export function SupportFailureBanner({
   // Focus the agent moved elsewhere during a retry stays where it is.
   const close = () => {
     const active = document.activeElement;
+
     if (
       !active ||
       active === document.body ||
@@ -40,11 +41,13 @@ export function SupportFailureBanner({
     ) {
       returnFocus?.();
     }
+
     clear();
   };
 
   const handleRetry = async () => {
     setRetrying(true);
+
     try {
       await failure.retry();
       close();

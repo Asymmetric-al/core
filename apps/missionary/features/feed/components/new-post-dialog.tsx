@@ -51,7 +51,9 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
+
       if (!res.ok) throw new Error("Failed to create post");
+
       return res.json();
     },
     onSuccess: () => {
@@ -70,6 +72,7 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files || []);
+
     if (files.length === 0) return;
 
     files.forEach((file) => {
@@ -91,10 +94,12 @@ export function NewPostDialog({ open, onOpenChange }: NewPostDialogProps) {
 
   const removeMedia = (index: number) => {
     const preview = previews[index];
+
     if (preview) {
       URL.revokeObjectURL(preview);
       previewUrlsRef.current.delete(preview);
     }
+
     setPreviews((prev) => prev.filter((_, i) => i !== index));
     setMedia((prev) => prev.filter((_, i) => i !== index));
   };

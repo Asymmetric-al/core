@@ -11,6 +11,7 @@ test.describe("Donor giving history (live query)", () => {
     expect(ok, `donor demo session failed with status ${status}`).toBeTruthy();
     const year = new Date().getFullYear();
     const recipient = "พันธกิจน้ำสะอาดเพื่อครอบครัว Community Water";
+
     const gift = {
       id: "long-name",
       date: `${year}-03-02T10:00:00`,
@@ -30,6 +31,7 @@ test.describe("Donor giving history (live query)", () => {
       },
       statementYear: year,
     };
+
     await page.route("**/api/donor/portal", (route) =>
       route.fulfill({
         json: {
@@ -72,9 +74,11 @@ test.describe("Donor giving history (live query)", () => {
     await expect(
       card.getByText("$12.00 refunded", { exact: true }),
     ).toBeVisible();
+
     const reversed = page.getByRole("article", {
       name: "Gift to Reversed gift",
     });
+
     await expect(reversed.getByText("Reversed", { exact: true })).toBeVisible();
     await expect(
       reversed.getByText("$80.00 reversed", { exact: true }),

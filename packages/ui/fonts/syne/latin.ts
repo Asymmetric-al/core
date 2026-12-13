@@ -1,4 +1,5 @@
 import localFont from "next/font/local";
+
 const Syne = localFont({
   src: [
     {
@@ -40,4 +41,5 @@ const Syne = localFont({
     },
   ],
 });
+
 export default Syne;

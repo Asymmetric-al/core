@@ -13,6 +13,7 @@ function runCli(args: string[], envOverrides: Record<string, string> = {}) {
   delete env.SUPABASE_URL;
   delete env.DONOR_AVATAR_IMPORT_API_KEY;
   Object.assign(env, envOverrides);
+
   return spawnSync("bun", [CLI_PATH, ...args], {
     cwd: REPO_ROOT,
     env,
@@ -121,6 +122,7 @@ describe("scripts/db/import-donor-avatars.mjs CLI contract (T3/T14/T15/T16)", ()
         DONOR_AVATAR_IMPORT_API_KEY: "test-key",
       },
     );
+
     expect(sub.status).toBe(1);
     expect(sub.stderr).not.toContain("server-only");
     expect(sub.stderr).toMatch(/project|origin|target/i);

@@ -52,6 +52,7 @@ export const DIGEST_TEST_FILE =
 /** The test files In item 4 names for the updated values. */
 export const CATALOG_TEST_FILE =
   "tests/unit/packages/api/document-purpose-catalog.test.ts";
+
 export const AVAILABILITY_TEST_FILE =
   "tests/unit/packages/api/document-purpose-availability.test.ts";
 
@@ -178,7 +179,9 @@ export function git(args: string[]): {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
   });
+
   if (result.error) throw result.error;
+
   return {
     status: result.status ?? 1,
     stdout: result.stdout,
@@ -194,6 +197,7 @@ export function git(args: string[]): {
  */
 export function gitChecked(args: string[]): string {
   const result = git(args);
+
   if (result.status !== 0) {
     const stderr = result.stderr.trim();
     throw new Error(
@@ -202,6 +206,7 @@ export function gitChecked(args: string[]): string {
       }`,
     );
   }
+
   return result.stdout;
 }
 
@@ -222,19 +227,24 @@ export function leafPaths(
       leafPaths(child, [...prefix, index]),
     );
   }
+
   if (typeof value === "object" && value !== null) {
     return Object.entries(value).flatMap(([key, child]) =>
       leafPaths(child, [...prefix, key]),
     );
   }
+
   return [{ path: prefix, value }];
 }
 
 /** A different primitive of the same kind, so a mutation is one-field only. */
 export function mutatedLeaf(value: unknown): unknown {
   if (typeof value === "boolean") return !value;
+
   if (typeof value === "number") return value + 1;
+
   if (typeof value === "string") return `${value}~mutated`;
+
   return "mutated";
 }
 
@@ -246,9 +256,12 @@ export function withLeaf<T>(
 ): T {
   const clone = structuredClone(root) as Record<string | number, unknown>;
   let cursor = clone;
+
   for (const key of leafPath.slice(0, -1)) {
     cursor = cursor[key] as Record<string | number, unknown>;
   }
+
   cursor[leafPath.at(-1) as string | number] = next;
+
   return clone as T;
 }

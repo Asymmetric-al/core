@@ -51,12 +51,15 @@ export function FilterBar({
   const pendingFocusIndex = React.useRef<number | null>(null);
   React.useEffect(() => {
     const index = pendingFocusIndex.current;
+
     if (index === null) return;
     pendingFocusIndex.current = null;
+
     const removeButtons =
       chipsRef.current?.querySelectorAll<HTMLButtonElement>(
         "button[data-filter-remove]",
       ) ?? [];
+
     const next = removeButtons[Math.min(index, removeButtons.length - 1)];
     (next ?? searchRef.current ?? rootRef.current)?.focus();
   }, [activeFilters, search?.value, searchRef]);
@@ -105,6 +108,7 @@ export function FilterBar({
               pendingFocusIndex.current = index;
               filter.onRemove();
             };
+
             return (
               <Badge key={filter.label} variant="secondary">
                 {filter.label}

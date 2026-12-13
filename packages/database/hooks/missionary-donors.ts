@@ -135,19 +135,24 @@ async function fetchMissionaryDonorRowsPage(
   if (!response.ok) {
     let message = `Failed to load donors (${response.status})`;
     let code: string | undefined;
+
     try {
       const body = (await response.json()) as { error?: unknown };
+
       if (body?.error) {
         message = String(body.error);
       }
+
       code = answeredCode(body);
     } catch {
       // Keep the status-based message.
     }
+
     throw Object.assign(new Error(message), { status: response.status, code });
   }
 
   const body = (await response.json()) as Partial<MissionaryDonorRowsPage>;
+
   return {
     donors: body.donors ?? [],
     hasMore: body.hasMore ?? false,
@@ -162,6 +167,7 @@ export function useMissionaryDonorRows(
   missionaryId: string | null | undefined,
 ) {
   const client = useQueryClient();
+
   const options = infiniteQueryOptions({
     queryKey: ["donors", "missionary", missionaryId ?? null, "redacted"],
     queryFn: ({ pageParam }) => fetchMissionaryDonorRowsPage(pageParam),
@@ -172,6 +178,7 @@ export function useMissionaryDonorRows(
   });
 
   const query = useInfiniteQuery(options);
+
   const refetchInBackground = () =>
     client.fetchInfiniteQuery({ ...options, staleTime: 0 });
 
@@ -181,6 +188,7 @@ export function useMissionaryDonorRows(
     if (!query.hasNextPage || query.isFetchingNextPage) {
       return;
     }
+
     await query.fetchNextPage();
   }
 

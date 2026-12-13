@@ -74,12 +74,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const ROOT = fileURLToPath(new URL("../../../../", import.meta.url));
 const MIGRATIONS = join(ROOT, "supabase/migrations");
 const MIGRATION_SUFFIX = "_wp8a2_r1b_repair_case_insert_rule.sql";
+
 const COMMITTED_CHECK =
   "SELECT EXISTS ( SELECT 1 FROM pg_catalog.pg_roles AS r JOIN pg_catalog.pg_class AS c ON c.oid = to_regclass('public.payment_repair_cases') JOIN pg_catalog.pg_attribute AS a ON a.attrelid = c.oid AND a.attname = 'kind' AND NOT a.attisdropped WHERE r.rolname = 'tenant_guard' AND NOT has_table_privilege(r.oid, c.oid, 'INSERT') AND has_column_privilege(r.oid, c.oid, a.attnum, 'INSERT') )";
 
 const downOf = (text: string) => {
   const header = headerOf(text);
   const start = header.findIndex((l) => /^-- Down\b/.test(l));
+
   return header
     .slice(start + 1)
     .filter((l) => l.startsWith("--   ") || l === "--")
@@ -96,6 +98,7 @@ const DEAD_LETTER_LINK = (operationId: string) => ({
   record_id: operationId,
   relationship: "provider_request_dead_letter",
 });
+
 const PARKED_LINK = (caseId: string) => ({
   issue_type: "provider_request_parked",
   urgency: "high",
@@ -106,6 +109,7 @@ const PARKED_LINK = (caseId: string) => ({
 });
 
 type ClaimArgs = ProviderOperationRpcArgs["claim_provider_operation"];
+
 type ReportArgs = ProviderOperationRpcArgs["record_provider_operation_result"];
 
 const answerOf = (a: Attempt): RpcResponse =>
@@ -118,6 +122,7 @@ const loadWorker = async () => {
     import("../../../../packages/api/src/donate/provider-operations/run"),
     import("../../../../packages/api/src/donate/provider-operations/stripe-adapter"),
   ]);
+
   return {
     runProviderOperation: run.runProviderOperation,
     createStripePaymentAdapter: adapter.createStripePaymentAdapter,
@@ -128,13 +133,16 @@ const migrationFile = () => {
   const names = readdirSync(MIGRATIONS).filter((n) =>
     n.endsWith(MIGRATION_SUFFIX),
   );
+
   expect(names).toHaveLength(1);
+
   return readFileSync(join(MIGRATIONS, names[0]!), "utf8");
 };
 
 const headerOf = (text: string) => {
   const lines = text.split("\n");
   const end = lines.findIndex((l) => !l.startsWith("--"));
+
   return lines.slice(0, end);
 };
 
@@ -174,12 +182,15 @@ describe.skipIf(!ADMIN_URL)(
       ) => {
         if (fn === "claim_provider_operation") {
           const a = args as ClaimArgs;
+
           return answerOf(
             await tryClaim(client, a.p_operation_id, a.p_lease_seconds),
           );
         }
+
         const a = args as ReportArgs;
         await hooks.beforeReport?.();
+
         return answerOf(
           await tryReport(client, a.p_operation_id, a.p_attempt, a.p_result),
         );
@@ -192,11 +203,13 @@ describe.skipIf(!ADMIN_URL)(
         args: ProviderOperationRpcArgs[ProviderOperationRpcName],
       ) => {
         await s.query("BEGIN");
+
         try {
           await s.query(
             "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
           );
           await s.query("SET LOCAL ROLE service_role");
+
           const r =
             fn === "claim_provider_operation"
               ? await s.query(
@@ -214,11 +227,14 @@ describe.skipIf(!ADMIN_URL)(
                     JSON.stringify((args as ReportArgs).p_result),
                   ],
                 );
+
           await s.query("COMMIT");
+
           return { data: r.rows[0]?.r ?? null, error: null };
         } catch (error) {
           await s.query("ROLLBACK");
           const e = error as { code?: string; message?: string };
+
           return {
             data: null,
             error: { code: e.code, message: e.message ?? "" },
@@ -250,6 +266,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const intakeRef = async (donationId: string) => {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT stripe_payment_intent_id FROM public.donations WHERE id = $1",
@@ -260,6 +277,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const storedParams = async (operationId: string) => {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT request_params FROM public.donation_saga_outbox WHERE id = $1",
@@ -270,6 +288,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const tasksIn = async (fx: Fixture) => {
       await role(db, null);
+
       const count = async (tenantId: string) =>
         (
           await db.query(
@@ -277,11 +296,13 @@ describe.skipIf(!ADMIN_URL)(
             [tenantId],
           )
         ).rows[0]?.n as number;
+
       return { A: await count(fx.A.tenant), B: await count(fx.B.tenant) };
     };
 
     const casesInTenant = async (tenantId: string) => {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT count(*)::int AS n FROM public.payment_repair_cases WHERE tenant_id = $1",
@@ -292,6 +313,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function legacyRow(fx: Fixture) {
       await grant(db, HOSTED_SERVICE_GRANTS);
+
       return legacySagaGift(db, fx.A.tenant);
     }
 
@@ -300,6 +322,7 @@ describe.skipIf(!ADMIN_URL)(
       s.on("error", () => {});
       await s.connect();
       sessions.push(s);
+
       return s;
     }
 
@@ -312,11 +335,14 @@ describe.skipIf(!ADMIN_URL)(
 
     async function committed<T>(fn: () => Promise<T>) {
       await db.query("BEGIN");
+
       try {
         const out = await fn();
         await role(db, null);
+
         for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
         await db.query("COMMIT");
+
         return out;
       } catch (error) {
         await db.query("ROLLBACK");
@@ -417,14 +443,19 @@ describe.skipIf(!ADMIN_URL)(
         const fake = createStripeProviderFake();
         fake.script(succeed());
         let reached!: () => void;
+
         const atReport = new Promise<void>((done) => {
           reached = done;
         });
+
         let release!: () => void;
+
         const gate = new Promise<void>((done) => {
           release = done;
         });
+
         const log = vi.fn();
+
         const firstSettled = work(intake, fake, {
           log,
           beforeReport: async () => {
@@ -435,6 +466,7 @@ describe.skipIf(!ADMIN_URL)(
           (value) => ({ value }),
           (error: unknown) => ({ error }),
         );
+
         try {
           await Promise.race([
             atReport,
@@ -446,12 +478,14 @@ describe.skipIf(!ADMIN_URL)(
           ]);
           await expireLease(db, intake.operationId);
           let unknownBeforeReport: unknown;
+
           const second = await work(intake, fake, {
             beforeReport: async () => {
               unknownBeforeReport = (await rowOf(db, intake.operationId))
                 .outcome_unknown;
             },
           });
+
           const object = fake.objects()[0]?.id;
           expect(unknownBeforeReport).toBe(true);
           expect(second).toMatchObject({
@@ -462,6 +496,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           release();
           const first = await firstSettled;
+
           if ("error" in first) throw first.error;
           expect(first.value).toMatchObject({
             sent: true,
@@ -498,11 +533,13 @@ describe.skipIf(!ADMIN_URL)(
       await db.query("COMMIT");
       const fake = createStripeProviderFake();
       let firstSettled: Promise<unknown> = Promise.resolve();
+
       try {
         const intake = await committed(() => guardIntake(db, fx.A));
         const [s1, s2] = [await openSession(), await openSession()];
         const { runProviderOperation } = await loadWorker();
         fake.script(hold());
+
         const settling = runProviderOperation({
           rpc: rpcCommitted(s1),
           adapter: await adapterOver(fake),
@@ -511,6 +548,7 @@ describe.skipIf(!ADMIN_URL)(
           (value) => ({ value }),
           (error: unknown) => ({ error }),
         );
+
         firstSettled = settling;
         await Promise.race([
           fake.held(),
@@ -520,17 +558,20 @@ describe.skipIf(!ADMIN_URL)(
               : new Error("run 1 ended before the provider held it");
           }),
         ]);
+
         const second = await runProviderOperation({
           rpc: rpcCommitted(s2),
           adapter: await adapterOver(fake),
           operationId: intake.operationId,
         });
+
         expect(second).toMatchObject({
           sent: false,
           claim: { error: null, data: { outcome: "held", attempt: 1 } },
         });
         fake.release();
         const first = await settling;
+
         if ("error" in first) throw first.error;
         expect(first.value).toMatchObject({
           sent: true,
@@ -611,8 +652,10 @@ describe.skipIf(!ADMIN_URL)(
           answer: { result: "unknown" },
           report: { error: null, data: { outcome: "parked", attempt: 2 } },
         });
+
         const { case_id: caseId } = (second as { report: RpcResponse }).report
           .data as { case_id: string };
+
         expect(
           (await auditOf(db, intake.operationId))[0]?.details,
         ).toMatchObject({ reason: "window_passed", attempt: 2 });
@@ -656,11 +699,13 @@ describe.skipIf(!ADMIN_URL)(
         const fake = createStripeProviderFake();
         fake.script(rateLimited(), rateLimited(), rateLimited());
         const outcomes: unknown[] = [];
+
         for (let n = 1; n <= 3; n += 1) {
           const run = await work(intake, fake);
           outcomes.push((run as { report?: RpcResponse }).report?.data);
           await makeDue(db, intake.operationId);
         }
+
         expect(outcomes).toMatchObject([
           { outcome: "retry_scheduled" },
           { outcome: "retry_scheduled" },
@@ -677,6 +722,7 @@ describe.skipIf(!ADMIN_URL)(
     it("C7 (Q3, Q4): a timeout then a rate limit parks with one case; unreachable or invalid to max_attempts each park with one case, never dead-letter", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
+
         const scenarios = [
           ["a timeout then a rate limit", [unanswered(), rateLimited()]],
           [
@@ -685,28 +731,35 @@ describe.skipIf(!ADMIN_URL)(
           ],
           ["invalid twice", [invalid(), invalid()]],
         ] as const;
+
         const got: string[] = [];
+
         for (const [label, behaviours] of scenarios) {
           const intake = await guardIntake(db, fx.A, { maxAttempts: 2 });
           const fake = createStripeProviderFake({ wait: async () => {} });
           fake.script(...behaviours);
           const results: string[] = [];
+
           for (let n = 1; n <= 2; n += 1) {
             const run = await work(intake, fake);
+
             const r = run as {
               answer?: { result: string; errorCode?: string };
               report?: RpcResponse;
             };
+
             results.push(
               `${r.answer?.result} ${r.answer?.errorCode} ${(r.report?.data as { outcome?: string })?.outcome}`,
             );
             await makeDue(db, intake.operationId);
           }
+
           const row = await rowOf(db, intake.operationId);
           got.push(
             `${label}: ${results.join("; ")}; ${row.status} unknown=${row.outcome_unknown} cases=${(await casesOf(db, intake.operationId)).length}`,
           );
         }
+
         expect(got).toEqual([
           "a timeout then a rate limit: unknown stripe_timeout retry_scheduled; not_performed stripe_rate_limited parked; parked unknown=true cases=1",
           "unreachable twice: unknown stripe_unreachable retry_scheduled; unknown stripe_unreachable parked; parked unknown=true cases=1",
@@ -754,6 +807,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const caseInsert = (columns: Record<string, string>) => {
       const names = Object.keys(columns);
+
       return `INSERT INTO public.payment_repair_cases (${names.join(", ")}) VALUES (${names.map((n) => columns[n]).join(", ")})`;
     };
 
@@ -761,12 +815,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A);
+
         const anchor = {
           tenant_id: `'${fx.A.tenant}'`,
           kind: "'outcome_unknown'",
           operation_id: `'${intake.operationId}'`,
           donation_id: `'${intake.donationId}'`,
         };
+
         const extra: [string, string][] = [
           ["id", "gen_random_uuid()"],
           ["created_at", "now()"],
@@ -777,16 +833,21 @@ describe.skipIf(!ADMIN_URL)(
           ["resolved_at", "now()"],
           ["resolution_details", "'{}'::jsonb"],
         ];
+
         const got: string[] = [];
+
         for (const [column, value] of extra) {
           await enterAs(db, "tenant_guard", fx.A.tenant);
+
           const r = await attempt(
             db,
             caseInsert({ ...anchor, [column]: value }),
           );
+
           await role(db, null);
           got.push(`${column}: ${refusal(r)}`);
         }
+
         expect(got).toEqual(
           extra.map(
             ([column]) =>
@@ -799,12 +860,14 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A);
+
         const anchor = {
           tenant_id: `'${fx.A.tenant}'`,
           kind: "'outcome_unknown'",
           operation_id: `'${intake.operationId}'`,
           donation_id: `'${intake.donationId}'`,
         };
+
         const resolved = {
           resolution: "'abandoned'",
           resolution_reason: "'abandoned by the test'",
@@ -813,11 +876,13 @@ describe.skipIf(!ADMIN_URL)(
           resolved_at: "now()",
           resolution_details: "'{}'::jsonb",
         };
+
         await role(db, null);
         const got: string[] = [];
         got.push(
           `whole: ${refusal(await attempt(db, caseInsert({ ...anchor, ...resolved })))}`,
         );
+
         for (const [column, value] of Object.entries(resolved))
           got.push(
             `${column}: ${refusal(await attempt(db, caseInsert({ ...anchor, [column]: value })))}`,
@@ -835,16 +900,19 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const legacy = await legacyRow(fx);
         const other = await guardIntake(db, fx.B);
+
         const legacyCase = caseInsert({
           tenant_id: `'${fx.A.tenant}'`,
           kind: "'outcome_unknown'",
           operation_id: `'${legacy.outbox_id}'`,
           donation_id: `'${legacy.donation_id}'`,
         });
+
         await role(db, null);
         const owner = await attempt(db, legacyCase);
         await enterAs(db, "tenant_guard", fx.A.tenant);
         const guard = await attempt(db, legacyCase);
+
         const crossTenant = await attempt(
           db,
           caseInsert({
@@ -854,18 +922,21 @@ describe.skipIf(!ADMIN_URL)(
             donation_id: `'${other.donationId}'`,
           }),
         );
+
         await role(db, null);
         expect([refusal(owner), refusal(guard), crossTenant.code]).toEqual([
           "23514 payment_repair_case_not_provider_request",
           "23514 payment_repair_case_not_provider_request",
           "23514",
         ]);
+
         const count = (
           await db.query(
             "SELECT count(*)::int AS n FROM public.payment_repair_cases WHERE operation_id = ANY($1::uuid[])",
             [[legacy.outbox_id, other.operationId]],
           )
         ).rows[0]?.n;
+
         expect(count).toBe(0);
       }));
 
@@ -874,6 +945,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const intake = await guardIntake(db, fx.A);
         await enterAs(db, "tenant_guard", fx.A.tenant);
+
         const r = await attempt(
           db,
           `${caseInsert({
@@ -883,6 +955,7 @@ describe.skipIf(!ADMIN_URL)(
             donation_id: `'${intake.donationId}'`,
           })} RETURNING id`,
         );
+
         await role(db, null);
         expect(r.ok, refusal(r)).toBe(true);
         expect(await casesOf(db, intake.operationId)).toHaveLength(1);
@@ -911,10 +984,12 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         const text = migrationFile();
         const header = headerOf(text);
+
         const prose = header
           .map((l) => l.replace(/^--\s?/, ""))
           .join(" ")
           .replace(/\s+/g, " ");
+
         expect(prose).toContain(COMMITTED_CHECK);
         expect(
           Object.values((await db.query(COMMITTED_CHECK)).rows[0] ?? {}),
@@ -930,12 +1005,14 @@ describe.skipIf(!ADMIN_URL)(
         });
         const start = header.findIndex((l) => /^-- Down\b/.test(l));
         expect(start).toBeGreaterThan(0);
+
         const down = header
           .slice(start + 1)
           .filter((l) => l.startsWith("--   ") || l === "--")
           .map((l) => (l === "--" ? "" : l.slice(5)))
           .filter((l) => !/^(BEGIN|COMMIT);$/.test(l.trim()))
           .join("\n");
+
         const r1aText = readFileSync(
           join(
             MIGRATIONS,
@@ -943,18 +1020,22 @@ describe.skipIf(!ADMIN_URL)(
           ),
           "utf8",
         );
+
         const r1aStart = r1aText.indexOf(
           "CREATE FUNCTION private.payment_repair_cases_rules()",
         );
+
         const r1aFunction = r1aText
           .slice(r1aStart, r1aText.indexOf("\n$$;", r1aStart) + "\n$$;".length)
           .replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION");
+
         const functionText = async () =>
           (
             await db.query(
               "SELECT pg_get_functiondef('private.payment_repair_cases_rules()'::regprocedure) AS def",
             )
           ).rows[0]?.def as string;
+
         expect(down).toContain(
           "REVOKE INSERT ON TABLE public.payment_repair_cases FROM tenant_guard;",
         );
@@ -990,23 +1071,30 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         await role(db, null);
         const header = headerOf(migrationFile());
+
         const from = header.findIndex((l) =>
           l.includes("read-only check is true:"),
         );
+
         const to = header.findIndex(
           (l, i) => i > from && l.startsWith("-- Then follow"),
         );
+
         const check = header
           .slice(from + 1, to)
           .map((l) => l.replace(/^--\s*/, ""))
           .join("\n");
+
         expect(check).toMatch(/^SELECT /);
+
         const answer = async () => {
           const r = await attempt(db, check);
+
           return r.ok
             ? String(Object.values(r.rows[0] ?? {})[0])
             : `error ${r.code}`;
         };
+
         const got: string[] = [`after: ${await answer()}`];
         await db.query("SAVEPOINT r1b_g7");
         await db.query(downOf(migrationFile()));

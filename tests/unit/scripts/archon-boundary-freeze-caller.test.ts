@@ -32,6 +32,7 @@ vi.mock(
   "../../../scripts/archon-factory/pack/.shared/round.mjs",
   async (original) => {
     const actual = await original<Record<string, any>>();
+
     return {
       ...actual,
       openRound: () => state.round,
@@ -57,8 +58,10 @@ vi.mock(
 const actualRound = await vi.importActual<Record<string, any>>(
   "../../../scripts/archon-factory/pack/.shared/round.mjs",
 );
+
 const RUN = "run-0123456789abcdef";
 const roots: string[] = [];
+
 const gitExecutable =
   process.platform === "win32"
     ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
@@ -68,6 +71,7 @@ const gitExecutable =
 
 afterEach(() => {
   vi.restoreAllMocks();
+
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
@@ -78,9 +82,11 @@ function fixture(route = "review") {
   state.install.mockReset();
   state.output = null;
   state.build = null;
+
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-freeze-caller-")),
   ).replace(/\\/g, "/");
+
   roots.push(root);
   const repo = `${root}/issue/repo`;
   mkdirSync(`${repo}/src`, { recursive: true });
@@ -90,6 +96,7 @@ function fixture(route = "review") {
   writeFileSync(`${repo}/src/value.js`, "export const value = 1;\n");
   writeFileSync(`${repo}/.gitignore`, "node_modules/\n.husky/_/\n");
   writeFileSync(`${repo}/.husky/pre-commit`, "exit 0\n");
+
   const plain = (...args: string[]) =>
     execFileSync(
       gitExecutable,
@@ -106,15 +113,18 @@ function fixture(route = "review") {
         },
       },
     ).trim();
+
   plain("init", "--quiet");
   plain("add", ".");
   plain("commit", "--quiet", "-m", "base");
   const head = plain("rev-parse", "HEAD");
+
   const where = {
     root: `${root}/issue`,
     repo,
     trust: `${root}/issue/git-trust.json`,
   };
+
   writeFileSync(
     where.trust,
     JSON.stringify({
@@ -125,6 +135,7 @@ function fixture(route = "review") {
     }),
   );
   const now = "2026-11-12T00:00:00Z";
+
   const value = createAssignment({
     issue: 7,
     assignmentId: "A-7",
@@ -135,6 +146,7 @@ function fixture(route = "review") {
     endState: "PR_READY",
     now,
   });
+
   Object.assign(value, {
     status: "active",
     route: null,
@@ -156,10 +168,12 @@ function fixture(route = "review") {
     },
   });
   state.document = { revision: 2, value, lease: { runId: RUN } };
+
   const entries: Record<string, any> = {
     "claim-lease": { taken: true },
     claim: { route },
   };
+
   state.round = {
     where,
     runId: RUN,
@@ -192,6 +206,7 @@ function fixture(route = "review") {
   state.install.mockImplementation((round, options) =>
     actualRound.ensureInstall(round, { ...options, execute: state.execute }),
   );
+
   const receipt = {
     status: "timed_out",
     exitCode: null,
@@ -218,6 +233,7 @@ function fixture(route = "review") {
     reusable: false,
     configDirectory: `${root}/issue/.docker-check-fixture`,
   };
+
   return { root, repo, head, receipt, entries, plain };
 }
 
@@ -239,6 +255,7 @@ describe("freeze caller cleanup boundary", () => {
       state.execute.mockImplementation(async () => {
         if (failure === "executor cleanup error")
           throw new CheckCleanupError(receipt);
+
         return receipt;
       });
 
@@ -291,11 +308,15 @@ describe("freeze caller cleanup boundary", () => {
         const operation = input.command.includes("commit")
           ? "hooks-commit"
           : "hooks-add";
+
         if (operation === step) {
           receipt.command = input.command;
+
           if (failure === "thrown") throw new CheckCleanupError(receipt);
+
           return receipt;
         }
+
         return {
           ...receipt,
           status: "passed",
@@ -327,6 +348,7 @@ describe("freeze caller cleanup boundary", () => {
       state.execute.mockRejectedValue(new CheckCleanupError(receipt));
       await runFreeze();
       const issueName = "core/issues/7";
+
       const documents = new Map<string, any>([
         [
           issueName,
@@ -348,6 +370,7 @@ describe("freeze caller cleanup boundary", () => {
           },
         ],
       ]);
+
       const archon = {
         get: vi.fn(async (name: string) => ({
           name,
@@ -360,22 +383,28 @@ describe("freeze caller cleanup boundary", () => {
             options: { ifRevision: number; lease?: string },
           ) => {
             const document = documents.get(name);
+
             if (document.revision !== options.ifRevision)
               throw new StateConflict("conflict", null);
+
             const lease =
               options.lease === "release"
                 ? { ...document.lease, live: false }
                 : document.lease;
+
             const updated = {
               revision: document.revision + 1,
               value: structuredClone(value),
               lease,
             };
+
             documents.set(name, updated);
+
             return { name, ...updated };
           },
         ),
       };
+
       const fire = vi.fn(async () => ({
         ok: true,
         outcome: "accepted",
@@ -469,7 +498,9 @@ describe("freeze caller hook dependencies", () => {
         : input.command.includes("commit")
           ? "commit"
           : "add";
+
       events.push(operation);
+
       if (operation === "commit") {
         dependenciesAtHook.push(existsSync(poisoned));
         hookCacheDirectories.push(input.env.BUN_INSTALL_CACHE_DIR);
@@ -483,6 +514,7 @@ describe("freeze caller hook dependencies", () => {
           'sh -e "$s" "$@"',
         );
       }
+
       return {
         ...receipt,
         status: operation === "commit" ? "failed" : "passed",

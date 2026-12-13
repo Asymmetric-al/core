@@ -163,6 +163,7 @@ export default async function SupportTicketsPage({
 }: SupportTicketsPageProps) {
   const params = (await searchParams) ?? {};
   let model;
+
   try {
     model = await loadSupportTicketList(toSearchParams(params));
   } catch (error) {
@@ -233,8 +234,10 @@ export default async function SupportTicketsPage({
       </PageShell>
     );
   }
+
   const queueSummaries = deriveSupportQueueSummaries(model);
   const tickets = model.tickets;
+
   const filtered = Boolean(
     params.search?.trim() || params.queueId || params.status,
   );

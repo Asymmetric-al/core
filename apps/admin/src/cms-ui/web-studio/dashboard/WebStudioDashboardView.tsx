@@ -18,6 +18,7 @@ async function loadInitialDocuments(
   }: Pick<AdminViewServerProps, "initPageResult" | "importMap">,
 ): Promise<DashboardDocumentsPage | undefined> {
   const { cookies, locale, permissions, req } = initPageResult;
+
   try {
     return (await sharedServerFunctions["get-activity-widget-docs"]?.({
       cookies,
@@ -35,6 +36,7 @@ async function loadInitialDocuments(
       { err: error },
       `Web Studio dashboard: the initial ${type} read failed`,
     );
+
     return undefined;
   }
 }
@@ -57,5 +59,6 @@ export async function WebStudioDashboardView({
     loadInitialDocuments("pinned", { initPageResult, importMap }),
     loadInitialDocuments("recents", { initPageResult, importMap }),
   ]);
+
   return <WebStudioDashboard data={data} initialPages={{ pinned, recents }} />;
 }

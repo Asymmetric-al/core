@@ -19,6 +19,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const coreRoot = process.cwd();
 const turboCli = path.join(coreRoot, "node_modules/turbo/bin/turbo");
+
 const webWorkspaces = [
   "apps/admin",
   "apps/donor",
@@ -26,7 +27,9 @@ const webWorkspaces = [
   "packages/ui",
   "packages/missionary",
 ];
+
 const fixtures: string[] = [];
+
 const sharedInputs = [
   "packages/ui/components/shadcn/button.ts",
   "packages/ui/components/shadcn/button-component.tsx",
@@ -47,12 +50,14 @@ const sharedInputs = [
   "tsconfig.json",
   "tooling/typescript-config/base.json",
 ];
+
 type Manifest = {
   name: string;
   packageManager?: string;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
 };
+
 type DryRun = {
   tasks: Array<{
     taskId: string;
@@ -86,6 +91,7 @@ function run(
     GIT_PREFIX: _gitPrefix,
     ...parentEnv
   } = process.env;
+
   const result = spawnSync(command, args, {
     cwd: root,
     encoding: "utf8",
@@ -103,11 +109,14 @@ function run(
       GIT_COMMITTER_EMAIL: "fixture@example.invalid",
     },
   });
+
   if (result.error) throw result.error;
+
   if (result.status !== expectedStatus)
     throw new Error(
       `${command} ${args.join(" ")} failed:\n${result.stdout}\n${result.stderr}`,
     );
+
   return result.stdout;
 }
 
@@ -115,9 +124,11 @@ function run(
 function fixture() {
   const root = mkdtempSync(path.join(tmpdir(), "core-lint-cache-"));
   fixtures.push(root);
+
   const manifest = JSON.parse(
     readFileSync(path.join(coreRoot, "package.json"), "utf8"),
   ) as Manifest;
+
   write(
     root,
     "package.json",
@@ -134,20 +145,24 @@ function fixture() {
   );
   write(root, ".gitignore", "node_modules/\n.turbo/\n");
   write(root, "lint.mjs", "console.log('fixture lint executed');\n");
+
   for (const parent of ["apps", "packages", "tooling"]) {
     for (const directory of readdirSync(path.join(coreRoot, parent), {
       withFileTypes: true,
     })) {
       const relative = `${parent}/${directory.name}`;
       const manifestPath = path.join(coreRoot, relative, "package.json");
+
       if (!directory.isDirectory() || !existsSync(manifestPath)) continue;
       const source = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
+
       const dependencies = Object.fromEntries(
         Object.entries({
           ...source.dependencies,
           ...source.devDependencies,
         }).filter(([, version]) => version.startsWith("workspace:")),
       );
+
       write(
         root,
         `${relative}/package.json`,
@@ -160,11 +175,13 @@ function fixture() {
         }),
       );
       const taskConfig = path.join(coreRoot, relative, "turbo.json");
+
       if (existsSync(taskConfig))
         copyFileSync(taskConfig, path.join(root, relative, "turbo.json"));
       write(root, `${relative}/source.ts`, "export const value = 1;\n");
     }
   }
+
   for (const file of sharedInputs) write(root, file, "initial fixture input\n");
   run(root, "bun", ["install", "--ignore-scripts", "--offline"]);
   run(root, "git", ["init", "--quiet"]);
@@ -177,6 +194,7 @@ function fixture() {
     "-m",
     "cache fixture baseline",
   ]);
+
   return root;
 }
 
@@ -198,6 +216,7 @@ function webTaskIds(root: string) {
     const manifest = JSON.parse(
       readFileSync(path.join(root, relative, "package.json"), "utf8"),
     ) as Manifest;
+
     return `${manifest.name}#lint`;
   });
 }
@@ -205,6 +224,7 @@ function webTaskIds(root: string) {
 function hash(result: DryRun, taskId: string) {
   const task = result.tasks.find((entry) => entry.taskId === taskId);
   expect(task, `Task ${taskId} must be selected`).toBeDefined();
+
   return task!.hash;
 }
 
@@ -217,11 +237,14 @@ describe("design-system lint cache and selection", () => {
   it("rechecks an unchanged consumer against a changed token with Core's exported ESLint policy", () => {
     const root = fixture();
     const requireFromCore = createRequire(path.join(coreRoot, "package.json"));
+
     const moduleUrl = (name: string) =>
       pathToFileURL(requireFromCore.resolve(name)).href;
+
     const policyUrl = pathToFileURL(
       path.join(coreRoot, "tooling/eslint-config/design-system.mjs"),
     ).href;
+
     symlinkSync(
       path.join(coreRoot, "node_modules/tailwindcss"),
       path.join(root, "node_modules/tailwindcss"),
@@ -275,6 +298,7 @@ describe("design-system lint cache and selection", () => {
       process.exitCode = results.some(({ errorCount }) => errorCount > 0) ? 1 : 0;
     `,
     );
+
     const command = [
       turboCli,
       "run",
@@ -282,6 +306,7 @@ describe("design-system lint cache and selection", () => {
       "--filter=@asym/donor",
       "--cache=local:rw",
     ];
+
     expect(run(root, process.execPath, command)).toContain("cache bypass");
     expect(run(root, process.execPath, command)).toContain("cache bypass");
     write(
@@ -298,6 +323,7 @@ describe("design-system lint cache and selection", () => {
   });
   it("always bypasses stale Turbo lint cache and rechecks after a shared component change", () => {
     const root = fixture();
+
     const command = [
       turboCli,
       "run",
@@ -305,6 +331,7 @@ describe("design-system lint cache and selection", () => {
       "--filter=@asym/donor",
       "--cache=local:rw",
     ];
+
     expect(run(root, process.execPath, command)).toContain("cache bypass");
     expect(run(root, process.execPath, command)).not.toContain("cache hit");
     write(
@@ -318,10 +345,12 @@ describe("design-system lint cache and selection", () => {
   it("invalidates web consumers for shared inputs without invalidating unrelated backend lint", () => {
     const root = fixture();
     const baseline = dry(root);
+
     for (const file of sharedInputs) {
       const original = readFileSync(path.join(root, file), "utf8");
       write(root, file, `${original}changed\n`);
       const changed = dry(root);
+
       for (const taskId of webTaskIds(root))
         expect(
           hash(changed, taskId),
@@ -338,6 +367,7 @@ describe("design-system lint cache and selection", () => {
   it("invalidates consumers when shared package export resolution metadata changes", () => {
     const root = fixture();
     const baseline = dry(root);
+
     for (const file of [
       "packages/ui/package.json",
       "packages/missionary/package.json",
@@ -352,6 +382,7 @@ describe("design-system lint cache and selection", () => {
         }),
       );
       const changed = dry(root);
+
       for (const taskId of webTaskIds(root))
         expect(
           hash(changed, taskId),
@@ -385,12 +416,14 @@ describe("design-system lint cache and selection", () => {
       "tooling/eslint-config/patches/@shadcn%2Flint@0.1.0.patch",
       "updated plugin patch\n",
     );
+
     const selected = dry(root, [
       "--affected",
       "--filter=./apps/*",
       "--filter=./packages/*",
       "--filter=./tooling/*",
     ]);
+
     expect(selected.tasks.map((task) => task.taskId)).toEqual(
       expect.arrayContaining(webTaskIds(root)),
     );
@@ -398,6 +431,7 @@ describe("design-system lint cache and selection", () => {
 
   it("affected PR lint selects consumers for shared components, policy, and suppressions", () => {
     const root = fixture();
+
     for (const file of [
       "packages/ui/components/shadcn/button-component.tsx",
       "tooling/eslint-config/design-system.mjs",
@@ -405,12 +439,14 @@ describe("design-system lint cache and selection", () => {
     ]) {
       const original = readFileSync(path.join(root, file), "utf8");
       write(root, file, `${original}changed\n`);
+
       const selected = dry(root, [
         "--affected",
         "--filter=./apps/*",
         "--filter=./packages/*",
         "--filter=./tooling/*",
       ]);
+
       expect(selected.tasks.map((task) => task.taskId)).toEqual(
         expect.arrayContaining(webTaskIds(root)),
       );

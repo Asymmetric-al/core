@@ -70,7 +70,9 @@ describe.skipIf(!ADMIN_URL)(
     async function requested(side: Side, amount = 10300) {
       const intake = await lineIntake(db, side, { lines: [{ amount }] });
       const r = await enqueue(db, side, intake.donationId);
+
       if (!r.ok) throw new Error(`enqueue refused: ${r.code} ${r.message}`);
+
       return { intake, operationId: r.rows[0]!.id as string };
     }
 
@@ -95,6 +97,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const intakeRef = async (donationId: string) => {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT stripe_payment_intent_id, status FROM public.donations WHERE id = $1",
@@ -110,21 +113,25 @@ describe.skipIf(!ADMIN_URL)(
         const fake = createStripeProviderFake();
         fake.script(succeed());
         let applied: Outcome | undefined;
+
         const run = await runWorker(db, first.operationId, fake, {
           beforeReport: async () => {
             const object = fake.objects()[0]!;
             expect(object.metadata).toMatchObject(
               metadataOf(first.operationId, first.intake.donationId),
             );
+
             const e = await storeEvent(db, fx.A, {
               pi: object.id,
               amount: object.amount,
               metadata: object.metadata,
             });
+
             applied = await work(db, e.id);
             expect((await rowOf(db, first.operationId)).status).toBe("sending");
           },
         });
+
         const object = fake.objects()[0]!.id;
         expect(applied).toMatchObject({
           outcome: "applied",
@@ -147,9 +154,11 @@ describe.skipIf(!ADMIN_URL)(
         const second = await requested(fx.A);
         const replaying = createStripeProviderFake();
         replaying.script(loseAfterActing());
+
         const crashed = await runWorker(db, second.operationId, replaying, {
           dropReport: true,
         });
+
         expect(crashed).toMatchObject({ sent: true, attempt: 1 });
         await expireLease(db, second.operationId);
         const reclaimed = await runWorker(db, second.operationId, replaying);
@@ -164,11 +173,13 @@ describe.skipIf(!ADMIN_URL)(
           false,
           true,
         ]);
+
         const e = await storeEvent(db, fx.A, {
           pi: replayed.id,
           amount: replayed.amount,
           metadata: replayed.metadata,
         });
+
         expect(await work(db, e.id)).toMatchObject({
           outcome: "applied",
           status: "completed",
@@ -187,6 +198,7 @@ describe.skipIf(!ADMIN_URL)(
         const { intake, operationId } = await requested(fx.A);
         const other = await requested(fx.B);
         const pi = paymentIntent();
+
         const cases: [string, Record<string, unknown>, string][] = [
           ["none", {}, "no_operation"],
           [
@@ -201,13 +213,16 @@ describe.skipIf(!ADMIN_URL)(
             "unknown_operation",
           ],
         ];
+
         for (const [label, metadata, reason] of cases) {
           const before = JSON.stringify(await moneyRows(db, fx.A.tenant));
+
           const e = await storeEvent(db, fx.A, {
             pi,
             amount: intake.amount,
             metadata,
           });
+
           const r = await work(db, e.id);
           expect([label, r.outcome, r.reason]).toEqual([
             label,
@@ -230,11 +245,13 @@ describe.skipIf(!ADMIN_URL)(
             outcome: "not_due",
           });
         }
+
         const late = await storeEvent(db, fx.A, {
           pi,
           amount: intake.amount,
           metadata: {},
         });
+
         expect((await work(db, late.id)).outcome).toBe("unmatched");
         expect(await syncLease(db, fx.A)).toBeNull();
         await recordReference(db, intake.donationId, pi);
@@ -260,11 +277,13 @@ describe.skipIf(!ADMIN_URL)(
         const pi = paymentIntent();
         await recordReference(db, intake.donationId, pi);
         const beforeA = JSON.stringify(await moneyRows(db, fx.A.tenant));
+
         const e = await storeEvent(db, fx.B, {
           pi,
           amount: intake.amount,
           metadata: metadataOf(operationId, intake.donationId),
         });
+
         expect(await work(db, e.id)).toMatchObject({
           outcome: "unmatched",
           tenant_id: fx.B.tenant,
@@ -277,6 +296,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const got: string[] = [];
+
         const check = async (
           label: string,
           make: () => Promise<{
@@ -316,14 +336,17 @@ describe.skipIf(!ADMIN_URL)(
           });
           got.push(`${label}: ${r.outcome} ${r.reason}`);
         };
+
         const sent = async (status = "sending") => {
           const q = await requested(fx.A);
           await setRequest(
             q.operationId,
             `${sentAt}, status = '${status}'${status === "sending" ? ", lease_expires_at = clock_timestamp() + interval '5 minutes'" : ", next_attempt_at = clock_timestamp()"}`,
           );
+
           return q;
         };
+
         const byMatch =
           (
             q: Awaited<ReturnType<typeof requested>>,
@@ -342,6 +365,7 @@ describe.skipIf(!ADMIN_URL)(
             donationId: q.intake.donationId,
             refBefore: null,
           });
+
         const s1 = await sent();
         await check(
           "amount",
@@ -376,6 +400,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const queued = await requested(fx.A);
         await check("queued", byMatch(queued), "request_queued");
+
         for (const status of ["refused", "dead_letter"]) {
           const q = await sent();
           await setRequest(
@@ -384,6 +409,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await check(status, byMatch(q), `request_${status}`);
         }
+
         const abandoned = await requested(fx.A);
         await setRequest(abandoned.operationId, "status = 'abandoned'");
         await check("abandoned", byMatch(abandoned), "request_abandoned");
@@ -514,11 +540,13 @@ describe.skipIf(!ADMIN_URL)(
         );
         const before = await rowOf(db, q.operationId);
         const pi = paymentIntent();
+
         const e = await storeEvent(db, fx.A, {
           pi,
           amount: q.intake.amount,
           metadata: metadataOf(q.operationId, q.intake.donationId),
         });
+
         expect(await work(db, e.id)).toMatchObject({
           outcome: "applied",
           payment_object_id: pi,
@@ -542,16 +570,20 @@ describe.skipIf(!ADMIN_URL)(
           await runWorker(db, q.operationId, fake, { dropReport: true }),
         ).toMatchObject({ sent: true, attempt: 1 });
         await expireLease(db, q.operationId);
+
         const parked = (await tryClaim(db, q.operationId)).rows[0]!
           .r as Outcome;
+
         expect(parked).toMatchObject({ outcome: "parked" });
         const before = await moneyRows(db, fx.A.tenant);
         const object = fake.objects()[0]!;
+
         const e = await storeEvent(db, fx.A, {
           pi: object.id,
           amount: object.amount,
           metadata: object.metadata,
         });
+
         expect(await work(db, e.id)).toEqual({
           outcome: "case_evidence",
           effect: "succeeded",

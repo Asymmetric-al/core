@@ -8,13 +8,16 @@ export function summarizeRowCurrencies(
   hasUnknownCurrency: boolean,
 ) {
   const sortedKnown = [...currencies].sort();
+
   const rowCurrencies = hasUnknownCurrency
     ? [...sortedKnown, "unknown"]
     : sortedKnown;
+
   const currency =
     !hasUnknownCurrency && sortedKnown.length === 1
       ? sortedKnown[0]!.toUpperCase()
       : null;
+
   return {
     currencies: rowCurrencies,
     currency,
@@ -35,19 +38,25 @@ export function summarizeReportCurrencies(
       hasUnknownCurrency: false,
     };
   }
+
   const known = new Set<string>();
   let hasUnknownCurrency = false;
+
   for (const row of rows) {
     const metadata = row.metadata ?? {};
+
     if (metadata.hasUnknownCurrency === true) {
       hasUnknownCurrency = true;
     }
+
     const rawList = Array.isArray(metadata.currencies)
       ? metadata.currencies
       : [];
+
     for (const entry of rawList) {
       if (typeof entry !== "string") continue;
       const trimmed = entry.trim();
+
       if (!trimmed || trimmed.toLowerCase() === "unknown") {
         hasUnknownCurrency = true;
       } else if (isSupportedCurrency(trimmed)) {
@@ -57,13 +66,17 @@ export function summarizeReportCurrencies(
       }
     }
   }
+
   const sortedKnown = [...known].sort();
   const hasMixedCurrencies = sortedKnown.length > 1;
+
   const currency =
     !hasUnknownCurrency && sortedKnown.length === 1 ? sortedKnown[0]! : null;
+
   const currencies = hasUnknownCurrency
     ? [...sortedKnown, "unknown"]
     : sortedKnown;
+
   return {
     currency,
     currencies,

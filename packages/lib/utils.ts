@@ -2,6 +2,7 @@ const NUMBER_FORMATTER_1 = new Intl.NumberFormat("en-US", {
   style: "currency",
   currency: "USD",
 });
+
 /**
  * Formats a major-unit (dollar) amount as en-US USD. Always USD and never
  * divides by 100, so it is wrong for cents or other currencies.
@@ -25,5 +26,6 @@ export function getInitials(name: string): string {
   const words = name.trim().split(/\s+/);
   const first = words[0]?.[0] ?? "";
   const last = words.length > 1 ? (words.at(-1)?.[0] ?? "") : "";
+
   return `${first}${last}`.toUpperCase();
 }

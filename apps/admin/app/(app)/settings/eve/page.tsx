@@ -16,14 +16,17 @@ export const metadata: Metadata = {
 
 export default async function Page() {
   const auth = await getAuthContext();
+
   if (!auth.isAuthenticated) {
     await redirectInTenant(
       `/login?next=${encodeURIComponent(await tenantHref("/settings/eve"))}`,
     );
   }
+
   const session = auth.isAuthenticated
     ? await createClient(requestScopeOf(auth))
     : null;
+
   if (
     !session ||
     !canAccessEveOperationsWorkspace(

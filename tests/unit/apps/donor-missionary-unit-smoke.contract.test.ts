@@ -39,6 +39,7 @@ describe("donor and missionary unit smoke contract", () => {
 
   it("includes tests/unit in vitest discovery", () => {
     const testConfig = vitestConfig.test;
+
     const include =
       testConfig && typeof testConfig === "object" && "include" in testConfig
         ? testConfig.include
@@ -54,6 +55,7 @@ describe("donor and missionary unit smoke contract", () => {
 
   it("loads unit-env setup before app unit tests run", () => {
     const testConfig = vitestConfig.test;
+
     const setupFiles =
       testConfig && typeof testConfig === "object" && "setupFiles" in testConfig
         ? testConfig.setupFiles

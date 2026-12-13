@@ -49,26 +49,31 @@ class SupabaseQueryStub {
 
   select(columns: string): this {
     this.state.select = columns;
+
     return this;
   }
 
   eq(column: string, value: unknown): this {
     this.state.eqFilters.set(column, value);
+
     return this;
   }
 
   in(column: string, values: unknown[]): this {
     this.state.inFilters.set(column, values);
+
     return this;
   }
 
   order(column: string, options?: { ascending?: boolean }): this {
     this.state.orderBy.push({ column, ascending: options?.ascending });
+
     return this;
   }
 
   limit(count: number): Promise<QueryResult> {
     this.state.limitCount = count;
+
     return this.resolve();
   }
 
@@ -94,6 +99,7 @@ class SupabaseQueryStub {
       typeof this.resolver === "function"
         ? this.resolver(this.state)
         : this.resolver;
+
     return Promise.resolve(result);
   }
 }
@@ -117,8 +123,10 @@ function createSupabaseStub(
       if (fn !== "tenant_member_profiles") {
         throw new Error(`Unexpected Supabase rpc: ${fn}`);
       }
+
       // The reader goes on until a page comes back empty (round 2, R2).
       if (args.p_after_membership_id) return { data: [], error: null };
+
       return {
         data: members
           .filter(
@@ -130,6 +138,7 @@ function createSupabaseStub(
     },
     from(table: string) {
       const resolver = resultsByTable[table];
+
       if (!resolver) {
         throw new Error(`Unexpected Supabase table query: ${table}`);
       }
@@ -168,6 +177,7 @@ describe("contribution operations store", () => {
     const donationId = "00000000-0000-4000-8000-000000000002";
     const missionaryId = "00000000-0000-4000-8000-000000000003";
     const queriedMissionaryIds: unknown[][] = [];
+
     const supabaseAdmin = createSupabaseStub({
       donations: {
         data: {
@@ -191,6 +201,7 @@ describe("contribution operations store", () => {
         queriedMissionaryIds.push(query.inFilters.get("id") ?? []);
         expectTenantScoped(query, tenantId);
         expectIncludesIds(query, [missionaryId]);
+
         return {
           data: [
             {
@@ -206,6 +217,7 @@ describe("contribution operations store", () => {
         expect(query.inFilters.get("party_id")).toEqual([
           `${missionaryId}-party`,
         ]);
+
         return {
           data: [
             {
@@ -255,6 +267,7 @@ describe("contribution operations store", () => {
     const proposedFundId = "00000000-0000-4000-8000-000000000011";
     const requesterId = "00000000-0000-4000-8000-000000000020";
     const queriedProfileIds: unknown[][] = [];
+
     const supabaseAdmin = createSupabaseStub(
       {
         donations: {
@@ -278,6 +291,7 @@ describe("contribution operations store", () => {
         funds: (query) => {
           expectTenantScoped(query, tenantId);
           expectIncludesIds(query, [currentFundId, proposedFundId]);
+
           return {
             data: [
               { id: currentFundId, name: "General Fund" },
@@ -292,6 +306,7 @@ describe("contribution operations store", () => {
           // by membership (the stub's members below); profiles are read by id
           // alone, never filtered on the profile's tenant column.
           expect(query.eqFilters.has("tenant_id")).toBe(false);
+
           return {
             data: [{ id: requesterId, display_name: "Joel Ramirez" }],
             error: null,
@@ -332,9 +347,11 @@ describe("contribution operations store", () => {
     });
 
     expect(queriedProfileIds).toEqual([[requesterId]]);
+
     const byId = new Map(
       detail.correctionRequests.map((request) => [request.id, request]),
     );
+
     expect(byId.get("request_amount")).toMatchObject({
       requestedByName: "Joel Ramirez",
       proposedChange: [{ label: "Amount", from: "$1,000.00", to: "$1,500.00" }],
@@ -358,6 +375,7 @@ describe("contribution operations store", () => {
     const allocationId = "00000000-0000-4000-8000-000000000018";
     const linkedAllocationId = "00000000-0000-4000-8000-000000000019";
     const pledgeMissionaryId = "00000000-0000-4000-8000-000000000020";
+
     const supabaseAdmin = createSupabaseStub({
       donations: (query) => {
         // Second donations query: the tenant-scoped gift-history aggregate
@@ -366,12 +384,14 @@ describe("contribution operations store", () => {
           expectTenantScoped(query, tenantId);
           expect(query.eqFilters.get("pledge_id")).toBe(pledgeId);
           expect(query.limitCount).toBe(1);
+
           return {
             data: [{ gift_date: "2026-05-05T00:00:00.000Z" }],
             error: null,
             count: 6,
           };
         }
+
         return {
           data: {
             id: donationId,
@@ -401,6 +421,7 @@ describe("contribution operations store", () => {
       donors: (query) => {
         expectTenantScoped(query, tenantId);
         expect(query.eqFilters.get("id")).toBe(donorId);
+
         return {
           data: {
             id: donorId,
@@ -464,11 +485,13 @@ describe("contribution operations store", () => {
       donation_crm_links: (query) => {
         expectTenantScoped(query, tenantId);
         const allocationIds = query.inFilters.get("allocation_id");
+
         if (allocationIds) {
           expect(new Set(allocationIds)).toEqual(
             new Set([allocationId, linkedAllocationId]),
           );
           expect(query.eqFilters.get("scope")).toBe("designation");
+
           return {
             data: [
               {
@@ -498,6 +521,7 @@ describe("contribution operations store", () => {
 
         if (query.eqFilters.get("staged_gift_id") === stagedGiftId) {
           expect(query.eqFilters.get("scope")).toBe("parent");
+
           return {
             data: [
               {
@@ -516,6 +540,7 @@ describe("contribution operations store", () => {
         }
 
         expect(query.eqFilters.get("donation_id")).toBe(donationId);
+
         return {
           data: [
             {
@@ -535,6 +560,7 @@ describe("contribution operations store", () => {
       donor_pledges: (query) => {
         expectTenantScoped(query, tenantId);
         expect(query.eqFilters.get("id")).toBe(pledgeId);
+
         return {
           data: {
             id: pledgeId,
@@ -554,6 +580,7 @@ describe("contribution operations store", () => {
       missionaries: (query) => {
         expectTenantScoped(query, tenantId);
         expectIncludesIds(query, [pledgeMissionaryId]);
+
         return {
           data: [
             {
@@ -569,6 +596,7 @@ describe("contribution operations store", () => {
         expect(query.inFilters.get("party_id")).toEqual([
           `${pledgeMissionaryId}-party`,
         ]);
+
         return {
           data: [
             {
@@ -595,6 +623,7 @@ describe("contribution operations store", () => {
       funds: (query) => {
         expectTenantScoped(query, tenantId);
         expectIncludesIds(query, [donationFundId, pledgeFundId]);
+
         return {
           data: [
             {
@@ -702,6 +731,7 @@ describe("contribution operations store", () => {
     const originalMissionaryId = "00000000-0000-4000-8000-000000000023";
     const effectiveMissionaryId = "00000000-0000-4000-8000-000000000024";
     const queriedMissionaryIds: unknown[][] = [];
+
     const supabaseAdmin = createSupabaseStub({
       donations: {
         data: {
@@ -739,6 +769,7 @@ describe("contribution operations store", () => {
         queriedMissionaryIds.push(query.inFilters.get("id") ?? []);
         expectTenantScoped(query, tenantId);
         expectIncludesIds(query, [effectiveMissionaryId]);
+
         return {
           data: [
             {
@@ -754,6 +785,7 @@ describe("contribution operations store", () => {
         expect(query.inFilters.get("party_id")).toEqual([
           `${effectiveMissionaryId}-party`,
         ]);
+
         return {
           data: [
             {
@@ -803,14 +835,17 @@ function createCorrectionInsertStub(): {
   inserts: Array<Record<string, unknown>>;
 } {
   const inserts: Array<Record<string, unknown>> = [];
+
   const client = {
     from(table: string) {
       if (table !== "contribution_corrections") {
         throw new Error(`Unexpected Supabase table query: ${table}`);
       }
+
       return {
         insert(payload: Record<string, unknown>) {
           inserts.push(payload);
+
           return {
             select() {
               return {

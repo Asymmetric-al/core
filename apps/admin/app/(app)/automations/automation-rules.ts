@@ -26,14 +26,17 @@ export function automationRepairNote(
   ) {
     return null;
   }
+
   const where =
     "Rules can't be edited in Mission Control; they are saved through the automations API.";
+
   if (rule.actions.length === 0) {
     return {
       problem: "Marked active but switched off, and it has no actions to run.",
       nextStep: `${where} Whoever set this rule up there needs to add an action to it.`,
     };
   }
+
   return {
     problem: "Marked active but switched off, so it does not run.",
     nextStep: `${where} Whoever set this rule up there needs to save it as paused.`,
@@ -45,16 +48,20 @@ export function filterAutomationRules(
   search: string,
 ): MissionControlAutomationRuleDto[] {
   const normalizedSearch = search.trim().toLowerCase();
+
   if (!normalizedSearch) {
     return automationRules;
   }
 
   return automationRules.filter((rule) => {
     const trigger = formatTriggerKind(rule.trigger.kind).toLowerCase();
+
     const displayStatus =
       resolveMissionControlAutomationLifecycle(rule).displayStatus;
+
     const status =
       `${displayStatus} ${automationStatusLabel(displayStatus)}`.toLowerCase();
+
     return (
       rule.name.toLowerCase().includes(normalizedSearch) ||
       automationRuleTitle(rule.name).toLowerCase().includes(normalizedSearch) ||
@@ -72,15 +79,19 @@ export function automationRuleTitle(name: string): string {
   if (!/^[a-z0-9]+(?:[._-][a-z0-9]+)+$/.test(name) || !name.includes(".")) {
     return name;
   }
+
   const [area, ...rest] = name.split(".");
+
   const words = (part: string) =>
     part
       .split(/[-_]+/)
       .filter(Boolean)
       .map((word) => RULE_ACRONYMS[word] ?? word)
       .join(" ");
+
   const head = words(area!);
   const tail = rest.map(words).join(" ");
+
   return `${head.charAt(0).toUpperCase()}${head.slice(1)}: ${tail}`;
 }
 
@@ -106,6 +117,7 @@ function countLabel(
   none = "No",
 ) {
   if (count === 0) return `${none} ${plural}`;
+
   return count === 1 ? `1 ${singular}` : `${count} ${plural}`;
 }
 
@@ -117,7 +129,9 @@ export function automationStepsLabel(
     "condition",
     "conditions",
   );
+
   const actions = countLabel(rule.actions.length, "action", "actions", "no");
+
   return `${conditions} · ${actions}`;
 }
 
@@ -149,15 +163,19 @@ export function automationRecentRuns(
   if (!automationRuleActivityReported(rule)) {
     return { summary: "Not reported", lastFailure: null, failing: false };
   }
+
   const failed = rule.failedRuns24h ?? 0;
   // A failed run is a run, so the total never reads below the failures.
   const runs = Math.max(rule.runs24h ?? 0, failed);
+
   const lastFailureTime = rule.lastFailureAt
     ? Date.parse(rule.lastFailureAt)
     : Number.NaN;
+
   const lastFailure = Number.isNaN(lastFailureTime)
     ? null
     : `Last failed ${lastFailureFormatter.format(lastFailureTime)}`;
+
   if (failed > 0) {
     return {
       summary: `${failed} of ${runs} ${runs === 1 ? "run" : "runs"} failed`,
@@ -165,6 +183,7 @@ export function automationRecentRuns(
       failing: true,
     };
   }
+
   if (runs > 0) {
     return {
       summary: `${runs} ${runs === 1 ? "run" : "runs"}, none failed`,
@@ -172,6 +191,7 @@ export function automationRecentRuns(
       failing: false,
     };
   }
+
   return { summary: "No runs", lastFailure: null, failing: false };
 }
 
@@ -197,6 +217,7 @@ export function automationFailureAttribution(
   summary: { failedRuns24h: number; failedRunsWithoutRule24h?: number },
 ): { failingRules: MissionControlAutomationRuleDto[]; note: string | null } {
   const failingRules = failingAutomationRules(automationRules);
+
   if (!automationRules.every(automationRuleActivityReported)) {
     return {
       failingRules,
@@ -211,24 +232,30 @@ export function automationFailureAttribution(
     (total, rule) => total + (rule.failedRuns24h ?? 0),
     0,
   );
+
   const remainder = Math.max(summary.failedRuns24h - attributed, 0);
+
   const withoutRule =
     typeof summary.failedRunsWithoutRule24h === "number"
       ? Math.min(summary.failedRunsWithoutRule24h, remainder)
       : 0;
+
   const unmatched = remainder - withoutRule;
 
   const sentences: string[] = [];
+
   if (withoutRule > 0) {
     sentences.push(
       `${countWithVerb(withoutRule, "isn't", "aren't")} tied to a rule, usually because the rule was deleted.`,
     );
   }
+
   if (unmatched > 0) {
     sentences.push(
       `${countWithVerb(unmatched, "isn't", "aren't")} matched to a rule listed here.`,
     );
   }
+
   return {
     failingRules,
     note: sentences.length > 0 ? sentences.join(" ") : null,

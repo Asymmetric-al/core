@@ -86,6 +86,7 @@ describe("renderer qualification budget contract", () => {
         (definition) => !("limit" in definition),
       ),
     ).toBe(true);
+
     for (const definition of PHASE_18_BUDGET_DEFINITIONS) {
       expect(Object.keys(definition).sort()).toEqual([
         "basis",
@@ -101,6 +102,7 @@ describe("renderer qualification budget contract", () => {
         ? { ...budget, limit: budget.limit + 1 }
         : budget,
     );
+
     const input = buildFixtureContestInput({ budgets: suppliedBudgets });
 
     expect(input.budgets).toEqual(suppliedBudgets);
@@ -129,11 +131,13 @@ describe("renderer qualification budget contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const prince = loadCandidateWorkPacket(
       charter,
       "P18-R-P",
       "operator-prince",
     );
+
     const typst = loadCandidateWorkPacket(charter, "P18-R-T", "operator-typst");
 
     expect(prince.budgets).toEqual(charter.budgets);
@@ -209,6 +213,7 @@ describe("renderer qualification budget contract", () => {
     missingField.budgets = missingField.budgets.map((budget) => {
       if (budget.metric !== "batch_completion_minutes") return budget;
       const { basis: _basis, ...withoutBasis } = budget;
+
       return withoutBasis as typeof budget;
     });
     expect(issueCodes(missingField, "budgets")).toContain(
@@ -244,6 +249,7 @@ describe("renderer qualification budget contract", () => {
       basis:
         "CPU time summed across all cores for one hostile or malformed attempt at maximum admitted bounds",
     });
+
     for (const shape of ["short", "medium", "long"] as const) {
       expect(
         definitions.get(`${shape}_item_cost_usd_per_thousand_documents`)?.unit,
@@ -297,9 +303,11 @@ describe("renderer qualification budget contract", () => {
       expect(issueCodes(wrongActor, "approvals")).toContain("approval_missing");
 
       const duplicate = buildFixtureContestInput();
+
       const approval = duplicate.approvals.find(
         (entry) => entry.role === role,
       )!;
+
       duplicate.approvals = [...duplicate.approvals, approval];
       expect(issueCodes(duplicate, "approvals")).toContain(
         "approval_duplicate",

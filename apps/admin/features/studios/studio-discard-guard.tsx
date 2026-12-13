@@ -16,11 +16,14 @@ export function useStudioDiscardGuard(dirty: boolean) {
   const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
   useEffect(() => {
     if (!dirty) return;
+
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
+
     window.addEventListener("beforeunload", warnBeforeUnload);
+
     return () => window.removeEventListener("beforeunload", warnBeforeUnload);
   }, [dirty]);
 
@@ -31,11 +34,14 @@ export function useStudioDiscardGuard(dirty: boolean) {
     },
     [dirty],
   );
+
   const cancel = useCallback(() => setPendingAction(null), []);
+
   const confirm = () => {
     setPendingAction(null);
     pendingAction?.();
   };
+
   return { pending: pendingAction !== null, requestAction, cancel, confirm };
 }
 

@@ -60,12 +60,15 @@ export function ReportTable({
   const isPhone = useMediaQuery(PHONE_QUERY);
   const [hideEmptyChoice, setHideEmptyChoice] = useState<boolean | null>(null);
   const hideEmpty = hideEmptyChoice ?? isPhone;
+
   const emptyCount = periodUnit
     ? series.buckets.filter((bucket) => bucket.value === 0).length
     : 0;
+
   // Only when there is something to hide and something left to show.
   const canHideEmpty = emptyCount > 0 && emptyCount < series.buckets.length;
   const isHidingEmpty = canHideEmpty && hideEmpty;
+
   const rows = useMemo(
     () =>
       isHidingEmpty
@@ -73,10 +76,12 @@ export function ReportTable({
         : series.buckets,
     [isHidingEmpty, series.buckets],
   );
+
   // No initial sort: the series order (a day axis, a ranking) stands until
   // someone sorts by a header.
   const [sorting, setSorting] = useState<SortingState>([]);
   const [labelTitle, valueTitle] = columns;
+
   const columnDefs = useMemo<DataGridColumnDef<SupportReportBucket>[]>(
     () => [
       {
@@ -110,6 +115,7 @@ export function ReportTable({
     ],
     [labelTitle, valueTitle, formatValue],
   );
+
   const table = useTable({
     features: dataGridFeatures,
     // No pager: every row renders (the paginated row model would
@@ -125,6 +131,7 @@ export function ReportTable({
   if (series.buckets.length === 0) {
     return null;
   }
+
   return (
     <DataGridPanel
       table={table}

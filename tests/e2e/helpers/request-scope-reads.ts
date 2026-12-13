@@ -30,6 +30,7 @@ export const ORGANIZATION_NAME: Record<string, string> = {
 
 /** The seed's people; every seeded login uses the demo password. */
 export const SEEDED_PASSWORD = "demo-password";
+
 export const SEEDED = {
   /** Staff (development, tenant administrator), donor and missionary in the demo organization. */
   owner: {
@@ -59,8 +60,10 @@ export async function withOwner<T>(
       "The request-scope journeys need the stack's database: run them with `bun run test:e2e:auth-mail`.",
     );
   }
+
   const db = new pg.Client({ connectionString: env.dbUrl });
   await db.connect();
+
   try {
     return await run(db);
   } finally {
@@ -113,6 +116,7 @@ export async function createPerson(
   const password = `${label} scope phrase`;
   // A name of its own per run, so a page showing it shows this person.
   const last = `${label} ${randomUUID().slice(0, 4)}`;
+
   const response = await fetch(`${env.supabaseUrl}/auth/v1/admin/users`, {
     method: "POST",
     headers: {
@@ -127,13 +131,16 @@ export async function createPerson(
       user_metadata: { first_name: "Scope", last_name: last },
     }),
   });
+
   expect(response.status, await response.clone().text()).toBe(200);
   const { id: userId } = (await response.json()) as { id: string };
+
   const ids = await withOwner(env, async (db) => {
     await db.query("delete from authz.memberships where user_id = $1", [
       userId,
     ]);
     const created: Record<string, string> = {};
+
     for (const row of rows) {
       const { rows: inserted } = await db.query<{ id: string }>(
         `insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin)
@@ -146,14 +153,18 @@ export async function createPerson(
           row.role === "staff" ? row.admin : false,
         ],
       );
+
       created[`${row.tenantId}:${row.role}`] = inserted[0]!.id;
+
       if (row.role === "staff") {
         created[`${row.tenantId}:${row.role}:${row.staffRole}`] =
           inserted[0]!.id;
       }
     }
+
     return created;
   });
+
   return { userId, email, password, name: `Scope ${last}`, rows: ids };
 }
 
@@ -182,6 +193,7 @@ export async function seededRows(
         where user_id = $1 and is_active and revoked_at is null`,
       [userId],
     );
+
     return Object.fromEntries(
       rows.map((row) => [`${row.tenant_id}:${row.role}`, row.id]),
     );
@@ -212,6 +224,7 @@ export async function addFixtures(
 ): Promise<Fixtures> {
   const tag = randomUUID().slice(0, 6);
   const id = () => randomUUID();
+
   const f: Fixtures = {
     tag,
     missionaryInDemo: id(),
@@ -223,9 +236,11 @@ export async function addFixtures(
     secondFund: id(),
     secondFeedPreferences: id(),
   };
+
   const { missionary, donor } = people;
   await withOwner(env, async (db) => {
     await db.query("begin");
+
     for (const [record, tenant, place] of [
       [f.missionaryInDemo, DEMO, `Demo field ${tag}`],
       [f.missionaryInSecond, SECOND, `Harbor field ${tag}`],
@@ -236,6 +251,7 @@ export async function addFixtures(
          select $1, tenant_id, $3, $4, id, (select id from party) from public.legal_entities where tenant_id=$2`,
         [record, tenant, missionary.userId, place],
       );
+
     for (const [record, tenant] of [
       [f.missionaryInDemo, DEMO],
       [f.missionaryInSecond, SECOND],
@@ -244,6 +260,7 @@ export async function addFixtures(
         `insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($2, $3, $1, 'profile_backfill')`,
         [record, tenant, missionary.userId],
       );
+
     for (const [partner, tenant, name] of [
       [f.partnerInDemo, DEMO, `Demo partner ${tag}`],
       [f.partnersInSecond[0]!, SECOND, `Harbor partner A ${tag}`],
@@ -277,6 +294,7 @@ export async function addFixtures(
        select tenant_id, profile_id, party_id, 'profile_backfill' from public.donors where id = $1`,
       [f.secondDonor],
     );
+
     for (const [gift, amount] of [
       [f.secondGifts[0]!, 40],
       [f.secondGifts[1]!, 60],
@@ -295,6 +313,7 @@ export async function addFixtures(
     );
     await db.query("commit");
   });
+
   return f;
 }
 
@@ -302,15 +321,18 @@ export async function removeFixtures(env: AuthMailEnv, f: Fixtures | null) {
   if (!f) return;
   await withOwner(env, async (db) => {
     const donorIds = [f.partnerInDemo, ...f.partnersInSecond, f.secondDonor];
+
     const { rows: donorParties } = await db.query<{ party_id: string }>(
       "select party_id from public.donors where id = any($1::uuid[]) and party_id is not null",
       [donorIds],
     );
+
     const partyIds = [
       ...donorParties.map((row) => row.party_id),
       f.missionaryInDemo,
       f.missionaryInSecond,
     ];
+
     await db.query(
       "delete from public.account_links where party_id = any($1::uuid[])",
       [partyIds],
@@ -349,12 +371,14 @@ export async function signIn(page: Page, email: string, password: string) {
   // holds the button still. So each attempt loads the page afresh, fills it
   // and sends it; a refused sign-in stays on /login and fails below.
   const away = (url: URL) => !url.pathname.startsWith("/login");
+
   for (let attempt = 1; attempt <= 5; attempt += 1) {
     try {
       if (attempt > 1) {
         await page.goto("/login");
         await waitForHydratedForm(page);
       }
+
       await page.getByLabel("Email").fill(email, { timeout: 60_000 });
       await page
         .getByLabel("Password", { exact: true })
@@ -364,11 +388,13 @@ export async function signIn(page: Page, email: string, password: string) {
         .click({ timeout: 60_000 });
       // Wait for the landing, so the next navigation does not abort it.
       await page.waitForURL(away, { timeout: 60_000 });
+
       return;
     } catch {
       if (away(new URL(page.url()))) return;
     }
   }
+
   await expect(page, "signed in and left /login").toHaveURL(away);
 }
 
@@ -391,10 +417,13 @@ export function collectReads(
   page.on("response", async (response) => {
     const request = response.request();
     const url = new URL(response.url());
+
     if (request.method() !== "GET" || !path.test(url.pathname)) return;
     const headers = request.headers();
+
     const json: unknown =
       capture === "json" ? await response.json().catch(() => null) : null;
+
     reads.push({
       path: `${url.pathname}${url.search}`,
       status: response.status(),
@@ -403,6 +432,7 @@ export function collectReads(
       assignment: headers["x-asym-assignment"],
     });
   });
+
   return reads;
 }
 
@@ -424,6 +454,7 @@ export async function nextRead(
       timeout: 120_000,
     })
     .toBe(true);
+
   return reads.filter((read) => read.json !== null).at(-1)!;
 }
 
@@ -431,9 +462,12 @@ export async function nextRead(
 export async function documentScopeHeaders(page: Page) {
   const marker = page.locator("[data-tenant-scope]").first();
   const prefix = (await marker.getAttribute("data-tenant-scope")) ?? "";
+
   const assignment =
     (await marker.getAttribute("data-tenant-assignment")) ?? "";
+
   const tenant = /^\/([0-9a-f-]{36})/.exec(prefix)?.[1] ?? "";
+
   return { "x-asym-tenant": tenant, "x-asym-assignment": assignment };
 }
 
@@ -447,12 +481,14 @@ export async function stripScopeHeaders(
   const stripped = { count: 0 };
   await page.route("**/*", async (route) => {
     const headers = { ...route.request().headers() };
+
     if ("x-asym-tenant" in headers || "x-asym-assignment" in headers)
       stripped.count += 1;
     delete headers["x-asym-tenant"];
     delete headers["x-asym-assignment"];
     await route.continue({ headers });
   });
+
   return stripped;
 }
 
@@ -463,6 +499,7 @@ export function countDocumentLoads(page: Page): { count: number } {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame())
       loads.count += 1;
   });
+
   return loads;
 }
 

@@ -24,6 +24,7 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
   const source = page.getByRole("textbox", { name: "PDF template source" });
   const preview = page.getByTitle("Native PDF authoring preview");
   const editor = page.getByRole("region", { name: "Native PDF editor" });
+
   const longJson = JSON.stringify(
     {
       version: 1,
@@ -34,16 +35,19 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
     null,
     2,
   );
+
   await source.fill(longJson);
   await expect(source).toHaveValue(longJson);
   await expect(page.getByRole("status", { name: "Source length" })).toHaveText(
     String(longJson.length),
   );
+
   const style = await source.evaluate((element) => ({
     font: parseFloat(getComputedStyle(element).fontSize),
     resize: getComputedStyle(element).resize,
     scrolls: element.scrollHeight > element.clientHeight,
   }));
+
   if ((page.viewportSize()?.width ?? 0) < 768)
     expect(style.font).toBeGreaterThanOrEqual(16);
   expect(style.resize).toBe("vertical");
@@ -66,9 +70,11 @@ test("native PDF source supports long edits, mobile text and bounded vertical re
     { steps: 8 },
   );
   await page.mouse.up();
+
   const resizedHeight = expect.poll(
     async () => (await source.boundingBox())!.height,
   );
+
   if (mobile) await resizedHeight.toBeLessThan(sourceBefore!.height - 30);
   else await resizedHeight.toBeGreaterThan(sourceBefore!.height + 30);
   const previewAfter = (await preview.boundingBox())!;

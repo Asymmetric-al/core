@@ -66,6 +66,7 @@ function resolveResponsiveViewMode(
       return "card";
     default: {
       const _exhaustive: never = preferredViewMode;
+
       return _exhaustive;
     }
   }
@@ -285,13 +286,16 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
 
   const [preferredViewMode, setPreferredViewMode] =
     React.useState(defaultViewMode);
+
   const isMobile = useMediaQuery(`(max-width: ${mobileBreakpoint - 1}px)`);
   // Narrow viewports always render cards; derive the coercion instead of
   // writing it back into state so the user's table preference survives a
   // resize back to desktop.
   const viewMode = resolveResponsiveViewMode(isMobile, preferredViewMode);
+
   const resolvedEnableVirtualization =
     enableVirtualization ?? configVirtualizationEnabled;
+
   const [advancedFilter, setAdvancedFilter] = React.useState(
     initialState.advancedFilter ?? createEmptyFilterState(),
   );
@@ -338,9 +342,11 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
     // Columns with heterogeneous TValue collapse to `unknown` for the engine,
     // mirroring v8's `ColumnDef<TData, any>[]` table option.
     const baseColumns = columns as ColumnDef<TData, unknown>[];
+
     if (enableRowSelection) {
       return [selectColumn, ...baseColumns];
     }
+
     return baseColumns;
   }, [columns, enableRowSelection, selectColumn]);
 
@@ -348,20 +354,24 @@ export function DataTableResponsiveInner<TData extends RowData, TValue>({
     if (!enableAdvancedFilters || advancedFilter.conditions.length === 0) {
       return undefined;
     }
+
     return createAdvancedFilterFn<TData>(advancedFilter);
   }, [enableAdvancedFilters, advancedFilter]);
 
   const filteredData = React.useMemo(() => {
     if (!advancedFilterFn) return data;
+
     return data.filter((row) =>
       advancedFilterFn(row, (r, columnId) => {
         const original = r as Record<string, unknown>;
+
         return original[columnId];
       }),
     );
   }, [data, advancedFilterFn]);
 
   const resolvedRowCount = rowCount ?? undefined;
+
   const resolvedPageCount =
     rowCount == null ? (pageCount ?? undefined) : undefined;
 

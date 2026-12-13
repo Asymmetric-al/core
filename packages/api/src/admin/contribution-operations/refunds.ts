@@ -99,6 +99,7 @@ function finalizedOutcome(
   if (!attempt.providerOutcome)
     throw new Error("Finalized refund has no provider outcome.");
   const auditEventId = attempt.recoveryContext?.executionAuditId;
+
   return {
     ...attempt.providerOutcome,
     ...(decisionRecorded ? { decisionRecorded: true } : {}),
@@ -127,9 +128,11 @@ export async function refundContributionThroughStripe(
 
   if (existing?.state === "claimed")
     throw refundInProgress(existing.recoveryContext);
+
   if (existing?.state === "finalized" && !input.correctionRequestApproval) {
     return finalizedOutcome(existing);
   }
+
   const detail = await loadContributionDetailFromSupabase({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
@@ -150,6 +153,7 @@ export async function refundContributionThroughStripe(
   // never refund a gift the availability payload reports as blocked.
   const paymentIntentId = detail.payment.stripe.paymentIntentId;
   const chargeId = detail.payment.stripe.chargeId;
+
   if (!paymentIntentId && !chargeId) {
     throw new ApiHttpError(
       409,
@@ -158,8 +162,10 @@ export async function refundContributionThroughStripe(
   }
 
   const paymentStatus = detail.payment.status?.toLowerCase() ?? "";
+
   const isRefundablePaymentStatus =
     isCompletedPaymentStatus(paymentStatus) || paymentStatus === "refunded";
+
   if (!isRefundablePaymentStatus) {
     throw new ApiHttpError(409, "Only completed payments can be refunded.");
   }
@@ -168,9 +174,11 @@ export async function refundContributionThroughStripe(
   // charged), not the adjusted effective amount (ADR-CD-004).
   const remainingRefundableCents =
     detail.original.amountCents - detail.refund.amount;
+
   if (remainingRefundableCents <= 0) {
     throw new ApiHttpError(400, "This gift is already fully refunded.");
   }
+
   if (input.amount > remainingRefundableCents) {
     throw new ApiHttpError(
       400,
@@ -191,6 +199,7 @@ export async function refundContributionThroughStripe(
     idempotencyKey: input.idempotencyKey,
     correctionRequestApproval: input.correctionRequestApproval ?? null,
   });
+
   const refundAttempt = claimed.attempt;
   const decisionRecorded = claimed.decisionRecorded;
 
@@ -214,6 +223,7 @@ export async function refundContributionThroughStripe(
       },
       providerOutcome,
     });
+
     if (!finalized.applied) {
       if (
         finalized.reason === "already_finalized" &&
@@ -221,10 +231,13 @@ export async function refundContributionThroughStripe(
       ) {
         return finalizedOutcome(finalized.attempt, decisionRecorded);
       }
+
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
     }
+
     if (finalized.attempt.recoveryContext?.executionAuditId)
       return finalizedOutcome(finalized.attempt, decisionRecorded, true);
+
     return {
       ...providerOutcome,
       ...(decisionRecorded ? { decisionRecorded: true } : {}),
@@ -248,6 +261,7 @@ export async function refundContributionThroughStripe(
   const stripe = input.createStripe();
 
   let liveCharge: Stripe.Charge | null;
+
   try {
     liveCharge = await retrieveLiveChargeForRefund({
       stripe,
@@ -256,12 +270,15 @@ export async function refundContributionThroughStripe(
     });
   } catch (error) {
     await releaseUnaskedClaim();
+
     if (describeStripeRefundError(error)?.ambiguous)
       throw new ApiHttpError(502, AMBIGUOUS_PROVIDER_ERROR_MESSAGE);
     throw error;
   }
+
   if (liveCharge) {
     const remaining = liveCharge.amount - liveCharge.amount_refunded;
+
     if (input.amount > remaining) {
       await releaseUnaskedClaim();
       throw new ApiHttpError(
@@ -270,6 +287,7 @@ export async function refundContributionThroughStripe(
       );
     }
   }
+
   const parameters: Stripe.RefundCreateParams = {
     ...(paymentIntentId
       ? { payment_intent: paymentIntentId }
@@ -284,6 +302,7 @@ export async function refundContributionThroughStripe(
       refund_idempotency_key: input.idempotencyKey,
     },
   };
+
   const dispatch = await advanceContributionRefundAttempt({
     supabaseAdmin: input.supabaseAdmin,
     attempt: refundAttempt,
@@ -292,9 +311,11 @@ export async function refundContributionThroughStripe(
       ? { id: liveCharge.id, amountRefunded: liveCharge.amount_refunded }
       : null,
   });
+
   if (!dispatch) throw refundInProgress();
   activeRefundAttempt = dispatch;
   let refundResult: Awaited<ReturnType<typeof submitRefundParameters>>;
+
   try {
     refundResult = await submitRefundParameters(
       stripe.refunds,
@@ -303,6 +324,7 @@ export async function refundContributionThroughStripe(
     );
   } catch (error) {
     const described = describeStripeRefundError(error);
+
     if (!described) {
       throw error;
     }
@@ -325,12 +347,14 @@ export async function refundContributionThroughStripe(
 
   if (refund.status === "succeeded") {
     let localOutcome: StripeRefundOutcome;
+
     try {
       if (!charge) {
         throw new Error(
           "Stripe did not return the expanded charge for the refund.",
         );
       }
+
       localOutcome = await applyRefundedChargeToDonation(
         input.supabaseAdmin,
         charge,
@@ -376,6 +400,7 @@ export async function refundContributionThroughStripe(
   }
 
   const providerStatus = refund.status ?? "pending";
+
   if (providerStatus === "pending") {
     return finalizeAttempt({
       provider: "stripe",

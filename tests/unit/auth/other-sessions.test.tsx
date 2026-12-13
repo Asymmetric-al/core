@@ -13,6 +13,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
+
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: async () => ({
     auth: {
@@ -36,11 +37,13 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
   it("the route ends every other session of the request's own session and keeps this one", async () => {
     const { POST } =
       await import("../../../packages/api/src/auth/other-sessions");
+
     const response = await POST(
       new Request("http://localhost/api/auth/other-sessions", {
         method: "POST",
       }),
     );
+
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(h.signOut).toHaveBeenCalledWith({ scope: "others" });
@@ -49,6 +52,7 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
   it("the route refuses a request with no session, and answers an outage without claiming success", async () => {
     const { POST } =
       await import("../../../packages/api/src/auth/other-sessions");
+
     h.user = null;
     expect(
       (
@@ -75,8 +79,10 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
 
   it("the button asks the route, and makes no provider client", async () => {
     h.ownApiFetch.mockResolvedValue(Response.json({ ok: true }));
+
     const { SignOutOtherSessions } =
       await import("../../../packages/ui/components/auth/sign-out-other-sessions");
+
     render(<SignOutOtherSessions />);
     fireEvent.click(
       screen.getByRole("button", { name: "Sign out other devices" }),
@@ -94,6 +100,7 @@ describe("AL-2671 N6 PR 1, invariant 3: other sessions end on the server", () =>
         ROOT,
         `apps/${app}/app/api/auth/other-sessions/route.ts`,
       );
+
       expect(existsSync(file)).toBe(true);
       expect(readFileSync(file, "utf8")).toBe(
         'export { POST } from "@asym/api/auth/other-sessions";\n',

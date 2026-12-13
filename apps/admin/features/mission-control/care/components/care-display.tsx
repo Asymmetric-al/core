@@ -47,10 +47,14 @@ export function CareStatusBadge({ status }: { status: CarePriority }) {
 /** Days since the last check-in, in words ("Today", "34 days ago"). */
 export function formatLastContact(lastCheckIn: string | null): string {
   const elapsed = getDaysSince(lastCheckIn);
+
   if (elapsed === null) return "No check-in yet";
   const days = Math.max(0, elapsed);
+
   if (days === 0) return "Today";
+
   if (days === 1) return "Yesterday";
+
   return `${days} days ago`;
 }
 
@@ -59,6 +63,7 @@ export const CHECK_IN_INTERVAL_DAYS = DEFAULT_ROUTINE_INTERVAL_DAYS;
 
 export function isCheckInOverdue(lastCheckIn: string | null): boolean {
   const days = getDaysSince(lastCheckIn);
+
   return days === null || days > CHECK_IN_INTERVAL_DAYS;
 }
 

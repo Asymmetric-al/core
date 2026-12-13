@@ -1,4 +1,5 @@
 "use client";
+
 import { ownApiFetch } from "@asym/database/own-api";
 import { toast } from "sonner";
 
@@ -35,6 +36,7 @@ export function isSupportNotFoundError(error: unknown): boolean {
   if (error instanceof SupportApiError) {
     return error.status === 404 && error.routeAnswered;
   }
+
   return (
     error instanceof RefusedWrite &&
     error.status === 404 &&
@@ -50,6 +52,7 @@ export function supportWriteFailure(error: unknown, fallback: string): string {
 
 export function toastSupportWriteFailure(error: unknown, fallback: string) {
   const message = supportWriteFailure(error, fallback);
+
   if (isUnknownOutcome(error)) toast.warning(message);
   else toast.error(message);
 }
@@ -72,6 +75,7 @@ export async function supportApiGet<Schema extends z.ZodType>(
   signal?: AbortSignal,
 ): Promise<z.output<Schema>> {
   let response: Response;
+
   try {
     response = await ownApiFetch(path, {
       headers: { accept: "application/json" },
@@ -80,7 +84,9 @@ export async function supportApiGet<Schema extends z.ZodType>(
   } catch {
     throw new SupportApiError(UNREAD, 0);
   }
+
   const payload: unknown = await response.json().catch(() => null);
+
   if (!response.ok) {
     const said = readRefusalError(payload);
     throw new SupportApiError(
@@ -89,8 +95,11 @@ export async function supportApiGet<Schema extends z.ZodType>(
       said !== null,
     );
   }
+
   const parsed = schema.safeParse(payload);
+
   if (!parsed.success) throw new SupportApiError(UNREAD, response.status);
+
   return parsed.data;
 }
 

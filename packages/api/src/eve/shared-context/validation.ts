@@ -14,6 +14,7 @@ import type { EveSpecialistId } from "../subagent-catalog/types";
 // three categories need their own patterns; the rest are covered above them.
 const FORBIDDEN_KEY_PATTERN =
   /(?:authorization|cookie|credential|cvv|donor|customer|email|environment|otp|password|payment|private[_ -]?key|production[_ -]?(?:data|record|row)|raw[_ -]?(?:log|record|row)|secret|service[_ -]?role|ssn|tenant|token|unredacted)/iu;
+
 const FORBIDDEN_VALUE_PATTERNS = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/u,
   /\b(?:sk|rk|pk)_(?:live|test)_[A-Za-z0-9]{12,}\b/u,
@@ -34,17 +35,21 @@ export class EveSharedContextValidationError extends Error {
 
 function containsForbiddenContent(value: unknown, key?: string): boolean {
   if (key && FORBIDDEN_KEY_PATTERN.test(key)) return true;
+
   if (typeof value === "string") {
     return FORBIDDEN_VALUE_PATTERNS.some((pattern) => pattern.test(value));
   }
+
   if (Array.isArray(value)) {
     return value.some((entry) => containsForbiddenContent(entry));
   }
+
   if (value && typeof value === "object") {
     return Object.entries(value).some(([entryKey, entry]) =>
       containsForbiddenContent(entry, entryKey),
     );
   }
+
   return false;
 }
 
@@ -53,6 +58,7 @@ function highestRisk(
   right: EveSharedContextRisk,
 ): EveSharedContextRisk {
   const order: EveSharedContextRisk[] = ["low", "medium", "high", "protected"];
+
   return order.indexOf(left) >= order.indexOf(right) ? left : right;
 }
 
@@ -70,13 +76,16 @@ export function prepareEveSharedContextClaim(input: {
   conflict?: EveSharedContextConflict;
 } {
   const parsed = eveSharedContextWriteSchema.safeParse(input.write);
+
   if (!parsed.success) {
     throw new EveSharedContextValidationError(
       "invalid_context_write",
       "Shared context requires the complete versioned attribution schema.",
     );
   }
+
   const contentToValidate = { ...parsed.data, relatedClaimIds: [] };
+
   if (containsForbiddenContent(contentToValidate)) {
     throw new EveSharedContextValidationError(
       "forbidden_sensitive_content",
@@ -85,6 +94,7 @@ export function prepareEveSharedContextClaim(input: {
   }
 
   const now = (input.now ?? new Date()).toISOString();
+
   const claim: EveSharedContextClaim = {
     ...parsed.data,
     id: crypto.randomUUID(),
@@ -95,9 +105,11 @@ export function prepareEveSharedContextClaim(input: {
     writerSubagentId: input.writerSubagentId,
     createdAt: now,
   };
+
   const related = input.existingClaims.filter((candidate) =>
     claim.relatedClaimIds.includes(candidate.id),
   );
+
   if (claim.relationship !== "independent") {
     if (
       related.length !== claim.relatedClaimIds.length ||
@@ -114,12 +126,14 @@ export function prepareEveSharedContextClaim(input: {
       );
     }
   }
+
   if (claim.relationship !== "contradicts") return { claim };
 
   const risk = related.reduce(
     (current, candidate) => highestRisk(current, candidate.risk),
     claim.risk,
   );
+
   return {
     claim,
     conflict: {

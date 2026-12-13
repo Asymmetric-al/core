@@ -53,6 +53,7 @@ function sentPatch(client: ReturnType<typeof stubClient>) {
     string,
     { p_patch: Record<string, unknown> },
   ];
+
   return args.p_patch;
 }
 
@@ -66,10 +67,13 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
     ) as {
       record_types: { donors: Record<string, { missionary?: string }> };
     };
+
     const donors = manifest.record_types.donors;
+
     for (const field of MISSIONARY_EDITABLE) {
       expect(donors[field]?.missionary?.[1], field).toBe("e");
     }
+
     for (const field of NOT_MISSIONARY_EDITABLE) {
       expect(donors[field]?.missionary ?? "", field).toMatch(/^[v-][e-][x-]$/);
       expect(donors[field]?.missionary?.[1], field).not.toBe("e");
@@ -91,10 +95,12 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
       phone: "+1-416-555-0100",
       location: "Toronto, ON",
     });
+
     const formPatch = buildEditDonorPatch(initial, {
       ...initial,
       phone: "+1-416-555-0199",
     });
+
     expect(formPatch).toEqual({ phone: "+1-416-555-0199" });
 
     const client = stubClient();
@@ -127,6 +133,7 @@ describe("Audit C1 F1 (D-16): a missionary edits only the partner fields the fie
     });
     const patch = sentPatch(client);
     expect(patch).toEqual({ phone: "555-0199" });
+
     for (const field of NOT_MISSIONARY_EDITABLE) {
       expect(Object.hasOwn(patch, field), field).toBe(false);
     }

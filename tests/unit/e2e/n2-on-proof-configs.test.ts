@@ -55,6 +55,7 @@ describe("the on-mode proof runs only through its own command and configuration"
   it("is ignored by the default configuration's projects that scan tests/e2e", () => {
     expect(getDefaultProjectTestIgnore(true)).toContain(PROOF_SPECS);
     expect(getDefaultProjectTestIgnore(false)).toContain(PROOF_SPECS);
+
     for (const project of defaultConfig.projects ?? []) {
       if (project.testMatch) {
         expect(JSON.stringify(project.testMatch), project.name).not.toMatch(
@@ -92,6 +93,7 @@ describe("the on-mode proof runs only through its own command and configuration"
         readFileSync(path.join(process.cwd(), "package.json"), "utf8"),
       ) as { scripts: Record<string, string> }
     ).scripts;
+
     expect(
       Object.entries(scripts).filter(([, command]) =>
         command.includes("n2-on"),
@@ -131,10 +133,12 @@ describe("the runner", () => {
       freshSecrets().mailEncryptionKey,
     );
     const stack = stackValuesFromStatus(STATUS);
+
     const env = appEnvironment(stack, ports, secrets, {
       RESEND_BASE_URL: "https://api.resend.com",
       RESEND_ENCRYPTION_KEY: "elsewhere",
     });
+
     expect(env).toMatchObject({
       SUPABASE_SECRET_KEY: "sb_secret_local",
       CORE_LOCAL_NAME_PORT: String(ports.front),
@@ -184,11 +188,13 @@ describe("the runner", () => {
     expect(serverEnvironment("admin", env, secrets).OPERATIONS_NAMES).toBe(
       `localhost:${ports.admin}`,
     );
+
     for (const app of ["donor", "missionary"] as const) {
       expect(serverEnvironment(app, env, secrets), app).not.toHaveProperty(
         "OPERATIONS_NAMES",
       );
     }
+
     expect(
       proofEnvironment(stack, ports, secrets, {}).N2_ON_OPERATIONS_URL,
     ).toBe(`http://localhost:${ports.admin}`);
@@ -201,7 +207,9 @@ describe("the runner", () => {
       freshSecrets(),
       {},
     );
+
     expect(env).not.toHaveProperty("FRONT_NAMES");
+
     for (const app of ["donor", "admin", "missionary"] as const) {
       expect(
         serverEnvironment(app, env, freshSecrets()),
@@ -237,6 +245,7 @@ describe("the runner names the seed's organizations and people by their slugs an
       path.join(process.cwd(), "scripts/e2e/run-n2-on-proof.mts"),
       "utf8",
     );
+
     expect(source).not.toMatch(
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
     );
@@ -244,10 +253,13 @@ describe("the runner names the seed's organizations and people by their slugs an
 
   it("reads the two organizations by slug and the two people by e-mail from the scratch database", () => {
     const asked: string[] = [];
+
     const seed = readProofSeed((statement) => {
       asked.push(statement);
+
       return [SEED.tenantA, SEED.tenantB, SEED.personP, SEED.personQ].join("|");
     });
+
     expect(seed).toEqual(SEED);
     expect(asked.join("\n")).toContain("slug = 'give-hope-demo'");
     expect(asked.join("\n")).toContain("slug = 'harbor-light-mission'");
@@ -294,10 +306,12 @@ describe("the runner never runs against a server it did not start (#2858 items 4
   it("reports a server that exits or fails to start", () => {
     const admin = new EventEmitter();
     const donor = new EventEmitter();
+
     const watch = watchServers([
       { name: "admin", process: admin },
       { name: "donor", process: donor },
     ]);
+
     expect(watch.failure()).toBeNull();
     admin.emit("exit", 1, null);
     expect(watch.failure()).toMatch(/admin exited \(code 1\)/);
@@ -322,6 +336,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     const busy = () => 99;
     const late = new Promise((resolve) => setTimeout(resolve, 2_000, "late"));
     const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+
     try {
       for (const stopped of [
         Promise.resolve("SIGINT"),
@@ -330,6 +345,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
         const waited = waitForQuietMachine(10, stopped, busy).then(
           () => "ended",
         );
+
         await expect(Promise.race([waited, late])).resolves.toBe("ended");
       }
     } finally {
@@ -344,6 +360,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     try {
       const loads = [99, 99, 1];
       let settled = false;
+
       const waited = (async () => {
         await waitForQuietMachine(
           10,
@@ -369,15 +386,18 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 
   it("waits for a quiet machine only where the load can be read, whatever system runs the test (#2845 item 7)", async () => {
     const write = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+
     try {
       const never = new Promise(() => {});
       const late = new Promise((resolve) => setTimeout(resolve, 1_000, "late"));
+
       const elsewhere = waitForQuietMachine(
         10,
         never,
         () => 99,
         () => false,
       );
+
       await expect(
         Promise.race([elsewhere.then(() => "ended"), late]),
       ).resolves.toBe("ended");
@@ -401,6 +421,7 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     const watch = watchServers([
       { name: "donor", process: new EventEmitter() },
     ]);
+
     const interrupted = { signal: () => "SIGINT" as NodeJS.Signals };
     const late = new Promise((resolve) => setTimeout(resolve, 1_000, "late"));
     await expect(
@@ -413,23 +434,29 @@ describe("the runner never runs against a server it did not start (#2858 items 4
       const child = Object.assign(new EventEmitter(), {
         kill: vi.fn(() => {
           setTimeout(() => child.emit("exit", null, "SIGTERM"), 0);
+
           return true;
         }),
       });
+
       return { child, spawn: vi.fn(() => child) };
     }
+
     const quiet = () =>
       watchServers([{ name: "admin", process: new EventEmitter() }]);
+
     const never = {
       wait: () => new Promise<NodeJS.Signals>(() => {}),
       signal: () => null,
     };
 
     const run = fakeSpawn();
+
     const interrupt = {
       wait: () => Promise.resolve("SIGINT" as NodeJS.Signals),
       signal: () => "SIGINT" as NodeJS.Signals,
     };
+
     await expect(
       runProofSpecs(["test"], {}, interrupt, quiet(), run.spawn),
     ).resolves.toBe(130);
@@ -471,9 +498,11 @@ describe("the runner never runs against a server it did not start (#2858 items 4
     const quiet = watchServers([
       { name: "missionary", process: new EventEmitter() },
     ]);
+
     const interrupted = {
       wait: () => Promise.resolve("SIGINT" as NodeJS.Signals),
     };
+
     await expect(serveUntilStopped(interrupted, quiet)).resolves.toBe(0);
   });
 
@@ -491,24 +520,30 @@ describe("the runner never runs against a server it did not start (#2858 items 4
 function fakeDatabase(failPasswordFor: string | null) {
   const statements: string[] = [];
   const passwordsSet: string[] = [];
+
   const database: ProofDatabase = {
     query(statement) {
       statements.push(statement);
+
       if (statement.startsWith("SELECT id || '|' || encrypted_password")) {
         return `${SEED.personP}|hash-p\n${SEED.personQ}|hash-q`;
       }
+
       if (statement.startsWith("INSERT INTO authz.memberships")) {
         return "row-1\nrow-2\nrow-3";
       }
+
       return "";
     },
     async setPassword(userId) {
       if (userId === failPasswordFor) {
         throw new Error("could not set the proof's password (500)");
       }
+
       passwordsSet.push(userId);
     },
   };
+
   return { database, statements, passwordsSet };
 }
 

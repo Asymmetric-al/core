@@ -31,11 +31,14 @@ function TaskToolbarContracts() {
     const record = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const action: unknown = event.detail;
+
       if (typeof action !== "string" || !(action in initialCounts)) return;
       const key = action as keyof typeof initialCounts;
       setCounts((current) => ({ ...current, [key]: current[key] + 1 }));
     };
+
     document.addEventListener("fixture-task-toolbar-action", record);
+
     return () =>
       document.removeEventListener("fixture-task-toolbar-action", record);
   }, []);
@@ -44,10 +47,13 @@ function TaskToolbarContracts() {
     const control = (event: Event) => {
       if (!(event instanceof CustomEvent)) return;
       const detail: unknown = event.detail;
+
       if (!detail || typeof detail !== "object" || !("command" in detail))
         return;
+
       if (detail.command === "mode" && "mode" in detail) {
         const mode = detail.mode;
+
         if (
           mode === "success" ||
           mode === "false" ||
@@ -72,7 +78,9 @@ function TaskToolbarContracts() {
         setTaskLoadingFixture(detail.loading);
       }
     };
+
     document.addEventListener("fixture-task-delete-control", control);
+
     return () =>
       document.removeEventListener("fixture-task-delete-control", control);
   }, []);

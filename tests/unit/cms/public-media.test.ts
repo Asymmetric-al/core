@@ -87,6 +87,7 @@ describe("resolvePublicCmsMediaUrl", () => {
   it("admits absolute Vercel Blob public-store URLs (hosted Payload media origin)", () => {
     const blobUrl =
       "https://store123.public.blob.vercel-storage.com/web-studio/media/jane.jpg";
+
     expect(resolvePublicCmsMediaUrl(blobUrl, CMS_BASE_URL)).toBe(blobUrl);
     // Blob URLs do not need a CMS base — production media is absolute.
     expect(resolvePublicCmsMediaUrl(blobUrl, null)).toBe(blobUrl);
@@ -242,6 +243,7 @@ describe("resolveRenderablePublicCmsImage", () => {
   it("resolves Blob-backed absolute media URLs into a renderable image", () => {
     const blobUrl =
       "https://store123.public.blob.vercel-storage.com/web-studio/media/jane.jpg";
+
     expect(
       resolveRenderablePublicCmsImage(
         { ...PUBLIC_MEDIA, url: blobUrl },

@@ -35,11 +35,13 @@ const storedLine = storedDonation.extend({
   missionary_id: z.guid().nullable(),
   is_fee_cover: z.boolean(),
 });
+
 const lines = z.array(storedLine);
 export const storedLines = (rows: unknown) => lines.parse(rows);
 
 const count = z.int().nonnegative();
 export const reviewCounts = z.object({ audit: count, commands: count });
+
 export const footprintRow = z.record(
   z.enum([
     "intakes",
@@ -59,6 +61,9 @@ export const footprintRow = z.record(
 );
 
 export type Footprint = z.infer<typeof footprintRow>;
+
 export type StoredLine = z.infer<typeof storedLine>;
+
 export type StoredDonation = z.infer<typeof storedDonation>;
+
 export type ReviewState = z.infer<typeof reviewState>;

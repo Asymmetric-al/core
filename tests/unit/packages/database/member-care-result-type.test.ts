@@ -7,6 +7,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 const DATABASE = fileURLToPath(
   new URL("../../../../packages/database/", import.meta.url),
 );
+
 const HOOKS = path.join(DATABASE, "hooks");
 
 const HOOK_CASES = [
@@ -127,6 +128,7 @@ type Diagnostics = Map<string, string[]>;
 
 function compile(sources: ReadonlyMap<string, string>): Diagnostics {
   const configPath = path.join(DATABASE, "tsconfig.json");
+
   const parsed = ts.getParsedCommandLineOfConfigFile(
     configPath,
     { noEmit: true, incremental: false, declaration: false },
@@ -139,6 +141,7 @@ function compile(sources: ReadonlyMap<string, string>): Diagnostics {
       },
     },
   );
+
   if (!parsed) throw new Error("The database tsconfig did not parse");
   const host = ts.createCompilerHost(parsed.options);
   const readSource = host.getSourceFile.bind(host);
@@ -146,16 +149,20 @@ function compile(sources: ReadonlyMap<string, string>): Diagnostics {
   const probeSource = (fileName: string) => sources.get(path.resolve(fileName));
   host.getSourceFile = (fileName, languageVersion, ...rest) => {
     const source = probeSource(fileName);
+
     return source === undefined
       ? readSource(fileName, languageVersion, ...rest)
       : ts.createSourceFile(fileName, source, languageVersion, true);
   };
+
   host.fileExists = (fileName) =>
     probeSource(fileName) !== undefined || exists(fileName);
   const program = ts.createProgram([...sources.keys()], parsed.options, host);
   const diagnostics: Diagnostics = new Map();
+
   for (const fileName of sources.keys()) {
     const file = program.getSourceFile(fileName);
+
     if (!file) throw new Error(`The probe ${fileName} was not compiled`);
     diagnostics.set(
       fileName,
@@ -167,6 +174,7 @@ function compile(sources: ReadonlyMap<string, string>): Diagnostics {
       ),
     );
   }
+
   return diagnostics;
 }
 
@@ -206,6 +214,7 @@ describe("each public care hook keeps every variant of the query result, so its 
   it("still refuses to read a pending result's error as an Error at every hook (control)", () => {
     const refused = diagnostics.get(CONTROL) ?? [];
     expect(refused).toHaveLength(HOOK_CASES.length);
+
     for (const message of refused) {
       expect(message).toMatch(/Type 'null' is not assignable to type 'Error'/);
     }

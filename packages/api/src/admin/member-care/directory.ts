@@ -14,6 +14,7 @@ export const GET = withOperation(
         sessionClient,
         auth.tenantId,
       );
+
       return NextResponse.json(directory.personnel, {
         headers: {
           "X-Total-Count": String(directory.total),

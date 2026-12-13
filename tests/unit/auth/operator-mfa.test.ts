@@ -63,27 +63,35 @@ function fakeClient(
   const factorReads = [...(options.factors ?? [[]])];
   const levels = [...(options.levels ?? ["aal1"])];
   const enrolAnswers = [...(options.enroll ?? [])];
+
   const client = {
     auth: {
       getUser: vi.fn(async () => {
         calls.push("getUser");
+
         if (options.userError) {
           return { data: { user: null }, error: options.userError };
         }
+
         const user = options.user === undefined ? { id: USER } : options.user;
+
         return { data: { user }, error: null };
       }),
       refreshSession: vi.fn(async () => {
         calls.push("refreshSession");
+
         return { data: {}, error: null };
       }),
       mfa: {
         listFactors: vi.fn(async () => {
           calls.push("listFactors");
+
           if (options.listError)
             return { data: null, error: options.listError };
+
           const all =
             factorReads.length > 1 ? factorReads.shift()! : factorReads[0]!;
+
           return {
             data: {
               all,
@@ -97,6 +105,7 @@ function fakeClient(
         getAuthenticatorAssuranceLevel: vi.fn(async () => {
           calls.push("getAuthenticatorAssuranceLevel");
           const currentLevel = levels.length > 1 ? levels.shift()! : levels[0]!;
+
           return {
             data: {
               currentLevel,
@@ -108,6 +117,7 @@ function fakeClient(
         }),
         enroll: vi.fn(async (params: unknown) => {
           calls.push(`enroll:${JSON.stringify(params)}`);
+
           return (
             enrolAnswers.shift() ?? {
               data: {
@@ -125,12 +135,14 @@ function fakeClient(
         }),
         challengeAndVerify: vi.fn(async (params: unknown) => {
           calls.push(`challengeAndVerify:${JSON.stringify(params)}`);
+
           return options.verify
             ? { data: null, error: options.verify }
             : { data: {}, error: null };
         }),
         unenroll: vi.fn(async (params: { factorId: string }) => {
           calls.push(`unenroll:${params.factorId}`);
+
           return options.unenroll
             ? { data: null, error: options.unenroll }
             : { data: { id: params.factorId }, error: null };
@@ -139,9 +151,11 @@ function fakeClient(
     },
     rpc: vi.fn(async (fn: string) => {
       calls.push(`rpc:${fn}`);
+
       return options.rpc ?? { data: { operator_id: USER }, error: null };
     }),
   };
+
   return { client: client as unknown as OperatorMfaClient, calls, raw: client };
 }
 
@@ -155,6 +169,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       factors: [[factor("u1", "unverified")], [factor("u1", "unverified")]],
       levels: ["aal2", "aal1"],
     });
+
     expect(await readFactorState(client)).toEqual({ kind: "enrol" });
     expect(calls).toEqual([
       "listFactors",
@@ -175,6 +190,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
     const { client, calls } = fakeClient({
       factors: [[factor("p1", "verified", "phone")]],
     });
+
     expect(await readFactorState(client)).toEqual({ kind: "enrol" });
     expect(calls).not.toContain("refreshSession");
   });
@@ -184,6 +200,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       factors: [[factor("v1"), factor("v22"), factor("u1", "unverified")]],
       levels: ["aal1"],
     });
+
     expect(await readFactorState(client)).toEqual({
       kind: "challenge",
       factorIds: ["v1", "v22"],
@@ -196,6 +213,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       factors: [[factor("v1"), factor("u1", "unverified")]],
       levels: ["aal2"],
     });
+
     expect(await readFactorState(client)).toEqual({
       kind: "area",
       factors: [
@@ -224,6 +242,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
         levels: ["aal2"],
         rpc,
       });
+
       expect(await readFactorState(client)).toEqual({ kind: "refused" });
     },
   );
@@ -245,6 +264,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
         levels: ["aal2"],
         rpc,
       });
+
       expect(await readFactorState(client)).toEqual({
         kind: "failed",
         message: OPERATOR_MFA_MESSAGES.generic,
@@ -257,6 +277,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       factors: [[factor("v1")]],
       levels: ["aal2"],
     });
+
     raw.rpc.mockRejectedValueOnce(new Error("fetch failed"));
     expect(await readFactorState(client)).toEqual({
       kind: "failed",
@@ -270,6 +291,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       levels: ["aal2"],
       userError: new AuthRetryableFetchError("fetch failed", 0),
     });
+
     expect(await readFactorState(client)).toEqual({
       kind: "failed",
       message: OPERATOR_MFA_MESSAGES.generic,
@@ -283,6 +305,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
       levels: ["aal2"],
       userError: new AuthSessionMissingError(),
     });
+
     expect(await readFactorState(client)).toEqual({ kind: "refused" });
   });
 
@@ -290,6 +313,7 @@ describe("AL-2675 WP2c part 2a, T4: the factor state, in strict order", () => {
     const { client } = fakeClient({
       listError: { code: "unexpected_failure", status: 500 },
     });
+
     expect(await readFactorState(client)).toEqual({
       kind: "failed",
       message: OPERATOR_MFA_MESSAGES.generic,
@@ -309,10 +333,12 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
         ],
       ],
     });
+
     const result = await enrolFactor(
       client,
       new Date("2026-11-26T13:05:09.987Z"),
     );
+
     expect(result).toEqual({
       ok: true,
       factorId: "new-factor",
@@ -333,6 +359,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
         },
       ],
     });
+
     const result = await enrolFactor(client, new Date("2026-11-26T13:05:09Z"));
     expect(result.ok).toBe(true);
     expect(calls.filter((call) => call.startsWith("enroll:"))).toEqual([
@@ -346,6 +373,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
       data: null,
       error: { code: "mfa_factor_name_conflict", status: 422 },
     };
+
     const { client } = fakeClient({ enroll: [conflict, conflict] });
     expect(await enrolFactor(client)).toEqual({
       ok: false,
@@ -365,6 +393,7 @@ describe("AL-2675 WP2c part 2a, T4: enrolment", () => {
       const { client } = fakeClient({
         enroll: [{ data: null, error: { code, status: 422 } }],
       });
+
       expect(await enrolFactor(client)).toEqual({
         ok: false,
         message,
@@ -448,6 +477,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
     const { client } = fakeClient({
       verify: { code: "mfa_verification_failed", status: 422 },
     });
+
     expect(await verifyCode("v1", "000000", client)).toEqual({
       ok: false,
       message: OPERATOR_MFA_MESSAGES.mismatch,
@@ -466,6 +496,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
     const { client, calls } = fakeClient({
       unenroll: { code: "insufficient_aal", status: 403 },
     });
+
     expect(await removeFactor("v2", client)).toEqual({
       ok: false,
       message: "",
@@ -518,6 +549,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
     const { client } = fakeClient({
       verify: { code: "mfa_verification_rejected", status: 403 },
     });
+
     expect(await verifyCode("v1", "123456", client)).toEqual({
       ok: false,
       message: OPERATOR_MFA_MESSAGES.rejected,
@@ -528,6 +560,7 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
 
   it("confirms the operator session only when the database returns the caller's own login", async () => {
     expect(await confirmOperatorSession(fakeClient().client)).toBe(true);
+
     for (const rpc of [
       { data: { operator_id: "other" }, error: null },
       { data: null, error: { code: "42501", message: "x" } },
@@ -605,12 +638,15 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
 
   it("keeps the auth server's own words out of a failed user lookup", async () => {
     const echoed = "owner@example.test sent Bearer not-a-real-token";
+
     const { client } = fakeClient({
       userError: new AuthRetryableFetchError(echoed, 502),
     });
+
     const failure = await confirmOperatorSession(client).catch(
       (error: unknown) => error,
     );
+
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).not.toContain("owner@example.test");
     expect((failure as Error).message).not.toContain("not-a-real-token");
@@ -655,13 +691,16 @@ describe("AL-2675 WP2c part 2a, T4: verification, removal and the database's con
     const spies = (["log", "info", "warn", "error", "debug"] as const).map(
       (method) => vi.spyOn(console, method).mockImplementation(() => undefined),
     );
+
     const { client } = fakeClient({
       factors: [[factor("v1")]],
       levels: ["aal2"],
     });
+
     await enrolFactor(client);
     await verifyCode("new-factor", "123456", client);
     await readFactorState(client);
+
     for (const spy of spies) expect(spy).not.toHaveBeenCalled();
   });
 });

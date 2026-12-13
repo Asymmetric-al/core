@@ -37,6 +37,7 @@ export function selectNextRoundRobinAgent({
 }: RoundRobinInput): SupportAssignee | null {
   const excludeSet = new Set(excludeAgentIds);
   const eligibleAgents = agents.filter((agent) => !excludeSet.has(agent.id));
+
   if (eligibleAgents.length === 0) return null;
 
   const loadCounts = computeLoadCounts(
@@ -49,7 +50,9 @@ export function selectNextRoundRobinAgent({
   const sorted = Array.from(eligibleAgents).sort((left, right) => {
     const leftLoad = loadCounts.get(left.id) ?? 0;
     const rightLoad = loadCounts.get(right.id) ?? 0;
+
     if (leftLoad !== rightLoad) return leftLoad - rightLoad;
+
     return left.id.localeCompare(right.id);
   });
 
@@ -64,13 +67,17 @@ function computeLoadCounts(
 ): Map<string, number> {
   const statusSet = new Set(loadStatuses);
   const counts = new Map<string, number>();
+
   for (const agent of eligibleAgents) counts.set(agent.id, 0);
 
   for (const conversation of conversations) {
     if (inboxId !== null && conversation.inboxId !== inboxId) continue;
+
     if (!statusSet.has(conversation.status)) continue;
     const assigneeId = conversation.assignee?.id;
+
     if (!assigneeId) continue;
+
     if (!counts.has(assigneeId)) continue;
     counts.set(assigneeId, (counts.get(assigneeId) ?? 0) + 1);
   }

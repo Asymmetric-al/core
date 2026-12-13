@@ -43,6 +43,7 @@ async function donorForwards(): Promise<Forward[]> {
   vi.stubEnv("VERCEL_ENV", "");
   vi.stubEnv("VERCEL_TARGET_ENV", "");
   const config = (await import("../../../apps/donor/next.config")).default;
+
   return (await config.redirects?.()) ?? [];
 }
 
@@ -58,28 +59,37 @@ function organizationParameter(
   path: string,
 ): { name: string; rest: string } | null {
   const name = /^\/:(\w+)/.exec(path)?.[1];
+
   if (!name) return null;
   let end = 2 + name.length;
+
   if (path[end] === "(") {
     let depth = 0;
+
     for (; end < path.length; end += 1) {
       if (path[end] === "(") depth += 1;
       else if (path[end] === ")" && --depth === 0) break;
     }
+
     if (depth !== 0) return null;
     end += 1;
   }
+
   const rest = path.slice(end);
+
   return rest === "" || rest.startsWith("/") ? { name, rest } : null;
 }
 
 function withOrganization(path: string, organization: string | null): string {
   const parameter = organizationParameter(path);
+
   const expanded =
     parameter && parameter.name === organization
       ? `/${T}${parameter.rest}`
       : path;
+
   if (/:\w/.test(expanded)) throw new Error(`the guard cannot expand ${path}`);
+
   return expanded;
 }
 
@@ -89,6 +99,7 @@ function landingOf(
   organization: string | null,
 ): string {
   const subtree = WHOLE_SUBTREE.exec(destination)?.[1];
+
   return withOrganization(
     subtree === undefined ? destination : `${subtree}/${page}`,
     organization,
@@ -100,21 +111,28 @@ function unseenSubtreeForwards(
   base: string = "",
 ): string[] {
   const unseen: string[] = [];
+
   for (const row of rows) {
     const prefix = WHOLE_SUBTREE.exec(row.source)?.[1];
+
     if (prefix === undefined) continue;
     const organization = organizationParameter(prefix)?.name ?? null;
     const source = withOrganization(prefix, organization);
+
     for (const page of REFUSED_PAGES) {
       const landed = landingOf(row.destination, page, organization);
+
       if (safeNextParam(landed) !== null) continue;
+
       for (const spelling of [source, source.toUpperCase()]) {
         const asked = `${base}${spelling}/${page}`;
+
         if (safeNextParam(asked) !== null)
           unseen.push(`${asked} lands on ${landed}`);
       }
     }
   }
+
   return unseen;
 }
 
@@ -139,6 +157,7 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
         rows.some((row) => WHOLE_SUBTREE.test(row.source)),
       ),
     ).toBe(true);
+
     for (const [app, rows] of Object.entries(all))
       expect(unseenSubtreeForwards(rows), app).toEqual([]);
   });
@@ -216,6 +235,7 @@ describe("next and the apps' own forwarding tables (N4 closing round, J1)", () =
           `${app}: ${row.source} -> ${row.destination}`,
         ).not.toBeNull();
       }
+
     for (const alias of REVIEWED_MIDDLEWARE_ALIASES)
       expect(safeNextParam(alias)).toBe(alias);
   });

@@ -29,6 +29,7 @@ function createFixFixture() {
     join(directory, "node_modules"),
     "junction",
   );
+
   for (const file of [
     ...policyFiles,
     "tooling/quality/lint.mts",
@@ -42,7 +43,9 @@ function createFixFixture() {
     mkdirSync(dirname(join(directory, file)), { recursive: true });
     copyFileSync(join(root, file), join(directory, file));
   }
+
   execFileSync("git", ["init", "--quiet"], { cwd: directory });
+
   return directory;
 }
 
@@ -58,7 +61,9 @@ function runFix(cwd: string, args: string[]) {
       timeout: timeout - 10_000,
     },
   );
+
   if (result.error) throw result.error;
+
   return result;
 }
 

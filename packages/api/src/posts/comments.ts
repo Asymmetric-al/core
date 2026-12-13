@@ -34,7 +34,9 @@ export async function GET(
 ) {
   // Explicit auth check — do not rely on RLS alone. (finding 06 Gap 3)
   const auth = await getAuthContext(request).catch(respondToSessionOutage);
+
   if (auth instanceof Response) return auth;
+
   // Not `!auth.userId`: a person whose proposed scope the resolver refused
   // keeps their user id and has no scope (check of the fix lists, JR8). The
   // refusal carries its mark, so the page retires its document (JB1).
@@ -54,6 +56,7 @@ export async function GET(
   );
 
   const { postId } = await params;
+
   if (!z.guid().safeParse(postId).success || !auth.tenantId) {
     return NextResponse.json({ error: "Post not found" }, { status: 404 });
   }
@@ -64,25 +67,30 @@ export async function GET(
     .eq("id", postId)
     .eq("tenant_id", auth.tenantId)
     .maybeSingle();
+
   if (postError) {
     console.error(
       "[posts] reading an update before its comments failed",
       postError,
     );
+
     return NextResponse.json(
       { error: "Couldn’t read that update’s comments." },
       { status: 500 },
     );
   }
+
   if (!post) {
     return NextResponse.json({ error: "Post not found" }, { status: 404 });
   }
 
   let comments;
+
   try {
     comments = await readCommentsForReader(supabase, postId);
   } catch (cause) {
     if (!(cause instanceof CommentsForReaderError)) throw cause;
+
     return NextResponse.json({ error: cause.message }, { status: 500 });
   }
 

@@ -33,8 +33,10 @@ const AFTER = `(?![/])(?!\\.?[${NAME}])`;
 const CODE_EXTENSION_REQUIRED = "\\.[cm]?[jt]sx?";
 const OPTIONAL_CODE_EXTENSION = `(?:${CODE_EXTENSION_REQUIRED})?`;
 const PLAIN_WORD = /^[A-Za-z]+$/;
+
 const ONE_WORD_AT_ROOT_NOTE =
   "a root file whose name is one plain word is not searched by that word. Search yourself for what you changed in it.";
+
 const ROOT_MANIFEST_NOTE =
   "a root manifest is named by too many tests to search by its name. Its guards are listed, and for package.json each script you changed is searched by its name. Search yourself for a dependency or a setting you changed.";
 
@@ -58,6 +60,7 @@ export function inRootVitest(file) {
 
 export function vitestCommand(files, root) {
   const run = files.filter(inRootVitest);
+
   return run.length > 0
     ? {
         command: process.execPath,
@@ -80,6 +83,7 @@ export function oracleWorkspaces(files) {
     ...new Set(
       files.flatMap((file) => {
         const workspace = ORACLE_FILE.exec(file)?.[1];
+
         return workspace ? [workspace] : [];
       }),
     ),
@@ -88,6 +92,7 @@ export function oracleWorkspaces(files) {
 
 export function oracleCommand(files, root) {
   const workspaces = oracleWorkspaces(files);
+
   return workspaces.length > 0
     ? {
         command: process.execPath,
@@ -100,6 +105,7 @@ export function oracleCommand(files, root) {
 function withLocalBin(env, root) {
   const key =
     Object.keys(env).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+
   return {
     ...env,
     [key]: [path.join(root, "node_modules", ".bin"), env[key]]
@@ -110,6 +116,7 @@ function withLocalBin(env, root) {
 
 function parseJson(text) {
   if (typeof text !== "string") return null;
+
   try {
     return JSON.parse(text);
   } catch {
@@ -127,6 +134,7 @@ export function readWorkspaces(tracked, read) {
     .map((file) => {
       const dir = path.posix.dirname(file);
       const manifest = parseJson(read(file));
+
       return {
         dir,
         name: manifest?.name,
@@ -140,16 +148,20 @@ export function readWorkspaces(tracked, read) {
 
 function targetsOf(value) {
   if (typeof value === "string") return [value];
+
   if (value === null || typeof value !== "object") return [];
+
   return Object.values(value).flatMap(targetsOf);
 }
 
 function capturedBy(target, inside) {
   const pattern = target.startsWith("./") ? target : `./${target}`;
   const star = pattern.indexOf("*");
+
   if (star === -1) return pattern === inside ? "" : null;
   const head = pattern.slice(0, star);
   const tail = pattern.slice(star + 1);
+
   return inside.length >= head.length + tail.length &&
     inside.startsWith(head) &&
     inside.endsWith(tail)
@@ -173,17 +185,22 @@ function aliasesOf(file, workspaces) {
   const workspace = workspaces
     .filter((candidate) => file.startsWith(`${candidate.dir}/`))
     .sort((a, b) => b.dir.length - a.dir.length)[0];
+
   if (!workspace) return { dir: null, everywhere: [], inside: [] };
   const inside = `./${file.slice(workspace.dir.length + 1)}`;
   const everywhere = [`${workspace.name}/${keyOf(inside.slice(2))}`];
+
   const exported =
     typeof workspace.exports === "string"
       ? { ".": workspace.exports }
       : (workspace.exports ?? {});
+
   for (const [key, value] of Object.entries(exported)) {
     if (key !== "." && !key.startsWith("./")) continue;
+
     for (const target of targetsOf(value)) {
       const captured = capturedBy(target, inside);
+
       if (captured !== null) {
         everywhere.push(
           `${workspace.name}${key.slice(1).replace("*", captured)}`,
@@ -191,13 +208,17 @@ function aliasesOf(file, workspaces) {
       }
     }
   }
+
   const within = [];
+
   for (const [alias, targets] of Object.entries(workspace.paths ?? {})) {
     for (const target of Array.isArray(targets) ? targets : []) {
       const captured = capturedBy(String(target), inside);
+
       if (captured !== null) within.push(alias.replace("*", keyOf(captured)));
     }
   }
+
   return {
     dir: workspace.dir,
     everywhere: withFolderOfIndex(everywhere),
@@ -207,11 +228,15 @@ function aliasesOf(file, workspaces) {
 
 function leadsToTheFile(before, above) {
   const lead = /[^\s"'`]*$/.exec(before)[0];
+
   if (!lead.endsWith("/")) return true;
   const folders = lead.slice(0, -1).split("/").reverse();
+
   for (const [index, folder] of folders.entries()) {
     if (index >= above.length) return true;
+
     if (folder === "") return false;
+
     if (
       folder === "." ||
       folder === ".." ||
@@ -220,22 +245,27 @@ function leadsToTheFile(before, above) {
     ) {
       return true;
     }
+
     if (folder !== above[index]) return false;
   }
+
   return true;
 }
 
 function reference(pattern, above) {
   if (above.length === 0) return pattern;
   const everywhere = new RegExp(pattern.source, "g");
+
   return {
     source: pattern.source,
     toString: () => String(pattern),
     test(text) {
       for (const match of text.matchAll(everywhere)) {
         const before = text.slice(Math.max(0, match.index - 300), match.index);
+
         if (leadsToTheFile(before, above)) return true;
       }
+
       return false;
     },
   };
@@ -251,6 +281,7 @@ export function searchFor(
   const dir = path.posix.dirname(file);
   const atRoot = dir === ".";
   const guards = MANIFESTS.has(base) ? MANIFEST_GUARDS : [];
+
   if (guards.length > 0 && atRoot) {
     return {
       patterns: [],
@@ -259,32 +290,40 @@ export function searchFor(
       note: `${file}: ${ROOT_MANIFEST_NOTE}`,
     };
   }
+
   const key = keyOf(file);
+
   const sharedByAnother = (suffix) =>
     keys.some(
       (other, index) =>
         tracked[index] !== file &&
         (other === suffix || other.endsWith(`/${suffix}`)),
     );
+
   const segments = key.split("/");
   let taken = 1;
+
   while (
     taken < segments.length &&
     sharedByAnother(segments.slice(-taken).join("/"))
   ) {
     taken += 1;
   }
+
   const suffix = segments.slice(-taken).join("/");
   const name = segments.at(-1);
   const isCode = key !== file;
   const oneWord = taken === 1 && PLAIN_WORD.test(suffix);
+
   const named = (text, lead, extension = OPTIONAL_CODE_EXTENSION) =>
     new RegExp(
       `${lead}${escapeForRegExp(text)}${isCode ? extension : ""}${AFTER}`,
     );
+
   const above = (count) => segments.slice(0, -count).reverse();
   const patterns = [];
   const locals = [];
+
   if (!oneWord) {
     const lead = atRoot && sharedByAnother(suffix) ? BEFORE_AT_ROOT : BEFORE;
     patterns.push(reference(named(suffix, lead), above(taken)));
@@ -294,37 +333,47 @@ export function searchFor(
         reference(named(name, BEFORE, CODE_EXTENSION_REQUIRED), above(1)),
       );
     }
+
     if (!atRoot) {
       patterns.push(
         reference(named(segments.slice(-2).join("/"), BEFORE), above(2)),
       );
     }
   }
+
   if (!atRoot && (taken > 1 || oneWord)) {
     locals.push({ dir, pattern: named(name, "(?<=\\/)") });
   }
 
   if (isCode && name === "index" && !atRoot) {
     const folders = dir.split("/");
+
     const folderIsShared = (folder) =>
       sharedByAnother(folder) || sharedByAnother(`${folder}/index`);
+
     let held = 1;
+
     while (
       held < folders.length &&
       folderIsShared(folders.slice(-held).join("/"))
     ) {
       held += 1;
     }
+
     if (held === 1 && folders.length > 1 && PLAIN_WORD.test(folders.at(-1))) {
       held = 2;
     }
+
     const folder = folders.slice(-held).join("/");
+
     if (!PLAIN_WORD.test(folder)) {
       patterns.push(
         reference(named(folder, BEFORE, ""), folders.slice(0, -held).reverse()),
       );
     }
+
     const above = path.posix.dirname(dir);
+
     if (above !== ".") {
       locals.push({
         dir: above,
@@ -334,9 +383,11 @@ export function searchFor(
   }
 
   const aliases = aliasesOf(file, workspaces);
+
   for (const specifier of aliases.everywhere) {
     patterns.push(named(specifier, BEFORE));
   }
+
   for (const specifier of aliases.inside) {
     locals.push({ dir: aliases.dir, pattern: named(specifier, BEFORE) });
   }
@@ -351,8 +402,10 @@ export function searchFor(
 
 function scriptsOf(text) {
   if (typeof text !== "string") return null;
+
   try {
     const scripts = JSON.parse(text)?.scripts;
+
     return scripts && typeof scripts === "object" ? scripts : {};
   } catch {
     return null;
@@ -362,7 +415,9 @@ function scriptsOf(text) {
 export function changedScriptNames(baseText, headText) {
   const base = scriptsOf(baseText);
   const head = scriptsOf(headText);
+
   if (base === null || head === null) return [];
+
   return [...new Set([...Object.keys(base), ...Object.keys(head)])]
     .filter((name) => base[name] !== head[name])
     .sort();
@@ -372,11 +427,14 @@ const QUOTE = "[\"'`]";
 
 function scriptPattern(name) {
   const escaped = escapeForRegExp(name);
+
   if (/[:-]/.test(name)) {
     return new RegExp(`(?<![${NAME}:.])${escaped}(?![${NAME}:])`);
   }
+
   const byDot = `\\??\\.${escaped}(?![${NAME}:$])`;
   const byBrackets = `(?:\\?\\.)?\\[\\s*${QUOTE}${escaped}${QUOTE}\\s*\\]`;
+
   return new RegExp(
     `bun run ${escaped}(?![${NAME}:])|(?<![${NAME}$])scripts(?:${byDot}|${byBrackets})`,
   );
@@ -393,24 +451,33 @@ export function findTests({
   const keys = tracked.map(keyOf);
   const known = new Set(testFiles);
   const bodies = new Map();
+
   const bodyOf = (file) => {
     if (!bodies.has(file)) bodies.set(file, read(file) ?? "");
+
     return bodies.get(file);
   };
+
   const files = new Set();
   const counts = [];
   const notes = [];
+
   for (const file of [...new Set(changed)].sort()) {
     const search = searchFor(file, tracked, keys, workspaces);
+
     const patterns =
       file === "package.json"
         ? changedScripts.map(scriptPattern)
         : search.patterns;
+
     const namers = new Set(search.guards);
+
     if (known.has(file)) namers.add(file);
+
     for (const test of testFiles) {
       if (test === file) continue;
       const body = bodyOf(test);
+
       if (
         patterns.some((pattern) => pattern.test(body)) ||
         search.locals.some(
@@ -421,10 +488,13 @@ export function findTests({
         namers.add(test);
       }
     }
+
     if (search.note) notes.push(search.note);
     counts.push([file, namers.size]);
+
     for (const namer of namers) files.add(namer);
   }
+
   return { files: [...files].sort(), counts, notes };
 }
 
@@ -444,14 +514,17 @@ export function collectChangedFiles({ base, git }) {
 
 function parseArguments(argv) {
   const options = { base: DEFAULT_BASE, run: false, files: [] };
+
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index];
+
     if (argument === "--") {
       options.files = argv
         .slice(index + 1)
         .map((file) => file.replaceAll("\\", "/").replace(/^\.\//, ""));
       break;
     }
+
     if (argument === "--run") options.run = true;
     else if (argument === "--base" && argv[index + 1]) {
       options.base = argv[index + 1];
@@ -462,48 +535,61 @@ function parseArguments(argv) {
       );
     }
   }
+
   return options;
 }
 
 function main(argv) {
   const options = parseArguments(argv);
+
   const top = spawnSync("git", ["rev-parse", "--show-toplevel"], {
     encoding: "utf8",
   });
+
   if (top.status !== 0) throw new Error("not inside a Git repository");
   const root = top.stdout.trim();
+
   const tryGit = (args) =>
     spawnSync("git", args, {
       cwd: root,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
     });
+
   const git = (args) => {
     const result = tryGit(args);
+
     if (result.status !== 0) {
       throw new Error(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
     }
+
     return result.stdout;
   };
+
   const baseIsReadable =
     tryGit(["rev-parse", "--verify", "--quiet", `${options.base}^{commit}`])
       .status === 0;
+
   const baseTellsTheScripts = options.files.includes("package.json");
+
   if (!baseIsReadable && (options.files.length === 0 || baseTellsTheScripts)) {
     throw new Error(
       `cannot read ${options.base}${baseTellsTheScripts ? ", which tells the scripts of package.json you changed" : ""}: fetch it (git fetch origin develop) or pass --base <ref>`,
     );
   }
+
   const changed =
     options.files.length > 0
       ? options.files
       : collectChangedFiles({ base: options.base, git });
+
   const tracked = [
     ...new Set([
       ...recordsOf(git(["ls-files", "-z"])),
       ...recordsOf(git(["ls-files", "--others", "--exclude-standard", "-z"])),
     ]),
   ];
+
   const read = (file) => {
     try {
       return readFileSync(path.join(root, file), "utf8");
@@ -511,20 +597,25 @@ function main(argv) {
       return undefined;
     }
   };
+
   const mergeBase = baseIsReadable
     ? tryGit(["merge-base", options.base, "HEAD"]).stdout.trim()
     : "";
+
   const basePackage = mergeBase
     ? tryGit(["show", `${mergeBase}:package.json`])
     : null;
+
   if (changed.includes("package.json") && !mergeBase) {
     throw new Error(
       `cannot compare package.json: no common ancestor of ${options.base} and HEAD; fetch the missing history or supply --base <ref>`,
     );
   }
+
   if (changed.includes("package.json") && basePackage?.status !== 0) {
     throw new Error(`cannot read package.json at common ancestor ${mergeBase}`);
   }
+
   const found = findTests({
     changed,
     tracked,
@@ -545,40 +636,51 @@ function main(argv) {
   if (found.files.length > 0) {
     process.stdout.write(`${found.files.join("\n")}\n`);
   }
+
   const named = found.counts.filter(([, count]) => count > 0);
   process.stderr.write(
     `${found.files.length} test files name ${named.length} of ${found.counts.length} changed files (committed since ${options.base}, uncommitted and untracked)\n`,
   );
+
   for (const [file, count] of named) {
     process.stderr.write(`  ${String(count).padStart(4)}  ${file}\n`);
   }
+
   for (const note of found.notes) process.stderr.write(`note: ${note}\n`);
   const oracles = oracleCommand(found.files, root);
+
   if (oracles !== null) {
     process.stderr.write(
       `oracle files run with: bun run test:oracles ${oracleWorkspaces(found.files).join(" ")}\n`,
     );
   }
+
   if (!options.run) return 0;
 
   const elsewhere = found.files.filter(
     (file) => !inRootVitest(file) && !isOracleFile(file),
   );
+
   if (elsewhere.length > 0) {
     process.stderr.write(
       `not run here, each has a runner of its own (a browser spec runs by the script its CI step runs):\n${elsewhere.map((file) => `  ${file}\n`).join("")}`,
     );
   }
+
   const commands = [vitestCommand(found.files, root), oracles].filter(
     (command) => command !== null,
   );
+
   if (commands.length === 0) {
     process.stderr.write(
       "nothing to run: no test file of the root Vitest configuration and no oracle file names a change\n",
     );
+
     return 0;
   }
+
   let status = 0;
+
   for (const command of commands) {
     const result = spawnSync(command.command, command.args, {
       cwd: root,
@@ -586,8 +688,10 @@ function main(argv) {
       stdio: "inherit",
       shell: command.shell,
     });
+
     if (status === 0) status = result.status ?? 1;
   }
+
   return status;
 }
 

@@ -90,20 +90,24 @@ describe("an organization ID built into a path", () => {
   beforeAll(() => {
     directory = policyFixture();
     const samples = new Map<string, string>();
+
     for (const [workspace, dir] of ID_TARGETS) {
       BUILT_WITH_AN_ID.forEach(([, code], index) => {
         samples.set(`${workspace}/${dir}/id-${index}.ts`, code);
       });
     }
+
     NOT_AN_ID_PATH.forEach(([, code], index) => {
       samples.set(`apps/admin/features/probe/not-id-${index}.ts`, code);
     });
+
     for (const [workspace, file] of OFF_MODE_SITES) {
       samples.set(
         `${workspace}/${file}`,
         readFileSync(path.join(root, workspace, file), "utf8"),
       );
     }
+
     samples.set(
       "packages/auth/tenant-probe.ts",
       "export const a = (tenantId: string) => `/${tenantId}`;",
@@ -149,6 +153,7 @@ describe("an organization ID built into a path", () => {
     () => {
       expect(messagesFor("packages/auth/tenant-probe.ts")).toHaveLength(1);
       const otherDir = policyFixture();
+
       try {
         const otherFindings = lintSamples(
           otherDir,
@@ -160,6 +165,7 @@ describe("an organization ID built into a path", () => {
           ]),
           1,
         );
+
         expect(
           otherFindings.filter(
             (row) =>

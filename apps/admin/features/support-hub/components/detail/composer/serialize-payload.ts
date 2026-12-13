@@ -56,6 +56,7 @@ export function serializeReplyPayload({
   const mergedText = mergeContext
     ? applyMergeVariables(finalText, mergeContext)
     : finalText;
+
   const mergedHtml = mergeContext
     ? applyMergeVariables(finalHtml, mergeContext)
     : finalHtml;
@@ -73,6 +74,7 @@ export function buildSignatureLine(agent: SupportAssignee): {
   html: string;
 } {
   const lines = [agent.name];
+
   if (agent.title) lines.push(agent.title);
   lines.push(agent.email);
 
@@ -92,12 +94,15 @@ interface TiptapNode {
 
 function parseDocument(raw: string): TiptapNode {
   if (!raw) return { type: "doc", content: [] };
+
   try {
     const parsed = JSON.parse(raw) as TiptapNode;
+
     if (parsed && typeof parsed === "object") return parsed;
   } catch {
     // Fall through — treat as plain text.
   }
+
   return {
     type: "doc",
     content: [{ type: "paragraph", content: [{ type: "text", text: raw }] }],
@@ -106,16 +111,21 @@ function parseDocument(raw: string): TiptapNode {
 
 function nodeToText(node: TiptapNode): string {
   if (!node) return "";
+
   if (node.type === "text") return node.text ?? "";
+
   if (node.type === "hardBreak") return "\n";
+
   if (node.type === "mention") {
     const label = (node.attrs?.label as string | undefined) ?? "";
     const id = (node.attrs?.id as string | undefined) ?? "";
     const display = label.length > 0 ? label : id;
+
     return display.length > 0 ? `@${display}` : "";
   }
 
   const children = (node.content ?? []).map(nodeToText);
+
   switch (node.type) {
     case "paragraph":
     case "heading":
@@ -138,19 +148,25 @@ function nodeToText(node: TiptapNode): string {
 
 function nodeToHtml(node: TiptapNode): string {
   if (!node) return "";
+
   if (node.type === "text") {
     return wrapMarks(escapeHtml(node.text ?? ""), node.marks ?? []);
   }
+
   if (node.type === "hardBreak") return "<br/>";
+
   if (node.type === "mention") {
     const label = (node.attrs?.label as string | undefined) ?? "";
     const id = (node.attrs?.id as string | undefined) ?? "";
     const display = label.length > 0 ? label : id;
+
     if (display.length === 0) return "";
+
     return `<span class="support-mention" data-mention-id="${escapeAttr(id)}">@${escapeHtml(display)}</span>`;
   }
 
   const children = (node.content ?? []).map(nodeToHtml).join("");
+
   switch (node.type) {
     case "doc":
       return children;
@@ -158,8 +174,10 @@ function nodeToHtml(node: TiptapNode): string {
       return `<p>${children || "&nbsp;"}</p>`;
     case "heading": {
       const level = (node.attrs?.level as number | undefined) ?? 1;
+
       return `<h${level}>${children}</h${level}>`;
     }
+
     case "bulletList":
       return `<ul>${children}</ul>`;
     case "orderedList":
@@ -178,6 +196,7 @@ function wrapMarks(
   marks: Array<{ type: string; attrs?: { href?: string } }>,
 ): string {
   let result = text;
+
   for (const mark of marks) {
     switch (mark.type) {
       case "bold":
@@ -197,10 +216,12 @@ function wrapMarks(
         result = `<a href="${escapeAttr(href)}">${result}</a>`;
         break;
       }
+
       default:
         break;
     }
   }
+
   return result;
 }
 

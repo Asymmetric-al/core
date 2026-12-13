@@ -17,16 +17,19 @@ const env = readAuthMailEnv();
 const tag = randomUUID().slice(0, 6);
 const workerParty = randomUUID();
 const PARTNERS = /^\/api\/missionary\/donors$/;
+
 const first = {
   name: `Lost Answer Partner ${tag}`,
   phone: "",
   location: "Kampala",
 };
+
 const second = {
   name: `Second Partner ${tag}`,
   phone: "555 0100",
   location: "Nairobi",
 };
+
 let worker: Person | null = null;
 
 function onMissionaryProject() {
@@ -43,10 +46,12 @@ async function stored() {
       "select id::text, name, email from public.donors where tenant_id = $1 and missionary_id = $2 order by name",
       [DEMO, worker!.userId],
     );
+
     const logs = await db.query<{ n: number }>(
       "select count(*)::int n from public.crm_command_logs where tenant_id = $1 and actor_user_id = $2 and action = 'missionary.partner.create'",
       [DEMO, worker!.userId],
     );
+
     return { donors: donors.rows, logs: logs.rows[0]!.n };
   });
 }
@@ -56,8 +61,10 @@ async function fill(page: Page, partner: typeof first) {
   await expect(dialog).toBeVisible({ timeout: 120_000 });
   await expect(dialog.getByLabel("Email")).toHaveCount(0);
   await dialog.getByLabel("Name").fill(partner.name);
+
   if (partner.phone) await dialog.getByLabel("Phone").fill(partner.phone);
   await dialog.getByLabel("Location").fill(partner.location);
+
   return dialog;
 }
 
@@ -72,6 +79,7 @@ function partnerPosts(page: Page) {
 
 test.beforeAll(async () => {
   const { project } = test.info();
+
   if (!env?.dbUrl || !onMissionaryProject() || !project.use.baseURL) return;
   worker = await createPerson(env, "partners", [
     { role: "missionary", tenantId: DEMO },
@@ -103,6 +111,7 @@ test.afterAll(async () => {
       "delete from public.donors where tenant_id = $1 and missionary_id = $2 returning party_id",
       [DEMO, worker!.userId],
     );
+
     await db.query(
       "delete from public.crm_command_logs where tenant_id = $1 and actor_user_id = $2",
       [DEMO, worker!.userId],
@@ -132,24 +141,30 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
     page,
   }) => {
     await signIn(page, worker!.email, worker!.password);
+
     const before = await nextRead(page, PARTNERS, () =>
       page.goto(`/${DEMO}/donors`),
     );
+
     expect(before.status).toBe(200);
     expect((before.json as { donors: unknown[] }).donors).toEqual([]);
+
     const buttons = page.getByRole("button", {
       name: "Add partner",
       exact: true,
     });
+
     await expect(buttons).toHaveCount(2, { timeout: 120_000 });
 
     const lost: number[] = [];
+
     const loseTheAnswer = async (route: Route) => {
       if (route.request().method() !== "POST") return route.fallback();
       const reached = await route.fetch();
       lost.push(reached.status());
       await route.abort("failed");
     };
+
     await page.route("**/api/missionary/donors", loseTheAnswer);
     await buttons.first().click();
     let dialog = await fill(page, first);
@@ -186,18 +201,21 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
     await buttons.first().click();
     dialog = await fill(page, second);
     const added = partnerPosts(page);
+
     const listed = await nextRead(page, PARTNERS, async () => {
       await dialog
         .getByRole("button", { name: "Add Partner", exact: true })
         .click();
       expect((await added).status()).toBe(201);
     });
+
     const after = await stored();
     expect(after.donors.map((donor) => [donor.name, donor.email])).toEqual([
       [first.name, null],
       [second.name, null],
     ]);
     expect(after.logs).toBe(2);
+
     const rows = (
       listed.json as {
         donors: {
@@ -209,6 +227,7 @@ test.describe("Add Partner in the missionary workspace (AL-2678 WP5 rest; fix ro
         }[];
       }
     ).donors;
+
     expect(rows.map((donor) => donor.id).sort()).toEqual(
       after.donors.map((donor) => donor.id).sort(),
     );

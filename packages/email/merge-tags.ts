@@ -317,6 +317,7 @@ export function organizationWebsiteMergeTagSamples(
   host: string | null | undefined,
 ): { org_website: string; donate_link: string } {
   const normalized = host?.trim().toLowerCase() ?? "";
+
   if (
     !normalized ||
     normalized.length > 253 ||
@@ -327,6 +328,7 @@ export function organizationWebsiteMergeTagSamples(
       donate_link: "https://example.org/#support-our-ministry",
     };
   }
+
   return {
     org_website: `https://${normalized}`,
     donate_link: `https://${normalized}/#support-our-ministry`,

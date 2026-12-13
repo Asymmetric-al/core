@@ -22,9 +22,12 @@ import { expectSecondDonorRefused } from "../shared/donor-party";
 
 const MIGRATION =
   "supabase/migrations/20270150010000_al2671_annual_activity_names.sql";
+
 const ADJUSTMENTS =
   "supabase/migrations/20270171010000_al2681_annual_activity_adjustments.sql";
+
 const FUNCTION = "public.donor_annual_activity(integer)";
+
 const sql =
   "SELECT * FROM public.donor_annual_activity($1::integer) ORDER BY page_number";
 
@@ -34,7 +37,9 @@ function block(name: "Check" | "Down", file = MIGRATION) {
   const lines = readFileSync(file, "utf8").split(/\r?\n/);
   const start = lines.indexOf(`-- ${name} begins`);
   const end = lines.indexOf(`-- ${name} ends`);
+
   if (start < 0 || end < start) throw new Error(`${file} has no ${name} block`);
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
@@ -45,12 +50,15 @@ function transactionBody(source: string) {
   const text = source.replace(/\r\n/g, "\n");
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
+
   if (start < 0 || end < start)
     throw new Error("the Down block has no BEGIN; ... COMMIT; transaction");
+
   return text.slice(start + "BEGIN;".length, end);
 }
 
 const executionCount = z.number().nonnegative();
+
 const PlanNode = z.object({
   "Actual Rows": executionCount,
   "Actual Loops": executionCount,
@@ -60,7 +68,9 @@ const PlanNode = z.object({
     return z.array(PlanNode).optional();
   },
 });
+
 type ExecutedPlanNode = z.infer<typeof PlanNode>;
+
 const LoggedStatement = z.object({
   "Query Text": z.string(),
   Plan: z.unknown(),
@@ -68,11 +78,14 @@ const LoggedStatement = z.object({
 
 function executedPlan(plan: unknown): ExecutedPlanNode {
   const parsed = PlanNode.safeParse(plan);
+
   if (parsed.success) return parsed.data;
   const [first, ...rest] = parsed.error.issues;
+
   const at = first!.path
     .map((key) => (typeof key === "number" ? `[${key}]` : `["${String(key)}"]`))
     .join("");
+
   throw new Error(
     `auto_explain logged the statement's plan without its execution counts: Plan${at}: ${first!.message}` +
       (rest.length > 0 ? ` (and ${rest.length} more)` : "") +
@@ -110,12 +123,14 @@ describe.skipIf(!ADMIN_URL)(
         "INSERT INTO public.profiles(id,email) VALUES($1,$2) ON CONFLICT(id) DO NOTHING",
         [user, user + "@example.test"],
       );
+
       const assignment = (
         await db.query(
           "INSERT INTO authz.memberships(user_id,tenant_id,role) VALUES($1,$2,'donor') RETURNING id",
           [user, side.tenant],
         )
       ).rows[0].id as string;
+
       const donor = party
         ? ((
             await db.query(
@@ -127,10 +142,12 @@ describe.skipIf(!ADMIN_URL)(
             name: "Annual donor",
             email: user + "@example.test",
           });
+
       await db.query(
         "INSERT INTO public.account_links(tenant_id,user_id,party_id,linked_via) SELECT tenant_id,$1,party_id,'account_claim' FROM public.donors WHERE id=$2",
         [user, donor],
       );
+
       return { user, tenant: side.tenant, assignment, donor };
     }
 
@@ -196,6 +213,7 @@ describe.skipIf(!ADMIN_URL)(
           [side.tenant, side.entity, label, count],
         )
       ).rows.map((r) => r.id as string);
+
       const funds = async (names: string[], owners: (string | null)[]) =>
         (
           await db.query(
@@ -203,14 +221,17 @@ describe.skipIf(!ADMIN_URL)(
             [side.tenant, side.entity, names, owners],
           )
         ).rows.map((r) => r.id as string);
+
       const ordinary = await funds(
         range(count).map((i) => `${label} fund ${i}`),
         range(count).map(() => null),
       );
+
       const backed = await funds(
         workers.map((_, i) => `${label} worker fund ${i}`),
         workers,
       );
+
       const none = range(count).map(() => null);
       await db.query(
         `INSERT INTO public.donations(tenant_id,donor_id,amount,currency,status,gift_date,fund_id,missionary_id)
@@ -248,6 +269,7 @@ describe.skipIf(!ADMIN_URL)(
         [side.tenant, side.entity, gifts],
       );
       await db.query("SET CONSTRAINTS ALL IMMEDIATE");
+
       return {
         gifts: 4 * count,
         inputs: 4 * count + 2 * count + count + 2 * count + count,
@@ -273,6 +295,7 @@ describe.skipIf(!ADMIN_URL)(
         const fund = await workerFund(A, named, "Worker fund");
         const direct = await worker(db, A, "standard");
         await otherWorkers(B, 20);
+
         for (let n = 0; n < 60; n++)
           await legacyGift(
             A,
@@ -281,6 +304,7 @@ describe.skipIf(!ADMIN_URL)(
             n % 3 === 0 ? { fund } : n % 3 === 1 ? { worker: direct } : {},
           );
         await db.query("SET LOCAL track_functions = 'all'");
+
         const budget = async (plan: string) => {
           const before = await nameCalls();
           const annual = await asCaller(db, owner, sql, [2024]);
@@ -299,6 +323,7 @@ describe.skipIf(!ADMIN_URL)(
             `${plan}: public.worker_public_name ran ${calls} times for 60 gifts naming 2 workers; it must run at most once per worker the statement names`,
           ).toBeLessThanOrEqual(2);
         };
+
         await budget("default plan");
         await db.query(
           "SET LOCAL enable_indexscan = off; SET LOCAL enable_indexonlyscan = off; SET LOCAL enable_bitmapscan = off",
@@ -341,17 +366,21 @@ describe.skipIf(!ADMIN_URL)(
         const owner = await viewer(A);
         await db.query("LOAD 'auto_explain'");
         await db.query("SET LOCAL track_functions = 'all'");
+
         const measure = async (expected: {
           gifts: number;
           inputs: number;
           published: number;
         }) => {
           const notices: string[] = [];
+
           const collect = (notice: { message?: string }) =>
             notices.push(notice.message ?? "");
+
           db.on("notice", collect);
           let annual: Awaited<ReturnType<typeof asCaller>>;
           let calls: number;
+
           try {
             await db.query(
               `SET LOCAL auto_explain.log_min_duration = 0; SET LOCAL auto_explain.log_analyze = on;
@@ -367,14 +396,17 @@ describe.skipIf(!ADMIN_URL)(
           } finally {
             db.off("notice", collect);
           }
+
           expect(annual.ok, annual.message).toBe(true);
           expect(Number(annual.rows[0]!.gift_count)).toBe(expected.gifts);
+
           const plans = notices
             .filter((m) => m.includes('"Query Text"'))
             .map((m) =>
               LoggedStatement.parse(JSON.parse(m.slice(m.indexOf("{")))),
             )
             .filter((p) => p["Query Text"].includes("WITH ws(chars)"));
+
           expect(
             plans,
             "auto_explain logged the statement's plan",
@@ -384,22 +416,26 @@ describe.skipIf(!ADMIN_URL)(
             calls,
             `public.worker_public_name ran ${calls} times for ${expected.published} publishable workers`,
           ).toBeLessThanOrEqual(expected.published);
+
           return { work, inputs: expected.inputs, annual };
         };
 
         const first = await fundHeavy(A, owner.donor, "First", 100);
         const small = await measure(first);
         const second = await fundHeavy(A, owner.donor, "Second", 100);
+
         const large = await measure({
           gifts: first.gifts + second.gifts,
           inputs: first.inputs + second.inputs,
           published: first.published + second.published,
         });
+
         const designations = new Set(
           large.annual.rows.flatMap((page) =>
             (page.gifts as { designation: string }[]).map((g) => g.designation),
           ),
         );
+
         for (const name of [
           "First fund 0",
           "Second fund 99",
@@ -408,6 +444,7 @@ describe.skipIf(!ADMIN_URL)(
           "Project",
         ])
           expect(designations, name).toContain(name);
+
         for (const pattern of [
           /^First fund \d+, First alias \d+$/,
           /^Second fund \d+, Second alias \d+$/,
@@ -436,8 +473,10 @@ describe.skipIf(!ADMIN_URL)(
               [FUNCTION],
             )
           ).rows[0];
+
         const check = async () =>
           (await db.query(block("Check", ADJUSTMENTS))).rows[0];
+
         const deployed = await definition();
         expect(await check()).toEqual({
           skips_legacy_fund_workers: true,
@@ -472,9 +511,11 @@ describe.skipIf(!ADMIN_URL)(
               [FUNCTION],
             )
           ).rows[0];
+
         const check = async () => (await db.query(block("Check"))).rows[0];
         const current = await catalog();
         expect(await check()).toEqual({ names_once: true });
+
         const definition = z
           .string()
           .parse(
@@ -485,6 +526,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rows[0].body,
           );
+
         const written = "worker_names AS MATERIALIZED";
         expect(
           definition.split(written),
@@ -506,6 +548,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const { A } = await seedTwoTenants(db);
         const owner = await viewer(A);
+
         const legacy = await legacyGift(
           A,
           owner.donor,
@@ -513,11 +556,13 @@ describe.skipIf(!ADMIN_URL)(
           {},
           { amount: 1999 },
         );
+
         const lineBased = async (amount: number, date: string) => {
           const { donationId } = await giftIntake(db, A, {
             lines: [{ amount }],
             status: "completed",
           });
+
           expect(
             (
               await db.query(
@@ -526,10 +571,13 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rowCount,
           ).toBe(1);
+
           return donationId;
         };
+
         const recorded = await lineBased(1250, "2024-06-01");
         await lineBased(875, "2024-07-01");
+
         const post = (id: string, donation: string, amount: number) =>
           attempt(
             db,
@@ -537,6 +585,7 @@ describe.skipIf(!ADMIN_URL)(
              VALUES($1,$2,$3,$1::uuid::text,'manual',$4,$5,$6,0,'usd','2024-09-15',false,'issuer_tax_id_missing','issuer_tax_id_missing','human')`,
             [id, A.tenant, donation, owner.donor, A.entity, amount],
           );
+
         const refused = await post(randomUUID(), legacy, 1999);
         expect(
           {
@@ -610,23 +659,27 @@ describe.skipIf(!ADMIN_URL)(
         const restricted = await worker(db, A, "restricted");
         const standardFund = await workerFund(A, standard, "Standard fund");
         const hiddenFund = await workerFund(A, hidden, "Hidden fund");
+
         const restrictedFund = await workerFund(
           A,
           restricted,
           "Restricted fund",
         );
+
         const relief = (
           await db.query(
             "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'Relief fund','direct_link_only') RETURNING id",
             [A.tenant, A.entity],
           )
         ).rows[0].id as string;
+
         const blank = (
           await db.query(
             "INSERT INTO public.funds(tenant_id,legal_entity_id,name,public_visibility) VALUES($1,$2,'','direct_link_only') RETURNING id",
             [A.tenant, A.entity],
           )
         ).rows[0].id as string;
+
         await otherWorkers(B, 3);
 
         const none = await viewer(A);
@@ -700,6 +753,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const posted = await viewer(A);
         await db.query("SET CONSTRAINTS ALL DEFERRED");
+
         const gift = async (
           values: {
             date: string;
@@ -735,6 +789,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           );
           const ids: string[] = [];
+
           for (const [n, line] of lines.entries())
             ids.push(
               (
@@ -753,11 +808,14 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows[0].id as string,
             );
+
           return { id, lines: ids };
         };
+
         const plain = await gift({ date: "2024-04-01", amount: 1000 }, [
           { fund: A.fund, amount: 1000 },
         ]);
+
         const feeCovered = await gift(
           { date: "2024-04-02", amount: 1050, fee: 50 },
           [
@@ -765,6 +823,7 @@ describe.skipIf(!ADMIN_URL)(
             { fund: await feeFund(db, A), amount: 50, fee: true },
           ],
         );
+
         const imported = await gift(
           {
             date: "2024-04-03",
@@ -777,6 +836,7 @@ describe.skipIf(!ADMIN_URL)(
             { fund: hiddenFund, amount: 4000 },
           ],
         );
+
         for (const [kind, delta] of [
           ["refund_reversal", -2000],
           ["refund_reinstatement", 500],
@@ -786,25 +846,32 @@ describe.skipIf(!ADMIN_URL)(
             "INSERT INTO public.posted_gift_entries(tenant_id,posted_gift_id,legal_entity_id,currency,entry_kind,amount_delta_cents,source_key) VALUES($1,$2,$3,'usd',$4,$5,$4::text)",
             [A.tenant, imported.id, A.entity, kind, delta],
           );
+
         const voided = await gift(
           { date: "2024-04-04", amount: 3000, kind: "import", outside: true },
           [{ fund: A.fund, amount: 3000 }],
         );
+
         const moved = await gift({ date: "2024-04-05", amount: 2500 }, [
           { fund: A.fund, amount: 2500 },
         ]);
+
         const labelled = await gift({ date: "2024-04-06", amount: 700 }, [
           { fund: standardFund, amount: 700 },
         ]);
+
         const guarded = await gift({ date: "2024-04-07", amount: 600 }, [
           { fund: restrictedFund, amount: 600 },
         ]);
+
         const corrected = await gift({ date: "2024-04-08", amount: 900 }, [
           { fund: blank, amount: 900 },
         ]);
+
         await gift({ date: "2024-04-09", amount: 1000 }, [
           { fund: relief, amount: 1000 },
         ]);
+
         const direct = await gift({ date: "2024-04-11", amount: 500 }, [
           { worker: standard, amount: 100 },
           { worker: hidden, amount: 100 },
@@ -812,11 +879,13 @@ describe.skipIf(!ADMIN_URL)(
           { worker: standard, amount: 100 },
           { worker: hidden, amount: 100 },
         ]);
+
         await legacyGift(A, posted.donor, "2024-04-10", { fund: relief });
         await db.query("SET CONSTRAINTS ALL IMMEDIATE");
         await db.query(`CREATE FUNCTION pg_temp.apply_successor(uuid,integer,uuid,text,jsonb,text,boolean)
           RETURNS uuid LANGUAGE sql SECURITY DEFINER SET search_path='' AS $$
             SELECT private.append_posted_gift_successor($1,$2,$3,$4,$5,$6,$7) $$`);
+
         const apply = async (
           giftId: string,
           revision: number,
@@ -829,8 +898,10 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT pg_temp.apply_successor($1,$2,$3,$4,$5,'Reviewed adjustment',true)",
             [giftId, revision, randomUUID(), action, proposal],
           );
+
           expect(result.ok, result.message).toBe(true);
         };
+
         await apply(voided.id, 0, "imported_void", {});
         await apply(moved.id, 0, "fund_correction", {
           lineId: moved.lines[0],
@@ -867,19 +938,23 @@ describe.skipIf(!ADMIN_URL)(
 
         const shared = await viewer(A);
         await legacyGift(A, shared.donor, "2024-05-01", { fund: relief });
+
         const sharedParty = (
           await db.query("SELECT party_id FROM public.donors WHERE id=$1", [
             shared.donor,
           ])
         ).rows[0].party_id as string;
+
         const second = await viewer(A, sharedParty);
 
         const twin = await viewer(A);
+
         const twinParty = (
           await db.query("SELECT party_id FROM public.donors WHERE id=$1", [
             twin.donor,
           ])
         ).rows[0].party_id as string;
+
         await expectSecondDonorRefused(db, A.tenant, twinParty);
         const twinDonor = await existingDonor(db, A, { name: "Annual donor" });
         const ownGift = await legacyGift(A, twin.donor, "2024-05-02");
@@ -901,9 +976,12 @@ describe.skipIf(!ADMIN_URL)(
           outsider,
           heavy,
         };
+
         const years = [1999, 2000, 2023, 2024, 2025, nextYear, nextYear + 1];
+
         const read = async () => {
           const pages: Record<string, unknown> = {};
+
           for (const [label, who] of Object.entries(viewers))
             for (const year of years) {
               const result = await asCaller(db, who, sql, [year]);
@@ -912,8 +990,10 @@ describe.skipIf(!ADMIN_URL)(
               );
               pages[`${label} ${year}`] = result.rows;
             }
+
           return pages;
         };
+
         const current = await read();
         expect(
           Object.entries(current)
@@ -942,6 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(current["twin 2024"]).toMatchObject([
           { gifts: [{ id: ownGift }] },
         ]);
+
         const mixed = (
           current["legacy 2024"] as {
             gifts: { date: string; designation: string }[];
@@ -951,13 +1032,16 @@ describe.skipIf(!ADMIN_URL)(
             .filter((g) => g.date >= "2024-02-07" && g.date <= "2024-02-09")
             .map((g) => g.designation),
         );
+
         expect(
           mixed,
           "a blank, publishable-worker or withheld-worker fund always takes precedence over the legacy worker",
         ).toEqual(["Designated fund", "Field partner", "Project"]);
+
         const postedGifts = (
           current["posted 2024"] as { gifts: { designation: string }[] }[]
         ).flatMap((page) => page.gifts.map((g) => g.designation));
+
         expect(postedGifts).toEqual(
           expect.arrayContaining([
             "Emergency relief",
@@ -976,18 +1060,22 @@ describe.skipIf(!ADMIN_URL)(
           await read(),
           "20270150010000 still matches the 20270131010000 baseline on every viewer and year",
         ).toEqual(previous);
+
         const expectedCurrent = structuredClone(previous) as Record<
           string,
           Array<{
             gifts: Array<{ id: string; gross: number; refunded: number }>;
           }>
         >;
+
         for (const page of expectedCurrent["posted 2024"] ?? []) {
           for (const item of page.gifts) {
             if (item.id === imported.id) item.refunded = 1900;
+
             if (item.id === corrected.id) item.gross = 800;
           }
         }
+
         expect(
           current,
           "D-18, AL-2681: 20270171010000 matches 20270150010000 on every viewer, year, and gift except applying dispute_reversal (-400) on imported and amount_correction (900 -> 800) on corrected",

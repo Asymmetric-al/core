@@ -7,6 +7,7 @@ const ZERO_WIDTH = new Set([0x20_0b, 0x20_0c, 0x20_0d, 0x20_60, 0xfe_ff]);
 describe("a fund name's visible length", () => {
   it("counts every code point alone as one, except the five zero-width characters, which count as none", () => {
     const wrong: string[] = [];
+
     for (let c = 0x00_00; c <= 0x10_ff_ff; c++) {
       if (c >= 0xd8_00 && c <= 0xdf_ff) {
         continue;
@@ -18,6 +19,7 @@ describe("a fund name's visible length", () => {
         wrong.push(c.toString(16));
       }
     }
+
     expect(wrong).toEqual([]);
   });
 

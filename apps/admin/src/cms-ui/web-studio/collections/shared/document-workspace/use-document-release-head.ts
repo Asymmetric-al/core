@@ -48,6 +48,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function recordId(value: unknown): string | null {
   if (typeof value === "number" && Number.isFinite(value)) return String(value);
+
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
@@ -57,11 +58,14 @@ function parseReach(value: unknown): "listed" | "link_only" | null {
 
 function parseHead(value: unknown): DocumentReleaseHead | null {
   if (!isRecord(value) || typeof value.id !== "string") return null;
+
   const status =
     value.status === "live" || value.status === "withdrawn"
       ? value.status
       : null;
+
   if (!status) return null;
+
   return {
     id: value.id,
     status,
@@ -88,6 +92,7 @@ function parseHead(value: unknown): DocumentReleaseHead | null {
 function parsePayload(raw: unknown): DocumentReleaseHeadPayload | null {
   if (!isRecord(raw) || typeof raw.canPublish !== "boolean") return null;
   const siteNavigations: SiteNavigationSummary[] = [];
+
   if (Array.isArray(raw.siteNavigations)) {
     for (const item of raw.siteNavigations) {
       if (
@@ -104,6 +109,7 @@ function parsePayload(raw: unknown): DocumentReleaseHeadPayload | null {
       }
     }
   }
+
   return {
     canPublish: raw.canPublish,
     orgDefaultReach: parseReach(raw.orgDefaultReach),
@@ -131,23 +137,29 @@ export function useDocumentReleaseHead(
     lastUpdateTime,
     versionCount,
   } = useDocumentInfo();
+
   const {
     config: {
       routes: { api },
     },
   } = useConfig();
+
   const locale = useLocale()?.code ?? "";
+
   const docKind: "page" | "navigation" | null =
     studioConfig.slug === "pages"
       ? "page"
       : studioConfig.slug === "navigation"
         ? "navigation"
         : null;
+
   const documentId = recordId(id);
   const siteId = recordId(isRecord(data?.site) ? data.site.id : data?.site);
+
   const tenantId = recordId(
     isRecord(data?.tenant) ? data.tenant.id : data?.tenant,
   );
+
   const enabled = Boolean(
     docKind &&
     documentId &&
@@ -163,6 +175,7 @@ export function useDocumentReleaseHead(
   const targetKey = enabled
     ? [api, docKind, documentId, siteId, tenantId, locale].join("|")
     : null;
+
   const [confirmed, setConfirmed] = useState<{
     key: string;
     data: DocumentReleaseHeadPayload;
@@ -191,18 +204,22 @@ export function useDocumentReleaseHead(
     placeholderData: () => undefined,
     queryFn: async ({ signal }) => {
       if (!docKind || !documentId || !siteId) return null;
+
       const params = new URLSearchParams({
         docKind,
         docId: documentId,
         siteId,
       });
+
       if (locale) {
         params.set("locale", locale);
       }
+
       const url = formatAdminURL({
         apiRoute: api,
         path: `/web-studio/heads?${params}`,
       });
+
       try {
         const response = await fetch(url, {
           method: "GET",
@@ -210,19 +227,26 @@ export function useDocumentReleaseHead(
           cache: "no-store",
           signal,
         });
+
         if (!response.ok) {
           if (typeof response.text === "function") {
             await response.text().catch(() => undefined);
           }
+
           throw new Error();
         }
+
         const raw: unknown = await response.json();
+
         if (signal.aborted) return null;
         const parsed = parsePayload(raw);
+
         if (!parsed) throw new Error();
+
         if (targetKey) {
           setConfirmed({ key: targetKey, data: parsed });
         }
+
         return parsed;
       } catch {
         throw new Error("The publication state is unavailable.");
@@ -236,11 +260,14 @@ export function useDocumentReleaseHead(
       : targetKey && confirmed?.key === targetKey
         ? confirmed.data
         : null;
+
   const confirmedData =
     targetKey && query.isSuccess && !query.isFetching && query.data
       ? query.data
       : null;
+
   const confirmedHead = confirmedData ? confirmedData.head : null;
+
   const status: DocumentReleaseHeadStatus = !targetKey
     ? "idle"
     : query.isError

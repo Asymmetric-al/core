@@ -15,6 +15,7 @@ vi.mock(
   "../../../../packages/ui/node_modules/recharts",
   async (importOriginal) => {
     const upstream = await importOriginal<typeof import("recharts")>();
+
     return {
       ...upstream,
       ResponsiveContainer: ({ children }: { children: ReactNode }) => children,
@@ -104,13 +105,16 @@ describe("shared chart content contracts", () => {
 
   it("passes the original series item and source row to formatters", () => {
     const row = { donations: 35 };
+
     const item = {
       dataKey: "donations",
       name: "donations",
       value: 35,
       payload: row,
     };
+
     const formatter = vi.fn(() => <span>Custom amount</span>);
+
     const markup = renderContent(
       <ChartTooltipContent active payload={[item]} formatter={formatter} />,
     );

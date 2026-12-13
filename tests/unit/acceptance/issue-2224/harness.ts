@@ -55,25 +55,32 @@ export const SPEC_FILE = path.join(ROOT, SPEC_REL);
 export const E2E_DIR = path.join(ROOT, "tests/e2e");
 export const FIXTURES_DIR = path.join(E2E_DIR, "fixtures");
 export const TEST_IMAGE = path.join(FIXTURES_DIR, "test-image.png");
+
 export const TEST_IMAGE_SHA256 =
   "5cf9593cd3728efed55472e98939c8e40375ff10b49ccc37b4304685e4ece616";
+
 export const TEST_IMAGE_BYTES = 3363;
 export const HERE = path.join(ROOT, "tests/unit/acceptance/issue-2224");
+
 /** The develop 4e31ff33 (== a200250f) version of the spec, for criterion 16. */
 export const BASELINE_SPEC = path.join(
   HERE,
   "fixtures/baseline-upload-crop.spec.ts.txt",
 );
+
 export const MUTANT_CONFIG = path.join(
   HERE,
   "fixtures/image-utils-mutant.config.mts",
 );
+
 export const IMAGE_UTILS = path.join(ROOT, "packages/lib/image-utils.ts");
+
 /** §1.6 / §8; the second name is the §8 rename on a #2214 collision. */
 export const UNIT_FILE_CANDIDATES = [
   "tests/unit/packages/lib/image-utils.test.ts",
   "tests/unit/packages/lib/image-utils-validation.test.ts",
 ];
+
 export const unitFile = () =>
   UNIT_FILE_CANDIDATES.find((f) => realFs.existsSync(path.join(ROOT, f)));
 
@@ -85,8 +92,10 @@ export const TITLES = {
   apiInvalidToken: "API endpoint should exist for image processing",
   apiMissingAuth: "API should reject requests without auth",
 };
+
 /** §1 "Expected count": 14 browser tests become 11. */
 export const EXPECTED_E2E_COUNT = 11;
+
 /** §1.5: the product contract at image-upload.tsx:452. */
 export const ACCEPT_SET = [
   "image/jpeg",
@@ -94,28 +103,35 @@ export const ACCEPT_SET = [
   "image/webp",
   "image/gif",
 ];
+
 /** §1.3 in-memory payload. */
 export const INVALID_PAYLOAD = {
   name: "not-an-image.txt",
   mimeType: "text/plain",
 };
+
 export const UNSUPPORTED_MESSAGE =
   "Unsupported file type. Please use .jpg, .jpeg, .png, .webp, .gif";
 
 export const read = (f: string) =>
   realFs.readFileSync(path.resolve(ROOT, f), "utf8");
+
 export const sha256 = (f: string) =>
   createHash("sha256").update(realFs.readFileSync(f)).digest("hex");
 
 const tmpDirs: string[] = [];
+
 afterAll(() =>
   tmpDirs.forEach((d) => realFs.rmSync(d, { recursive: true, force: true })),
 );
+
 export function tempDir(prefix = "acc-2224-") {
   const d = realFs.realpathSync(
     realFs.mkdtempSync(path.join(tmpdir(), prefix)),
   );
+
   tmpDirs.push(d);
+
   return d;
 }
 
@@ -128,20 +144,25 @@ export function functionBody(src: string, name: string): string | undefined {
   const re = new RegExp(
     `(?:function\\s+${name}\\s*\\(|(?:const|let)\\s+${name}\\s*=)`,
   );
+
   const m = re.exec(src);
+
   if (!m) return undefined;
   const open = src.indexOf("{", src.indexOf(")", m.index));
   let depth = 0;
+
   for (let i = open; i < src.length; i++) {
     if (src[i] === "{") depth++;
     else if (src[i] === "}" && --depth === 0) return src.slice(m.index, i + 1);
   }
+
   return undefined;
 }
 
 /* World: the modelled donor settings page ------------------------------ */
 
 export type Box = { x: number; y: number; width: number; height: number };
+
 export type WorldConfig = {
   settingsVersion: "current" | "baseline";
   /** `accept` on the ImageUpload input; null removes the attribute. */
@@ -215,6 +236,7 @@ export class FakeUnsupported extends Error {
     );
   }
 }
+
 class SkipSignal extends Error {
   constructor(public reason: string) {
     super(`skipped: ${reason}`);
@@ -222,6 +244,7 @@ class SkipSignal extends Error {
 }
 
 type FileLike = { name: string; mimeType: string; buffer: Buffer };
+
 type Step =
   | { k: "css"; sel: string }
   | {
@@ -234,6 +257,7 @@ type Step =
   | { k: "testid"; id: string }
   | { k: "nth"; n: number }
   | { k: "filter"; opts: Record<string, unknown> };
+
 type El = {
   id: string;
   parent?: string;
@@ -249,11 +273,13 @@ type El = {
 
 const BASE_URL = "http://localhost:3001";
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
+
 const isImageBytes = (b: Buffer) =>
   b.subarray(0, 4).equals(PNG_SIG) ||
   (b[0] === 0xff && b[1] === 0xd8) ||
   b.subarray(0, 3).toString() === "GIF" ||
   b.subarray(8, 12).toString() === "WEBP";
+
 const MIME_BY_EXT: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
@@ -268,7 +294,9 @@ const normCss = (s: string) =>
     .trim()
     .replace(/'/g, '"')
     .replace(/\[([\w-]+)=([^"\]]+)\]/g, '[$1="$2"]');
+
 const isParentSel = (s: string) => /^(xpath=)?\.\.$/.test(normCss(s));
+
 const textMatch = (
   v: string | undefined,
   q: string | RegExp,
@@ -276,12 +304,15 @@ const textMatch = (
 ) => {
   if (v === undefined) return false;
   const norm = v.replace(/\s+/g, " ").trim();
+
   if (q instanceof RegExp)
     return new RegExp(q.source, q.flags.replace("g", "")).test(norm);
+
   return exact ? norm === q : norm.toLowerCase().includes(q.toLowerCase());
 };
 
 export type Request = { method: string; url: string };
+
 type Listener = (arg: unknown) => unknown;
 
 export class World {
@@ -321,12 +352,14 @@ export class World {
     const photoParent = baseline ? "body" : "photo-card";
     const avatarId = baseline ? "avatar-trigger" : "avatar-preview";
     const els: El[] = [{ id: "body", css: ["body"], visible: true }];
+
     const root = (i: number): El => ({
       id: `root-${i}`,
       parent: photoParent,
       css: ["div", '[class*="relative"]', ".relative"],
       visible: true,
     });
+
     const input = (i: number): El => ({
       id: `input-${i}`,
       parent: `root-${i}`,
@@ -340,6 +373,7 @@ export class World {
       visible: false,
       enabled: true,
     });
+
     if (baseline) {
       els.push({
         id: "public-avatar",
@@ -358,6 +392,7 @@ export class World {
         visible: true,
       });
     }
+
     if (this.avatar) {
       els.push({
         id: avatarId,
@@ -379,6 +414,7 @@ export class World {
         visible: true,
         enabled: true,
       });
+
       if (this.avatar.src)
         els.push({
           id: "avatar-img",
@@ -397,6 +433,7 @@ export class World {
           visible: true,
         });
     }
+
     els.push({
       id: "profile-photo",
       parent: photoParent,
@@ -406,6 +443,7 @@ export class World {
       css: ["h3"],
       visible: true,
     });
+
     if (c.photoFormatCopy !== null)
       els.push({
         id: "copy",
@@ -417,11 +455,13 @@ export class World {
         visible: true,
       });
     const photoInput = baseline ? 1 : 0;
+
     const uploadName = baseline
       ? "Upload New"
       : this.avatar?.src
         ? "Change photo"
         : "Upload photo";
+
     els.push(root(photoInput), input(photoInput));
     els.push({
       id: baseline ? "upload-new" : "upload-photo",
@@ -433,6 +473,7 @@ export class World {
       visible: true,
       enabled: c.uploadPhotoEnabled,
     });
+
     if (c.removeButton && (baseline || this.avatar?.src))
       els.push({
         id: "remove",
@@ -444,6 +485,7 @@ export class World {
         visible: true,
         enabled: true,
       });
+
     if (this.dialogOpen) {
       els.push({
         id: "dialog",
@@ -462,6 +504,7 @@ export class World {
         css: ["h2"],
         visible: true,
       });
+
       for (const i of [0, 1])
         els.push({
           id: `slider-${i}`,
@@ -471,6 +514,7 @@ export class World {
           visible: true,
           enabled: true,
         });
+
       if (c.cancelButton)
         els.push({
           id: "cancel",
@@ -493,6 +537,7 @@ export class World {
         enabled: true,
       });
     }
+
     this.toasts.forEach((t, i) =>
       els.push({
         id: `toast-${i}`,
@@ -502,6 +547,7 @@ export class World {
         visible: true,
       }),
     );
+
     return els;
   }
 
@@ -509,6 +555,7 @@ export class World {
     const els = this.elements();
     const own = els.find((e) => e.id === id)?.text ?? "";
     const kids = els.filter((e) => e.parent === id);
+
     return own + kids.map((e) => this.textContent(e.id)).join("");
   }
 
@@ -516,6 +563,7 @@ export class World {
     if (id === "dialog") {
       if (this.cfg.dialogBox !== undefined) return this.cfg.dialogBox;
       const width = Math.min(512, this.viewport.width - 32);
+
       return {
         x: (this.viewport.width - width) / 2,
         y: 40,
@@ -523,6 +571,7 @@ export class World {
         height: 480,
       };
     }
+
     return { x: 0, y: 0, width: 100, height: 40 };
   }
 
@@ -533,6 +582,7 @@ export class World {
   async request(method: string, url: string) {
     const abs = new URL(url, BASE_URL).toString();
     this.requests.push({ method, url: abs });
+
     const req = {
       url: () => abs,
       method: () => method,
@@ -540,6 +590,7 @@ export class World {
       postData: () => null,
       resourceType: () => (url.includes("/api/") ? "fetch" : "document"),
     };
+
     for (const r of this.routes)
       if (r.match(abs)) {
         const route = {
@@ -549,8 +600,10 @@ export class World {
           continue: async () => {},
           fallback: async () => {},
         };
+
         await r.handler(route, req);
       }
+
     this.emit("request", req);
     this.emit(
       "response",
@@ -569,38 +622,52 @@ export class World {
       })),
     });
     const f = files[0];
+
     if (!f) return;
     const c = this.cfg;
     const ext = "." + (f.name.split(".").pop() ?? "").toLowerCase();
+
     const typeOk =
       ACCEPT_SET.includes(f.mimeType) ||
       [".jpg", ".jpeg", ".png", ".webp", ".gif"].includes(ext);
+
     if (!typeOk) {
       if (c.invalidToast) this.toasts.push(c.invalidMessage);
+
       if (c.invalidOpensDialog) this.dialogOpen = true;
+
       return;
     }
+
     if (f.buffer.length > 50 * 1024 * 1024) {
       this.toasts.push(
         "File is extremely large (>50MB). Please use a smaller image.",
       );
+
       return;
     }
+
     if (!isImageBytes(f.buffer)) {
       this.toasts.push("Failed to load image");
+
       return;
     }
+
     if (via === "drop" ? c.dropOpensDialog : c.chooserOpensDialog)
       this.dialogOpen = true;
   }
 
   async cancel() {
     const c = this.cfg;
+
     if (c.cancelCloses) this.dialogOpen = false;
+
     if (c.cancelEmitsUploadRequest)
       await this.request("POST", "/api/upload/image");
+
     if (c.cancelShowsSuccessToast)
       this.toasts.push("Image uploaded successfully");
+
     if (c.cancelChangesAvatar && this.avatar)
       this.avatar = { ...this.avatar, src: `blob:${BASE_URL}/cropped` };
   }
@@ -630,13 +697,16 @@ const PASS_THROUGH = new Set([
   "constructor",
   "inspect",
 ]);
+
 /** Wraps an object so unknown members throw FakeUnsupported, never undefined. */
 function strict<T extends object>(obj: T, label: string): T {
   return new Proxy(obj, {
     get(t, k, r) {
       if (typeof k === "symbol" || PASS_THROUGH.has(k))
         return Reflect.get(t, k, r);
+
       if (!(k in t)) throw new FakeUnsupported(`${label}.${String(k)}`);
+
       return Reflect.get(t, k, r);
     },
   });
@@ -650,7 +720,9 @@ const REAL_WAIT_MS = 150;
 function urlMatcher(u: unknown): (url: string) => boolean {
   if (typeof u === "function")
     return (url) => Boolean((u as (x: unknown) => unknown)(new URL(url)));
+
   if (u instanceof RegExp) return (url) => u.test(url);
+
   if (typeof u === "string") {
     if (u.includes("*")) {
       const re = new RegExp(
@@ -662,14 +734,18 @@ function urlMatcher(u: unknown): (url: string) => boolean {
             .replace(/\u0000/g, ".*") +
           "$",
       );
+
       return (url) => re.test(url);
     }
+
     return (url) => url === new URL(u, BASE_URL).toString();
   }
+
   throw new FakeUnsupported(`url matcher of type ${typeof u}`);
 }
 
 type Locator = Record<string, unknown> & { __steps: Step[]; __world: World };
+
 const isLocator = (v: unknown): v is Locator =>
   typeof v === "object" && v !== null && "__steps" in (v as object);
 
@@ -719,45 +795,57 @@ function matchStep(el: El, s: Step): boolean {
 function resolve(w: World, steps: Step[], scope?: El[]): El[] {
   const all = w.elements();
   const byId = new Map(all.map((e) => [e.id, e]));
+
   const isDesc = (e: El, anc: El) => {
     for (let p = e.parent; p; p = byId.get(p)?.parent)
       if (p === anc.id) return true;
+
     return false;
   };
+
   let cur: El[] | undefined = scope;
+
   for (const s of steps) {
     if (s.k === "css" && isParentSel(s.sel)) {
       const ids = new Set((cur ?? []).map((e) => e.parent).filter(Boolean));
       cur = [...ids].map((id) => byId.get(id!)!);
       continue;
     }
+
     if (s.k === "css" && !SUPPORTED_CSS.includes(normCss(s.sel)))
       throw new FakeUnsupported(`CSS selector ${JSON.stringify(s.sel)}`);
+
     if (s.k === "nth") {
       const list = cur ?? [];
       const i = s.n < 0 ? list.length + s.n : s.n;
       cur = list[i] ? [list[i]!] : [];
     } else if (s.k === "filter") {
       const o = s.opts;
+
       for (const k of Object.keys(o))
         if (!["has", "hasNot", "hasText", "hasNotText", "visible"].includes(k))
           throw new FakeUnsupported(`locator.filter({${k}})`);
       cur = (cur ?? []).filter((e) => {
         if (o.has && resolve(w, (o.has as Locator).__steps, [e]).length === 0)
           return false;
+
         if (o.hasNot && resolve(w, (o.hasNot as Locator).__steps, [e]).length)
           return false;
+
         if (
           o.hasText !== undefined &&
           !textMatch(w.textContent(e.id), o.hasText as string | RegExp)
         )
           return false;
+
         if (
           o.hasNotText !== undefined &&
           textMatch(w.textContent(e.id), o.hasNotText as string | RegExp)
         )
           return false;
+
         if (o.visible !== undefined && e.visible !== o.visible) return false;
+
         return true;
       });
     } else {
@@ -768,6 +856,7 @@ function resolve(w: World, steps: Step[], scope?: El[]): El[] {
           : base.filter((e) => cur!.some((a) => isDesc(e, a)));
     }
   }
+
   return cur ?? [];
 }
 
@@ -801,6 +890,7 @@ async function inBrowser<T>(fn: (arg: unknown) => T, arg: unknown) {
   const g = globalThis as Record<string, unknown>;
   const prev = g.DataTransfer;
   g.DataTransfer = FakeDataTransfer;
+
   try {
     return await fn(arg === undefined ? undefined : structuredClone(arg));
   } finally {
@@ -811,21 +901,27 @@ async function inBrowser<T>(fn: (arg: unknown) => T, arg: unknown) {
 
 function toFiles(w: World, files: unknown): FileLike[] {
   const list = Array.isArray(files) ? files : [files];
+
   return list.map((f) => {
     if (typeof f === "string") {
       const abs = path.resolve(E2E_DIR, f);
       const buffer = vfsRead(w, abs);
+
       const mimeType =
         MIME_BY_EXT[path.extname(abs).toLowerCase()] ??
         "application/octet-stream";
+
       const name = path.basename(abs);
       w.inputFiles.push({
         via: "path",
         files: [{ name, mimeType, size: buffer.length, path: abs }],
       });
+
       return { name, mimeType, buffer };
     }
+
     const o = f as FileLike;
+
     return {
       name: o.name,
       mimeType: o.mimeType,
@@ -837,17 +933,22 @@ function toFiles(w: World, files: unknown): FileLike[] {
 function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
   const one = (action: string) => {
     const els = resolve(w, steps);
+
     if (els.length === 0)
       throw new Error(
         `locator.${action}: Timeout exceeded. waiting for locator(${describeSteps(steps)})`,
       );
+
     if (els.length > 1)
       throw new Error(
         `locator.${action}: strict mode violation: locator(${describeSteps(steps)}) resolved to ${els.length} elements`,
       );
+
     return els[0]!;
   };
+
   const chain = (s: Step) => makeLocator(w, [...steps, s], page);
+
   const fileChooser = (input: number) =>
     strict(
       {
@@ -867,6 +968,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
       },
       "fileChooser",
     );
+
   const loc: Record<string, unknown> = {
     __steps: steps,
     __world: w,
@@ -878,6 +980,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
       if (isLocator(sel))
         return makeLocator(w, [...steps, ...sel.__steps], page);
       const l = chain({ k: "css", sel });
+
       return opts
         ? makeLocator(w, [...l.__steps, { k: "filter", opts }], page)
         : l;
@@ -896,7 +999,9 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     all: async () => resolve(w, steps).map((_, i) => chain({ k: "nth", n: i })),
     isVisible: async () => {
       const els = resolve(w, steps);
+
       if (els.length > 1) one("isVisible");
+
       return els[0]?.visible ?? false;
     },
     isHidden: async () => !(resolve(w, steps)[0]?.visible ?? false),
@@ -907,19 +1012,24 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     textContent: async () => w.textContent(one("textContent").id),
     innerText: async () => {
       const e = one("innerText");
+
       return e.visible ? w.textContent(e.id) : "";
     },
     allTextContents: async () =>
       resolve(w, steps).map((e) => w.textContent(e.id)),
     boundingBox: async () => {
       const els = resolve(w, steps);
+
       if (els.length > 1) one("boundingBox");
+
       if (!els[0] || !els[0].visible) return null;
+
       return w.box(els[0].id);
     },
     waitFor: async (opts?: { state?: string }) => {
       const els = resolve(w, steps);
       const state = opts?.state ?? "visible";
+
       const ok =
         state === "attached"
           ? els.length > 0
@@ -928,6 +1038,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
             : state === "hidden"
               ? !els.some((e) => e.visible)
               : els.some((e) => e.visible);
+
       if (!ok)
         throw new Error(
           `locator.waitFor: Timeout exceeded waiting for ${state}: ${describeSteps(steps)}`,
@@ -935,10 +1046,13 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     },
     click: async () => {
       const e = one("click");
+
       if (!e.visible)
         throw new Error(`locator.click: element is not visible: ${e.id}`);
+
       if (e.enabled === false)
         throw new Error(`locator.click: element is not enabled: ${e.id}`);
+
       if (e.id === "upload-new") w.emit("filechooser", fileChooser(1));
       else if (e.id === "upload-photo") w.emit("filechooser", fileChooser(0));
       else if (e.id === "avatar-trigger") w.emit("filechooser", fileChooser(0));
@@ -950,6 +1064,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
     },
     setInputFiles: async (files: unknown) => {
       const e = one("setInputFiles");
+
       if (!e.id.startsWith("input-"))
         throw new Error(
           "locator.setInputFiles: Node is not an HTMLInputElement",
@@ -968,6 +1083,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
       });
       // React's onDrop sits on the ImageUpload root; a drop on the input bubbles to it.
       const onUpload = e.id.startsWith("root-") || e.id.startsWith("input-");
+
       if (type === "drop" && onUpload && files[0]) {
         const f = files[0];
         const buffer = Buffer.from(await f.arrayBuffer());
@@ -982,6 +1098,7 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
       arg?: unknown,
     ) => {
       const e = one("evaluate");
+
       const node = {
         tagName: (e.css[0] ?? "div").toUpperCase(),
         getAttribute: (n: string) => e.attrs?.[n] ?? null,
@@ -989,37 +1106,48 @@ function makeLocator(w: World, steps: Step[], page: () => unknown): Locator {
         type: e.attrs?.type ?? "",
         textContent: w.textContent(e.id),
       };
+
       return fn(node, arg === undefined ? undefined : structuredClone(arg));
     },
   };
+
   return strict(loc, "locator") as Locator;
 }
 
 function makeRequestContext(w: World) {
   type Opts = { method?: string; headers?: Record<string, string> };
+
   const respond = async (method: string, url: string, opts?: Opts) => {
     const abs = new URL(url, BASE_URL);
     w.requests.push({ method, url: abs.toString() });
+
     if (abs.pathname === "/api/auth/demo-account")
       return method === "GET"
         ? fakeResponse(w.cfg.demo.status, w.cfg.demo.body, url)
         : fakeResponse(w.cfg.session.status, {}, url);
+
     if (abs.pathname === "/api/upload/image") {
       const auth = Object.entries(opts?.headers ?? {}).find(
         ([k]) => k.toLowerCase() === "authorization",
       )?.[1];
+
       const u = w.cfg.upload;
+
       const status = !auth
         ? u.missing
         : auth === "Bearer invalid-token"
           ? u.invalid
           : u.other;
+
       const body =
         status === 401 && u.errorBody ? { error: "Unauthorized" } : {};
+
       return fakeResponse(status, body, url);
     }
+
     return fakeResponse(404, {}, url);
   };
+
   return strict(
     {
       get: (u: string, o?: Opts) => respond("GET", u, o),
@@ -1034,12 +1162,15 @@ function makeRequestContext(w: World) {
 function makePage(w: World) {
   let page: Record<string, unknown> = {};
   const getPage = () => page;
+
   const listen = (event: string, l: Listener) => {
     const set = w.listeners.get(event) ?? new Set();
     w.listeners.set(event, set);
     set.add(l);
+
     return set;
   };
+
   const waiter = (event: string, pred?: Listener, timeout?: number) =>
     new Promise<unknown>((res, rej) => {
       const l: Listener = (a) => {
@@ -1048,7 +1179,9 @@ function makePage(w: World) {
         clearTimeout(timer);
         res(a);
       };
+
       const set = listen(event, l);
+
       const timer = setTimeout(
         () => {
           set.delete(l);
@@ -1061,12 +1194,16 @@ function makePage(w: World) {
         Math.min(timeout ?? REAL_WAIT_MS, REAL_WAIT_MS),
       );
     });
+
   const reqPred = (m: unknown): Listener => {
     if (typeof m === "function") return (r) => (m as Listener)(r);
     const f = urlMatcher(m);
+
     return (r) => f((r as { url: () => string }).url());
   };
+
   const root = (s: Step) => makeLocator(w, [s], getPage);
+
   const EVENTS = [
     "request",
     "response",
@@ -1076,6 +1213,7 @@ function makePage(w: World) {
     "console",
     "pageerror",
   ];
+
   page = strict(
     {
       __fakePage: true,
@@ -1085,6 +1223,7 @@ function makePage(w: World) {
         w.toasts = [];
         await w.request("GET", url);
         await w.request("GET", "/_next/static/chunks/main-app.js");
+
         return fakeResponse(200, {}, url);
       },
       url: () => new URL(w.navigations.at(-1) ?? "/", BASE_URL).toString(),
@@ -1117,12 +1256,14 @@ function makePage(w: World) {
           typeof o === "function"
             ? { predicate: o as Listener, timeout: undefined }
             : (o as { predicate?: Listener; timeout?: number } | undefined);
+
         if (
           !["filechooser", "request", "response", "requestfinished"].includes(
             event,
           )
         )
           throw new FakeUnsupported(`page.waitForEvent("${event}")`);
+
         return waiter(event, opts?.predicate, opts?.timeout);
       },
       waitForRequest: (m: unknown, o?: { timeout?: number }) =>
@@ -1135,6 +1276,7 @@ function makePage(w: World) {
         if (!EVENTS.includes(event))
           throw new FakeUnsupported(`page.on("${event}")`);
         listen(event, l);
+
         return page;
       },
       once: (event: string, l: Listener) => {
@@ -1142,15 +1284,19 @@ function makePage(w: World) {
           w.listeners.get(event)?.delete(once);
           l(a);
         };
+
         listen(event, once);
+
         return page;
       },
       off: (event: string, l: Listener) => {
         w.listeners.get(event)?.delete(l);
+
         return page;
       },
       removeListener: (event: string, l: Listener) => {
         w.listeners.get(event)?.delete(l);
+
         return page;
       },
       route: async (
@@ -1164,6 +1310,7 @@ function makePage(w: World) {
         inBrowser(fn, arg),
       evaluateHandle: async (fn: (a: unknown) => unknown, arg?: unknown) => {
         const value = await inBrowser(fn, arg);
+
         return strict(
           {
             __handle: true,
@@ -1187,6 +1334,7 @@ function makePage(w: World) {
     },
     "page",
   );
+
   return page;
 }
 
@@ -1196,6 +1344,7 @@ type Current = {
   softErrors: { step?: string; message: string }[];
   stepStack: string[];
 };
+
 type Matchers = Record<string, (...a: unknown[]) => unknown>;
 
 function pwMatchers(
@@ -1208,29 +1357,39 @@ function pwMatchers(
   const label = isLocator(target)
     ? `locator(${describeSteps(target.__steps)})`
     : "page/response";
+
   const check = (name: string, pass: boolean, detail: string) => {
     if (pass !== negated) return;
+
     const err = new Error(
       `${msg ? msg + "\n" : ""}expect(${label}).${negated ? "not." : ""}${name} failed: ${detail}`,
     );
+
     if (!soft) throw err;
     const c = cur();
     c.softErrors.push({ step: c.stepStack.at(-1), message: err.message });
   };
+
   const w = isLocator(target) ? target.__world : undefined;
   const els = () => resolve(w!, (target as Locator).__steps);
+
   const single = (name: string) => {
     const e = els();
+
     if (e.length > 1)
       throw new Error(
         `expect.${name}: strict mode violation: ${label} resolved to ${e.length} elements`,
       );
+
     return e[0];
   };
+
   const text = (name: string) => {
     const e = single(name);
+
     return e ? w!.textContent(e.id) : undefined;
   };
+
   const m: Record<string, unknown> = {
     toBeVisible: async (o?: { visible?: boolean }) => {
       const v = single("toBeVisible")?.visible ?? false;
@@ -1267,9 +1426,11 @@ function pwMatchers(
     toHaveText: async (t: string | RegExp) => {
       const txt = text("toHaveText");
       const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+
       const pass =
         txt !== undefined &&
         (t instanceof RegExp ? t.test(txt) : norm(txt) === norm(t));
+
       check("toHaveText", pass, `text=${JSON.stringify(txt)}`);
     },
     toContainText: async (t: string | RegExp) => {
@@ -1283,12 +1444,14 @@ function pwMatchers(
     toHaveAttribute: async (name: string, value?: string | RegExp) => {
       const e = single("toHaveAttribute");
       const v = e?.attrs?.[name];
+
       const pass =
         e !== undefined &&
         v !== undefined &&
         v !== null &&
         (value === undefined ||
           (value instanceof RegExp ? value.test(v) : v === value));
+
       check("toHaveAttribute", pass, `${name}=${JSON.stringify(v)}`);
     },
     toBeOK: async () => {
@@ -1297,16 +1460,20 @@ function pwMatchers(
     },
     toHaveURL: async (u: string | RegExp) => {
       const url = (target as { url: () => string }).url();
+
       const pass =
         u instanceof RegExp
           ? u.test(url)
           : url === new URL(u, BASE_URL).toString();
+
       check("toHaveURL", pass, url);
     },
   };
+
   Object.defineProperty(m, "not", {
     get: () => pwMatchers(target, msg, soft, cur, !negated),
   });
+
   return strict(m, "expect(locator)");
 }
 
@@ -1314,6 +1481,7 @@ function softProxy(v: object, cur: () => Current): unknown {
   return new Proxy(v, {
     get(t, k) {
       const val = Reflect.get(t, k);
+
       if (typeof val === "function")
         return (...a: unknown[]) => {
           const record = (e: unknown) => {
@@ -1323,14 +1491,18 @@ function softProxy(v: object, cur: () => Current): unknown {
               message: e instanceof Error ? e.message : String(e),
             });
           };
+
           try {
             const r = (val as (...x: unknown[]) => unknown).apply(t, a);
+
             return r instanceof Promise ? r.catch(record) : r;
           } catch (e) {
             record(e);
           }
         };
+
       if (val && typeof val === "object") return softProxy(val, cur);
+
       return val;
     },
   });
@@ -1340,21 +1512,27 @@ function makeExpect(cur: () => Current) {
   const wrap = (actual: unknown, msg: unknown, soft: boolean) => {
     const message =
       typeof msg === "string" ? msg : (msg as { message?: string })?.message;
+
     const isPw =
       isLocator(actual) ||
       (!!actual &&
         typeof actual === "object" &&
         ("__fakePage" in actual || "__fakeResponse" in actual));
+
     if (isPw) return pwMatchers(actual as Locator, message, soft, cur);
+
     const v =
       message === undefined ? vexpect(actual) : vexpect(actual, message);
+
     return soft ? softProxy(v as object, cur) : v;
   };
+
   const e = ((a: unknown, m?: unknown) => wrap(a, m, false)) as ((
     a: unknown,
     m?: unknown,
   ) => unknown) &
     Record<string, unknown>;
+
   e.soft = (a: unknown, m?: unknown) => wrap(a, m, true);
   e.poll = (fn: () => unknown, m?: unknown) => {
     const run = (neg: boolean) =>
@@ -1367,14 +1545,18 @@ function makeExpect(cur: () => Current) {
               : async (...a: unknown[]) => {
                   const v = vexpect(await fn(), m as string);
                   const target = (neg ? v.not : v) as unknown as Matchers;
+
                   return target[k as string]!(...a);
                 },
         },
       );
+
     return run(false);
   };
+
   e.configure = () => e;
   e.extend = () => e;
+
   for (const k of [
     "any",
     "anything",
@@ -1384,6 +1566,7 @@ function makeExpect(cur: () => Current) {
     "stringMatching",
   ])
     e[k] = (vexpect as unknown as Record<string, unknown>)[k];
+
   return e;
 }
 
@@ -1391,36 +1574,49 @@ function makeExpect(cur: () => Current) {
 
 const vfsPath = (p: unknown) =>
   p instanceof URL ? p.pathname : path.resolve(String(p));
+
 const TMP_ROOTS = [tmpdir(), realFs.realpathSync(tmpdir())];
 const isTmp = (p: string) => TMP_ROOTS.some((t) => p.startsWith(t + path.sep));
+
 const enoent = (p: string) =>
   Object.assign(new Error(`ENOENT: no such file or directory, open '${p}'`), {
     code: "ENOENT",
   });
+
 function vfsRead(w: World, p: string): Buffer {
   if (w.vfs.has(p)) return w.vfs.get(p)!;
+
   if (w.cfg.fixtureMissing && p === TEST_IMAGE) throw enoent(p);
+
   return realFs.readFileSync(p);
 }
 
 function makeFs(getWorld: () => World) {
   const w = getWorld;
+
   const exists = (p: string) =>
     w().vfs.has(p) ||
     (!(w().cfg.fixtureMissing && p === TEST_IMAGE) && realFs.existsSync(p));
+
   const write = (p: string, data: unknown) => {
     if (isTmp(p)) return realFs.writeFileSync(p, data as string);
+
     const log = p.startsWith(FIXTURES_DIR + path.sep)
       ? w().fsLog.fixtureWrites
       : w().fsLog.otherWrites;
+
     log.push(p);
     w().vfs.set(p, Buffer.from(data as string));
   };
+
   const unlink = (p: string) => {
     if (isTmp(p)) return realFs.rmSync(p);
+
     if (!w().vfs.delete(p)) throw enoent(p);
   };
+
   type F = (...a: unknown[]) => unknown;
+
   const fsObj: Record<string, unknown> = {
     ...realFs,
     existsSync: (p: unknown) => exists(vfsPath(p)),
@@ -1430,17 +1626,22 @@ function makeFs(getWorld: () => World) {
     statSync: (p: unknown, o?: unknown) => {
       const ap = vfsPath(p);
       const b = w().vfs.get(ap);
+
       if (b)
         return { isFile: () => true, isDirectory: () => false, size: b.length };
+
       if (w().cfg.fixtureMissing && ap === TEST_IMAGE) throw enoent(ap);
+
       return realFs.statSync(ap, o as never);
     },
     readFileSync: (p: unknown, enc?: unknown) => {
       const b = vfsRead(w(), vfsPath(p));
+
       const e =
         typeof enc === "string"
           ? enc
           : (enc as { encoding?: string })?.encoding;
+
       return e ? b.toString(e as BufferEncoding) : b;
     },
     writeFileSync: (p: unknown, d: unknown) => write(vfsPath(p), d),
@@ -1455,11 +1656,15 @@ function makeFs(getWorld: () => World) {
     },
     mkdirSync: (p: unknown, o?: unknown) => {
       const ap = vfsPath(p);
+
       if (isTmp(ap)) return realFs.mkdirSync(ap, o as never);
+
       if (!realFs.existsSync(ap)) w().fsLog.otherWrites.push(ap);
+
       return undefined;
     },
   };
+
   fsObj.promises = {
     ...realFs.promises,
     readFile: async (p: unknown, e?: unknown) =>
@@ -1471,12 +1676,14 @@ function makeFs(getWorld: () => World) {
     stat: async (p: unknown) => (fsObj.statSync as F)(p),
     mkdir: async (p: unknown, o?: unknown) => (fsObj.mkdirSync as F)(p, o),
   };
+
   return fsObj;
 }
 
 /* Loader: transpile the spec against the fake @playwright/test --------- */
 
 type Fn = (...a: unknown[]) => unknown;
+
 export type TestCase = {
   title: string;
   describes: string[];
@@ -1484,7 +1691,9 @@ export type TestCase = {
   src: string;
   modifiers: string[];
 };
+
 type Hook = { kind: string; describes: string[]; fn: Fn };
+
 type Binding = Current & {
   world: World;
   modifiers: string[];
@@ -1492,6 +1701,7 @@ type Binding = Current & {
   fixtures: Record<string, unknown>;
   steps: { title: string; error?: string }[];
 };
+
 export type Registry = {
   tests: TestCase[];
   hooks: Hook[];
@@ -1508,6 +1718,7 @@ function transpile(src: string, file: string) {
     .replace(/import\.meta\.dirname/g, JSON.stringify(path.dirname(file)))
     .replace(/import\.meta\.filename/g, JSON.stringify(file))
     .replace(/import\.meta\.url/g, JSON.stringify(pathToFileURL(file).href));
+
   return ts.transpileModule(patched, {
     fileName: file,
     compilerOptions: {
@@ -1530,27 +1741,35 @@ export function loadSpec(
   const env: Record<string, string | undefined> = { ...process.env };
   delete env.CI;
   Object.assign(env, opts.env ?? {});
+
   for (const k of Object.keys(env)) if (env[k] === undefined) delete env[k];
+
   const proc = new Proxy(process, {
     get(t, k) {
       if (k === "env") return env;
       const v = Reflect.get(t, k);
+
       return typeof v === "function" ? v.bind(t) : v;
     },
   });
+
   let binding: Binding | undefined;
+
   const cur = () => {
     if (!binding)
       throw new Error(
         "#2224 harness: Playwright API used outside a running test",
       );
+
     return binding;
   };
+
   const test = ((title: string, a: unknown, b?: unknown) =>
     registerTest(
       title,
       (typeof a === "function" ? a : b) as Fn,
     )) as unknown as Record<string, unknown>;
+
   const reg: Registry = {
     tests: [],
     hooks: [],
@@ -1562,8 +1781,10 @@ export function loadSpec(
       binding = b;
     },
   };
+
   const describeStack: string[] = [];
   const describeMods: string[][] = [];
+
   const registerTest = (title: string, fn: Fn, mods: string[] = []) => {
     reg.tests.push({
       title,
@@ -1573,43 +1794,58 @@ export function loadSpec(
       modifiers: [...mods, ...describeMods.flat()],
     });
   };
+
   const modifier =
     (kind: string) =>
     (...args: unknown[]) => {
       reg.calls.push({ kind, args });
+
       if (typeof args[0] === "string" && typeof args.at(-1) === "function") {
         registerTest(args[0], args.at(-1) as Fn, [kind]);
+
         return;
       }
+
       if (!binding) {
         // Declaration-time modifier inside a describe applies to its tests.
         describeMods.at(-1)?.push(kind);
+
         return;
       }
+
       let cond: unknown = args.length === 0 ? true : args[0];
+
       if (typeof cond === "function") cond = (cond as Fn)(binding.fixtures);
+
       const reason =
         typeof args[1] === "string"
           ? args[1]
           : typeof args[0] === "string"
             ? args[0]
             : "";
+
       if (!cond) return;
       binding.modifiers.push(kind);
+
       if (kind === "skip" || kind === "fixme") throw new SkipSignal(reason);
     };
+
   const describe =
     (mods: string[]) => (title: unknown, a?: unknown, b?: unknown) => {
       const fn = (
         typeof title === "function" ? title : typeof a === "function" ? a : b
       ) as () => void;
+
       const named = typeof title === "string";
+
       if (named) describeStack.push(title);
       describeMods.push([...mods]);
       fn();
       describeMods.pop();
+
       if (named) describeStack.pop();
     };
+
   const d = describe([]) as unknown as Record<string, unknown>;
   d.serial = describe(["serial"]);
   d.parallel = describe(["parallel"]);
@@ -1619,6 +1855,7 @@ export function loadSpec(
   d.configure = (o: unknown) =>
     reg.calls.push({ kind: "describe.configure", args: [o] });
   test.describe = d;
+
   for (const kind of ["beforeEach", "afterEach", "beforeAll", "afterAll"])
     test[kind] = (a: unknown, b?: unknown) =>
       reg.hooks.push({
@@ -1626,6 +1863,7 @@ export function loadSpec(
         describes: [...describeStack],
         fn: (typeof a === "function" ? a : b) as Fn,
       });
+
   for (const kind of ["skip", "fixme", "fail", "slow"])
     test[kind] = modifier(kind);
   test.only = (t: string, fn: Fn) => registerTest(t, fn, ["only"]);
@@ -1633,6 +1871,7 @@ export function loadSpec(
     reg.calls.push({ kind: "setTimeout", args: [ms] });
     binding?.modifiers.push("setTimeout");
   };
+
   test.use = (o: unknown) => reg.calls.push({ kind: "use", args: [o] });
   test.extend = () => test;
   test.info = () => cur().testInfo;
@@ -1642,6 +1881,7 @@ export function loadSpec(
     c.steps.push(s);
     c.stepStack.push(title);
     const before = c.softErrors.length;
+
     try {
       return await fn();
     } catch (e) {
@@ -1656,40 +1896,55 @@ export function loadSpec(
       c.stepStack.pop();
     }
   };
+
   const pw = { test, expect: makeExpect(cur), devices: {}, default: test };
   const fsObj = makeFs(() => cur().world);
   const cache = new Map<string, unknown>();
+
   const load = (code: string, file: string): unknown => {
     const mod = { exports: {} as Record<string, unknown> };
+
     const req = (id: string) => {
       reg.requires.push(id);
+
       if (id === "@playwright/test") return pw;
+
       if (id === "fs" || id === "node:fs") return fsObj;
+
       if (id === "fs/promises" || id === "node:fs/promises")
         return fsObj.promises;
+
       if (id === "process" || id === "node:process") return proc;
+
       if (id === "canvas")
         throw new Error(
           "Cannot find module 'canvas' (blocked by the #2224 harness)",
         );
+
       if (id.startsWith(".")) {
         const base = path.resolve(path.dirname(file), id);
+
         const hit = [
           base,
           `${base}.ts`,
           `${base}.tsx`,
           path.join(base, "index.ts"),
         ].find((p) => realFs.existsSync(p) && realFs.statSync(p).isFile());
+
         if (!hit) throw new Error(`Cannot find module '${id}' from ${file}`);
+
         if (!cache.has(hit))
           cache.set(
             hit,
             load(transpile(realFs.readFileSync(hit, "utf8"), hit), hit),
           );
+
         return cache.get(hit);
       }
+
       return createRequire(file)(id);
     };
+
     new Function(
       "require",
       "module",
@@ -1699,9 +1954,12 @@ export function loadSpec(
       "process",
       code,
     )(req, mod, mod.exports, path.dirname(file), file, proc);
+
     return mod.exports;
   };
+
   load(transpile(source, SPEC_FILE), SPEC_FILE);
+
   return reg;
 }
 
@@ -1725,10 +1983,12 @@ export function find(
   what: string,
 ) {
   const hits = reg.tests.filter(pred);
+
   if (hits.length !== 1)
     throw new Error(
       `#2224 harness: expected exactly one ${what}; found ${hits.length} in ${JSON.stringify(reg.tests.map((t) => t.title))}`,
     );
+
   return hits[0]!;
 }
 
@@ -1792,6 +2052,7 @@ export const pick = {
       `test titled "${TITLES.apiMissingAuth}"`,
     ),
 };
+
 /** Tests that use the cropper (§1.1: no bypass may remain in any of them). */
 export const CROPPER_TESTS = ["open", "cancel", "zoom", "mobile"] as const;
 
@@ -1807,6 +2068,7 @@ export async function runTest(
   const page = makePage(world);
   const out = tempDir("acc-2224-out-");
   const t = reg.test;
+
   const testInfo = strict(
     {
       title: tc.title,
@@ -1833,6 +2095,7 @@ export async function runTest(
     },
     "testInfo",
   );
+
   const fixtures = {
     page,
     request: makeRequestContext(world),
@@ -1841,6 +2104,7 @@ export async function runTest(
     isMobile: false,
     context: strict({ request: makeRequestContext(world) }, "context"),
   };
+
   const binding: Binding = {
     world,
     modifiers: [...tc.modifiers],
@@ -1850,6 +2114,7 @@ export async function runTest(
     softErrors: [],
     stepStack: [],
   };
+
   const res: RunResult = {
     outcome: "passed",
     steps: binding.steps,
@@ -1858,22 +2123,30 @@ export async function runTest(
     world,
     details: [],
   };
+
   if (tc.modifiers.some((m) => m === "skip" || m === "fixme")) {
     res.outcome = "skipped";
     res.skipReason = "declared skip/fixme";
+
     return res;
   }
+
   const hooks = (kind: string) =>
     reg.hooks.filter(
       (h) => h.kind === kind && isPrefix(h.describes, tc.describes),
     );
+
   reg.bind(binding);
+
   const body = async () => {
     for (const h of hooks("beforeAll")) await h.fn({ ...fixtures }, testInfo);
+
     for (const h of hooks("beforeEach")) await h.fn({ ...fixtures }, testInfo);
     await tc.fn({ ...fixtures }, testInfo);
   };
+
   let timer: NodeJS.Timeout | undefined;
+
   try {
     await Promise.race([
       body(),
@@ -1895,6 +2168,7 @@ export async function runTest(
   } finally {
     clearTimeout(timer);
   }
+
   try {
     for (const h of hooks("afterEach").reverse())
       await h.fn({ ...fixtures }, testInfo);
@@ -1904,11 +2178,14 @@ export async function runTest(
       res.error = message(e);
     }
   }
+
   reg.bind(undefined);
+
   if (res.outcome === "passed" && res.softErrors.length > 0) {
     res.outcome = "failed";
     res.error = res.softErrors.map((s) => s.message).join("\n");
   }
+
   // test.fail() inverts the outcome, as in Playwright.
   if (res.modifiers.includes("fail") && res.outcome !== "skipped")
     res.outcome = res.outcome === "failed" ? "passed" : "failed";
@@ -1917,6 +2194,7 @@ export async function runTest(
     ...res.steps.filter((s) => s.error).map((s) => `${s.title}: ${s.error}`),
     ...res.softErrors.map((s) => `${s.step ?? ""}: ${s.message}`),
   ];
+
   return res;
 }
 
@@ -1927,6 +2205,7 @@ export async function runFresh(
   opts: { env?: Record<string, string | undefined>; source?: string } = {},
 ) {
   const reg = loadSpec(opts);
+
   return runTest(reg, choose(reg), cfg);
 }
 
@@ -2023,13 +2302,16 @@ export async function runUnitFile(
   const dir = tempDir("acc-2224-unit-");
   const report = path.join(dir, "report.json");
   const env: Record<string, string> = {};
+
   for (const [k, v] of Object.entries(process.env))
     if (v !== undefined && !/^(VITEST|NODE_V8_COVERAGE)/.test(k)) env[k] = v;
+
   if (mutant !== undefined) {
     const m = path.join(dir, "image-utils.mutant.ts");
     realFs.writeFileSync(m, mutant);
     env.ACC_2224_IMAGE_UTILS_MUTANT = m;
   }
+
   const args = [
     path.join(ROOT, "node_modules/vitest/vitest.mjs"),
     "run",
@@ -2043,6 +2325,7 @@ export async function runUnitFile(
     "--no-fsModuleCache",
     "--coverage.enabled=false",
   ];
+
   return new Promise((res) => {
     const child = spawn(process.execPath, args, { cwd: ROOT, env });
     let output = "";
@@ -2054,11 +2337,13 @@ export async function runUnitFile(
         numFailedTests?: number;
         numPassedTests?: number;
       } = {};
+
       try {
         j = JSON.parse(realFs.readFileSync(report, "utf8"));
       } catch {
         // No report: the counts stay 0, which every caller treats as a failure.
       }
+
       res({
         status,
         numTotal: j.numTotalTests ?? 0,

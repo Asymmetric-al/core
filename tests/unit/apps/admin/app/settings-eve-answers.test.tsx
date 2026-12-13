@@ -20,6 +20,7 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 import type { ComponentType } from "react";
 
 const AT = "2026-12-05T00:00:00.000Z";
+
 const UNKNOWN_CHANGE =
   "The change may have been made, but its answer couldn’t be read. What is stored is being read again: check it before you try again.";
 
@@ -33,11 +34,15 @@ function answering(path: string, load: Answer, change?: Answer) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
+
       if (!url.endsWith(path)) return new Promise<Response>(() => {});
+
       const method =
         input instanceof Request ? input.method : (init?.method ?? "GET");
+
       const { status = 200, body } =
         method === "GET" || !change ? load : change;
+
       return new Response(JSON.stringify(body), {
         status,
         headers: { "content-type": "application/json" },
@@ -70,6 +75,7 @@ beforeEach(() => {
     }),
   });
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

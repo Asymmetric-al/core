@@ -65,8 +65,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const admit = async (path: string) => {
       await db.query("savepoint admit");
+
       try {
         await db.query("set local role anon");
+
         return (
           await db.query(
             "select tenant_id, release_id from public.admit_public_request($1, $2)",
@@ -80,6 +82,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const republish = async (slug: string): Promise<Outcome> => {
       await db.query("savepoint publish");
+
       try {
         const session = await fixtureSessionId(db, "authenticated", id.UST);
         await db.query("set local role authenticated");
@@ -103,9 +106,11 @@ describe.skipIf(!ADMIN_URL)(
              null::uuid, null::timestamptz, 'listed', 'en')`,
           [id.TA, site, randomUUID(), randomUUID(), slug],
         );
+
         return { code: null, message: "", hint: null };
       } catch (error) {
         const e = error as { code?: string; message?: string; hint?: string };
+
         return {
           code: e.code ?? null,
           message: e.message ?? String(error),
@@ -130,15 +135,18 @@ describe.skipIf(!ADMIN_URL)(
       for (const statement of text.matchAll(/^-- {3}(DROP FUNCTION .+;)$/gm))
         await db.query(statement[1]!);
       const before = readFileSync(migration("_wp7_3_publish_commands"), "utf8");
+
       const normaliser =
         /CREATE FUNCTION private\.normalize_site_page_path\(p_slug TEXT\)[\s\S]*?\n\$\$;/.exec(
           before,
         )![0];
+
       await db.query(
         normaliser.replace("CREATE FUNCTION", "CREATE OR REPLACE FUNCTION"),
       );
 
       const publisher = { user: id.UST, assignment: id.mST };
+
       for (const path of ["/about-us", ...RESERVED_HEAD_PATHS]) {
         const release = await insertRelease(db, publisher, {
           tenant: id.TA,
@@ -146,8 +154,10 @@ describe.skipIf(!ADMIN_URL)(
           path,
           kind: "page",
         });
+
         if (path !== "/about-us") reservedReleases.set(path, release);
       }
+
       expected = (await db.query<{ heads: number }>(RESERVED_LIVE_HEADS))
         .rows[0]!.heads;
 
@@ -170,9 +180,11 @@ describe.skipIf(!ADMIN_URL)(
     it("applies without raising and reports the live heads under those names with a NOTICE", () => {
       expect(applied).toBeNull();
       expect(expected).toBeGreaterThanOrEqual(RESERVED_HEAD_PATHS.length);
+
       const counted = notices
         .map((message) => NOTICE.exec(message))
         .filter((match) => match !== null);
+
       expect(counted, notices.join("\n")).toHaveLength(1);
       expect(Number(counted[0]![1])).toBe(expected);
     });
@@ -190,6 +202,7 @@ describe.skipIf(!ADMIN_URL)(
           "select status, release_id from public.site_release_heads where tenant_id = $1 and site_id = $2 and path = $3",
           [id.TA, site, path],
         );
+
         expect(rows).toEqual([
           { status: "live", release_id: reservedReleases.get(path) },
         ]);
@@ -216,6 +229,7 @@ describe.skipIf(!ADMIN_URL)(
           "select private.normalize_site_page_path($1) as alone, private.normalize_site_page_path($1 || '/x') as deeper",
           [name],
         );
+
         expect(rows).toEqual([
           { alone: name === "home" ? "/" : null, deeper: null },
         ]);
@@ -226,9 +240,11 @@ describe.skipIf(!ADMIN_URL)(
       const { rows } = await db.query<{ definition: string }>(
         "select pg_catalog.pg_get_functiondef('private.normalize_site_page_path(text)'::regprocedure) as definition",
       );
+
       const list = /v_first = ANY \(ARRAY\[([\s\S]*?)\]\)/.exec(
         rows[0]!.definition,
       )?.[1];
+
       expect(list).toBeTruthy();
       const applied = Array.from(list!.matchAll(/'([^']+)'/g), (m) => m[1]!);
       expect([...applied].sort()).toEqual(

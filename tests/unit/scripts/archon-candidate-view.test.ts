@@ -17,6 +17,7 @@ import { afterEach, expect, it } from "vitest";
 import { prepareCandidateView } from "../../../scripts/archon-factory/pack/.shared/candidate-view.mjs";
 
 const roots: string[] = [];
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
@@ -29,16 +30,19 @@ function fixture() {
   const disposableRoot = path.join(root, "views");
   mkdirSync(repositoryDirectory);
   mkdirSync(disposableRoot);
+
   const gitExecutable =
     process.platform === "win32"
       ? execFileSync("where.exe", ["git.exe"], { encoding: "utf8" })
           .trim()
           .split(/\r?\n/)[0]
       : execFileSync("which", ["git"], { encoding: "utf8" }).trim();
+
   const git = (...args: string[]) =>
     execFileSync(gitExecutable, ["-C", repositoryDirectory, ...args], {
       encoding: "utf8",
     }).trim();
+
   git("init", "--quiet");
   git("config", "user.name", "Fixture");
   git("config", "user.email", "fixture@example.invalid");
@@ -53,6 +57,7 @@ function fixture() {
   const candidateSha = git("rev-parse", "HEAD");
   writeFileSync(path.join(repositoryDirectory, "source.txt"), "unfinished\n");
   writeFileSync(path.join(repositoryDirectory, ".env"), "private-fixture\n");
+
   return {
     input: {
       gitExecutable,
@@ -168,6 +173,7 @@ it.each([
   async (first, second) => {
     const { input, git } = fixture();
     const objectId = git("rev-parse", `${input.candidateSha}:source.txt`);
+
     for (const relativePath of [first, second])
       git(
         "update-index",
@@ -176,6 +182,7 @@ it.each([
         `100644,${objectId},${relativePath}`,
       );
     const tree = git("write-tree");
+
     const candidateSha = git(
       "commit-tree",
       tree,
@@ -184,6 +191,7 @@ it.each([
       "-m",
       "component collision",
     );
+
     await expect(
       prepareCandidateView({ ...input, candidateSha }),
     ).rejects.toThrow(/colliding/);
@@ -201,10 +209,12 @@ it("does not run candidate smudge filters or checkout hooks", async () => {
   git("-c", "core.hooksPath=", "commit", "--quiet", "-m", "filter");
   git("config", "filter.forbidden.smudge", "this-command-must-not-exist");
   git("config", "filter.forbidden.required", "true");
+
   const view = await prepareCandidateView({
     ...input,
     candidateSha: git("rev-parse", "HEAD"),
   });
+
   expect(
     readFileSync(path.join(view.workspaceDirectory, "source.txt"), "utf8"),
   ).toBe("candidate\n");
@@ -239,25 +249,31 @@ function commitFiles(
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, bytes);
   }
+
   git("config", "core.compression", "0");
   git("add", "--", ...Object.keys(files));
   git("-c", "core.hooksPath=", "commit", "--quiet", "-m", "files");
+
   return git("rev-parse", "HEAD");
 }
 
 it("materializes a candidate larger than one object read", async () => {
   const made = fixture();
   const megabyte = Buffer.alloc(1_048_576, "core factory view\n");
+
   const names = Array.from(
     { length: 272 },
     (_, index) => `bulk/part-${String(index).padStart(3, "0")}.bin`,
   );
+
   const candidateSha = commitFiles(
     made,
     Object.fromEntries(names.map((name) => [name, megabyte])),
   );
+
   const view = await prepareCandidateView({ ...made.input, candidateSha });
   expect(view.fileCount).toBe(273);
+
   for (const name of [names[0], names[135], names[271]])
     expect(
       readFileSync(path.join(view.workspaceDirectory, name)).equals(megabyte),
@@ -269,21 +285,26 @@ it("materializes a candidate larger than one object read", async () => {
 
 it("reads objects in bounded batches and still writes every file exactly", async () => {
   const made = fixture();
+
   const files = {
     "a/one.txt": "one\n",
     "a/two.txt": "two two\n",
     "b/empty.txt": "",
     "b/three.bin": Buffer.from([0, 10, 13, 255, 10]),
   };
+
   const candidateSha = commitFiles(made, files);
   const input = { ...made.input, candidateSha };
   const whole = await prepareCandidateView(input);
+
   const batched = await prepareCandidateView(
     { ...input, role: "luke" },
     { batchBytes: 4 },
   );
+
   expect(batched.contentDigest).toBe(whole.contentDigest);
   expect(batched.fileCount).toBe(5);
+
   for (const [relativePath, bytes] of Object.entries(files))
     expect(
       readFileSync(path.join(batched.workspaceDirectory, relativePath)).equals(
@@ -299,10 +320,12 @@ it.each([
   "refuses a candidate past the limit for %s before creating a view",
   async (_label, limits) => {
     const made = fixture();
+
     const candidateSha = commitFiles(made, {
       "a/one.txt": "123456789\n",
       "a/two.txt": "123456789\n",
     });
+
     await expect(
       prepareCandidateView({ ...made.input, candidateSha }, limits),
     ).rejects.toThrow(/limit exceeded/);

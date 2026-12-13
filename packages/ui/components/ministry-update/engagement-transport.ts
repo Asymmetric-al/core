@@ -49,6 +49,7 @@ export class EngagementError extends Error {
     this.name = "EngagementError";
     this.code = code;
     this.retryable = options.retryable ?? false;
+
     if (options.status !== undefined) {
       this.status = options.status;
     }
@@ -143,12 +144,14 @@ function errorFromStatus(status: number): EngagementError {
       },
     );
   }
+
   if (status === 404) {
     return new EngagementError("not_found", "This update no longer exists.", {
       retryable: false,
       status,
     });
   }
+
   return new EngagementError(
     "unavailable",
     "Engagement is temporarily unavailable.",
@@ -159,20 +162,24 @@ function errorFromStatus(status: number): EngagementError {
 /** Same-origin fetch that maps failures onto {@link EngagementError}. */
 async function requestJson(path: string, init: RequestInit): Promise<unknown> {
   let response: Response;
+
   try {
     response = await ownApiFetch(path, init);
   } catch (error) {
     if (isAbortError(error)) {
       throw error;
     }
+
     throw new EngagementError("unavailable", "Network request failed.", {
       retryable: true,
       cause: error,
     });
   }
+
   if (!response.ok) {
     throw errorFromStatus(response.status);
   }
+
   try {
     return await response.json();
   } catch {
@@ -184,6 +191,7 @@ async function requestJson(path: string, init: RequestInit): Promise<unknown> {
 function toUpdateComment(row: unknown, index: number): UpdateComment {
   const record = isRecord(row) ? row : {};
   const user = isRecord(record.user) ? record.user : {};
+
   return {
     id: typeof record.id === "string" ? record.id : `comment-${index}`,
     parent_id: typeof record.parent_id === "string" ? record.parent_id : null,
@@ -223,7 +231,9 @@ export const httpEngagementTransport: EngagementTransport = {
       method: active ? "POST" : "DELETE",
       signal,
     });
+
     const applied = isRecord(body) && body.applied === true;
+
     return { applied };
   },
 
@@ -232,8 +242,10 @@ export const httpEngagementTransport: EngagementTransport = {
       method: "GET",
       signal,
     });
+
     const rows =
       isRecord(body) && Array.isArray(body.comments) ? body.comments : [];
+
     return rows.map(toUpdateComment);
   },
 
@@ -243,8 +255,10 @@ export const httpEngagementTransport: EngagementTransport = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content }),
     });
+
     const persisted =
       isRecord(body) && body.success === true && body.readOnlyDemo !== true;
+
     return { persisted };
   },
 };
@@ -316,6 +330,7 @@ export function createMemoryEngagementTransport(
 
   function room(updateId: string): MemoryRoom {
     let existing = rooms.get(updateId);
+
     if (!existing) {
       const entry = seed?.[updateId];
       existing = {
@@ -328,6 +343,7 @@ export function createMemoryEngagementTransport(
       };
       rooms.set(updateId, existing);
     }
+
     return existing;
   }
 
@@ -336,6 +352,7 @@ export function createMemoryEngagementTransport(
     args: unknown[],
   ): void {
     transport.calls.push({ method, args });
+
     if (failures.length > 0) {
       throw failures.shift();
     }
@@ -357,21 +374,25 @@ export function createMemoryEngagementTransport(
       recordAndMaybeFail("setReaction", [updateId, kind, active, signal]);
       const reaction = room(updateId).reactions[kind];
       const applied = reaction.mine !== active;
+
       if (applied) {
         reaction.mine = active;
         reaction.count = Math.max(0, reaction.count + (active ? 1 : -1));
       }
+
       return { applied };
     },
 
     async listComments(updateId, signal) {
       recordAndMaybeFail("listComments", [updateId, signal]);
+
       return [...room(updateId).comments];
     },
 
     async addComment(updateId, content) {
       recordAndMaybeFail("addComment", [updateId, content]);
       commentSequence += 1;
+
       const comment: UpdateComment = {
         id: `memory-comment-${commentSequence}`,
         content,
@@ -383,7 +404,9 @@ export function createMemoryEngagementTransport(
           avatar_url: null,
         },
       };
+
       room(updateId).comments.push(comment);
+
       return { persisted: true };
     },
   };

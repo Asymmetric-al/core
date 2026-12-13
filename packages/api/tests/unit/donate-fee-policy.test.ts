@@ -66,6 +66,7 @@ describe("quoteGiftProcessingFee — wallet", () => {
       coverFees: true,
       paymentMethod: "card",
     });
+
     const wallet = quoteGiftProcessingFee({
       giftAmountCents: 10000,
       coverFees: true,
@@ -254,6 +255,7 @@ describe("giftProcessingFeeStripeMetadataEquals", () => {
       coverFees: true,
       paymentMethod: "ach",
     });
+
     const cardUncovered = quoteGiftProcessingFee({
       giftAmountCents: 10081,
       coverFees: false,
@@ -276,6 +278,7 @@ describe("giftProcessingFeeStripeMetadataEquals", () => {
       coverFees: true,
       paymentMethod: "ach",
     });
+
     const extras = toGiftProcessingFeeStripeMetadata(quote);
 
     expect(giftProcessingFeeStripeMetadataEquals(extras, { ...extras })).toBe(

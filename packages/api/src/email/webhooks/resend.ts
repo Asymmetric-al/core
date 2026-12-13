@@ -18,6 +18,7 @@ import {
 } from "../inbound-delivery";
 
 type JsonRecord = Record<string, unknown>;
+
 type AdminSupabaseClient = NonNullable<
   ReturnType<typeof getAdminClient>["client"]
 >;
@@ -52,6 +53,7 @@ async function assertSupabaseWrite(
   context: JsonRecord,
 ): Promise<void> {
   const { error } = await result;
+
   if (!error) {
     return;
   }
@@ -79,6 +81,7 @@ function unexpectedFailureResponse(
       error instanceof Error ? error.message : String(error),
     ),
   });
+
   return NextResponse.json(
     {
       accepted: false,
@@ -135,6 +138,7 @@ function asStringArray(value: unknown): string[] {
   if (!Array.isArray(value)) {
     return [];
   }
+
   return value
     .map((entry) => asString(entry))
     .filter((entry): entry is string => Boolean(entry));
@@ -150,10 +154,13 @@ export function getHeaderValue(
     for (const entry of headers) {
       if (!isJsonRecord(entry)) continue;
       const name = asString(entry.name)?.toLowerCase();
+
       if (!name || !normalizedNames.has(name)) continue;
       const value = asString(entry.value);
+
       if (value) return value;
     }
+
     return null;
   }
 
@@ -164,6 +171,7 @@ export function getHeaderValue(
   for (const [key, value] of Object.entries(headers)) {
     if (!normalizedNames.has(key.toLowerCase())) continue;
     const stringValue = asString(value);
+
     if (stringValue) return stringValue;
   }
 
@@ -184,6 +192,7 @@ function getEventData(event: ResendWebhookEnvelope): JsonRecord {
 
 function getInboundEmailId(event: ResendWebhookEnvelope): string | null {
   const data = event.data as Partial<ResendInboundEventData>;
+
   if (!data || typeof data !== "object") {
     return null;
   }
@@ -198,28 +207,33 @@ function getInboundEmailId(event: ResendWebhookEnvelope): string | null {
 function extractTenantId(event: ResendWebhookEnvelope): string | null {
   const data = getEventData(event);
   const directTenantId = asString(data.tenant_id);
+
   if (directTenantId) {
     return directTenantId;
   }
 
   const metadata = isJsonRecord(data.metadata) ? data.metadata : null;
   const metadataTenantId = metadata ? asString(metadata.tenant_id) : null;
+
   if (metadataTenantId) {
     return metadataTenantId;
   }
 
   const tags = Array.isArray(data.tags) ? data.tags : [];
+
   for (const tag of tags) {
     if (!isJsonRecord(tag)) {
       continue;
     }
 
     const name = asString(tag.name);
+
     if (name !== "tenant_id") {
       continue;
     }
 
     const value = asString(tag.value);
+
     if (value) {
       return value;
     }
@@ -230,14 +244,17 @@ function extractTenantId(event: ResendWebhookEnvelope): string | null {
 
 function tagValue(eventData: JsonRecord, name: string): string | null {
   const tags = eventData.tags;
+
   if (Array.isArray(tags)) {
     for (const tag of tags) {
       if (isJsonRecord(tag) && asString(tag.name) === name) {
         return asString(tag.value);
       }
     }
+
     return null;
   }
+
   return isJsonRecord(tags) ? asString(tags[name]) : null;
 }
 
@@ -249,6 +266,7 @@ function eventRecipients(eventData: JsonRecord): string[] {
   if (Array.isArray(eventData.to) && eventData.to.length > 0) {
     return eventData.to.map((entry) => asString(entry) ?? "");
   }
+
   return asStringArray([eventData.email]);
 }
 
@@ -261,12 +279,14 @@ async function applyEvent(
     "mail_delivery_apply_event",
     { p_event: event },
   );
+
   if (error) {
     throw new WebhookPersistenceError("mail_delivery_apply_event", context, {
       code: error.code,
       message: error.message,
     });
   }
+
   return isJsonRecord(data) ? data : {};
 }
 
@@ -290,6 +310,7 @@ async function applyOutboundEvent(
   const { event, eventData, messageId } = input;
   const bounce = isJsonRecord(eventData.bounce) ? eventData.bounce : {};
   const context = { eventType: event.type, messageId };
+
   const answer = await applyEvent(
     supabaseAdmin,
     {
@@ -327,6 +348,7 @@ async function applyOutboundEvent(
           messageId,
         });
       }
+
       return NextResponse.json(
         {
           accepted: false,
@@ -338,12 +360,14 @@ async function applyOutboundEvent(
         { status: 503 },
       );
     }
+
     if (answer.duplicate !== true) {
       console.warn(
         "Resend webhook event held: no delivery record carries its message",
         { eventType: event.type, messageId, cause: asString(answer.cause) },
       );
     }
+
     return NextResponse.json(
       {
         accepted: true,
@@ -362,20 +386,24 @@ async function applyOutboundEvent(
 
   const tenantId = asString(answer.tenant_id);
   const recordId = asString(answer.id);
+
   const namedTenant =
     extractTenantId(event) ?? tagValue(eventData, "tenant_id");
+
   if (namedTenant && namedTenant !== tenantId) {
     console.warn(
       "Resend webhook event names another organization than its record",
       { eventType: event.type, messageId, recordId },
     );
   }
+
   if (answer.suppression === "skipped_recipients") {
     console.warn(
       "Resend webhook suppression skipped: the record or the event does not name exactly one recipient",
       { eventType: event.type, messageId, recordId },
     );
   }
+
   return NextResponse.json(
     {
       accepted: true,
@@ -392,6 +420,7 @@ async function applyOutboundEvent(
 
 function extractMessageId(event: ResendWebhookEnvelope): string | null {
   const data = getEventData(event);
+
   return (
     asString(data.resend_message_id) ??
     asString(data.email_id) ??
@@ -402,6 +431,7 @@ function extractMessageId(event: ResendWebhookEnvelope): string | null {
 
 function extractEventId(event: ResendWebhookEnvelope): string | null {
   const data = getEventData(event);
+
   return (
     asString(data.resend_event_id) ??
     asString(data.id) ??
@@ -422,18 +452,22 @@ function buildSyntheticEventId(
     recipientEmail,
     data: getEventData(event),
   });
+
   const digest = createHash("sha256").update(stableInput).digest("hex");
+
   return `synthetic_${digest}`;
 }
 
 function extractRecipientEmail(event: ResendWebhookEnvelope): string | null {
   const data = getEventData(event);
   const email = asString(data.email);
+
   if (email) {
     return email;
   }
 
   const to = asStringArray(data.to);
+
   if (to.length > 0) {
     return to[0] ?? null;
   }
@@ -458,6 +492,7 @@ async function holdInbound(
 ): Promise<NextResponse> {
   const { event } = input;
   const context = { eventType: event.type, emailId };
+
   const answer = await applyEvent(
     supabaseAdmin,
     {
@@ -470,15 +505,18 @@ async function holdInbound(
     },
     context,
   );
+
   if (answer.held !== true) {
     throw heldNowhere(context);
   }
+
   if (answer.duplicate !== true) {
     console.warn(
       "Resend inbound email held: it has no message id or maps to no single organization that proved its domain",
       { ...context, cause: asString(answer.cause) },
     );
   }
+
   return NextResponse.json(
     {
       accepted: true,
@@ -503,10 +541,13 @@ async function receiveInboundEvent(
 ): Promise<NextResponse> {
   const { event, eventData, occurredAt } = input;
   const emailId = getInboundEmailId(event);
+
   if (!emailId) {
     return holdInbound(supabaseAdmin, input, null, null);
   }
+
   const context = { eventType: event.type, emailId };
+
   const { data, error } = await storeInboundMessage(
     supabaseAdmin,
     {
@@ -520,6 +561,7 @@ async function receiveInboundEvent(
     },
     { id: input.eventId, legacyId: input.olderEventId, payload: eventData },
   );
+
   if (error?.code === "MI001") {
     return NextResponse.json(
       {
@@ -531,6 +573,7 @@ async function receiveInboundEvent(
       { status: 503 },
     );
   }
+
   await assertSupabaseWrite("mail_inbound_store", { error }, context);
   const stored = isJsonRecord(data) ? data : {};
 
@@ -542,6 +585,7 @@ async function receiveInboundEvent(
         cause: asString(stored.cause),
       });
     }
+
     return NextResponse.json(
       {
         accepted: true,
@@ -563,6 +607,7 @@ async function receiveInboundEvent(
   const inboundRowId = asString(stored.id);
 
   const tenantId = asString(stored.tenant_id);
+
   if (!inboundRowId || !tenantId) {
     return NextResponse.json(
       {
@@ -581,6 +626,7 @@ async function receiveInboundEvent(
   // failure is recovered internally instead of forcing Resend to replay
   // an already accepted event.
   let dispatchOutcome: string;
+
   try {
     const dispatch = await dispatchInboundMessage(
       supabaseAdmin,
@@ -588,6 +634,7 @@ async function receiveInboundEvent(
       inboundRowId,
       emailId,
     );
+
     dispatchOutcome =
       dispatch.outcome === "held" ? "pending" : dispatch.outcome;
   } catch {
@@ -660,10 +707,12 @@ export async function POST(request: NextRequest) {
   }
 
   const event = verification.event;
+
   if (!String(event.type).startsWith("email.")) {
     console.info("Resend webhook event ignored: it is not about mail", {
       eventType: event.type,
     });
+
     return NextResponse.json(
       { accepted: true, ignored: true, eventType: event.type },
       { status: 200 },
@@ -671,11 +720,13 @@ export async function POST(request: NextRequest) {
   }
 
   const { client: supabaseAdmin, error: adminClientError } = getAdminClient();
+
   if (!supabaseAdmin) {
     console.error("Resend webhook persistence unavailable", {
       eventType: event.type,
       message: adminClientError,
     });
+
     return NextResponse.json(
       {
         accepted: false,
@@ -691,9 +742,11 @@ export async function POST(request: NextRequest) {
 
   const eventData = getEventData(event);
   const messageId = extractMessageId(event);
+
   const olderEventId =
     extractEventId(event) ??
     buildSyntheticEventId(event, messageId, extractRecipientEmail(event));
+
   const eventId = request.headers.get("svix-id") || olderEventId;
   const occurredAt = extractOccurredAt(event);
 

@@ -35,6 +35,7 @@ import { IN_MIGRATE_JOB } from "../../helpers/migrate-jobs";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const ADMIN_URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 const PRIVS = [
   "SELECT",
   "INSERT",
@@ -44,6 +45,7 @@ const PRIVS = [
   "REFERENCES",
   "TRIGGER",
 ];
+
 const EXCEPTIONS = "docs/security/rls-deny-by-default-exceptions.json";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -55,6 +57,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
   const db = new pg.Client({ connectionString: ADMIN_URL });
   const id = () => randomUUID();
   const [A, B, DA, DB] = [id(), id(), id(), id()];
+
   const U = {
     staffA: id(),
     staffA_off: id(),
@@ -62,9 +65,12 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     r1: id(),
     r2: id(),
   };
+
   const [cA1, cA2, cB1, iA, iB] = [id(), id(), id(), id(), id()];
+
   const rows = async (sql: string, p: unknown[] = []) =>
     (await db.query(sql, p)).rows;
+
   const one = async (sql: string, p: unknown[] = []) =>
     Object.values((await rows(sql, p))[0] ?? {})[0];
 
@@ -83,6 +89,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     tenant?: string,
   ) {
     await db.query("SAVEPOINT s");
+
     try {
       if (role) {
         const sessionId = await fixtureSessionId(db, role, sub);
@@ -96,7 +103,9 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           ],
         );
       }
+
       const r = await db.query(sql, p);
+
       return { rows: r.rows, count: r.rowCount, code: undefined as unknown };
     } catch (e) {
       return { rows: [], count: 0, code: (e as { code?: string }).code, e };
@@ -104,6 +113,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       await db.query("ROLLBACK TO SAVEPOINT s");
     }
   }
+
   /** The tenant each fixture person's requests name: their own. r2 holds no membership. */
   const TENANT_OF: Record<keyof typeof U, string | undefined> = {
     staffA: A,
@@ -112,17 +122,22 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     r1: A,
     r2: undefined,
   };
+
   const as = (who: keyof typeof U, sql: string, p: unknown[] = []) =>
     run(sql, p, "authenticated", U[who], TENANT_OF[who]);
+
   const ids = async (who: keyof typeof U, table: string) => {
     const read = await as(who, `SELECT id FROM public.${table} ORDER BY id`);
     expect(
       read.code,
       `${who} reads ${table} without an error (D-18, AL-2678 bot review #41): ${String(read.e ?? "")}`,
     ).toBeUndefined();
+
     return read.rows.map((r) => r.id as string);
   };
+
   const sorted = (...xs: string[]) => [...xs].sort();
+
   const snap = (t: string) =>
     one(
       `SELECT json_agg(x ORDER BY x.id)::text FROM public.${t} x WHERE tenant_id = $1`,
@@ -158,10 +173,12 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       [iA, iB, A, B, DA, DB],
     );
   }
+
   /** Each case: BEGIN, fixture, case, ROLLBACK. */
   const tx = (name: string, fn: () => Promise<void>) =>
     it(name, async () => {
       await db.query("BEGIN");
+
       try {
         await fixture();
         await fn();
@@ -188,6 +205,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       for (const t of TABLES) {
         const before = await snap(t);
         const donor = t === CLAIMS ? "NULL" : `'${DA}'`;
+
         for (const sql of [
           `INSERT INTO public.${t} (tenant_id, donor_id, email) VALUES ('${A}', ${donor}, 'n@x.com')`,
           `UPDATE public.${t} SET email = 'h@x.com' WHERE tenant_id = '${B}'`,
@@ -206,6 +224,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     async () => {
       expect(await ids("r1", CLAIMS)).toEqual([]);
       expect(await ids("r2", CLAIMS)).toEqual([]);
+
       const statusAs = async (
         who: keyof typeof U,
         header: string | undefined,
@@ -217,13 +236,17 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           U[who],
           header,
         );
+
         expect(
           read.code,
           `${who}'s status read answers without an error (D-16): ${String(read.e ?? "")}`,
         ).toBeUndefined();
+
         return read;
       };
+
       const status = (who: keyof typeof U) => statusAs(who, A);
+
       for (const who of ["r1", "r2"] as const) {
         expect((await status(who)).rows, `${who}: unredeemed`).toEqual([]);
         expect(
@@ -231,6 +254,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           `${who}: unredeemed, as the fixture sends it`,
         ).toEqual([]);
       }
+
       await db.query(
         "UPDATE auth.users SET email = 'a1@x.com', email_confirmed_at = now() WHERE id = $1",
         [U.r1],
@@ -251,6 +275,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         ),
       ).toBe("true");
       await db.query("SELECT set_config('app.current_tenant_id', '', true)");
+
       for (const who of ["r1", "r2"] as const)
         expect((await status(who)).rows, `${who}: token issued`).toEqual([]);
       await db.query("SAVEPOINT redeem");
@@ -263,10 +288,12 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           JSON.stringify({ "x-asym-tenant": A }),
         ],
       );
+
       const redeemed = await one(
         "SELECT public.redeem_account_claim($1, $2) ->> 'status'",
         [A, token],
       );
+
       await db.query("RESET ROLE");
       await db.query(
         "SELECT set_config('request.jwt.claim.sub', '', true), set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
@@ -283,6 +310,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       ]);
       expect(own.rows[0]!.status).toBe("verified");
       expect(own.rows[0]!.resolved_at).not.toBeNull();
+
       for (const [label, header] of [
         ["redeemed, no header", undefined],
         ["redeemed, the other organization's header", B],
@@ -292,11 +320,13 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       expect(await ids("r1", CLAIMS)).toEqual([]);
       expect(await ids("r2", CLAIMS)).toEqual([]);
       expect((await statusAs("staffA", A)).rows).toEqual([]);
+
       const ins = await as(
         "r1",
         `INSERT INTO public.account_claim_requests (tenant_id, email, requested_by) VALUES ($1, 'me@x.com', $2)`,
         [A, U.r1],
       );
+
       expect(ins.code).toBe("42501");
     },
   );
@@ -306,11 +336,13 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     async () => {
       expect(await ids("r1", INVITES)).toEqual([]);
       expect(await ids("r2", INVITES)).toEqual([]);
+
       for (const t of TABLES) {
         expect((await run(`SELECT 1 FROM public.${t}`, [], "anon")).code).toBe(
           "42501",
         );
       }
+
       expect(await privileges()).toEqual(EXPECTED_PRIVS);
     },
   );
@@ -321,6 +353,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       `authenticated ${t} ${p} ${p === "SELECT" ? "t" : "f"}`,
     ]),
   ).sort();
+
   const privileges = async () =>
     (
       await rows(
@@ -340,9 +373,11 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       );
       await db.query(body(MIGRATION));
       expect(await privileges()).toEqual(EXPECTED_PRIVS);
+
       const pub = await one(
         `SELECT count(*)::int FROM pg_class c, aclexplode(c.relacl) a WHERE c.oid IN ('public.${CLAIMS}'::regclass, 'public.${INVITES}'::regclass) AND a.grantee = 0`,
       );
+
       expect(pub, "no PUBLIC grant").toBe(0);
     },
   );
@@ -355,24 +390,31 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           `INSERT INTO public.${t} (tenant_id, donor_id, email) VALUES ($1, $2, 'x@x.com')`,
           [A, DB],
         );
+
         expect(r.code, t).toBe("23503");
+
         const def = await one(
           "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2",
           [`public.${t}`, (r.e as { constraint?: string }).constraint],
         );
+
         expect(def).toBe(
           "FOREIGN KEY (tenant_id, donor_id) REFERENCES donors(tenant_id, id)",
         );
       }
+
       const ok = await run(
         "INSERT INTO public.account_claim_requests (tenant_id, donor_id, email) VALUES ($1, NULL, 'x@x.com')",
         [A],
       );
+
       expect(ok.code).toBeUndefined();
+
       const inv = await run(
         "INSERT INTO public.legacy_account_invitations (tenant_id, donor_id, email) VALUES ($1, NULL, 'x@x.com')",
         [A],
       );
+
       expect(inv.code).toBe("23502");
     },
   );
@@ -389,11 +431,14 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             `INSERT INTO public.${t} (tenant_id, donor_id, email, status) VALUES ($1, $2, 'x@x.com', $3)`,
             [A, DA, s],
           );
+
         for (const bad of ["bogus", "Pending", "SENT", ""])
           expect((await ins(bad)).code, `${t} ${bad}`).toBe("23514");
+
         for (const s of set)
           expect((await ins(s)).code, `${t} ${s}`).toBeUndefined();
       }
+
       expect(
         await one(
           "SELECT status FROM public.account_claim_requests WHERE id = $1",
@@ -416,6 +461,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         "SELECT abs(extract(epoch FROM expires_at - (clock_timestamp() + interval '7 days')))::float FROM public.legacy_account_invitations WHERE id = $1",
         [iA],
       );
+
       expect(drift as number).toBeLessThanOrEqual(60);
     },
   );
@@ -432,15 +478,19 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             `INSERT INTO public.${t} (tenant_id, donor_id, email) VALUES ($1, $2, $3) RETURNING email, email_normalized, public.normalize_email(email) AS n`,
             [A, DA, raw],
           );
+
           expect(r.rows, `${t} ${raw}`).toEqual([
             { email: raw, email_normalized: want, n: want },
           ]);
         }
+
         const k = t === CLAIMS ? cA1 : iA;
+
         const up = await run(
           `UPDATE public.${t} SET email = ' Other@X.COM' WHERE id = $1 RETURNING email_normalized`,
           [k],
         );
+
         expect(up.rows).toEqual([{ email_normalized: "other@x.com" }]);
         expect(
           (
@@ -458,6 +508,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             )
           ).code,
         ).toBe("428C9");
+
         for (const blank of ["   ", "", " \u00a0\u3000"])
           expect(
             (
@@ -486,9 +537,11 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
          VALUES ($1, $2, 'x@x.com', ${hash ?? "NULL"}, ${exp ?? "NULL"})`,
           [t, d],
         );
+
       const h32 = "sha256('acc2255-token'::bytea)";
       const exp = "now() + interval '1 hour'";
       expect((await put(h32, exp)).code).toBeUndefined();
+
       for (const raw of [
         "sha224('t'::bytea)",
         `convert_to(repeat('ab', 28), 'UTF8')`,
@@ -501,17 +554,21 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       expect((await put(h32, null)).code).toBe("23514");
       expect((await put(null, exp)).code).toBe("23514");
       expect((await put(null, null)).code).toBeUndefined();
+
       const dup = await run(
         `INSERT INTO public.legacy_account_invitations (tenant_id, donor_id, email, link_token_sha256, link_token_expires_at)
        VALUES ($1, $2, 'x@x.com', ${h32}, ${exp}), ($3, $4, 'y@x.com', ${h32}, ${exp})`,
         [A, DA, B, DB],
       );
+
       expect(dup.code).toBe("23505");
+
       const named = await rows(
         `SELECT c.relname || '.' || a.attname AS col FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid
        WHERE c.oid IN ('public.${CLAIMS}'::regclass, 'public.${INVITES}'::regclass) AND a.attnum > 0 AND NOT a.attisdropped
          AND a.attname ~* '(token|otp|link|secret|url)' ORDER BY 1`,
       );
+
       expect(named.map((r) => r.col)).toEqual([
         `${CLAIMS}.token_expires_at`,
         `${CLAIMS}.token_redeemed_at`,
@@ -519,6 +576,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         `${INVITES}.link_token_expires_at`,
         `${INVITES}.link_token_sha256`,
       ]);
+
       for (const raw of ["convert_to('123456', 'UTF8')", "sha224('t'::bytea)"])
         expect(
           (
@@ -529,9 +587,11 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           ).code,
           raw,
         ).toBe("23514");
+
       const comment = await one(
         `SELECT col_description('public.${INVITES}'::regclass, (SELECT attnum FROM pg_attribute WHERE attrelid = 'public.${INVITES}'::regclass AND attname = 'link_token_sha256'))`,
       );
+
       expect(comment).toMatch(/never/i);
       expect(comment).toMatch(/raw/i);
     },
@@ -544,6 +604,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         `SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity, r.rolsuper OR r.rolbypassrls AS owner_ok
        FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE c.oid IN ('public.${CLAIMS}'::regclass, 'public.${INVITES}'::regclass) ORDER BY 1`,
       );
+
       expect(flags).toEqual(
         TABLES.map((t) => ({
           relname: t,
@@ -552,12 +613,14 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           owner_ok: true,
         })),
       );
+
       const pols = await rows(
         `SELECT tablename, policyname, cmd, roles::text[] AS roles, permissive, with_check,
               qual FROM pg_policies
        WHERE schemaname = 'public' AND tablename = ANY($1) AND 'authenticated' = ANY(roles) ORDER BY 1, 2`,
         [TABLES],
       );
+
       expect(
         await rows(
           `SELECT tablename, cmd, roles::text[] AS roles, qual, with_check FROM pg_policies
@@ -573,8 +636,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           with_check: "(tenant_id = tenant_guard.current_tenant_id())",
         },
       ]);
+
       const REQ =
         /^\(requested_by = \( SELECT auth\.uid\(\) AS uid\)\)$|^\(\( SELECT auth\.uid\(\) AS uid\) = requested_by\)$/;
+
       for (const p of pols) p.qual = String(p.qual).replace(REQ, "requester");
       // Amended by AL-2675 (WP2b, second release; record D-18): the staff
       // policies keep their names, roles and command and read the request's
@@ -592,6 +657,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
           qual: n.endsWith("_requester_select") ? "requester" : STAFF_NOW,
         })),
       );
+
       if (existsSync(EXCEPTIONS))
         for (const t of TABLES) expect(read(EXCEPTIONS)).not.toContain(t);
     },
@@ -608,8 +674,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             [`public.${t}`],
           )
         ).map((r) => r.d);
+
         const user =
           t === CLAIMS ? ["requested_by", "resolved_by"] : ["invited_by"];
+
         expect(cons).toEqual(
           [
             "f FOREIGN KEY (tenant_id) REFERENCES tenants(id) ON DELETE RESTRICT",
@@ -621,6 +689,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             "p PRIMARY KEY (tenant_id, id)",
           ].sort(),
         );
+
         const cols = await rows(
           `SELECT a.attname, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull,
                 CASE WHEN a.attgenerated = '' THEN pg_get_expr(d.adbin, d.adrelid) END AS def,
@@ -629,11 +698,13 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
          WHERE a.attrelid = $1::regclass AND a.attnum > 0 AND NOT a.attisdropped ORDER BY a.attnum`,
           [`public.${t}`],
         );
+
         expect(
           cols
             .map((c) => [c.attname, c.type, c.attnotnull, c.def, c.gen])
             .sort(),
         ).toEqual([...COLUMNS[t]!].sort());
+
         const idx = (
           await rows(
             "SELECT pg_get_indexdef(indexrelid) AS d FROM pg_index WHERE indrelid = $1::regclass",
@@ -645,6 +716,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
             "$1INDEX ON",
           ),
         );
+
         expect(idx.sort()).toEqual([...INDEXES[t]!].sort());
       }
     },
@@ -666,8 +738,10 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     )
       .map((r) => r.v as string)
       .sort();
+
   const ours = (v: string) =>
     /account_claim_requests|legacy_account_invitations/.test(v);
+
   /**
    * Amended by AL-2675 (WP2b, second release; record D-18): a later
    * migration rewrites the two staff policies this file creates, so applying
@@ -676,6 +750,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
    */
   const STAFF_NOW =
     "((tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)) AND ( SELECT authz.staff_read() AS staff_read))";
+
   const rewrittenLater = (v: string) =>
     /^pol public\.(account_claim_requests account_claim_requests_staff_select|legacy_account_invitations legacy_account_invitations_staff_select|account_claim_requests account_claim_requests_requester_select) /.test(
       v,
@@ -683,6 +758,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
     /token_sha256|token_expires_at|token_redeemed_at|donor_email_at_issue|donor_email_revision_at_issue|account_claim_requests tenant_guard_isolation/.test(
       v,
     );
+
   const regranted = (v: string) =>
     /^rel public\.(account_claim_requests|legacy_account_invitations) /.test(v)
       ? v.replace(/,?service_role:(MAINTAIN|REFERENCES|TRIGGER|TRUNCATE)/g, "")
@@ -731,6 +807,7 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
       const before = await catalog();
       await db.query(body(ROLLBACK));
       const after = await catalog();
+
       for (const t of TABLES)
         expect(
           await one("SELECT to_regclass($1)::text", [`public.${t}`]),
@@ -754,16 +831,20 @@ describe.skipIf(!ADMIN_URL)("#2255 claim tables on the real stack", () => {
         ),
       ).toBe(2);
       await db.query(body(MIGRATION));
+
       for (const table of TABLES) {
         await db.query(`alter table public.${table} drop constraint ${table}_tenant_id_fkey,
           add constraint ${table}_tenant_id_fkey foreign key (tenant_id) references public.tenants(id) on delete restrict`);
       }
+
       const withoutGuardGrants = (v: string) =>
         v.startsWith("rel public.account_claim_requests ")
           ? v.replace(/,?tenant_guard:(INSERT|SELECT|UPDATE)/g, "")
           : v;
+
       const notThisFile = (v: string) =>
         rewrittenLater(v) || /account_claim_requests_id_idx/.test(v);
+
       expect(
         before.filter((v) => /account_claim_requests_id_idx/.test(v)),
       ).toHaveLength(3);

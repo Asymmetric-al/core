@@ -18,6 +18,7 @@ import { buttonVariants } from "../shadcn/button";
 import type { VariantProps } from "class-variance-authority";
 
 const DEFAULT_RIPPLE_DURATION_S = 0.4;
+
 const defaultRippleTransition: Transition = {
   duration: DEFAULT_RIPPLE_DURATION_S,
   ease: EASE_OUT_SOFT,
@@ -31,6 +32,7 @@ function rippleDurationMs(transition: Transition | undefined): number {
     typeof (transition as { duration?: unknown }).duration === "number"
       ? (transition as { duration: number }).duration
       : DEFAULT_RIPPLE_DURATION_S;
+
   return Math.ceil(d * 1000);
 }
 

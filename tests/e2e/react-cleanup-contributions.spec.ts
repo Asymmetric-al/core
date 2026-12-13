@@ -13,10 +13,13 @@ import { makeDetailPayload } from "./fixtures/react-cleanup-detail-data";
 const root = process.cwd();
 const requireRoot = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = requireRoot("@tailwindcss/postcss");
+
 const postcss = createRequire(requireRoot.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let temporaryDirectory: string, javascript: string, css: string;
+
 test.beforeAll(async () => {
   temporaryDirectory = mkdtempSync(
     path.join(tmpdir(), "core-react-cleanup-gifts-"),
@@ -42,11 +45,14 @@ test.beforeAll(async () => {
     )
   ).css;
 });
+
 test.afterAll(() => {
   if (temporaryDirectory)
     rmSync(temporaryDirectory, { recursive: true, force: true });
 });
+
 const id = "00000000-0000-4000-8000-0000000000aa";
+
 const modes: Array<{
   width: number;
   theme: "light" | "dark";
@@ -70,6 +76,7 @@ const modes: Array<{
     scenario,
   })),
 ];
+
 for (const surface of ["Hub", "CRM"])
   for (const mode of modes) {
     const tag = `${surface}-${mode.width}-${mode.theme}-${mode.motion}-${mode.scenario}`;
@@ -81,18 +88,22 @@ for (const surface of ["Hub", "CRM"])
         colorScheme: mode.theme,
         reducedMotion: mode.motion,
       });
+
       const errors: string[] = [],
         blocked: string[] = [];
+
       const posts: Array<{
         sourceSurface: string;
         expectedRevision: string;
         payload: { amount: number };
         idempotencyKey: string;
       }> = [];
+
       let actionSent = false;
       const rereadAfterFailure = Promise.withResolvers<void>();
       page.on("pageerror", (error) => errors.push(error.message));
       const detailAnswer = makeDetailPayload(id, "Synthetic Donor");
+
       const detail: typeof detailAnswer.contribution = {
         ...detailAnswer.contribution,
         stagedGift: {
@@ -120,17 +131,22 @@ for (const surface of ["Hub", "CRM"])
           },
         ],
       };
+
       await page.route("**/*", async (route) => {
         const request = route.request(),
           url = new URL(request.url());
+
         if (url.hostname !== "localhost") {
           blocked.push(request.url());
+
           return route.abort();
         }
+
         if (url.pathname.endsWith("/actions")) {
           const body = request.postDataJSON();
           posts.push(body);
           actionSent = true;
+
           if (mode.scenario === "failure")
             return route.fulfill({
               status: posts.length === 1 ? 500 : 422,
@@ -139,13 +155,16 @@ for (const surface of ["Hub", "CRM"])
                 requestId: "req-action-fixture",
               },
             });
+
           if (mode.scenario === "stale") {
             detail.revision = "2026-05-26T00:00:00.000Z#1";
+
             return route.fulfill({
               status: 409,
               json: { error: "Gift changed during editing" },
             });
           }
+
           return route.fulfill({
             json: {
               requestId: "req-action-fixture",
@@ -164,34 +183,42 @@ for (const surface of ["Hub", "CRM"])
             },
           });
         }
+
         if (url.pathname.startsWith("/api/admin/contribution-operations/")) {
           if (actionSent && mode.scenario === "failure")
             await rereadAfterFailure.promise;
+
           if (actionSent && mode.scenario === "refresh-failure")
             return route.fulfill({
               status: 503,
               json: { error: "Synthetic refresh failure" },
             });
+
           return route.fulfill({
             json: { ...detailAnswer, contribution: detail },
           });
         }
+
         if (url.pathname === "/react-cleanup-fixture")
           return route.fulfill({
             contentType: "text/html",
             body: `<!doctype html><html lang="en" class="${mode.theme === "dark" ? "dark" : ""}"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Core cleanup verification</title></head><body><div id="root"></div></body></html>`,
           });
         blocked.push(request.url());
+
         return route.abort();
       });
+
       try {
         await page.goto("http://localhost:48329/react-cleanup-fixture");
         await page.addStyleTag({ content: css });
         await page.addScriptTag({ content: javascript });
+
         const opener = page.getByRole("button", {
           name: `Open ${surface} gift`,
           exact: true,
         });
+
         await expect(opener).toBeVisible();
         await opener.focus();
         await page.keyboard.press("Enter");
@@ -217,17 +244,21 @@ for (const surface of ["Hub", "CRM"])
           .getByLabel("Reason", { exact: true })
           .fill("Synthetic verification refund");
         await dialog.getByRole("checkbox").check();
+
         if (mode.scenario === "success") {
           await waitForOverlayOpen(dialog);
+
           const axe = await new AxeBuilder({ page })
             .include('[role="dialog"]')
             .analyze();
+
           expect(axe.violations).toEqual([]);
           await page.screenshot({
             path: testInfo.outputPath(`${tag}.png`),
             fullPage: true,
           });
         }
+
         await dialog
           .getByRole("button", { name: "Refund gift", exact: true })
           .click();
@@ -238,11 +269,13 @@ for (const surface of ["Hub", "CRM"])
         expect(posts[0].expectedRevision).toBe("2026-05-26T00:00:00.000Z#0");
         expect(posts[0].payload.amount).toBe(5000);
         expect(typeof posts[0].idempotencyKey).toBe("string");
+
         if (mode.scenario === "failure") {
           const retry = dialog.getByRole("button", {
             name: "Retry",
             exact: true,
           });
+
           await expect(
             dialog.getByText("Refund may have been sent", { exact: true }),
           ).toBeVisible();
@@ -277,6 +310,7 @@ for (const surface of ["Hub", "CRM"])
           await expect(
             dialog.getByText("Operation completed.", { exact: true }),
           ).toBeVisible();
+
           if (mode.scenario === "refresh-failure")
             await expect(
               dialog
@@ -294,21 +328,27 @@ for (const surface of ["Hub", "CRM"])
             0,
           );
         }
+
         await page.keyboard.press("Escape");
+
         if (await page.getByRole("dialog").count())
           await page.keyboard.press("Escape");
         await expect(opener).toBeFocused();
         expect(errors).toEqual([]);
         expect(blocked).toEqual([]);
+
         const overflow = await page.evaluate(
           () => document.documentElement.scrollWidth > innerWidth,
         );
+
         expect(overflow).toBe(false);
+
         if (mode.motion === "reduce") {
           const transform = await page
             .locator(".payload-admin-wrapper")
             .first()
             .evaluate((e) => getComputedStyle(e).transform);
+
           expect(transform).toBe("none");
         }
       } finally {
@@ -328,11 +368,13 @@ test("posted approval shows the stored decision even when another approver won",
   let status = "pending";
   await page.route("**/*", async (route) => {
     const pathname = new URL(route.request().url()).pathname;
+
     if (pathname === "/react-cleanup-fixture")
       return route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
       });
+
     if (pathname === "/api/admin/contribution-operations/posted-changes") {
       if (route.request().method() === "PATCH") {
         expect(route.request().postDataJSON()).toMatchObject({
@@ -341,8 +383,10 @@ test("posted approval shows the stored decision even when another approver won",
           confirmed: true,
         });
         status = "refused";
+
         return route.fulfill({ json: { id: requestId, status } });
       }
+
       return route.fulfill({
         json: {
           giftId: id,
@@ -365,6 +409,7 @@ test("posted approval shows the stored decision even when another approver won",
         },
       });
     }
+
     if (pathname.startsWith("/api/admin/contribution-operations/"))
       return route.fulfill({
         json: {
@@ -376,6 +421,7 @@ test("posted approval shows the stored decision even when another approver won",
           },
         },
       });
+
     return route.abort();
   });
   await page.goto("http://localhost:48329/react-cleanup-fixture");
@@ -394,22 +440,27 @@ test("posted approval shows the stored decision even when another approver won",
     section.getByText("Request refused. Gift unchanged."),
   ).toBeVisible();
 });
+
 test("applies the reviewed posted amount from the contribution detail", async ({
   page,
 }) => {
   const commands: Array<Record<string, unknown>> = [];
   await page.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
+
     if (path === "/react-cleanup-fixture")
       return route.fulfill({
         contentType: "text/html",
         body: '<!doctype html><html lang="en"><title>Gift review</title><div id="root"></div></html>',
       });
+
     if (path === "/api/admin/contribution-operations/posted-changes") {
       if (route.request().method() === "POST") {
         commands.push(route.request().postDataJSON());
+
         return route.fulfill({ json: { id, status: "applied" } });
       }
+
       return route.fulfill({
         json: {
           giftId: id,
@@ -425,6 +476,7 @@ test("applies the reviewed posted amount from the contribution detail", async ({
         },
       });
     }
+
     if (path.startsWith("/api/admin/contribution-operations/"))
       return route.fulfill({
         json: {
@@ -436,6 +488,7 @@ test("applies the reviewed posted amount from the contribution detail", async ({
           },
         },
       });
+
     return route.abort();
   });
   await page.goto("http://localhost:48329/react-cleanup-fixture");

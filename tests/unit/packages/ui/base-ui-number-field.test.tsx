@@ -43,6 +43,7 @@ describe("shared Base UI Number Field", () => {
     fireEvent.keyDown(input, { key: "ArrowDown" });
     expect(input).toHaveProperty("value", "1.5");
     const form = screen.getByRole("form", { name: "Amount form" });
+
     if (!(form instanceof HTMLFormElement)) throw new Error("Expected form");
     expect(new FormData(form).get("amount")).toBe("1.5");
   });

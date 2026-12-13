@@ -54,18 +54,23 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       await db.query("SELECT set_config('app.current_tenant_id', '', true)");
       await role(db, "service_role");
+
       const r = await attempt(
         db,
         "SELECT public.abandon_unpaid_intake($1) AS r",
         [donationId],
       );
+
       await role(db, null);
+
       if (!r.ok) throw new Error(`sweep refused: ${r.code} ${r.message}`);
+
       return r.rows[0]!.r as Outcome;
     }
 
     async function requestsOf(donationId: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT id, request_kind, status, request_params, outcome_unknown, park_reason, attempt_count
@@ -77,6 +82,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function eventCases(tenant: string) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT c.id, c.kind, c.event_id, c.donation_id, c.payment_object_id,
@@ -158,17 +164,22 @@ describe.skipIf(!ADMIN_URL)(
       it("F4: the sweep leaves an intake alone while its create request is sending, waiting to retry after an unknown outcome, or parked, and says so (in_flight)", () =>
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
+
           for (const target of ["sending", "retry_wait", "parked"] as const) {
             const intake = await giftIntake(db, fx.A);
+
             const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
               .id as string;
+
             await claim(db, op);
+
             if (target !== "sending")
               await report(db, op, 1, {
                 result: "unknown",
                 retry_delay_seconds: 30,
                 error_code: "stripe_timeout",
               });
+
             if (target === "parked")
               expect(
                 (
@@ -201,10 +212,12 @@ describe.skipIf(!ADMIN_URL)(
           await recordReference(db, intake.donationId, pi);
           await ageIntake(db, intake.donationId, 8);
           await sweep(intake.donationId);
+
           const event = await storeEvent(db, fx.A, {
             pi,
             amount: intake.amount,
           });
+
           const outcome = await work(db, event.id);
           expect(outcome).toMatchObject({
             outcome: "applied",
@@ -222,10 +235,12 @@ describe.skipIf(!ADMIN_URL)(
               status: "abandoned",
             }),
           ]);
+
           const again = await storeEvent(db, fx.A, {
             pi,
             amount: intake.amount,
           });
+
           expect(await work(db, again.id)).toMatchObject({
             outcome: "no_change",
           });
@@ -238,18 +253,22 @@ describe.skipIf(!ADMIN_URL)(
           const intake = await giftIntake(db, fx.A);
           const pi = paymentIntent();
           await recordReference(db, intake.donationId, pi);
+
           const abandoned = await guardUpdate(
             db,
             fx.A.tenant,
             "UPDATE public.donations SET status = 'abandoned', abandoned_by = 'staff' WHERE id = $1",
             [intake.donationId],
           );
+
           expect(abandoned.ok).toBe(true);
           const before = await identityRows(db, fx.A.tenant);
+
           const event = await storeEvent(db, fx.A, {
             pi,
             amount: intake.amount,
           });
+
           const outcome = await work(db, event.id);
           expect(outcome).toMatchObject({
             outcome: "case_opened",
@@ -275,12 +294,14 @@ describe.skipIf(!ADMIN_URL)(
           await role(db, null);
           await db.query("SET LOCAL ROLE tenant_guard");
           await db.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
+
           const replay = (
             await db.query(
               "SELECT tenant_guard.money_apply_payment_event($1) AS r",
               [event.id],
             )
           ).rows[0].r;
+
           await role(db, null);
           expect(replay).toMatchObject({
             outcome: "case_opened",
@@ -297,8 +318,10 @@ describe.skipIf(!ADMIN_URL)(
           const intake = await giftIntake(db, fx.A);
           await recordReference(db, intake.donationId, paymentIntent());
           await ageIntake(db, intake.donationId, 8);
+
           const op = (await sweep(intake.donationId))
             .cancel_operation_id as string;
+
           let claimed = await claim(db, op);
           expect(claimed).toMatchObject({
             outcome: "claimed",
@@ -312,6 +335,7 @@ describe.skipIf(!ADMIN_URL)(
               error_code: "stripe_timeout",
             }),
           ).toMatchObject({ outcome: "retry_scheduled" });
+
           for (let n = 2; n <= 5; n += 1) {
             await makeDue(db, op);
             claimed = await claim(db, op);
@@ -322,6 +346,7 @@ describe.skipIf(!ADMIN_URL)(
               error_code: "stripe_rate_limited",
             });
           }
+
           await makeDue(db, op);
           expect(await claim(db, op)).toMatchObject({ outcome: "parked" });
           expect(await requestRow(db, op)).toMatchObject({
@@ -336,10 +361,12 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
           await recordReference(db, intake.donationId, paymentIntent());
+
           const params = {
             payment_intent: paymentIntent(),
             cancellation_reason: "abandoned",
           };
+
           const r = await guardUpdate(
             db,
             fx.A.tenant,
@@ -357,6 +384,7 @@ describe.skipIf(!ADMIN_URL)(
               JSON.stringify(params),
             ],
           );
+
           expect([r.code, r.message]).toEqual([
             "23514",
             "provider_request_cancel_foreign_object",
@@ -370,11 +398,13 @@ describe.skipIf(!ADMIN_URL)(
           pi: paymentIntent(),
           amount: 4200,
         });
+
         await role(db, null);
         await db.query(
           "UPDATE public.stripe_connect_events SET max_attempts = $2 WHERE id = $1",
           [event.id, maxAttempts],
         );
+
         return event;
       }
 
@@ -429,12 +459,14 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ]);
           await role(db, null);
+
           const row = (
             await db.query(
               "SELECT processing_status, processing_outcome FROM public.stripe_connect_events WHERE id = $1",
               [event.id],
             )
           ).rows[0];
+
           expect(row).toMatchObject({
             processing_status: "processed",
             processing_outcome: expect.objectContaining({
@@ -460,13 +492,16 @@ describe.skipIf(!ADMIN_URL)(
       async function disconnect(side: Side) {
         const eventId = await accountClosedEvent(db, side);
         await role(db, "service_role");
+
         const applied = (
           await db.query(
             "SELECT public.apply_account_event($1, 1, NULL) AS r",
             [eventId],
           )
         ).rows[0].r as Outcome;
+
         await role(db, null);
+
         return applied;
       }
 
@@ -474,11 +509,15 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const queued = await giftIntake(db, fx.A);
+
           const queuedOp = (await enqueue(db, fx.A, queued.donationId)).rows[0]!
             .id as string;
+
           const known = await giftIntake(db, fx.A);
+
           const knownOp = (await enqueue(db, fx.A, known.donationId)).rows[0]!
             .id as string;
+
           await claim(db, knownOp);
           await report(db, knownOp, 1, {
             result: "not_performed",
@@ -486,8 +525,10 @@ describe.skipIf(!ADMIN_URL)(
             error_code: "stripe_rate_limited",
           });
           const unknown = await giftIntake(db, fx.A);
+
           const unknownOp = (await enqueue(db, fx.A, unknown.donationId))
             .rows[0]!.id as string;
+
           await claim(db, unknownOp);
           await report(db, unknownOp, 1, {
             result: "unknown",
@@ -514,12 +555,14 @@ describe.skipIf(!ADMIN_URL)(
             outcome_unknown: true,
           });
           await role(db, null);
+
           const links = await db.query(
             `SELECT t.issue_type, l.record_type, l.record_id, l.relationship
                FROM public.mission_control_task_links AS l JOIN public.mission_control_tasks AS t ON t.id = l.task_id
               WHERE l.tenant_id = $1 ORDER BY l.relationship, l.record_id`,
             [fx.A.tenant],
           );
+
           expect(new Set(links.rows.map((r) => r.issue_type))).toEqual(
             new Set(["payment_account_disconnected"]),
           );
@@ -547,24 +590,29 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
+
           const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
             .id as string;
+
           const r = await guardUpdate(
             db,
             fx.A.tenant,
             "UPDATE public.donation_saga_outbox SET status = 'parked' WHERE id = $1",
             [op],
           );
+
           expect([r.code, r.message]).toEqual([
             "23514",
             "provider_request_bad_move",
           ]);
+
           const u = await guardUpdate(
             db,
             fx.A.tenant,
             "UPDATE public.donation_saga_outbox SET status = 'parked', outcome_unknown = true WHERE id = $1",
             [op],
           );
+
           expect([u.code, u.message]).toEqual([
             "23514",
             "provider_request_bad_move",
@@ -604,8 +652,10 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
+
           const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
             .id as string;
+
           await claim(db, op);
           await report(db, op, 1, {
             result: "unknown",
@@ -624,11 +674,13 @@ describe.skipIf(!ADMIN_URL)(
           ).toBe(true);
           const pi = paymentIntent();
           await recordReference(db, intake.donationId, pi);
+
           const event = await storeEvent(db, fx.A, {
             pi,
             amount: intake.amount,
             metadata: { asym_operation: op, asym_intake: intake.donationId },
           });
+
           expect(await work(db, event.id)).toMatchObject({
             outcome: "case_opened",
             kind: "paid_while_parked",
@@ -658,18 +710,22 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).ok,
           ).toBe(true);
+
           const event = await storeEvent(db, fx.A, {
             pi,
             amount: intake.amount,
           });
+
           await work(db, event.id);
           const [opened] = await eventCases(fx.A.tenant);
           await role(db, null);
+
           const r = await attempt(
             db,
             "UPDATE public.payment_event_cases SET kind = kind WHERE id = $1",
             [opened!.id],
           );
+
           expect([r.code, r.message]).toEqual([
             "42501",
             "payment_event_case_guard_only",
@@ -681,13 +737,17 @@ describe.skipIf(!ADMIN_URL)(
       it("F8: M1's preflight refuses 55000, changing nothing, while 20261126190000's function is missing or a line-based donation exists", () =>
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
+
           const name = readdirSync(MIGRATIONS).find((n) =>
             /^20261127030000_.*\.sql$/.test(n),
           )!;
+
           const text = readFileSync(join(MIGRATIONS, name), "utf8");
+
           const preflight = /\nDO \$\$\nBEGIN\n[\s\S]*?\nEND\n\$\$;\n/.exec(
             text,
           )?.[0];
+
           expect(preflight).toBeDefined();
           await role(db, null);
           await db.query(
@@ -714,8 +774,10 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           const intake = await giftIntake(db, fx.A);
+
           const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
             .id as string;
+
           await claim(db, op);
           await report(db, op, 1, {
             result: "unknown",
@@ -732,18 +794,23 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).ok,
           ).toBe(true);
+
           const name = readdirSync(MIGRATIONS).find((n) =>
             /^20261127030200_.*\.sql$/.test(n),
           )!;
+
           const text = readFileSync(join(MIGRATIONS, name), "utf8");
+
           const check =
             /ADD CONSTRAINT donation_saga_outbox_park_reason_check\s+CHECK \(([\s\S]*?)\n    \) NOT VALID/.exec(
               text,
             )![1]!;
+
           const backfill =
             /\nALTER TABLE public\.donation_saga_outbox DISABLE TRIGGER donation_saga_outbox_provider_rules;[\s\S]*?ENABLE TRIGGER donation_saga_outbox_provider_rules;\n/.exec(
               text,
             )?.[0] ?? "";
+
           await role(db, null);
           await db.query(
             "ALTER TABLE public.donation_saga_outbox DROP CONSTRAINT donation_saga_outbox_park_reason_check",
@@ -757,11 +824,14 @@ describe.skipIf(!ADMIN_URL)(
           await db.query(
             `ALTER TABLE public.donation_saga_outbox ADD CONSTRAINT donation_saga_outbox_park_reason_check CHECK (${check}) NOT VALID`,
           );
+
           if (backfill) await db.query(backfill);
+
           const validated = await attempt(
             db,
             "ALTER TABLE public.donation_saga_outbox VALIDATE CONSTRAINT donation_saga_outbox_park_reason_check",
           );
+
           expect([validated.ok, validated.code ?? null]).toEqual([true, null]);
           expect(await requestRow(db, op)).toMatchObject({
             status: "parked",
@@ -790,11 +860,13 @@ describe.skipIf(!ADMIN_URL)(
           status: "abandoned",
           abandoned_by: "staff",
         });
+
         const canceled = await storeEvent(db, fx.A, {
           type: "payment_intent.canceled",
           pi,
           amount: intake.amount,
         });
+
         expect(await work(db, canceled.id)).toMatchObject({
           outcome: "applied",
           status: "abandoned",

@@ -39,8 +39,10 @@ describe("shared Base UI Input", () => {
   });
   it("preserves native onChange and controlled Base UI onValueChange", () => {
     const changed = vi.fn();
+
     function FormInput() {
       const [value, setValue] = useState("");
+
       return (
         <Input
           aria-label="Name"
@@ -50,6 +52,7 @@ describe("shared Base UI Input", () => {
         />
       );
     }
+
     render(<FormInput />);
     const input = screen.getByRole("textbox", { name: "Name" });
     fireEvent.change(input, { target: { value: "Conrad" } });

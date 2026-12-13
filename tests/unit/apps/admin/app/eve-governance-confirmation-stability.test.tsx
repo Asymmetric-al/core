@@ -56,6 +56,7 @@ describe("Eve governance confirmation stability", () => {
   beforeAll(async () => {
     const pageClient =
       await import("../../../../../apps/admin/app/(app)/settings/eve/page-client");
+
     EveGovernanceView = pageClient.EveGovernanceView;
   });
 
@@ -63,14 +64,17 @@ describe("Eve governance confirmation stability", () => {
 
   it("keeps the compatibility callback action stable after a rerender", () => {
     const onSetKillSwitch = vi.fn();
+
     const initialData = createGovernanceView({
       allAutomationEnabled: false,
       stateVersion: 1,
     });
+
     const latestData = createGovernanceView({
       allAutomationEnabled: true,
       stateVersion: 2,
     });
+
     const view = render(
       <EveGovernanceView
         data={initialData}
@@ -101,14 +105,17 @@ describe("Eve governance confirmation stability", () => {
 
   it("submits the action and state version captured when the dialog opened", () => {
     const onConfirmKillSwitch = vi.fn();
+
     const initialData = createGovernanceView({
       allAutomationEnabled: false,
       stateVersion: 1,
     });
+
     const latestData = createGovernanceView({
       allAutomationEnabled: true,
       stateVersion: 2,
     });
+
     const view = render(
       <EveGovernanceView
         data={initialData}
@@ -143,14 +150,17 @@ describe("Eve governance confirmation stability", () => {
 
   it("captures the latest action and state version after closing and reopening", () => {
     const onConfirmKillSwitch = vi.fn();
+
     const initialData = createGovernanceView({
       allAutomationEnabled: false,
       stateVersion: 1,
     });
+
     const latestData = createGovernanceView({
       allAutomationEnabled: true,
       stateVersion: 2,
     });
+
     const view = render(
       <EveGovernanceView
         data={initialData}

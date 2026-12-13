@@ -38,13 +38,17 @@ export function isActivitySignal(request: Request, pathname: string): boolean {
   if (request.method !== "POST" || pathname !== STAFF_ACTIVITY_PATH)
     return false;
   const { headers } = request;
+
   if (headers.get(STAFF_ACTIVITY_HEADER) !== "1") return false;
   const expected = requestOrigin(request);
+
   if (!expected) return false;
   const origin = headers.get("origin");
   const site = headers.get("sec-fetch-site");
+
   if (site !== null)
     return site === "same-origin" && (origin === null || origin === expected);
+
   return origin === expected;
 }
 
@@ -58,6 +62,7 @@ export async function readStaffSession(
       p_tenant_id: tenantId,
       p_touch: touch,
     });
+
     if (!error && data && typeof data === "object" && "state" in data) {
       if (
         data.state === "expired" ||
@@ -65,6 +70,7 @@ export async function readStaffSession(
         data.state === "unrestricted"
       )
         return { state: data.state };
+
       if (
         data.state === "active" &&
         "user_id" in data &&
@@ -73,6 +79,7 @@ export async function readStaffSession(
         typeof data.session_id === "string"
       ) {
         const proof = "proof" in data ? data.proof : null;
+
         return {
           state: "active",
           userId: data.user_id,
@@ -87,6 +94,7 @@ export async function readStaffSession(
       }
     }
   } catch {}
+
   return { state: "unavailable" };
 }
 
@@ -102,13 +110,16 @@ export function isStaffExpiryRedirect(response: Response): boolean {
 
 function loginLocation(request: NextRequest): URL {
   const host = request.headers.get("host") ?? request.nextUrl.host;
+
   if (isCoreSessionHost(host)) {
     const scheme = isLoopbackHost(host) ? request.nextUrl.protocol : "https:";
+
     return new URL(
       `${request.nextUrl.basePath || ""}/login`,
       `${scheme}//${host}`,
     );
   }
+
   return new URL("https://admin.asymmetric.al/login");
 }
 
@@ -131,10 +142,14 @@ export async function staffSessionRefusal(
   },
 ): Promise<NextResponse | null> {
   const decision = await readStaffSession(client, null, options.touch);
+
   if (decision.state === "active") options.onActive?.(decision);
+
   if (decision.state === "active" || decision.state === "unrestricted")
     return null;
+
   if (decision.state === "unavailable") return sessionUnavailable();
+
   const response = options.api
     ? NextResponse.json(
         { code: "SESSION_EXPIRED", error: "Sign in again." },
@@ -144,17 +159,22 @@ export async function staffSessionRefusal(
         status: 307,
         headers: SESSION_CACHE_HEADERS,
       });
+
   if (!options.api) expiryRedirects.add(response);
+
   if (options.endSession) {
     const clears = sessionCookieClears(
       options.policy,
       request.cookies.getAll(),
     );
+
     try {
       await options.endSession();
     } catch {}
+
     for (const clear of clears)
       response.cookies.set(clear.name, clear.value, clear.options);
   }
+
   return response;
 }

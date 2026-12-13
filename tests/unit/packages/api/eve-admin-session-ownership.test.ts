@@ -41,7 +41,9 @@ const verifiedAdmin = {
 
 function adminIdentity() {
   const result = createAdminEveSessionIdentity(verifiedAdmin);
+
   if (!result.ok) throw new Error("expected verified admin identity");
+
   return result.identity;
 }
 
@@ -64,6 +66,7 @@ function readClient(row: ReturnType<typeof ownershipRow> | null) {
   const eq = vi.fn();
   eq.mockReturnValue({ eq, maybeSingle });
   const select = vi.fn().mockReturnValue({ eq });
+
   return {
     client: { from: vi.fn().mockReturnValue({ select }) },
     eq,
@@ -79,6 +82,7 @@ describe("Eve admin auth and session ownership", () => {
         userId: "model-selected-user",
       }),
     });
+
     const result = await resolveAdminEveSessionIdentity(request, {
       getVerifiedAuthContext: vi.fn().mockResolvedValue(verifiedAdmin),
     });
@@ -92,6 +96,7 @@ describe("Eve admin auth and session ownership", () => {
         tenantId: TENANT_ID,
       }),
     });
+
     if (result.ok) {
       expect(JSON.stringify(result.identity)).not.toContain("prompt-tenant");
       expect(JSON.stringify(result.identity)).not.toContain(
@@ -131,6 +136,7 @@ describe("Eve admin auth and session ownership", () => {
       serviceId: "eve-scheduler",
       tenantId: TENANT_ID,
     });
+
     expect(serviceIdentity).toMatchObject({
       actorId: "eve-scheduler",
       identityMode: "service",
@@ -155,6 +161,7 @@ describe("Eve admin auth and session ownership", () => {
       serviceId: "eve-scheduler",
       tenantId: TENANT_ID,
     });
+
     const insert = vi.fn().mockResolvedValue({ error: null });
 
     await claimEveSessionOwnership({
@@ -243,6 +250,7 @@ describe("Eve admin auth and session ownership", () => {
       staffRole: "mobilizer" as const,
       tenantId: TENANT_ID,
     };
+
     expect(
       createAdminEveSessionIdentity({
         ...verifiedAdmin,
@@ -256,6 +264,7 @@ describe("Eve admin auth and session ownership", () => {
       memberships: [{ ...staffRow, isTenantAdmin: true }],
       role: "admin",
     });
+
     if (!result.ok) throw new Error("expected flagged staff identity");
 
     const snapshot = toEveSessionAuthSnapshot(result.identity);
@@ -282,6 +291,7 @@ describe("Eve admin auth and session ownership", () => {
   it("refuses the next request once the flag or the membership is revoked; the running turn keeps its snapshot", async () => {
     const turnSnapshot = toEveSessionAuthSnapshot(adminIdentity());
     const row = verifiedAdmin.memberships[0];
+
     const afterRevocation: AuthContext[] = [
       // The flag is cleared: the person stays staff.
       {
@@ -297,6 +307,7 @@ describe("Eve admin auth and session ownership", () => {
         memberships: [{ ...row, isActive: false }],
       },
     ];
+
     for (const live of afterRevocation) {
       const resume = await resolveAdminEveSessionIdentity(
         new Request("https://eve.test/eve/v1/session/session-owned", {
@@ -304,8 +315,10 @@ describe("Eve admin auth and session ownership", () => {
         }),
         { getVerifiedAuthContext: vi.fn().mockResolvedValue(live) },
       );
+
       expect(resume.ok).toBe(false);
     }
+
     expect(identityFromEveSessionAuthSnapshot(turnSnapshot)).toMatchObject({
       actorIsTenantAdmin: true,
       tenantId: TENANT_ID,
@@ -318,6 +331,7 @@ describe("Eve admin auth and session ownership", () => {
         new Request("https://eve.test/eve/v1/session", { method: "POST" }),
       ),
     ).toBeNull();
+
     for (const suffix of ["", "/stream", "/cancel"]) {
       expect(
         getEveSessionIdFromRoute(
@@ -329,6 +343,7 @@ describe("Eve admin auth and session ownership", () => {
 
   it("records a new session under the verified owner", async () => {
     const insert = vi.fn().mockResolvedValue({ error: null });
+
     const supabaseAdmin = {
       from: vi.fn().mockReturnValue({ insert }),
     } as unknown as AdminSupabaseClient;

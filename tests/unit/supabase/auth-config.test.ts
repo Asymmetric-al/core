@@ -13,19 +13,25 @@ function readConfigSections(): Map<string, Map<string, string>> {
     resolve(process.cwd(), "supabase/config.toml"),
     "utf8",
   );
+
   const sections = new Map<string, Map<string, string>>([["", new Map()]]);
   let current = sections.get("")!;
+
   for (const rawLine of source.split(/\r?\n/)) {
     const line = rawLine.trim();
     const header = line.match(/^\[([^\]]+)\]$/);
+
     if (header) {
       current = new Map();
       sections.set(header[1]!, current);
       continue;
     }
+
     const entry = line.match(/^([a-z_]+)\s*=\s*(.+)$/);
+
     if (entry) current.set(entry[1]!, entry[2]!.trim());
   }
+
   return sections;
 }
 
@@ -87,12 +93,14 @@ describe("hosted Auth settings captured per project", () => {
     const remoteSections = [...readConfigSections().keys()].filter((name) =>
       name.startsWith("remotes."),
     );
+
     expect(remoteSections.sort()).toEqual([
       "remotes.development",
       "remotes.development.auth.email",
       "remotes.production",
       "remotes.production.auth.email",
     ]);
+
     for (const name of remoteSections.filter((n) =>
       n.endsWith(".auth.email"),
     )) {

@@ -90,11 +90,13 @@ function ImageUploadCustomTrigger({
     isUploading,
     openFilePicker,
   });
+
   const sharedClassName = cn(
     "cursor-pointer",
     isDragging && "ring-2 ring-ring ring-offset-2 rounded-lg",
     (disabled || isUploading) && "cursor-not-allowed opacity-50",
   );
+
   const isSingleElement = React.isValidElement(content);
 
   if (isSingleElement) {
@@ -139,6 +141,7 @@ function ImageUploadDefaultContent({
   openFilePicker: () => void;
 }) {
   const labelId = React.useId();
+
   return (
     <div className="flex flex-col items-center gap-4">
       {value ? (
@@ -221,6 +224,7 @@ async function uploadWithBackendProcessing(
   }
 
   const data = await response.json();
+
   return data.url;
 }
 
@@ -252,16 +256,20 @@ export function ImageUpload({
 
   const processFile = useCallback(async (file: File) => {
     const validation = validateImageFile(file);
+
     if (!validation.valid) {
       toast.error(validation.message || getErrorMessage(validation.error!));
+
       return;
     }
 
     try {
       const dataUrl = await loadImageAsDataUrl(file);
       const loadValidation = await validateImageLoads(dataUrl);
+
       if (!loadValidation.valid) {
         toast.error(loadValidation.message || "Failed to load image");
+
         return;
       }
 
@@ -283,9 +291,11 @@ export function ImageUpload({
   const handleFileSelect = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
+
       if (file) {
         processFile(file);
       }
+
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
@@ -297,6 +307,7 @@ export function ImageUpload({
     (e: React.DragEvent) => {
       e.preventDefault();
       e.stopPropagation();
+
       if (!disabled && !isUploading) {
         setIsDragging(true);
       }
@@ -319,6 +330,7 @@ export function ImageUpload({
       if (disabled || isUploading) return;
 
       const file = e.dataTransfer.files?.[0];
+
       if (file) {
         processFile(file);
       }
@@ -333,15 +345,19 @@ export function ImageUpload({
 
       setIsCropperOpen(false);
       setIsUploading(true);
+
       try {
         if (uploadFile) {
           const file = new File([croppedBlob], "photo.webp", {
             type: croppedBlob.type,
           });
+
           onChange(await uploadFile(file));
           toast.success("Image uploaded successfully");
+
           return;
         }
+
         let publicUrl: string;
 
         if (isCloudinaryEnabled) {
@@ -388,6 +404,7 @@ export function ImageUpload({
       } catch (error: unknown) {
         const message =
           error instanceof Error ? error.message : "Failed to upload image";
+
         console.error("Upload error:", error);
         toast.error(message);
       } finally {
@@ -402,6 +419,7 @@ export function ImageUpload({
   const handleCancel = useCallback(() => {
     setIsCropperOpen(false);
     setSelectedImage(null);
+
     if (fileInputRef.current) {
       fileInputRef.current.value = "";
     }
@@ -490,6 +508,7 @@ function cloneImageUploadTrigger(
     "aria-disabled"?: boolean;
     "aria-label"?: string;
   }>;
+
   const isButtonLike = isImageUploadButtonLike(element.type, Button);
 
   const clonedTriggerProps = imageUploadClonedTriggerProps({
@@ -503,6 +522,7 @@ function cloneImageUploadTrigger(
         ? cn(element.props.className, sharedClassName)
         : sharedClassName,
   });
+
   const isBaseButton = element.type === Button;
 
   return React.cloneElement(element, {

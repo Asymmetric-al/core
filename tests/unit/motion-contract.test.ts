@@ -21,6 +21,7 @@ import {
  */
 
 const REPO_ROOT = join(__dirname, "..", "..");
+
 const BANNED_PATTERNS: Array<{ name: string; regex: RegExp; hint: string }> = [
   {
     name: "transition-all",
@@ -36,6 +37,7 @@ const BANNED_PATTERNS: Array<{ name: string; regex: RegExp; hint: string }> = [
 
 function isCommentLine(line: string): boolean {
   const trimmed = line.trimStart();
+
   return (
     trimmed.startsWith("//") ||
     trimmed.startsWith("*") ||
@@ -61,6 +63,7 @@ describe("motion contract", () => {
         const lines = readFileSync(file, "utf8").split("\n");
         lines.forEach((line, index) => {
           if (isCommentLine(line)) return;
+
           if (regex.test(line)) {
             offenders.push(
               `${relative(REPO_ROOT, file)}:${index + 1}  ${line.trim().slice(0, 120)}`,
@@ -119,6 +122,7 @@ describe("motion contract", () => {
     for (const rel of listScanTargets()) {
       if (!rel.endsWith(".tsx") && !rel.endsWith(".jsx")) continue;
       const raw = readFileSync(join(REPO_ROOT, rel), "utf8");
+
       for (const violation of scanMotionSource(rel, raw)) {
         if (violation.kind !== "motion-layout-property") continue;
         findings.push(`${violation.file}:${violation.line}  ${violation.hint}`);

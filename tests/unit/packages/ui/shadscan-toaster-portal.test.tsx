@@ -24,6 +24,7 @@ it("preserves the forced theme while escaping the isolated application stacking 
     addListener: vi.fn(),
     removeListener: vi.fn(),
   }));
+
   const { container } = render(
     <ThemeProvider forcedTheme="light" defaultTheme="dark" enableSystem={false}>
       <div className="app-root">
@@ -31,6 +32,7 @@ it("preserves the forced theme while escaping the isolated application stacking 
       </div>
     </ThemeProvider>,
   );
+
   expect(container.querySelector('ol[aria-label="Notifications"]')).toBeNull();
   expect(
     screen

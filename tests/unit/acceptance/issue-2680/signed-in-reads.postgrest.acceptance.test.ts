@@ -16,6 +16,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
   "AL-2680 WP7 4b NA-06: signed-in donors, missionaries and staff read the five post tables as before; since AL-2677 Wave 3 only staff read locations, and only their own tenant's",
   () => {
     const fx = identityKeysFixture();
+
     const seeded = {
       locationA: randomUUID(),
       draftA: randomUUID(),
@@ -39,6 +40,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "insert into public.post_comments (id, post_id, user_id, tenant_id, content) values ($1, $2, $3, $4, 'A comment')",
         [seeded.comment, fx.ids.postW, fx.user.donor, fx.TA],
       );
+
       for (const [table, id] of [
         ["post_likes", seeded.like],
         ["post_prayers", seeded.prayer],
@@ -61,7 +63,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         who,
         `rest/v1/${table}?select=id&id=in.(${ids.join(",")})`,
       );
+
       expect(response.status, `${who} reading ${table}`).toBe(200);
+
       return ((await fx.body(response)) as { id: string }[])
         .map((row) => row.id)
         .sort();
@@ -75,6 +79,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         expect(
           await visible(who, "posts", [fx.ids.postW!, fx.ids.postX!]),
         ).toEqual(sorted(fx.ids.postW!, fx.ids.postX!));
+
         for (const [table, id] of [
           ["post_comments", seeded.comment],
           ["post_likes", seeded.like],
@@ -114,6 +119,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       expect(
         await visible("staffB", "posts", [fx.ids.postW!, fx.ids.postX!]),
       ).toEqual([]);
+
       for (const [table, id] of [
         ["post_comments", seeded.comment],
         ["post_likes", seeded.like],
@@ -127,6 +133,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const response = await fx.api(
         "rest/v1/currency_metadata?select=code,exponent,stripe_charge_exponent,stripe_payout_exponent,stripe_charge_multiple,stripe_payout_multiple&code=eq.usd",
       );
+
       expect(response.status).toBe(200);
       expect(await fx.body(response)).toEqual([
         expect.objectContaining({ code: "usd", exponent: 2 }),

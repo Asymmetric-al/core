@@ -44,8 +44,10 @@ describe.skipIf(!ADMIN_URL)(
     async function publicOrgFunds(host: string) {
       await role(db, null);
       await db.query("SAVEPOINT pub_org_funds");
+
       try {
         await db.query("SET LOCAL ROLE anon");
+
         return (
           await db.query(
             "SELECT * FROM public.list_public_organization_funds($1)",
@@ -71,6 +73,7 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.legal_entities SET tax_id = '11-2233445' WHERE id = $1",
         [fx.A.entity],
       );
+
       return { fx, hostsA, hostsB, feeA, adminA, financeA, adminB };
     }
 
@@ -86,6 +89,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const listedNoBinding = outcomeOf(
           await asCaller(
             db,
@@ -94,6 +98,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.otherEntity],
           ),
         );
+
         outcomeOf(
           await asCaller(
             db,
@@ -110,6 +115,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const closedListed = outcomeOf(
           await asCaller(
             db,
@@ -118,6 +124,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         outcomeOf(
           await asCaller(
             db,
@@ -167,12 +174,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(await publicOrgFunds(hostsB.site)).toHaveLength(1);
 
         await role(db, null);
+
         const priv = (
           await db.query(
             `SELECT has_function_privilege('anon', 'public.list_public_organization_funds(text)', 'EXECUTE') AS can_exec,
                     has_table_privilege('anon', 'public.funds', 'SELECT') AS funds_select`,
           )
         ).rows[0];
+
         expect(priv).toEqual({ can_exec: true, funds_select: false });
       }));
 
@@ -188,6 +197,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const directOnly = outcomeOf(
           await asCaller(
             db,
@@ -196,6 +206,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const hidden = outcomeOf(
           await asCaller(
             db,
@@ -204,6 +215,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const closed = outcomeOf(
           await asCaller(
             db,
@@ -212,6 +224,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         outcomeOf(
           await asCaller(
             db,
@@ -220,6 +233,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, closed.id],
           ),
         );
+
         const bindingless = outcomeOf(
           await asCaller(
             db,
@@ -228,6 +242,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.otherEntity],
           ),
         );
+
         const orgBFund = outcomeOf(
           await asCaller(
             db,
@@ -279,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
           host: hostsA.site,
           lines: [{ fund: randomUUID(), amount: 1500 }],
         });
+
         expect(`${unknownTarget.code} ${unknownTarget.message}`).toBe(
           "22023 target_not_found",
         );
@@ -287,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
           host: hostsA.site,
           lines: [{ fund: hidden.id as string, amount: 1500 }],
         });
+
         expect(`${hiddenIntake.code} ${hiddenIntake.message}`).toBe(
           "22023 target_not_found",
         );
@@ -295,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
           host: hostsA.site,
           lines: [{ fund: closed.id as string, amount: 1500 }],
         });
+
         expect(`${closedIntake.code} ${closedIntake.message}`).toBe(
           "22023 target_not_found",
         );
@@ -303,6 +321,7 @@ describe.skipIf(!ADMIN_URL)(
           host: hostsA.site,
           lines: [{ fund: bindingless.id as string, amount: 1500 }],
         });
+
         expect(`${bindinglessIntake.code} ${bindinglessIntake.message}`).toBe(
           "55000 binding_unavailable",
         );
@@ -314,6 +333,7 @@ describe.skipIf(!ADMIN_URL)(
             { fund: bindingless.id as string, amount: 1000 },
           ],
         });
+
         expect(`${mixedEntityIntake.code} ${mixedEntityIntake.message}`).toBe(
           "22023 lines_span_entities",
         );
@@ -322,17 +342,20 @@ describe.skipIf(!ADMIN_URL)(
           host: hostsA.site,
           lines: [{ fund: feeA, amount: 1000 }],
         });
+
         expect(`${feeIntake.code} ${feeIntake.message}`).toBe(
           "22023 reserved_fund_line",
         );
 
         await role(db, null);
+
         const fallbackLines = (
           await db.query(
             "SELECT count(*)::int AS n FROM public.donation_intake_lines WHERE tenant_id = $1 AND fund_id = $2",
             [fx.A.tenant, listed.id],
           )
         ).rows[0].n as number;
+
         expect(fallbackLines).toBe(0);
       }));
 
@@ -348,6 +371,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const orgFundB = outcomeOf(
           await asCaller(
             db,
@@ -356,6 +380,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const hiddenOther = outcomeOf(
           await asCaller(
             db,
@@ -364,6 +389,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const closedOther = outcomeOf(
           await asCaller(
             db,
@@ -372,6 +398,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         outcomeOf(
           await asCaller(
             db,
@@ -382,11 +409,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const clientKey = randomUUID();
+
         const contact = {
           email: uniqueEmail("donor"),
           first_name: "Grace",
           last_name: "Hopper",
         };
+
         const first = begun(
           await begin(db, {
             host: hostsA.site,
@@ -413,6 +442,7 @@ describe.skipIf(!ADMIN_URL)(
             contact,
           }),
         );
+
         expect(replayed.outcome).toBe("replayed");
         expect(replayed.donation_id).toBe(first.donation_id);
 
@@ -422,6 +452,7 @@ describe.skipIf(!ADMIN_URL)(
           result: "succeeded",
           provider_object_id: pi,
         });
+
         const event = await storeEvent(db, fx.A, {
           pi,
           amount: 5000,
@@ -430,11 +461,14 @@ describe.skipIf(!ADMIN_URL)(
             asym_intake: first.donation_id,
           },
         });
+
         expect((await work(db, event.id)).outcome).toBe("applied");
 
         const staged = (await giftOf(db, first.donation_id))!;
+
         const readUpdatedAt = async () => {
           await role(db, null);
+
           return (
             await db.query(
               "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
@@ -455,6 +489,7 @@ describe.skipIf(!ADMIN_URL)(
             "Attempt moving to closed fund",
           ],
         );
+
         expect(refusedClosedTarget.ok).toBe(false);
         expect(refusedClosedTarget.code).toBe("23514");
         expect(refusedClosedTarget.message).toBe(
@@ -473,6 +508,7 @@ describe.skipIf(!ADMIN_URL)(
             "Attempt moving to hidden fund",
           ],
         );
+
         expect(refusedHiddenTarget.ok).toBe(false);
         expect(refusedHiddenTarget.code).toBe("23514");
         expect(refusedHiddenTarget.message).toBe(
@@ -496,6 +532,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(keptIntakeFund.allocation_status).toBe("split");
 
         const posted = outcomeOf(
@@ -512,15 +549,18 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(posted.receipt_eligibility).toBe("eligible");
 
         await role(db, null);
+
         const snapshot = (
           await db.query(
             "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
             [posted.receipt_fact_id],
           )
         ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+
         expect(snapshot).toEqual([
           expect.objectContaining({
             fund_id: orgFundA.id,
@@ -537,6 +577,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         await role(db, null);
+
         const projectFundId = (
           await db.query(
             `INSERT INTO public.funds (tenant_id, legal_entity_id, name, fund_kind, public_visibility, restriction_class, is_active)
@@ -557,12 +598,14 @@ describe.skipIf(!ADMIN_URL)(
             },
           }),
         );
+
         const pi2 = paymentIntent();
         const cl2 = await claim(db, projGift.operation_id);
         await report(db, projGift.operation_id, cl2.attempt as number, {
           result: "succeeded",
           provider_object_id: pi2,
         });
+
         const ev2 = await storeEvent(db, fx.A, {
           pi: pi2,
           amount: 4150,
@@ -571,15 +614,18 @@ describe.skipIf(!ADMIN_URL)(
             asym_intake: projGift.donation_id,
           },
         });
+
         expect((await work(db, ev2.id)).outcome).toBe("applied");
         const projStaged = (await giftOf(db, projGift.donation_id))!;
         await role(db, null);
+
         const projUpd = (
           await db.query(
             "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
             [projStaged.id],
           )
         ).rows[0].u as string;
+
         const projPosted = outcomeOf(
           await asCaller(
             db,
@@ -594,14 +640,18 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         await role(db, null);
+
         const projSnapshot = (
           await db.query(
             "SELECT lines_snapshot FROM public.gift_receipt_facts WHERE id = $1",
             [projPosted.receipt_fact_id],
           )
         ).rows[0].lines_snapshot as Array<Record<string, unknown>>;
+
         expect(projSnapshot).toHaveLength(2);
+
         for (const entry of projSnapshot) {
           expect(entry).not.toHaveProperty("restriction_class");
         }
@@ -619,6 +669,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const directOnly = outcomeOf(
           await asCaller(
             db,
@@ -627,6 +678,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const hidden = outcomeOf(
           await asCaller(
             db,
@@ -635,6 +687,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const closed = outcomeOf(
           await asCaller(
             db,
@@ -643,6 +696,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         outcomeOf(
           await asCaller(
             db,
@@ -663,11 +717,14 @@ describe.skipIf(!ADMIN_URL)(
           "INSERT INTO authz.memberships (user_id, tenant_id, role, is_active) VALUES ($1, $2, 'donor', true)",
           [actorId, fx.A.tenant],
         );
+
         const checkRepeat = async (fundId: string, more: string[] = []) => {
           await role(db, null);
           await db.query("SAVEPOINT repeat_check");
+
           try {
             await db.query("SET LOCAL ROLE service_role");
+
             const res = await db.query(
               "SELECT public.signed_in_gift_for_fund($1::uuid, 'check', $2::jsonb) AS r",
               [
@@ -689,9 +746,11 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               ],
             );
+
             return { ok: true as const, r: res.rows[0].r };
           } catch (error) {
             const err = error as { code?: string; message?: string };
+
             return { ok: false as const, code: err.code, message: err.message };
           } finally {
             await db.query("ROLLBACK TO SAVEPOINT repeat_check");
@@ -741,6 +800,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const zeta = outcomeOf(
           await asCaller(
             db,
@@ -830,6 +890,7 @@ describe.skipIf(!ADMIN_URL)(
             result: "succeeded",
             provider_object_id: pi,
           });
+
           const ev = await storeEvent(db, fx.A, {
             pi,
             amount: 10000,
@@ -838,11 +899,14 @@ describe.skipIf(!ADMIN_URL)(
               asym_intake: intake.donation_id,
             },
           });
+
           expect((await work(db, ev.id)).outcome).toBe("applied");
 
           const staged = (await giftOf(db, intake.donation_id))!;
+
           const readUpd = async () => {
             await role(db, null);
+
             return (
               await db.query(
                 "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
@@ -863,6 +927,7 @@ describe.skipIf(!ADMIN_URL)(
               `Attempt raising ${mode} fund from 5000 to 10000`,
             ],
           );
+
           expect(raised.ok, `${mode} raise`).toBe(false);
           expect(raised.code, `${mode} raise`).toBe("23514");
           expect(raised.message, `${mode} raise`).toBe(
@@ -885,6 +950,7 @@ describe.skipIf(!ADMIN_URL)(
               `Attempt splitting ${mode} fund into two lines`,
             ],
           );
+
           expect(extraLine.ok, `${mode} extra line`).toBe(false);
           expect(extraLine.code, `${mode} extra line`).toBe("23514");
           expect(extraLine.message, `${mode} extra line`).toBe(
@@ -908,6 +974,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ),
           );
+
           expect(keptEqual.allocation_status).toBe("split");
 
           const lowered = outcomeOf(
@@ -927,6 +994,7 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ),
           );
+
           expect(lowered.allocation_status).toBe("split");
 
           const posted = outcomeOf(
@@ -943,15 +1011,18 @@ describe.skipIf(!ADMIN_URL)(
               ],
             ),
           );
+
           expect(posted.posted_gift_id).toBeTruthy();
 
           await role(db, null);
+
           const postedCount = (
             await db.query(
               "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
               [staged.id],
             )
           ).rows[0].n as number;
+
           expect(postedCount).toBe(1);
         }
       }));
@@ -968,6 +1039,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant, fx.A.entity],
           ),
         );
+
         const fundB = outcomeOf(
           await asCaller(
             db,
@@ -1007,6 +1079,7 @@ describe.skipIf(!ADMIN_URL)(
           result: "succeeded",
           provider_object_id: pi,
         });
+
         const ev = await storeEvent(db, fx.A, {
           pi,
           amount: 10000,
@@ -1015,11 +1088,14 @@ describe.skipIf(!ADMIN_URL)(
             asym_intake: intake.donation_id,
           },
         });
+
         expect((await work(db, ev.id)).outcome).toBe("applied");
 
         const staged = (await giftOf(db, intake.donation_id))!;
+
         const readUpd = async () => {
           await role(db, null);
+
           return (
             await db.query(
               "SELECT updated_at::text AS u FROM public.staged_gifts WHERE id = $1",
@@ -1053,8 +1129,10 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, "authenticated");
           await db.query("SAVEPOINT a3_probe");
+
           let err: { code?: string; message?: string; detail?: string } | null =
             null;
+
           try {
             await db.query(
               "SELECT public.review_staged_gift_allocations($1, $2, $3::jsonb, $4::timestamptz, $5) AS r",
@@ -1072,6 +1150,7 @@ describe.skipIf(!ADMIN_URL)(
             await db.query("ROLLBACK TO SAVEPOINT a3_probe");
             await role(db, null);
           }
+
           return err;
         };
 
@@ -1089,6 +1168,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(movedAllToB.allocation_status).toBe("corrected");
 
         const oneCentOver = await reviewErrorDetail(
@@ -1098,6 +1178,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           "Attempt restoring one cent above donor intake",
         );
+
         expect(oneCentOver?.code).toBe("23514");
         expect(oneCentOver?.message).toBe(
           "staged_gift_allocation_fund_unavailable",
@@ -1112,6 +1193,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           "Attempt restoring two lines for A",
         );
+
         expect(oneLineOver?.code).toBe("23514");
         expect(oneLineOver?.message).toBe(
           "staged_gift_allocation_fund_unavailable",
@@ -1135,6 +1217,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(restoredSplit.allocation_status).toBe("split");
 
         const posted = outcomeOf(
@@ -1151,15 +1234,18 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ),
         );
+
         expect(posted.posted_gift_id).toBeTruthy();
 
         await role(db, null);
+
         const postedCount = (
           await db.query(
             "SELECT count(*)::int AS n FROM public.posted_gifts WHERE staged_gift_id = $1",
             [staged.id],
           )
         ).rows[0].n as number;
+
         expect(postedCount).toBe(1);
 
         const postedLines = (
@@ -1171,6 +1257,7 @@ describe.skipIf(!ADMIN_URL)(
             [posted.posted_gift_id],
           )
         ).rows;
+
         expect(postedLines).toEqual([
           { fund_id: fundB.id, amount: 5000 },
           { fund_id: fundA.id, amount: 5000 },
@@ -1195,6 +1282,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(publicList[0]?.id).toBe(soleListed.id);
 
         await role(db, null);
+
         const totalListedInTenant = (
           await db.query(
             `SELECT count(*)::int AS n FROM public.funds
@@ -1202,6 +1290,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows[0].n as number;
+
         expect(totalListedInTenant).toBe(1);
 
         expect(readCheckoutLink({}).target).toBeNull();
@@ -1218,17 +1307,20 @@ describe.skipIf(!ADMIN_URL)(
           host: hostsA.site,
           lines: [{ fund: randomUUID(), amount: 2000 }],
         });
+
         expect(`${unknownTarget.code} ${unknownTarget.message}`).toBe(
           "22023 target_not_found",
         );
 
         await role(db, null);
+
         const soleLines = (
           await db.query(
             "SELECT count(*)::int AS n FROM public.donation_intake_lines WHERE tenant_id = $1 AND fund_id = $2",
             [fx.A.tenant, soleListed.id],
           )
         ).rows[0].n as number;
+
         expect(soleLines).toBe(0);
       }));
   },

@@ -14,22 +14,28 @@ type Call = [string, ...unknown[]];
 
 function fakeClient(response: { data: unknown; error: unknown }) {
   const calls: Call[] = [];
+
   const query = {
     then(resolve: (value: unknown) => unknown) {
       return Promise.resolve(response).then(resolve);
     },
   } as Record<string, unknown>;
+
   for (const name of ["select", "update", "eq", "not", "gt", "order", "limit"])
     query[name] = (...args: unknown[]) => {
       calls.push([name, ...args]);
+
       return query;
     };
+
   const client = {
     from: (table: string) => {
       calls.push(["from", table]);
+
       return query;
     },
   };
+
   return { client, calls };
 }
 
@@ -43,6 +49,7 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
       data: [{ tenant_id: "t-2", resend_api_key_encrypted: "v2:k:i:t:p" }],
       error: null,
     });
+
     getAdminClientMock.mockReturnValue({ client, error: null });
 
     const rows = await storedTenantEmailKeys.list("t-1", 50);
@@ -66,6 +73,7 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
       ],
       error: null,
     });
+
     getAdminClientMock.mockReturnValue({ client, error: null });
 
     const refused = await storedTenantEmailKeys.list(null, 2).then(
@@ -85,6 +93,7 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
       data: [{ tenant_id: "t-1" }],
       error: null,
     });
+
     getAdminClientMock.mockReturnValue({ client, error: null });
 
     await expect(
@@ -113,6 +122,7 @@ describe("issue 2760: the settings store's reads and compare-and-set writes of s
       data: null,
       error: { message: "boom", code: "57014" },
     });
+
     getAdminClientMock.mockReturnValue({ client, error: null });
 
     await expect(

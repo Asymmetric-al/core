@@ -21,11 +21,14 @@ interface ViewRow {
 
 function createSupabaseStub(initialRows: ViewRow[] = []) {
   const rows = [...initialRows];
+
   const updates: Array<{
     payload: Record<string, unknown>;
     filters: Record<string, unknown>;
   }> = [];
+
   const deletes: Array<Record<string, unknown>> = [];
+
   const rpcCalls: Array<{
     name: string;
     params: Record<string, unknown>;
@@ -72,6 +75,7 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
             (params.p_pinned_action_id as string | null) ?? null,
           settings: (params.p_settings as Record<string, unknown>) ?? null,
         };
+
         rows.push(row);
 
         return { data: row, error: null };
@@ -79,6 +83,7 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
 
       if (name === "update_crm_table_named_view") {
         const row = rows.find((candidate) => candidate.id === params.p_view_id);
+
         if (!row) {
           return { data: null, error: null };
         }
@@ -112,14 +117,17 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
 
           row.name = String(params.p_name);
         }
+
         if (params.p_is_default_is_set === true) {
           row.is_default = params.p_is_default === true;
         }
+
         if (params.p_pinned_action_id_is_set === true) {
           row.schema_version = Number(params.p_schema_version ?? 1);
           row.pinned_action_id =
             (params.p_pinned_action_id as string | null) ?? null;
         }
+
         if (params.p_settings_is_set === true) {
           row.settings = applyCrmViewSettingsPatch(
             row.settings,
@@ -132,11 +140,14 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
 
       if (name === "delete_crm_table_named_view") {
         const viewId = String(params.p_view_id);
+
         const nextDefaultViewId =
           typeof params.p_next_default_view_id === "string"
             ? params.p_next_default_view_id
             : null;
+
         const rowIndex = rows.findIndex((row) => row.id === viewId);
+
         if (rowIndex < 0) {
           return {
             data: { deleted: false, reason: "view_not_found" },
@@ -146,6 +157,7 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
 
         if (nextDefaultViewId) {
           const nextDefault = rows.find((row) => row.id === nextDefaultViewId);
+
           if (!nextDefault || nextDefault.id === viewId) {
             return {
               data: { deleted: false, reason: "next_default_not_found" },
@@ -156,8 +168,10 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
 
         const deletedRow = rows[rowIndex];
         rows.splice(rowIndex, 1);
+
         const shouldPromoteDefault =
           nextDefaultViewId !== null && deletedRow?.is_default === true;
+
         if (shouldPromoteDefault) {
           for (const row of rows) {
             row.is_default = row.id === nextDefaultViewId;
@@ -174,12 +188,14 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
     },
     from(_table: string) {
       const filters: Record<string, unknown> = {};
+
       const builder = {
         select() {
           return builder;
         },
         eq(column: string, value: unknown) {
           filters[column] = value;
+
           return builder;
         },
         order() {
@@ -195,7 +211,9 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
               (payload.pinned_action_id as string | null) ?? null,
             settings: (payload.settings as Record<string, unknown>) ?? null,
           };
+
           rows.push(row);
+
           return {
             select() {
               return {
@@ -213,57 +231,70 @@ function createSupabaseStub(initialRows: ViewRow[] = []) {
           const updateBuilder = {
             eq(column: string, value: unknown) {
               filters[column] = value;
+
               return updateBuilder;
             },
             then(resolve: (result: { error: null }) => void) {
               updates.push({ payload, filters: { ...filters } });
+
               for (const row of applyFilters(rows, filters)) {
                 if (payload.is_default !== undefined) {
                   row.is_default = Boolean(payload.is_default);
                 }
+
                 if (payload.name !== undefined) {
                   row.name = String(payload.name);
                 }
+
                 if (payload.pinned_action_id !== undefined) {
                   row.pinned_action_id = payload.pinned_action_id as
                     | string
                     | null;
                 }
+
                 if (payload.settings !== undefined) {
                   row.settings = payload.settings as Record<string, unknown>;
                 }
               }
+
               resolve({ error: null });
             },
           };
+
           return updateBuilder;
         },
         delete() {
           const deleteBuilder = {
             eq(column: string, value: unknown) {
               filters[column] = value;
+
               return deleteBuilder;
             },
             then(resolve: (result: { error: null }) => void) {
               deletes.push({ ...filters });
+
               const remaining = rows.filter(
                 (row) => !(filters.id && row.id === filters.id),
               );
+
               rows.length = 0;
               rows.push(...remaining);
               resolve({ error: null });
             },
           };
+
           return deleteBuilder;
         },
         async maybeSingle() {
           const match = applyFilters(rows, filters)[0] ?? null;
+
           return { data: match, error: null };
         },
         then(resolve: (result: { data: ViewRow[]; error: null }) => void) {
           resolve({ data: applyFilters(rows, filters), error: null });
         },
       };
+
       return builder;
     },
   };
@@ -324,6 +355,7 @@ describe("admin/crm/table-preferences/named-views", () => {
       ...WRITE_SCOPE,
       name: "Mine",
     });
+
     await updateCrmNamedView({
       sessionClient,
       ...WRITE_SCOPE,
@@ -341,6 +373,7 @@ describe("admin/crm/table-preferences/named-views", () => {
       "update_crm_table_named_view",
       "delete_crm_table_named_view",
     ]);
+
     for (const { params } of rpcCalls) {
       expect(params).toMatchObject({
         p_tenant_id: "tenant-1",
@@ -550,6 +583,7 @@ describe("admin/crm/table-preferences/named-views", () => {
       columns: { statusLine: false },
       filtersSort: { sortDirection: "asc" },
     };
+
     expect(rows[0]?.settings).toEqual(expectedSettings);
     expect(updated.settings).toEqual(expectedSettings);
   });
@@ -721,9 +755,11 @@ describe("admin/crm/table-preferences/named-views", () => {
 
   it("throws 500 when list, create, update, or delete receives a malformed row (#2763)", async () => {
     const listBuilder: Record<string, unknown> = {};
+
     for (const m of ["select", "eq"]) {
       listBuilder[m] = () => listBuilder;
     }
+
     listBuilder.order = async () => ({
       data: [{ id: "v1", name: 42, is_default: "yes" }],
       error: null,

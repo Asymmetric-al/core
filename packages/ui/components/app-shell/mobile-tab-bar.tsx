@@ -44,6 +44,7 @@ export function MobileTabBar({
         {items.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.href);
+
           return (
             <li key={item.href}>
               <Link

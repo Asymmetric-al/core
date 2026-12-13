@@ -11,6 +11,7 @@ export const DATA_GRID_ROW_PRIMARY_ATTRIBUTE = "data-grid-row-primary";
 const PRIMARY_SELECTOR = `[${DATA_GRID_ROW_PRIMARY_ATTRIBUTE}]`;
 const ROW_SELECTOR = '[data-slot="data-grid-panel-row"], tr[data-row-id]';
 const PAGE_STEP = 10;
+
 // Other controls in a row keep their own keys (Space presses a menu trigger,
 // ArrowDown opens its menu); the row keys come from its primary control.
 const ROW_CONTROL_SELECTOR = [
@@ -42,9 +43,12 @@ function rowOf(element: Element): Element | null {
 
 function isRowKeyTarget(target: Element, row: Element, key: string): boolean {
   const primary = target.closest(PRIMARY_SELECTOR);
+
   if (primary && row.contains(primary)) return true;
   const control = target.closest(ROW_CONTROL_SELECTOR);
+
   if (!control || !row.contains(control)) return true;
+
   // The row's selection checkbox has no use for the row keys, so they still
   // move and select from it; only Space, its own toggle, stays with it.
   return control.matches('[role="checkbox"]') && key !== " ";
@@ -65,6 +69,7 @@ function scrollingBody(
     element = element.parentElement
   ) {
     const overflowY = getComputedStyle(element).overflowY;
+
     if (
       (overflowY === "auto" || overflowY === "scroll") &&
       element.scrollHeight > element.clientHeight
@@ -72,6 +77,7 @@ function scrollingBody(
       return element;
     }
   }
+
   return null;
 }
 
@@ -80,6 +86,7 @@ function afterRender(callback: () => void) {
     typeof requestAnimationFrame === "function"
       ? requestAnimationFrame
       : (next: () => void) => setTimeout(next, 16);
+
   // Two frames: one for the scroll to reach the virtualizer, one to commit.
   frame(() => frame(callback));
 }
@@ -107,6 +114,7 @@ export function handleDataGridRowKeyDown(
 ): boolean {
   const container = event.currentTarget;
   const target = event.target as HTMLElement;
+
   // Never hijack typing inside inputs, menus or other composite widgets.
   if (
     target.closest(
@@ -115,25 +123,31 @@ export function handleDataGridRowKeyDown(
   ) {
     return false;
   }
+
   const currentRow = rowOf(target);
+
   if (!currentRow || !isRowKeyTarget(target, currentRow, event.key)) {
     return false;
   }
 
   const targets = primaryTargets(container);
+
   if (targets.length === 0) return false;
+
   const currentIndex = targets.findIndex(
     (element) => rowOf(element) === currentRow,
   );
 
   const moveTo = (index: number) => {
     const next = targets[Math.max(0, Math.min(targets.length - 1, index))];
+
     if (!next) return;
     next.focus();
     next.scrollIntoView?.({ block: "nearest" });
   };
 
   const modifier = event.ctrlKey || event.metaKey;
+
   switch (event.key) {
     case "ArrowDown":
       moveTo(currentIndex + 1);
@@ -155,28 +169,35 @@ export function handleDataGridRowKeyDown(
       // Virtualized: scroll the body to that edge, then focus the row the
       // virtualizer mounts there (the logical first or last loaded row).
       const body = scrollingBody(currentRow, container);
+
       if (body) {
         body.scrollTop = toEnd ? body.scrollHeight : 0;
         afterRender(() => {
           const edgeTargets = primaryTargets(container);
+
           const edge = toEnd
             ? edgeTargets[edgeTargets.length - 1]
             : edgeTargets[0];
+
           if (!edge) return;
           edge.focus();
           edge.scrollIntoView?.({ block: "nearest" });
         });
       }
+
       break;
     }
+
     case " ": {
       // Space on the primary button would activate it; on rows it means "select".
       const checkbox =
         currentRow.querySelector<HTMLElement>('[role="checkbox"]');
+
       if (!checkbox) return false;
       checkbox.click();
       break;
     }
+
     case "a":
     case "A":
       if (!modifier || !options.onSelectAll) return false;
@@ -185,6 +206,8 @@ export function handleDataGridRowKeyDown(
     default:
       return false;
   }
+
   event.preventDefault();
+
   return true;
 }

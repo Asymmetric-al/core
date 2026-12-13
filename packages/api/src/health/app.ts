@@ -2,6 +2,7 @@ import { createClient } from "@asym/database/supabase/server";
 import { resolveDeploymentEnvironment } from "@asym/env/target-env";
 
 type HealthSurface = "admin" | "donor" | "missionary";
+
 type SupabaseCheck = "ok" | `error: ${string}`;
 
 interface ReleaseMetadata {

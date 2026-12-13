@@ -9,6 +9,7 @@ vi.mock("@asym/database/hooks", () => ({
     );
   },
 }));
+
 const { default: Mobilize } =
   await import("../../../../../../apps/admin/app/(app)/mobilize/page-client");
 

@@ -36,12 +36,15 @@ function coerceToCellString(value: unknown): string {
   if (value === null || value === undefined) {
     return "";
   }
+
   if (typeof value === "string") {
     return value;
   }
+
   if (typeof value === "object") {
     return JSON.stringify(value);
   }
+
   return String(value);
 }
 
@@ -67,6 +70,7 @@ function coerceToCellString(value: unknown): string {
 export function csvSafeCell(value: unknown): string {
   const raw = coerceToCellString(value);
   let formulaProbeIndex = 0;
+
   while (
     SPREADSHEET_IGNORABLE_LEADING_CHARS.has(raw.charAt(formulaProbeIndex))
   ) {
@@ -76,5 +80,6 @@ export function csvSafeCell(value: unknown): string {
   const neutralized = FORMULA_TRIGGER_CHARS.has(raw.charAt(formulaProbeIndex))
     ? `'${raw}`
     : raw;
+
   return `"${neutralized.replace(/"/g, '""')}"`;
 }

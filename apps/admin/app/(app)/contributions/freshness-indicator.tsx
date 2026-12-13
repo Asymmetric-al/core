@@ -25,9 +25,11 @@ export function useContributionFreshness() {
 
   const markFreshness = useCallback(() => {
     setShowFreshness(true);
+
     if (freshnessTimerRef.current !== null) {
       window.clearTimeout(freshnessTimerRef.current);
     }
+
     freshnessTimerRef.current = window.setTimeout(() => {
       setShowFreshness(false);
     }, FRESHNESS_VISIBLE_MS);

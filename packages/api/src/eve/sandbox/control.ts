@@ -40,6 +40,7 @@ export async function resolveEveSandboxNetworkDecision(
       supabaseAdmin: client.supabaseAdmin,
       workerMode: client.workerMode,
     });
+
     return evaluateEveSandboxNetwork(snapshot);
   } catch {
     return evaluateEveSandboxNetwork(null);
@@ -60,6 +61,7 @@ export async function resolveEveSandboxWriteDecision(
       supabaseAdmin: client.supabaseAdmin,
       workerMode: client.workerMode,
     });
+
     return evaluateEveSandboxWrite(snapshot);
   } catch {
     return evaluateEveSandboxWrite(null);
@@ -90,12 +92,14 @@ export async function recordEveSandboxAction(
       : input.supabaseAdmin
         ? createEveAuditStore(input.supabaseAdmin)
         : null;
+
   if (!store) {
     return false;
   }
 
   const decision =
     input.decision ?? (await resolveEveSandboxNetworkDecision(input));
+
   const commandFingerprint = input.command
     ? fingerprintEveSandboxCommand(input.command)
     : undefined;
@@ -136,6 +140,7 @@ export async function recordEveSandboxAction(
         toolName: input.action === "write_file" ? "write_file" : "bash",
       },
     });
+
     return true;
   } catch {
     return false;

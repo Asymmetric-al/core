@@ -39,6 +39,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
       const user = randomUUID();
       await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
+
       return (
         await db.query(
           "INSERT INTO public.donors (tenant_id, party_id, profile_id) VALUES ($1, public.donor_party_for_insert($1, $2, null, null), $2) RETURNING id",
@@ -49,13 +50,16 @@ describe.skipIf(!ADMIN_URL)(
 
     async function legacyDonation(side: Side, as: string, extra = "") {
       await role(db, as === "postgres" ? null : as);
+
       const r = await attempt(
         db,
         `INSERT INTO public.donations (tenant_id, amount, currency${extra ? ", intake_format" : ""})
          VALUES ($1, 2500, 'usd'${extra ? ", $2" : ""}) RETURNING id, intake_format`,
         extra ? [side.tenant, extra] : [side.tenant],
       );
+
       await role(db, null);
+
       return r;
     }
 
@@ -67,6 +71,7 @@ describe.skipIf(!ADMIN_URL)(
       kind?: string,
     ) {
       await role(db, as === "postgres" ? null : as);
+
       const r = await attempt(
         db,
         `INSERT INTO public.donation_saga_outbox
@@ -76,7 +81,9 @@ describe.skipIf(!ADMIN_URL)(
           ? [side.tenant, donationId, donorId, `key-${randomUUID()}`, kind]
           : [side.tenant, donationId, donorId, `key-${randomUUID()}`],
       );
+
       await role(db, null);
+
       return r;
     }
 
@@ -93,23 +100,28 @@ describe.skipIf(!ADMIN_URL)(
         amount: 10300,
         currency: "usd",
       };
+
       const merged = { ...base, ...columns };
       const names = Object.keys(merged);
       await grant(db, [
         "GRANT INSERT (intake_format, fund_id, missionary_id, donor_id, stripe_payment_intent_id, stripe_charge_id) ON public.donations TO tenant_guard",
       ]);
       await enterAs(db, "tenant_guard", side.tenant);
+
       const r = await attempt(
         db,
         `INSERT INTO public.donations (${names.join(", ")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING id`,
         names.map((n) => merged[n]),
       );
+
       await role(db, null);
+
       return r;
     }
 
     const formatOf = async (id: string) => {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT intake_format FROM public.donations WHERE id = $1",
@@ -117,8 +129,10 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0]?.intake_format;
     };
+
     const kindOf = async (id: string) => {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT kind FROM public.donation_saga_outbox WHERE id = $1",
@@ -162,6 +176,7 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const differing: string[] = [];
+
         for (const as of ["service_role", "postgres"]) {
           differing.push(refusal(await legacyDonation(fx.A, as, "line_based")));
           differing.push(
@@ -170,6 +185,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
         }
+
         differing.push(
           refusal(
             await guardInsertDonation(fx.A, { intake_format: "legacy_header" }),
@@ -201,6 +217,7 @@ describe.skipIf(!ADMIN_URL)(
         const legacyRow = await legacyOutbox(fx.A, "postgres", legacyId, donor);
         const legacyOutboxId = legacyRow.rows[0]!.id as string;
         const changed: string[] = [];
+
         for (const as of ["service_role", "postgres"]) {
           await role(db, as === "postgres" ? null : as);
           changed.push(
@@ -235,6 +252,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await role(db, null);
         }
+
         await enterAs(db, "tenant_guard", fx.A.tenant);
         changed.push(
           refusal(
@@ -278,6 +296,7 @@ describe.skipIf(!ADMIN_URL)(
             ORDER BY r.rolname`,
         )
       ).rows;
+
       expect(members).toEqual([
         {
           rolname: "postgres",
@@ -285,12 +304,14 @@ describe.skipIf(!ADMIN_URL)(
           rolsuper: expect.any(Boolean),
         },
       ]);
+
       const direct = (
         await db.query(
           `SELECT m.inherit_option, m.set_option FROM pg_auth_members AS m
             WHERE m.roleid = 'tenant_guard'::regrole AND m.member = 'postgres'::regrole`,
         )
       ).rows[0];
+
       expect(direct).toEqual({ inherit_option: false, set_option: true });
       expect(
         (
@@ -308,6 +329,7 @@ describe.skipIf(!ADMIN_URL)(
         const first = await legacySagaGift(db, fx.A.tenant, 5000);
         const again = await legacySagaGift(db, fx.A.tenant, 5000);
         const third = await legacySagaGift(db, fx.A.tenant, 5000);
+
         const stored = (
           await db.query(
             `SELECT d.intake_format, d.status, o.kind, o.status AS outbox_status, o.donor_id IS NOT NULL AS has_donor
@@ -316,6 +338,7 @@ describe.skipIf(!ADMIN_URL)(
             [first.donation_id],
           )
         ).rows[0];
+
         expect(stored).toEqual({
           intake_format: "legacy_header",
           status: "processing",
@@ -325,6 +348,7 @@ describe.skipIf(!ADMIN_URL)(
         });
 
         await role(db, "service_role");
+
         const scanner = (
           await db.query(
             `SELECT id FROM public.donation_saga_outbox
@@ -333,6 +357,7 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           )
         ).rows.map((r) => r.id);
+
         expect(scanner.sort()).toEqual(
           [first.outbox_id, again.outbox_id, third.outbox_id].sort(),
         );
@@ -352,6 +377,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ).toBe("23514 donation_saga_outbox_legacy_frozen");
         const dropped: string[] = [];
+
         for (const [sql, params] of [
           [
             "SELECT public.begin_donation_saga($1, NULL, NULL, 5000, 'usd', NULL, NULL, 'k', NULL, NULL, '{}'::jsonb)",
@@ -394,39 +420,47 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.donations SET status = 'completed', stripe_charge_id = 'ch_r1a', completed_at = now() WHERE id = $1",
           [first.donation_id],
         );
+
         const reconciliation = (
           await db.query(
             "SELECT id FROM public.donation_saga_outbox WHERE tenant_id = $1 AND status = 'completed'",
             [fx.A.tenant],
           )
         ).rows.map((r) => r.id);
+
         expect(reconciliation).toEqual([first.outbox_id]);
+
         const summaries = (
           await db.query(
             "SELECT id, status FROM public.donation_saga_outbox WHERE tenant_id = $1 AND id = ANY($2::uuid[]) ORDER BY id",
             [fx.A.tenant, [first.outbox_id, again.outbox_id]],
           )
         ).rows;
+
         expect(summaries).toEqual(
           [
             { id: first.outbox_id, status: "completed" },
             { id: again.outbox_id, status: "pending" },
           ].sort((x, y) => x.id.localeCompare(y.id)),
         );
+
         const replayRead = (
           await db.query(
             "SELECT id FROM public.donation_saga_outbox WHERE id = $1 AND tenant_id = $2",
             [third.outbox_id, fx.A.tenant],
           )
         ).rows;
+
         expect(replayRead).toEqual([{ id: third.outbox_id }]);
         await role(db, null);
+
         const seedId = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 100, 'usd', 'completed') RETURNING id",
             [fx.A.tenant],
           )
         ).rows[0].id;
+
         expect(
           (
             await db.query("DELETE FROM public.donations WHERE id = $1", [
@@ -441,34 +475,42 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         await grant(db, HOSTED_SERVICE_GRANTS);
         const intake = await guardIntake(db, fx.A);
+
         const donors = {
           service_role: await newDonor(fx.A),
           postgres: await newDonor(fx.A),
         };
+
         const results: string[] = [];
+
         for (const [as, status] of [
           ["service_role", "failed"],
           ["postgres", "completed"],
         ] as const) {
           await role(db, as === "postgres" ? null : as);
+
           const r = await attempt(
             db,
             "UPDATE public.donations SET status = $2, donor_id = $3 WHERE id = $1",
             [intake.donationId, status, donors[as]],
           );
+
           await role(db, null);
+
           const stored = (
             await db.query(
               "SELECT status, donor_id FROM public.donations WHERE id = $1",
               [intake.donationId],
             )
           ).rows[0];
+
           results.push(
             r.ok
               ? `${as} ${stored.status} ${stored.donor_id === donors[as]}`
               : `${as} ${refusal(r)}`,
           );
         }
+
         expect(results).toEqual([
           "service_role failed true",
           "postgres completed true",
@@ -479,6 +521,7 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const donor = await newDonor(fx.A);
+
         const cases: [string, Record<string, unknown>][] = [
           ["no entity", { legal_entity_id: null }],
           ["no binding", { payment_account_binding_id: null }],
@@ -507,7 +550,9 @@ describe.skipIf(!ADMIN_URL)(
           ["the live mode", { livemode: true }],
           ["a currency not the entity's", { currency: "eur" }],
         ];
+
         const got: string[] = [];
+
         for (const [label, columns] of cases)
           got.push(
             `${label}: ${(await guardInsertDonation(fx.A, columns)).code}`,
@@ -543,16 +588,21 @@ describe.skipIf(!ADMIN_URL)(
         const first = await guardIntake(db, fx.A);
         const second = await guardIntake(db, fx.A);
         const reference = paymentIntent();
+
         const set = async (donationId: string) => {
           await enterAs(db, "tenant_guard", fx.A.tenant);
+
           const r = await attempt(
             db,
             "UPDATE public.donations SET stripe_payment_intent_id = $2, updated_at = now() WHERE id = $1",
             [donationId, reference],
           );
+
           await role(db, null);
+
           return r;
         };
+
         expect((await set(first.donationId)).ok).toBe(true);
         const duplicate = await set(second.donationId);
         expect(`${duplicate.code} ${duplicate.constraint}`).toBe(
@@ -565,11 +615,13 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const reference = paymentIntent();
         await role(db, null);
+
         const inserted = await db.query(
           `INSERT INTO public.donations (tenant_id, amount, currency, stripe_payment_intent_id)
            VALUES ($1, 100, 'usd', $2), ($1, 200, 'usd', $2) RETURNING id`,
           [fx.A.tenant, reference],
         );
+
         expect(inserted.rowCount).toBe(2);
       }));
 
@@ -582,6 +634,7 @@ describe.skipIf(!ADMIN_URL)(
           "GRANT DELETE ON TABLE public.donations TO tenant_guard",
         ]);
         const intake = await guardIntake(db, fx.A);
+
         const sealed: [string, unknown][] = [
           ["tenant_id", fx.B.tenant],
           ["amount", 10301],
@@ -593,32 +646,41 @@ describe.skipIf(!ADMIN_URL)(
           ["provider_account_ref", fx.B.account],
           ["livemode", true],
         ];
+
         const as = async (who: string) => {
           if (who === "tenant_guard")
             await enterAs(db, "tenant_guard", fx.A.tenant);
           else await role(db, who === "postgres" ? null : who);
         };
+
         const got: string[] = [];
+
         for (const who of ["service_role", "tenant_guard", "postgres"]) {
           for (const [column, value] of sealed) {
             await as(who);
+
             const r = await attempt(
               db,
               `UPDATE public.donations SET ${column} = $2 WHERE id = $1`,
               [intake.donationId, value],
             );
+
             await role(db, null);
             got.push(`${who} ${column}: ${refusal(r)}`);
           }
+
           await as(who);
+
           const deleted = await attempt(
             db,
             "DELETE FROM public.donations WHERE id = $1",
             [intake.donationId],
           );
+
           await role(db, null);
           got.push(`${who} delete: ${refusal(deleted)}`);
         }
+
         expect(got).toEqual(
           ["service_role", "tenant_guard", "postgres"].flatMap((who) => [
             ...sealed.map(
@@ -630,14 +692,17 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await enterAs(db, "tenant_guard", fx.A.tenant);
+
         const recorded = await attempt(
           db,
           "UPDATE public.donations SET stripe_payment_intent_id = $2 WHERE id = $1",
           [intake.donationId, paymentIntent()],
         );
+
         expect(recorded.ok, refusal(recorded)).toBe(true);
         await role(db, null);
         const changed: string[] = [];
+
         for (const who of ["service_role", "tenant_guard", "postgres"]) {
           for (const value of [paymentIntent(), null]) {
             await as(who);
@@ -653,6 +718,7 @@ describe.skipIf(!ADMIN_URL)(
             await role(db, null);
           }
         }
+
         expect(changed).toEqual(
           Array.from(
             { length: 6 },

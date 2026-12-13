@@ -10,10 +10,12 @@ it("persists both website generations when one registration is unavailable", asy
     digest: null,
     observed_at: "2026-01-01T00:00:00Z",
   }));
+
   const rpc = vi.fn(async (name: string) => ({
     data: name === "website_recheck_page" ? rows : true,
     error: null,
   }));
+
   const inspect = async (row: {
     host: string;
     generation: string;
@@ -27,7 +29,9 @@ it("persists both website generations when one registration is unavailable", asy
           return Response.json({
             services: [[["org"], ["https://registry.fixture/"]]],
           });
+
         if (row.generation === "1") return new Response(null, { status: 404 });
+
         return Response.json({
           objectClassName: "domain",
           ldhName: row.host,
@@ -37,6 +41,7 @@ it("persists both website generations when one registration is unavailable", asy
         });
       },
     );
+
     return {
       p_control: true,
       p_https: true,
@@ -45,6 +50,7 @@ it("persists both website generations when one registration is unavailable", asy
       p_expires_at: rdap.expiresAt,
     };
   };
+
   expect(await recheckPage("0", { rpc }, inspect)).toBeNull();
   expect(rpc).toHaveBeenCalledWith(
     "record_website_recheck",

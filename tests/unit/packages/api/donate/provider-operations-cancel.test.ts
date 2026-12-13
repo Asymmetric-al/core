@@ -43,11 +43,15 @@ const claimed = (over: Record<string, unknown> = {}) => ({
 
 function rpcFor(claim: unknown) {
   const calls: { fn: string; args: unknown }[] = [];
+
   const rpc = (async (fn: string, args: unknown): Promise<RpcResponse> => {
     calls.push({ fn, args });
+
     if (fn === "claim_provider_operation") return { data: claim, error: null };
+
     return { data: { outcome: "linked" }, error: null };
   }) as ProviderOperationRpc;
+
   return { rpc, calls };
 }
 
@@ -63,6 +67,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
     const fake = createStripeProviderFake();
     fake.script(succeed());
     const { rpc, calls } = rpcFor(claimed());
+
     const run = await runProviderOperation({
       rpc,
       adapter: createStripePaymentAdapter({
@@ -71,6 +76,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
       }),
       operationId: OPERATION,
     });
+
     expect(run.sent).toBe(true);
     const [request] = fake.requests();
     expect(request).toMatchObject({
@@ -170,6 +176,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
       livemode: false,
       status: "canceled",
     };
+
     for (const value of [
       { ...base, id: "pi_somethingElse" },
       { ...base, livemode: true },
@@ -196,6 +203,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
       livemode: false,
       status,
     });
+
     for (const [behaviour, result] of [
       [
         unexpectedState({ intent: intent("canceled") }),
@@ -244,6 +252,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
       }),
     );
     const results: unknown[] = [];
+
     for (const attempt of [1, 2]) {
       const { rpc, calls } = rpcFor(claimed({ attempt }));
       await runProviderOperation({
@@ -256,6 +265,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
       });
       results.push((calls.at(-1)!.args as { p_result: unknown }).p_result);
     }
+
     expect(results[0]).toMatchObject({
       result: "not_performed",
       error_code: "stripe_cancel_in_flight",
@@ -265,6 +275,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
 
   it("issue 2857 item 101: a replayed refusal that says the PaymentIntent is already cancelled is the confirmation, since a cancelled PaymentIntent never changes again; a replayed refusal for one that succeeded stays unknown", async () => {
     const replays: Record<string, unknown> = {};
+
     for (const status of ["canceled", "succeeded"]) {
       const fake = createStripeProviderFake();
       fake.script(
@@ -273,6 +284,7 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
         }),
       );
       const results: unknown[] = [];
+
       for (const attempt of [1, 2]) {
         const { rpc, calls } = rpcFor(claimed({ attempt }));
         await runProviderOperation({
@@ -285,8 +297,10 @@ describe("AL-2681 WP8a part 2 rest, PR 1: the worker's cancel_payment over the f
         });
         results.push((calls.at(-1)!.args as { p_result: unknown }).p_result);
       }
+
       replays[status] = results[1];
     }
+
     expect(replays.canceled).toEqual({
       result: "succeeded",
       provider_object_id: PI,

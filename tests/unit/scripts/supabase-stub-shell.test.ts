@@ -13,16 +13,19 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
     const script = fileURLToPath(
       new URL("../../e2e/fixtures/supabase-stub.mjs", import.meta.url),
     );
+
     child = spawn(process.execPath, [script], {
       env: { ...process.env, SUPABASE_STUB_PORT: "0" },
       stdio: ["ignore", "pipe", "pipe"],
     });
     baseUrl = await new Promise<string>((resolve, reject) => {
       let stdout = "";
+
       const timeout = setTimeout(
         () => reject(new Error("supabase-stub did not start in time")),
         5000,
       );
+
       const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
         clearTimeout(timeout);
         child!.stdout?.off("data", onData);
@@ -32,9 +35,11 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
           ),
         );
       };
+
       const onData = (chunk: Buffer | string) => {
         stdout += String(chunk);
         const match = /listening on (http:\/\/127\.0\.0\.1:(\d+))/.exec(stdout);
+
         if (match) {
           clearTimeout(timeout);
           child!.stdout?.off("data", onData);
@@ -42,6 +47,7 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
           resolve(match[1]!);
         }
       };
+
       child!.stdout?.on("data", onData);
       child!.once("exit", onExit);
     });
@@ -51,9 +57,11 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
     if (!child || child.exitCode !== null || child.signalCode !== null) {
       return;
     }
+
     const exited = new Promise<void>((resolve) => {
       child!.once("exit", () => resolve());
     });
+
     child.kill();
     await exited;
   });
@@ -64,8 +72,10 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ email: `${userId}@example.test`, password: "pw" }),
     });
+
     expect(res.status).toBe(200);
     const body = (await res.json()) as { access_token: string };
+
     return body.access_token;
   }
 
@@ -77,12 +87,15 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       "content-type": "application/json",
       ...headers,
     };
+
     if (token) reqHeaders.authorization = `Bearer ${token}`;
+
     const res = await fetch(`${baseUrl}/rest/v1/rpc/current_tenant_shell`, {
       method: "POST",
       headers: reqHeaders,
       body: "{}",
     });
+
     return { status: res.status, body: await res.json() };
   }
 
@@ -97,6 +110,7 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       "x-asym-tenant": demoTenant,
       "x-asym-assignment": fixtures.people.demoAdmin.memberships[0]!.id,
     });
+
     expect(ok).toEqual({
       status: 200,
       body: [
@@ -112,6 +126,7 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       "x-asym-tenant": secondTenant,
       "x-asym-assignment": fixtures.people.demoAdmin.memberships[0]!.id,
     });
+
     expect(wrongTenant).toEqual({ status: 200, body: [] });
 
     const noHeader = await callShell(adminToken);
@@ -120,12 +135,14 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
     const ambiguous = await callShell(twoRowsToken, {
       "x-asym-tenant": demoTenant,
     });
+
     expect(ambiguous).toEqual({ status: 200, body: [] });
 
     const disambiguated = await callShell(twoRowsToken, {
       "x-asym-tenant": demoTenant,
       "x-asym-assignment": fixtures.people.twoRows.memberships[0]!.id,
     });
+
     expect(disambiguated).toEqual({
       status: 200,
       body: [
@@ -141,6 +158,7 @@ describe("tests/e2e/fixtures/supabase-stub.mjs current_tenant_shell RPC", () => 
       "x-asym-tenant": demoTenant,
       "x-asym-assignment": fixtures.people.missionary.memberships[0]!.id,
     });
+
     expect(nonStaff).toEqual({ status: 200, body: [] });
 
     const anon = await callShell(null, { "x-asym-tenant": demoTenant });

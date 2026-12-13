@@ -77,6 +77,7 @@ it("lays every line of overlaid text on its own scrim, whatever the photo", () =
   const heading = screen.getByRole("heading", {
     name: "Wells completed in Kajiado",
   });
+
   const meta = screen.getByText(/Jordan Hale/);
   const textBlock = heading.parentElement!;
   // The meta line, title, excerpt and button share one block...

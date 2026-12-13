@@ -8,12 +8,15 @@ import { ADMIN_URL, IN_MIGRATE_JOB } from "../issue-2674/harness";
 import { fixtureSessionId } from "../shared/provider-session";
 
 const GENERIC_ACCEPT_REFUSAL = "Invitation is invalid or no longer available";
+
 const ADMIN_LOSS_REASON =
   "Issuer is no longer an active organization administrator";
+
 const ACCOUNT_REMOVED_REASON = "Issuer account was removed";
 
 const MIGRATION_PATH =
   "supabase/migrations/20270174010000_al2676_revoke_admin_invitations.sql";
+
 const ROLLBACK_PATH =
   "supabase/migrations/rollback_20270174010000_al2676_revoke_admin_invitations.sql";
 
@@ -36,6 +39,7 @@ async function runAs(
   },
 ): Promise<RawOutcome> {
   await client.query("savepoint sp_run_as");
+
   try {
     const sessionId = await fixtureSessionId(
       client,
@@ -43,22 +47,26 @@ async function runAs(
       sub,
       opts?.headers?.["x-asym-tenant"] ?? opts?.tenant,
     );
+
     const claims: Record<string, unknown> = {
       session_id: sessionId,
       role: role === "tenant_guard" ? "authenticated" : role,
       ...(sub ? { sub } : {}),
       ...(opts?.aal ? { aal: opts.aal } : {}),
     };
+
     await client.query("select set_config('request.jwt.claims', $1, true)", [
       JSON.stringify(claims),
     ]);
     await client.query("select set_config('request.jwt.claim.sub', $1, true)", [
       sub ?? "",
     ]);
+
     const headers = {
       ...(opts?.tenant ? { "x-asym-tenant": opts.tenant } : {}),
       ...(opts?.headers ?? {}),
     };
+
     await client.query("select set_config('app.current_tenant_id', '', true)");
     await client.query("select set_config('request.headers', $1, true)", [
       JSON.stringify(headers),
@@ -68,6 +76,7 @@ async function runAs(
     await client.query("reset role");
     await client.query("select set_config('app.current_tenant_id', '', true)");
     await client.query("release savepoint sp_run_as");
+
     return {
       code: null,
       message: null,
@@ -77,6 +86,7 @@ async function runAs(
     const err = error as { code?: string; message?: string };
     await client.query("rollback to savepoint sp_run_as");
     await client.query("release savepoint sp_run_as");
+
     return {
       code: err.code ?? "UNKNOWN",
       message: err.message ?? String(error),
@@ -95,11 +105,13 @@ function transactionBody(filePath: string): string {
     -1,
   );
   expect(end, `${filePath} must close with COMMIT;`).toBeGreaterThan(start);
+
   return sql.slice(start + beginMarker.length, end);
 }
 
 function makeIds() {
   const tag = randomUUID().slice(0, 8);
+
   return {
     tag,
     tenantA: randomUUID(),
@@ -176,6 +188,7 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<void> {
       const i = makeIds();
       await db.query("begin");
+
       try {
         await db.query(seedFixtureSql(i));
         await fn(i);
@@ -205,7 +218,9 @@ describe.skipIf(!ADMIN_URL)(
           params: [tenantId, email, role, staffRole, isTenantAdmin, reason],
         },
       );
+
       expect(res.code, res.message ?? "").toBeNull();
+
       return res.rows[0]!.r as {
         invitation_id: string;
         selector: string;
@@ -218,7 +233,9 @@ describe.skipIf(!ADMIN_URL)(
         "select updated_at::text as updated_at from authz.memberships where id = $1",
         [membershipId],
       );
+
       expect(res.rows).toHaveLength(1);
+
       return res.rows[0]!.updated_at;
     }
 
@@ -248,6 +265,7 @@ describe.skipIf(!ADMIN_URL)(
           true,
           "Backdoor admin invite",
         );
+
         const missionaryInvite = await inviteViaRpc(
           i.tenantA,
           i.adminA,
@@ -263,6 +281,7 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.tenant_email_settings (tenant_id, is_connected, domain_authenticated, resend_api_key_encrypted, default_from_email, default_from_name) values ($1, true, true, 'fixture-key', 'noreply@example.org', 'Org A')",
           [i.tenantA],
         );
+
         const queuedRes = await runAs(
           db,
           "authenticated",
@@ -274,12 +293,15 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, i.emailZ, randomUUID()],
           },
         );
+
         expect(queuedRes.code, queuedRes.message ?? "").toBeNull();
+
         const queued = queuedRes.rows[0]!.r as {
           outcome: string;
           invitation_id: string;
           dispatch_id: string;
         };
+
         expect(queued.outcome).toBe("queued");
 
         await db.query(
@@ -298,6 +320,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, i.mAdminA, "Departed administrator"],
           },
         );
+
         expect(revokeRes.code, revokeRes.message ?? "").toBeNull();
 
         const invitationIds = [
@@ -305,6 +328,7 @@ describe.skipIf(!ADMIN_URL)(
           missionaryInvite.invitation_id,
           queued.invitation_id,
         ];
+
         const rows = await db.query<{
           id: string;
           status: string;
@@ -318,7 +342,9 @@ describe.skipIf(!ADMIN_URL)(
             order by id`,
           [invitationIds],
         );
+
         expect(rows.rows).toHaveLength(3);
+
         for (const row of rows.rows) {
           expect(row.status).toBe("revoked");
           expect(row.revoked_at).not.toBeNull();
@@ -341,7 +367,9 @@ describe.skipIf(!ADMIN_URL)(
             order by resource_id`,
           [i.tenantA, invitationIds],
         );
+
         expect(audits.rows).toHaveLength(3);
+
         for (const audit of audits.rows) {
           expect(audit.user_id).toBe(i.adminB);
           expect(audit.resource_type).toBe("membership_invitation");
@@ -365,6 +393,7 @@ describe.skipIf(!ADMIN_URL)(
           staffAdminInvite.selector,
           staffAdminInvite.verifier,
         );
+
         expect(acceptX.code).toBe("42501");
         expect(acceptX.message).toBe(GENERIC_ACCEPT_REFUSAL);
 
@@ -373,6 +402,7 @@ describe.skipIf(!ADMIN_URL)(
           missionaryInvite.selector,
           missionaryInvite.verifier,
         );
+
         expect(acceptY.code).toBe("42501");
         expect(acceptY.message).toBe(GENERIC_ACCEPT_REFUSAL);
 
@@ -383,6 +413,7 @@ describe.skipIf(!ADMIN_URL)(
           "select public.mint_member_invitation($1, 1) as r",
           { params: [queued.dispatch_id] },
         );
+
         expect(mint.code).toBe("42501");
 
         const listed = await runAs(
@@ -396,8 +427,10 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA],
           },
         );
+
         expect(listed.code, listed.message ?? "").toBeNull();
         expect(listed.rows).toHaveLength(3);
+
         for (const item of listed.rows) {
           expect(item.status).toBe("revoked");
           expect(item.revoked_at).not.toBeNull();
@@ -434,6 +467,7 @@ describe.skipIf(!ADMIN_URL)(
             "select * from public.tenant_membership_invitations_list($1)",
             { headers: hdrs, params: [i.tenantA] },
           );
+
           expect([label, refused.code]).toEqual([label, "42501"]);
         }
 
@@ -448,6 +482,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA],
           },
         );
+
         expect(legacyList.code, legacyList.message ?? "").toBeNull();
         expect(legacyList.rows).toHaveLength(3);
         expect(Object.keys(legacyList.rows[0]!).sort()).toEqual([
@@ -480,6 +515,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const updatedAt1 = await readUpdatedAt(i.mAdminA);
+
         const moveKeepAdmin = await runAs(
           db,
           "authenticated",
@@ -491,7 +527,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, i.mAdminA, updatedAt1],
           },
         );
+
         expect(moveKeepAdmin.code, moveKeepAdmin.message ?? "").toBeNull();
+
         const newAdminRowId = (
           moveKeepAdmin.rows[0]!.r as { membership_id: string }
         ).membership_id;
@@ -500,6 +538,7 @@ describe.skipIf(!ADMIN_URL)(
           "select status from public.membership_invitations where id = $1",
           [inviteRetainedSubrole.invitation_id],
         );
+
         expect(
           stillIssued.rows[0]!.status,
           "sub-role change retaining is_tenant_admin must not falsely revoke open invitations",
@@ -522,6 +561,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, newAdminRowId],
           },
         );
+
         expect(
           revokeFirstOfTwo.code,
           revokeFirstOfTwo.message ?? "",
@@ -537,6 +577,7 @@ describe.skipIf(!ADMIN_URL)(
         ).toBe("issued");
 
         const updatedAt2 = await readUpdatedAt(secondAdminRowId);
+
         const demoteRes = await runAs(
           db,
           "authenticated",
@@ -548,6 +589,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, secondAdminRowId, updatedAt2],
           },
         );
+
         expect(demoteRes.code, demoteRes.message ?? "").toBeNull();
 
         const afterDemote = await db.query<{
@@ -559,6 +601,7 @@ describe.skipIf(!ADMIN_URL)(
           "select status, revoked_at, revoked_by, revocation_reason from public.membership_invitations where id = $1",
           [inviteRetainedSubrole.invitation_id],
         );
+
         expect(afterDemote.rows[0]).toMatchObject({
           status: "revoked",
           revoked_by: i.adminB,
@@ -572,6 +615,7 @@ describe.skipIf(!ADMIN_URL)(
           "select details from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_revoked' and resource_id = $2",
           [i.tenantA, inviteRetainedSubrole.invitation_id],
         );
+
         expect(demoteAudit.rows).toHaveLength(1);
         expect(demoteAudit.rows[0]!.details).toMatchObject({
           reason: ADMIN_LOSS_REASON,
@@ -585,12 +629,14 @@ describe.skipIf(!ADMIN_URL)(
           inviteRetainedSubrole.selector,
           inviteRetainedSubrole.verifier,
         );
+
         expect(acceptDemoted.code).toBe("42501");
 
         await db.query(
           "update authz.memberships set is_tenant_admin = true where id = $1",
           [secondAdminRowId],
         );
+
         const directInvite = await inviteViaRpc(
           i.tenantA,
           i.adminA,
@@ -601,9 +647,11 @@ describe.skipIf(!ADMIN_URL)(
           false,
           "Direct SQL deletion test",
         );
+
         await db.query("delete from authz.memberships where id = $1", [
           secondAdminRowId,
         ]);
+
         const afterDirectDelete = await db.query<{
           status: string;
           revocation_reason: string | null;
@@ -611,6 +659,7 @@ describe.skipIf(!ADMIN_URL)(
           "select status, revocation_reason from public.membership_invitations where id = $1",
           [directInvite.invitation_id],
         );
+
         expect(afterDirectDelete.rows[0]).toEqual({
           status: "revoked",
           revocation_reason: ADMIN_LOSS_REASON,
@@ -642,6 +691,7 @@ describe.skipIf(!ADMIN_URL)(
           "select status, invited_by, revoked_at, revoked_by, revocation_reason from public.membership_invitations where id = $1",
           [inviteOnDelete.invitation_id],
         );
+
         expect(row.rows[0]).toMatchObject({
           status: "revoked",
           invited_by: null,
@@ -657,6 +707,7 @@ describe.skipIf(!ADMIN_URL)(
           "select user_id, details from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_revoked' and resource_id = $2",
           [i.tenantA, inviteOnDelete.invitation_id],
         );
+
         expect(audits.rows).toHaveLength(1);
         expect(audits.rows[0]!.user_id).toBeNull();
         expect(audits.rows[0]!.details).toMatchObject({
@@ -674,6 +725,7 @@ describe.skipIf(!ADMIN_URL)(
           inviteOnDelete.selector,
           inviteOnDelete.verifier,
         );
+
         expect(acceptDeleted.code).toBe("42501");
 
         const setNullOrderInvite = await inviteViaRpc(
@@ -686,6 +738,7 @@ describe.skipIf(!ADMIN_URL)(
           false,
           "Simulated SET NULL before membership delete",
         );
+
         await db.query(
           "update public.membership_invitations set invited_by = null where id = $1",
           [setNullOrderInvite.invitation_id],
@@ -701,16 +754,19 @@ describe.skipIf(!ADMIN_URL)(
           "select status, revocation_reason from public.membership_invitations where id = $1",
           [setNullOrderInvite.invitation_id],
         );
+
         expect(setNullRow.rows[0]).toEqual({
           status: "revoked",
           revocation_reason: ACCOUNT_REMOVED_REASON,
         });
+
         const setNullAudits = await db.query<{
           details: Record<string, unknown>;
         }>(
           "select details from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_revoked' and resource_id = $2",
           [i.tenantA, setNullOrderInvite.invitation_id],
         );
+
         expect(setNullAudits.rows).toHaveLength(1);
         expect(setNullAudits.rows[0]!.details).toMatchObject({
           reason: ACCOUNT_REMOVED_REASON,
@@ -733,6 +789,7 @@ describe.skipIf(!ADMIN_URL)(
           false,
           "Tenant A open invite",
         );
+
         const acceptedInA = await inviteViaRpc(
           i.tenantA,
           i.adminA,
@@ -743,6 +800,7 @@ describe.skipIf(!ADMIN_URL)(
           false,
           "Tenant A accepted invite",
         );
+
         const manualRevokeInA = await inviteViaRpc(
           i.tenantA,
           i.adminA,
@@ -753,6 +811,7 @@ describe.skipIf(!ADMIN_URL)(
           false,
           "Tenant A manual revoke target",
         );
+
         const inviteInB = await inviteViaRpc(
           i.tenantB,
           i.adminA,
@@ -769,6 +828,7 @@ describe.skipIf(!ADMIN_URL)(
           acceptedInA.selector,
           acceptedInA.verifier,
         );
+
         expect(acceptedRes.code, acceptedRes.message ?? "").toBeNull();
 
         const manualRes = await runAs(
@@ -782,6 +842,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, manualRevokeInA.invitation_id, "Mistyped role"],
           },
         );
+
         expect(manualRes.code, manualRes.message ?? "").toBeNull();
 
         const op1Res = await runAs(
@@ -794,7 +855,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantNoAdmin, i.emailX, "Initial operator invite"],
           },
         );
+
         expect(op1Res.code, op1Res.message ?? "").toBeNull();
+
         const op1Id = (op1Res.rows[0]!.r as { invitation_id: string })
           .invitation_id;
 
@@ -808,7 +871,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantNoAdmin, i.emailY, "Replacement operator handoff"],
           },
         );
+
         expect(op2Res.code, op2Res.message ?? "").toBeNull();
+
         const op2Id = (op2Res.rows[0]!.r as { invitation_id: string })
           .invitation_id;
 
@@ -834,6 +899,7 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantA, i.mAdminA],
           },
         );
+
         expect(revokeAdminA.code, revokeAdminA.message ?? "").toBeNull();
 
         const states = await db.query<{
@@ -853,6 +919,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ],
         );
+
         const byId = new Map(states.rows.map((row) => [row.id, row]));
 
         expect(byId.get(inviteInA.invitation_id)).toMatchObject({
@@ -885,6 +952,7 @@ describe.skipIf(!ADMIN_URL)(
           inviteInB.selector,
           inviteInB.verifier,
         );
+
         expect(acceptInB.code, acceptInB.message ?? "").toBeNull();
       }));
 
@@ -928,6 +996,7 @@ describe.skipIf(!ADMIN_URL)(
                  and field_key = 'revocation_reason'
             ) as field_policy_count
         `);
+
         expect(afterRollback.rows[0]).toEqual({
           has_column: false,
           has_reader: false,
@@ -946,6 +1015,7 @@ describe.skipIf(!ADMIN_URL)(
           true,
           "Orphaned before migration",
         );
+
         const orphanNullIssuer = await inviteViaRpc(
           i.tenantA,
           i.adminA,
@@ -956,6 +1026,7 @@ describe.skipIf(!ADMIN_URL)(
           false,
           "Orphaned null issuer before migration",
         );
+
         const liveOpInvite = await runAs(
           db,
           "authenticated",
@@ -966,7 +1037,9 @@ describe.skipIf(!ADMIN_URL)(
             params: [i.tenantNoAdmin, i.emailZ],
           },
         );
+
         expect(liveOpInvite.code, liveOpInvite.message ?? "").toBeNull();
+
         const liveOpId = (liveOpInvite.rows[0]!.r as { invitation_id: string })
           .invitation_id;
 
@@ -995,6 +1068,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
           ],
         );
+
         const byId = new Map(afterReapply.rows.map((row) => [row.id, row]));
         expect(byId.get(orphanNotAdmin.invitation_id)).toEqual({
           id: orphanNotAdmin.invitation_id,
@@ -1019,6 +1093,7 @@ describe.skipIf(!ADMIN_URL)(
             [orphanNotAdmin.invitation_id, orphanNullIssuer.invitation_id],
           ],
         );
+
         expect(orphanAudits.rows.map((r) => r.resource_id)).toEqual(
           [orphanNotAdmin.invitation_id, orphanNullIssuer.invitation_id].sort(),
         );
@@ -1031,14 +1106,17 @@ describe.skipIf(!ADMIN_URL)(
       const tx2 = new pg.Client({ connectionString: ADMIN_URL });
       await Promise.all([tx1.connect(), tx2.connect()]);
       let inviteId = "";
+
       try {
         await db.query("begin");
+
         try {
           await db.query(seedFixtureSql(i));
           await db.query(
             "insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active, granted_by) values ($1, $2, $3, 'staff', 'finance', true, true, $4)",
             [secondAdminRowId, i.adminA, i.tenantA, i.adminB],
           );
+
           const issued = await inviteViaRpc(
             i.tenantA,
             i.adminA,
@@ -1049,6 +1127,7 @@ describe.skipIf(!ADMIN_URL)(
             false,
             "Concurrent dual-admin demotion race check",
           );
+
           inviteId = issued.invitation_id;
           await db.query("commit");
         } catch (err) {
@@ -1064,6 +1143,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         let tx2Completed = false;
+
         const tx2Update = tx2
           .query(
             "update authz.memberships set is_tenant_admin = false where id = $1",
@@ -1071,6 +1151,7 @@ describe.skipIf(!ADMIN_URL)(
           )
           .then((res) => {
             tx2Completed = true;
+
             return res;
           });
 
@@ -1091,6 +1172,7 @@ describe.skipIf(!ADMIN_URL)(
           "select status, revocation_reason from public.membership_invitations where id = $1",
           [inviteId],
         );
+
         expect(invAfter.rows[0]).toEqual({
           status: "revoked",
           revocation_reason: ADMIN_LOSS_REASON,
@@ -1100,6 +1182,7 @@ describe.skipIf(!ADMIN_URL)(
           "select resource_id from public.audit_logs where tenant_id = $1 and action = 'membership_invitation_revoked' and resource_id = $2",
           [i.tenantA, inviteId],
         );
+
         expect(auditRows.rows).toHaveLength(1);
       } finally {
         await tx1.query("rollback").catch(() => {});

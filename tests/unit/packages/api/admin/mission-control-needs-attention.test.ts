@@ -112,6 +112,7 @@ describe("mission control needs attention read model", () => {
       { id: "a", issueType: "crm_post_failed" },
       { id: "b", issueType: "receipt_failed" },
     ];
+
     expect(withoutRetiredNeedsAttention(rows).map((row) => row.id)).toEqual([
       "b",
     ]);

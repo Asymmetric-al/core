@@ -66,6 +66,7 @@ function isDeletedPath(pathname: string): boolean {
     pathname.length > 1 && pathname.endsWith("/")
       ? pathname.slice(0, -1)
       : pathname;
+
   return (
     DELETED.has(path) ||
     path.startsWith("/workers/") ||
@@ -76,16 +77,20 @@ function isDeletedPath(pathname: string): boolean {
 
 async function linksToDeletedAddresses(page: Page): Promise<string[]> {
   const origin = new URL(page.url()).origin;
+
   const anchors = await page.locator("a[href]").evaluateAll((nodes) =>
     nodes.map((node) => ({
       raw: node.getAttribute("href") ?? "",
       resolved: (node as HTMLAnchorElement).href,
     })),
   );
+
   return anchors.flatMap(({ raw, resolved }) => {
     if (raw.startsWith("#")) return [];
     const url = new URL(resolved);
+
     if (url.origin !== origin) return [];
+
     return isDeletedPath(url.pathname) ? [raw] : [];
   });
 }
@@ -193,13 +198,16 @@ test.describe("what must still answer", () => {
       await page.waitForLoadState("load");
       await expect(page.locator("#__next_error__")).toHaveCount(0);
       const landed = new URL(page.url());
+
       if (landed.pathname === "/login") {
         expect(landed.searchParams.get("next")).toBe(link);
         await expect(
           page.getByText(/sign in to finish your gift/i),
         ).toBeVisible();
+
         return;
       }
+
       expect(`${landed.pathname}${landed.search}`).toBe(link);
       await expect(
         page.getByRole("heading", { level: 1, name: "Give" }),
@@ -224,11 +232,13 @@ test.describe("no page that is left links to a deleted address", () => {
   for (const path of PUBLIC_PAGES_LEFT) {
     test(`${path} links to no sample address`, async ({ page }) => {
       const response = await page.goto(path);
+
       if (THE_APPLICATIONS_NOT_FOUND_PAGE.has(path)) {
         await expectTheApplicationsNotFoundPage(page, path, response);
       } else {
         await settle(page);
       }
+
       expect(await linksToDeletedAddresses(page)).toEqual(
         THE_APPLICATIONS_NOT_FOUND_PAGE.has(path)
           ? LINKS_OF_THE_NOT_FOUND_PAGE
@@ -245,6 +255,7 @@ test.describe("no page that is left links to a deleted address", () => {
       !session.ok,
       `Donor demo session unavailable: POST /api/auth/demo-account returned ${session.status}.`,
     );
+
     for (const path of PORTAL_PAGES) {
       const response = await page.goto(path);
       expect(response?.status(), path).toBe(200);
@@ -253,6 +264,7 @@ test.describe("no page that is left links to a deleted address", () => {
       await page.waitForLoadState("networkidle");
       expect(await linksToDeletedAddresses(page), path).toEqual([]);
     }
+
     await page.goto("/donor-dashboard");
     await settle(page);
     await page.getByRole("button", { name: /^Account menu for / }).click();

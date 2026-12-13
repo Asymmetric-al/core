@@ -54,6 +54,7 @@ describe("givingYear", () => {
       ],
       NOW,
     );
+
     expect(summary).toEqual({
       currency: "USD",
       last12Cents: 30_000,
@@ -74,6 +75,7 @@ describe("givingYear", () => {
       ],
       NOW,
     );
+
     expect(summary.medianGiftCents).toBe(5_000);
     expect(
       givingYear([gift([2026, 2, 1], 2_000), gift([2026, 3, 1], 3_000)], NOW)
@@ -105,10 +107,12 @@ describe("one period everywhere", () => {
       gift([2025, 12, 2], 5_000), // the chart’s first month
       gift([2026, 11, 5], 10_000),
     ];
+
     const chartCents = monthlyYearOverYear(gifts, NOW).reduce(
       (total, month) => total + month.thisYearCents,
       0,
     );
+
     expect(givingYear(gifts, NOW).last12Cents).toBe(chartCents);
     expect(givingYear(gifts, NOW).last12Cents).toBe(15_000);
     const mix = givingMix(gifts, NOW);
@@ -130,6 +134,7 @@ describe("partnerRetention", () => {
       ],
       NOW,
     );
+
     expect(retention).toEqual({
       priorPartners: 2,
       retainedPartners: 1,
@@ -159,6 +164,7 @@ describe("monthlyYearOverYear", () => {
       ],
       NOW,
     );
+
     expect(months).toHaveLength(12);
     expect(months[0]).toEqual({
       key: "2025-12",

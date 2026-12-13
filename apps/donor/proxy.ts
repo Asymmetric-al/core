@@ -121,16 +121,23 @@ async function organizationName(request: NextRequest) {
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
     return answerProbe(request);
   }
+
   const resolved = resolvePublicSitePath(request.nextUrl.pathname);
+
   if (resolved === null) return organizationNameRefusal();
+
   if (isReservedPathInAnotherCase(resolved.pathname)) return frontNotFound();
+
   if (resolved.pathname === HOME_ALIAS_PATH) {
     if (resolved.transport !== "none") return frontNotFound();
     const host = publicRequestHost(request.headers);
+
     return host ? answerHomeAlias(request, host) : organizationNameRefusal();
   }
+
   const onPaths = isServeUnderPathsEnabled();
   const cleaned = withoutFrontHeaders(request, { stripForwardedHost: onPaths });
+
   if (
     (!isPolicyReportAddress(request) &&
       !isAnonymousDonorPath(resolved.pathname, GIVING_OPEN)) ||
@@ -139,6 +146,7 @@ async function organizationName(request: NextRequest) {
   ) {
     return organizationNameRefusal();
   }
+
   if (
     resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
     resolved.pathname === SITE_NOT_FOUND_ROUTE ||
@@ -148,18 +156,26 @@ async function organizationName(request: NextRequest) {
   ) {
     return frontNotFound();
   }
+
   if (resolved.pathname.startsWith(PUBLIC_MEDIA_PREFIX)) {
     return anonymousPassThrough(cleaned, resolved.pathname, "donor");
   }
+
   const host = publicRequestHost(request.headers);
+
   if (!host) return organizationNameRefusal();
+
   if (isPublicReleaseAdmissionOn()) {
     return admitOnOrganizationName(cleaned, host, resolved, onPaths);
   }
+
   if (isCatchAllOnlyPath(resolved.pathname)) return frontNotFound();
   const name = await lookUpVerifiedName(host, "website");
+
   if (name.kind === "unavailable") return verifiedNameUnavailable();
+
   if (name.kind !== "admitted") return frontNotFound();
+
   return anonymousPassThrough(
     cleaned,
     resolved.pathname,
@@ -186,11 +202,15 @@ function applicationNotFound(
   ) {
     return frontNotFound();
   }
+
   const headers = new Headers(
     withoutFrontHeaders(request, { stripForwardedHost: onPaths }).headers,
   );
+
   headers.delete(ROLE_CLASS_HEADER);
+
   for (const name of PAGE_SCOPE_HEADERS) headers.delete(name);
+
   return NextResponse.rewrite(new URL(DONOR_NOT_FOUND_ROUTE, request.url), {
     headers: { "cache-control": "no-store" },
     request: { headers },
@@ -199,6 +219,7 @@ function applicationNotFound(
 
 function refuseServiceWorker(request: NextRequest): NextResponse | null {
   if (!request.headers.has("service-worker")) return null;
+
   return new NextResponse(null, {
     status: 403,
     headers: {
@@ -217,10 +238,13 @@ function extractRawPathname(url: string | undefined): string | null {
   if (typeof url !== "string" || !url) return null;
   const withoutFragment = url.split("#", 1)[0] ?? "";
   const withoutQuery = withoutFragment.split("?", 1)[0] ?? "";
+
   if (withoutQuery.startsWith("/")) return withoutQuery;
   const schemeEnd = withoutQuery.indexOf("://");
+
   if (schemeEnd === -1) return null;
   const pathStart = withoutQuery.indexOf("/", schemeEnd + 3);
+
   return pathStart === -1 ? "/" : withoutQuery.slice(pathStart);
 }
 
@@ -236,18 +260,23 @@ function carriesInitUrl(meta: unknown): meta is { initURL: string } {
 function requestMetaInitUrl(request: NextRequest): string | null {
   if (!(REQUEST_META_SYMBOL in request)) return null;
   const meta = request[REQUEST_META_SYMBOL];
+
   return carriesInitUrl(meta) ? meta.initURL : null;
 }
 
 function rawCandidatePathnames(request: NextRequest): string[] {
   const candidates = [request.nextUrl.pathname];
   const fromUrl = extractRawPathname(request.url);
+
   if (fromUrl && !candidates.includes(fromUrl)) candidates.push(fromUrl);
   const initUrl = requestMetaInitUrl(request);
+
   if (initUrl !== null) {
     const fromInit = extractRawPathname(initUrl);
+
     if (fromInit && !candidates.includes(fromInit)) candidates.push(fromInit);
   }
+
   return candidates;
 }
 
@@ -268,30 +297,42 @@ function refuseNextTraversal(request: NextRequest): NextResponse | null {
       });
     }
   }
+
   return null;
 }
 
 export async function proxy(request: NextRequest) {
   const serviceWorkerRefusal = refuseServiceWorker(request);
+
   if (serviceWorkerRefusal) return serviceWorkerRefusal;
   const nextTraversalRefusal = refuseNextTraversal(request);
+
   if (nextTraversalRefusal) return nextTraversalRefusal;
+
   if (isOrganizationNameRequest(request, process.env)) {
     return organizationName(request);
   }
+
   const onPaths = isServeUnderPathsEnabled();
+
   if (onPaths) {
     const routed = await routeToDashboard(request, process.env);
+
     if (routed) return routed;
   }
+
   if (request.nextUrl.pathname === DOMAIN_PROBE_PATH) {
     return answerProbe(request);
   }
+
   const resolved = resolveDonorPath(request.nextUrl.pathname);
+
   if (resolved === null) return frontNotFound();
+
   if (resolved.pathname === HOME_ALIAS_PATH && resolved.transport === "none") {
     return homeRedirect(request);
   }
+
   if (
     resolved.pathname === DONOR_NOT_FOUND_ROUTE ||
     resolved.pathname === SITE_NOT_FOUND_ROUTE ||
@@ -300,6 +341,7 @@ export async function proxy(request: NextRequest) {
   ) {
     return applicationNotFound(request, resolved, onPaths);
   }
+
   return authProxy(
     withoutFrontHeaders(request, { stripForwardedHost: onPaths }),
   );

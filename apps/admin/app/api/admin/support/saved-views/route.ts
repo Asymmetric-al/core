@@ -13,6 +13,7 @@ export async function GET(request: Request) {
         supportHubOwnership.listSavedViews(context),
         supportHubOwnership.describeAccess(context),
       ]);
+
       return Response.json({ savedViews, access });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to list saved views.");
@@ -23,12 +24,15 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   return withSupportHubAccess(request, async (context) => {
     const body = await readJsonBody(request, saveSavedViewSchema);
+
     if (!body.ok) return body.response;
+
     try {
       const savedView = await supportHubOwnership.saveSavedView(
         context,
         body.body,
       );
+
       return Response.json({ savedView }, { status: 201 });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to save saved view.");

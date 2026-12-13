@@ -4,6 +4,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
+
 const read = (file: string) =>
   readFileSync(path.join(repoRoot, file), "utf8").replace(/\r\n/g, "\n");
 
@@ -26,6 +27,7 @@ function installedVersion(name: string) {
 
 function shippedSkills() {
   const skillsDir = path.join(repoRoot, installedRoot, "skills");
+
   return readdirSync(skillsDir)
     .filter((name) => existsSync(path.join(skillsDir, name, "SKILL.md")))
     .sort();
@@ -37,6 +39,7 @@ function routedSkills(router: string) {
       /node_modules\/@tanstack\/oracles\/skills\/([a-z0-9-]+)\/SKILL\.md/g,
     ),
   ].map((match) => match[1]);
+
   return [...new Set(names)].sort();
 }
 
@@ -77,9 +80,11 @@ describe("the oracles skill and the installed @tanstack/oracles release", () => 
 
   it("records the pinned release as the one its guidance was reviewed against", () => {
     const provenance = read(provenancePath);
+
     const recorded = /^npm_package: "(@tanstack\/oracles@[^"]+)"$/m.exec(
       provenance,
     )?.[1];
+
     expect(
       recorded,
       "an upgrade of the pin re-reads the installed skills and updates the provenance in the same change",
@@ -107,6 +112,7 @@ describe("the oracles skill and the installed @tanstack/oracles release", () => 
         named.length,
         `${file} points into the installed package`,
       ).toBeGreaterThan(0);
+
       for (const installed of named) {
         expect(
           existsSync(path.join(repoRoot, installed)),
@@ -119,9 +125,11 @@ describe("the oracles skill and the installed @tanstack/oracles release", () => 
   it("tells a checkout with no installed packages to install with the frozen lockfile before reading the installed guidance", () => {
     const router = read(routerPath);
     const install = router.indexOf("bun install --frozen-lockfile");
+
     const firstInstalledSkill = router.search(
       /node_modules\/@tanstack\/oracles\/skills\/[a-z0-9-]+\/SKILL\.md/,
     );
+
     expect(install).toBeGreaterThan(-1);
     expect(firstInstalledSkill).toBeGreaterThan(install);
   });
@@ -136,6 +144,7 @@ describe("the oracles skill and the installed @tanstack/oracles release", () => 
           "verify:oracles",
         ]),
       );
+
       for (const script of named) {
         expect(
           Object.hasOwn(manifest.scripts, script),

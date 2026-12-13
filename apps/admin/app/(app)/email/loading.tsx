@@ -1,4 +1,5 @@
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
+
 export default function Loading() {
   return (
     <div

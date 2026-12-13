@@ -3,12 +3,15 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ withEve: vi.fn((config) => config) }));
 
 vi.mock("@next/env", () => ({ loadEnvConfig: vi.fn() }));
+
 vi.mock("@payloadcms/next/withPayload", () => ({
   withPayload: (config: unknown) => config,
 }));
+
 vi.mock("@sentry/nextjs/config", () => ({
   withSentryConfig: (config: unknown) => config,
 }));
+
 vi.mock(
   "../../../apps/admin/node_modules/eve/dist/src/public/next/index.js",
   () => ({

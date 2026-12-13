@@ -24,6 +24,7 @@ vi.mock(
   "../../../scripts/archon-factory/pack/.shared/round.mjs",
   async (original) => {
     const actual = await original<Record<string, any>>();
+
     return {
       ...actual,
       openRound: () => state.round,
@@ -61,6 +62,7 @@ vi.mock(
 
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof FileSystem>();
+
   return {
     ...actual,
     readFileSync: (file: any, ...args: any[]) =>
@@ -97,6 +99,7 @@ function reviews(revision: string) {
     checks_run: [],
     limitations: [],
   };
+
   return Object.fromEntries(
     ["micaiah", "luke"].map((name) => [
       name,
@@ -119,6 +122,7 @@ beforeEach(() => {
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw EXIT;
   });
+
   const value = createAssignment({
     issue: 7,
     assignmentId: "A-7",
@@ -129,6 +133,7 @@ beforeEach(() => {
     endState: "PR_READY",
     now: "2026-11-12T00:00:00Z",
   });
+
   Object.assign(value, {
     status: "active",
     run: { id: "round-1", head: HEAD },
@@ -265,6 +270,7 @@ afterEach(() => {
 async function runScript(script: "feedback-facts" | "readiness") {
   vi.resetModules();
   state.output = null;
+
   try {
     if (script === "feedback-facts")
       await import("../../../scripts/archon-factory/pack/deliver/scripts/feedback-facts.ts");
@@ -273,7 +279,9 @@ async function runScript(script: "feedback-facts" | "readiness") {
   } catch (error) {
     if (error !== EXIT) throw error;
   }
+
   expect(state.output).not.toBeNull();
+
   return state.output;
 }
 
@@ -311,6 +319,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     "does not claim a later human merge after a known %s refusal (F3)",
     async (refusal) => {
       authorizeMerge();
+
       if (refusal === "throw")
         state.github.merge.mockRejectedValue(
           Object.assign(new Error("Protection refused merge"), {
@@ -345,6 +354,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     authorizeMerge();
     state.github.merge.mockImplementation(async () => {
       mergedPull();
+
       return { merged: true, sha: MERGE };
     });
     await runScript("feedback-facts");
@@ -394,6 +404,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       state.github.pull.mockRejectedValueOnce(
         new Error("Readback temporarily failed"),
       );
+
       return { merged: true, sha: MERGE };
     });
     await runScript("feedback-facts");
@@ -458,6 +469,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       authorizeMerge();
       state.github.merge.mockImplementation(async () => {
         mergedPull();
+
         return response;
       });
       await runScript("feedback-facts");
@@ -473,6 +485,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     authorizeMerge();
     state.github.merge.mockImplementation(async () => {
       mergedPull();
+
       return { merged: true, sha: MERGE };
     });
     await runScript("feedback-facts");
@@ -553,6 +566,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         outcome: "unknown",
       }),
     );
+
     const expectQueueRecovery = () => {
       const { recovery } = entries.readiness.blocked;
       expect(recovery).toContain("develop merge queue page");
@@ -560,6 +574,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       expect(recovery).toContain("add it with Merge when ready");
       expect(recovery).toContain("only after GitHub reports it merged");
     };
+
     await runScript("feedback-facts");
     expect(await runScript("readiness")).toMatchObject({ verdict: "BLOCKED" });
     expect(entries.readiness.blocked.code).toBe("merge-unconfirmed");
@@ -607,6 +622,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     state.github.merge.mockImplementation(async () => {
       mergedPull();
       pr.merge_commit_sha = "4".repeat(40);
+
       return { merged: true, sha: MERGE };
     });
     await runScript("feedback-facts");
@@ -653,8 +669,10 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
 
   it("carries the exact current reply into the implementation repair, not old context (F2)", async () => {
     threads[0].comments.nodes[0].body = "Obsolete allegation ".repeat(400);
+
     const current =
       "Fix the current tenant authorization bypass, not the earlier resolved claim.";
+
     threads[0].recent = {
       nodes: [{ id: "C51", author: { login: "reviewer" }, body: current }],
     };
@@ -749,6 +767,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
     }));
     const output = await runScript("feedback-facts");
     expect(output.dispose).toBe("yes");
+
     for (const live of threads)
       expect(output.samson_assignment).toContain(live.comments.nodes[1].body);
     expect(output.samson_assignment).not.toContain(
@@ -774,6 +793,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
         head: HEAD,
         lastComment: "C51",
       };
+
       if (scenario === "oversized")
         documents.get("core/issues/7/feedback").value.dispositions = {};
       const output = await runScript("feedback-facts");
@@ -810,26 +830,35 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       value.acceptance.revision = AFTER;
       value.reviews = reviews(AFTER);
       value.final.acceptanceRevision = AFTER;
+
       const disposition: any = {
         action: "fix-acceptance",
         head: HEAD,
         acceptanceRevision: BEFORE,
         lastComment: "C1",
       };
+
       if (scenario === "same-revision") disposition.acceptanceRevision = AFTER;
+
       if (scenario === "stale-micaiah")
         value.reviews.micaiah.acceptance = BEFORE;
+
       if (scenario === "stale-luke") value.reviews.luke.acceptance = BEFORE;
+
       if (scenario === "incomplete-final") value.final.taskStatus = "BLOCKED";
+
       if (scenario === "missing-original")
         delete disposition.acceptanceRevision;
+
       if (scenario === "unchanged-implementation")
         disposition.action = "fix-implementation";
+
       if (scenario === "carried-implementation") {
         disposition.action = "fix-implementation";
         disposition.head = BASE;
         value.final.carriedFrom = BASE;
       }
+
       documents.get("core/issues/7/feedback").value.dispositions.PRRT_1 =
         disposition;
       await runScript("feedback-facts");
@@ -854,13 +883,16 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       ],
     };
     expect(await runScript("readiness")).toMatchObject({ verdict: "REPAIR" });
+
     const disposition = documents.get("core/issues/7/feedback").value
       .dispositions.PRRT_1;
+
     expect(disposition).toMatchObject({
       head: HEAD,
       acceptanceRevision: BEFORE,
     });
     expect(repairRoute(entries.readiness.repair)).toBe("oracle");
+
     const oracle = afterDefinePlan({
       route: "oracle",
       planned: "yes",
@@ -871,6 +903,7 @@ describe("readiness callers at local GitHub and Archon boundaries", () => {
       testsChanged: false,
       implementationRepairs: 0,
     });
+
     expect(oracle).toMatchObject({ build: false, freeze: false });
     expect(repairRoute(oracle.repair)).toBe("review");
     const value = state.document.value;

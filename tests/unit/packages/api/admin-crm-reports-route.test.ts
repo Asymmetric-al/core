@@ -7,9 +7,11 @@ const { buildReport } = vi.hoisted(() => ({
 vi.mock("../../../../packages/api/src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
 }));
+
 vi.mock("../../../../packages/api/src/crm/auth/access", () => ({
   requireCrmAccess: () => ({ tenantId: "tenant-1", userId: "user-1" }),
 }));
+
 vi.mock("../../../../packages/api/src/admin/crm/reports/service", () => ({
   buildAdminCrmReport: buildReport,
 }));

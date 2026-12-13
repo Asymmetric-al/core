@@ -49,12 +49,16 @@ const sortableList = definePrimitive({
     options.value === undefined ? {} : { value: options.value },
   api: (context) => {
     const change = createChange(context);
+
     const label = (key: string) =>
       context.props<{ label?: string }>("row", key)?.label;
+
     const name = (key: string) => {
       const row = context.element("row", key);
+
       return label(key) ?? ((row && labelOf(row)) || key);
     };
+
     const reorder = createReorder(context, {
       slot: "row",
       key: "value",
@@ -62,27 +66,36 @@ const sortableList = definePrimitive({
       set: (value, details) => change("value", value, details),
       label,
     });
+
     // UI SDK puts a row picked up with the keyboard back only on Escape or
     // Tab. A press or focus elsewhere must too, or the list keeps showing an
     // order that is not its value and blocks pointer drags.
     const putBack = (event: Event) => {
       const draft = context.store.get().moving;
+
       if (!draft || draft.pointer) return;
       const handle = context.element("handle", draft.key);
+
       if (!(event.target instanceof Node && handle?.contains(event.target))) {
         reorder.cancel();
       }
     };
+
     let stopWatching: (() => void) | undefined;
+
     const unsubscribe = context.store.subscribe(() => {
       const draft = context.store.get().moving;
+
       if (!draft || draft.pointer) {
         stopWatching?.();
         stopWatching = undefined;
+
         return;
       }
+
       if (stopWatching) return;
       const doc = context.element("handle", draft.key)?.ownerDocument;
+
       if (!doc) return;
       doc.addEventListener("pointerdown", putBack, true);
       doc.addEventListener("focusin", putBack, true);
@@ -91,25 +104,30 @@ const sortableList = definePrimitive({
         doc.removeEventListener("focusin", putBack, true);
       };
     });
+
     context.onDestroy(() => {
       unsubscribe();
       stopWatching?.();
     });
+
     return {
       reorder,
       // An agent's arguments are unchecked JSON. A thrown error fails its step
       // with this message, where `false` would still report the step as done.
       move: (key: string, index: number) => {
         const order = reorder.order(context.store.get());
+
         if (!order.includes(key)) {
           const names = order.map((row) => JSON.stringify(name(row)));
           throw new Error(`No row "${key}". Rows: ${names.join(", ")}.`);
         }
+
         if (!Number.isInteger(index) || index < 0 || index >= order.length) {
           throw new Error(
             `Position must be a whole number from 0 to ${order.length - 1}.`,
           );
         }
+
         return reorder.move(key, index);
       },
       rows: () =>
@@ -211,6 +229,7 @@ export function SortableList({
     defaultValue,
     onValueChange,
   });
+
   return usePart(
     list,
     "root",
@@ -271,6 +290,7 @@ export function SortableListHandle({
       {...props}
       onKeyDown={(event) => {
         onKeyDown?.(event);
+
         // A Base UI dialog or sheet closes on Escape from its own React key
         // handler, which UI SDK cannot stop. While a row is picked up, Escape
         // only puts it back.

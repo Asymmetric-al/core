@@ -11,6 +11,7 @@ import {
 describe("PDF Studio DocRaptor server boundary", () => {
   it("does not require provider credentials when native production rendering is disabled", async () => {
     const runtime = resolvePdfStudioDocRaptorRuntime({});
+
     const client = await getPdfStudioDocRaptorClient({
       env: {},
     });
@@ -56,6 +57,7 @@ describe("PDF Studio DocRaptor server boundary", () => {
       ),
       "utf8",
     );
+
     const previewModule = await loadPdfStudioDocRaptorPreviewModule();
 
     expect(source).toContain('await import("@asym/docraptor-client")');

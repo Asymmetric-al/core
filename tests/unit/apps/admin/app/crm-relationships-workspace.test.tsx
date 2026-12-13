@@ -50,6 +50,7 @@ function makeRow(
   const number = String(index + 1).padStart(2, "0");
   const recordKind = overrides.recordKind ?? "person";
   const recordId = overrides.recordId ?? `donor-${number}`;
+
   return {
     id: `relationship-${number}`,
     recordKind,
@@ -160,6 +161,7 @@ describe("CRM relationships workspace", () => {
     HTMLElement.prototype,
     "clientHeight",
   );
+
   beforeAll(() => {
     Object.defineProperty(HTMLElement.prototype, "clientHeight", {
       configurable: true,
@@ -217,9 +219,11 @@ describe("CRM relationships workspace", () => {
   it("keeps 60% of the window for the list, not a five-row slot at 1024", () => {
     relationshipsHook.mockReturnValue(relationshipsState({ hasMore: true }));
     const { container } = render(<RelationshipsPage />);
+
     const viewport = container.querySelector<HTMLElement>(
       '[data-slot="data-grid-table-viewport"]',
     );
+
     expect(viewport?.getAttribute("style") ?? "").toContain("60dvh");
   });
 
@@ -228,9 +232,11 @@ describe("CRM relationships workspace", () => {
       relationshipsState({ isLoading: true, relationships: [], report: null }),
     );
     const { container, rerender } = render(<RelationshipsPage />);
+
     const viewport = container.querySelector<HTMLElement>(
       '[data-slot="data-grid-table-viewport"]',
     );
+
     expect(viewport?.style.height).toContain("60dvh");
     expect(screen.getByText("Loading relationships…")).toBeTruthy();
 
@@ -313,9 +319,11 @@ describe("CRM relationships workspace", () => {
       }),
     );
     render(<RelationshipsPage />);
+
     const link = screen.getByRole("link", {
       name: /^Northfield Community Bank/,
     });
+
     expect(link.getAttribute("href")).toBe("/crm?donor=donor-bank");
     // A name that leaves for the CRM record says so with an arrow, unlike
     // names that open a details dialog in place.
@@ -341,9 +349,11 @@ describe("CRM relationships workspace", () => {
       }),
     );
     render(<RelationshipsPage />);
+
     const link = screen.getByRole("link", {
       name: /^Okonjo Family Trust pledge/,
     });
+
     expect(link.getAttribute("href")).toBe("/crm?donor=donor-okonjo");
   });
 
@@ -441,9 +451,11 @@ describe("CRM relationships workspace", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Okonjo Family Trust pledge" }),
     );
+
     const dialog = await screen.findByRole("dialog", {
       name: "Okonjo Family Trust pledge",
     });
+
     expect(dialog.textContent).toContain("$5,000.00 quarterly");
     expect(dialog.textContent).toContain("Summary from Contributions");
     expect(dialog.textContent).toContain("Okonjo Family Trust");
@@ -486,9 +498,11 @@ describe("CRM relationships workspace", () => {
       );
       render(<RelationshipsPage />);
       const table = screen.getByRole("table");
+
       const headers = within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent?.trim());
+
       // A wide panel fills its width with the contact and commitment instead
       // of leaving a long empty stretch beside each name.
       expect(headers).toEqual(
@@ -542,9 +556,11 @@ describe("CRM relationships workspace", () => {
       );
       render(<RelationshipsPage />);
       const table = screen.getByRole("table");
+
       const headers = within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent?.trim());
+
       // Columns that would read "—" on nine rows in ten stay folded.
       expect(headers).not.toContain("Contact");
       expect(headers).not.toContain("Commitment");
@@ -565,6 +581,7 @@ describe("CRM relationships workspace", () => {
           primaryContactName: `Contact ${index}`,
           memberCount: 2,
         });
+
       relationshipsHook.mockReturnValue(
         relationshipsState({
           sorting: [{ id: "lastActivityAt", desc: true }],
@@ -572,9 +589,11 @@ describe("CRM relationships workspace", () => {
         }),
       );
       render(<RelationshipsPage />);
+
       const headers = within(screen.getByRole("table"))
         .getAllByRole("columnheader")
         .map((header) => header.textContent?.trim());
+
       expect(headers).toContain("Contact");
       expect(headers).not.toContain("Commitment");
     });
@@ -588,9 +607,11 @@ describe("CRM relationships workspace", () => {
       expect.arrayContaining(["opacity-0", "focus:opacity-100"]),
     );
     fireEvent.click(link);
+
     const first = document.querySelector<HTMLElement>(
       "[data-grid-row-primary]",
     );
+
     expect(first).toBeTruthy();
     expect(document.activeElement).toBe(first);
   });
@@ -625,9 +646,11 @@ describe("CRM relationships workspace", () => {
         }),
       );
       render(<RelationshipsPage />);
+
       const headers = within(screen.getByRole("table"))
         .getAllByRole("columnheader")
         .map((header) => header.textContent?.trim());
+
       expect(headers).toContain("Location");
       expect(headers).not.toContain("Contact");
       expect(headers).not.toContain("Commitment");
@@ -647,9 +670,11 @@ describe("CRM relationships workspace", () => {
 
     it("keeps Refresh and View on the search's row, so the toolbar takes two rows", () => {
       render(<RelationshipsPage />);
+
       const search = screen.getByRole("searchbox", {
         name: "Search CRM relationships",
       });
+
       const row = search.closest('[data-slot="crm-search-row"]');
       expect(row).toBeTruthy();
       expect(
@@ -687,9 +712,11 @@ describe("CRM relationships workspace", () => {
       );
       render(<RelationshipsPage />);
       const table = screen.getByRole("table");
+
       const headers = within(table)
         .getAllByRole("columnheader")
         .map((header) => header.textContent?.trim());
+
       expect(headers).toContain("Location");
       expect(headers).toContain("Last activity");
       expect(headers).not.toContain("Commitment");
@@ -714,9 +741,11 @@ describe("CRM relationships workspace", () => {
 
     it("keeps the four summary figures compact in the shared metric cards", () => {
       render(<RelationshipsPage />);
+
       const summary = screen.getByRole("region", {
         name: "Relationship summary",
       });
+
       // The shared MetricCard, so the totals read like every other module's.
       const cards = summary.querySelectorAll('[data-slot="metric-card"]');
       expect(
@@ -733,9 +762,11 @@ describe("CRM relationships workspace", () => {
       ]);
       // One row of four from 1024 up, so the list starts sooner there.
       expect(summary.className.split(" ")).toContain("lg:grid-cols-4");
+
       for (const figure of ["90", "$6,320.00", "6", "12"]) {
         expect(within(summary).getByText(figure)).toBeTruthy();
       }
+
       // The pledge count and the private-care caveat stay visible.
       for (const line of [
         "8 active pledges",
@@ -744,6 +775,7 @@ describe("CRM relationships workspace", () => {
         const element = within(summary).getByText(line);
         expect(element.className).not.toMatch(/sr-only|(^|\s)hidden/);
       }
+
       // Generic description lines are gone: they pushed the list down.
       expect(
         within(summary).queryByText(
@@ -754,17 +786,21 @@ describe("CRM relationships workspace", () => {
 
     it("gives every summary card a line from the data, compact on phones", () => {
       render(<RelationshipsPage />);
+
       const summary = screen.getByRole("region", {
         name: "Relationship summary",
       });
+
       const cards = Array.from(
         summary.querySelectorAll<HTMLElement>('[data-slot="metric-card"]'),
       );
+
       // Even cards: each says what its figure counts.
       for (const card of cards) {
         expect(card.querySelector('[data-slot="card-content"]')).not.toBeNull();
         expect(card.dataset.compact).toBe("phone");
       }
+
       // 46 people; 8 organizations and 6 churches.
       expect(
         within(summary).getByText("46 people, 14 churches and organizations"),
@@ -781,9 +817,11 @@ describe("CRM relationships workspace", () => {
         }),
       );
       render(<RelationshipsPage />);
+
       const summary = screen.getByRole("region", {
         name: "Relationship summary",
       });
+
       expect(within(summary).getByText("From Member Care")).toBeTruthy();
     });
 
@@ -830,10 +868,12 @@ describe("CRM relationships workspace", () => {
       render(<RelationshipsPage />);
       const list = screen.getByRole("list", { name: "CRM relationships" });
       const [person, pledge, household] = within(list).getAllByRole("listitem");
+
       for (const card of [person!, pledge!, household!]) {
         expect(card.textContent).not.toContain("Asym CRM");
         expect(card.textContent).not.toContain("CRM context");
       }
+
       expect(person!.textContent).toContain("Person");
       expect(
         within(person!)
@@ -864,13 +904,16 @@ describe("CRM relationships workspace", () => {
           updatedAt: "2026-10-28T12:00:00.000Z",
         }),
       ];
+
       relationshipsHook.mockReturnValue(
         relationshipsState({ relationships: rows }),
       );
       const view = render(<RelationshipsPage />);
+
       let card = within(
         screen.getByRole("list", { name: "CRM relationships" }),
       ).getAllByRole("listitem")[0]!;
+
       expect(card.textContent).toContain("Updated Oct 28, 2026");
 
       relationshipsHook.mockReturnValue(
@@ -890,14 +933,18 @@ describe("CRM relationships workspace", () => {
       const state = relationshipsState();
       relationshipsHook.mockReturnValue(state);
       render(<RelationshipsPage />);
+
       const sort = screen.getByRole("combobox", {
         name: "Sort relationships",
       });
+
       expect(sort.textContent).toContain("Updated: newest");
       fireEvent.click(sort);
+
       const option = await screen.findByRole("option", {
         name: "Last activity: newest",
       });
+
       fireEvent.pointerDown(option, { pointerType: "mouse" });
       fireEvent.click(option);
       expect(state.onSortingChange).toHaveBeenCalledWith([
@@ -914,15 +961,18 @@ describe("CRM relationships workspace", () => {
       relationshipsState({ isLoading: true, relationships: [], report: null }),
     );
     render(<RelationshipsPage />);
+
     const summary = screen.getByRole("region", {
       name: "Relationship summary",
     });
+
     expect(summary.textContent).not.toContain("$0.00");
     expect(summary.textContent).not.toMatch(/\b0\b/);
     expect(summary.getAttribute("aria-busy")).toBe("true");
     // The shared metric card owns the loading state.
     const cards = summary.querySelectorAll('[data-slot="metric-card"]');
     expect(cards).toHaveLength(4);
+
     for (const card of cards) {
       expect(card.getAttribute("data-state")).toBe("loading");
       expect(card.querySelector('[data-slot="card-content"]')).not.toBeNull();
@@ -938,16 +988,20 @@ describe("CRM relationships workspace", () => {
       }),
     );
     render(<RelationshipsPage />);
+
     const summary = screen.getByRole("region", {
       name: "Relationship summary",
     });
+
     expect(summary.textContent).not.toContain("$0.00");
     expect(summary.textContent).not.toMatch(/\b0\b/);
     const cards = summary.querySelectorAll('[data-slot="metric-card"]');
     expect(cards).toHaveLength(4);
+
     for (const card of cards) {
       expect(card.getAttribute("data-state")).toBe("unavailable");
     }
+
     expect(within(summary).getAllByText("Not available")).toHaveLength(4);
   });
 
@@ -961,17 +1015,23 @@ describe("CRM relationships workspace", () => {
       }),
     );
     render(<RelationshipsPage />);
+
     const summary = screen.getByRole("region", {
       name: "Relationship summary",
     });
+
     expect(summary.textContent).not.toContain("$0.00");
+
     const card = within(summary)
       .getByText("Monthly commitments")
       .closest('[data-slot="metric-card"]');
+
     expect(card?.getAttribute("data-state")).toBe("unavailable");
+
     const ready = summary.querySelectorAll(
       '[data-slot="metric-card"][data-state="ready"]',
     );
+
     expect(ready).toHaveLength(3);
   });
 
@@ -989,11 +1049,13 @@ describe("CRM relationships workspace", () => {
       }),
     );
     render(<RelationshipsPage />);
+
     const card = within(
       screen.getByRole("region", { name: "Relationship summary" }),
     )
       .getByText("Monthly commitments")
       .closest('[data-slot="metric-card"]');
+
     expect(card?.getAttribute("data-state")).toBe("ready");
     expect(card?.textContent).toContain("$0.00");
     expect(card?.textContent).toContain("0 active pledges");
@@ -1039,9 +1101,11 @@ describe("CRM relationships workspace", () => {
       }),
     );
     render(<RelationshipsPage />);
+
     const summary = screen.getByRole("region", {
       name: "Relationship summary",
     });
+
     expect(within(summary).getByText(/\$100\.00 \+ CA\$50\.00/)).toBeTruthy();
     expect(
       within(summary).getByText(
@@ -1078,6 +1142,7 @@ describe("CRM relationships workspace", () => {
       recordKind: "activity",
       sourceSystem: "Asym member care",
     });
+
     expect(crmRelationshipSource(row)).toBe("Member Care");
     expect(crmRelationshipAuthority(row)).toBe("Kept in Member Care");
   });

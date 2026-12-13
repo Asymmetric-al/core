@@ -48,33 +48,42 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "unset-missionary" }, loading: false }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: fixture.invalidate,
 }));
+
 vi.mock("@asym/database/own-api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/database/own-api")>()),
   ownApiFetch: (path: string, init?: RequestInit) =>
     globalThis.fetch(path, init),
 }));
+
 vi.mock("sonner", () => ({ toast: fixture.toast }));
+
 vi.mock("next/navigation", () => ({
   usePathname: () => "/donors",
   useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/donors-page-stats", () => ({
   DonorsPageStats: () => null,
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/donors-page-detail", () => ({
   DonorsPageDetail: () => null,
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/donors-page-dialogs", () => ({
   DonorsPageActivityDialogs: () => null,
 }));
+
 vi.mock(
   "../../../../apps/missionary/app/donors/open-partner-from-link",
   () => ({
@@ -112,13 +121,16 @@ const partner = {
 } as unknown as Donor;
 
 const seen = createRef<ReturnType<typeof useDonorsPageViewFields>>();
+
 function Probe() {
   const view = useDonorsPageViewFields();
   useImperativeHandle(seen, () => view, [view]);
+
   return null;
 }
 
 const client = new QueryClient();
+
 const page = (children: React.ReactNode) => (
   <QueryClientProvider client={client}>
     <DonorsPageViewProvider>
@@ -135,6 +147,7 @@ beforeEach(() => {
   fixture.updatedAt = 1;
   fixture.refetch.mockReset().mockImplementation(async () => {});
   fixture.invalidate.mockReset().mockImplementation(async () => {});
+
   for (const fn of Object.values(fixture.toast)) fn.mockReset();
   vi.stubGlobal("matchMedia", (query: string) => ({
     matches: query.includes("max-width"),
@@ -151,6 +164,7 @@ beforeEach(() => {
     vi.fn(async () => Response.json(NOT_SET_UP_BODY, { status: 409 })),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -180,10 +194,12 @@ describe("a write on Partners that meets the not-set-up answer (WP7 1d, issue 28
     fireEvent.change(screen.getByLabelText("Location"), {
       target: { value: "Fixture City" },
     });
+
     const add = screen.getByRole("button", {
       name: "Add Partner",
       exact: true,
     });
+
     await waitFor(() => expect(add.hasAttribute("disabled")).toBe(false));
     fireEvent.click(add);
     const notice = await screen.findByTestId("worker-record-not-set-up");

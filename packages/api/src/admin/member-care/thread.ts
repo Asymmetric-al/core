@@ -7,6 +7,7 @@ import { withOperation } from "../../shared/with-operation";
 export const POST = withOperation(
   async ({ auth, request, sessionClient }) => {
     const body = await readJsonBody(request, threadPostSchema);
+
     if (!body.ok) {
       return body.response;
     }
@@ -17,6 +18,7 @@ export const POST = withOperation(
         auth.tenantId,
         body.body,
       );
+
       return NextResponse.json(result, { status: 201 });
     } catch (error) {
       return toMutationErrorResponse(error, "Failed to create thread post.");

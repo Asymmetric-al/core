@@ -49,6 +49,7 @@ const owner = {
   tenantId: "tenant-one",
   contextId: "profile-one",
 };
+
 let draft: ReturnType<typeof useRetainedDraft<{ text: string }>>;
 
 function Editor() {
@@ -56,6 +57,7 @@ function Editor() {
   useLayoutEffect(() => {
     draft = currentDraft;
   }, [currentDraft]);
+
   return (
     <input
       aria-label="Draft"
@@ -64,6 +66,7 @@ function Editor() {
     />
   );
 }
+
 function View({
   route = 0,
   user = owner,
@@ -87,6 +90,7 @@ function View({
     </RetainedDraftProvider>
   );
 }
+
 function LocalEditor({
   mounted,
   effect,
@@ -96,13 +100,16 @@ function LocalEditor({
 }) {
   const [text, setText] = useState(() => {
     mounted();
+
     return "";
   });
+
   useEffect(effect, [effect]);
   const currentDraft = useRetainedDraft<{ text: string }>("local-editor");
   useLayoutEffect(() => {
     draft = currentDraft;
   }, [currentDraft]);
+
   return (
     <input
       aria-label="Local text"
@@ -111,12 +118,16 @@ function LocalEditor({
     />
   );
 }
+
 function beforeUnload() {
   const event = new Event("beforeunload", { cancelable: true });
   window.dispatchEvent(event);
+
   return event.defaultPrevented;
 }
+
 afterEach(cleanup);
+
 describe("provider-owned retained drafts", () => {
   // The page's tenant for drafts is the document scope (AL-2675); the
   // portal's published copy, RetainedDraftPageTenant, is gone (JB10). With a
@@ -134,9 +145,11 @@ describe("provider-owned retained drafts", () => {
     const mounted = vi.fn();
     const effect = vi.fn();
     const editor = <LocalEditor mounted={mounted} effect={effect} />;
+
     const view = render(
       <RetainedDraftProvider owner={null}>{editor}</RetainedDraftProvider>,
     );
+
     const input = screen.getByLabelText<HTMLInputElement>("Local text");
     input.focus();
     fireEvent.change(input, { target: { value: "Typed before resolution" } });
@@ -175,9 +188,11 @@ describe("provider-owned retained drafts", () => {
       const mounted = vi.fn();
       const effect = vi.fn();
       const editor = <LocalEditor mounted={mounted} effect={effect} />;
+
       const view = render(
         <RetainedDraftProvider owner={owner}>{editor}</RetainedDraftProvider>,
       );
+
       const input = screen.getByLabelText<HTMLInputElement>("Local text");
       fireEvent.change(input, {
         target: { value: "Private to original owner" },
@@ -217,9 +232,11 @@ describe("provider-owned retained drafts", () => {
         </DropdownMenuContent>
       </DropdownMenu>
     );
+
     const view = render(
       <RetainedDraftProvider owner={null}>{menu}</RetainedDraftProvider>,
     );
+
     const trigger = screen.getByRole("button", { name: "Account" });
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const item = await screen.findByRole("menuitem", { name: "Sign out" });
@@ -235,6 +252,7 @@ describe("provider-owned retained drafts", () => {
     fireEvent.change(screen.getByLabelText("Draft"), {
       target: { value: "Keep this" },
     });
+
     for (let route = 1; route <= 5; route += 1)
       view.rerender(<View route={route} />);
     expect(beforeUnload()).toBe(true);
@@ -443,10 +461,12 @@ describe("provider-owned retained drafts", () => {
   it("purges synchronously before the sign-out redirect (D-18, AL-2671 N6 PR 1: the server clears the HttpOnly cookie, so no browser clean-up follows)", async () => {
     render(<View />);
     act(() => draft.update({ text: "Private" }));
+
     const redirect = vi.fn(() => {
       expect(beforeUnload()).toBe(false);
       expect(draft.read()).toBeNull();
     });
+
     await act(async () => {
       await signOutClientSession({
         signOutOnServer: async () => ({ ok: true }),
@@ -462,6 +482,7 @@ describe("provider-owned retained drafts", () => {
     const view = render(<View />);
     let resolveSignOut!: (result: { ok: true }) => void;
     const redirect = vi.fn();
+
     const pending = signOutClientSession({
       signOutOnServer: () =>
         new Promise((resolve) => {
@@ -470,6 +491,7 @@ describe("provider-owned retained drafts", () => {
       redirect,
       logger: { warn: vi.fn() },
     });
+
     view.rerender(<View user={{ ...owner, userId: "new-user" }} />);
     act(() => draft.update({ text: "New owner" }));
     await act(async () => {
@@ -482,10 +504,12 @@ describe("provider-owned retained drafts", () => {
   it("lets a cleanup that owns nothing run without overruling an owner that changed during sign-out (WP6 rest, pull request 2, fix round F1)", async () => {
     const ownsNothing = vi.fn();
     const unregister = registerClientSessionCleanup(() => ownsNothing);
+
     try {
       const view = render(<View />);
       let resolveSignOut!: (result: { ok: true }) => void;
       const redirect = vi.fn();
+
       const pending = signOutClientSession({
         signOutOnServer: () =>
           new Promise((resolve) => {
@@ -494,6 +518,7 @@ describe("provider-owned retained drafts", () => {
         redirect,
         logger: { warn: vi.fn() },
       });
+
       view.rerender(<View user={{ ...owner, userId: "new-user" }} />);
       await act(async () => {
         resolveSignOut({ ok: true });

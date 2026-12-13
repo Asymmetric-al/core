@@ -35,6 +35,7 @@ const ROW = {
 };
 
 type HistoryClient = Pick<OperatorMfaClient, "rpc">;
+
 type RpcAnswer = Awaited<ReturnType<HistoryClient["rpc"]>>;
 
 function client(answer: () => Promise<RpcAnswer>) {
@@ -44,7 +45,9 @@ function client(answer: () => Promise<RpcAnswer>) {
       _args?: { p_limit: number },
     ) => answer(),
   );
+
   const history: HistoryClient = { rpc };
+
   return { rpc, client: history };
 }
 
@@ -59,10 +62,12 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       action: "retention.expire",
       created_at: "2026-11-26T10:00:00+00:00",
     };
+
     const { rpc, client: c } = client(async () => ({
       data: [ROW, older],
       error: null,
     }));
+
     const read = await readPlatformHistory(c);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith("platform_eve_history", { p_limit: 50 });
@@ -114,6 +119,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
         message: "platform: the caller is not a platform operator",
       },
     }));
+
     expect(await readPlatformHistory(c)).toEqual({ kind: "refused" });
   });
 
@@ -129,6 +135,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       async () => ({ data: [{ id: 7 }], error: null }),
       async () => ({ data: [{ ...ROW, created_at: null }], error: null }),
     ];
+
     for (const answer of answers) {
       const { client: c } = client(answer);
       expect(await readPlatformHistory(c)).toEqual({ kind: "failed" });
@@ -143,6 +150,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       ],
       error: null,
     }));
+
     expect(await readPlatformHistory(c)).toEqual({ kind: "failed" });
   });
 
@@ -158,6 +166,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       changeSummary: true,
       decisionSummary: true,
     };
+
     expect(Object.keys(PLATFORM_HISTORY_COLUMNS).sort()).toEqual(
       Object.keys(fields).sort(),
     );
@@ -172,6 +181,7 @@ describe("AL-2675 WP2c rest: the operator area's history with no organization", 
       changeSummary: "change_summary",
       decisionSummary: "decision_summary",
     });
+
     for (const column of Object.values(PLATFORM_HISTORY_COLUMNS))
       expect(ROW).toHaveProperty(column);
   });

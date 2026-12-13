@@ -60,6 +60,7 @@ export async function loadSupportTicketList(
 ): Promise<SupportHubReadModel> {
   const { supabase, tenantId } = await getSupportLoaderContext();
   const params = parseSupportTicketListParams(searchParams);
+
   const [model, tickets] = await Promise.all([
     getSupportMetadata(supabase, tenantId),
     listSupportTickets(supabase, tenantId, params),
@@ -75,6 +76,7 @@ export async function loadSupportTicketDetail(
   id: string,
 ): Promise<SupportTicketDetailReadModel> {
   const { supabase, tenantId } = await getSupportLoaderContext();
+
   const [model, ticket] = await Promise.all([
     getSupportMetadata(supabase, tenantId),
     getSupportTicket(supabase, tenantId, id),
@@ -92,11 +94,13 @@ export async function loadSupportTicketDetail(
 
 export async function loadSupportContacts(): Promise<SupportContact[]> {
   const { supabase, tenantId } = await getSupportLoaderContext();
+
   return listSupportContacts(supabase, tenantId);
 }
 
 export async function loadSupportTicketIntake() {
   const { supabase, tenantId } = await getSupportLoaderContext();
   const model = await getSupportMetadata(supabase, tenantId);
+
   return { contacts: model.contacts, queues: model.queues };
 }

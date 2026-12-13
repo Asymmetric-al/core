@@ -55,21 +55,25 @@ export function GridSortMenu<TData extends object>({
   sortLabel?: (columnId: string) => string | undefined;
 }) {
   const isMobile = useIsMobile();
+
   if (!isMobile) return null;
 
   const columns = table
     .getAllLeafColumns()
     .filter((column) => column.getCanSort() && column.getIsVisible());
+
   if (columns.length === 0) return null;
 
   const currentColumn = defaultSort?.active
     ? undefined
     : columns.find((column) => column.getIsSorted());
+
   const order = currentColumn
     ? currentColumn.getIsSorted() === "desc"
       ? ORDER_DESCENDING
       : ORDER_ASCENDING
     : "";
+
   const sortValue = currentColumn
     ? currentColumn.id
     : defaultSort?.active
@@ -112,8 +116,10 @@ export function GridSortMenu<TData extends object>({
             onValueChange={(id: string) => {
               if (id === DEFAULT_VALUE) {
                 table.setSorting([]);
+
                 return;
               }
+
               sortBy(id, order === ORDER_DESCENDING);
             }}
           >

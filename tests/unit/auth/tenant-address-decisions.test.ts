@@ -115,6 +115,7 @@ describe("decideTenantAddress (plan 5.1, 5.2; WP2 acceptance)", () => {
       assignment: asAssignment(DEV_B),
       prefix: `/${TB}`,
     });
+
     for (const subRole of ["development", "finance"] as const) {
       expect(
         decideTenantAddress({
@@ -217,10 +218,12 @@ describe("listAddressChoices", () => {
     const care = row(TA, "staff", "member_care");
     const fin = row(TA, "staff", "finance");
     const devB = row(TB, "staff", "development");
+
     const choices = listAddressChoices({
       assignments: live(care, devB, fin, row(TA, "donor")),
       roleClass: "staff",
     });
+
     expect(choices).toEqual([
       {
         tenantId: TA,

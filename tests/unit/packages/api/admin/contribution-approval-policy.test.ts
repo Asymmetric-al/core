@@ -33,6 +33,7 @@ describe("admin/contribution-operations/approval-policy", () => {
       suppressed_gates: ["amount_correction"],
       stronger_approval_categories: [],
     });
+
     expect(
       correctionRequiresApproval({
         actionType: "amount_correction",

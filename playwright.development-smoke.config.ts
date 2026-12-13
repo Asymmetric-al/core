@@ -51,6 +51,7 @@ export function buildVercelProtectionHeaders(
 
 function surfaceProject(name: `development-${SurfaceKey}`, key: SurfaceKey) {
   const baseURL = readEnv(SURFACE_ENV_KEYS[key].base);
+
   const extraHTTPHeaders = buildVercelProtectionHeaders(
     readEnv(SURFACE_ENV_KEYS[key].secret),
   );
@@ -69,9 +70,11 @@ function surfaceProject(name: `development-${SurfaceKey}`, key: SurfaceKey) {
 const requestedReportDirectory = resolve(
   readEnv("PLAYWRIGHT_REPORT_DIR") ?? "playwright-report/development-smoke",
 );
+
 const requestedOutputDirectory = resolve(
   readEnv("PLAYWRIGHT_OUTPUT_DIR") ?? "test-results",
 );
+
 // Validate before Playwright can clear its output directory during startup.
 const { reportDirectory, outputDirectories } = assertSmokeArtifactDirectories(
   requestedReportDirectory,

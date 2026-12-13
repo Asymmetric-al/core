@@ -28,8 +28,10 @@ export const GET = withOperation(
     if (error) throw toApiHttpError(error, error.message);
 
     const requestRows = (requests || []) as unknown as FollowerRequestRow[];
+
     const formattedRequests = requestRows.map((req) => {
       const requester = requesterOf(donorOfRequest(req));
+
       const donorName = requester.shown
         ? requester.donor?.name || "Unknown Donor"
         : ANONYMOUS_DONOR_LABEL;

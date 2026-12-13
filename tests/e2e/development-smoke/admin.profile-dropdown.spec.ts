@@ -78,6 +78,7 @@ test.describe("development-admin profile dropdown", () => {
     const profileButton = page.getByRole("button", {
       name: /open profile menu/i,
     });
+
     await profileButton.click();
 
     // Items from the original menu template must be absent.
@@ -95,9 +96,11 @@ test.describe("development-admin profile dropdown", () => {
     const administration = page.getByRole("menuitem", {
       name: /^administration$/i,
     });
+
     const staffDirectory = page.getByRole("menuitem", {
       name: /^members$/i,
     });
+
     const about = page.getByRole("menuitem", { name: /^about$/i });
     const logout = page.getByRole("menuitem", { name: /^sign out$/i });
 
@@ -132,11 +135,14 @@ test.describe("development-admin profile dropdown", () => {
     // redirected on this origin; never fetched from that host. `.invalid`
     // never resolves, so even a fault would reach no one.
     const origin = new URL(page.url()).origin;
+
     const crossing = await page.request.get(
       `${origin}${prefix}//example.invalid/latest/meta-data`,
       { maxRedirects: 0 },
     );
+
     const location = crossing.headers()["location"];
+
     if (location) {
       expect(crossing.status()).toBeGreaterThanOrEqual(300);
       expect(crossing.status()).toBeLessThan(400);

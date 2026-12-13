@@ -135,10 +135,15 @@ export function isBreakpoint(width: number, breakpoint: Breakpoint): boolean {
 
 export function getBreakpoint(width: number): Breakpoint | "xs" {
   if (width >= BREAKPOINTS["2xl"]) return "2xl";
+
   if (width >= BREAKPOINTS.xl) return "xl";
+
   if (width >= BREAKPOINTS.lg) return "lg";
+
   if (width >= BREAKPOINTS.md) return "md";
+
   if (width >= BREAKPOINTS.sm) return "sm";
+
   return "xs";
 }
 
@@ -154,6 +159,7 @@ export function fluidSize(
 ): string {
   const slope = (maxSize - minSize) / (maxVw - minVw);
   const yIntercept = minSize - slope * minVw;
+
   return `clamp(${minSize}px, ${yIntercept.toFixed(4)}px + ${(slope * 100).toFixed(4)}vw, ${maxSize}px)`;
 }
 

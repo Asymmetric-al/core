@@ -6,12 +6,15 @@ const { sendEmailMock, readTenantEmailSettingsMock } = vi.hoisted(() => ({
 }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
+
 vi.mock("../../../../../packages/api/src/email/settings-store", () => ({
   readTenantEmailSettings: readTenantEmailSettingsMock,
 }));
+
 vi.mock("../../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: vi.fn(() => "re_decrypted"),
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   logSystemAuditEvent: vi.fn().mockResolvedValue(undefined),
 }));
@@ -193,6 +196,7 @@ describe("AL-2681 WP8d PR 2: a legacy correction never chooses a closed or hidde
     state.funds = state.funds.map((fund) =>
       fund.id === FUND_CLOSED ? { ...fund, ...fundUnavailable } : fund,
     );
+
     return state;
   }
 

@@ -55,18 +55,22 @@ function getOverlappingVirtualizationOptions(
   if (virtualization.enabled != null && legacy.enabled != null) {
     overlaps.push("enabled");
   }
+
   if (virtualization.estimateSize != null && legacy.estimateSize != null) {
     overlaps.push("estimateSize");
   }
+
   if (virtualization.overscan != null && legacy.overscan != null) {
     overlaps.push("overscan");
   }
+
   if (
     virtualization.containerHeight != null &&
     legacy.containerHeight != null
   ) {
     overlaps.push("containerHeight");
   }
+
   if (virtualization.getItemKey != null && legacy.getItemKey != null) {
     overlaps.push("getItemKey");
   }
@@ -148,10 +152,12 @@ export function useDataTableVirtualization({
     () => resolveVirtualizationConfig(resolvedDefaults, virtualization, legacy),
     [resolvedDefaults, virtualization, legacy],
   );
+
   const overlappingOptions = React.useMemo(
     () => getOverlappingVirtualizationOptions(virtualization, legacy),
     [legacy, virtualization],
   );
+
   const warnedOverlapKeyRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
@@ -163,6 +169,7 @@ export function useDataTableVirtualization({
     }
 
     const overlapKey = overlappingOptions.join(",");
+
     if (warnedOverlapKeyRef.current === overlapKey) {
       return;
     }
@@ -186,9 +193,11 @@ export function useDataTableVirtualization({
   });
 
   const virtualItems = config.enabled ? virtualizer.getVirtualItems() : [];
+
   const totalSize = config.enabled
     ? virtualizer.getTotalSize()
     : count * config.estimateSize;
+
   const { paddingTop, paddingBottom } = getVirtualPadding(
     virtualItems,
     totalSize,

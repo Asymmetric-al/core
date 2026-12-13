@@ -23,16 +23,23 @@ export function inferE2EAuthSurfaceFromHost(
   host: string | null,
 ): E2EAuthAppSurface | null {
   if (!host) return null;
+
   const normalized = host
     .trim()
     .toLowerCase()
     .replace(/^\[(.*)\]$/, "$1");
+
   const portMatch = normalized.match(/:(\d+)$/);
+
   if (!portMatch) return null;
   const port = Number(portMatch[1]);
+
   if (port === 3000 || port === 3005) return "donor";
+
   if (port === 3030) return "admin";
+
   if (port === 4000) return "missionary";
+
   return null;
 }
 
@@ -41,12 +48,15 @@ export function getE2EAuthCookieNameForRequest(
 ): string | null {
   const url = new URL(request.url);
   let surface = inferE2EAuthSurfaceFromHost(url.host);
+
   if (!surface) {
     const env = process.env.ASYM_E2E_AUTH_SURFACE?.trim().toLowerCase();
+
     if (env === "donor" || env === "admin" || env === "missionary") {
       surface = env;
     }
   }
+
   return surface ? E2E_AUTH_COOKIE_NAMES[surface] : null;
 }
 
@@ -54,16 +64,22 @@ export function getE2EAuthCookieNameForProxyHost(
   hostHeader: string | null,
 ): string | null {
   const surface = inferE2EAuthSurfaceFromHost(hostHeader);
+
   if (surface) {
     return E2E_AUTH_COOKIE_NAMES[surface];
   }
+
   const env = process.env.ASYM_E2E_AUTH_SURFACE?.trim().toLowerCase();
+
   if (env === "donor" || env === "admin" || env === "missionary") {
     return E2E_AUTH_COOKIE_NAMES[env];
   }
+
   return null;
 }
+
 const E2E_AUTH_BYPASS_VALUES = new Set(["1", "true"]);
+
 const USER_ROLES: readonly UserRole[] = [
   "donor",
   "missionary",
@@ -71,6 +87,7 @@ const USER_ROLES: readonly UserRole[] = [
   "staff",
   "super_admin",
 ];
+
 const USER_ROLE_SET = new Set(USER_ROLES);
 
 const E2E_AUTH_TOKEN_TTL_SECONDS = 60 * 60;
@@ -95,6 +112,7 @@ export const E2E_BYPASS_ASSIGNMENT_ID = "00000000-0000-4000-8000-0000000e2e00";
 
 const CANONICAL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const MEMBERSHIP_ROLES: readonly MembershipRole[] = [
   "donor",
   "missionary",
@@ -103,24 +121,33 @@ const MEMBERSHIP_ROLES: readonly MembershipRole[] = [
 
 function parseE2EAuthMembership(raw: unknown): E2EAuthMembership | null {
   if (raw === null || typeof raw !== "object") return null;
+
   const { id, tenantId, role, staffRole, isTenantAdmin } = raw as Record<
     string,
     unknown
   >;
+
   if (typeof id !== "string" || !CANONICAL_UUID.test(id)) return null;
+
   if (typeof tenantId !== "string" || !CANONICAL_UUID.test(tenantId)) {
     return null;
   }
+
   if (!MEMBERSHIP_ROLES.includes(role as MembershipRole)) return null;
+
   if (
     staffRole !== null &&
     !STAFF_SUBROLES.includes(staffRole as StaffSubrole)
   ) {
     return null;
   }
+
   if ((role === "staff") !== (staffRole !== null)) return null;
+
   if (typeof isTenantAdmin !== "boolean") return null;
+
   if (isTenantAdmin && role !== "staff") return null;
+
   return {
     id,
     tenantId,
@@ -139,6 +166,7 @@ function impliedE2EAuthMembership(
 ): E2EAuthMembership | null {
   if (!isCanonicalE2EAuthTenantId(session.tenantId)) return null;
   const base = { id: E2E_BYPASS_ASSIGNMENT_ID, tenantId: session.tenantId };
+
   switch (session.role) {
     case "donor":
     case "missionary":
@@ -189,6 +217,7 @@ export function isE2EAuthBypassEnabled() {
   }
 
   const value = process.env.E2E_AUTH_BYPASS?.trim().toLowerCase();
+
   return value ? E2E_AUTH_BYPASS_VALUES.has(value) : false;
 }
 
@@ -199,10 +228,13 @@ const E2E_AUTH_DEV_FALLBACK_SECRET =
 
 function getE2EAuthSecret(): string | null {
   const explicit = process.env.E2E_AUTH_SECRET?.trim();
+
   if (explicit) return explicit;
+
   if (isNonConfidentialE2EDatasource(process.env.NEXT_PUBLIC_SUPABASE_URL)) {
     return E2E_AUTH_DEV_FALLBACK_SECRET;
   }
+
   return null;
 }
 
@@ -215,11 +247,13 @@ function isNonConfidentialE2EDatasource(
 ): boolean {
   if (!supabaseUrl) return true;
   let hostname: string;
+
   try {
     hostname = new URL(supabaseUrl).hostname.toLowerCase();
   } catch {
     return false;
   }
+
   return (
     isLoopbackDatasourceHostname(hostname) ||
     hostname === E2E_PLACEHOLDER_SUPABASE_HOST
@@ -228,9 +262,11 @@ function isNonConfidentialE2EDatasource(
 
 function bytesToBase64Url(bytes: Uint8Array): string {
   let binary = "";
+
   for (let i = 0; i < bytes.length; i += 1) {
     binary += String.fromCharCode(bytes[i]!);
   }
+
   return btoa(binary)
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
@@ -242,14 +278,17 @@ function base64UrlToBytes(value: string): Uint8Array<ArrayBuffer> {
   const pad = (4 - (base64.length % 4)) % 4;
   const binary = atob(base64 + "=".repeat(pad));
   const bytes = new Uint8Array(binary.length);
+
   for (let i = 0; i < binary.length; i += 1) {
     bytes[i] = binary.charCodeAt(i);
   }
+
   return bytes;
 }
 
 function utf8Bytes(input: string): Uint8Array<ArrayBuffer> {
   const encoded = new TextEncoder().encode(input);
+
   return new Uint8Array(encoded);
 }
 
@@ -278,11 +317,13 @@ async function signE2EAuthPayload(
   secret: string,
 ): Promise<string> {
   const key = await importE2EAuthKey(secret);
+
   const signature = await crypto.subtle.sign(
     "HMAC",
     key,
     utf8Bytes(payloadSegment),
   );
+
   return bytesToBase64Url(new Uint8Array(signature));
 }
 
@@ -292,6 +333,7 @@ async function verifyE2EAuthSignature(
   secret: string,
 ): Promise<boolean> {
   let signatureBytes: Uint8Array<ArrayBuffer>;
+
   try {
     signatureBytes = base64UrlToBytes(signatureSegment);
   } catch {
@@ -300,6 +342,7 @@ async function verifyE2EAuthSignature(
 
   try {
     const key = await importE2EAuthKey(secret);
+
     return await crypto.subtle.verify(
       "HMAC",
       key,
@@ -315,6 +358,7 @@ export async function createE2EAuthCookieValue(
   session: E2EAuthSession,
 ): Promise<string> {
   const secret = getE2EAuthSecret();
+
   if (!secret) {
     throw new Error(
       "E2E_AUTH_SECRET is not set; refusing to mint an unsigned E2E auth cookie.",
@@ -334,6 +378,7 @@ export async function createE2EAuthCookieValue(
 
   const payloadSegment = encodeBase64Url(JSON.stringify(payload));
   const signatureSegment = await signE2EAuthPayload(payloadSegment, secret);
+
   return `${payloadSegment}.${signatureSegment}`;
 }
 
@@ -343,11 +388,14 @@ export async function parseE2EAuthCookieValue(
   if (!value) return null;
 
   const secret = getE2EAuthSecret();
+
   if (!secret) return null;
 
   const segments = value.split(".");
+
   if (segments.length !== 2) return null;
   const [payloadSegment, signatureSegment] = segments;
+
   if (!payloadSegment || !signatureSegment) return null;
 
   const signatureValid = await verifyE2EAuthSignature(
@@ -355,9 +403,11 @@ export async function parseE2EAuthCookieValue(
     signatureSegment,
     secret,
   );
+
   if (!signatureValid) return null;
 
   let parsed: Partial<SignedE2EAuthPayload>;
+
   try {
     parsed = JSON.parse(
       decodeBase64Url(payloadSegment),
@@ -369,7 +419,9 @@ export async function parseE2EAuthCookieValue(
   if (typeof parsed.exp !== "number" || !Number.isFinite(parsed.exp)) {
     return null;
   }
+
   const nowSeconds = Math.floor(Date.now() / 1000);
+
   if (parsed.exp <= nowSeconds) {
     return null;
   }
@@ -391,11 +443,14 @@ export async function parseE2EAuthCookieValue(
         : undefined;
 
   let memberships: E2EAuthMembership[] | undefined;
+
   if (parsed.memberships !== undefined) {
     if (!Array.isArray(parsed.memberships)) return null;
     memberships = [];
+
     for (const raw of parsed.memberships as unknown[]) {
       const membership = parseE2EAuthMembership(raw);
+
       if (!membership) return null;
       memberships.push(membership);
     }
@@ -423,7 +478,9 @@ function isLoopbackDatasourceHostname(hostname: string): boolean {
     .trim()
     .toLowerCase()
     .replace(/^\[(.*)\]$/, "$1");
+
   if (E2E_BYPASS_LOOPBACK_HOSTNAMES.has(normalized)) return true;
+
   return normalized.endsWith(".local") || normalized.endsWith(".localhost");
 }
 
@@ -432,18 +489,23 @@ export function extractSupabaseProjectRef(
 ): string | null {
   if (!supabaseUrl) return null;
   let hostname: string;
+
   try {
     hostname = new URL(supabaseUrl).hostname.toLowerCase();
   } catch {
     return null;
   }
+
   const match = hostname.match(/^([a-z0-9-]+)\.supabase\.[a-z]{2,}$/);
+
   return match ? match[1]! : null;
 }
 
 function getAllowedE2EBypassDatasources(): Set<string> {
   const raw = process.env.E2E_AUTH_ALLOWED_SUPABASE_REFS;
+
   if (!raw) return new Set();
+
   return new Set(
     raw
       .split(",")
@@ -458,6 +520,7 @@ export function isSupabaseDatasourceAllowedForE2EBypass(
   if (!supabaseUrl) return true;
 
   let hostname: string;
+
   try {
     hostname = new URL(supabaseUrl).hostname.toLowerCase();
   } catch {
@@ -465,12 +528,15 @@ export function isSupabaseDatasourceAllowedForE2EBypass(
   }
 
   if (isLoopbackDatasourceHostname(hostname)) return true;
+
   if (hostname === E2E_PLACEHOLDER_SUPABASE_HOST) return true;
 
   const allowed = getAllowedE2EBypassDatasources();
+
   if (allowed.has(hostname)) return true;
 
   const ref = extractSupabaseProjectRef(supabaseUrl);
+
   return ref !== null && allowed.has(ref);
 }
 
@@ -479,9 +545,11 @@ export function assertSupabaseDatasourceAllowedForE2EBypass(
 ): void {
   if (isSupabaseDatasourceAllowedForE2EBypass(supabaseUrl)) return;
   let host = "<unparseable>";
+
   try {
     host = supabaseUrl ? new URL(supabaseUrl).host : "<unset>";
   } catch {}
+
   console.error(
     `[auth] E2E bypass blocked: Supabase datasource "${host}" is not in ` +
       `E2E_AUTH_ALLOWED_SUPABASE_REFS. Allowlist a non-production project ref/host ` +

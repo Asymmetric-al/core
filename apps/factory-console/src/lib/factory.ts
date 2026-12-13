@@ -18,7 +18,9 @@ export const ISSUE_STATUSES = [
   "BLOCKED",
   "stopped",
 ] as const;
+
 export const TERMINAL_STATUSES = ["PR_READY", "MERGED", "BLOCKED", "stopped"];
+
 export const ROUTES = [
   "initial",
   "repair",
@@ -27,6 +29,7 @@ export const ROUTES = [
   "feedback",
   "deliver",
 ] as const;
+
 export const CONTROLS = ["run", "hold", "stop"] as const;
 export const END_STATES = ["PR_READY", "MERGED"] as const;
 
@@ -39,7 +42,9 @@ const text = (max = 20_000) =>
     .transform((value) =>
       value.length > max ? `${value.slice(0, max)} [clipped]` : value,
     );
+
 const optionalText = (max = 20_000) => text(max).nullish();
+
 /** Keep the first `max` entries (or the last ones for append-only logs). */
 const list = <Item extends z.ZodType>(
   item: Item,
@@ -51,6 +56,7 @@ const list = <Item extends z.ZodType>(
     .transform((items) =>
       keep === "first" ? items.slice(0, max) : items.slice(-max),
     );
+
 const stringList = (max = 200) => list(text(4000), max);
 const count = z.number().int().nonnegative();
 
@@ -106,7 +112,9 @@ const allowProtectedSchema = z
       Object.entries(entries).flatMap(
         ([issue, grant]): [string, ProtectedGrant][] => {
           if (!/^[1-9][0-9]{0,7}$/.test(issue)) return [];
+
           if (grant === true) return [[issue, true]];
+
           if (
             Array.isArray(grant) &&
             grant.length > 0 &&
@@ -116,6 +124,7 @@ const allowProtectedSchema = z
             )
           )
             return [[issue, grant as string[]]];
+
           return [];
         },
       ),
@@ -585,20 +594,31 @@ export const attentionDocSchema = z.object({
 });
 
 export type FactoryDoc = z.infer<typeof factoryDocSchema>;
+
 export type ScopeDoc = z.infer<typeof scopeDocSchema>;
+
 export type WorkItem = z.infer<typeof workItemSchema>;
+
 export type FeedbackDoc = z.infer<typeof feedbackDocSchema>;
+
 export type SelectionDecision = z.infer<
   typeof selectionDocSchema
 >["decisions"][number];
+
 export type ChatDoc = z.infer<typeof chatDocSchema>;
+
 export type ChatMessage = ChatDoc["messages"][number];
+
 export type ProposedOperation = NonNullable<ChatMessage["operation"]>;
+
 export type AnalysisIndexEntry = z.infer<
   typeof analysisIndexSchema
 >["reports"][number];
+
 export type AnalysisReport = z.infer<typeof analysisReportSchema>;
+
 export type AttentionItem = z.infer<typeof attentionDocSchema>["items"][number];
+
 export type Lease = z.infer<typeof leaseSchema>;
 
 // ---------------------------------------------------------------------------
@@ -615,6 +635,7 @@ export const FACTORY_ACTIONS = [
   "hold-merge",
   "release-merge",
 ] as const;
+
 export const ISSUE_ACTIONS = [
   "hold",
   "release",
@@ -676,6 +697,7 @@ export const controlActionSchema = z.discriminatedUnion("kind", [
     })
     .strict(),
 ]);
+
 export type ControlAction = z.infer<typeof controlActionSchema>;
 
 export const DESTRUCTIVE: ReadonlySet<string> = new Set([
@@ -708,8 +730,10 @@ export function describeAction(action: ControlAction): string {
     case "issue":
       if (action.action === "adopt-policy")
         return `Move issue #${action.issue} to the installed release`;
+
       if (action.action === "recover-native")
         return `Clear the provider-fault hold on issue #${action.issue}`;
+
       return `${
         {
           hold: "Hold",

@@ -28,6 +28,7 @@ vi.mock("@asym/auth/auth-screen", () => ({
   }) => {
     state.visitor.push(params);
     const next = params.searchParams?.next;
+
     return { nextPath: typeof next === "string" ? next : null };
   },
 }));
@@ -40,6 +41,7 @@ vi.mock("@asym/ui/components/auth/LoginScreen", () => ({
   }) => {
     state.screen.push({ nextPath: props.nextPath, demoOnly: props.demoOnly });
     state.forgotPasswordHref.push(props.forgotPasswordHref);
+
     return null;
   },
 }));
@@ -62,11 +64,13 @@ async function render(next: string) {
   const element = (await LoginPage({
     searchParams: Promise.resolve({ next }),
   })) as unknown as Element;
+
   for (const child of element.props.children) {
     if (typeof child.type === "function") {
       (child.type as (props: unknown) => unknown)(child.props);
     }
   }
+
   return state.screen.at(-1)!;
 }
 

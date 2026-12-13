@@ -21,20 +21,24 @@ vi.mock("next/dynamic", () => ({
       return null;
     },
 }));
+
 vi.mock(
   "../../../../../../apps/missionary/app/feed/feed-follow-requests",
   () => ({ FollowerRequestsCard: () => null }),
 );
+
 // The page's state lives in this hook; a small stateful stand-in keeps the
 // real controls wired to state without loading the feed's data layer.
 vi.mock(
   "../../../../../../apps/missionary/app/feed/use-worker-feed-page-view",
   async () => {
     const { useState } = await import("react");
+
     return {
       useWorkerFeedPageView: () => {
         const [postType, setPostType] = useState("Update");
         const [activeTab, setActiveTab] = useState("published");
+
         return {
           canRead: true,
           canWrite: true,
@@ -97,6 +101,7 @@ afterEach(() => {
 
 function typeChips() {
   const group = screen.getByRole("group", { name: "Type of update" });
+
   return { group, chips: within(group).getAllByRole("button") };
 }
 
@@ -166,6 +171,7 @@ it("keeps the filled and outline button look on the type chips", () => {
   expect(chips[0]!.className).toMatch(/\bbg-primary\b/);
   expect(chips[1]!.className).toMatch(/\bbg-background\b/);
   expect(chips[1]!.className).not.toMatch(/\bbg-primary\b/);
+
   for (const chip of chips) {
     // None of the shared toggle's own colors leak onto the Button.
     expect(chip.className).not.toMatch(/data-pressed:|hover:bg-muted/);

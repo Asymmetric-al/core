@@ -5,9 +5,11 @@ import { renderDraftHook as renderHook } from "../../../../fixtures/retained-dra
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ refresh: vi.fn() }));
+
 vi.mock("@asym/database/hooks", () => ({
   refreshPendingFollowRequestCount: mocks.refresh,
 }));
+
 vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() },
 }));
@@ -42,10 +44,13 @@ beforeEach(() => {
   fetchMock.mockImplementation(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? "GET";
+
     if (url.startsWith("/api/posts?status=published"))
       return json(200, { posts: [published] });
+
     if (url.startsWith("/api/posts?status=draft"))
       return json(200, { posts: [] });
+
     if (url.startsWith("/api/follower-requests?"))
       return json(200, {
         requests: [
@@ -57,10 +62,13 @@ beforeEach(() => {
           },
         ],
       });
+
     if (url === "/api/posts" && method === "POST")
       return json(201, { post: { ...published, id: "post-2" } });
+
     if (url === "/api/posts/post-1" && method === "DELETE")
       return json(200, {});
+
     if (url === "/api/follower-requests/req-1") return json(200, {});
     throw new Error(`unexpected ${method} ${url}`);
   });
@@ -77,6 +85,7 @@ async function ready() {
   await waitFor(() =>
     expect(view.result.current.isLoadingRequests).toBe(false),
   );
+
   return view;
 }
 
@@ -92,9 +101,11 @@ describe("worker feed actions", () => {
     await act(async () => {
       await result.current.handlePost("published");
     });
+
     const call = fetchMock.mock.calls.find(
       ([url, init]) => url === "/api/posts" && init?.method === "POST",
     );
+
     expect(JSON.parse(String(call![1]!.body))).toMatchObject({
       title: "Water for every school",
       post_type: "Milestone",
@@ -135,8 +146,10 @@ describe("worker feed actions", () => {
 
   it("keeps the confirmation open while deleting and reports a failure in it", async () => {
     let respond = (_response: Response) => {};
+
     const deleteCalls = () =>
       fetchMock.mock.calls.filter(([, init]) => init?.method === "DELETE");
+
     const { result } = await ready();
     fetchMock.mockImplementationOnce(
       () =>
@@ -207,10 +220,13 @@ describe("worker feed actions", () => {
   it("keeps failed draft and request loads distinct from empty lists", async () => {
     fetchMock.mockImplementation(async (input) => {
       const url = String(input);
+
       if (url.startsWith("/api/posts?status=published"))
         return json(200, { posts: [] });
+
       if (url.startsWith("/api/posts?status=draft"))
         return json(500, { error: "down" });
+
       if (url.startsWith("/api/follower-requests?"))
         return json(500, { error: "down" });
       throw new Error(`unexpected ${url}`);

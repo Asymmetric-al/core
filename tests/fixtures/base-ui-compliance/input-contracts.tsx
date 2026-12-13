@@ -28,6 +28,7 @@ export function InputContracts() {
   const [code, setCode] = useState("");
   const [submitted, setSubmitted] = useState("");
   const [message, setMessage] = useState("Hello world");
+
   return (
     <section id="input-contracts" className="mt-8 flex max-w-xl flex-col gap-4">
       <h2>Input and editor contracts</h2>

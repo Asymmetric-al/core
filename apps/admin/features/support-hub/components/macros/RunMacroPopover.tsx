@@ -55,13 +55,18 @@ export function RunMacroPopover({
   const handleRun = async (macro: SupportMacro) => {
     if (!currentAgentId) {
       toast.error(SUPPORT_AGENT_SETUP_MESSAGE);
+
       return;
     }
+
     if (macroNeedsComposerInsert(macro) && !onCannedResponseInsert) {
       toast.error("Open the reply composer to insert canned responses.");
+
       return;
     }
+
     setBusyMacroId(macro.id);
+
     try {
       const result = await runMacro.mutateAsync({
         conversationId: conversation.id,
@@ -69,9 +74,11 @@ export function RunMacroPopover({
         authorAgentId: currentAgentId,
         onCannedResponseInsert,
       });
+
       const failed = result.outcomes.filter(
         (outcome) => outcome.status === "failed",
       );
+
       if (failed.length > 0) {
         toast.error(
           `Macro "${macro.name}" finished with ${failed.length} failed step(s).`,
@@ -79,6 +86,7 @@ export function RunMacroPopover({
       } else {
         toast.success(`Ran macro "${macro.name}".`);
       }
+
       onAfterRun?.();
     } catch (error) {
       toast.error(
@@ -107,12 +115,14 @@ export function RunMacroPopover({
         </AlertDescription>
       </Alert>
     );
+
   if (macroQuery.isLoading || !macroQuery.isReady)
     return (
       <p role="status" className="p-4 text-sm text-muted-foreground">
         Loading macros…
       </p>
     );
+
   if (macros.length === 0)
     return (
       <div className="p-4 text-sm">
@@ -125,6 +135,7 @@ export function RunMacroPopover({
         </Link>
       </div>
     );
+
   return (
     <Command>
       <CommandInput popoverChrome placeholder="Search macros..." />

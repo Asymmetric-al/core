@@ -32,6 +32,7 @@ export function PublicCmsPageMedia({
   cmsBaseUrl,
 }: PublicCmsPageMediaProps) {
   const blocks = readMediaBearingBlocks(layout, cmsBaseUrl);
+
   if (!blocks.length) {
     return null;
   }

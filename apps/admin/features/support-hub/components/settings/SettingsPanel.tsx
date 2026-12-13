@@ -29,6 +29,7 @@ export function SettingsPanel({
   className,
 }: SettingsPanelProps) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId} className={cn(className)}>
       <CardHeader className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">

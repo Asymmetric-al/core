@@ -68,6 +68,7 @@ export function deriveFundType(
   if (!fund) {
     return "general";
   }
+
   switch (fund.fund_kind) {
     case "organization":
     case "other":
@@ -82,15 +83,19 @@ export function deriveFundType(
     default:
       break;
   }
+
   if (fund.missionary_id) {
     return "missionary";
   }
+
   if (fund.start_date || fund.end_date) {
     return "campaign";
   }
+
   if ((fund.goal_amount ?? 0) > 0) {
     return "project";
   }
+
   return "general";
 }
 
@@ -145,6 +150,7 @@ export function buildContributionDesignationSet(
       const fund = allocation.fund_id
         ? (input.funds.get(allocation.fund_id) ?? null)
         : null;
+
       if (!allocation.fund_id) {
         issues.push(
           `Designation line ${allocation.id} has no fund; donor intent defaulted to ${SHARED_GENERAL_FUND_NAME}.`,
@@ -196,6 +202,7 @@ export function buildContributionDesignationSet(
     (total, line) => total + line.amountCents,
     0,
   );
+
   const reconcilesToGiftAmount =
     totalAmountCents === input.effectiveAmountCents;
 
@@ -222,6 +229,7 @@ export function summarizeContributionDesignationSet(
 ): SharedContributionDesignationSummary {
   if (set.lines.length === 1) {
     const line = set.lines[0]!;
+
     return {
       fundId: line.fundId,
       fundName: line.fundName,

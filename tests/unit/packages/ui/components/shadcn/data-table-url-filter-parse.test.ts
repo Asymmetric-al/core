@@ -27,6 +27,7 @@ describe("parseColumnFiltersFromUrlString", () => {
       { id: "status", value: "open" },
       { id: "role", value: ["a", "b"] },
     ]);
+
     expect(parseColumnFiltersFromUrlString(raw)).toEqual({
       ok: true,
       filters: [

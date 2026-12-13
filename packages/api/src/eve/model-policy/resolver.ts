@@ -43,14 +43,17 @@ export function resolveEveModelRole(input: {
   const subagentOverride = input.subagentName
     ? input.policy.policy.subagentOverrides[input.subagentName]
     : undefined;
+
   const roleName = subagentOverride?.role ?? input.requestedRole;
   const role = input.policy.policy.roles[roleName];
+
   if (!role) {
     return { allowed: false, reason: "role_missing" };
   }
 
   const baseBudget = { ...role.budget, ...subagentOverride?.budget };
   const now = input.now ?? new Date();
+
   const activeOverrides = (input.overrides ?? []).filter(
     (override) =>
       override.policyId === input.policy.id &&
@@ -59,6 +62,7 @@ export function resolveEveModelRole(input: {
         (override.scopeType === "subagent" &&
           override.scopeId === input.subagentName)),
   );
+
   const budget = addBudgetOverride(baseBudget, activeOverrides);
 
   if (input.usage.requestsInCurrentMinute >= budget.maxRequestsPerMinute) {
@@ -77,6 +81,7 @@ export function resolveEveModelRole(input: {
     input.governance.emergencyOff ||
     input.governance.killSwitchState.all_automation ||
     input.governance.killSwitchState.model_policy_changes;
+
   const selectedFallback = subagentOverride?.fallbackProviderId
     ? role.fallbacks.find(
         (fallback) =>

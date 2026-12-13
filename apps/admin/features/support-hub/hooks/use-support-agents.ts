@@ -26,6 +26,7 @@ export function useSupportAgents(): {
         .agents,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,
@@ -50,6 +51,7 @@ export function useSupportTeams(): {
         .teams,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,

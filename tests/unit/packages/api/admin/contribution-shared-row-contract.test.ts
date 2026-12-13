@@ -171,6 +171,7 @@ describe("admin/contribution-shared/row-contract", () => {
       ...base,
       donation: makeDonation({ refund_amount: 10_000 }),
     });
+
     expect(partial.refundState).toBe("partial_refund");
     expect(partial.refundedAmountCents).toBe(10_000);
 
@@ -178,6 +179,7 @@ describe("admin/contribution-shared/row-contract", () => {
       ...base,
       donation: makeDonation({ refund_amount: 25_000, status: "refunded" }),
     });
+
     expect(full.refundState).toBe("refunded");
     expect(full.paymentStatus).toBe("refunded");
 
@@ -185,6 +187,7 @@ describe("admin/contribution-shared/row-contract", () => {
       ...base,
       donation: makeDonation({ refund_amount: 25_000, status: "completed" }),
     });
+
     expect(fullyRefundedStaleStatus.refundState).toBe("refunded");
     expect(fullyRefundedStaleStatus.paymentStatus).toBe("refunded");
   });
@@ -206,6 +209,7 @@ describe("admin/contribution-shared/row-contract", () => {
         stagedGift: null,
         refundBasis: { originalAmountCents: 10_000 },
       });
+
       expect(row.refundState).toBe(refundState);
       expect(row.paymentStatus).toBe(paymentStatus);
       expect(row.amountCents).toBe(amount);
@@ -331,6 +335,7 @@ describe("admin/contribution-shared/row-contract", () => {
       ...base,
       amountNetOfRefunds: true,
     });
+
     expect(posted.amountNetOfRefunds).toBe(true);
     expect(posted.amountCents).toBe(6_500);
     expect(posted.refundedAmountCents).toBe(1_500);

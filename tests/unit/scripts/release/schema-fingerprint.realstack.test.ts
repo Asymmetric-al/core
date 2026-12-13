@@ -49,11 +49,13 @@ import { queryJson } from "../../../../scripts/release/lib/postgres.mjs";
 import { listSourceMigrations } from "../../../../scripts/release/migration-heads.mjs";
 
 const created: string[] = [];
+
 /** A throwaway role of review L4's cases; dropped once its databases are. */
 const FP_ROLE = "wp13r_fp_owner";
 let first = "";
 let second = "";
 const scratch = mkdtempSync(path.join(tmpdir(), "release-fingerprint-"));
+
 const harnessAdminUrl =
   process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL?.trim() ?? "";
 
@@ -68,6 +70,7 @@ function applyChain(url: string, args: string[] = []) {
       env: { ...process.env, DATABASE_URL: url },
     },
   );
+
   if (result.status !== 0) {
     throw new Error(`replay failed: ${result.stderr.slice(-2000)}`);
   }
@@ -77,19 +80,23 @@ function replay(label: string, args: string[] = []) {
   const db = createDatabase(label);
   created.push(db.name);
   applyChain(db.url, args);
+
   return db.url;
 }
 
 // One fresh replay with the hosted defaults, as the release job makes it,
 // shared by the suites below.
 let flagged = "";
+
 function flaggedReplay() {
   if (!flagged) flagged = replay("fp_hosted", ["--hosted-defaults"]);
+
   return flagged;
 }
 
 afterAll(() => {
   for (const name of created) dropDatabase(name);
+
   // The throwaway role of review L4's cases, once its databases are gone.
   if (adminDatabaseUrl)
     psql(adminDatabaseUrl, `DROP ROLE IF EXISTS ${FP_ROLE};`);
@@ -124,6 +131,7 @@ describe.skipIf(!adminDatabaseUrl)(
         db,
         "SELECT platform.record_migration_head('supabase', '20260101000000')",
       );
+
       for (const statement of [
         "DELETE FROM platform.migration_heads",
         "TRUNCATE platform.migration_heads",
@@ -132,6 +140,7 @@ describe.skipIf(!adminDatabaseUrl)(
           psql(db, `SET session_replication_role=replica; ${statement}`),
         ).toThrow(/migration heads cannot be removed/i);
       }
+
       expect(psql(db, "SELECT count(*) FROM platform.migration_heads")).toBe(
         "1",
       );
@@ -172,11 +181,13 @@ describe.skipIf(!adminDatabaseUrl)(
       const fileB = path.join(scratch, "b.json");
       writeFileSync(fileA, JSON.stringify(a));
       writeFileSync(fileB, JSON.stringify(b));
+
       const compare = spawnSync(
         process.execPath,
         ["scripts/release/schema-fingerprint.mjs", "compare", fileA, fileB],
         { encoding: "utf8", shell: false },
       );
+
       expect(compare.status).toBe(1);
       expect(compare.stdout).toContain(
         "column public.tenants.fingerprint_planted",
@@ -209,6 +220,7 @@ describe.skipIf(!adminDatabaseUrl)(
           adminDatabaseUrl,
           `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${FP_ROLE}') THEN CREATE ROLE ${FP_ROLE} NOLOGIN; END IF; END $$;`,
         );
+
         const pair = ["fp_role_a", "fp_role_b"].map((label) => {
           const db = createDatabase(label);
           created.push(db.name);
@@ -217,13 +229,17 @@ describe.skipIf(!adminDatabaseUrl)(
             `${readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf8")}
              CREATE SCHEMA IF NOT EXISTS fpcase;`,
           );
+
           return db;
         });
+
         psql(pair[1]!.url, plant);
+
         const diff = diffFingerprints(
           captureFingerprint({ databaseUrl: pair[0]!.url }),
           captureFingerprint({ databaseUrl: pair[1]!.url }),
         );
+
         expect([...diff.missing, ...diff.unexpected, ...diff.changed]).toEqual([
           key,
         ]);
@@ -238,16 +254,20 @@ describe.skipIf(!adminDatabaseUrl)(
           db.url,
           readFileSync("scripts/sql/supabase-compat-bootstrap.sql", "utf8"),
         );
+
         return db;
       });
+
       psql(
         pair[1]!.url,
         "ALTER DEFAULT PRIVILEGES FOR ROLE postgres GRANT SELECT ON TABLES TO anon;",
       );
+
       const diff = diffFingerprints(
         captureFingerprint({ databaseUrl: pair[0]!.url }),
         captureFingerprint({ databaseUrl: pair[1]!.url }),
       );
+
       expect(diff.equal).toBe(false);
       expect([...diff.missing, ...diff.unexpected, ...diff.changed]).toEqual([
         "default privileges postgres in every schema on tables",
@@ -306,11 +326,13 @@ describe.skipIf(!adminDatabaseUrl)(
           unexpected: diff.unexpected,
           changed: diff.changed,
         }).toEqual({ missing, unexpected: [], changed });
+
         if (field) {
           const read = (fingerprint: typeof expected) =>
             JSON.parse(
               new Map(fingerprint.entries).get(changed[0]!)!,
             ) as Record<string, unknown>;
+
           const before = read(expected);
           const after = read(actual);
           expect(after[field]).not.toEqual(before[field]);
@@ -405,15 +427,18 @@ function beyondAcl(
 ) {
   const ma = new Map(a.entries);
   const mb = new Map(b.entries);
+
   const strip = (def: string | undefined) => {
     try {
       const parsed = JSON.parse(def ?? "") as Record<string, unknown>;
       delete parsed.acl;
+
       return JSON.stringify(parsed);
     } catch {
       return def;
     }
   };
+
   return changed.filter((key) => strip(ma.get(key)) !== strip(mb.get(key)));
 }
 
@@ -441,10 +466,12 @@ describe.skipIf(!adminDatabaseUrl || !harnessAdminUrl)(
       const oldWay = captureFingerprint({ databaseUrl: plain });
       const before = diffFingerprints(oldWay, target);
       expect(before.equal).toBe(false);
+
       // Since review H1.4 the fingerprint holds postgres's default privileges,
       // which the plain replay lacks; everything else differs in access only.
       const objects = (keys: string[]) =>
         keys.filter((key) => !key.startsWith("default privileges "));
+
       expect(objects(before.missing)).toEqual([]);
       expect(objects(before.unexpected)).toEqual([]);
       expect(before.changed.length).toBeGreaterThan(0);
@@ -458,6 +485,7 @@ describe.skipIf(!adminDatabaseUrl || !harnessAdminUrl)(
     it("refuses an argument it does not know, rather than replaying without the defaults", () => {
       const db = createDatabase("fp_badarg");
       created.push(db.name);
+
       const result = spawnSync(
         process.execPath,
         ["scripts/verify/supabase-migrations.mjs", "--hosted-default"],
@@ -467,6 +495,7 @@ describe.skipIf(!adminDatabaseUrl || !harnessAdminUrl)(
           env: { ...process.env, DATABASE_URL: db.url },
         },
       );
+
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain("--hosted-default");
     });
@@ -582,10 +611,12 @@ describe.skipIf(!adminDatabaseUrl)(
       expect(psql(rebuilt, PUBLIC_DEFAULTS_SQL)).toBe(restored);
       // ...and applies the chain without the platform's defaults.
       applyChain(rebuilt);
+
       const diff = diffFingerprints(
         fresh,
         captureFingerprint({ databaseUrl: rebuilt }),
       );
+
       expect(
         diff.equal,
         formatFingerprintDiff(diff, {
@@ -612,6 +643,7 @@ describe.skipIf(!adminDatabaseUrl)(
       );
       const before = psql(db.url, PUBLIC_DEFAULTS_SQL);
       const root = mkdtempSync(path.join(tmpdir(), "defaults-root-"));
+
       try {
         mkdirSync(path.join(root, "scripts", "sql"), { recursive: true });
         writeFileSync(
@@ -630,6 +662,7 @@ describe.skipIf(!adminDatabaseUrl)(
       } finally {
         rmSync(root, { recursive: true, force: true });
       }
+
       expect(psql(db.url, PUBLIC_DEFAULTS_SQL)).toBe(before);
     });
 
@@ -664,6 +697,7 @@ describe.skipIf(!adminDatabaseUrl)(
         );
         psql(db.url, plant);
         const before = psql(db.url, POSTGRES_DEFAULTS_SQL);
+
         if (_case === "an empty global tables ACL")
           expect(before).toContain("/r={}");
         expect(() =>
@@ -700,16 +734,19 @@ describe.skipIf(!adminDatabaseUrl)(
   () => {
     const source = listSourceMigrations({ root: process.cwd() });
     const silent = () => {};
+
     const fixtures = (url: string) =>
       psql(
         url,
         "SELECT (SELECT count(*) FROM public.profiles), (SELECT count(*) FROM public.tenants), (SELECT count(*) FROM authz.memberships)",
       );
+
     const installLedger = (url: string) =>
       psql(
         url,
         `INSERT INTO supabase_migrations.schema_migrations(version) VALUES ${source.supabase.map((version) => `('${version}')`).join(",")} ON CONFLICT DO NOTHING`,
       );
+
     const migratePayload = (url: string) => {
       const result = spawnSync("bun", ["run", "cms:migrate"], {
         encoding: "utf8",
@@ -723,8 +760,10 @@ describe.skipIf(!adminDatabaseUrl)(
           NEXT_PUBLIC_SUPABASE_ANON_KEY: "fixture",
         },
       });
+
       expect(result.status, "local Payload replay").toBe(0);
     };
+
     let expected = "";
     beforeAll(() => {
       const url = replay("recovery_reference", ["--hosted-defaults"]);
@@ -743,6 +782,7 @@ describe.skipIf(!adminDatabaseUrl)(
         const url = replay("first_recovery", ["--hosted-defaults"]);
         installLedger(url);
         const password = () => randomBytes(32).toString("base64url");
+
         const env = {
           RELEASE_ENVIRONMENT: "production",
           RELEASE_ALLOW_LOOPBACK_DATABASE: "1",
@@ -752,33 +792,40 @@ describe.skipIf(!adminDatabaseUrl)(
           RELEASE_CMS_RUNTIME_PASSWORD: password(),
           RELEASE_SEED_LOGIN_PASSWORD: password(),
         };
+
         const settings = readReleaseSettings(env);
+
         if (open) restoreHostedDefaultPrivileges({ settings, log: silent });
         expect(fixtures(url)).toBe("0|1|0");
         expect(readReleaseHealth({ databaseUrl: url })).toEqual({
           environment: "disposable",
           heads: { supabase: null, payload: null },
         });
+
         const queryWithLocalRole = (request: {
           databaseUrl: string;
           sql: string;
           label?: string;
         }) => {
           const target = new URL(request.databaseUrl);
+
           if (
             target.username !== "cms_owner" &&
             target.username !== "cms_runtime"
           )
             return queryJson(request);
+
           return queryJson({
             ...request,
             databaseUrl: url,
             sql: `BEGIN;\nSET LOCAL ROLE ${target.username};\n${request.sql}\nCOMMIT;`,
           });
         };
+
         let seedEnabled = open;
         let ranPayload = false;
         const swept: string[] = [];
+
         const runCommand = (
           command: string,
           args: string[],
@@ -786,6 +833,7 @@ describe.skipIf(!adminDatabaseUrl)(
         ) => {
           if (command === "supabase" && args[0] === "--version")
             return { status: 0, stdout: pinnedSupabaseCliVersion() };
+
           if (
             command === "bun" &&
             args[0] === "scripts/cms/sweep-site-presentations.mjs"
@@ -794,6 +842,7 @@ describe.skipIf(!adminDatabaseUrl)(
               id: string;
               tenantId: string;
             }>;
+
             for (const site of sites) {
               psql(
                 url,
@@ -801,8 +850,10 @@ describe.skipIf(!adminDatabaseUrl)(
               );
               swept.push(site.id);
             }
+
             return { status: 0 };
           }
+
           if (
             command === "supabase" &&
             args[0] === "db" &&
@@ -811,12 +862,16 @@ describe.skipIf(!adminDatabaseUrl)(
             psql(url, HOSTED_RESET_SQL);
             applyChain(url);
             installLedger(url);
+
             if (seedEnabled)
               psql(url, readFileSync("supabase/seed.sql", "utf8"));
+
             return { status: 0 };
           }
+
           expect(command).toBe("bun");
           ranPayload = true;
+
           return spawnSync(command, args, {
             ...options,
             env: {
@@ -828,6 +883,7 @@ describe.skipIf(!adminDatabaseUrl)(
             },
           });
         };
+
         const retry = () =>
           rebuild({
             settings,
@@ -839,11 +895,13 @@ describe.skipIf(!adminDatabaseUrl)(
             runCommand,
             log: silent,
           });
+
         if (!seedEnabled) {
           await expect(retry()).rejects.toThrow(/seed.*before Payload/i);
           expect(ranPayload).toBe(false);
           seedEnabled = true;
         }
+
         await retry();
         const e = readSeedExpectations();
         expect(fixtures(url)).toBe(
@@ -859,6 +917,7 @@ describe.skipIf(!adminDatabaseUrl)(
         expect(() => preflight({ settings, log: silent })).toThrow(
           /no recorded head.*first-rebuild/s,
         );
+
         if (open) {
           psql(url, "CREATE TABLE public.leftover_for_gate(id integer)");
           expect(() =>
@@ -867,6 +926,7 @@ describe.skipIf(!adminDatabaseUrl)(
           psql(url, "DROP TABLE public.leftover_for_gate");
           await retry();
         }
+
         gates({ settings, replayFingerprintFile: expected, log: console.log });
         recordHeads({ settings, log: silent });
         expect(readReleaseHealth({ databaseUrl: url })?.heads).toEqual({

@@ -23,10 +23,12 @@ const signalOf = (person: string) => `session-of-${person}`;
  */
 
 const reloadDocument = vi.hoisted(() => vi.fn());
+
 vi.mock(
   "../../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument,
@@ -36,6 +38,7 @@ vi.mock(
 );
 
 const TENANT = "00000000-0000-0000-0000-000000000001";
+
 const SCOPE = {
   userId: "00000000-0000-4000-8000-0000000000a1",
   tenantId: TENANT,
@@ -43,6 +46,7 @@ const SCOPE = {
   addressPrefix: `/${TENANT}`,
   sessionSignal: signalOf("00000000-0000-4000-8000-0000000000a1"),
 };
+
 const PERSON_A = SCOPE.userId;
 const PERSON_B = "00000000-0000-4000-8000-0000000000b2";
 
@@ -51,6 +55,7 @@ const SIGNAL = "asym-session";
 
 function signInBrowserAs(userId: string | null) {
   document.cookie = `${SIGNAL}=; max-age=0; path=/`;
+
   if (userId === null) return;
   document.cookie = `${SIGNAL}=${signalOf(userId)}; path=/`;
 }
@@ -59,8 +64,10 @@ async function load() {
   vi.resetModules();
   const scope = await import("../../../../packages/database/document-scope");
   const ownApi = await import("../../../../packages/database/own-api");
+
   const claim =
     await import("../../../../packages/database/document-reload-claim");
+
   return { ...scope, ...ownApi, ...claim };
 }
 
@@ -71,6 +78,7 @@ async function expectRefusedInBrowser(response: Response) {
 }
 
 const fetchMock = vi.fn(async () => Response.json({}));
+
 function sent(call: number): Headers {
   return (fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1]
     .headers as Headers;
@@ -104,6 +112,7 @@ type ListenerCall = [
   EventListenerOrEventListenerObject,
   boolean | AddEventListenerOptions | undefined,
 ];
+
 let listenerSpies: Array<
   [EventTarget, { mock: { calls: unknown[][] }; mockRestore(): void }]
 > = [];
@@ -126,17 +135,22 @@ afterEach(() => {
     for (const [type, listener, options] of spy.mock.calls as ListenerCall[]) {
       target.removeEventListener(type, listener, options);
     }
+
     spy.mockRestore();
   }
+
   cleanup();
   vi.unstubAllGlobals();
   signInBrowserAs(null);
+
   // The real browser client of the Data API case may keep cookies of its own.
   for (const pair of document.cookie.split(";")) {
     const name = pair.trim().split("=")[0];
+
     if (name?.startsWith("sb-"))
       document.cookie = `${name}=; max-age=0; path=/`;
   }
+
   window.history.replaceState(null, "", "/");
 });
 
@@ -145,6 +159,7 @@ describe("a change of signed-in person", () => {
     const json = JSON.stringify({ access_token: "t", user: { id: PERSON_B } });
     document.cookie = `${SESSION_COOKIE}=base64-${Buffer.from(json).toString("base64url")}; path=/`;
     signInBrowserAs(PERSON_A);
+
     try {
       const mod = await load();
       await renderCarePage(mod);
@@ -286,6 +301,7 @@ describe("a refused assignment", () => {
         await mod.ownApiFetch("/api/admin/member-care/dashboard");
       });
     }
+
     expect(
       screen.getByText("care rows of the first organization"),
     ).toBeTruthy();
@@ -349,6 +365,7 @@ describe("the bounded reload", () => {
   // for ever (claim, reload, render, forget, refuse).
   it("render, refuse, reload, render, refuse: the second refusal does not reload", async () => {
     signInBrowserAs(PERSON_A);
+
     const refuse = async () =>
       Response.json(
         { error: "Unauthorized" },
@@ -385,6 +402,7 @@ describe("the bounded reload", () => {
 
   it("offers the way out when the reload has not happened after a while (Stop, offline)", async () => {
     vi.useFakeTimers();
+
     try {
       signInBrowserAs(PERSON_A);
       const mod = await load();
@@ -412,6 +430,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     async (owner) => {
       const { clearScopedBrowserStorage } =
         await import("../../../../packages/database/document-storage-cleanup");
+
       const slot = "asym.checkout.gift-key.v3:legacy";
       const payment = "asym.checkout.gift-payment.v2";
       const guest = "asym.checkout.gift-key.v3:guest-legacy";
@@ -546,11 +565,13 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
 
     signInBrowserAs(PERSON_A);
     const serverMod = await load();
+
     const serverMarkup = renderToString(
       <serverMod.SessionDocument signal={signalOf(PERSON_A)}>
         <main>choose organization</main>
       </serverMod.SessionDocument>,
     );
+
     expect(serverMarkup).toContain("<main>choose organization</main>");
 
     signInBrowserAs(null);
@@ -560,10 +581,13 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     document.body.appendChild(container);
 
     const onRecoverableError = vi.fn();
+
     const errorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     let root: ReturnType<typeof hydrateRoot> | null = null;
+
     try {
       await act(async () => {
         root = hydrateRoot(
@@ -576,9 +600,11 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
       });
 
       expect(onRecoverableError).not.toHaveBeenCalled();
+
       const hydrationErrors = errorSpy.mock.calls.filter((args) =>
         args.some((arg) => typeof arg === "string" && /hydrat/i.test(arg)),
       );
+
       expect(hydrationErrors).toEqual([]);
 
       expect(container.querySelector("main")).toBeNull();
@@ -679,9 +705,11 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
       .mockResolvedValue(
         new Response(JSON.stringify({ ok: true }), { status: 200 }),
       );
+
     vi.stubGlobal("fetch", fetchSpy);
 
     const serverMod = await load();
+
     function EffectfulChild({
       path,
       fetcher,
@@ -692,6 +720,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
       useEffect(() => {
         void fetcher(path, { method: "GET" });
       }, [fetcher, path]);
+
       return <main>Protected</main>;
     }
 
@@ -703,6 +732,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
         />
       </serverMod.SessionDocument>,
     );
+
     signInBrowserAs(null);
     const clientLost = await load();
     const containerLost = document.createElement("div");
@@ -710,6 +740,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     document.body.appendChild(containerLost);
     const onRecoverableLost = vi.fn();
     let rootLost: ReturnType<typeof hydrateRoot> | undefined;
+
     try {
       await act(async () => {
         rootLost = hydrateRoot(
@@ -733,6 +764,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
 
     fetchSpy.mockClear();
     const serverReplaced = await load();
+
     const htmlReplaced = renderToString(
       <serverReplaced.BrowserSessionDocument>
         <serverReplaced.SessionDocument signal={signalOf(PERSON_A)}>
@@ -743,6 +775,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
         </serverReplaced.SessionDocument>
       </serverReplaced.BrowserSessionDocument>,
     );
+
     signInBrowserAs(PERSON_B);
     const clientReplaced = await load();
     const containerReplaced = document.createElement("div");
@@ -750,6 +783,7 @@ describe("AL-2671 N6 part 3f: scope retirement clears scoped storage keys and Se
     document.body.appendChild(containerReplaced);
     const onRecoverableReplaced = vi.fn();
     let rootReplaced: ReturnType<typeof hydrateRoot> | undefined;
+
     try {
       await act(async () => {
         rootReplaced = hydrateRoot(
@@ -779,6 +813,7 @@ describe("AL-2671 N6 part 3f notes: retirement names the person who is leaving",
   const sigA = signalOf(PERSON_A);
   const sigB = signalOf(PERSON_B);
   const SCOPE_B = { ...SCOPE, userId: PERSON_B, sessionSignal: sigB };
+
   const giftKey = (owner: string) =>
     JSON.stringify({
       key: `gift-${owner}`,
@@ -803,6 +838,7 @@ describe("AL-2671 N6 part 3f notes: retirement names the person who is leaving",
     window.localStorage.setItem("asym.checkout.gift-key.v3:a", giftKey(sigA));
     window.localStorage.setItem("asym.checkout.gift-key.v3:b", giftKey(sigB));
   }
+
   const stored = (name: string) => window.localStorage.getItem(name);
 
   it("a scope rendered for the person who left, under a document bound to the live person, clears that person's saved state", async () => {
@@ -829,6 +865,7 @@ describe("AL-2671 N6 part 3f notes: retirement names the person who is leaving",
     seed();
     signInBrowserAs(PERSON_A);
     const mod = await load();
+
     const view = render(
       <mod.SessionDocument signal={sigA}>
         <p>page</p>
@@ -854,9 +891,11 @@ describe("AL-2671 N6 part 3f notes: retirement names the person who is leaving",
     signInBrowserAs(PERSON_A);
     const mod = await load();
     let show: (scope: typeof SCOPE_B) => void = () => undefined;
+
     function Pages() {
       const [scope, setScope] = useState<typeof SCOPE_B | null>(null);
       show = setScope;
+
       return scope ? (
         <mod.DocumentScopeProvider scope={scope}>
           <p>portal</p>
@@ -865,6 +904,7 @@ describe("AL-2671 N6 part 3f notes: retirement names the person who is leaving",
         <p>home</p>
       );
     }
+
     render(
       <mod.SessionDocument signal={sigA}>
         <Pages />

@@ -18,14 +18,18 @@ export {
 } from "../issue-2674/harness";
 
 export const MIG = "supabase/migrations";
+
 /** The WP2a migration whose name ends with `suffix`. */
 export function migration(suffix: string) {
   const name = readdirSync(MIG).find(
     (f) => /^\d{14}_/.test(f) && f.endsWith(`${suffix}.sql`),
   );
+
   if (!name) throw new Error(`no migration ends with ${suffix}.sql`);
+
   return `${MIG}/${name}`;
 }
+
 export const read = (file: string) =>
   existsSync(file) ? readFileSync(file, "utf8") : "";
 
@@ -42,6 +46,7 @@ export const DEMO_TENANT = "00000000-0000-0000-0000-000000000001";
  * - UB: finance staff in TB (mB).
  */
 export const USERS = ["UFC", "UADM", "UDEV", "UDON", "UREV", "UB"] as const;
+
 export const ROWS: [
   string,
   (typeof USERS)[number],
@@ -60,6 +65,7 @@ export const ROWS: [
   ["mRev", "UREV", "TA", "staff", "hr", false, false],
   ["mB", "UB", "TB", "staff", "finance", false, true],
 ];
+
 export const DISPLAY: Record<(typeof USERS)[number], string> = {
   UFC: "Avery Finance-Care",
   UADM: "Blair Admin",
@@ -71,8 +77,10 @@ export const DISPLAY: Record<(typeof USERS)[number], string> = {
 
 export function fixtureIds() {
   const id: Record<string, string> = {};
+
   for (const k of ["TA", "TB", ...USERS, ...ROWS.map((r) => r[0])])
     id[k] = randomUUID();
+
   return id;
 }
 
@@ -87,6 +95,7 @@ export function fixtureIds() {
 export function fixtureSql(id: Record<string, string>) {
   const q = (k: string) => `'${id[k]}'`;
   const users = USERS.map(q).join(", ");
+
   return `insert into public.tenants (id, name, slug) values (${q("TA")}, 'acc2675 A', 'acc2675-' || ${q("TA")}), (${q("TB")}, 'acc2675 B', 'acc2675-' || ${q("TB")});
     insert into auth.users (id) select unnest(array[${users}]::uuid[]);
     delete from authz.memberships where user_id = any(array[${users}]::uuid[]);

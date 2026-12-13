@@ -9,17 +9,20 @@ function browserPage(
 ) {
   const addCookies = vi.fn().mockResolvedValue(undefined);
   const route = vi.fn().mockResolvedValue(undefined);
+
   const post = vi.fn().mockResolvedValue({
     ok: () => true,
     status: () => 200,
     url: () => "http://127.0.0.1:3005/api/auth/demo-account",
     json: async () => answer,
   });
+
   const page = {
     request: { post },
     context: () => ({ addCookies }),
     route,
   } as unknown as Page;
+
   return { page, post, addCookies, route };
 }
 
@@ -70,11 +73,13 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     expect(fixture.route).toHaveBeenCalledTimes(1);
     const matches = fixture.route.mock.calls[0]![0] as (url: URL) => boolean;
     expect(typeof matches).toBe("function");
+
     for (const address of [
       "http://127.0.0.1:3005/api/auth/session",
       "http://127.0.0.1:3005/api/auth/session?profile=1",
     ])
       expect(matches(new URL(address)), address).toBe(true);
+
     for (const address of [
       "http://localhost:3005/api/auth/session",
       "http://127.0.0.1:3030/api/auth/session",
@@ -138,12 +143,14 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
     const sessionRoute = fixture.route.mock.calls[0]![1];
     const fulfill = vi.fn().mockResolvedValue(undefined);
     const abort = vi.fn().mockResolvedValue(undefined);
+
     const ask = (method: string, address: string) =>
       sessionRoute({
         request: () => ({ method: () => method, url: () => address }),
         fulfill,
         abort,
       });
+
     const user = {
       id: "e2e-donor-user",
       email: "hermetic-donor@example.test",
@@ -170,6 +177,7 @@ describe("installDemoSessionInBrowser hermetic client identity", () => {
       },
       headers: { "cache-control": "private, no-store" },
     });
+
     for (const method of ["POST", "PATCH", "DELETE"])
       await ask(method, "http://127.0.0.1:3005/api/auth/session");
     expect(abort).toHaveBeenCalledTimes(3);

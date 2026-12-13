@@ -19,6 +19,7 @@ const jobs = () => W.workflowJobs(doc(), CI);
 const job = () => jobs()[ID]!;
 const gate = () => jobs()["ci-gate"]!;
 const OUTCOMES = ["success", "failure", "skipped", "cancelled"];
+
 /** ci-gate `needs` and CI_RESULTS keys at 4e31ff33. */
 const BASE_KEYS: Record<string, string> = {
   ...{ plan: "compilation-plan", format: "format", integrity: "integrity" },
@@ -29,22 +30,30 @@ const BASE_KEYS: Record<string, string> = {
     build: "build",
   },
 };
+
 const res = (id: string) => `\${{ needs.${id}.result }}`;
 const forks = W.EVENT_SCENARIOS.filter((s) => s.fork);
+
 type R = Record<string, string>;
+
 const outs = (requested: string) => ({ "compilation-plan": { requested } });
+
 const runGate = (r: R, s: W.EventScenario, requested = "true") => {
   const results = W.buildNeedResultsForGateJob(gate(), r);
+
   return W.executeGateJob(gate(), { results, outputs: outs(requested) }, s);
 };
+
 /** The real `ci-gate` policy CLI (`--gate`) with a given CI_RESULTS. */
 const policyGate = (results: R, requested = "true") => {
   const env = { PATH: process.env.PATH, CI_BUILD_REQUESTED: requested };
   const argv = ["scripts/verify/ci-build-policy.mjs", "--gate"];
   const CI_RESULTS = JSON.stringify(results);
+
   return spawnSync(process.execPath, argv, { env: { ...env, CI_RESULTS } })
     .status;
 };
+
 const keys = [...Object.keys(BASE_KEYS), "acceptance"];
 const allOk: R = Object.fromEntries(keys.map((k) => [k, "success"]));
 
@@ -83,6 +92,7 @@ describe("#2153 criterion 2: acceptance-tests never concludes skipped", () => {
       const ctx = W.scenarioContext(s, {});
       const jobIf = W.ifExpression(job()) || undefined;
       expect(W.evaluateIfCondition(jobIf, ctx)).toBe(true);
+
       for (const step of W.allSteps(job())) {
         const id = W.stepIdentity(step);
         expect(W.evaluateIfCondition(step.if, ctx), id).toBe(true);
@@ -100,6 +110,7 @@ describe("#2153 criterion 4: hosted runner, no secrets/vars/permissions", () => 
     expect(W.referencesSecrets(job())).toBe(false);
     const forbidden = /\bvars\s*[.[]|github\s*\.\s*token|TURBO_/i;
     expect(JSON.stringify(job())).not.toMatch(forbidden);
+
     for (const key of "permissions environment container services".split(" ")) {
       expect(job()[key], key).toBeUndefined();
     }
@@ -107,6 +118,7 @@ describe("#2153 criterion 4: hosted runner, no secrets/vars/permissions", () => 
   it("every checkout sets persist-credentials: false", () => {
     const checkouts = W.checkoutSteps(job());
     expect(checkouts.length).toBeGreaterThan(0);
+
     for (const s of checkouts)
       expect(s.with?.["persist-credentials"]).toBe(false);
   });
@@ -114,6 +126,7 @@ describe("#2153 criterion 4: hosted runner, no secrets/vars/permissions", () => 
     const all = Object.entries(jobs());
     const self = all.filter(([, j]) => W.isSelfHostedJob(j)).map(([id]) => id);
     expect(self).toEqual([]);
+
     for (const id of ["build", "test-unit"]) {
       expect(jobs()[id], `required correctness job ${id}`).toBeDefined();
       expect(jobs()[id]!["runs-on"]).toBe("ubuntu-latest");
@@ -174,6 +187,7 @@ describe("#2153 criterion 6: fork-PR fail-closed behaviour unchanged", () => {
     "fork PRs (build/test-unit skipped, acceptance-tests success, requested=%s) fail the gate",
     (requested) => {
       expect(forks.length).toBeGreaterThan(0);
+
       for (const s of forks) {
         const r = { build: "skipped", "test-unit": "skipped", [ID]: "success" };
         const run = runGate(r, s, requested);

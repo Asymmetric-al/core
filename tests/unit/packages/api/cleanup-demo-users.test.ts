@@ -12,6 +12,7 @@ vi.mock("@asym/env", () => ({
 
 vi.mock("@asym/database/supabase/admin", () => {
   const LINKED_ID = "00000000-0000-4000-8000-0000000000c1";
+
   const query = (table: string) => {
     const q = {
       select: () => q,
@@ -32,8 +33,10 @@ vi.mock("@asym/database/supabase/admin", () => {
         }),
       in: () => Promise.resolve({ data: [], count: 0, error: null }),
     };
+
     return q;
   };
+
   return {
     getAdminClient: () => ({
       client: {
@@ -55,6 +58,7 @@ import { POST } from "../../../../packages/api/src/auth/cleanup-demo-users";
 
 const LINKED = "00000000-0000-4000-8000-0000000000c1";
 const UNLINKED = "00000000-0000-4000-8000-0000000000c2";
+
 const REFUSAL =
   'update or delete on table "users" violates foreign key constraint "account_links_user_id_fkey" on table "account_links"';
 

@@ -32,6 +32,7 @@ import {
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 let hydrated: Root | undefined;
+
 afterEach(async () => {
   cleanup();
   await act(async () => hydrated?.unmount());
@@ -93,14 +94,18 @@ function Fruit({
 
 const handle = (fruit: string) =>
   screen.getByRole("button", { name: `Reorder ${fruit}` });
+
 const row = (fruit: string) => handle(fruit).closest("li")!;
+
 const order = () =>
   screen
     .getAllByRole("listitem")
     .map((item) => item.querySelector(":scope > span")?.textContent);
+
 const press = (fruit: string, ...keys: string[]) => {
   for (const key of keys) fireEvent.keyDown(handle(fruit), { key });
 };
+
 const announced = () =>
   document.querySelector('[aria-live="assertive"]')?.textContent ?? "";
 
@@ -113,6 +118,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     expect(list.getAttribute("data-slot")).toBe("sortable-list");
     expect(list.getAttribute("aria-roledescription")).toBe("sortable list");
     expect(order()).toEqual(["Apple", "Pear", "Plum"]);
+
     for (const item of screen.getAllByRole("listitem")) {
       expect(item.tagName).toBe("LI");
       expect(item.getAttribute("data-slot")).toBe("sortable-list-row");
@@ -125,6 +131,7 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
       "Reorder Pear",
       "Reorder Plum",
     ]);
+
     for (const button of handles) {
       expect(button.getAttribute("data-slot")).toBe("sortable-list-handle");
       expect(button.getAttribute("type")).toBe("button");
@@ -133,9 +140,11 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
       expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
         "true",
       );
+
       const instructions = document.getElementById(
         button.getAttribute("aria-describedby")!,
       );
+
       expect(instructions?.hidden).toBe(true);
       expect(instructions?.textContent).toMatch(
         /Space or Enter.*arrow keys.*Escape/,
@@ -281,13 +290,16 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
 
   it("follows a controlling parent and shows nothing the parent did not accept", async () => {
     const onValueChange = vi.fn();
+
     function Controlled({ accept }: { accept: boolean }) {
       const [value, setValue] = useState(["apple", "pear", "plum"]);
+
       return (
         <Fruit
           value={value}
           onValueChange={(next, details) => {
             onValueChange(next, details);
+
             if (accept) setValue(next);
           }}
         />
@@ -444,9 +456,11 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
       { cwd: process.cwd(), encoding: "utf8" },
     ).trim();
     document.body.append(container);
+
     const serverHandle = container.querySelector<HTMLElement>(
       '[aria-label="Reorder Apple"]',
     );
+
     expect(serverHandle?.getAttribute("aria-pressed")).toBe("false");
     expect(
       Array.from(container.querySelectorAll("li > span")).map(
@@ -455,9 +469,11 @@ describe("SortableList (UI SDK reorder behavior, Maia styling)", () => {
     ).toEqual(["Apple", "Pear", "Plum"]);
 
     const errors: unknown[] = [];
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => {});
+
     await act(async () => {
       hydrated = hydrateRoot(
         container,

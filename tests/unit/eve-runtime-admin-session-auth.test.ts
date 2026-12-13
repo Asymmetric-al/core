@@ -12,11 +12,14 @@ import {
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -78,6 +81,7 @@ async function frontWrite(options: {
   headers?: Record<string, string>;
 }) {
   const stampOrigin = options.stampOrigin ?? FRONT;
+
   const stamp =
     options.stamp === undefined
       ? await signFrontStamp(
@@ -87,6 +91,7 @@ async function frontWrite(options: {
           options.issuedAt ?? Date.now(),
         )
       : options.stamp;
+
   return new Request(STAFF_SESSION_URL, {
     method: options.method ?? "POST",
     headers: {
@@ -133,6 +138,7 @@ describe("Eve runtime admin session auth", () => {
         cookie: "session=fixture",
       } as Record<string, string>,
     });
+
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
     });
@@ -163,10 +169,12 @@ describe("Eve runtime admin session auth", () => {
             },
           },
         );
+
         await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
           name: "ForbiddenError",
         });
       }
+
       expect(
         sessionOwnership.authorizeEveAdminRouteRequest,
       ).not.toHaveBeenCalled();
@@ -181,12 +189,15 @@ describe("Eve runtime admin session auth", () => {
         cookie: "session=fixture",
         "sec-fetch-site": "same-origin",
       });
+
       if (method === "POST")
         headers.set("content-type", "application/json; charset=utf-8");
+
       const request = new Request("https://admin.example.test/eve/v1/session", {
         method,
         headers,
       });
+
       sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
       await adminEveRouteAuth(request);
       expect(
@@ -397,6 +408,7 @@ describe("Human Eve sessions require the direct operations host and retain only 
       const key = stampKey();
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       vi.stubEnv("FRONT_STAMP_KEY", key);
+
       const request = new Request(STAFF_SESSION_URL, {
         method,
         headers: {
@@ -421,6 +433,7 @@ describe("Human Eve sessions require the direct operations host and retain only 
     const key = stampKey();
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     vi.stubEnv("FRONT_STAMP_KEY", key);
+
     const request = await frontWrite({
       key,
       stampOrigin: "https://charity.org",
@@ -439,11 +452,13 @@ describe("Human Eve sessions require the direct operations host and retain only 
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
     const key = stampKey();
     vi.stubEnv("FRONT_STAMP_KEY", key);
+
     const request = await frontWrite({
       key,
       stampOrigin: "https://app.asymmetric.al",
       origin: "https://app.asymmetric.al",
     });
+
     await expect(adminEveRouteAuth(request)).rejects.toMatchObject({
       name: "ForbiddenError",
     });
@@ -457,6 +472,7 @@ describe("Human Eve sessions require the direct operations host and retain only 
     const snapshot = { kind: "operator-snapshot" };
     sessionOwnership.authorizeEveAdminRouteRequest.mockResolvedValue({});
     sessionOwnership.toEveSessionAuthSnapshot.mockReturnValue(snapshot);
+
     const request = new Request("https://admin.example.test/eve/v1/session", {
       method: "POST",
       body: WRITE_BODY,
@@ -477,8 +493,10 @@ describe("Human Eve sessions require the direct operations host and retain only 
     expect(
       sessionOwnership.authorizeEveAdminRouteRequest,
     ).toHaveBeenCalledTimes(1);
+
     const forwarded = sessionOwnership.authorizeEveAdminRouteRequest.mock
       .calls[0]![0] as Request;
+
     expect(forwarded.headers.has(FRONT_ORIGIN_HEADER)).toBe(false);
     expect(forwarded.headers.has(FRONT_STAMP_HEADER)).toBe(false);
     expect(forwarded.headers.has("x-asym-role-class")).toBe(false);

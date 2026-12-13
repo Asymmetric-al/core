@@ -79,12 +79,15 @@ async function finishInboundDispatch(
       p_error_message: params.errorMessage,
     },
   );
+
   if (error) {
     console.warn("[support-hub] inbound_dispatch_finish_failed", {
       code: error.code ?? "unknown",
     });
+
     return { payload: null, failed: true };
   }
+
   return {
     payload: (data ?? null) as FinishDispatchPayload | null,
     failed: false,
@@ -110,6 +113,7 @@ async function deliverInboundDispatch(
         errorMessage: null,
       });
     }
+
     return "dead_letter";
   }
 
@@ -125,12 +129,14 @@ async function deliverInboundDispatch(
         errorMessage: null,
       });
     }
+
     return "already_dispatched";
   }
 
   let dispatched = false;
   let errorCode: string | null = null;
   let errorMessage: string | null = null;
+
   try {
     const result = await dispatchWorkflowEvent({
       name: row.workflow_name,
@@ -144,7 +150,9 @@ async function deliverInboundDispatch(
         context: row.context ?? {},
       },
     });
+
     dispatched = result.dispatched;
+
     if (!dispatched) {
       errorCode = "workflow_dispatch_failed";
       errorMessage = "workflow dispatch failed";
@@ -167,6 +175,7 @@ async function deliverInboundDispatch(
         errorMessage: null,
       });
     }
+
     return "dispatched";
   }
 
@@ -179,14 +188,18 @@ async function deliverInboundDispatch(
     errorCode,
     errorMessage,
   });
+
   const resultingStatus =
     finished.payload?.status ?? finished.payload?.request?.status;
+
   if (resultingStatus === "dead_letter") {
     return "dead_letter";
   }
+
   if (resultingStatus === "dispatched") {
     return "already_dispatched";
   }
+
   return "queued_for_recovery";
 }
 
@@ -201,6 +214,7 @@ export const POST = withOperation(
     const ctx = auth as AuthenticatedContext;
 
     const parsed = retryRequestSchema.safeParse(await ensureJsonBody(request));
+
     if (!parsed.success) {
       return NextResponse.json(
         { error: "Invalid retry request." },
@@ -216,6 +230,7 @@ export const POST = withOperation(
         p_kind: parsed.data.kind,
       },
     );
+
     if (error) {
       if (error.code === "P0002") {
         return NextResponse.json(
@@ -223,9 +238,11 @@ export const POST = withOperation(
           { status: 404 },
         );
       }
+
       if (error.code === "42501") {
         throw new ApiHttpError(403, "Forbidden");
       }
+
       return NextResponse.json(
         { error: "Inbound retry failed." },
         { status: 500 },
@@ -233,12 +250,14 @@ export const POST = withOperation(
     }
 
     const payload = (data ?? { status: "not_found" }) as RetryCommandPayload;
+
     if (payload.status === "not_found") {
       return NextResponse.json(
         { error: "Inbound email not found." },
         { status: 404 },
       );
     }
+
     if (payload.status === "dead_letter") {
       return NextResponse.json(
         {
@@ -249,6 +268,7 @@ export const POST = withOperation(
         { status: 409 },
       );
     }
+
     if (payload.status !== "retry_dispatched" || !payload.request) {
       return NextResponse.json({
         status: payload.status,

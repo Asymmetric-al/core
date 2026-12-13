@@ -65,10 +65,13 @@ export function assertContributionActionPermission(
     actionType,
     options,
   );
+
   const actorCapabilities = resolveContributionCapabilities(auth);
+
   const requiresEveryCapability =
     isProviderGranularContributionAction(actionType) &&
     options.mode === "request";
+
   const hasRequiredCapabilities = requiresEveryCapability
     ? requiredCapabilities.every((capability) =>
         actorCapabilities.includes(capability),

@@ -40,7 +40,9 @@ function approvalByRole(
   role: string,
 ): CharterApproval {
   const match = input.approvals.find((entry) => entry.role === role);
+
   if (!match) throw new Error(`Missing fixture approval for ${role}`);
+
   return match;
 }
 
@@ -64,6 +66,7 @@ describe("renderer qualification timestamp and approval contract", () => {
     ["held_back_seal.access_log.0", "access"],
   ] as const)("rejects a zone-less %s timestamp", (expectedPath, field) => {
     const input = buildFixtureContestInput();
+
     if (field === "seal") {
       input.held_back_seal.sealed_at = "2026-07-22T11:00:00";
     } else {

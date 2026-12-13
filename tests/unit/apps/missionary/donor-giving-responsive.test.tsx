@@ -35,6 +35,7 @@ vi.mock("@asym/database/hooks", () => ({
     loadMore: async () => {},
   }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({
     profile: { id: "giving-fixture-missionary" },
@@ -43,17 +44,20 @@ vi.mock("@asym/lib/hooks", () => ({
   // Mirror the real hook against the per-test matchMedia stub below.
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
+
 // jsdom has no scrollIntoView; the stacked layout scrolls the opened partner
 // into view in real browsers.
 if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: async () => {},
 }));
 
 function SelectPartner() {
   const view = useDonorsPageViewFields();
+
   return (
     <button onClick={() => view.donors.selectById("giving-fixture-partner")}>
       Select giving fixture partner
@@ -236,11 +240,13 @@ it("reveals keyboard-focused detail tabs within their horizontal rail without mo
   const recurring = screen.getByRole("tab", { name: "Recurring" });
   const overview = screen.getByRole("tab", { name: "Overview" });
   fireEvent.click(giving);
+
   // The rail is the shared ScrollArea viewport; its edge fade shows that
   // clipped tabs (Giving at 390px) can be scrolled into view.
   const rail = screen
     .getByRole("tablist")
     .closest<HTMLElement>('[data-slot="scroll-area-viewport"]')!;
+
   expect(rail).toBeTruthy();
   expect(rail.className).toContain("scroll-fade-x");
   // The browser-reproduced narrow rail clips 14px of Giving before focus.

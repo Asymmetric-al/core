@@ -32,6 +32,7 @@ beforeEach(() => {
         init?.method === "POST"
       )
         return passwordRoute(JSON.parse(String(init.body)));
+
       if (
         String(input).endsWith("/api/auth/recovery") &&
         init?.method === "POST"
@@ -41,6 +42,7 @@ beforeEach(() => {
     }),
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
@@ -67,15 +69,18 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
     const heading = await screen.findByRole("heading", {
       name: "Check your email",
     });
+
     expect(document.activeElement).toBe(heading);
     expect(screen.getByRole("status").textContent).toContain("ada@example.com");
     expect(screen.queryByRole("textbox", { name: "Email" })).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: "Request another link" }),
     );
+
     const email = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Email",
     });
+
     expect(document.activeElement).toBe(email);
     expect(email.value).toBe("ada@example.com");
     expect(recoveryRoute).toHaveBeenCalledTimes(1);
@@ -145,14 +150,18 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
     );
     render(<ForgotPasswordScreen />);
     type("Email", "ada@example.com");
+
     const form = screen
       .getByRole("button", { name: "Send reset link" })
       .closest("form") as HTMLFormElement;
+
     fireEvent.submit(form);
     fireEvent.submit(form);
+
     const pendingButton = screen.getByRole("button", {
       name: "Send reset link",
     });
+
     expect(pendingButton.hasAttribute("disabled")).toBe(true);
     const back = screen.getByRole("link", { name: "Back to sign in" });
     back.focus();
@@ -181,9 +190,11 @@ describe("asking for a reset link, with the switch off: Core's route and its mai
         <ForgotPasswordScreen />
       </>,
     );
+
     const form = screen
       .getByRole("button", { name: "Send reset link" })
       .closest("form") as HTMLFormElement;
+
     const label = form.querySelector("label") as HTMLLabelElement;
     const input = form.querySelector('input[type="email"]') as HTMLInputElement;
 
@@ -241,6 +252,7 @@ describe("asking for a reset link on the organization's name, with the switch on
   it("says so when the organization cannot send email, in the route's words", async () => {
     const error =
       "This organization can’t send email right now, so we couldn’t send a reset link. Ask the organization for help.";
+
     recoveryRoute.mockResolvedValue(
       Response.json(
         { ok: false, code: "RECOVERY_MAIL_UNAVAILABLE", error },
@@ -293,6 +305,7 @@ describe("choosing a new password", () => {
       configurable: true,
       value: { ...original, reload },
     });
+
     try {
       render(<ResetPasswordScreen appId="donor" recovery="unavailable" />);
       fireEvent.click(screen.getByRole("button", { name: "Try again" }));
@@ -386,6 +399,7 @@ describe("choosing a new password", () => {
   describe("the words after a save was sent (N4 closing round, J5)", () => {
     const UNCONFIRMED =
       "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.";
+
     const NOT_SAVED =
       "Your new password wasn’t saved. Reload the page and try again.";
 
@@ -402,6 +416,7 @@ describe("choosing a new password", () => {
       fireEvent.click(
         screen.getByRole("button", { name: "Save new password" }),
       );
+
       return screen.findByRole("alert");
     }
 
@@ -422,6 +437,7 @@ describe("choosing a new password", () => {
           { status: 403 },
         ),
       );
+
       expect(alert.textContent).toContain("This link has expired");
       expect(alert.textContent).not.toContain("current password");
       expect(
@@ -442,6 +458,7 @@ describe("choosing a new password", () => {
           { status: 401 },
         ),
       );
+
       expect(alert.textContent).toContain("This link has expired");
       expect(alert.textContent).not.toContain("Sign in again");
       expect(
@@ -464,6 +481,7 @@ describe("choosing a new password", () => {
           { status: 503 },
         ),
       );
+
       expect(alert.textContent).toBe(
         "Your password can’t be changed right now. Try again in a few minutes.",
       );
@@ -473,6 +491,7 @@ describe("choosing a new password", () => {
       const alert = await saveAnswered(
         new Response("Bad Gateway", { status: 502 }),
       );
+
       expect(alert.textContent).toBe(UNCONFIRMED);
     });
   });
@@ -544,6 +563,7 @@ describe("choosing a new password", () => {
     const start = 1_800_000_000_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start);
+
     try {
       render(
         <ResetPasswordScreen
@@ -579,6 +599,7 @@ describe("choosing a new password", () => {
     const start = 1_800_000_000_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start);
+
     try {
       render(
         <ResetPasswordScreen
@@ -606,6 +627,7 @@ describe("choosing a new password", () => {
     const start = 1_800_000_000_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start);
+
     try {
       const form = (mode: "visible" | "hidden") => (
         <Activity mode={mode}>
@@ -615,6 +637,7 @@ describe("choosing a new password", () => {
           />
         </Activity>
       );
+
       const { rerender } = render(form("visible"));
       type("New password", "long enough phrase");
       type("Confirm new password", "long enough phrase");
@@ -639,6 +662,7 @@ describe("choosing a new password", () => {
     const start = 1_800_000_000_000;
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(start);
+
     try {
       const form = (secondsLeft: number) => (
         <ResetPasswordScreen
@@ -646,6 +670,7 @@ describe("choosing a new password", () => {
           recovery={{ email: "ada@example.com", secondsLeft }}
         />
       );
+
       const { rerender } = render(form(120));
       type("New password", "long enough phrase");
       type("Confirm new password", "long enough phrase");

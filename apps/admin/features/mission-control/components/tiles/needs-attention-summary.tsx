@@ -25,6 +25,7 @@ function itemCount(count: number) {
 export function NeedsAttentionSummary() {
   const headingId = useId();
   const query = useMissionControlNeedsAttention();
+
   if (query.isError) {
     return (
       <div
@@ -38,13 +39,16 @@ export function NeedsAttentionSummary() {
       </div>
     );
   }
+
   if (query.isLoading) return null;
   const groups = query.data?.groups ?? [];
   const total = groups.reduce((sum, group) => sum + group.count, 0);
+
   if (total === 0) return null;
 
   const shown = groups.slice(0, SHOWN_GROUPS);
   const more = groups.length > shown.length;
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <div className="flex flex-col gap-1">
@@ -69,6 +73,7 @@ export function NeedsAttentionSummary() {
       <ul className="grid gap-2 md:grid-cols-3">
         {shown.map((group) => {
           const badge = attentionUrgency(group.urgency);
+
           return (
             <li key={group.key}>
               <Item

@@ -65,6 +65,7 @@ function installMatchMedia(initialMatches: boolean) {
     matchMedia,
     setMatches(nextMatches: boolean) {
       matches = nextMatches;
+
       const event = {
         matches,
         media: "(max-width: 767px)",

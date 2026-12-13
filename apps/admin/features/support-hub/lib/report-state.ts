@@ -20,6 +20,7 @@ import type {
 } from "../types";
 
 const REPORT_GROUP_BY_OPTIONS = ["day", "week", "month"] as const;
+
 const REPORT_SCOPE_KIND_OPTIONS: SupportReportScopeKind[] = [
   "all",
   "inbox",
@@ -34,6 +35,7 @@ const EMPTY_RANGE: SupportReportRange = { from: "", to: "" };
 /** Re-reads the viewer's day each minute, so the default window rolls over. */
 function subscribeToToday(onChange: () => void) {
   const handle = window.setInterval(onChange, 60_000);
+
   return () => window.clearInterval(handle);
 }
 
@@ -52,6 +54,7 @@ function readServerToday() {
 
 function rangeEndingOn(today: string): SupportReportRange {
   const [year, month, day] = today.split("-").map(Number);
+
   return defaultReportRange(
     DEFAULT_RANGE_DAYS,
     new Date(year!, month! - 1, day!),
@@ -95,6 +98,7 @@ export function useSupportReportRouteState(): {
   request: (slice: SupportReportSlice) => SupportReportRequest;
 } {
   const [query, setStateRaw] = useQueryStates(reportParsers);
+
   const today = React.useSyncExternalStore(
     subscribeToToday,
     readToday,
@@ -104,6 +108,7 @@ export function useSupportReportRouteState(): {
   const range = React.useMemo<SupportReportRange>(() => {
     if (!today) return EMPTY_RANGE;
     const defaults = rangeEndingOn(today);
+
     return {
       from: query.from ?? defaults.from,
       to: query.to ?? defaults.to,
@@ -149,6 +154,7 @@ export function useSupportReportRouteState(): {
    */
   const sliceRequests = React.useMemo(() => {
     const cache = new Map<SupportReportSlice, SupportReportRequest>();
+
     const slices: SupportReportSlice[] = [
       "volume",
       "first-response",
@@ -163,6 +169,7 @@ export function useSupportReportRouteState(): {
       "open-count",
       "snoozed-count",
     ];
+
     for (const slice of slices) {
       cache.set(slice, {
         slice,
@@ -172,13 +179,16 @@ export function useSupportReportRouteState(): {
         businessHoursOnly: state.businessHoursOnly,
       });
     }
+
     return cache;
   }, [scope, range, state.groupBy, state.businessHoursOnly]);
 
   const request = React.useCallback(
     (slice: SupportReportSlice): SupportReportRequest => {
       const cached = sliceRequests.get(slice);
+
       if (cached) return cached;
+
       return {
         slice,
         scope,

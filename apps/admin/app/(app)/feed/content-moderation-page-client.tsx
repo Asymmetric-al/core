@@ -1,4 +1,5 @@
 "use client";
+
 import { useLocaleFormat } from "@asym/lib/hooks/use-locale-format";
 import { useMC } from "@asym/lib/mission-control/context";
 import {
@@ -105,26 +106,32 @@ const POST_STATUSES: Record<
 
 function ReviewMark({ state }: { state: ModerationPost["review_state"] }) {
   const mark = state ? REVIEW_STATES[state] : undefined;
+
   return mark ? <Badge variant={mark.variant}>{mark.label}</Badge> : null;
 }
 
 function staffLabel(value: string | null | undefined, fallback: string) {
   const words = value?.trim().replaceAll(/[_-]+/g, " ").toLowerCase();
+
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : fallback;
 }
 
 function bodyText(content: string) {
   const parsed = parseContent(content);
+
   if (typeof parsed === "string")
     return extractPlainText(
       parsed.replace(/<\/(?:p|div|li|h[1-6])>|<br\s*\/?>/gi, " "),
     );
+
   function words(
     node: Exclude<ReturnType<typeof parseContent>, string>,
   ): string {
     if (node.type === "text") return node.text ?? "";
+
     if (node.type === "hardBreak") return "\n";
     const text = (node.content ?? []).map(words).join("");
+
     return (
       text +
       (["paragraph", "heading", "listItem", "blockquote"].includes(
@@ -134,8 +141,10 @@ function bodyText(content: string) {
         : "")
     );
   }
+
   return words(parsed).trim();
 }
+
 function LoadError({
   name,
   error,
@@ -157,6 +166,7 @@ function LoadError({
     </Alert>
   );
 }
+
 function Loading({ name }: { name: string }) {
   return (
     <div role="status" aria-label={`Loading ${name}`}>
@@ -164,6 +174,7 @@ function Loading({ name }: { name: string }) {
     </div>
   );
 }
+
 function PostFilter({
   label,
   items,
@@ -194,6 +205,7 @@ function PostFilter({
     </Select>
   );
 }
+
 function Posts({
   data,
   policies,
@@ -210,8 +222,10 @@ function Posts({
   const [visibility, setVisibility] = useState("all");
   const [postType, setPostType] = useState("all");
   const [sort, setSort] = useState("newest");
+
   const filtered =
     search.trim() !== "" || visibility !== "all" || postType !== "all";
+
   const engagement = (post: ModerationPostsResponse["posts"][number]) =>
     [
       post.like_count,
@@ -219,6 +233,7 @@ function Posts({
       post.fires_count,
       post.comment_count,
     ].reduce<number>((sum, value) => sum + (value ?? 0), 0);
+
   const updates = data.posts
     .filter(
       (post) =>
@@ -235,6 +250,7 @@ function Posts({
         : (sort === "oldest" ? 1 : -1) *
           (a.created_at ?? "").localeCompare(b.created_at ?? ""),
     );
+
   const values = (key: "visibility" | "post_type", label: string) => [
     { value: "all", label },
     ...[
@@ -248,6 +264,7 @@ function Posts({
       label: staffLabel(value, "Unavailable"),
     })),
   ];
+
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center gap-2">
@@ -416,21 +433,26 @@ export default function ContentModerationPage() {
   const id = useId();
   const queryClient = useQueryClient();
   const scope = useModerationScope();
+
   const decisions = useRereadAfterUnknown<ModerationRead>(
     [...scope, "decisions"],
     { refetch: () => readModeration(queryClient, scope) },
   );
+
   const [notices, setNotices] = useState<ReadonlyMap<string, Notice>>(
     () => new Map(),
   );
+
   const [deferred, setDeferred] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+
   const [actions] = useState(() => {
     const sent = new Map<string, number>();
     const reported = new Map<string, number>();
     const dialogs = new Set<string>();
     const pending = new Map<string, string>();
+
     const announce = (key: string, text: string) =>
       setNotices((current) =>
         new Map(current).set(key, {
@@ -438,7 +460,9 @@ export default function ContentModerationPage() {
           times: (current.get(key)?.times ?? 0) + 1,
         }),
       );
+
     const defer = () => setDeferred(new Set(pending.keys()));
+
     return {
       dialogVisibility: (id: string, visible: boolean) => {
         if (visible) dialogs.add(id);
@@ -459,27 +483,33 @@ export default function ContentModerationPage() {
           if (!current.has(key)) return current;
           const next = new Map(current);
           next.delete(key);
+
           return next;
         });
       },
       begin: (key: string) => {
         const turn = (sent.get(key) ?? 0) + 1;
         sent.set(key, turn);
+
         return {
           latest: () => sent.get(key) === turn,
           report: () => {
             if ((reported.get(key) ?? 0) >= turn) return false;
             reported.set(key, turn);
+
             return true;
           },
         };
       },
     };
   });
+
   const shown = new Map(notices);
+
   for (const [key, write] of Object.entries(decisions.holds))
     if (!shown.has(key) && !deferred.has(key))
       shown.set(key, { text: write.message, times: 0 });
+
   return (
     <ModerationNotice
       value={{
@@ -496,6 +526,7 @@ export default function ContentModerationPage() {
       <ModerationQueuePage
         notice={[...shown].map(([key, notice], index) => {
           const held = decisions.held(key);
+
           return (
             <Alert key={`${key}:${notice.times}`} variant="warning">
               <AlertTitle>Not confirmed</AlertTitle>
@@ -535,9 +566,11 @@ export default function ContentModerationPage() {
 function ModerationQueuePage({ notice }: { notice: ReactNode }) {
   const { posts, review, comments, policies } = useModerationFeed();
   const missionControl = useMC();
+
   const canSetPolicy = missionControl.hasCapability(
     "safety.restrict_publication",
   );
+
   const policyModes = policies.isSuccess
     ? new Map(
         policies.data.policies
@@ -545,10 +578,13 @@ function ModerationQueuePage({ notice }: { notice: ReactNode }) {
           .map((policy) => [policy.ministry_assignment_id, policy.mode]),
       )
     : null;
+
   const [selectedTab, setSelectedTab] = useState<string | null>(null);
+
   const tab =
     selectedTab ??
     (review.isSuccess && review.data.posts.length === 0 ? "all" : "review");
+
   return (
     <PageShell
       title="Moderation"

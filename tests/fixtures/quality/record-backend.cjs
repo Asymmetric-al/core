@@ -13,9 +13,12 @@ appendFileSync(
     backendPoison: process.env.OXLINT_TSGOLINT_FIXTURE_POISON,
   }) + "\n",
 );
+
 const result = spawnSync(backend, process.argv.slice(2), {
   stdio: "inherit",
   shell: false,
 });
+
 if (result.error) throw result.error;
+
 process.exitCode = result.status ?? 2;

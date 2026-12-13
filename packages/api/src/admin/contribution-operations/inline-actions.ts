@@ -63,6 +63,7 @@ export function pickNextBestInlineContributionAction(
     const entry = entries.find(
       (candidate) => candidate.actionType === actionType,
     );
+
     if (entry?.available) {
       return actionType;
     }
@@ -91,6 +92,7 @@ export function buildInlineContributionActions(
 ): CrmGiftInlineActions {
   const approvalPolicy =
     input.approvalPolicy ?? resolveCorrectionApprovalPolicy(null);
+
   const workflowEntries = input.availability
     .filter(
       (
@@ -99,6 +101,7 @@ export function buildInlineContributionActions(
         isInlineContributionActionType(entry.actionType),
     )
     .filter((entry) => !isCorrectionRequestActionType(entry.actionType));
+
   const correctionEntries = buildCorrectionActionAvailability({
     isLineBasedGift: input.isLineBasedGift,
     isPostedLineBasedGift: input.isPostedLineBasedGift,

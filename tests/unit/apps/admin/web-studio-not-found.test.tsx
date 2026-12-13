@@ -10,6 +10,7 @@ const fixture = vi.hoisted(() => ({
   user: { id: 1 } as { id: number } | null,
   canAccessAdmin: true,
 }));
+
 vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   () => ({
@@ -20,9 +21,11 @@ vi.mock(
     NotFoundClient: () => <p>Payload unavailable page</p>,
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   Link: (props: React.ComponentProps<"a">) => <a {...props} />,
 }));
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout",
   () => ({
@@ -31,6 +34,7 @@ vi.mock(
     ),
   }),
 );
+
 afterEach(() => {
   cleanup();
   fixture.user = { id: 1 };
@@ -53,10 +57,12 @@ it("renders one native Studio shell with both recovery exits", () => {
       .getByRole("link", { name: "Back to Mission Control" })
       .getAttribute("href"),
   ).toBe("/");
+
   const route = readFileSync(
     "apps/admin/app/(payload)/web-studio/[[...segments]]/not-found.tsx",
     "utf8",
   );
+
   expect(route).toContain("<WebStudioNotFoundView />");
   expect(route).toContain("generatePageMetadata");
   expect(route).not.toContain("NotFoundPage(");

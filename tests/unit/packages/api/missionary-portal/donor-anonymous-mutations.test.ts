@@ -40,6 +40,7 @@ function entry(answer: unknown) {
           }
         : { data: answer, error: null },
   };
+
   return {
     rpc: vi.fn((name: string) =>
       name === "record_missionary_partner_activity"
@@ -59,12 +60,14 @@ function save(kind: "tags" | "profile" | "activity", answer: unknown) {
     assignmentId: "assignment-1",
     donorId: "donor-1",
   };
+
   if (kind === "activity")
     return recordMissionaryDonorActivity({
       ...input,
       activityType: "note",
       note: "A note",
     });
+
   return kind === "tags"
     ? updateMissionaryDonor({ ...input, patch: { tags: [] } })
     : updateMissionaryDonor({ ...input, patch: profilePatch });

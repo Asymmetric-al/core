@@ -14,6 +14,7 @@ import { expect, it } from "vitest";
 
 it("keeps protected bytes and ordering, but formats the currency mirror", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "formatter-policy-"));
+
   const protectedPaths = [
     "config.toml",
     "docs/qa/probe.js",
@@ -34,13 +35,16 @@ it("keeps protected bytes and ordering, but formats the currency mirror", async 
     "docs/prds/program-roadmap/source-2026-09-22/probe.md",
     "tests/fixtures/skills/emil-upstream/probe.js",
   ];
+
   const mirror = "packages/database/types/currency-foundation.generated.ts";
+
   try {
     await symlink(
       path.resolve("node_modules"),
       path.join(root, "node_modules"),
       "junction",
     );
+
     for (const file of [
       ".prettierignore",
       "oxfmt.config.mts",
@@ -48,6 +52,7 @@ it("keeps protected bytes and ordering, but formats the currency mirror", async 
     ]) {
       await cp(path.resolve(file), path.join(root, file));
     }
+
     for (const file of [...protectedPaths, mirror, "source.tsx"]) {
       await mkdir(path.dirname(path.join(root, file)), { recursive: true });
       await writeFile(
@@ -57,6 +62,7 @@ it("keeps protected bytes and ordering, but formats the currency mirror", async 
           : "const  value=1\r\n",
       );
     }
+
     const run = (mode: string) =>
       spawnSync(
         "bun",
@@ -71,13 +77,16 @@ it("keeps protected bytes and ordering, but formats the currency mirror", async 
         ],
         { cwd: root, encoding: "utf8" },
       );
+
     const listed = run("--list-different");
     expect(listed.status, listed.stderr).toBe(1);
+
     for (const file of protectedPaths)
       expect(listed.stdout.replaceAll("\\", "/")).not.toContain(file);
     expect(listed.stdout.replaceAll("\\", "/")).toContain(mirror);
     const written = run("--write");
     expect(written.status, written.stderr).toBe(0);
+
     for (const file of protectedPaths)
       expect(await readFile(path.join(root, file), "utf8")).toBe(
         "const  value=1\r\n",

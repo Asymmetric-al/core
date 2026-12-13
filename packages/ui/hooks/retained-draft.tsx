@@ -21,8 +21,11 @@ export type RetainedDraftOwner = {
 };
 
 type DraftEntry<Value> = { value: Value; revision: number; dirty: boolean };
+
 type DraftUpdateOptions = { dirty?: boolean };
+
 type DraftSaveOptions = { automatic?: boolean };
+
 export type RetainedDraftSave<Value> = DraftEntry<Value> & {
   resource: string;
   automatic: boolean;
@@ -52,6 +55,7 @@ class DraftStore {
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
+
     return () => {
       this.listeners.delete(listener);
     };
@@ -87,14 +91,17 @@ class DraftStore {
   };
   captureCleanup = () => {
     const epoch = this.epoch;
+
     return () => {
       if (epoch !== this.epoch) return false;
       this.close();
+
       return true;
     };
   };
   setWritable(writable: boolean) {
     if (writable === this.writable) return;
+
     if (!writable)
       for (const resource of this.entries.keys()) {
         this.automaticBlocked.add(resource);
@@ -103,11 +110,13 @@ class DraftStore {
           (this.generations.get(resource) ?? 0) + 1,
         );
       }
+
     this.writable = writable;
     this.publish();
   }
   read<Value>(resource: string) {
     if (!this.active || this.unreadable.has(resource)) return null;
+
     return (
       (this.entries.get(resource) as DraftEntry<Value> | undefined) ?? null
     );
@@ -120,6 +129,7 @@ class DraftStore {
     if (!this.canWrite(resource)) return;
     const dirty = options.dirty ?? true;
     this.entries.set(resource, { value, revision: ++this.sequence, dirty });
+
     if (dirty) this.automaticBlocked.delete(resource);
     this.publish();
   }
@@ -133,14 +143,17 @@ class DraftStore {
     if (!this.active) return;
     this.unwritable.add(resource);
     this.automaticBlocked.add(resource);
+
     if (read) {
       this.discard(resource);
       this.unreadable.add(resource);
+
       for (const save of this.saves)
         if (save.resource === resource) this.saves.delete(save);
     } else {
       this.generations.set(resource, (this.generations.get(resource) ?? 0) + 1);
     }
+
     this.publish();
   }
   beginSave<Value>(
@@ -148,12 +161,14 @@ class DraftStore {
     options: DraftSaveOptions = {},
   ): RetainedDraftSave<Value> | null {
     const entry = this.read<Value>(resource);
+
     if (
       !entry ||
       !this.canWrite(resource) ||
       (options.automatic && !this.canAutosave(resource))
     )
       return null;
+
     if (
       !options.automatic &&
       [...this.saves].some(
@@ -164,6 +179,7 @@ class DraftStore {
       return null;
     const epoch = this.epoch;
     const generation = this.generations.get(resource);
+
     const save = {
       ...entry,
       resource,
@@ -175,8 +191,10 @@ class DraftStore {
         !this.unreadable.has(resource),
       canDispatch: () => save.isCurrent() && this.canWrite(resource),
     };
+
     this.saves.add(save);
     this.publish();
+
     return save;
   }
   finishSave<Value>(
@@ -187,8 +205,10 @@ class DraftStore {
   ) {
     if (!this.saves.delete(save)) return false;
     const current = this.read<Value>(save.resource);
+
     const matches =
       saved && save.isCurrent() && current?.revision === save.revision;
+
     if (matches && options.retain)
       this.entries.set(save.resource, {
         ...current,
@@ -203,6 +223,7 @@ class DraftStore {
         dirty: true,
       });
     this.publish();
+
     return matches;
   }
   isSaving(resource: string) {
@@ -228,21 +249,28 @@ function OwnedDraftProvider({
   }, [store, writable]);
   useLayoutEffect(() => {
     store.activate();
+
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       event.returnValue = "";
     };
+
     let listening = false;
+
     const sync = () => {
       const needed = store.hasWork();
+
       if (needed === listening) return;
       listening = needed;
+
       if (needed) window.addEventListener("beforeunload", warn);
       else window.removeEventListener("beforeunload", warn);
     };
+
     const unsubscribe = store.subscribe(sync);
     const unregister = registerClientSessionCleanup(store.captureCleanup);
     sync();
+
     return () => {
       store.close();
       unsubscribe();
@@ -250,6 +278,7 @@ function OwnedDraftProvider({
       window.removeEventListener("beforeunload", warn);
     };
   }, [store]);
+
   return <DraftContext value={store}>{children}</DraftContext>;
 }
 
@@ -265,11 +294,13 @@ export function RetainedDraftProvider({
   const ownerKey = owner
     ? JSON.stringify([owner.userId, owner.tenantId, owner.contextId])
     : null;
+
   const [scope, setScope] = useState(() => ({
     ownerKey,
     store: new DraftStore(ownerKey !== null, writable),
     subtreeKey: 0,
   }));
+
   if (scope.ownerKey !== ownerKey) {
     const firstOwner = scope.ownerKey === null && scope.subtreeKey === 0;
     setScope({
@@ -278,6 +309,7 @@ export function RetainedDraftProvider({
       subtreeKey: firstOwner ? scope.subtreeKey : scope.subtreeKey + 1,
     });
   }
+
   return (
     <OwnedDraftProvider
       key={scope.subtreeKey}
@@ -304,15 +336,18 @@ export function SessionRetainedDraftProvider({
 }) {
   const { user, profile, loading } = useAuth();
   const documentScope = useFixedDocumentScope();
+
   const page = documentScope
     ? { userId: documentScope.userId, tenantId: documentScope.tenantId }
     : null;
+
   // Identity scopes memory; route/API policies own access. The page's tenant,
   // published for this same user, scopes it to one organization (AL-2675).
   const owner =
     !loading && user && profile && page?.userId === user.id
       ? { userId: user.id, tenantId: page.tenantId, contextId: profile.id }
       : null;
+
   return (
     <RetainedDraftProvider owner={owner}>{children}</RetainedDraftProvider>
   );
@@ -320,23 +355,29 @@ export function SessionRetainedDraftProvider({
 
 export function useRetainedDraft<Value>(resource: string) {
   const store = useContext(DraftContext);
+
   if (!store)
     throw new Error("Retained drafts require a root RetainedDraftProvider");
   useSyncExternalStore(store.subscribe, store.getVersion, store.getVersion);
+
   const update = useCallback(
     (value: Value, options?: DraftUpdateOptions) =>
       store.update(resource, value, options),
     [store, resource],
   );
+
   const read = useCallback(
     () => store.read<Value>(resource)?.value ?? null,
     [store, resource],
   );
+
   const discard = useCallback(() => store.discard(resource), [store, resource]);
+
   const beginSave = useCallback(
     (options?: DraftSaveOptions) => store.beginSave<Value>(resource, options),
     [store, resource],
   );
+
   const finishSave = useCallback(
     (
       save: RetainedDraftSave<Value>,
@@ -346,22 +387,27 @@ export function useRetainedDraft<Value>(resource: string) {
     ) => store.finishSave(save, saved, rebase, options),
     [store],
   );
+
   const revokeWrite = useCallback(
     () => store.revoke(resource, false),
     [store, resource],
   );
+
   const revokeRead = useCallback(
     () => store.revoke(resource, true),
     [store, resource],
   );
+
   const isCurrent = useCallback(
     () => store.canRead(resource),
     [store, resource],
   );
+
   const readDirty = useCallback(
     () => store.isDirty(resource),
     [store, resource],
   );
+
   return {
     value: read(),
     read,

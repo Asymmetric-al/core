@@ -49,6 +49,7 @@ function readChromeDerivedTableInputs<TData extends RowData>(
   table: Table<TData>,
 ): ChromeDerivedTableInputs {
   const options = (table as Partial<Table<TData>>).options;
+
   return {
     columns: options?.columns,
     data: options?.data,
@@ -73,17 +74,22 @@ export function areDataTableChromeActionsEqual(
   if (previous === next) {
     return true;
   }
+
   if (!previous || !next) {
     return !previous && !next;
   }
+
   if (previous.length !== next.length) {
     return false;
   }
+
   return previous.every((action, index) => {
     const other = next[index];
+
     if (!other) {
       return false;
     }
+
     return (
       action.label === other.label &&
       action.variant === other.variant &&
@@ -125,8 +131,10 @@ export function areChromeTablePropsInterchangeable<TData extends RowData>(
   if (previous !== next) {
     const previousAtoms = getTableSliceAtoms(previous);
     const nextAtoms = getTableSliceAtoms(next);
+
     const isSameInstance =
       previousAtoms !== undefined && previousAtoms === nextAtoms;
+
     if (!isSameInstance) {
       return false;
     }
@@ -134,6 +142,7 @@ export function areChromeTablePropsInterchangeable<TData extends RowData>(
 
   const previousInputs = readChromeDerivedTableInputs(previous);
   const nextInputs = readChromeDerivedTableInputs(next);
+
   return (
     previousInputs.columns === nextInputs.columns &&
     previousInputs.data === nextInputs.data &&

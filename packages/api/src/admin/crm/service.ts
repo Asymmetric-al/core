@@ -20,6 +20,7 @@ import type {
 import type { Donor } from "@asym/database/types";
 
 type DonorRow = Parameters<typeof buildCrmGridRow>[0];
+
 type DonorColumn = SupabaseColumn<Donor>;
 
 const SORT_COLUMN_BY_FIELD = {
@@ -79,6 +80,7 @@ function applyBaseFilters<TQuery extends DonorQueryBuilder<TQuery>>(
 
 function cursorLiteral(value: string | number) {
   if (typeof value === "number") return String(value);
+
   return `"${value.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`;
 }
 
@@ -93,10 +95,12 @@ function applyOrderAndCursor<TQuery extends DonorQueryBuilder<TQuery>>(
   query = query
     .order(column, { ascending, nullsFirst })
     .order("id", { ascending });
+
   if (!cursor) return query;
 
   const after = ascending ? "gt" : "lt";
   const afterId = `id.${after}.${cursorLiteral(cursor.id)}`;
+
   if (cursor.value === null) {
     return nullsFirst
       ? query.or(`${column}.not.is.null,and(${column}.is.null,${afterId})`)
@@ -105,11 +109,13 @@ function applyOrderAndCursor<TQuery extends DonorQueryBuilder<TQuery>>(
 
   const value = cursorLiteral(cursor.value);
   const later = `${column}.${after}.${value},and(${column}.eq.${value},${afterId})`;
+
   return query.or(nullsFirst ? later : `${later},${column}.is.null`);
 }
 
 function getCursorValue(donor: DonorRow, field: CrmSortField) {
   const value = donor[SORT_COLUMN_BY_FIELD[field]];
+
   return field === "lifetimeGiving" && typeof value === "string"
     ? Number(value) || 0
     : value;
@@ -117,10 +123,13 @@ function getCursorValue(donor: DonorRow, field: CrmSortField) {
 
 function toWholeCents(value: number | string | null | undefined): number {
   if (typeof value === "number") return Number.isFinite(value) ? value : 0;
+
   if (typeof value === "string") {
     const parsed = Number(value);
+
     return Number.isFinite(parsed) ? parsed : 0;
   }
+
   return 0;
 }
 
@@ -129,11 +138,15 @@ function newerIsoTimestamp(
   second: string | null | undefined,
 ): string | null {
   if (!first) return second ?? null;
+
   if (!second) return first;
   const firstMs = Date.parse(first);
   const secondMs = Date.parse(second);
+
   if (!Number.isFinite(firstMs)) return second;
+
   if (!Number.isFinite(secondMs)) return first;
+
   return secondMs > firstMs ? second : first;
 }
 
@@ -194,7 +207,9 @@ async function loadDonorPostedSummaries(
     string,
     { postedCents: number; lastPostedAt: string | null }
   >();
+
   if (donorIds.length === 0) return summaries;
+
   const { data, error } = await sessionClient.rpc(
     "crm_donor_posted_summaries",
     {
@@ -202,19 +217,24 @@ async function loadDonorPostedSummaries(
       p_donor_ids: donorIds,
     },
   );
+
   if (error) {
     throw new ApiHttpError(500, error.message);
   }
+
   const parsed = donorPostedSummaryRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid donor posted summary row.");
   }
+
   for (const row of parsed.data) {
     summaries.set(row.donor_id, {
       postedCents: toWholeCents(row.posted_cents),
       lastPostedAt: row.last_posted_at ?? null,
     });
   }
+
   return summaries;
 }
 
@@ -226,6 +246,7 @@ async function fetchFilteredDonorRows(
 ): Promise<{ rows: DonorRow[]; needsPostedEnrichment: boolean }> {
   const sortColumn = SORT_COLUMN_BY_FIELD[params.sort.field];
   const { filters } = params;
+
   const firstUnfilteredTextPage =
     ["name", "type", "status"].includes(sortColumn) &&
     !params.cursor &&
@@ -233,12 +254,15 @@ async function fetchFilteredDonorRows(
     !filters.lifecycleStatuses.length &&
     !filters.tags.length &&
     filters.hasPortal === null;
+
   const sortNeedsFullPostedProjection =
     params.sort.field === "lifetimeGiving" ||
     params.sort.field === "lastGiftAt";
+
   let donors;
   let needsPostedEnrichment = false;
   let donorsFromTable = false;
+
   if (params.search) {
     donors = sessionClient.rpc("search_crm_donors", {
       p_tenant_id: tenantId,
@@ -261,6 +285,7 @@ async function fetchFilteredDonorRows(
     donorsFromTable = true;
     needsPostedEnrichment = true;
   }
+
   let query = donors
     .select(
       `id, ${donorsFromTable ? "party_id" : "profile_id"}, ministry_assignment_id, name, email, phone, avatar_url, location, type, status, total_given, last_gift_date, tags, organization, title, notes, created_at, updated_at`,
@@ -271,11 +296,13 @@ async function fetchFilteredDonorRows(
   query = applyOrderAndCursor(query, params);
 
   const { data, error } = await query.limit(limit);
+
   if (error) {
     throw new ApiHttpError(500, error.message);
   }
 
   const parsed = donorRowsSchema.safeParse(data ?? []);
+
   if (!parsed.success) {
     throw new ApiHttpError(500, "Invalid CRM donor row.");
   }
@@ -286,6 +313,7 @@ async function fetchFilteredDonorRows(
       tenantId,
       parsed.data.map((row) => row.party_id ?? ""),
     );
+
     for (const row of parsed.data) {
       row.profile_id = row.party_id ? (logins.get(row.party_id) ?? null) : null;
     }
@@ -315,6 +343,7 @@ export async function listAdminCrmRecords(
   const assignmentIds = normalizeIds(
     pageRows.map((d) => d.ministry_assignment_id || ""),
   );
+
   const [missionaryNames, postedSummaries] = await Promise.all([
     loadCrmMissionaryLabels(sessionClient, tenantId, assignmentIds),
     needsPostedEnrichment
@@ -334,7 +363,9 @@ export async function listAdminCrmRecords(
   const enrichedPageRows = needsPostedEnrichment
     ? pageRows.map((donor) => {
         const posted = postedSummaries.get(donor.id);
+
         if (!posted) return donor;
+
         return {
           ...donor,
           total_given: toWholeCents(donor.total_given) + posted.postedCents,
@@ -349,6 +380,7 @@ export async function listAdminCrmRecords(
   const gridRows = enrichedPageRows.map((donor) => {
     const key = donor.ministry_assignment_id;
     const owner = key && missionaryNames.has(key) ? key : null;
+
     return buildCrmGridRow(
       donor,
       owner ? (missionaryNames.get(owner) ?? null) : null,
@@ -357,6 +389,7 @@ export async function listAdminCrmRecords(
   });
 
   let nextCursor: string | null = null;
+
   if (hasMore && enrichedPageRows.length > 0) {
     const last = enrichedPageRows[enrichedPageRows.length - 1]!;
     nextCursor = encodeCrmCursor({

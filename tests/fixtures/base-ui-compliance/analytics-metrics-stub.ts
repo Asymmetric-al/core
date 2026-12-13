@@ -4,6 +4,7 @@ export function useAuth() {
 }
 
 const DAY = 86_400_000;
+
 const daysAgo = (days: number) =>
   new Date(Date.now() - days * DAY).toISOString();
 

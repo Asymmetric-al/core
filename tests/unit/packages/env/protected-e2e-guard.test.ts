@@ -28,6 +28,7 @@ const PROTECTED_NON_PROD = {
 async function loadSchemaWith(overrides: Record<string, string | undefined>) {
   vi.resetModules();
   const merged = { ...PROTECTED_NON_PROD, ...overrides };
+
   for (const [key, value] of Object.entries(merged)) {
     if (value === undefined) {
       vi.stubEnv(key, "");
@@ -36,6 +37,7 @@ async function loadSchemaWith(overrides: Record<string, string | undefined>) {
       vi.stubEnv(key, value);
     }
   }
+
   return import("../../../../packages/env/src/schema");
 }
 

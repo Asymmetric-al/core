@@ -146,6 +146,7 @@ describe("api/email/connect", () => {
         defaultFromName: "From Team",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -465,6 +466,7 @@ describe("api/email/connect", () => {
         defaultFromName: "From Team",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -505,6 +507,7 @@ describe("api/email/connect", () => {
         defaultFromName: "From Team",
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(422);

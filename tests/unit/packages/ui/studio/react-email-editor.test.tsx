@@ -65,13 +65,16 @@ vi.mock("next/dynamic", async () => {
       focus: vi.fn(() => chain),
       insertContent: vi.fn((value: string) => {
         editorState.insertContentMock(value);
+
         return chain;
       }),
       run: vi.fn(() => {
         editorState.runMock();
+
         return true;
       }),
     };
+
     return chain;
   };
 
@@ -88,6 +91,7 @@ vi.mock("next/dynamic", async () => {
     ref,
   ) {
     const readyRef = React.useRef(!editorState.deferReady);
+
     const editorApi = {
       getJSON: editorState.getJSONMock,
       extensionManager: { extensions: [] },
@@ -95,6 +99,7 @@ vi.mock("next/dynamic", async () => {
       commands: {
         setContent: (content: unknown, options?: { emitUpdate?: boolean }) => {
           editorState.setContentMock(content, options);
+
           if (options?.emitUpdate !== false) {
             props.onUpdate?.({ getJSON: editorState.getJSONMock });
           }
@@ -109,6 +114,7 @@ vi.mock("next/dynamic", async () => {
       }),
       chain: createChain,
     };
+
     React.useImperativeHandle(ref, () => ({
       getJSON: editorState.getJSONMock,
       getEmail: editorState.getEmailMock,
@@ -120,15 +126,19 @@ vi.mock("next/dynamic", async () => {
     React.useEffect(() => {
       editorState.extensions = props.extensions;
       editorState.onUploadImage = props.onUploadImage;
+
       const fireReady = () => {
         readyRef.current = true;
         props.onReady?.();
         props.onUpdate?.({ getJSON: editorState.getJSONMock });
       };
+
       if (editorState.deferReady) {
         editorState.fireReady = fireReady;
+
         return;
       }
+
       fireReady();
     }, [props]);
 
@@ -178,6 +188,7 @@ function EditorHarness({
             subject: "May update",
             preheader: "A note",
           });
+
           setResult(JSON.stringify(exported));
         }}
       >
@@ -195,6 +206,7 @@ function EditorHarness({
           const uploaded = await editorState.onUploadImage?.(
             new File(["image"], "hero.png", { type: "image/png" }),
           );
+
           setUploadUrl(uploaded?.url ?? "");
         }}
       >
@@ -321,6 +333,7 @@ describe("@asym/ui ReactEmailEditor", () => {
         headers: { "content-type": "application/json" },
       }),
     );
+
     vi.stubGlobal("fetch", fetchMock);
 
     render(<EditorHarness />);
@@ -410,6 +423,7 @@ describe("@asym/ui ReactEmailEditor", () => {
     const editor = await screen.findByTestId("mock-react-email-editor");
     // The prompt is revealed once the editor is ready, before any focus.
     await waitFor(() => expect(revealEmptyPlaceholdersMock).toHaveBeenCalled());
+
     // The placeholder names real slash-menu blocks.
     const placeholder = (
       editorState.extensions as Array<{
@@ -420,6 +434,7 @@ describe("@asym/ui ReactEmailEditor", () => {
         };
       }>
     ).find((extension) => extension.name === "placeholder");
+
     expect(
       placeholder?.options.placeholder({
         node: { type: { name: "paragraph" }, attrs: {} },

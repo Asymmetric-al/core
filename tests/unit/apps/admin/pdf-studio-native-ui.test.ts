@@ -27,6 +27,7 @@ describe("admin PDF Studio native UI", () => {
 
     expect(source).toContain("/api/pdf-templates/native/preview");
     expect(source).toContain("/api/pdf-templates/native/render");
+
     const paneSource = readFileSync(
       join(
         process.cwd(),
@@ -34,6 +35,7 @@ describe("admin PDF Studio native UI", () => {
       ),
       "utf8",
     );
+
     expect(paneSource).toMatch(
       /<iframe\b(?=[^>]*\s+title\s*=\s*"Native PDF authoring preview")(?=[^>]*\s+sandbox\s*=\s*"")[^>]*>/,
     );

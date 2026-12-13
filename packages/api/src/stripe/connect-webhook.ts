@@ -14,6 +14,7 @@ import {
 } from "./connect";
 
 type AdminClientResult = ReturnType<typeof getAdminClient>;
+
 type QueryError = { code?: string; message: string } | null;
 
 interface ConnectEventNotification {
@@ -106,6 +107,7 @@ export interface StripeConnectWebhookDeps {
 
 function accountOf(notification: ConnectEventNotification): string | null {
   const related = notification.related_object;
+
   if (
     !notification.type.startsWith(CONNECT_ACCOUNT_EVENT_PREFIX) ||
     notification.type.startsWith("v2.core.account_") ||
@@ -115,6 +117,7 @@ function accountOf(notification: ConnectEventNotification): string | null {
   ) {
     return null;
   }
+
   return related.id;
 }
 
@@ -137,14 +140,17 @@ export function createStripeConnectWebhookHandler(
 ) {
   const getWebhookSecret =
     deps.getWebhookSecret ?? (() => serverEnv.STRIPE_CONNECT_WEBHOOK_SECRET);
+
   const getSecretKey = deps.getSecretKey ?? (() => serverEnv.STRIPE_SECRET_KEY);
   const resolveAdminClient = deps.adminClientFactory ?? getAdminClient;
+
   const createVerifier =
     deps.createVerifier ??
     (() =>
       createStripeClient(
         "sk_test_webhook_verify_only",
       ) as unknown as ConnectEventVerifier);
+
   const createProviderStripe =
     deps.createProviderStripe ??
     ((key: string) =>
@@ -152,6 +158,7 @@ export function createStripeConnectWebhookHandler(
 
   return async function POST(request: NextRequest) {
     const webhookSecret = getWebhookSecret()?.trim();
+
     if (!webhookSecret) {
       return NextResponse.json(
         { error: "Stripe Connect webhook is not configured." },
@@ -161,6 +168,7 @@ export function createStripeConnectWebhookHandler(
 
     const rawBody = await request.text();
     const signature = request.headers.get("stripe-signature");
+
     if (!signature) {
       return NextResponse.json(
         { error: "Missing Stripe signature." },
@@ -169,6 +177,7 @@ export function createStripeConnectWebhookHandler(
     }
 
     let notification: ConnectEventNotification;
+
     try {
       notification = createVerifier().parseEventNotification(
         rawBody,
@@ -195,17 +204,21 @@ export function createStripeConnectWebhookHandler(
     }
 
     const { client: adminClient, error: adminError } = resolveAdminClient();
+
     if (!adminClient) {
       return NextResponse.json(
         { error: adminError ?? "Database unavailable." },
         { status: 503 },
       );
     }
+
     const db = adminClient as unknown as ConnectWebhookDatabase;
 
     let providerStripe: StripeConnectClient | null = null;
+
     const provider = (): StripeConnectClient => {
       if (providerStripe) return providerStripe;
+
       try {
         providerStripe = createProviderStripe(
           assertStripeTestModeKey(getSecretKey() ?? ""),
@@ -215,6 +228,7 @@ export function createStripeConnectWebhookHandler(
           ? error
           : new Error("Stripe is not configured for this environment.");
       }
+
       return providerStripe;
     };
 
@@ -222,17 +236,21 @@ export function createStripeConnectWebhookHandler(
 
     const resolveTenant = async (): Promise<string | null | "error"> => {
       if (!accountId) return null;
+
       const res = await db
         .from("payment_provider_accounts")
         .select("tenant_id")
         .eq("provider_account_id", accountId)
         .eq("livemode", notification.livemode)
         .maybeSingle();
+
       if (res.error) return "error";
+
       return res.data?.tenant_id ?? null;
     };
 
     let tenantId = await resolveTenant();
+
     if (tenantId === "error") {
       return retryLater(notification.id, "account_lookup_failed");
     }
@@ -243,6 +261,7 @@ export function createStripeConnectWebhookHandler(
         .select("id, tenant_id, processing_status")
         .eq("stripe_event_id", notification.id)
         .maybeSingle();
+
       if (
         !storedRes.error &&
         storedRes.data &&
@@ -255,22 +274,27 @@ export function createStripeConnectWebhookHandler(
           outcome: "ignored_unknown_account",
         });
       let snapshot: ConnectedAccountSnapshot;
+
       try {
         snapshot = await fetchConnectedAccountSnapshot(provider(), accountId);
       } catch {
         return retryLater(notification.id, "account_fetch_failed");
       }
+
       if (snapshot.metadata.asym_onboarding_intent) {
         const confirmRes = await db.rpc("confirm_payment_account_onboarding", {
           p_stripe_event_id: notification.id,
           p_livemode: notification.livemode,
           p_snapshot: snapshot,
         });
+
         if (confirmRes.error && confirmRes.error.code !== "22023") {
           return retryLater(notification.id, "confirmation_failed");
         }
+
         if (CONFIRMED_OUTCOMES.has(String(confirmRes.data?.outcome ?? ""))) {
           tenantId = await resolveTenant();
+
           if (tenantId === "error") {
             return retryLater(notification.id, "account_lookup_failed");
           }
@@ -305,14 +329,17 @@ export function createStripeConnectWebhookHandler(
       if (insertRes.error.code !== "23505") {
         return retryLater(notification.id, "store_failed");
       }
+
       const existingRes = await db
         .from("stripe_connect_events")
         .select("id, tenant_id, processing_status")
         .eq("stripe_event_id", notification.id)
         .maybeSingle();
+
       if (existingRes.error || !existingRes.data) {
         return retryLater(notification.id, "store_failed");
       }
+
       rawEventId = existingRes.data.id;
       storedTenantId = existingRes.data.tenant_id;
       storedStatus = existingRes.data.processing_status ?? null;
@@ -334,6 +361,7 @@ export function createStripeConnectWebhookHandler(
       });
 
     let reader: StripeConnectClient | null = null;
+
     try {
       reader = provider();
     } catch {
@@ -345,11 +373,14 @@ export function createStripeConnectWebhookHandler(
       p_event_id: rawEventId,
       p_lease_seconds: LEASE_SECONDS,
     });
+
     if (claimRes.error || !claimRes.data) {
       return retryLater(notification.id, "claim_failed");
     }
+
     if (claimRes.data.claimed !== true) {
       const outcome = String(claimRes.data.outcome ?? "skipped");
+
       if (claimRes.data.terminal === true) {
         return NextResponse.json({
           received: true,
@@ -357,10 +388,12 @@ export function createStripeConnectWebhookHandler(
           outcome,
         });
       }
+
       return retryLater(notification.id, outcome);
     }
 
     const attempt = Number(claimRes.data.attempt);
+
     const recordFailure = async (code: string, message: string) => {
       await db.rpc("record_provider_event_failure", {
         p_event_id: rawEventId,
@@ -373,6 +406,7 @@ export function createStripeConnectWebhookHandler(
     };
 
     let snapshot: ConnectedAccountSnapshot | null = null;
+
     try {
       snapshot = reader
         ? await fetchConnectedAccountSnapshot(reader, accountId!)
@@ -383,6 +417,7 @@ export function createStripeConnectWebhookHandler(
           "account_fetch_failed",
           "Could not read the connected account from Stripe.",
         );
+
         return retryLater(notification.id, "account_fetch_failed");
       }
     }
@@ -392,6 +427,7 @@ export function createStripeConnectWebhookHandler(
       p_attempt: attempt,
       p_snapshot: snapshot,
     });
+
     if (applyRes.error) {
       if (applyRes.error.code !== "55000") {
         await recordFailure(
@@ -399,6 +435,7 @@ export function createStripeConnectWebhookHandler(
           applyRes.error.message,
         );
       }
+
       return retryLater(notification.id, "apply_failed");
     }
 

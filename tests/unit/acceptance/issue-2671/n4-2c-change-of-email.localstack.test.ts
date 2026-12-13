@@ -13,9 +13,11 @@ const API = process.env.N4_SIGN_IN_IT_URL ?? "";
 const ANON = process.env.N4_SIGN_IN_IT_ANON_KEY ?? "";
 const SERVICE = process.env.N4_SIGN_IN_IT_SERVICE_KEY ?? "";
 const DB_URL = process.env.N4_SIGN_IN_IT_DATABASE_URL ?? "";
+
 const REQUIRED =
   process.env.N4_SIGN_IN_IT_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
+
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
 
 it.runIf(REQUIRED && !READY)(
@@ -41,12 +43,14 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => new Headers(),
 }));
+
 vi.mock("next/server", async (importActual) => ({
   ...(await importActual<Record<string, unknown>>()),
   after: (task: () => Promise<void>) => {
     h.tasks.push(task);
   },
 }));
+
 vi.mock(
   "../../../../packages/api/src/auth/auth-mail",
   async (importActual) => ({
@@ -59,6 +63,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../packages/api/src/identity/auth-mail-store",
   async (importActual) => ({
@@ -72,14 +77,18 @@ vi.mock(
         subject: mail.subject,
         text: mail.text,
       });
+
       return { status: "sent", called: true };
     },
   }),
 );
 
 type Route = { params: Promise<{ selector: string }> };
+
 type Handler = (request: Request, route?: Route) => Promise<Response>;
+
 type Link = { selector: string; verifier: string };
+
 type Browser = { cookies: Map<string, string>; jar: Map<string, string> };
 
 const phrase = () => `d3 ${randomBytes(12).toString("base64url")} phrase`;
@@ -94,6 +103,7 @@ describe.skipIf(!READY)(
       DB_URL.replace("postgresql://postgres:", "postgresql://supabase_admin:"),
       "n4-2c-d3",
     );
+
     let register: Handler;
     let askChange: Handler;
     let doorwayGet: typeof Doorway.GET;
@@ -146,12 +156,15 @@ describe.skipIf(!READY)(
     });
 
     const roleOf = (base: string) => (base === "/admin" ? "staff" : "donor");
+
     const origin = (base: string) =>
       `http://${base === "/admin" ? f.core.staff : f.core.donor_account}`;
+
     const names = (base: string) => ({
       "x-asym-role-class": roleOf(base),
       "x-asym-name-tenant": "core",
     });
+
     const entrySite = () => `asym-entry-site=v1.${f.sites[f.tenantA]}.`;
 
     async function login(email: string) {
@@ -164,8 +177,11 @@ describe.skipIf(!READY)(
         "select id, email, email_confirmed_at is not null as confirmed, encrypted_password as hash from auth.users where email = $1",
         [email],
       );
+
       const row = rows[0];
+
       if (row && !f.users.includes(row.id)) f.users.push(row.id);
+
       return row ?? null;
     }
 
@@ -174,12 +190,14 @@ describe.skipIf(!READY)(
         "select email from auth.users where id = $1",
         [user],
       );
+
       return rows[0]?.email;
     }
 
     async function staffWithPassword() {
       const email = address("staff");
       const password = phrase();
+
       const created = await fetch(`${API}/auth/v1/admin/users`, {
         method: "POST",
         headers: {
@@ -189,11 +207,13 @@ describe.skipIf(!READY)(
         },
         body: JSON.stringify({ email, password, email_confirm: true }),
       });
+
       expect(created.status).toBe(200);
       const row = await login(email);
       await f.member({ user: row!.id, email });
       f.trackWindowKey(accountKey(email));
       f.trackLeaseAccount(email);
+
       return { user: row!.id, email, password };
     }
 
@@ -207,16 +227,19 @@ describe.skipIf(!READY)(
         },
         body: JSON.stringify({ email_confirm: true }),
       });
+
       expect(confirmed.status).toBe(200);
     }
 
     async function signIn(who: Browser, email: string, password: string) {
       h.jar = who.jar;
       const client = await serverClient(null);
+
       const { error } = await client.auth.signInWithPassword({
         email,
         password,
       });
+
       expect(error).toBeNull();
     }
 
@@ -224,10 +247,12 @@ describe.skipIf(!READY)(
       const client = createSupabase(API, ANON, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
       const { data, error } = await client.auth.signInWithPassword({
         email,
         password,
       });
+
       return !error && !!data.session;
     }
 
@@ -244,9 +269,11 @@ describe.skipIf(!READY)(
         .filter((mail) => mail.to === email)
         .map((mail) => {
           const found = /open this link: (\S+)/.exec(mail.text);
+
           if (!found)
             return { selector: "", verifier: "", subject: mail.subject };
           const url = new URL(found[1]!);
+
           return {
             selector: url.pathname.split("/").pop()!,
             verifier: url.hash.replace(/^#v1\./, ""),
@@ -261,6 +288,7 @@ describe.skipIf(!READY)(
         const at = pair!.indexOf("=");
         const name = pair!.slice(0, at).trim();
         const value = pair!.slice(at + 1);
+
         if (
           !value ||
           /max-age=0/i.test(line) ||
@@ -292,6 +320,7 @@ describe.skipIf(!READY)(
           ),
         );
       h.jar = who.jar;
+
       const response = await doorwayPost(
         new Request(`${origin(base)}${base}/auth/link/${link.selector}`, {
           method: "POST",
@@ -313,7 +342,9 @@ describe.skipIf(!READY)(
         }),
         route(link),
       );
+
       keep(who, response);
+
       return response;
     }
 
@@ -343,6 +374,7 @@ describe.skipIf(!READY)(
       vi.stubEnv("CORE_APP_BASE_PATH", "/admin");
       h.jar = who.jar;
       h.sent.length = 0;
+
       const answer = await askChange(
         new Request(`${origin("/admin")}/admin/api/auth/email-change`, {
           method: "POST",
@@ -358,17 +390,21 @@ describe.skipIf(!READY)(
           }),
         }),
       );
+
       expect(answer.status, await answer.clone().text()).toBe(200);
+
       while (h.tasks.length) await h.tasks.shift()!();
       const [toCurrent] = mailed(person.email);
       const [toNew] = mailed(newEmail);
       expect(toCurrent?.selector, "a link to the current address").toBeTruthy();
       expect(toNew?.selector, "a link to the new address").toBeTruthy();
+
       return { current: toCurrent!, fresh: toNew! };
     }
 
     const press = (who: Browser, link: Link) =>
       post(who, link, { step: "redeem", verifier: link.verifier }, "/admin");
+
     const confirm = (who: Browser, link: Link) =>
       post(who, link, { step: "confirm" }, "/admin");
 
@@ -389,6 +425,7 @@ describe.skipIf(!READY)(
       ).toBe("refused");
 
       const email = address("reg");
+
       const request = new Request(`${origin("")}/api/auth/registration`, {
         method: "POST",
         headers: {
@@ -400,10 +437,12 @@ describe.skipIf(!READY)(
         },
         body: JSON.stringify({ email }),
       });
+
       f.trackWindowKey(accountKey(email));
       f.trackLeaseAccount(email);
       h.sent.length = 0;
       expect((await register(request)).status).toBe(200);
+
       while (h.tasks.length) await h.tasks.shift()!();
       const [link] = mailed(email);
       expect(link?.selector).toBeTruthy();
@@ -411,12 +450,14 @@ describe.skipIf(!READY)(
       expect(before).toMatchObject({ confirmed: false });
       await confirmElsewhere(before!.id);
       const pressing = browser();
+
       const pressed = await post(
         pressing,
         link!,
         { step: "redeem", verifier: link!.verifier },
         "",
       );
+
       expect(pressed.status).toBe(410);
       expect(await linkStatus(link!)).toBe("issued");
       expect(await login(email)).toMatchObject({
@@ -452,6 +493,7 @@ describe.skipIf(!READY)(
         { user: person.user, email: person.email },
         { surface: "staff" },
       );
+
       expect(earlier.answer).toMatchObject({ issued: true });
 
       expect((await press(who, fresh)).status).toBe(200);
@@ -461,17 +503,21 @@ describe.skipIf(!READY)(
         "fetch",
         async (input: RequestInfo | URL, init?: RequestInit) => {
           const url = input instanceof Request ? input.url : String(input);
+
           if (
             failNext &&
             /\/auth\/v1\/admin\/users\//.test(url) &&
             (init?.method ?? "GET").toUpperCase() === "PUT"
           ) {
             failNext = false;
+
             return new Response("{}", { status: 503 });
           }
+
           return realFetch(input, init);
         },
       );
+
       try {
         const failed = await confirm(who, fresh);
         expect(failed.status).toBe(503);
@@ -483,6 +529,7 @@ describe.skipIf(!READY)(
       } finally {
         vi.unstubAllGlobals();
       }
+
       expect(
         await sessions(person.user),
         "the change adds no live session of the login (PR 1's rule)",
@@ -493,17 +540,20 @@ describe.skipIf(!READY)(
       expect(await signsIn(newEmail, person.password)).toBe(true);
       expect(await signsIn(person.email, person.password)).toBe(false);
       expect((await f.press(earlier, f.landing())).status).toBe("refused");
+
       while (h.tasks.length) await h.tasks.shift()!();
       const notice = h.sent.filter((mail) => mail.to === person.email);
       expect(notice.map((mail) => mail.subject)).toContain(
         "Your sign-in e-mail was changed",
       );
+
       for (const mail of notice.filter(
         (m) => m.subject === "Your sign-in e-mail was changed",
       )) {
         expect(mail.text).not.toMatch(/https?:\/\//);
         expect(mail.text).not.toContain(newEmail);
       }
+
       expect((await confirm(who, fresh)).status).toBe(410);
     });
 
@@ -514,28 +564,34 @@ describe.skipIf(!READY)(
       const newEmail = address("moved");
       const { current, fresh } = await requestChange(who, person, newEmail);
       const moved = `n4-2c-d3-moved-${randomUUID().slice(0, 8)}.example.test`;
+
       const move = (host: string) =>
         f.admin.query(
           "update private.core_surface_hosts set host = $1 where surface = 'staff'",
           [host],
         );
+
       await move(moved);
+
       try {
         expect((await press(who, current)).status).toBe(410);
       } finally {
         await move(f.core.staff);
       }
+
       expect(await linkStatus(current)).toBe("issued");
       expect((await press(who, current)).status).toBe(200);
       const first = await confirm(who, current);
       expect(await first.text()).toContain("One more step");
       expect((await press(who, fresh)).status).toBe(200);
       await move(moved);
+
       try {
         expect((await confirm(who, fresh)).status).toBe(410);
       } finally {
         await move(f.core.staff);
       }
+
       expect(await emailOf(person.user)).toBe(person.email);
       expect((await confirm(who, fresh)).status).toBe(410);
       expect(await emailOf(person.user)).toBe(person.email);

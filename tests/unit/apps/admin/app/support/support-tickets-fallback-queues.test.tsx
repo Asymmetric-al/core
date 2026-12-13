@@ -28,6 +28,7 @@ vi.mock("@asym/api/admin/support/loaders", () => ({
 
 vi.mock("@asym/database/collections/support-workspace", async (original) => {
   const actual = await original<typeof SupportWorkspace>();
+
   return {
     ...actual,
     supportHubReadModel: {
@@ -75,9 +76,11 @@ describe("the tickets page's track list after a refused filter", () => {
       /invalid ticket filters/i,
     );
     fireEvent.click(screen.getByRole("combobox", { name: /support track/i }));
+
     const tracks = (await screen.findAllByRole("option")).map((option) =>
       option.textContent?.trim(),
     );
+
     expect(tracks).toEqual(["All tracks", "Giving questions", "Worker help"]);
   });
 });

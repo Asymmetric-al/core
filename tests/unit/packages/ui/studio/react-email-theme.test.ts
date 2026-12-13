@@ -5,13 +5,16 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const root = process.cwd();
+
 const globals = readFileSync(
   path.join(root, "packages/ui/styles/globals.css"),
   "utf8",
 );
+
 const requireFromUi = createRequire(
   path.join(root, "packages/ui/package.json"),
 );
+
 const upstreamTheme = readFileSync(
   requireFromUi.resolve("@react-email/editor/themes/default.css"),
   "utf8",
@@ -29,7 +32,9 @@ describe("React Email editor menus in the Maia theme", () => {
     const upstream = [...declaredVariables(upstreamTheme)].filter(
       (name) => name !== "--re-shadow",
     );
+
     expect(upstream.length).toBeGreaterThan(0);
+
     for (const name of upstream) {
       const value = block.match(new RegExp(`${name}:([^;]+);`))?.[1] ?? "";
       expect(value, name).toContain("var(--");
@@ -47,10 +52,12 @@ describe("React Email editor menus in the Maia theme", () => {
 
 describe("React Email editor canvas", () => {
   const start = globals.indexOf("/* React Email Editor - full-height");
+
   const section = globals.slice(
     start,
     globals.indexOf("/* React Email editor menus"),
   );
+
   // Flat rules only: this section has no nested blocks or at-rules.
   const rules = [
     ...section
@@ -60,6 +67,7 @@ describe("React Email editor canvas", () => {
     selector: selector!.trim().replace(/\s+/g, " "),
     body: body!,
   }));
+
   const rule = (selector: string) =>
     rules.find((entry) => entry.selector === selector)?.body ?? "";
 

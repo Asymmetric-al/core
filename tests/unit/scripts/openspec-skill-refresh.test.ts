@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const roots: string[] = [];
+
 const names = [
   "openspec",
   "openspec-explore",
@@ -26,7 +27,9 @@ function git(cwd: string, args: string[]) {
       Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
     ),
   });
+
   expect(result.status, result.stderr).toBe(0);
+
   return result.stdout.trim();
 }
 
@@ -44,11 +47,14 @@ async function fixture(unreconciledVerify = false) {
   await cp(path.join(repoRoot, "scripts/lib"), path.join(root, "scripts/lib"), {
     recursive: true,
   });
+
   const manifest = JSON.parse(
     await readFile(path.join(repoRoot, "package.json"), "utf8"),
   );
+
   const version = manifest.devDependencies["@fission-ai/openspec"];
   const entries: Record<string, object> = {};
+
   for (const name of names) {
     const source = path.join(upstream, "skills", name);
     const canonical = path.join(root, "docs/ai/skills", name);
@@ -108,6 +114,7 @@ ${name === "openspec-apply-change" ? "- If `missingArtifacts` is non-empty: show
 \`\`\`
 `,
     );
+
     if (name === "openspec") {
       await mkdir(path.join(source, "references"), { recursive: true });
       await writeFile(
@@ -159,6 +166,7 @@ Say where things stand in a sentence or two, name the next step and the skill th
         "old fallback",
       );
     }
+
     await writeFile(
       path.join(canonical, "SKILL.md"),
       `---
@@ -177,6 +185,7 @@ Use the repository's bun run openspec wrapper.
     );
     entries[name] = { source: "Fission-AI/OpenSpec", computedHash: "old" };
   }
+
   await writeFile(path.join(upstream, "LICENSE"), "MIT fixture license\n");
   git(upstream, ["init", "-b", "main"]);
   git(upstream, ["add", "."]);
@@ -210,6 +219,7 @@ Use the repository's bun run openspec wrapper.
     path.join(root, "skills-lock.json"),
     JSON.stringify({ version: 1, skills: entries }),
   );
+
   return root;
 }
 
@@ -226,7 +236,9 @@ function refresh(root: string, expectedStatus = 0) {
       ),
     },
   );
+
   expect(result.status, result.stdout + result.stderr).toBe(expectedStatus);
+
   return result;
 }
 
@@ -252,14 +264,17 @@ describe("OpenSpec skill refresh", () => {
     const root = await fixture();
     refresh(root);
     const first: string[] = [];
+
     const lock = JSON.parse(
       await readFile(path.join(root, "skills-lock.json"), "utf8"),
     );
+
     for (const name of names) {
       const content = await readFile(
         path.join(root, "docs/ai/skills", name, "SKILL.md"),
         "utf8",
       );
+
       first.push(content);
       const allowed = content.match(/^allowed-tools:\s*(.+)$/m)?.[1];
       expect(allowed).toContain("Bash(bun:*)");
@@ -271,6 +286,7 @@ describe("OpenSpec skill refresh", () => {
       expect(content).toContain("Keep the upstream workflow body.");
       expect(content).not.toContain("--store");
       expect(content).not.toContain("openspec store list");
+
       if (name === "openspec") {
         expect(content).toContain("resume or update it rather than recreating");
         expect(content).toMatch(/^\| Plan a change\s*\| `openspec-propose`/m);
@@ -286,15 +302,18 @@ describe("OpenSpec skill refresh", () => {
         expect(content).not.toContain(
           "offer to set it up with `openspec init`",
         );
+
         for (const refName of ["answers.md", "where-things-stand.md"]) {
           const refContent = await readFile(
             path.join(root, "docs/ai/skills/openspec/references", refName),
             "utf8",
           );
+
           expect(refContent, refName).toContain("bun run openspec --");
           expect(refContent, refName).not.toContain("--store");
           expect(refContent, refName).not.toContain("openspec store list");
         }
+
         await expect(
           readFile(
             path.join(
@@ -306,6 +325,7 @@ describe("OpenSpec skill refresh", () => {
       } else {
         expect(content).toContain("Core checkout containing its local");
       }
+
       if (name === "openspec-update-change") {
         const description = content.match(/^description: (.+)$/m)?.[1];
         expect(description).not.toContain("run that command instead");
@@ -324,12 +344,14 @@ describe("OpenSpec skill refresh", () => {
           "suggest archiving with `openspec archive",
         );
       }
+
       if (name === "openspec-apply-change") {
         expect(content).toContain(
           "show the missing artifacts and the recovery step from the CLI’s `instruction` field.",
         );
         expect(content).not.toContain("selected store");
       }
+
       expect(content).not.toMatch(/\/openspec-(?:continue|new)-change/);
       const endOfFrontmatter = content.indexOf("\n---\n", 4) + 5;
       expect(content.indexOf("<!-- CORE-OVERLAY-START -->")).toBeLessThan(
@@ -345,12 +367,15 @@ describe("OpenSpec skill refresh", () => {
         createHash("sha256").update(content).digest("hex"),
       );
     }
+
     refresh(root);
+
     const second = await Promise.all(
       names.map((name) =>
         readFile(path.join(root, "docs/ai/skills", name, "SKILL.md"), "utf8"),
       ),
     );
+
     expect(second).toEqual(first);
   }, 90_000);
 });

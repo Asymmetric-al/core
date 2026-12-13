@@ -21,6 +21,7 @@ const rows = [
 
 const rowActions = [{ label: "Edit", onClick: vi.fn() }];
 const getRowModel = vi.fn(() => ({ rows }));
+
 const table = {
   getRowModel,
 } as never;
@@ -204,14 +205,17 @@ describe("DataTableCardView clickable card", () => {
     const checkbox = screen.getByRole("checkbox", {
       name: "Select Ada Lovelace",
     });
+
     const trigger = screen.getByRole("button", {
       name: "Row actions for Ada Lovelace",
     });
+
     for (const control of [checkbox, trigger]) {
       expect(control.parentElement?.closest('[role="button"], button')).toBe(
         null,
       );
     }
+
     expect(screen.getAllByRole("button")).toHaveLength(2);
   });
 
@@ -327,6 +331,7 @@ describe("DataTableCardView clickable card", () => {
         toggleSelected: vi.fn(),
       },
     ] as never;
+
     const onRowClick = vi.fn();
     render(
       <DataTableCardView
@@ -354,6 +359,7 @@ describe("DataTableCardView clickable card", () => {
         toggleSelected: vi.fn(),
       },
     ] as never;
+
     const onRowClick = vi.fn();
     render(
       <DataTableCardView

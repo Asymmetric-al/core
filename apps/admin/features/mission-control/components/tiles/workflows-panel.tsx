@@ -19,15 +19,18 @@ import { ChevronRight } from "../icons";
 export function WorkflowsPanel() {
   const { role, capabilities } = useMC();
   const headingId = useId();
+
   const permittedTiles = new Set(
     TILES.filter(
       (tile) =>
         isTileAllowed(tile, role, capabilities) && !tile.unavailableReason,
     ).map((tile) => tile.id),
   );
+
   const workflows = WORKFLOWS.filter((workflow) =>
     permittedTiles.has(workflow.primaryTile),
   );
+
   if (workflows.length === 0) return null;
 
   return (

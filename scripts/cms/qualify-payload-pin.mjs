@@ -62,15 +62,18 @@ const PUSH_PROBE_COLUMN = { table: "pages", column: "summary" };
 
 function parseArgs(argv) {
   const options = { keep: false, database: null, report: null };
+
   for (const arg of argv) {
     if (arg === "--keep") options.keep = true;
     else if (arg.startsWith("--database=")) options.database = arg.slice(11);
     else if (arg.startsWith("--report=")) options.report = arg.slice(9);
     else throw new Error(`Unknown argument: ${arg}`);
   }
+
   if (!options.database || !DATABASE_NAME.test(options.database)) {
     throw new Error("--database=<name> must be a plain lower-case name.");
   }
+
   return options;
 }
 
@@ -85,18 +88,23 @@ const NOT_LOCAL =
  */
 function adminServerUrl() {
   const raw = process.env.PAYLOAD_QUALIFICATION_ADMIN_URL?.trim();
+
   if (!raw) {
     throw new Error(
       "Set PAYLOAD_QUALIFICATION_ADMIN_URL to a loopback superuser URL.",
     );
   }
+
   let url;
+
   try {
     url = new URL(raw);
   } catch {
     throw new Error("PAYLOAD_QUALIFICATION_ADMIN_URL is not a valid URL.");
   }
+
   if (!isLoopbackDatabaseUrl(url.toString())) throw new Error(NOT_LOCAL);
+
   return url;
 }
 
@@ -104,17 +112,22 @@ function adminServerUrl() {
 function databaseUrl(server, database, login) {
   const url = new URL(server.toString());
   url.pathname = `/${database}`;
+
   if (login) {
     url.username = login.role;
     url.password = login.password;
   }
+
   url.search = "";
   const built = url.toString();
+
   if (!isLoopbackDatabaseUrl(built)) throw new Error(NOT_LOCAL);
+
   return built;
 }
 
 const results = [];
+
 function record(name, pass, detail = {}) {
   const outcome = pass ? "PASS" : "FAIL";
   results.push({ name, pass: Boolean(pass), outcome, detail });
@@ -128,6 +141,7 @@ function skip(name, reason) {
 
 function childEnv(overrides) {
   const env = { ...process.env };
+
   for (const key of [
     "SUPABASE_DB_URL",
     "DATABASE_URL",
@@ -146,6 +160,7 @@ function childEnv(overrides) {
   ]) {
     delete env[key];
   }
+
   return {
     ...env,
     SKIP_ENV_VALIDATION: "1",
@@ -165,6 +180,7 @@ function runSync(label, command, args, options) {
     maxBuffer: 64 * 1024 * 1024,
     ...options,
   });
+
   return {
     label,
     status: result.status,
@@ -180,6 +196,7 @@ function runAsync(command, args, options, onTick) {
       stdio: ["ignore", "pipe", "pipe"],
       ...options,
     });
+
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -195,6 +212,7 @@ function parseChildResult(output) {
   const line = output
     .split(/\r?\n/)
     .find((candidate) => candidate.startsWith(RESULT_PREFIX));
+
   return line ? JSON.parse(line.slice(RESULT_PREFIX.length)) : null;
 }
 
@@ -225,9 +243,12 @@ const FINGERPRINT_SQL = `
 /** Every source file under `dir`, recursively. */
 function sourceFiles(dir) {
   if (!existsSync(dir)) return [];
+
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
+
     if (entry.isDirectory()) return sourceFiles(full);
+
     return /\.[cm]?[jt]sx?$/.test(entry.name) ? [full] : [];
   });
 }
@@ -240,6 +261,7 @@ function sourceFiles(dir) {
  */
 function payloadRouteFiles() {
   const app = path.join(adminAppDir, "app");
+
   const restRoute = path.join(
     app,
     "(payload)",
@@ -248,11 +270,13 @@ function payloadRouteFiles() {
     "[...slug]",
     "route.ts",
   );
+
   const missionControlApiOnPayload = sourceFiles(path.join(app, "api"))
     .filter((file) =>
       readFileSync(file, "utf8").includes("@payloadcms/next/routes"),
     )
     .map((file) => path.relative(repoRoot, file));
+
   return {
     restRouteUnderWebStudio: existsSync(restRoute),
     oldPayloadApiFolder: existsSync(path.join(app, "(payload)", "api")),
@@ -263,6 +287,7 @@ function payloadRouteFiles() {
 async function errorCode(run) {
   try {
     await run();
+
     return "succeeded";
   } catch (error) {
     return error?.code ?? "no-code";
@@ -357,6 +382,7 @@ function writeQualificationConfig() {
   const dir = mkdtempSync(path.join(adminAppDir, ".payload-qualification-"));
   const file = path.join(dir, "payload.config.ts");
   writeFileSync(file, QUALIFICATION_CONFIG_SOURCE);
+
   return { dir, file };
 }
 
@@ -383,10 +409,12 @@ function payloadCli(args, env) {
   const payloadEntry = createRequire(
     path.join(adminAppDir, "package.json"),
   ).resolve("payload");
+
   const payloadBin = path.join(
     path.dirname(path.dirname(payloadEntry)),
     "bin.js",
   );
+
   return runSync("payload", process.execPath, [payloadBin, ...args], {
     cwd: adminAppDir,
     env: childEnv({ PAYLOAD_CONFIG_PATH: qualificationConfig.file, ...env }),
@@ -397,6 +425,7 @@ function copyMigrations() {
   const dir = mkdtempSync(path.join(qualificationConfig.dir, "migrations-"));
   cpSync(path.join(adminAppDir, "src", "migrations"), dir, { recursive: true });
   rmSync(path.join(dir, "index.ts"), { force: true });
+
   return dir;
 }
 
@@ -412,19 +441,24 @@ async function constraintProblems(admin, expected) {
       "SELECT c.relname AS table, con.conname AS name, pg_get_constraintdef(con.oid) AS definition FROM pg_constraint con JOIN pg_class c ON c.oid = con.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'cms'",
     )
   ).rows;
+
   const indexes = (
     await admin.query(
       "SELECT tablename AS table, indexname AS name, indexdef AS definition FROM pg_indexes WHERE schemaname = 'cms'",
     )
   ).rows;
+
   return expected.flatMap((want) => {
     const found = (want.kind === "unique index" ? indexes : constraints).find(
       (item) => item.name === want.name,
     );
+
     if (!found) return [`missing ${want.name}`];
+
     if (found.table !== want.table || found.definition !== want.definition) {
       return [`changed ${want.name}: ${found.definition}`];
     }
+
     return [];
   });
 }
@@ -437,20 +471,26 @@ async function poolingCheck({ admin, runtimeLogin, database }) {
     poolerUrl: process.env.PAYLOAD_QUALIFICATION_POOLER_URL,
     directUrl: adminServerUrl().toString(),
   });
+
   if (plan.kind === "skipped") {
     skip(POOLING_CHECK, plan.reason);
+
     return;
   }
+
   if (!isLoopbackDatabaseUrl(plan.url)) {
     record(POOLING_CHECK, false, {
       reason: "the pooler address is not on this machine",
     });
+
     return;
   }
+
   const pooled = new URL(plan.url);
   pooled.username ||= runtimeLogin.role;
   pooled.password = runtimeLogin.password;
   pooled.pathname = `/${database}`;
+
   const probe = await runtimeMode("pooling-probe", {
     NODE_ENV: "development",
     PAYLOAD_DATABASE_URI: pooled.toString(),
@@ -459,6 +499,7 @@ async function poolingCheck({ admin, runtimeLogin, database }) {
     NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
   });
+
   const versions = probe.result?.pageId
     ? Number(
         (
@@ -469,6 +510,7 @@ async function poolingCheck({ admin, runtimeLogin, database }) {
         ).rows[0].n,
       )
     : 0;
+
   const outcome = probe.result ? { ...probe.result, versions } : null;
   record(POOLING_CHECK, judgePoolingProbe(outcome), {
     probe: outcome,
@@ -485,6 +527,7 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
     NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "example-anon-key",
   };
+
   const listed = await runtimeMode("constraints", devEnv);
   const expected = listed.result?.constraints ?? [];
   const afterBaseline = await constraintProblems(admin, expected);
@@ -492,20 +535,24 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
   const known = new Set(
     readdirSync(path.join(adminAppDir, "src", "migrations")),
   );
+
   const addDir = copyMigrations();
   let afterAdd = ["not run"];
   let addSql = "";
   let addStatus = null;
   let applyStatus = null;
   let applyTail = null;
+
   try {
     const created = payloadCli(["migrate:create", "qualification_probe"], {
       PAYLOAD_DATABASE_URI: ownerUrl,
       PAYLOAD_QUALIFICATION_MIGRATION_DIR: addDir,
       PAYLOAD_QUALIFICATION_VARIANT: "add-column",
     });
+
     addStatus = created.status;
     const [file] = newMigrationFiles(addDir, known);
+
     if (file) {
       addSql = readFileSync(file, "utf8");
       writeFileSync(
@@ -515,11 +562,13 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
           "import { sql } from '@payloadcms/db-postgres'",
         ),
       );
+
       const applied = payloadCli(["migrate"], {
         PAYLOAD_DATABASE_URI: ownerUrl,
         PAYLOAD_QUALIFICATION_MIGRATION_DIR: addDir,
         PAYLOAD_QUALIFICATION_VARIANT: "add-column",
       });
+
       applyStatus = applied.status;
       applyTail = applied.status === 0 ? null : tail(applied.output, 20);
       afterAdd = await constraintProblems(admin, expected);
@@ -537,12 +586,14 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
 
   const baseline = await runtimeMode("baseline", devEnv);
   const proof = baseline.result;
+
   const upStatements = (
     /export async function up[\s\S]*?sql`([\s\S]*?)`/.exec(addSql)?.[1] ?? ""
   )
     .split(";")
     .map((line) => line.trim())
     .filter(Boolean);
+
   record(
     "Hand-written constraints are in the catalog after the baseline and after a generated add-column migration; a cross-tenant Site is refused on create and on a later draft",
     expected.length > 0 &&
@@ -584,8 +635,10 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
   );
 
   const blocks = {};
+
   for (const variant of ["block-add", "block-rename", "block-remove"]) {
     const dir = copyMigrations();
+
     try {
       const created = payloadCli(
         ["migrate:create", "qualification_block", "--skip-empty"],
@@ -595,11 +648,13 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
           PAYLOAD_QUALIFICATION_VARIANT: variant,
         },
       );
+
       const read = await runtimeMode("blocks-read", {
         ...devEnv,
         PAYLOAD_QUALIFICATION_VARIANT: variant,
         PAYLOAD_QUALIFICATION_PAGE_ID: proof?.jsonBlocks?.pageId ?? "",
       });
+
       blocks[variant] = {
         generatorStatus: created.status,
         generatedFiles: newMigrationFiles(dir, known).length,
@@ -609,12 +664,14 @@ async function baselineChecks({ admin, ownerUrl, runtimeUrl }) {
       rmSync(dir, { recursive: true, force: true });
     }
   }
+
   const deleted = await runtimeMode("deleted-media-read", {
     ...devEnv,
     PAYLOAD_QUALIFICATION_PAGE_ID: proof?.jsonBlocks?.pageId ?? "",
     PAYLOAD_QUALIFICATION_MEDIA_ID: proof?.jsonBlocks?.mediaId ?? "",
     PAYLOAD_QUALIFICATION_TENANT_ID: proof?.jsonBlocks?.tenantId ?? "",
   });
+
   const mediaId = proof?.jsonBlocks?.mediaId;
   const depth0 = proof?.jsonBlocks?.depth0;
   const depth1 = proof?.jsonBlocks?.depth1;
@@ -669,14 +726,17 @@ export async function main(argv = process.argv.slice(2)) {
   const options = parseArgs(argv);
   const server = adminServerUrl();
   const maintenance = new pg.Client({ connectionString: server.toString() });
+
   const ownerLogin = {
     role: "cms_owner",
     password: randomBytes(24).toString("hex"),
   };
+
   const runtimeLogin = {
     role: "cms_runtime",
     password: randomBytes(24).toString("hex"),
   };
+
   const adminUrl = databaseUrl(server, options.database);
   const ownerUrl = databaseUrl(server, options.database, ownerLogin);
   const runtimeUrl = databaseUrl(server, options.database, runtimeLogin);
@@ -684,6 +744,7 @@ export async function main(argv = process.argv.slice(2)) {
   let rolesTouched = false;
 
   await maintenance.connect();
+
   try {
     await maintenance.query(`CREATE DATABASE "${options.database}"`);
     process.stdout.write(`==> created ${options.database}\n`);
@@ -695,6 +756,7 @@ export async function main(argv = process.argv.slice(2)) {
       [path.join(repoRoot, "scripts", "verify", "supabase-migrations.mjs")],
       { cwd: repoRoot, env: { ...process.env, DATABASE_URL: adminUrl } },
     );
+
     record(
       "Supabase migrations from empty, with catalog gates",
       supabase.status === 0,
@@ -702,6 +764,7 @@ export async function main(argv = process.argv.slice(2)) {
         tail: tail(supabase.output, 4),
       },
     );
+
     if (supabase.status !== 0) return;
 
     admin = new pg.Client({ connectionString: adminUrl });
@@ -717,20 +780,24 @@ export async function main(argv = process.argv.slice(2)) {
     // 2. Payload migrations from empty, as the cms_owner login.
     let ownerConnectionsMax = 0;
     let sampling = false;
+
     const sample = async () => {
       // One sample at a time: the admin client runs one query at a time.
       if (sampling) return;
       sampling = true;
+
       try {
         const { rows } = await admin.query(
           "SELECT count(*)::int AS n FROM pg_stat_activity WHERE usename = 'cms_owner' AND datname = $1",
           [options.database],
         );
+
         ownerConnectionsMax = Math.max(ownerConnectionsMax, rows[0].n);
       } finally {
         sampling = false;
       }
     };
+
     const migrate = await runAsync(
       process.execPath,
       [path.join(cmsScriptsDir, "run-payload-command.mjs"), "migrate"],
@@ -743,15 +810,18 @@ export async function main(argv = process.argv.slice(2)) {
       },
       () => void sample().catch(() => {}),
     );
+
     const migrationFiles = readdirSync(
       path.join(adminAppDir, "src", "migrations"),
     )
       .filter((name) => /^\d{8}_\d{6}_.+\.ts$/.test(name))
       .map((name) => name.replace(/\.ts$/, ""))
       .sort();
+
     const ledger = await admin
       .query("SELECT name, batch FROM cms.payload_migrations ORDER BY name")
       .catch(() => ({ rows: [] }));
+
     record(
       "Payload migrations from empty as cms_owner",
       migrate.status === 0 &&
@@ -785,9 +855,11 @@ export async function main(argv = process.argv.slice(2)) {
         }),
       },
     );
+
     record("Payload migration status after migrating", status.status === 0, {
       tail: tail(status.output, migrationFiles.length + 6),
     });
+
     const ledgerKey = await admin
       .query(
         `SELECT
@@ -801,6 +873,7 @@ export async function main(argv = process.argv.slice(2)) {
         sequence: rows[0]?.sequence ?? null,
       }))
       .catch((error) => ({ error: error.message }));
+
     record(
       "Payload's migration ledger is keyed by UUID and payload_migrations_id_seq is gone (2b Q3)",
       judgeLedgerKey(ledgerKey),
@@ -844,6 +917,7 @@ export async function main(argv = process.argv.slice(2)) {
         has_database_privilege('cms_runtime', current_database(), 'CREATE') AS runtime_create_schema,
         has_database_privilege('cms_owner', current_database(), 'CREATE') AS owner_create_schema
     `);
+
     const own = ownership.rows[0];
     record(
       "cms_owner owns schema cms and every object in it",
@@ -876,6 +950,7 @@ export async function main(argv = process.argv.slice(2)) {
     // 4. Confinement (plan section 13, "Payload confinement").
     const runtime = new pg.Client({ connectionString: runtimeUrl });
     await runtime.connect();
+
     const confinement = {
       currentUser: (await runtime.query("SELECT current_user AS u")).rows[0].u,
       selectDonors: await errorCode(() =>
@@ -905,6 +980,7 @@ export async function main(argv = process.argv.slice(2)) {
         runtime.query("DELETE FROM cms.payload_migrations"),
       ),
     };
+
     await runtime.end();
     record(
       "As cms_runtime: the migration ledger reads, and inserting, updating or deleting a row in it fails",
@@ -928,6 +1004,7 @@ export async function main(argv = process.argv.slice(2)) {
 
     // 5 and 6. Start-up as cms_runtime with push off, then the Local API.
     const before = (await admin.query(FINGERPRINT_SQL)).rows[0];
+
     const startup = await runAsync(
       process.execPath,
       [
@@ -945,13 +1022,16 @@ export async function main(argv = process.argv.slice(2)) {
         }),
       },
     );
+
     const proof = parseChildResult(startup.output);
     const after = (await admin.query(FINGERPRINT_SQL)).rows[0];
+
     const devMarkers = (
       await admin.query(
         "SELECT count(*)::int AS n FROM cms.payload_migrations WHERE batch = -1",
       )
     ).rows[0].n;
+
     if (!proof) {
       record("Payload starts as cms_runtime with schema push off", false, {
         exit: startup.status,
@@ -1023,6 +1103,7 @@ export async function main(argv = process.argv.slice(2)) {
     }
 
     qualificationConfig = writeQualificationConfig();
+
     try {
       await baselineChecks({ admin, ownerUrl, runtimeUrl });
       await poolingCheck({ admin, runtimeLogin, database: options.database });
@@ -1039,6 +1120,7 @@ export async function main(argv = process.argv.slice(2)) {
     );
     await owner.end();
     const drifted = (await admin.query(FINGERPRINT_SQL)).rows[0];
+
     const push = await runAsync(
       process.execPath,
       [
@@ -1053,13 +1135,16 @@ export async function main(argv = process.argv.slice(2)) {
         }),
       },
     );
+
     const pushResult = parseChildResult(push.output);
     const afterPush = (await admin.query(FINGERPRINT_SQL)).rows[0];
+
     const pushMarkers = (
       await admin.query(
         "SELECT count(*)::int AS n FROM cms.payload_migrations WHERE batch = -1",
       )
     ).rows[0].n;
+
     record(
       "With schema push on, Payload as cms_runtime fails to start and changes nothing",
       ((pushResult !== null && !pushResult.started) ||
@@ -1081,6 +1166,7 @@ export async function main(argv = process.argv.slice(2)) {
     //    (disableCreateDatabase); as cms_runtime that would be a schema
     //    change attempted from a runtime.
     const absent = `${options.database}_absent`;
+
     const absentCount = async () =>
       (
         await maintenance.query(
@@ -1088,7 +1174,9 @@ export async function main(argv = process.argv.slice(2)) {
           [absent],
         )
       ).rows[0].n;
+
     const absentBefore = await absentCount();
+
     const missing = await runAsync(
       process.execPath,
       [
@@ -1104,7 +1192,9 @@ export async function main(argv = process.argv.slice(2)) {
         }),
       },
     );
+
     const missingResult = parseChildResult(missing.output);
+
     const creationAttempted = [
       missing.output,
       ...(missingResult?.schemaChanges ?? []),
@@ -1113,6 +1203,7 @@ export async function main(argv = process.argv.slice(2)) {
         text,
       ),
     );
+
     record(
       "Against a missing database, Payload fails to start and does not try to create it",
       absentBefore === 0 &&
@@ -1134,7 +1225,9 @@ export async function main(argv = process.argv.slice(2)) {
         ?.query("ALTER ROLE cms_runtime PASSWORD NULL")
         .catch(() => {});
     }
+
     await admin?.end().catch(() => {});
+
     if (!options.keep) {
       await maintenance
         .query(`DROP DATABASE IF EXISTS "${options.database}" WITH (FORCE)`)
@@ -1144,6 +1237,7 @@ export async function main(argv = process.argv.slice(2)) {
           ),
         );
     }
+
     await maintenance.end();
   }
 
@@ -1153,6 +1247,7 @@ export async function main(argv = process.argv.slice(2)) {
       `${JSON.stringify({ database: options.database, results }, null, 2)}\n`,
     );
   }
+
   const summary = summarizeQualification(results);
   process.stdout.write(
     `\n${summary.passed} passed, ${summary.failed} failed, ${summary.skipped} skipped\n`,

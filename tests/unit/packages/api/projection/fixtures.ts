@@ -26,6 +26,7 @@ export function fixture(
     sourceRevision: "source-v1",
     operation: "read" as const,
   };
+
   return {
     surface,
     recordType,
@@ -103,5 +104,6 @@ export function policies(
       } as FieldPolicyRow,
     ]),
   );
+
   return { surface, recordType, get: (key) => map.get(key) };
 }

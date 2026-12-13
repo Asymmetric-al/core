@@ -27,6 +27,7 @@ export function OpenPartnerFromLink() {
   const { all, hasMore, isLoadingMore, loadMore, selectById } = view.donors;
   const { isLoading, error, notSetUp } = view.status;
   const loadedIds = React.useMemo(() => all.map((donor) => donor.id), [all]);
+
   const step =
     partnerId && !notSetUp
       ? nextPartnerLinkStep(partnerId, loadedIds, {
@@ -36,6 +37,7 @@ export function OpenPartnerFromLink() {
           isLoadingMore,
         })
       : null;
+
   // One request per page: re-renders before the next page arrives must not
   // ask for it again. Likewise each link is honoured once, even if the page
   // re-renders before the cleared URL lands.
@@ -49,19 +51,25 @@ export function OpenPartnerFromLink() {
   React.useEffect(() => {
     if (!partnerId) {
       handledLinkRef.current = null;
+
       return;
     }
+
     if (!step || step === "wait" || handledLinkRef.current === partnerId) {
       return;
     }
+
     if (step === "load-more") {
       if (requestedAtCountRef.current === loadedIds.length) return;
       requestedAtCountRef.current = loadedIds.length;
       void loadMore();
+
       return;
     }
+
     requestedAtCountRef.current = null;
     handledLinkRef.current = partnerId;
+
     if (step === "open") selectById(partnerId);
     else toast.error("That partner isn’t in your list any more.");
     const rest = new URLSearchParams(searchParams.toString());

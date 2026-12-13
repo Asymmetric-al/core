@@ -9,6 +9,7 @@ const stagedGiftsSource = readFileSync(
   ),
   "utf8",
 );
+
 const crmDetailSource = readFileSync(
   new URL(
     "../../../../packages/api/src/admin/crm/detail/service.ts",
@@ -16,6 +17,7 @@ const crmDetailSource = readFileSync(
   ),
   "utf8",
 );
+
 const crmReportsSource = readFileSync(
   new URL(
     "../../../../packages/api/src/admin/crm/reports/service.ts",
@@ -23,6 +25,7 @@ const crmReportsSource = readFileSync(
   ),
   "utf8",
 );
+
 const crmLinksMigrationSource = readFileSync(
   new URL(
     "../../../../supabase/migrations/20260611155000_crm_links_parent_child_scope.sql",
@@ -42,6 +45,7 @@ function sourceSection(
   const end = endMarker
     ? source.indexOf(endMarker, start + startMarker.length)
     : source.length;
+
   expect(end).toBeGreaterThan(start);
 
   return source.slice(start, end);
@@ -70,6 +74,7 @@ describe("CRM donation link parent-scope contract", () => {
       "const [linkResult, sharedInputs] =",
       "assertNoError(linkResult.error",
     );
+
     const report = sourceSection(
       crmReportsSource,
       "async function buildSyncFailureRows(",

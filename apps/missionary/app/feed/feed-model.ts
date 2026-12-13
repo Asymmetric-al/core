@@ -3,7 +3,9 @@ import { normalizeStoredPostContent } from "@asym/lib/posts/link-policy";
 import type { MediaItem } from "@asym/database/types";
 
 export type AccessLevel = "view" | "comment";
+
 export type PostStatus = "published" | "draft";
+
 export type ReviewState = "submitted" | "approved" | "rejected" | "withdrawn";
 
 /** The kinds of update a missionary can share (stored values). */
@@ -13,6 +15,7 @@ export const POST_TYPES = [
   "Prayer Request",
   "Milestone",
 ] as const;
+
 export type PostType = (typeof POST_TYPES)[number];
 
 /** Post types read in sentence case ("Prayer request"). */
@@ -109,6 +112,7 @@ export interface FeedComment {
  */
 export function placeSavedPost(list: Post[], saved: Post, belongs: boolean) {
   if (!belongs) return list.filter((post) => post.id !== saved.id);
+
   return list.some((post) => post.id === saved.id)
     ? list.map((post) => (post.id === saved.id ? saved : post))
     : [saved, ...list];
@@ -138,6 +142,7 @@ function sortedJson(value: unknown) {
 function storedContent(content: string): unknown {
   try {
     const parsed: unknown = JSON.parse(content);
+
     return parsed !== null &&
       typeof parsed === "object" &&
       (parsed as { type?: unknown }).type === "doc"
@@ -226,5 +231,6 @@ export function recordDraftMove(
   readsUnderWay: number,
 ): DraftMove[] {
   if (readsUnderWay <= 0) return [];
+
   return [...moves.filter((entry) => entry.postId !== move.postId), move];
 }

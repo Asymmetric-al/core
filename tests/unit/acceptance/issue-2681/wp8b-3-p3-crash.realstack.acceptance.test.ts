@@ -22,6 +22,7 @@ import { sendEmail } from "../../../../packages/email/resend";
 import { suppressionAudit } from "../../../../packages/api/src/email/gateway";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 import { sendStagedGiftReceipt } from "../../../../packages/api/src/giving/receipts";
+
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies TENANT_GUARD_IT_ADMIN_DATABASE_URL (fails, never skips)",
   () => expect(ADMIN_URL).not.toBe(""),
@@ -34,10 +35,12 @@ describe.skipIf(!ADMIN_URL)(
     let db: pg.Client;
     let files: ReturnType<typeof receiptFiles>;
     const side = (label: string) => files.side(label);
+
     const fileClient = () => ({
       ...serviceClient(replay.url),
       storage: files.storage,
     });
+
     const send = (
       s: { tenant: string; gift: string },
       deps: ReturnType<typeof mailDeps>,
@@ -55,16 +58,19 @@ describe.skipIf(!ADMIN_URL)(
         stagedGiftId: s.gift,
         mail: deps,
       });
+
     const mailPart = (deps: ReturnType<typeof mailDeps>) =>
       runMailPart({
         supabaseAdmin: fileClient() as never,
         deps,
         limit: 200,
       });
+
     const callsFor = (p: ReturnType<typeof provider>, s: { tenant: string }) =>
       p.calls.filter((c) =>
         String(c.options.idempotencyKey ?? "").includes(s.tenant),
       );
+
     const ended = async (s: MailSide, requestedMinutes: number) => {
       const requestedAt = new Date(Date.now() - requestedMinutes * 60_000);
       await send(
@@ -75,8 +81,10 @@ describe.skipIf(!ADMIN_URL)(
       );
       const [record] = await recordsOf(db, s.tenant);
       expect(record?.status).toBe("submitting");
+
       return record!;
     };
+
     const age = async (
       id: unknown,
       status: "pending" | "submitting",
@@ -91,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
         [id, status, claimedMinutes],
       );
     };
+
     const pastTheDay = async (
       id: unknown,
       status: "pending" | "submitting",
@@ -134,6 +143,7 @@ describe.skipIf(!ADMIN_URL)(
         await send(s, mailDeps(replay.url, lost.send, { sender }));
         const [record] = await recordsOf(db, s.tenant);
         expect(record).toMatchObject({ status: "submitting" });
+
         if (build !== "current") {
           await db.query(
             "UPDATE public.email_send_logs SET metadata=metadata-'address_format' WHERE id=$1",
@@ -142,15 +152,18 @@ describe.skipIf(!ADMIN_URL)(
         } else {
           expect(record!.metadata).toMatchObject({ address_format: 2 });
         }
+
         await age(record!.id, "submitting", 30);
         const keys: string[] = [];
         const from: string[] = [];
+
         const fetcher = vi
           .spyOn(globalThis, "fetch")
           .mockImplementation(async (_url, init) => {
             const payload = JSON.parse(String(init?.body));
             keys.push(new Headers(init?.headers).get("Idempotency-Key")!);
             from.push(payload.from);
+
             return payload.from === acceptedFrom
               ? Response.json({ id: "format-" + s.tenant })
               : Response.json(
@@ -162,13 +175,16 @@ describe.skipIf(!ADMIN_URL)(
                   { status: 409 },
                 );
           });
+
         try {
           const result = await send(
             s,
             mailDeps(replay.url, sendEmail, { sender }),
           );
+
           expect(result.status).toBe("sent");
           expect(from.at(-1)).toBe(acceptedFrom);
+
           if (build === "current") expect(from).toEqual([acceptedFrom]);
           expect(new Set(keys)).toEqual(new Set([record!.idempotency_key]));
           expect(await giftReceipt(db, s.gift)).toMatchObject({
@@ -309,10 +325,12 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.staged_gifts SET status = 'refunded' WHERE id = ANY($1::uuid[])",
         [[s.gift, t.gift]],
       );
+
       const receipts = [
         await giftReceipt(db, s.gift),
         await giftReceipt(db, t.gift),
       ];
+
       const p = provider();
       await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, s)).toHaveLength(0);
@@ -328,10 +346,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(await recordsOf(db, t.tenant)).toMatchObject([
         { id: second.id, status: "unknown", error_code: "gift_refunded" },
       ]);
+
       const gifts = await db.query(
         "SELECT status FROM public.staged_gifts WHERE id = ANY($1::uuid[])",
         [[s.gift, t.gift]],
       );
+
       expect(gifts.rows).toEqual([
         { status: "refunded" },
         { status: "refunded" },
@@ -345,10 +365,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(callsFor(again, s)).toHaveLength(0);
       expect(callsFor(again, t)).toHaveLength(0);
       const staffAfterUnknown = provider();
+
       const unknown = await send(
         t,
         mailDeps(replay.url, staffAfterUnknown.send),
       );
+
       expect(unknown.status).toBe("unknown");
       expect(staffAfterUnknown.calls).toHaveLength(0);
       const staff = provider([accepted()]);
@@ -396,6 +418,7 @@ describe.skipIf(!ADMIN_URL)(
       const local = await side("LocalOnRepeat");
       const localRecord = await ended(local, 60);
       await age(localRecord.id, "submitting", 30);
+
       const p = provider([
         {
           ...refused(422),
@@ -404,6 +427,7 @@ describe.skipIf(!ADMIN_URL)(
           refusedLocally: true,
         },
       ]);
+
       await mailPart(mailDeps(replay.url, p.send));
       expect(callsFor(p, local)).toHaveLength(1);
       expect((await recordsOf(db, local.tenant))[0]).toMatchObject({
@@ -413,6 +437,7 @@ describe.skipIf(!ADMIN_URL)(
       });
 
       const timedOut = await side("TimedOutThenRefused");
+
       const first = await send(
         timedOut,
         mailDeps(
@@ -421,6 +446,7 @@ describe.skipIf(!ADMIN_URL)(
             .send,
         ),
       );
+
       expect(first.status).toBe("unknown");
       expect((await recordsOf(db, timedOut.tenant))[0]).toMatchObject({
         status: "unknown",
@@ -431,6 +457,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const answered = await side("AnsweredThenRefused");
+
       const second = await send(
         answered,
         mailDeps(
@@ -439,6 +466,7 @@ describe.skipIf(!ADMIN_URL)(
             .send,
         ),
       );
+
       expect(second.status).toBe("failed");
       expect((await recordsOf(db, answered.tenant))[0]).toMatchObject({
         status: "failed",
@@ -563,12 +591,14 @@ describe.skipIf(!ADMIN_URL)(
         s.donor,
         `p3-former-${s.tenant.slice(0, 8)}@example.test`,
       ]);
+
       const party = (
         await db.query(
           "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Giver Rematched') RETURNING id",
           [s.tenant],
         )
       ).rows[0].id as string;
+
       const donor = (
         await db.query(
           `INSERT INTO public.donors (tenant_id, party_id, name, email)
@@ -576,6 +606,7 @@ describe.skipIf(!ADMIN_URL)(
           [s.tenant, party, "Giver Rematched", s.email],
         )
       ).rows[0].id as string;
+
       await db.query(
         "UPDATE public.staged_gifts SET donor_id = $2 WHERE id = $1",
         [s.gift, donor],

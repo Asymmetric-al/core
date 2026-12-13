@@ -5,17 +5,22 @@ import { afterEach, expect, it } from "vitest";
 import { readGuardReach } from "./guard-reach";
 
 const directories: string[] = [];
+
 function folder() {
   const directory = mkdtempSync(join(tmpdir(), "guard-reach-"));
   directories.push(directory);
+
   return directory;
 }
+
 afterEach(() => {
   for (const directory of directories.splice(0))
     rmSync(directory, { recursive: true, force: true });
 });
+
 const known = "test.lookup(uuid) EXECUTE";
 const other = "test.resolve(uuid) EXECUTE";
+
 function fragment(
   directory: string,
   name: string,
@@ -41,12 +46,14 @@ it("compares the entire catalog with the sorted union, including missing and ext
   expect(readGuardReach(dir)).toContain("test.gone(uuid) EXECUTE");
   expect(readGuardReach(dir).join(", ")).not.toBe(catalog);
 });
+
 it("rejects two fragments recording the same grant", () => {
   const dir = folder();
   fragment(dir, "one", [known]);
   fragment(dir, "two", [known]);
   expect(() => readGuardReach(dir)).toThrow(/(?:one|two)\.json: duplicate/i);
 });
+
 it.each([[], [" "]])(
   "rejects a fragment without a D-18 reason (%#)",
   (...reason) => {
@@ -62,6 +69,7 @@ it.each([[], [" "]])(
     );
   },
 );
+
 it("rejects an empty fragment folder", () => {
   const dir = folder();
   expect(() => readGuardReach(dir)).toThrow(`${dir}: no guard-reach fragments`);

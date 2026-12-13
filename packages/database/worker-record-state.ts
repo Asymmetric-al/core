@@ -14,6 +14,7 @@ export async function readRouteRefusal(
   const parsed = routeRefusalBody.safeParse(
     await response.json().catch(() => null),
   );
+
   return {
     error: (parsed.success ? parsed.data.error : undefined) ?? fallback,
     code: parsed.success ? parsed.data.code : undefined,
@@ -43,17 +44,21 @@ export function isWorkerRecordNotSetUp(
 export function answeredCode(payload: unknown): string | undefined {
   if (typeof payload !== "object" || payload === null) return undefined;
   const code = (payload as { code?: unknown }).code;
+
   return typeof code === "string" ? code : undefined;
 }
 
 export function isWorkerRecordNotSetUpError(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
+
   const failure = error as {
     status?: unknown;
     code?: unknown;
     payload?: unknown;
   };
+
   if (typeof failure.status !== "number") return false;
+
   return failure.code === WORKER_RECORD_NOT_SET_UP
     ? failure.status === 409
     : isWorkerRecordNotSetUp(failure.status, failure.payload);

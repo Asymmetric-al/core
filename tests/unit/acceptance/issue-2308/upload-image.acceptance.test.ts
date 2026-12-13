@@ -23,6 +23,7 @@ import type * as AuthModule from "@asym/auth/context";
 import { membershipsForRole } from "../../../fixtures/auth-memberships";
 
 const ASSET_ID = "88888888-8888-4888-8888-888888888888";
+
 const h = vi.hoisted(() => ({
   auth: vi.fn(),
   client: vi.fn(),
@@ -35,10 +36,12 @@ const h = vi.hoisted(() => ({
   issueSignedUpload: vi.fn(),
   finalizeMediaUpload: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: h.auth,
 }));
+
 vi.mock(
   "../../../../packages/api/src/shared/request-session-client",
   async (importOriginal) => ({
@@ -46,6 +49,7 @@ vi.mock(
     createRequestSessionClient: h.client,
   }),
 );
+
 vi.mock("../../../../packages/api/src/storage/media-store", () => ({
   issueSignedUpload: h.issueSignedUpload,
   finalizeMediaUpload: h.finalizeMediaUpload,
@@ -54,17 +58,20 @@ vi.mock("../../../../packages/api/src/storage/media-store", () => ({
 const handler = fileURLToPath(
   new URL("../../../../packages/api/src/upload/image.ts", import.meta.url),
 );
+
 const TOKEN = "acceptance-caller-token";
 const BROWSER_SESSION = `sb-${new URL(process.env.NEXT_PUBLIC_SUPABASE_URL!).hostname.split(".")[0]}-auth-token=base64-e30`;
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const USER = "22222222-2222-4222-8222-222222222222";
 const publicUrl = (key: string) => `https://storage.example/profiles/${key}`;
+
 const signatures = {
   "image/jpeg": [0xff, 0xd8, 0xff, 0xe0],
   "image/png": [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
   "image/gif": [...Buffer.from("GIF89a")],
   "image/webp": [...Buffer.from("RIFF\0\0\0\0WEBP")],
 };
+
 function image(type = "image/webp", size = 1024) {
   const bytes = new Uint8Array(size);
   // A 1×1 WebP, padded to the requested cropped-upload size.
@@ -76,10 +83,13 @@ function image(type = "image/webp", size = 1024) {
         )
       : signatures[type as keyof typeof signatures],
   );
+
   if (type === "image/webp")
     new DataView(bytes.buffer).setUint32(4, size - 8, true);
+
   return new File([bytes], "untrusted-name.png", { type });
 }
+
 function request({
   file = image(),
   path = "avatars",
@@ -94,27 +104,34 @@ function request({
   cookie?: string;
 } = {}) {
   const form = new FormData();
+
   if (file) form.set("file", file);
   form.set("path", path);
+
   if (bucket !== null) form.set("bucket", bucket);
   // Spoofed identity fields must never determine storage ownership.
   form.set("tenantId", "other-tenant");
   form.set("userId", "other-user");
   const headers = new Headers({ cookie });
+
   if (token !== null) headers.set("authorization", `Bearer ${token}`);
+
   return new Request("http://localhost:4000/api/upload/image", {
     method: "POST",
     headers,
     body: form,
   });
 }
+
 async function post(req: Request) {
   expect(existsSync(handler), "C1–C10: shared upload handler is missing").toBe(
     true,
   );
   const { POST } = await import(/* @vite-ignore */ handler);
+
   return POST(req) as Promise<Response>;
 }
+
 async function rejected(req: Request, status: number) {
   const response = await post(req);
   expect(response.status).toBe(status);
@@ -123,6 +140,7 @@ async function rejected(req: Request, status: number) {
   expect(h.upload).not.toHaveBeenCalled();
   expect(h.uploadToSignedUrl).not.toHaveBeenCalled();
 }
+
 async function stored(req: Request, _purpose = "avatars", ext = "webp") {
   const response = await post(req);
   expect(response.status).toBe(201);
@@ -151,6 +169,7 @@ async function stored(req: Request, _purpose = "avatars", ext = "webp") {
 }
 
 let context: AuthModule.AuthContext;
+
 beforeEach(() => {
   vi.resetAllMocks();
   context = {
@@ -168,6 +187,7 @@ beforeEach(() => {
     if (name === "start_donor_avatar_upload") {
       return { data: { asset_id: ASSET_ID }, error: null };
     }
+
     return { data: null, error: null };
   });
   h.issueSignedUpload.mockResolvedValue({
@@ -202,6 +222,7 @@ beforeEach(() => {
     new Error("No live services"),
   );
 });
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -284,14 +305,17 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
   it("accepts a 4 MB multipart file at the donor mount and refuses one byte more", async () => {
     const { POST } =
       await import("../../../../apps/donor/app/api/upload/image/route");
+
     const atLimit = request({ file: image("image/webp", 4_000_000) });
     expect((await atLimit.clone().arrayBuffer()).byteLength).toBeLessThan(
       4_500_000,
     );
     expect((await POST(atLimit)).status).toBe(201);
+
     const refused = await POST(
       request({ file: image("image/webp", 4_000_001) }),
     );
+
     expect(refused.status).toBe(413);
     expect(await refused.json()).toEqual({
       error: "Image file must be 4 MB or smaller.",
@@ -302,6 +326,7 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
     const { MAX_PROFILE_IMAGE_BYTES } = await import(
       /* @vite-ignore */ handler
     );
+
     const file = image("image/webp", MAX_PROFILE_IMAGE_BYTES);
     expect(file.size).toBe(4_000_000);
     await stored(request({ file }));
@@ -344,16 +369,19 @@ describe("#2308 missionary avatar and cover uploads (A)", () => {
 // separates the whole-body budget from the existing per-file size contract.
 const BODY_CAP = 4_000_000 + 64 * 1024;
 const CHUNK_BYTES = 16 * 1024;
+
 async function observedBody(declaredLength?: string) {
   const form = await request().formData();
   form.set("padding", "x".repeat(BODY_CAP + 3 * CHUNK_BYTES));
   const encoded = new Response(form);
   const bytes = new Uint8Array(await encoded.arrayBuffer());
   const observed = { reads: 0, bytes: 0, cancelled: false };
+
   const body = new ReadableStream<Uint8Array>(
     {
       pull(controller) {
         observed.reads++;
+
         if (observed.bytes === bytes.length) return controller.close();
         const end = Math.min(observed.bytes + CHUNK_BYTES, bytes.length);
         controller.enqueue(bytes.subarray(observed.bytes, end));
@@ -366,18 +394,22 @@ async function observedBody(declaredLength?: string) {
     // Prevent speculative pulls: only the handler can initiate a read.
     { highWaterMark: 0 },
   );
+
   const headers = new Headers({
     authorization: `Bearer ${TOKEN}`,
     "content-type": encoded.headers.get("content-type")!,
   });
+
   if (declaredLength !== undefined)
     headers.set("content-length", declaredLength);
+
   const req = new Request("http://localhost:4000/api/upload/image", {
     method: "POST",
     headers,
     body,
     duplex: "half",
   } as RequestInit);
+
   return { req, observed };
 }
 

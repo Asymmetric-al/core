@@ -22,7 +22,9 @@ export type MergeCandidateStatus =
   | "open"
   | "resolved_merged"
   | "resolved_rejected";
+
 export type MergeActorType = "staff" | "agent";
+
 export type ReviewableDonorMatchConfidence = Extract<
   DonorMatchConfidence,
   "possible" | "low"
@@ -57,15 +59,19 @@ export function buildMergeCandidate(input: {
   createdAt: string;
 }): MergeCandidate {
   const tenantId = input.tenantId.trim();
+
   if (!tenantId) {
     throw new Error("merge candidate requires a tenant id");
   }
+
   if (!input.existingDonorId.trim()) {
     throw new Error("merge candidate requires an existing donor id");
   }
+
   if (!isReviewableConfidence(input.confidence)) {
     throw new Error("merge candidate confidence must be possible or low");
   }
+
   return {
     id: input.id,
     tenantId,
@@ -123,19 +129,24 @@ export function planDonorMerge(input: {
   const tenantId = input.tenantId.trim();
   const surviving = input.survivingDonorId.trim();
   const merged = input.mergedDonorId.trim();
+
   if (!tenantId) {
     throw new Error("merge requires a tenant id for the audit record");
   }
+
   if (!surviving || !merged) {
     throw new Error("merge requires both a surviving and a merged donor id");
   }
+
   if (surviving === merged) {
     throw new Error("cannot merge a donor record into itself");
   }
+
   if (!input.reason.trim()) {
     // Auditability (§2.5) requires a WHY.
     throw new Error("merge requires a reason for the audit record");
   }
+
   if (!input.actorId.trim()) {
     throw new Error("merge requires an actor id for the audit record");
   }
@@ -201,6 +212,7 @@ export function deriveReceiptCorrectionsForMerge(input: {
 }): ReceiptMergeResult {
   const surviving = input.survivingDonorId.trim();
   const merged = input.mergedDonorId.trim();
+
   if (surviving === merged) {
     throw new Error("cannot derive receipt corrections for a self-merge");
   }

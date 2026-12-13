@@ -34,6 +34,7 @@ export function LayoutToggle({ value, onValueChange }: LayoutToggleProps) {
       value={[value]}
       onValueChange={(values) => {
         const next = values[0];
+
         if (next === "board" || next === "table") onValueChange(next);
       }}
       variant="outline"
@@ -43,6 +44,7 @@ export function LayoutToggle({ value, onValueChange }: LayoutToggleProps) {
     >
       {OPTIONS.map((option) => {
         const Icon = option.icon;
+
         return (
           <ToggleGroupItem
             key={option.value}

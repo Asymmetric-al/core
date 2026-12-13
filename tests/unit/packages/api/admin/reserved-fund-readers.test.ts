@@ -89,6 +89,7 @@ function get(path: string) {
 async function fundIds(response: Response): Promise<string[]> {
   expect(response.status).toBe(200);
   const body = (await response.json()) as { funds: Array<{ id: string }> };
+
   return body.funds.map((fund) => fund.id);
 }
 
@@ -105,6 +106,7 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
     const reserved = givingTables().funds!.find(
       (fund) => fund.id === FEE_COVER,
     );
+
     expect(reserved).toMatchObject({
       tenant_id: TENANT,
       fund_kind: "system",
@@ -124,6 +126,7 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
     const ids = await fundIds(
       await organizationFunds(get("/api/admin/organization-funds")),
     );
+
     expect(ids).toContain(ORG_GENERAL);
     expect(ids).not.toContain(FEE_COVER);
   });
@@ -132,6 +135,7 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
     const ids = await fundIds(
       await fundSummary(get("/api/admin/organization-funds/summary")),
     );
+
     expect(ids).toContain(ORG_GENERAL);
     expect(ids).not.toContain(FEE_COVER);
   });
@@ -140,13 +144,16 @@ describe("the reserved fee-cover fund is in no fund list or picker (PLAN:940; AL
     const reserved = await fundGifts(
       get(`/api/admin/organization-funds/gifts?fundId=${FEE_COVER}`),
     );
+
     expect(reserved.status).toBe(404);
     expect(
       ((await reserved.json()) as { donationIds?: unknown }).donationIds,
     ).toBeUndefined();
+
     const general = await fundGifts(
       get(`/api/admin/organization-funds/gifts?fundId=${ORG_GENERAL}`),
     );
+
     expect(general.status).toBe(200);
   });
 });

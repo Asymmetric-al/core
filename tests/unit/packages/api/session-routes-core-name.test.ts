@@ -12,6 +12,7 @@ const provider = vi.hoisted(() => ({
 vi.mock("@asym/database/supabase/server", () => ({
   createClient: provider.createClient,
 }));
+
 vi.mock("@supabase/ssr", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@supabase/ssr")>()),
   createServerClient: provider.createServerClient,
@@ -117,9 +118,11 @@ describe("n5 part 2 carry, item 6: each session route refuses a name that is not
     "%s (%s) answers 404 no-store on an organization's name before any provider call",
     async (path, method, load) => {
       const handler = await load();
+
       const response = await handler(
         requestOn(ORGANIZATION_NAME, path, method),
       );
+
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(provider.createClient).not.toHaveBeenCalled();
@@ -132,11 +135,13 @@ describe("n5 part 2 carry, item 6: each session route refuses a name that is not
     async (path, method, load) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", "1");
       const handler = await load();
+
       const response = await handler(
         requestOn("admin.asymmetric.al", path, method, {
           "x-asym-name-tenant": NAME_TENANT,
         }),
       );
+
       expect(response.status).toBe(404);
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(provider.createClient).not.toHaveBeenCalled();

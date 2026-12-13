@@ -37,6 +37,7 @@ export const AUTOMATION_TRIGGER_LABELS = {
   label_added: "Label added",
   past_due_reached: "Past-due reached",
 } satisfies Record<SupportAutomationTrigger, string>;
+
 export const AUTOMATION_CONDITION_LABELS = {
   inbox_is: "Inbox is",
   label_includes: "Label includes",
@@ -47,6 +48,7 @@ export const AUTOMATION_CONDITION_LABELS = {
   subject_contains: "Subject contains",
   body_contains: "Body contains",
 } satisfies Record<SupportAutomationConditionKind, string>;
+
 export const AUTOMATION_ACTION_LABELS = {
   assign_agent: "Assign agent",
   assign_team: "Assign team",
@@ -57,6 +59,7 @@ export const AUTOMATION_ACTION_LABELS = {
   mark_escalated: "Mark escalated",
   run_macro: "Run macro",
 } satisfies Record<SupportAutomationActionKind, string>;
+
 export const MACRO_ACTION_LABELS = {
   set_status: "Set status",
   set_priority: "Set priority",
@@ -68,6 +71,7 @@ export const MACRO_ACTION_LABELS = {
   send_canned_response: "Insert canned response",
   add_private_note: "Add private note",
 } satisfies Record<SupportMacroAction["kind"], string>;
+
 export const INBOX_VIEW_LABELS = {
   all: "All",
   mine: "Mine",
@@ -75,10 +79,12 @@ export const INBOX_VIEW_LABELS = {
   "past-due": "Past due",
   escalated: "Escalated",
 } satisfies Record<SupportInboxView, string>;
+
 export const INBOX_LAYOUT_LABELS = {
   board: "Board",
   table: "Table",
 } satisfies Record<SupportInboxLayout, string>;
+
 export const SAVED_VIEW_SCOPE_LABELS = {
   workspace: "Workspace",
   personal: "Personal",

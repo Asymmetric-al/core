@@ -19,7 +19,9 @@ it.runIf(required && !ready)(
 );
 
 const PEOPLE = ["Z", "O", "DEV", "ADM", "DON", "MIS", "B"] as const;
+
 type Person = (typeof PEOPLE)[number];
+
 const SEAT: Record<
   Person,
   ["TA" | "TB", "staff" | "donor" | "missionary", string | null, boolean]
@@ -53,18 +55,22 @@ describe.skipIf(!ready)(
   () => {
     const db = new pg.Client({ connectionString: database });
     const id: Record<string, string> = {};
+
     for (const k of "TA TB dDON dOther dB misMIS misOther gDON gOther gOtherMis gB aA aB tkA tkB fA fAfee fB nStd nRes nB pDON".split(
       " ",
     ))
       id[k] = randomUUID();
+
     for (const k of "agAdm agDev vWork vAdm vDev vB fpA fpB".split(" "))
       id[k] = `acc2675b-${k}-${id.TA!.slice(0, 8)}`;
     const user = {} as Record<Person, string>;
     const token = {} as Record<Person, string>;
     const seat = {} as Record<Person, string>;
     const q = (k: string) => `'${id[k]}'`;
+
     const keyOf = (value: unknown) =>
       Object.keys(id).find((k) => id[k] === value) ?? String(value);
+
     const api = (path: string, init: RequestInit & { key: string }) =>
       fetch(`${url}/${path}`, {
         ...init,
@@ -87,24 +93,30 @@ describe.skipIf(!ready)(
           },
           body: JSON.stringify(body),
         });
+
       const enrolled = await auth("/factors", {
         factor_type: "totp",
         friendly_name: `wp2cb-${randomUUID()}`,
       });
+
       const enrolledJson = (await enrolled.json()) as {
         id: string;
         totp: { secret: string };
       };
+
       expect(enrolled.ok, JSON.stringify(enrolledJson)).toBe(true);
       const challenge = await auth(`/factors/${enrolledJson.id}/challenge`, {});
       const challengeJson = (await challenge.json()) as { id: string };
       expect(challenge.ok, JSON.stringify(challengeJson)).toBe(true);
+
       const verified = await auth(`/factors/${enrolledJson.id}/verify`, {
         challenge_id: challengeJson.id,
         code: totp(enrolledJson.totp.secret),
       });
+
       const verifiedJson = (await verified.json()) as { access_token: string };
       expect(verified.ok, JSON.stringify(verifiedJson)).toBe(true);
+
       return verifiedJson.access_token;
     }
 
@@ -116,29 +128,36 @@ describe.skipIf(!ready)(
       )
         throw Error("A disposable local Supabase stack is required");
       await db.connect();
+
       for (const who of PEOPLE) {
         const credentials = {
           email: `wp2cb-${who.toLowerCase()}-${id.TA}@example.test`,
           password: randomUUID(),
         };
+
         const created = await api("auth/v1/admin/users", {
           key: service!,
           method: "POST",
           body: JSON.stringify({ ...credentials, email_confirm: true }),
         });
+
         expect(created.ok, `Auth fixture ${who}: ${created.status}`).toBe(true);
         user[who] = (await created.json()).id;
+
         const login = await api("auth/v1/token?grant_type=password", {
           key: anon!,
           method: "POST",
           body: JSON.stringify(credentials),
         });
+
         expect(login.ok, `Sign-in ${who}: ${login.status}`).toBe(true);
         token[who] = (await login.json()).access_token;
       }
+
       token.O = await secondFactor(token.O);
       const u = (who: Person) => `'${user[who]}'`;
       await db.query("begin");
+
       try {
         await db.query(
           `insert into public.tenants (id, name, slug) values (${q("TA")}, 'acc2675b A', 'acc2675b-' || ${q("TA")}), (${q("TB")}, 'acc2675b B', 'acc2675b-' || ${q("TB")})`,
@@ -147,6 +166,7 @@ describe.skipIf(!ready)(
           "delete from authz.memberships where user_id = any($1::uuid[])",
           [Object.values(user)],
         );
+
         for (const who of PEOPLE) {
           const [tenant, role, staff, admin] = SEAT[who];
           seat[who] = randomUUID();
@@ -155,10 +175,12 @@ describe.skipIf(!ready)(
             [seat[who], user[who], id[tenant], role, staff, admin],
           );
         }
+
         await db.query(
           `insert into authz.platform_operators (user_id, added_by, reason) values (${u("O")}, 'acceptance', 'WP2c rest B fixture')`,
         );
         await db.query("set local session_replication_role = replica");
+
         for (const [d, tenant, profile] of [
           ["dDON", "TA", "DON"],
           ["dOther", "TA", null],
@@ -171,6 +193,7 @@ describe.skipIf(!ready)(
             profile_id: profile ? u(profile) : "null",
             email: `'${d.toLowerCase()}-${id[d]}@example.org'`,
           });
+
         for (const [m, profile] of [
           ["misMIS", "MIS"],
           ["misOther", null],
@@ -190,6 +213,7 @@ describe.skipIf(!ready)(
              (${q("TA")}, ${u("DON")}, ${q("dDON")}, 'profile_backfill'),
              (${q("TA")}, ${u("MIS")}, ${q("misMIS")}, 'profile_backfill');`,
         );
+
         for (const [g, tenant, donor, missionary] of [
           ["gDON", "TA", "dDON", "misMIS"],
           ["gOther", "TA", "dOther", "misMIS"],
@@ -202,6 +226,7 @@ describe.skipIf(!ready)(
             donor_id: q(donor),
             missionary_id: q(missionary),
           });
+
         for (const [k, tenant] of [
           ["aA", "TA"],
           ["aB", "TB"],
@@ -212,6 +237,7 @@ describe.skipIf(!ready)(
             action: "'acc2675b.safety'",
             resource_type: "'acc2675b'",
           });
+
         for (const [k, tenant] of [
           ["tkA", "TA"],
           ["tkB", "TB"],
@@ -221,6 +247,7 @@ describe.skipIf(!ready)(
             tenant_id: q(tenant),
             public_id: `'acc2675b-${id[k]}'`,
           });
+
         for (const [k, tenant] of [
           ["fpA", "TA"],
           ["fpB", "TB"],
@@ -231,6 +258,7 @@ describe.skipIf(!ready)(
             field_key: q(k),
             surface: "'admin'",
           });
+
         for (const [k, tenant, purpose] of [
           ["fA", "TA", null],
           ["fAfee", "TA", "fee_cover"],
@@ -242,6 +270,7 @@ describe.skipIf(!ready)(
             system_purpose: purpose ? `'${purpose}'` : "null",
             fund_kind: purpose ? "'system'" : "'other'",
           });
+
         for (const [k, who] of [
           ["agAdm", "ADM"],
           ["agDev", "DEV"],
@@ -252,6 +281,7 @@ describe.skipIf(!ready)(
             user_id: u(who),
             email: `'${k.toLowerCase()}@example.org'`,
           });
+
         for (const [k, tenant, scope, owner] of [
           ["vWork", "TA", "workspace", null],
           ["vAdm", "TA", "personal", "agAdm"],
@@ -265,6 +295,7 @@ describe.skipIf(!ready)(
             owner_agent_id: owner ? q(owner) : "null",
             slug: q(k),
           });
+
         for (const [k, tenant, visibility] of [
           ["nStd", "TA", "standard"],
           ["nRes", "TA", "restricted"],
@@ -303,6 +334,7 @@ describe.skipIf(!ready)(
                 key: service!,
                 method: "DELETE",
               });
+
               expect(
                 removed.ok,
                 `Auth teardown ${who}: ${removed.status}`,
@@ -315,6 +347,7 @@ describe.skipIf(!ready)(
     }, 120_000);
 
     type Read = { keys: string[]; status: number };
+
     async function reads(
       who: Person,
       headers: Record<string, string>,
@@ -322,6 +355,7 @@ describe.skipIf(!ready)(
     ): Promise<Read> {
       const { column, keys } = READ_KEYS[table]!;
       const values = keys.map((k) => `"${id[k]}"`).join(",");
+
       const r = await fetch(
         `${url}/rest/v1/${table}?select=${column}&${column}=in.(${values})`,
         {
@@ -332,21 +366,27 @@ describe.skipIf(!ready)(
           },
         },
       );
+
       const body = (await r.json()) as Record<string, unknown>[];
+
       return {
         status: r.status,
         keys: r.ok ? body.map((row) => keyOf(row[column])).sort() : [],
       };
     }
+
     const read = (keys: string[]): Read => ({
       keys: [...keys].sort(),
       status: 200,
     });
+
     const under = (who: Person) => ({
       "x-asym-tenant": id[SEAT[who][0]]!,
       "x-asym-assignment": seat[who]!,
     });
+
     const only = (t: "TA" | "TB") => ({ "x-asym-tenant": id[t]! });
+
     const claims = (jwt: string) =>
       JSON.parse(
         Buffer.from(jwt.split(".")[1]!, "base64url").toString("utf8"),
@@ -373,6 +413,7 @@ describe.skipIf(!ready)(
 
     it("an operator at aal2 with a staff row in A and a super_admin profile reads none of B's rows, and under A exactly what a development staff member of A reads but their own personal view", async () => {
       expect(claims(token.O).aal).toBe("aal2");
+
       for (const table of [
         ...Object.keys(OWN_A),
         "support_saved_views",
@@ -429,6 +470,7 @@ describe.skipIf(!ready)(
           B: ["fpB"],
         },
       };
+
       for (const [table, byPerson] of Object.entries(expected)) {
         for (const [who, keys] of Object.entries(byPerson))
           expect(
@@ -458,6 +500,7 @@ describe.skipIf(!ready)(
           visibility: "standard",
         }),
       });
+
       const body = (await response.json()) as { code?: string };
       expect(response.status, JSON.stringify(body)).toBe(403);
       expect(body.code).toBe("42501");

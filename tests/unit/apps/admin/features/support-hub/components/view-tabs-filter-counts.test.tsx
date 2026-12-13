@@ -15,21 +15,25 @@ import { ViewTabs } from "../../../../../../../apps/admin/features/support-hub/c
 import type { SupportConversation } from "../../../../../../../apps/admin/features/support-hub/types";
 
 const fixture = vi.hoisted(() => ({ rows: [] as SupportConversation[] }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
   () => ({
     useSupportConversations: () => ({ data: fixture.rows }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({
     useCurrentSupportAgentId: () => "agent-1",
   }),
 );
+
 vi.mock("../../../../../../../apps/admin/features/support-hub/lib/now", () => ({
   useSupportNow: () => "2026-04-15T12:00:00.000Z",
 }));
+
 afterEach(cleanup);
 
 function conversation(
@@ -84,6 +88,7 @@ it("counts the current search and status facets independently of the selected vi
     conversation("three", "Address update", "open"),
   ];
   const onValueChange = vi.fn();
+
   const view = render(
     <ViewTabs
       value="mine"
@@ -97,6 +102,7 @@ it("counts the current search and status facets independently of the selected vi
       }}
     />,
   );
+
   expect(viewChoice(/^All, \d+ conversations?$/).textContent).toBe(
     "All1, 1 conversation",
   );

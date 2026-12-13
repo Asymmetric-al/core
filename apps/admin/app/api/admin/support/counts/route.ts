@@ -14,6 +14,7 @@ export async function GET(request: Request) {
   return withSupportHubAccess(request, async () => {
     try {
       const conversations = await listSupportConversations({});
+
       const counts = {
         total: conversations.length,
         open: conversations.filter((c) => c.status === "open").length,
@@ -23,6 +24,7 @@ export async function GET(request: Request) {
         escalated: conversations.filter((c) => c.escalatedAt !== null).length,
         unassigned: conversations.filter((c) => c.assignee === null).length,
       };
+
       return Response.json({ counts });
     } catch (error) {
       return toApiErrorResponse(error, "Failed to compute counts.");

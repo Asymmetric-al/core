@@ -23,11 +23,13 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.getUserCalls += 1;
+
         return { data: { user: state.user }, error: null };
       },
     },
     rpc: async (fn: string) => {
       state.rpcCalls.push(fn);
+
       return { data: [], error: null };
     },
   }),
@@ -37,6 +39,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: () => {
       state.lookups += 1;
+
       return { abortSignal: async () => ({ data: [], error: null }) };
     },
   }),
@@ -49,6 +52,7 @@ const OPS = "ops.test";
 const ORIGIN = `http://${OPS}`;
 const TENANT = "00000000-0000-0000-0000-000000000001";
 const USER = "00000000-0000-4000-8000-0000000000a1";
+
 const FORGED = {
   "x-asym-tenant": TENANT,
   "x-asym-assignment": "00000000-0000-4000-8000-0000000000b1",
@@ -78,9 +82,11 @@ function forwardedAsym(response: Response): string[] {
     if (name.startsWith("x-middleware-request-x-asym-")) names.push(name);
   });
   const overridden = response.headers.get("x-middleware-override-headers");
+
   for (const name of overridden?.split(",") ?? []) {
     if (name.trim().startsWith("x-asym-")) names.push(name.trim());
   }
+
   return names;
 }
 
@@ -146,9 +152,11 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
 
   it("sends a signed-in visit to /admin/login to /admin/operator whatever next says, reading no membership, name or generation (base: 403)", async () => {
     state.user = { id: USER };
+
     const response = await proxy(
       onRequest("/login?next=%2Fdonors", { headers: FORGED }),
     );
+
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toBe(`${ORIGIN}/admin/operator`);
     expect(response.headers.get("cache-control")).toBe(
@@ -168,12 +176,14 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       "same-origin sign-out",
     );
+
     const crossOrigin = await proxy(
       onRequest("/api/auth/signout", {
         method: "POST",
         headers: { origin: "https://evil.test" },
       }),
     );
+
     expect(crossOrigin.status).toBe(403);
     expect(crossOrigin.headers.get("x-middleware-next")).toBeNull();
   });
@@ -192,12 +202,14 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       "same-origin sign-in",
     );
+
     const crossOrigin = await proxy(
       onRequest("/api/auth/sign-in", {
         method: "POST",
         headers: { origin: "https://evil.test" },
       }),
     );
+
     expect(crossOrigin.status).toBe(403);
     expect(crossOrigin.headers.get("x-middleware-next")).toBeNull();
     expect(state.rpcCalls).toEqual([]);
@@ -263,9 +275,11 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
       ),
       "forwarded elsewhere",
     );
+
     const unlisted = await proxy(
       onRequest("/login", { host: "unlisted.test" }),
     );
+
     expect(unlisted.status).toBe(404);
     expect(unlisted.headers.get("cache-control")).toBe("no-store");
     expect(state.getUserCalls).toBe(0);
@@ -286,16 +300,19 @@ describe("on: an operations address admits sign-in, and nothing else, unstamped"
 
   it("refuses a stamp that names an organization's origin, with no lookup (N5 part 2, AL-2671)", async () => {
     const origin = "https://a.test";
+
     const stamp = await signFrontStamp(
       origin,
       "/admin",
       process.env.FRONT_STAMP_KEY!,
     );
+
     const response = await proxy(
       onRequest("/login", {
         headers: { "x-asym-front-origin": origin, "x-asym-front-stamp": stamp },
       }),
     );
+
     expect(state.lookups).toBe(0);
     expect(response.status).toBe(404);
   });

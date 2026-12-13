@@ -93,6 +93,7 @@ async function loadDonorReceiptIdentity(input: {
   let name = asString(donor.name);
 
   const partyId = asString(donor.party_id);
+
   const profileId = partyId
     ? ((
         await linkedLoginsByParty(input.supabaseAdmin, input.tenantId, [
@@ -100,18 +101,22 @@ async function loadDonorReceiptIdentity(input: {
         ])
       ).get(partyId) ?? null)
     : null;
+
   if (profileId && (!email || !name)) {
     const profileResult = await input.supabaseAdmin
       .from("profiles")
       .select("email, display_name, first_name, last_name")
       .eq("id", profileId)
       .maybeSingle();
+
     if (profileResult.error) {
       throw new Error(profileResult.error.message);
     }
+
     const profile: JsonRecord = isRecord(profileResult.data)
       ? profileResult.data
       : {};
+
     email ??= asString(profile.email);
     name ??=
       asString(profile.display_name) ??
@@ -213,6 +218,7 @@ export function receiptAnswer(
   answer: "attempt" | "row",
 ): ReceiptSendResult {
   const sendLogId = outcome.recordId || null;
+
   if (
     outcome.status === "not_sent" &&
     outcome.errorCode === "receipt_superseded" &&
@@ -220,6 +226,7 @@ export function receiptAnswer(
   ) {
     throw new ApiHttpError(409, RECEIPT_SUPERSEDED_REASON);
   }
+
   switch (outcome.status) {
     case "sent":
       return {
@@ -242,6 +249,7 @@ export function receiptAnswer(
           "receipt_sender_missing",
         );
       }
+
       return { sendLogId, status: "not_sent" };
     default:
       return { sendLogId, status: "in_progress" };
@@ -260,11 +268,13 @@ export async function receiptRecipientDonorId(input: {
   stagedGiftId: string | null;
 }): Promise<string | null> {
   if (!input.stagedGiftId) return null;
+
   const gift = await loadStagedGiftById({
     supabaseAdmin: input.supabaseAdmin,
     tenantId: input.tenantId,
     stagedGiftId: input.stagedGiftId,
   });
+
   return gift.donorId;
 }
 
@@ -277,6 +287,7 @@ export function receiptTimestampKey(timestamp: string) {
   const tail = (timestamp.match(/\.(\d+)/)?.[1] ?? "")
     .padEnd(6, "0")
     .slice(3, 6);
+
   return new Date(timestamp).toISOString().slice(0, -1) + tail;
 }
 
@@ -306,6 +317,7 @@ async function loadReceiptGift(
   cutoff: string | null = null,
 ): Promise<ReceiptGift> {
   const gift = await loadStagedGiftById(input);
+
   const { data, error } = await input.supabaseAdmin
     .from("contribution_adjustments")
     .select("id, status, effective_values, created_at")
@@ -313,12 +325,16 @@ async function loadReceiptGift(
     .eq("donation_id", gift.donationId)
     .eq("status", "applied")
     .order("created_at", { ascending: true });
+
   if (error) throw new Error(error.message);
+
   const corrections = (Array.isArray(data) ? data : [])
     .filter(isRecord)
     .map(mapContributionAdjustmentRow);
+
   if (corrections.length === 0) return gift;
   const corrected = { ...gift, corrections };
+
   return {
     ...corrected,
     correctedPaymentStatus:
@@ -335,6 +351,7 @@ async function receiptRecipient(
     supabaseAdmin,
     donorId: gift.donorId,
   });
+
   return {
     donor,
     recipient: {
@@ -349,6 +366,7 @@ async function receiptRecipient(
 
 function formatPostedGiftDate(value: string) {
   const iso = value.includes("T") ? value : `${value}T00:00:00.000Z`;
+
   return new Date(iso).toLocaleDateString("en-US", {
     day: "numeric",
     month: "long",
@@ -368,10 +386,13 @@ function buildPostedReceiptEmail(input: {
     input.facts.currency,
     "en-US",
   );
+
   const giftDate = formatPostedGiftDate(input.facts.giftDate);
   const safeName = escapeHtml(input.facts.donorName);
+
   const versionSuffix =
     input.facts.factsVersion > 1 ? ` (v${input.facts.factsVersion})` : "";
+
   const receiptRef = `Receipt #${input.facts.receiptNumber}${versionSuffix}`;
 
   return {
@@ -414,6 +435,7 @@ function receiptSubmission(
         receiptDate: requestedAt,
       }),
     );
+
   return {
     tenantId: gift.tenantId,
     purpose: "receipt",
@@ -457,21 +479,26 @@ export function receiptWithheld(gift: {
   ) {
     return "gift_refunded";
   }
+
   if (gift.intakeFormat === "line_based" && gift.status !== "posted") {
     return "gift_not_posted";
   }
+
   return null;
 }
 
 async function receiptClock(client: SupabaseAdminClient): Promise<string> {
   const clock = await mailClient(client).rpc("mail_receipt_clock", {});
+
   if (clock.error) throw new Error(clock.error.message);
+
   if (
     typeof clock.data !== "string" ||
     !Number.isFinite(Date.parse(clock.data))
   ) {
     throw new Error("Receipt request time is unavailable.");
   }
+
   return clock.data;
 }
 
@@ -483,23 +510,28 @@ export async function prepareStagedGiftReceipt(input: {
 }): Promise<MailSubmission> {
   const requestedAt = await receiptClock(input.supabaseAdmin);
   const gift = await loadReceiptGift(input, requestedAt);
+
   if (
     gift.intakeFormat === "line_based" &&
     receiptWithheld(gift) === "gift_not_posted"
   ) {
     throw new ApiHttpError(409, UNPOSTED_LINE_BASED_RECEIPT_REASON);
   }
+
   if (input.reviewedUnknown && needsCorrectedReceiptFile(gift.corrections))
     throw correctedReceiptFileUnavailable();
+
   if (input.reviewedUnknown && receiptWithheld(gift))
     throw new ApiHttpError(
       409,
       "This gift is no longer eligible for this receipt.",
     );
+
   const submission = receiptSubmission(
     gift,
     await receiptRecipient(input.supabaseAdmin, gift),
   );
+
   return {
     ...submission,
     receiptPayload: (request) =>
@@ -513,6 +545,7 @@ export interface LinkedReceiptAuthorization {
   authorize: (tenantId: string, parentId: string) => Promise<void>;
   onReplay: () => void;
 }
+
 function existingReceiptStatus(status: string): ReceiptSendStatus {
   switch (status) {
     case "sent":
@@ -528,6 +561,7 @@ function existingReceiptStatus(status: string): ReceiptSendStatus {
       return "in_progress";
   }
 }
+
 export async function reviewReceiptResend(input: {
   supabaseAdmin: SupabaseAdminClient;
   tenantId: string;
@@ -546,6 +580,7 @@ export async function reviewReceiptResend(input: {
           input.stagedGiftId,
         )
       : input.latest;
+
   const parent =
     latest?.id === input.resendOf
       ? latest
@@ -555,13 +590,16 @@ export async function reviewReceiptResend(input: {
           input.stagedGiftId,
           input.resendOf,
         );
+
   if (!parent || !input.donorId || parent.recipient_id !== input.donorId)
     throw new ApiHttpError(404, "Receipt delivery not found.");
+
   if (!latest || (latest.id !== parent.id && latest.resend_of !== parent.id))
     throw new ApiHttpError(
       409,
       "Reload and review the current receipt delivery before sending another copy.",
     );
+
   if (input.authorization) {
     if (
       parent.purpose !== input.expectedSource.purpose ||
@@ -572,6 +610,7 @@ export async function reviewReceiptResend(input: {
         409,
         "The reviewed delivery does not belong to the current receipt.",
       );
+
     if (latest.resend_of === parent.id) {
       if (
         !isLinkedReceiptReplay(
@@ -585,6 +624,7 @@ export async function reviewReceiptResend(input: {
           "A linked resend already exists. Reload the gift to review its delivery.",
         );
       input.authorization.onReplay();
+
       return {
         parent,
         latest,
@@ -593,6 +633,7 @@ export async function reviewReceiptResend(input: {
         replay: existingReceiptStatus(latest.status),
       };
     }
+
     if (parent.status !== "unknown")
       throw new ApiHttpError(
         409,
@@ -600,7 +641,9 @@ export async function reviewReceiptResend(input: {
       );
     await input.authorization.authorize(input.tenantId, parent.id);
   }
+
   let reconciled = false;
+
   if (parent.status === "unknown") {
     const result = await mailClient(input.supabaseAdmin).rpc(
       "receipt_resend_authorized",
@@ -610,18 +653,22 @@ export async function reviewReceiptResend(input: {
         p_gift_id: input.stagedGiftId,
       },
     );
+
     if (result.error)
       throw new Error("Could not check receipt reconciliation.");
     reconciled = result.data === true;
   }
+
   if (!latest || (!reconciled && !receiptDeliveryIsResolved(parent.status)))
     throw new ApiHttpError(
       409,
       "Delivery is unresolved. Review the provider outcome before sending another receipt.",
     );
+
   const inProgress =
     latest.resend_of === parent.id &&
     (latest.status === "pending" || latest.status === "submitting");
+
   if (
     !inProgress &&
     !receiptDeliveryIsResolved(latest.status) &&
@@ -631,6 +678,7 @@ export async function reviewReceiptResend(input: {
       409,
       "Delivery is unresolved. Review the provider outcome before sending another receipt.",
     );
+
   return { parent, latest, reconciled, inProgress, replay: null };
 }
 
@@ -643,10 +691,12 @@ export async function sendStagedGiftReceipt(input: {
   mail?: MailDependencies;
 }): Promise<ReceiptSendResult> {
   const deps = input.mail ?? defaultMailDependencies(input.supabaseAdmin);
+
   const submission = await prepareStagedGiftReceipt({
     ...input,
     reviewedUnknown: !!input.authorization,
   });
+
   if (input.resendOf) {
     const { parent, latest, reconciled, inProgress, replay } =
       await reviewReceiptResend({
@@ -655,28 +705,36 @@ export async function sendStagedGiftReceipt(input: {
         donorId: submission.recipient.id,
         expectedSource: { purpose: "receipt", id: input.stagedGiftId },
       });
+
     if (replay) return { sendLogId: latest.id, status: replay };
+
     if (inProgress) return { sendLogId: latest.id, status: "in_progress" };
+
     if (parent.purpose === "updated_receipt")
       throw correctedReceiptFileUnavailable();
+
     if (latest.resend_of === parent.id) {
       submission.submissionKey = latest.idempotency_key;
     } else {
       submission.resendOf = parent.id;
       submission.reconciled = reconciled;
+
       if (input.authorization)
         submission.metadata = {
           ...submission.metadata,
           receipt_resend_request_key: input.authorization.requestKey,
         };
     }
+
     submission.followUp = false;
   }
+
   const outcome = await deliverMail(
     mailClient(input.supabaseAdmin),
     submission,
     deps,
   );
+
   return receiptAnswer(outcome, "attempt");
 }
 
@@ -690,7 +748,9 @@ export async function rebuildStagedGiftReceipt(input: {
 > {
   const gift = await loadReceiptGift(input);
   const withheld = receiptWithheld(gift);
+
   if (withheld !== null) return { withheld, submission: null };
+
   return {
     withheld: null,
     submission: {

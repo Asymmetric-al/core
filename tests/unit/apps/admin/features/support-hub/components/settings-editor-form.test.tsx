@@ -23,6 +23,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
@@ -30,6 +31,7 @@ vi.mock("sonner", () => ({
 beforeEach(() => {
   hooks.saveTeam.mockReset().mockResolvedValue({});
 });
+
 afterEach(cleanup);
 
 function Editor({
@@ -154,9 +156,11 @@ describe("Team editor", () => {
   it("creates the team when Enter is pressed in the name field", async () => {
     const onSaved = vi.fn();
     render(<TeamForm onSaved={onSaved} onCancel={vi.fn()} />);
+
     const name = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Name",
     });
+
     fireEvent.change(name, { target: { value: "Receipts" } });
     fireEvent.submit(name.form!);
 

@@ -33,6 +33,7 @@ export function contributionDonorLabel(contribution: Contribution): string {
   if (contribution.isAnonymous) {
     return "Anonymous";
   }
+
   return contribution.donorName || contribution.donorEmail || "Unknown donor";
 }
 
@@ -44,6 +45,7 @@ export function contributionDonorDetail(contribution: Contribution): string {
   if (contribution.isAnonymous) {
     return "Donor details hidden";
   }
+
   return (
     contribution.organizationName ||
     contribution.donorEmail ||
@@ -54,6 +56,7 @@ export function contributionDonorDetail(contribution: Contribution): string {
 
 function searchableValues(contribution: Contribution): Array<string | null> {
   const designation = contribution.shared.designationSummary;
+
   const donorValues = contribution.isAnonymous
     ? ["Anonymous"]
     : [
@@ -61,6 +64,7 @@ function searchableValues(contribution: Contribution): Array<string | null> {
         contribution.donorEmail,
         contribution.organizationName,
       ];
+
   return [
     ...donorValues,
     designation.fundName,
@@ -82,12 +86,15 @@ export function matchesContributionSearch(
   query: unknown,
 ): boolean {
   const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
+
   if (!needle) {
     return true;
   }
+
   if (contribution.id.toLowerCase() === needle) {
     return true;
   }
+
   return searchableValues(contribution).some((value) =>
     value ? value.toLowerCase().includes(needle) : false,
   );
@@ -162,17 +169,21 @@ export function summarizeContributions(
     const currencyCode = (
       contribution.shared.currencyCode || "USD"
     ).toUpperCase();
+
     const cents = contribution.shared.amountCents;
     const refundedCents = Math.max(0, contribution.shared.refundedAmountCents);
+
     if (refundedCents > 0) {
       // Recorded refunds retain the original charge basis after an amount correction.
       addCents(refunded, currencyCode, refundedCents);
     }
+
     if (contribution.status === "completed") {
       if (contribution.shared.paymentStatus !== "refunded") {
         const receivedCents = contribution.shared.amountNetOfRefunds
           ? Math.max(0, cents)
           : Math.max(0, cents - refundedCents);
+
         addCents(received, currencyCode, receivedCents);
       }
     } else if (
@@ -181,6 +192,7 @@ export function summarizeContributions(
     ) {
       addCents(pending, currencyCode, cents);
     }
+
     if (contribution.type === "Recurring") {
       recurringCount += 1;
     }
@@ -226,6 +238,7 @@ export function formatCurrencyAmounts(
   if (amounts.length === 0) {
     return formatSharedContributionAmount(0, fallbackCurrencyCode);
   }
+
   return amounts
     .map((amount) =>
       formatSharedContributionAmount(amount.cents, amount.currencyCode),
@@ -269,6 +282,7 @@ export function planBulkReceipt(
   const ready: Contribution[] = [];
   const alreadySent: Contribution[] = [];
   const reasonCounts = new Map<string, number>();
+
   for (const row of rows) {
     const reason = row.stagedGiftId
       ? (getContributionReceiptSendBlock({
@@ -280,6 +294,7 @@ export function planBulkReceipt(
           stagedGiftStatus: row.stagedGiftStatus,
         })?.blockedReason ?? null)
       : NO_STAGED_GIFT_RECEIPT_REASON;
+
     if (reason !== null) {
       reasonCounts.set(reason, (reasonCounts.get(reason) ?? 0) + 1);
     } else if (row.receiptStatus === "sent") {
@@ -288,9 +303,11 @@ export function planBulkReceipt(
       ready.push(row);
     }
   }
+
   const skipped = [...reasonCounts]
     .map(([reason, count]) => ({ reason, count }))
     .sort((a, b) => b.count - a.count);
+
   return {
     ready,
     alreadySent,

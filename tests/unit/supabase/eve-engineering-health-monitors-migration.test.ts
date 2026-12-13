@@ -18,6 +18,7 @@ describe("Eve engineering health monitor migration", () => {
     expect(sql).toContain("enabled BOOLEAN NOT NULL DEFAULT FALSE");
     expect(sql).toContain("paused BOOLEAN NOT NULL DEFAULT TRUE");
     expect(sql).toContain("schedule = '*/5 * * * *'");
+
     for (const type of [
       "ci_failure",
       "stale_pull_request",
@@ -28,6 +29,7 @@ describe("Eve engineering health monitor migration", () => {
     ]) {
       expect(sql).toContain(`'${type}'`);
     }
+
     expect(sql).not.toContain("product_opportunity");
   });
 

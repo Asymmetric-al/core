@@ -52,10 +52,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         Authorization: `Bearer ${bearer}`,
         "Content-Type": "application/json",
       };
+
       if (options?.tenant !== undefined)
         headers["x-asym-tenant"] = options.tenant;
+
       if (options?.assignment !== undefined)
         headers["x-asym-assignment"] = options.assignment;
+
       return fetch(`${url}/${path}`, {
         method: options?.method ?? (options?.body ? "POST" : "GET"),
         headers,
@@ -67,22 +70,28 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     async function createUserAndSignIn(label: string) {
       const email = `wp3c-pg-${label}-${randomUUID()}@example.test`;
       const password = `wp3c-${randomUUID()}`;
+
       const created = await api("auth/v1/admin/users", service!, service!, {
         body: { email, password, email_confirm: true },
       });
+
       expect(created.ok, `createUser ${label}: ${created.status}`).toBe(true);
       const id = String(((await created.json()) as { id: string }).id);
       createdUserIds.push(id);
+
       const login = await api(
         "auth/v1/token?grant_type=password",
         anon!,
         anon!,
         { body: { email, password } },
       );
+
       expect(login.ok, `signIn ${label}: ${login.status}`).toBe(true);
+
       const token = String(
         ((await login.json()) as { access_token: string }).access_token,
       );
+
       return { id, email, token };
     }
 
@@ -119,6 +128,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       await db.connect();
 
       await db.query("begin");
+
       try {
         await db.query(
           "insert into public.tenants (id, name, slug, status) values ($1, 'WP3c PostgREST Fixture', $2, 'active')",
@@ -154,6 +164,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       try {
         if (db) {
           await db.query("begin");
+
           try {
             await db.query(
               "delete from public.membership_invitations where tenant_id = $1",
@@ -191,6 +202,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
               service,
               { method: "DELETE" },
             );
+
             expect(res.ok, `cleanup user ${id}: ${res.status}`).toBe(true);
           }
         }
@@ -200,10 +212,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("exposes only the anchored service mint and returns a verifier once through PostgREST", async () => {
       const invitation = randomUUID(),
         dispatch = randomUUID();
+
       const body = { p_dispatch_id: dispatch, p_attempt: 1 };
       const path = "rest/v1/rpc/mint_member_invitation";
+
       const call = (key: string, token: string, args: object = body) =>
         api(path, key, token, { body: args });
+
       try {
         await db!.query("begin");
         await db!.query(
@@ -216,9 +231,11 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [invitation, tenantId, adminUserId, dispatch],
         );
         await db!.query("commit");
+
         for (const token of [anon!, staffToken, adminToken]) {
           expect([401, 403, 404]).toContain((await call(anon!, token)).status);
         }
+
         expect(
           (
             await call(service!, service!, {
@@ -279,6 +296,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(staffDenied.status).toBe(403);
       expect((await staffDenied.json()).code).toBe("42501");
 
@@ -299,12 +317,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(created.status).toBe(200);
+
       const invite = (await created.json()) as {
         invitation_id: string;
         selector: string;
         verifier: string;
       };
+
       expect(invite.selector).toBeTruthy();
       expect(invite.verifier).toBeTruthy();
 
@@ -318,6 +339,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: { p_tenant_id: tenantId },
         },
       );
+
       expect(listRes.status).toBe(200);
       const list = (await listRes.json()) as Array<Record<string, unknown>>;
       const listed = list.find((row) => row.id === invite.invitation_id);
@@ -334,6 +356,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: { p_tenant_id: tenantId },
         },
       );
+
       expect(listDenied.status).toBe(403);
 
       const revoked = await api(
@@ -350,6 +373,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(revoked.status).toBe(200);
       expect((await revoked.json()).status).toBe("revoked");
 
@@ -364,6 +388,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(acceptRevoked.status).toBe(403);
       expect(await acceptRevoked.json()).toMatchObject({
         code: "42501",
@@ -377,6 +402,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       const inviteEmail = `cmdorg-pg-${tenantB.slice(0, 8)}@example.test`;
 
       await db!.query("begin");
+
       try {
         await db!.query(
           "insert into public.tenants (id, name, slug, status) values ($1, 'WP3c PostgREST Org B', $2, 'active')",
@@ -394,6 +420,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       }
 
       let testError: unknown;
+
       try {
         const body = {
           p_tenant_id: tenantB,
@@ -410,6 +437,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           adminToken,
           { tenant: tenantId, body },
         );
+
         expect(wrongTenantNoAssignment.status).toBe(403);
         expect(await wrongTenantNoAssignment.json()).toMatchObject({
           code: "42501",
@@ -423,6 +451,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           adminToken,
           { tenant: tenantId, assignment: adminBMembershipId, body },
         );
+
         expect(wrongTenantWithBAssignment.status).toBe(403);
         expect(await wrongTenantWithBAssignment.json()).toMatchObject({
           code: "42501",
@@ -436,6 +465,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           adminToken,
           { body },
         );
+
         expect(noHeaders.status).toBe(403);
         expect(await noHeaders.json()).toMatchObject({
           code: "42501",
@@ -449,12 +479,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           adminToken,
           { tenant: tenantB, body },
         );
+
         expect(matchingTenant.status).toBe(200);
+
         const created = (await matchingTenant.json()) as {
           invitation_id: string;
           selector: string;
           verifier: string;
         };
+
         expect(created.invitation_id).toBeTruthy();
         expect(created.selector).toBeTruthy();
         expect(created.verifier).toBeTruthy();
@@ -486,6 +519,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await db!.query("commit");
         } catch (cleanupError) {
           await db!.query("rollback").catch(() => {});
+
           if (!testError) throw cleanupError;
         }
       }
@@ -501,10 +535,12 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "select id from public.profiles where user_id = $1",
         [adminUserId],
       );
+
       expect(profileRes.rows).toHaveLength(1);
       const adminProfileId = profileRes.rows[0]!.id;
 
       await db!.query("begin");
+
       try {
         await db!.query(
           "insert into public.tenants (id, name, slug, status) values ($1, 'WP3c CallerOrg B', $2, 'active')",
@@ -514,6 +550,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           "insert into authz.memberships (id, user_id, tenant_id, role, staff_role, is_tenant_admin, is_active) values ($1, $2, $3, 'staff', 'development', true, true)",
           [adminBMembershipId, adminUserId, tenantB],
         );
+
         const issued = await db!.query<{ invitation_id: string }>(
           `select invitation_id from tenant_guard.issue_membership_invitation(
              $1::uuid, $2::text, 'missionary'::authz.membership_role,
@@ -525,6 +562,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             adminUserId,
           ],
         );
+
         plantedInvitationId = issued.rows[0]!.invitation_id;
         await db!.query(
           `insert into public.crm_table_named_views (
@@ -544,6 +582,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
       const CRM_MSG =
         "Forbidden: CRM table preferences require a CRM role in this tenant.";
+
       const calls: ReadonlyArray<{
         rpc: string;
         message: string;
@@ -629,6 +668,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ];
 
       let testError: unknown;
+
       try {
         const beforeView = (
           await db!.query(
@@ -666,6 +706,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
                 body: call.body(`${call.rpc}-${variant.label}`),
               },
             );
+
             expect(res.status, `${call.rpc} ${variant.label}`).toBe(403);
             expect(
               await res.json(),
@@ -680,6 +721,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             tenant: "not-a-uuid",
             body: call.body(`${call.rpc}-malformed`),
           });
+
           expect(bad.status, `${call.rpc} malformed`).toBe(400);
           expect(await bad.json(), `${call.rpc} malformed`).toMatchObject({
             code: "22P02",
@@ -694,6 +736,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [plantedViewId],
           )
         ).rows[0];
+
         expect(afterRefusalsView).toEqual(beforeView);
 
         const afterRefusalsCounts = (
@@ -706,6 +749,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             [tenantB],
           )
         ).rows[0];
+
         expect(afterRefusalsCounts).toEqual({
           named_views: 1,
           user_prefs: 0,
@@ -728,16 +772,20 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
         for (const twin of servedTwins) {
           let createdViewId: string | undefined;
+
           for (const call of calls) {
             const deleteTarget =
               twin.label === "tenant-only" ? createdViewId : plantedViewId;
+
             const ok = await api(`rest/v1/rpc/${call.rpc}`, anon!, adminToken, {
               tenant: twin.tenant,
               assignment: twin.assignment,
               body: call.body(`${call.rpc}-${twin.label}`, deleteTarget),
             });
+
             expect(ok.status, `${call.rpc} ${twin.label}`).toBe(200);
             const payload = (await ok.json()) as unknown;
+
             if (call.rpc === "tenant_member_directory") {
               expect(
                 (payload as Array<{ membership_id: string }>).map(
@@ -800,6 +848,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           await db!.query("commit");
         } catch (cleanupError) {
           await db!.query("rollback").catch(() => {});
+
           if (!testError) throw cleanupError;
         }
       }
@@ -823,7 +872,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(softInviteRes.status).toBe(200);
+
       const softInvite = (await softInviteRes.json()) as {
         invitation_id: string;
         selector: string;
@@ -846,6 +897,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(softAccept.status).toBe(403);
       expect(await softAccept.json()).toMatchObject({
         code: "42501",
@@ -856,12 +908,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "select status from public.membership_invitations where id = $1",
         [softInvite.invitation_id],
       );
+
       expect(invRow.rows[0]?.status).toBe("issued");
 
       const donorBefore = await db!.query<{ id: string }>(
         "select id from authz.memberships where user_id = $1 and role = 'donor' and is_active and revoked_at is null",
         [donorInviteeId],
       );
+
       expect(donorBefore.rows.length).toBeGreaterThan(0);
 
       const staffInviteRes = await api(
@@ -881,7 +935,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(staffInviteRes.status).toBe(200);
+
       const staffInvite = (await staffInviteRes.json()) as {
         selector: string;
         verifier: string;
@@ -898,6 +954,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(accepted.status).toBe(200);
       expect(await accepted.json()).toMatchObject({
         tenant_id: tenantId,
@@ -911,6 +968,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "select id from authz.memberships where user_id = $1 and role = 'donor' and is_active and revoked_at is null",
         [donorInviteeId],
       );
+
       expect(donorAfter.rows.map((r) => r.id)).toEqual(
         donorBefore.rows.map((r) => r.id),
       );
@@ -927,6 +985,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: { p_tenant_id: tenantId },
         },
       );
+
       expect(missionaryDenied.status).toBe(403);
       expect((await missionaryDenied.json()).code).toBe("42501");
 
@@ -940,17 +999,22 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           body: { p_tenant_id: tenantId },
         },
       );
+
       expect(staffDirRes.status).toBe(200);
+
       const directory = (await staffDirRes.json()) as Array<{
         membership_id: string;
         updated_at: string;
       }>;
+
       const staffRow = directory.find(
         (row) => row.membership_id === staffMembershipId,
       );
+
       const adminRow = directory.find(
         (row) => row.membership_id === adminMembershipId,
       );
+
       expect(staffRow?.updated_at).toBeTruthy();
       expect(adminRow?.updated_at).toBeTruthy();
 
@@ -972,6 +1036,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(staleAttempt.status).toBe(500);
       expect((await staleAttempt.json()).code).toBe("40001");
 
@@ -993,12 +1058,15 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(promote.status).toBe(200);
+
       const promotedBody = (await promote.json()) as {
         changed: boolean;
         is_tenant_admin: boolean;
         updated_at: string;
       };
+
       expect(promotedBody.changed).toBe(true);
       expect(promotedBody.is_tenant_admin).toBe(true);
       expect(promotedBody.updated_at).not.toBe(staffRow!.updated_at);
@@ -1021,6 +1089,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           },
         },
       );
+
       expect(selfDemote.status).toBe(200);
       expect(await selfDemote.json()).toMatchObject({
         changed: true,

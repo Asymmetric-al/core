@@ -10,6 +10,7 @@ const ANON = process.env.OPERATOR_MFA_ANON_KEY ?? "";
 const SERVICE = process.env.OPERATOR_MFA_SERVICE_KEY ?? "";
 const DB_URL = process.env.OPERATOR_MFA_DB_URL ?? "";
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
+
 const REQUIRED =
   process.env.OPERATOR_MFA_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
@@ -32,13 +33,16 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
+
   const body = Buffer.from(await response.arrayBuffer());
   let json: unknown = null;
+
   try {
     json = JSON.parse(body.toString("utf8"));
   } catch {
     json = null;
   }
+
   return { status: response.status, body, json };
 }
 
@@ -51,12 +55,15 @@ describe.skipIf(!READY)(
       query_timeout: 15_000,
       statement_timeout: 15_000,
     });
+
     const password = `ta8-storage-${randomUUID()}`;
     const tenantId = randomUUID();
+
     const donor = {
       email: `ta8-storage-donor-${randomUUID()}@example.test`,
       id: "",
     };
+
     let token = "";
     let connected = false;
     const written: string[] = [];
@@ -75,6 +82,7 @@ describe.skipIf(!READY)(
 
     function upload(path: string) {
       written.push(path);
+
       return call(`${API}/storage/v1/object/profiles/${path}`, {
         method: "POST",
         headers: headers(token, {
@@ -109,8 +117,10 @@ describe.skipIf(!READY)(
 
     beforeAll(async () => {
       const host = new URL(API).hostname;
+
       if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host))
         throw new Error(`Expected loopback URL, got ${host}`);
+
       if (!isLoopbackDatabaseUrl(DB_URL))
         throw new Error("DB_URL must point to a local database");
       await db.connect();
@@ -119,6 +129,7 @@ describe.skipIf(!READY)(
         "insert into public.tenants (id, name, slug, status) values ($1, 'TA8 Storage Status Proof', $2, 'active')",
         [tenantId, `ta8-storage-${tenantId}`],
       );
+
       const created = await call(`${API}/auth/v1/admin/users`, {
         method: "POST",
         headers: headers(SERVICE, { "content-type": "application/json" }),
@@ -128,23 +139,27 @@ describe.skipIf(!READY)(
           email_confirm: true,
         }),
       });
+
       expect(created.status, created.body.toString("utf8")).toBe(200);
       donor.id = String((created.json as { id: string }).id);
       await db.query(
         "insert into authz.memberships (user_id, tenant_id, role, is_active) values ($1, $2, 'donor', true)",
         [donor.id, tenantId],
       );
+
       const session = await call(`${API}/auth/v1/token?grant_type=password`, {
         method: "POST",
         headers: headers(ANON, { "content-type": "application/json" }),
         body: JSON.stringify({ email: donor.email, password }),
       });
+
       expect(session.status, session.body.toString("utf8")).toBe(200);
       token = String((session.json as { access_token: string }).access_token);
     });
 
     afterAll(async () => {
       const errors: unknown[] = [];
+
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
@@ -152,14 +167,17 @@ describe.skipIf(!READY)(
           errors.push(err);
         }
       }
+
       if (written.length > 0)
         await attempt(async () => {
           const removed = await remove(written, SERVICE);
+
           if (removed.status !== 200)
             throw new Error(
               `removing proof objects returned ${removed.status}`,
             );
         });
+
       if (connected)
         await attempt(async () => {
           if (donor.id)
@@ -170,16 +188,20 @@ describe.skipIf(!READY)(
             tenantId,
           ]);
         });
+
       if (donor.id)
         await attempt(async () => {
           const removed = await call(`${API}/auth/v1/admin/users/${donor.id}`, {
             method: "DELETE",
             headers: headers(SERVICE),
           });
+
           if (removed.status !== 200)
             throw new Error(`deleting proof login returned ${removed.status}`);
         });
+
       if (connected) await attempt(() => db.end());
+
       if (errors.length > 0)
         throw new AggregateError(errors, "Storage status proof cleanup failed");
     });
@@ -205,10 +227,12 @@ describe.skipIf(!READY)(
         const kept = `${folder()}/kept-${status}-${randomUUID()}.png`;
         expect((await upload(kept)).status).toBe(200);
         await setStatus(status);
+
         try {
           const refused = await upload(
             `${folder()}/${status}-${randomUUID()}.png`,
           );
+
           expect(refused.status, refused.body.toString("utf8")).not.toBe(200);
           expect((await download(kept)).status).not.toBe(200);
           const removal = await remove([kept]);
@@ -217,6 +241,7 @@ describe.skipIf(!READY)(
         } finally {
           await setStatus("active");
         }
+
         const read = await download(kept);
         expect(read.status, read.body.toString("utf8")).toBe(200);
         expect(read.body.equals(PNG)).toBe(true);

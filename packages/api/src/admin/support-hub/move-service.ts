@@ -17,9 +17,11 @@ const REASON_MAX = 500;
  */
 export function validateMoveReason(reason: string): string | null {
   const trimmed = reason.trim();
+
   if (trimmed.length < REASON_MIN || trimmed.length > REASON_MAX) {
     return null;
   }
+
   return trimmed;
 }
 
@@ -110,6 +112,7 @@ export async function moveSupportConversation(
   input: MoveConversationInput,
 ): Promise<MoveConversationResult> {
   const reason = validateMoveReason(input.reason);
+
   if (!reason) {
     return failure(input.conversationId, "reason_invalid");
   }
@@ -156,6 +159,7 @@ export async function moveSupportConversation(
   // the destination queue (active agent in the owning tenant); otherwise the
   // conversation arrives unassigned with no automatic round-robin.
   let assigneeCleared = false;
+
   if (conversation.assignee_agent_id) {
     const { data: agent, error: agentError } = await client
       .from("support_agents")
@@ -171,6 +175,7 @@ export async function moveSupportConversation(
   const patch: Record<string, unknown> = {
     inbox_id: input.destinationInboxId,
   };
+
   if (assigneeCleared) {
     patch.assignee_agent_id = null;
   }
@@ -186,6 +191,7 @@ export async function moveSupportConversation(
   }
 
   const movedAt = new Date().toISOString();
+
   const sharedMetadata = {
     movedItemId: input.conversationId,
     sourceInboxId: conversation.inbox_id,
@@ -280,6 +286,7 @@ export async function bulkMoveSupportConversations(
   options: { batchOperationId?: string; isRetry?: boolean } = {},
 ): Promise<BulkMoveResult> {
   const reason = validateMoveReason(input.reason);
+
   if (!reason) {
     return {
       batchOperationId: options.batchOperationId ?? randomUUID(),
@@ -305,6 +312,7 @@ export async function bulkMoveSupportConversations(
     .eq("tenant_id", input.tenantId)
     .eq("id", input.destinationInboxId)
     .maybeSingle();
+
   const destinationMissing = Boolean(destinationError) || !destination;
 
   if (destinationMissing) {
@@ -457,6 +465,7 @@ export async function retryFailedBulkMove(
   }
 
   const previousItems = (batchRow.items ?? []) as BulkMoveItemResult[];
+
   const failedIds = previousItems
     .filter((item) => item.status !== "moved")
     .map((item) => item.conversationId);
@@ -494,11 +503,14 @@ export async function retryFailedBulkMove(
     // Merge: items moved earlier stay moved; retried items take new results.
     const mergedItems = previousItems.map((item) => {
       if (item.status === "moved") return item;
+
       const retried = retryResult.items.find(
         (candidate) => candidate.conversationId === item.conversationId,
       );
+
       return retried ?? item;
     });
+
     const failed = mergedItems.filter((item) => item.status !== "moved").length;
 
     await client

@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { getCustomCollectionViewByRoute } from "../../../../apps/admin/node_modules/@payloadcms/ui/dist/views/Root/getCustomCollectionViewByRoute.js";
 
 type Views = Record<string, unknown> | undefined;
+
 type CollectionDef = {
   slug: string;
   admin?: { components?: { views?: Views } };
@@ -26,6 +27,7 @@ beforeAll(async () => {
     import("../../../../apps/admin/src/cms/collections/navigation"),
     import("../../../../apps/admin/src/cms/collections/media"),
   ]);
+
   collections = Object.fromEntries(
     [pages.Pages, navigation.Navigation, media.Media].map((collection) => [
       collection.slug,
@@ -78,6 +80,7 @@ describe("Web Studio create routes (D-18: WP6 part 2b leaves pages the one colle
       ),
       "utf8",
     );
+
     for (const component of Object.values(CREATE_FLOWS)) {
       expect(importMap).toContain(`"${component}"`);
     }

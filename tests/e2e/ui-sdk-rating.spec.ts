@@ -15,9 +15,11 @@ import { expect, test, type Page } from "@playwright/test";
 const root = process.cwd();
 const rootRequire = createRequire(path.join(root, "package.json"));
 const tailwindPostcss = rootRequire("@tailwindcss/postcss");
+
 const postcss = createRequire(rootRequire.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 const fixture = "tests/e2e/fixtures/ui-sdk-rating.tsx";
 let temporaryDirectory: string;
 let javascript: string;
@@ -81,35 +83,44 @@ async function loadServerHtml(page: Page, theme: "light" | "dark") {
     `<!doctype html><html lang="en" class="${theme === "dark" ? "dark" : ""}"><head><meta charset="utf-8"><title>UI SDK rating</title></head><body><div id="root">${serverHtml}</div></body></html>`,
   );
   await page.addStyleTag({ content: css });
+
   return errors;
 }
 
 function contrastOf(page: Page, foregroundSelector: string) {
   return page.evaluate((selector) => {
     const context = document.createElement("canvas").getContext("2d")!;
+
     const channels = (color: string) => {
       context.clearRect(0, 0, 1, 1);
       context.fillStyle = color;
       context.fillRect(0, 0, 1, 1);
+
       return Array.from(context.getImageData(0, 0, 1, 1).data).slice(0, 3);
     };
+
     const luminance = (rgb: number[]) =>
       rgb.reduce((sum, value, index) => {
         const channel = value / 255;
+
         const linear =
           channel <= 0.04045
             ? channel / 12.92
             : ((channel + 0.055) / 1.055) ** 2.4;
+
         return sum + linear * [0.2126, 0.7152, 0.0722][index]!;
       }, 0);
+
     const foreground = luminance(
       channels(getComputedStyle(document.querySelector(selector)!).color),
     );
+
     const background = luminance(
       channels(
         getComputedStyle(document.querySelector("main")!).backgroundColor,
       ),
     );
+
     return (
       (Math.max(foreground, background) + 0.05) /
       (Math.min(foreground, background) + 0.05)
@@ -129,6 +140,7 @@ for (const theme of ["light", "dark"] as const) {
       const group = page.getByRole("radiogroup", {
         name: "How was the visit?",
       });
+
       const star = (name: string) =>
         group.getByRole("radio", { name, exact: true });
 
@@ -163,9 +175,11 @@ for (const theme of ["light", "dark"] as const) {
       await page.getByRole("button", { name: "Before rating" }).focus();
       await page.keyboard.press("Tab");
       await expect(star("3 stars")).toBeFocused();
+
       const focusRing = await star("3 stars").evaluate(
         (radio) => getComputedStyle(radio.parentElement!).boxShadow,
       );
+
       expect(focusRing).not.toBe("none");
 
       await page.keyboard.press("ArrowRight");
@@ -193,11 +207,13 @@ for (const theme of ["light", "dark"] as const) {
       // Maia tokens paint the stars, with at least 3:1 graphical contrast.
       const items = group.locator('[data-slot="rating-item"]');
       await expect(items).toHaveCount(5);
+
       const color = (selector: string) =>
         page
           .locator(selector)
           .first()
           .evaluate((element) => getComputedStyle(element).color);
+
       expect(await color('[data-slot="rating-item"][data-filled]')).toBe(
         await color('[data-testid="warning-reference"]'),
       );
@@ -226,6 +242,7 @@ for (const theme of ["light", "dark"] as const) {
         .include("main")
         .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
         .analyze();
+
       expect(axe.violations).toEqual([]);
       expect(errors).toEqual([]);
     });
@@ -240,7 +257,9 @@ test("UI SDK rating keeps each touch target inside its star on coarse pointers",
     isMobile: true,
     viewport: { width: 375, height: 800 },
   });
+
   const page = await context.newPage();
+
   try {
     await loadServerHtml(page, "light");
     await page.addScriptTag({ content: javascript });
@@ -255,9 +274,11 @@ test("UI SDK rating keeps each touch target inside its star on coarse pointers",
       [...document.querySelectorAll('[data-slot="rating-item"]')].map(
         (item) => {
           const star = item.getBoundingClientRect();
+
           const radio = item
             .querySelector('[data-slot="rating-radio"]')!
             .getBoundingClientRect();
+
           return {
             star: [star.top, star.bottom, star.left, star.right, star.height],
             radio: [radio.top, radio.bottom, radio.left, radio.right],
@@ -265,7 +286,9 @@ test("UI SDK rating keeps each touch target inside its star on coarse pointers",
         },
       ),
     );
+
     expect(boxes).toHaveLength(5);
+
     for (const { star, radio } of boxes) {
       expect(star[4]).toBeGreaterThanOrEqual(44);
       expect(radio[0]).toBeGreaterThanOrEqual(star[0] - 0.5);

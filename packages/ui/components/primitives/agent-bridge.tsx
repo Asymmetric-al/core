@@ -57,6 +57,7 @@ const STATE = Symbol.for("asym.ui.agent-bridge");
 
 function bridgeState(): BridgeState {
   const host = document as Document & { [STATE]?: BridgeState };
+
   return (host[STATE] ??= { grants: new Set() });
 }
 
@@ -80,10 +81,14 @@ async function decide(
   signal: AbortSignal,
 ): Promise<boolean> {
   const grants = grantsFor(state, request);
+
   if (grants.length === 0) return false;
+
   if (request.confirm === undefined) return true;
   const confirm = grants.find((grant) => grant.confirm)?.confirm;
+
   if (!confirm) return false;
+
   try {
     return (await confirm(request.confirm, { request, signal })) === true;
   } catch {
@@ -111,6 +116,7 @@ export function getAgentBridge(): Promise<AgentBridgeHandle> {
   if (typeof document === "undefined") {
     return Promise.reject(new Error("The agent bridge runs in the browser."));
   }
+
   return load(bridgeState()).then(({ agent }) => agent);
 }
 
@@ -119,6 +125,7 @@ function hasWebMcp() {
   const { modelContext } = document as Document & {
     modelContext?: { registerTool?: unknown };
   };
+
   return typeof modelContext?.registerTool === "function";
 }
 
@@ -126,13 +133,16 @@ function syncTools(state: BridgeState) {
   if (state.grants.size === 0) {
     state.unregisterTools?.();
     state.unregisterTools = undefined;
+
     return;
   }
+
   if (state.unregisterTools || state.registering || !hasWebMcp()) return;
   state.registering = true;
   load(state).then(
     ({ agent, registerTools }) => {
       state.registering = false;
+
       if (state.grants.size === 0 || state.unregisterTools) return;
       // The agent's own `allow` has already run `decide`, confirm included;
       // this re-checks the allowlist without asking the person twice.
@@ -150,6 +160,7 @@ function mountGrant(grant: Grant) {
   const state = bridgeState();
   state.grants.add(grant);
   syncTools(state);
+
   return () => {
     state.grants.delete(grant);
     syncTools(state);

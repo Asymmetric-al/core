@@ -41,5 +41,6 @@ export function routeForRole(role: string | null | undefined): string | null {
   if (!role) return null;
   const normalized = role.trim().toLowerCase();
   const appRole = ROLE_ROUTE_ALIASES[normalized];
+
   return appRole ? defaultRouteForRole(appRole) : null;
 }

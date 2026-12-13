@@ -28,22 +28,30 @@ const MAX_ARTIFACT_BYTES = 5_000_000;
 function mapError(error: CommandRefusal | null): never {
   const message = error?.message ?? "eve_retention_mutation_failed";
   const refusal = error ? staffRefusalError(error) : null;
+
   if (refusal) throw refusal;
+
   if (error?.code === "42501" || error?.code === "22004")
     throw new ApiHttpError(403, "You cannot manage Eve retention here.");
+
   if (message.includes("eve_replay_run_owner_mismatch"))
     throw new ApiHttpError(403, "Replay run ownership could not be verified.");
+
   if (message.includes("missing_eve_replay_artifact"))
     throw new ApiHttpError(404, "Replay artifact was not found.");
+
   if (message.includes("missing_eve_retention_hold"))
     throw new ApiHttpError(404, "Retention hold was not found.");
+
   if (error?.code === "23505" || message.includes("duplicate key"))
     throw new ApiHttpError(409, "An active hold already covers that target.");
+
   if (message.includes("eve_replay_artifact_deletion_in_progress"))
     throw new ApiHttpError(
       409,
       "Replay artifact deletion is already in progress.",
     );
+
   if (
     error?.code === "22023" ||
     message.includes("invalid_eve") ||
@@ -65,6 +73,7 @@ const heldAnswer = z.object({ holdId: answeredText });
 
 function pendingArtifact(data: unknown) {
   const answer = pendingArtifactAnswer.safeParse(data);
+
   return answer.success ? answer.data : null;
 }
 
@@ -76,6 +85,7 @@ function toHex(buffer: ArrayBuffer): string {
 
 function redactArtifactContent(kind: EveArtifactKind, content: string): string {
   if (kind === "debug") return redactEveArtifactText(content);
+
   try {
     return JSON.stringify(redactEveReplayValue(JSON.parse(content)));
   } catch {
@@ -117,7 +127,9 @@ export async function storeEveReplayArtifact(input: {
     input.artifactKind,
     input.content,
   );
+
   const encoded = new TextEncoder().encode(redactedContent);
+
   if (encoded.byteLength > MAX_ARTIFACT_BYTES) {
     throw new ApiHttpError(
       400,
@@ -126,6 +138,7 @@ export async function storeEveReplayArtifact(input: {
   }
 
   const caller = commandClient(input.sessionClient);
+
   const { data: prepared, error: prepareError } = await caller.rpc(
     "prepare_eve_replay_artifact",
     {
@@ -134,8 +147,11 @@ export async function storeEveReplayArtifact(input: {
       p_redacted_summary: summarizeEveAuditValue(input.redactedSummary),
     },
   );
+
   const pending = pendingArtifact(prepared);
+
   if (prepareError || !pending) return mapError(prepareError);
+
   const abandon = () =>
     caller.rpc("abandon_eve_replay_artifact", {
       p_artifact_id: pending.artifactId,
@@ -143,8 +159,10 @@ export async function storeEveReplayArtifact(input: {
 
   const contentType =
     input.artifactKind === "debug" ? "text/plain" : "application/json";
+
   const sha256 = toHex(await crypto.subtle.digest("SHA-256", encoded));
   let uploadResult: { error: { message: string } | null };
+
   try {
     uploadResult = input.storage
       ? await input.storage.upload({
@@ -164,12 +182,15 @@ export async function storeEveReplayArtifact(input: {
     if (error instanceof ApiHttpError) {
       await abandon();
     }
+
     throw error;
   }
+
   if (uploadResult.error) {
     await abandon();
     throw new Error(uploadResult.error.message);
   }
+
   const { error: completeError } = await caller.rpc(
     "complete_eve_replay_artifact",
     {
@@ -179,6 +200,7 @@ export async function storeEveReplayArtifact(input: {
       p_sha256: sha256,
     },
   );
+
   if (completeError) {
     const cleanupResult = input.storage
       ? await input.storage.remove({ storagePath: pending.storagePath })
@@ -187,6 +209,7 @@ export async function storeEveReplayArtifact(input: {
             .from(BUCKET)
             .remove([pending.storagePath])
         : { error: { message: "Replay artifact storage unavailable." } };
+
     if (cleanupResult.error) {
       throw new Error("eve_replay_artifact_storage_cleanup_failed", {
         cause: cleanupResult.error,
@@ -196,6 +219,7 @@ export async function storeEveReplayArtifact(input: {
     await abandon();
     mapError(completeError);
   }
+
   return {
     artifactId: pending.artifactId,
     expiresAt: pending.expiresAt,
@@ -219,7 +243,9 @@ export async function createEveReplayDownload(input: {
   }>;
 }) {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) throw new Error("Eve retention store client is unavailable.");
+
   const { data: artifact, error } = await client
     .from("eve_replay_artifacts")
     .select("storage_bucket, storage_path")
@@ -229,29 +255,38 @@ export async function createEveReplayDownload(input: {
     .eq("status", "available")
     .gt("expires_at", new Date().toISOString())
     .maybeSingle();
+
   if (error) throw new Error(error.message);
+
   if (!artifact) throw new ApiHttpError(404, "Replay artifact was not found.");
+
   if (input.createSignedUrl) {
     const signed = await input.createSignedUrl({
       storageBucket: artifact.storage_bucket,
       storagePath: artifact.storage_path,
       expiresInSeconds: 60,
     });
+
     if (signed.error || !signed.signedUrl) {
       throw new Error(
         signed.error?.message ?? "signed_download_creation_failed",
       );
     }
+
     return { downloadUrl: signed.signedUrl, expiresInSeconds: 60 };
   }
+
   if (!input.supabaseAdmin) {
     throw new Error("signed_download_creation_failed");
   }
+
   const { data, error: signedError } = await input.supabaseAdmin.storage
     .from(artifact.storage_bucket)
     .createSignedUrl(artifact.storage_path, 60);
+
   if (signedError || !data?.signedUrl)
     throw new Error(signedError?.message ?? "signed_download_creation_failed");
+
   return { downloadUrl: data.signedUrl, expiresInSeconds: 60 };
 }
 
@@ -271,8 +306,11 @@ export async function setEveRetentionHold(input: {
       p_reason: summarizeEveAuditValue(input.reason),
     },
   );
+
   const answer = heldAnswer.safeParse(data);
+
   if (error || !answer.success) return mapError(error);
+
   return answer.data.holdId;
 }
 
@@ -288,6 +326,7 @@ export async function clearEveRetentionHold(input: {
       p_reason: summarizeEveAuditValue(input.reason),
     },
   );
+
   if (error) mapError(error);
 }
 

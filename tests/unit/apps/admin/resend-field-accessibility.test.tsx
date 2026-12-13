@@ -23,6 +23,7 @@ function ConnectionForm({
 }: { warnings?: DeliverabilityWarning[] } = {}) {
   const form = useResendConnectForm({ onSubmit: vi.fn() });
   const [showApiKey, setShowApiKey] = useState(false);
+
   return (
     <ResendDisconnectedView
       form={form}
@@ -33,6 +34,7 @@ function ConnectionForm({
     />
   );
 }
+
 afterEach(cleanup);
 
 describe("Resend credential field", () => {
@@ -81,6 +83,7 @@ describe("Resend connected surface", () => {
     expect(screen.getByText(title)).toBeTruthy();
     expect(screen.getByText("Keep this validator explanation.")).toBeTruthy();
   });
+
   const connection = {
     persisted: true,
     apiKeyHint: "1234",
@@ -113,10 +116,12 @@ describe("Resend connected surface", () => {
           onOpenTestDialog={vi.fn()}
         />,
       );
+
       expect(
         screen.getByText(/Replies to mission.example are enabled/),
       ).toBeTruthy();
       const time = container.querySelector("time");
+
       if (visible) {
         expect(time?.getAttribute("datetime")).toBe(provedAt);
         expect(time?.textContent).toMatch(/2026/);
@@ -173,9 +178,11 @@ describe("Resend connected surface", () => {
     expect(screen.getByRole("alert").textContent).toContain(
       "Reconnect required",
     );
+
     const send = screen.getByRole("button", {
       name: "Send test email",
     });
+
     expect(send).toHaveProperty("disabled", true);
     expect(
       document.getElementById(send.getAttribute("aria-describedby")!)
@@ -186,9 +193,11 @@ describe("Resend connected surface", () => {
     // Disconnecting asks first; only the confirmation disconnects.
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     expect(onDisconnect).not.toHaveBeenCalled();
+
     const confirm = await screen.findByRole("alertdialog", {
       name: "Disconnect Resend?",
     });
+
     fireEvent.click(
       within(confirm).getByRole("button", { name: "Disconnect" }),
     );
@@ -214,17 +223,22 @@ describe("Resend connected surface", () => {
         onOpenTestDialog={vi.fn()}
       />,
     );
+
     const dashboard = screen.getByRole("link", {
       name: "Open Resend dashboard (opens in a new tab)",
     });
+
     const help = screen.getByRole("link", {
       name: "Learn more (opens in a new tab)",
     });
+
     expect(dashboard.getAttribute("href")).toBe("https://resend.com/domains");
+
     for (const link of [dashboard, help]) {
       expect(link.getAttribute("target")).toBe("_blank");
       expect(link.getAttribute("rel")).toContain("noopener");
     }
+
     cleanup();
     render(<ConnectionForm />);
     expect(
@@ -275,10 +289,12 @@ describe("Resend connected surface", () => {
 
   it("keeps disconnect pending until success and retains failures for retry", async () => {
     const deferred = Promise.withResolvers<boolean>();
+
     const onDisconnect = vi
       .fn()
       .mockReturnValueOnce(deferred.promise)
       .mockResolvedValueOnce(true);
+
     render(
       <ResendConnectedView
         connection={connection}
@@ -398,9 +414,11 @@ describe("Resend delivery summary layout", () => {
         onOpenTestDialog={vi.fn()}
       />,
     );
+
     const summary = screen.getByRole("region", {
       name: "Email delivery summary",
     });
+
     const classes = summary.className.split(" ");
     // Three tiles across a phone card left about 70px per label, so
     // "Deliverability" touched its tile edge; phones stack compact tiles.
@@ -409,10 +427,12 @@ describe("Resend delivery summary layout", () => {
     expect(classes).not.toContain("grid-cols-3");
 
     expect(classes).not.toContain("[&>*:first-child]:col-span-2");
+
     // The card's own gap separates header and tiles; no extra header padding.
     const header = summary
       .closest('[data-slot="card"]')!
       .querySelector('[data-slot="card-header"]')!;
+
     expect(header.className.split(" ")).not.toContain("pb-4");
   });
 });

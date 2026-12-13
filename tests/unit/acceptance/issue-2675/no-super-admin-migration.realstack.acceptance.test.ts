@@ -11,17 +11,21 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 const SUFFIX = "_wp2c_rest_no_super_admin";
 const file = () => migration(SUFFIX);
 const version = () => /(\d{14})_/.exec(file())![1]!;
+
 const code = () =>
   read(file())
     .split("\n")
     .filter((line) => !/^\s*--/.test(line))
     .map((line) => line.replace(/\s--.*$/, ""))
     .join("\n");
+
 function downOf(text: string) {
   const lines = text.split("\n");
   const start = lines.indexOf("-- Down begins");
   const end = lines.indexOf("-- Down ends");
+
   if (start < 0 || end < start) throw new Error("the header has no Down block");
+
   return lines
     .slice(start + 1, end)
     .map((line) => line.replace(/^-- ?/, ""))
@@ -30,8 +34,10 @@ function downOf(text: string) {
 
 const BRANCH = "( SELECT authz.is_super_admin() AS is_super_admin)";
 const HELPER = "( SELECT authz.staff_read() AS staff_read)";
+
 const BARE =
   "( SELECT authz.assignment_is('staff'::authz.membership_role) AS assignment_is)";
+
 const BASE_SUPER_ADMIN_BRANCH_KEYS = Object.freeze([
   "public.audit_logs authz staff tenant select audit_logs",
   "public.crm_command_logs authz staff tenant select crm_command_logs",
@@ -71,9 +77,11 @@ const BASE_SUPER_ADMIN_BRANCH_KEYS = Object.freeze([
   "public.support_teams support hub staff select",
   "public.support_tickets support tickets select",
 ]);
+
 const SUPERSEDED_BRANCH_KEYS: readonly string[] = Object.freeze([
   "public.pdf_templates authz staff tenant select pdf_templates",
 ]);
+
 const RESTORED_BRANCH_KEYS = BASE_SUPER_ADMIN_BRANCH_KEYS.filter(
   (key) => !SUPERSEDED_BRANCH_KEYS.includes(key),
 );
@@ -84,9 +92,11 @@ describe("AL-2675 WP2c rest B: the migration's form", () => {
     expect(body).toMatch(
       /^\s*BEGIN;\s*SET LOCAL lock_timeout = '5s';\s*CREATE FUNCTION authz\.staff_read\(\)/,
     );
+
     const alters = [
       ...body.matchAll(/^ALTER POLICY "([^"]+)" ON public\.([a-z_]+)$/gm),
     ];
+
     expect(alters).toHaveLength(62);
     expect(body.match(/ALTER POLICY/g)).toHaveLength(62);
     const order = alters.map((m) => `${m[2]} ${m[1]}`);
@@ -122,8 +132,10 @@ describe.skipIf(!ADMIN_URL)(
     const db = new pg.Client({ connectionString: ADMIN_URL });
     beforeAll(() => db.connect());
     afterAll(() => db.end());
+
     const rows = async (sql: string) =>
       (await db.query(sql)).rows as Record<string, unknown>[];
+
     const POLICIES = `select n.nspname || '.' || c.relname || ' ' || p.polname as key, p.polcmd::text as cmd,
         coalesce(pg_get_expr(p.polqual, p.polrelid), '') as using_text,
         coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') as check_text
@@ -140,6 +152,7 @@ describe.skipIf(!ADMIN_URL)(
           exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) public_execute
         from pg_proc p join pg_language l on l.oid = p.prolang
         where p.oid = to_regprocedure('authz.staff_read()')`);
+
       expect(fn).toEqual({
         lanname: "sql",
         v: "s",
@@ -166,9 +179,11 @@ describe.skipIf(!ADMIN_URL)(
           /super_admin/i.test(`${p.using_text} ${p.check_text}`),
         ),
       ).toEqual([]);
+
       const onHelper = all.filter((p) =>
         `${p.using_text} ${p.check_text}`.includes("authz.staff_read()"),
       );
+
       expect(onHelper.filter((p) => p.cmd !== "r")).toEqual([]);
       expect(onHelper).toHaveLength(79);
       expect(onHelper.map((policy) => policy.key)).toEqual(
@@ -193,19 +208,23 @@ describe.skipIf(!ADMIN_URL)(
     ) => {
       const expectedBranches = new Set<string>(RESTORED_BRANCH_KEYS);
       const restoredBranches: string[] = [];
+
       for (const p of after) {
         const key = p.key as string;
         const was = before.get(key)!;
         expect(was, `${key} existed before`).toBeDefined();
         const back = (was.using_text as string).replaceAll(HELPER, BARE);
+
         if (expectedBranches.has(key)) {
           restoredBranches.push(key);
           expect(p.using_text, key).toBe(`(${BRANCH} OR ${back})`);
         } else {
           expect(p.using_text, key).toBe(back);
         }
+
         expect(p.check_text, key).toBe(was.check_text);
       }
+
       expect(after).toHaveLength(before.size);
       expect(restoredBranches.sort()).toEqual([...RESTORED_BRANCH_KEYS]);
     };
@@ -219,12 +238,14 @@ describe.skipIf(!ADMIN_URL)(
       const before = new Map(
         (await rows(POLICIES)).map((p) => [p.key as string, p]),
       );
+
       for (const key of SUPERSEDED_BRANCH_KEYS)
         expect(before.has(key), key).toBe(false);
       expect(
         before.has("public.pdf_templates pdf_templates tenant admin select"),
       ).toBe(true);
       await db.query("begin");
+
       try {
         await db.query(
           "delete from supabase_migrations.schema_migrations where version > $1",
@@ -235,6 +256,7 @@ describe.skipIf(!ADMIN_URL)(
           [version()],
         );
         await db.query(downSql());
+
         const [fn] =
           await rows(`select l.lanname, p.provolatile::text v, p.proparallel::text par, p.prosecdef,
             p.proconfig, pg_get_userbyid(p.proowner) owner,
@@ -244,6 +266,7 @@ describe.skipIf(!ADMIN_URL)(
             exists (select 1 from aclexplode(p.proacl) a where a.grantee = 0) public_execute
           from pg_proc p join pg_language l on l.oid = p.prolang
           where p.oid = to_regprocedure('authz.is_super_admin()')`);
+
         expect(fn).toEqual({
           lanname: "sql",
           v: "s",
@@ -269,12 +292,15 @@ describe.skipIf(!ADMIN_URL)(
       const before = new Map(
         (await rows(POLICIES)).map((p) => [p.key as string, p]),
       );
+
       const swapped = downSql().replace(
         "('support_teams', 'support hub staff select')",
         "('funds', 'tenant scoped read')",
       );
+
       expect(swapped).not.toBe(downSql());
       await db.query("begin");
+
       try {
         await db.query(
           "delete from supabase_migrations.schema_migrations where version > $1",
@@ -296,6 +322,7 @@ describe.skipIf(!ADMIN_URL)(
       const before = await rows(POLICIES);
       const newer = String(BigInt(version()) + 10000n);
       await db.query("begin");
+
       try {
         const expectRefused = async (setup: string, pattern: RegExp) => {
           await db.query("savepoint guard_case");
@@ -315,6 +342,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await rows(POLICIES)).toEqual(before);
           await db.query("rollback to savepoint guard_case");
         };
+
         await expectRefused(
           `delete from supabase_migrations.schema_migrations where version > '${version()}'; insert into supabase_migrations.schema_migrations (version) values ('${version()}'), ('${newer}') on conflict (version) do nothing`,
           /Reverse every later migration first/,

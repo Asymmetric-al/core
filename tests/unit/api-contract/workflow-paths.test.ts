@@ -11,9 +11,11 @@ const triggers = workflow.on as Record<string, unknown>;
 describe("api-contract, a required check on develop, reports on every pull request and in the merge queue", () => {
   it("runs on every pull request: the pull_request trigger has no filter", () => {
     expect(Object.keys(triggers)).toContain("pull_request");
+
     const filters = Object.keys(
       (triggers.pull_request ?? {}) as Record<string, unknown>,
     );
+
     expect(
       filters,
       `${WORKFLOW} on.pull_request filters by ${filters.join(", ")}; GitHub never reports a required check on the pull requests a branch, path or activity-type filter skips, so they wait forever`,

@@ -56,6 +56,7 @@ describe("useAdminCrmRelationshipsGrid query key", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const queryClient = getQueryClient();
+
     const { result } = renderHook(() => useAdminCrmRelationshipsGrid(), {
       wrapper: Wrapper,
     });

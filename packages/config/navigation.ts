@@ -431,6 +431,7 @@ export function isNavItemAllowed(
   if (item.requiredCapability) {
     return Boolean(capabilities?.includes(item.requiredCapability));
   }
+
   return item.roles.includes(role);
 }
 
@@ -463,6 +464,7 @@ export function getNavSectionsByRole(
   capabilities?: readonly string[],
 ): Array<{ section: NavSection; label: string | null; items: NavItem[] }> {
   const items = getNavItemsByRole(role, capabilities);
+
   return (Object.keys(NAV_SECTION_LABELS) as NavSection[])
     .map((section) => ({
       section,
@@ -484,17 +486,21 @@ export function findNavDestination(
     href === "/"
       ? pathname === "/"
       : pathname === href || pathname.startsWith(`${href}/`);
+
   let best: { item: NavItem; sub: NavSubItem | null; length: number } | null =
     null;
+
   for (const item of navigation) {
     if (matches(item.href) && item.href.length > (best?.length ?? -1)) {
       best = { item, sub: null, length: item.href.length };
     }
+
     for (const sub of item.items ?? []) {
       if (matches(sub.href) && sub.href.length >= (best?.length ?? -1)) {
         best = { item, sub, length: sub.href.length };
       }
     }
   }
+
   return best ? { item: best.item, sub: best.sub } : null;
 }

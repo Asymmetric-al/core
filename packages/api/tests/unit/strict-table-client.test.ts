@@ -100,12 +100,14 @@ describe("strict table fake", () => {
       .from("gifts")
       .select("id")
       .neq("gift_date", "2026-01-01");
+
     expect(notNewYear.data).toEqual([{ id: "g2" }]);
   });
 
   it("compares numbers and dates with gt, gte, lt and lte, and never matches a NULL cell", async () => {
     const ids = async (query: PromiseLike<{ data: unknown }>) =>
       ((await query).data as Array<{ id: string }>).map((row) => row.id);
+
     const from = () => strictTableClient({ gifts }).from("gifts").select("id");
     expect(await ids(from().gte("amount", 10))).toEqual(["g2", "g4"]);
     expect(await ids(from().gt("amount", 10))).toEqual(["g4"]);
@@ -135,10 +137,12 @@ describe("strict table fake", () => {
       { id: "equal", at: "2026-01-02T00:00:00.000002Z" },
       { id: "after", at: "2026-01-02T00:00:00.000003Z" },
     ];
+
     const result = await strictTableClient({ stamps })
       .from("stamps")
       .select("id")
       .gt("at", "2026-01-02T00:00:00.000002Z");
+
     expect(result.data).toEqual([{ id: "after" }]);
   });
 
@@ -147,6 +151,7 @@ describe("strict table fake", () => {
       .from("gifts")
       .select("id")
       .gt("amount", "9");
+
     expect(result.data).toEqual([{ id: "g2" }, { id: "g4" }]);
   });
 
@@ -155,10 +160,12 @@ describe("strict table fake", () => {
       { id: "s1", at: "2026-01-01T23:30:00-02:00" },
       { id: "s2", at: "2026-01-02T00:00:00.000Z" },
     ];
+
     const later = await strictTableClient({ stamps })
       .from("stamps")
       .select("id")
       .gte("at", "2026-01-02T01:00:00+00:00");
+
     expect(later.data).toEqual([{ id: "s1" }]);
   });
 
@@ -189,6 +196,7 @@ describe("strict table fake", () => {
       .select("id")
       .order("tenant_id")
       .order("amount");
+
     expect(ascending.data).toEqual(
       ["g3", "g2", "g4", "g1"].map((id) => ({ id })),
     );
@@ -198,6 +206,7 @@ describe("strict table fake", () => {
       .select("*")
       .order("gift_date", { ascending: false })
       .order("id");
+
     expect(latestFirst.data).toEqual([gifts[0], gifts[2], gifts[1], gifts[3]]);
   });
 
@@ -220,6 +229,7 @@ describe("strict table fake", () => {
       data: null,
       error: null,
     });
+
     for (const query of [
       from().select("id").eq("tenant_id", "tenant-a").maybeSingle(),
       from().select("id").eq("id", "g9").single(),

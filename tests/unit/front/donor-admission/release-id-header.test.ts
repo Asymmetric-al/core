@@ -34,6 +34,7 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return { data: { user: null } };
       },
     },
@@ -46,11 +47,13 @@ vi.mock("@supabase/ssr", () => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: () => {
     state.lookupClients += 1;
+
     return {
       rpc: (fn: string, args: { p_host: string }) => {
         if (fn !== "resolve_verified_host") throw new Error(fn);
         state.lookups.push(args.p_host);
         const answer = state.answer(args.p_host, state.lookups.length);
+
         return { abortSignal: () => Promise.resolve(answer) };
       },
     };
@@ -88,6 +91,7 @@ describe.each([
           const res = await donorModule.proxy(
             donorRequest(SITE_A, path, { headers: { [RELEASE_ID]: FORGED } }),
           );
+
           expect(res.headers.get("x-middleware-next"), path).toBe("1");
           expect(forwarded(res, RELEASE_ID), path).toBeNull();
           expect(state.lookups, path).toEqual([SITE_A]);

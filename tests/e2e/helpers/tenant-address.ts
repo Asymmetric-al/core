@@ -36,6 +36,7 @@ export function organizationLabel(tenantId: string): string {
     ? (fixtures.tenantNames as Record<string, string>)[tenantId]!
     : `Organization ${tenantId.slice(0, 8)}…${tenantId.slice(-4)}`;
 }
+
 export const DEMO_TENANT_PREFIX = `/${DEMO_TENANT_ID}`;
 
 /** A signed-in page address in the demo organization, as the app's links build it. */
@@ -86,6 +87,7 @@ async function addStubSession(
   userId: string,
 ) {
   const expiresAt = Math.floor(Date.now() / 1000) + 6 * 3600;
+
   const accessToken = [
     { alg: "HS256", typ: "JWT" },
     {
@@ -99,6 +101,7 @@ async function addStubSession(
     .map((part) => Buffer.from(JSON.stringify(part)).toString("base64url"))
     .concat("stub-not-a-real-signature")
     .join(".");
+
   const session = {
     access_token: accessToken,
     refresh_token: "stub-refresh-token",
@@ -115,6 +118,7 @@ async function addStubSession(
       created_at: "2026-11-17T00:00:00.000Z",
     },
   };
+
   const ref = new URL(STUB_URL!).hostname.split(".")[0];
   await context.addCookies([
     {
@@ -136,16 +140,20 @@ export async function signInAs(
   const person = fixturePerson(name);
   const context = page.context();
   await context.clearCookies();
+
   if (signsInThroughStub) {
     await addStubSession(context, baseURL, person.userId);
+
     return;
   }
+
   const value = await createE2EAuthCookieValue({
     userId: person.userId,
     role: person.role,
     tenantId: person.memberships[0]!.tenantId,
     memberships: person.memberships,
   });
+
   await context.addCookies([
     {
       name: E2E_AUTH_COOKIE_NAMES[surface],
@@ -172,12 +180,16 @@ export async function revokeMembership(
 ) {
   if (signsInThroughStub) {
     await stubControl("revoke", { membershipId });
+
     return;
   }
+
   const person = fixturePerson(name);
+
   const memberships = person.memberships.filter(
     (membership) => membership.id !== membershipId,
   );
+
   // The bypass identity names its first row as its tenant, so one must be
   // left, and the one named must go (JR13); revoking a person's only row is
   // the stub's case alone.
@@ -189,6 +201,7 @@ export async function revokeMembership(
       `revokeMembership: ${name} must keep a row and lose ${membershipId}; on the development bypass a person's only row cannot be revoked`,
     );
   }
+
   await page.context().addCookies([
     {
       name: E2E_AUTH_COOKIE_NAMES[surface],
@@ -216,12 +229,14 @@ async function stubControl(route: "reset" | "revoke", body: object = {}) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(body),
   });
+
   if (!response.ok) throw new Error(`stub ${route}: ${response.status}`);
 }
 
 /** The scope the page's `TenantDocument` was rendered with. */
 export async function documentScope(page: Page) {
   const marker = page.locator("[data-tenant-scope]");
+
   return {
     prefix: await marker.getAttribute("data-tenant-scope"),
     assignment: await marker.getAttribute("data-tenant-assignment"),
@@ -239,6 +254,7 @@ export function trackDocumentLoads(page: Page): string[] {
       documents.push(new URL(request.url()).pathname);
     }
   });
+
   return documents;
 }
 
@@ -248,6 +264,7 @@ export async function softNavigate(page: Page, href: string) {
     const next = (
       window as unknown as { next?: { router?: { push(href: string): void } } }
     ).next;
+
     if (!next?.router) throw new Error("The client router is not exposed.");
     next.router.push(target);
   }, href);
@@ -280,9 +297,12 @@ export async function withServerBoundToLoopbackLiteral(
     ],
     { detached: true, env: process.env, stdio: "ignore" },
   );
+
   const baseURL = `http://127.0.0.1:${port}`;
+
   try {
     const deadline = Date.now() + 90_000;
+
     for (;;) {
       try {
         await fetch(`${baseURL}/login`, { redirect: "manual" });
@@ -291,9 +311,11 @@ export async function withServerBoundToLoopbackLiteral(
         if (Date.now() > deadline) {
           throw new Error(`No production server answered on ${baseURL}.`);
         }
+
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
     }
+
     await run(baseURL);
   } finally {
     try {
@@ -313,12 +335,16 @@ export async function withServerBoundToLoopbackLiteral(
  */
 export function tenantFreeShellProblems(shell: string): string[] {
   const problems: string[] = [];
+
   for (const tenantId of Object.values(fixtures.tenants)) {
     if (shell.includes(tenantId)) problems.push(`tenant id ${tenantId}`);
   }
+
   for (const name of Object.values(fixtures.tenantNames)) {
     if (shell.includes(name)) problems.push(`organization name ${name}`);
   }
+
   if (shell.includes("data-tenant-scope")) problems.push("a document scope");
+
   return problems;
 }

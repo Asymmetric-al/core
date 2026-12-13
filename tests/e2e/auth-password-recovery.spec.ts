@@ -23,6 +23,7 @@ import { buildTenantPrefix } from "../../packages/auth/tenant-address";
  */
 
 const TENANT_HOME = buildTenantPrefix(AUTH_MAIL_TENANT_ID, null);
+
 const SURFACES: Record<
   string,
   { membership: AuthMailMembership; homePath: string }
@@ -60,6 +61,7 @@ async function expectTenantPage(page: Page, homePath: string) {
 test.beforeAll(async () => {
   const { project } = test.info();
   const surface = SURFACES[project.name];
+
   if (env && surface && project.use.baseURL) {
     await warmUpRoutes(project.use.baseURL, [
       "/login",
@@ -77,16 +79,19 @@ test("a recovery link mailed by the organization ends signed in with the new pas
   const surface = SURFACES[testInfo.project.name];
   test.skip(!surface, "Runs only under playwright.auth-mail.config.ts.");
   test.skip(!env, "Needs a local Supabase stack.");
+
   if (!surface || !env || !baseURL) return;
 
   const email = uniqueTestEmail(`wp0b-recovery-${surface.membership.role}`);
   const oldPassword = "old recovery phrase";
   const newPassword = "new recovery phrase";
+
   const userId = await createConfirmedUser(env, {
     email,
     password: oldPassword,
     membership: surface.membership,
   });
+
   const home = new URL(surface.homePath, baseURL).toString();
 
   try {
@@ -108,6 +113,7 @@ test("a recovery link mailed by the organization ends signed in with the new pas
     );
 
     const pressing = await browser.newContext({ baseURL });
+
     try {
       const press = await pressing.newPage();
       expect(await pressCoreLink(press, sent.link, sent.path)).toBe(200);
@@ -126,6 +132,7 @@ test("a recovery link mailed by the organization ends signed in with the new pas
     }
 
     const fresh = await browser.newContext({ baseURL });
+
     try {
       const signIn = await fresh.newPage();
       await signIn.goto("/login");

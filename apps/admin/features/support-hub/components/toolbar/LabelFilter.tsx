@@ -32,6 +32,7 @@ interface LabelFilterProps {
 
 function matchesLabel(label: SupportLabel, query: string) {
   const search = query.trim().toLocaleLowerCase();
+
   return (
     label.name.toLocaleLowerCase().includes(search) ||
     label.slug.toLocaleLowerCase().includes(search)
@@ -48,6 +49,7 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
   const { data: labels } = useSupportLabels();
   const [open, setOpen] = React.useState(false);
   const [isManagerOpen, setIsManagerOpen] = React.useState(false);
+
   const items = React.useMemo(
     () =>
       createComboboxItems(labels, {
@@ -56,6 +58,7 @@ export function LabelFilter({ value, onValueChange }: LabelFilterProps) {
       }),
     [labels],
   );
+
   const activeCount = value.length;
 
   return (

@@ -115,24 +115,31 @@ function fakeClient(calls: string[]) {
       },
     ],
   };
+
   const client = {
     rpc(name: string, args?: Row) {
       calls.push(`rpc:${name}`);
+
       if (name === "missionary_own_workspace_record") {
         return query(tables.missionaries!);
       }
+
       if (name === "missionary_own_partners") return query(tables.donors!);
+
       if (name === "missionary_own_legacy_gifts") {
         return query(tables.legacy_gifts!);
       }
+
       if (name === "missionary_own_legacy_adjustments") {
         const ids = (args?.p_donation_ids as string[] | undefined) ?? [];
+
         return query(
           tables.adjustments!.filter((row) =>
             ids.includes(String(row.donation_id)),
           ),
         );
       }
+
       if (
         name === "missionary_posted_effective_lines" ||
         name === "crm_missionary_labels" ||
@@ -140,18 +147,22 @@ function fakeClient(calls: string[]) {
       ) {
         return query([]);
       }
+
       throw new Error(`Unexpected RPC ${name}`);
     },
     from(table: string) {
       calls.push(`from:${table}`);
+
       if (table === "donations") {
         throw new Error(
           "a worker's legacy gifts are read through missionary_own_legacy_gifts, not by the stored worker",
         );
       }
+
       return query(tables[table] ?? []);
     },
   };
+
   return client;
 }
 
@@ -159,42 +170,53 @@ function query(source: Row[]) {
   const filters: Array<(row: Row) => boolean> = [];
   let limitVal: number | null = null;
   let rangeVal: [number, number] | null = null;
+
   const rows = () => {
     let out = source.filter((r) => filters.every((f) => f(r)));
+
     if (rangeVal) out = out.slice(rangeVal[0], rangeVal[1] + 1);
     else if (limitVal !== null) out = out.slice(0, limitVal);
+
     return out;
   };
+
   const q = {
     select: () => q,
     eq: (col: string, val: unknown) => {
       filters.push((r) => r[col] === val);
+
       return q;
     },
     neq: (col: string, val: unknown) => {
       filters.push((r) => r[col] !== val);
+
       return q;
     },
     gte: (col: string, val: string) => {
       filters.push((r) => String(r[col] ?? "") >= val);
+
       return q;
     },
     gt: (col: string, val: string) => {
       filters.push((r) => String(r[col] ?? "") > val);
+
       return q;
     },
     in: (col: string, vals: unknown[]) => {
       filters.push((r) => vals.includes(r[col]));
+
       return q;
     },
     or: () => q,
     order: () => q,
     limit: (n: number) => {
       limitVal = n;
+
       return q;
     },
     range: (from: number, to: number) => {
       rangeVal = [from, to];
+
       return q;
     },
     maybeSingle: () =>
@@ -207,18 +229,21 @@ function query(source: Row[]) {
     then: (resolve: (val: { data: Row[]; error: null }) => unknown) =>
       Promise.resolve({ data: rows(), error: null }).then(resolve),
   };
+
   return q;
 }
 
 describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix round B1, B2, N2)", () => {
   it("shows on the worker's Home as the reader returns it: the caller's own share, the moved gift unnamed, the ordinary gift from the same donor named, and no second split in the app", async () => {
     const calls: string[] = [];
+
     const snapshot = await getMissionaryPortalSnapshot({
       sessionClient: fakeClient(calls) as never,
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
     });
+
     expect(
       recentGifts(snapshot, 10).map((g) => [g.id, g.amountCents, g.name]),
     ).toEqual([
@@ -232,12 +257,14 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
 
   it("counts on the worker's Analytics as the same reader returns it, with the same total as Home", async () => {
     const calls: string[] = [];
+
     const history = await readMissionaryGiftHistory(
       fakeClient(calls) as never,
       WORKER,
       "2026-01-01T00:00:00.000Z",
       { tenantId: TENANT, useMissionaryReader: true },
     );
+
     expect(history.error).toBeNull();
     const donations = projectMetricsMoney(history.data ?? []).donations;
     expect(
@@ -256,10 +283,12 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
       profileId: PROFILE,
       tenantId: TENANT,
     });
+
     const homeTotal = recentGifts(home, 10).reduce(
       (sum, gift) => sum + gift.amountCents,
       0,
     );
+
     expect(donations.reduce((sum, gift) => sum + gift.amount, 0)).toBe(
       homeTotal,
     );
@@ -285,12 +314,14 @@ describe("a legacy gift moved onto a worker (AL-2671 lane A4, audit C1 #4; fix r
             },
           ])
         : rpc(name, args);
+
     const snapshot = await getMissionaryPortalSnapshot({
       sessionClient: client as never,
       assignmentId: ASSIGNMENT,
       profileId: PROFILE,
       tenantId: TENANT,
     });
+
     expect(recentGifts(snapshot, 10).map((g) => [g.id, g.name])).toEqual([
       ["gift-split", "Anonymous partner"],
       ["gift-own", "Anonymous partner"],

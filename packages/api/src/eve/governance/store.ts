@@ -40,6 +40,7 @@ const runSummaryRowSchema = z.object({
 
 function toGovernanceSnapshot(row: unknown): EveGovernanceSnapshot {
   const parsed = governanceStateRowSchema.parse(row);
+
   return {
     source: "persisted",
     releaseEnabled: parsed.release_enabled,
@@ -54,6 +55,7 @@ function toGovernanceSnapshot(row: unknown): EveGovernanceSnapshot {
 
 function toRunSummary(row: unknown): EveRunSummary {
   const parsed = runSummaryRowSchema.parse(row);
+
   return {
     id: parsed.id,
     action: parsed.action,
@@ -75,16 +77,20 @@ export async function loadEveGovernanceSnapshot(input: {
     if (!input.tenantId) {
       throw new Error("Tenant scope is required to read Eve governance state.");
     }
+
     const { data, error } = await commandClient(input.sessionClient).rpc(
       "read_eve_governance_snapshot_for_session",
       { p_tenant_id: input.tenantId },
     );
+
     if (error) {
       throw new Error(error.message);
     }
+
     if (!data || (Array.isArray(data) && data.length === 0)) {
       return null;
     }
+
     return toGovernanceSnapshot(data);
   }
 
@@ -97,12 +103,15 @@ export async function loadEveGovernanceSnapshot(input: {
       "read_eve_governance_for_worker",
       {},
     );
+
     if (error) {
       throw new Error(error.message);
     }
+
     if (!data || (Array.isArray(data) && data.length === 0)) {
       return null;
     }
+
     return toGovernanceSnapshot(data);
   }
 
@@ -134,6 +143,7 @@ export async function recordEveGovernanceDecision(input: {
         "Tenant scope is required to record Eve governance decisions.",
       );
     }
+
     const { error } = await commandClient(input.sessionClient).rpc(
       "record_eve_governance_decision_for_session",
       {
@@ -151,9 +161,11 @@ export async function recordEveGovernanceDecision(input: {
         },
       },
     );
+
     if (error) {
       throw new Error(error.message);
     }
+
     return;
   }
 
@@ -179,13 +191,16 @@ export async function recordEveGovernanceDecision(input: {
         },
       },
     );
+
     if (error) {
       throw new Error(error.message);
     }
+
     return;
   }
 
   const now = new Date().toISOString();
+
   const { error } = await input.supabaseAdmin.from("eve_run_summaries").upsert(
     {
       id: input.record.id,
@@ -293,10 +308,13 @@ export async function loadEveGovernanceOperatorView(input: {
     "read_eve_governance_view_for_operator",
     { p_tenant_id: input.tenantId },
   );
+
   if (error) {
     throw new Error(error.message);
   }
+
   const parsed = operatorViewSchema.parse(data);
+
   return {
     system: parsed.governance
       ? toGovernanceSnapshot(parsed.governance)
@@ -337,6 +355,7 @@ export async function loadEveGovernanceAdminView(input: {
   tenantId: string;
 }): Promise<EveGovernanceAdminView> {
   const client = input.sessionClient ?? input.supabaseAdmin;
+
   if (!client) {
     throw new Error("Eve governance store client is unavailable.");
   }

@@ -10,8 +10,10 @@ import {
 } from "./helpers/request-scope-reads";
 
 const env = readAuthMailEnv();
+
 const SENTENCE =
   "Your sign-in isn’t connected to a worker record in this organization yet. An administrator here can connect it by inviting you to your record.";
+
 const PAGES = [
   ["home", ""],
   ["analytics", "/analytics"],
@@ -20,6 +22,7 @@ const PAGES = [
   ["updates", "/feed"],
   ["giving page", "/profile"],
 ] as const;
+
 let person: Person | null = null;
 
 function onMissionaryProject() {
@@ -28,6 +31,7 @@ function onMissionaryProject() {
 
 test.beforeAll(async () => {
   const { project } = test.info();
+
   if (!env?.dbUrl || !onMissionaryProject() || !project.use.baseURL) return;
   person = await createPerson(env, "notsetup", [
     { role: "missionary", tenantId: DEMO },
@@ -53,6 +57,7 @@ test.describe("a missionary with no worker record here meets one plain state on 
     page,
   }) => {
     await signIn(page, person!.email, person!.password);
+
     for (const [name, path] of PAGES) {
       await page.goto(`/${DEMO}${path}`);
       const state = page.getByTestId("worker-record-not-set-up");

@@ -51,6 +51,7 @@ export function registerClientSessionCleanup(
   captureCleanup: () => () => boolean | void,
 ) {
   sessionCleanup.add(captureCleanup);
+
   return () => {
     sessionCleanup.delete(captureCleanup);
   };
@@ -60,6 +61,7 @@ const sessionChangeCleanup = new Set<() => void>();
 
 export function registerSessionChangeCleanup(cleanup: () => void) {
   sessionChangeCleanup.add(cleanup);
+
   return () => {
     sessionChangeCleanup.delete(cleanup);
   };
@@ -68,6 +70,7 @@ export function registerSessionChangeCleanup(cleanup: () => void) {
 export function runSessionChangeCleanups() {
   markSharedBrowserSessionChange();
   clearScopedBrowserStorage({ reloadClaims: "crossing" });
+
   for (const cleanup of [...sessionChangeCleanup]) cleanup();
 }
 
@@ -75,6 +78,7 @@ const sessionEndCleanup = new Set<() => void>();
 
 export function registerSessionEndCleanup(cleanup: () => void) {
   sessionEndCleanup.add(cleanup);
+
   return () => {
     sessionEndCleanup.delete(cleanup);
   };
@@ -110,13 +114,16 @@ function isolateQueryCacheForOutcome(
   if (outcome.kind === "unavailable") return;
   const nextUserId = outcome.state.user?.id ?? null;
   const previousUserId = queryCacheUserId;
+
   const previousOwner =
     queryCacheSignal === undefined ? previousSignal : queryCacheSignal;
+
   queryCacheUserId = nextUserId;
   queryCacheSignal = readSignal ?? null;
 
   const signedOutFromKnownOrUnknownUser =
     nextUserId === null && previousUserId !== null;
+
   const switchedAuthenticatedUser =
     previousUserId !== undefined &&
     previousUserId !== null &&
@@ -136,10 +143,13 @@ function isolateQueryCacheForOutcome(
 
 export async function readSessionUser(): Promise<SessionUser | null> {
   const response = await ownApiFetch("/api/auth/session", { method: "GET" });
+
   if (!response.ok) return null;
+
   const body = (await response.json()) as {
     user?: SessionUser | null;
   } | null;
+
   return body?.user ?? null;
 }
 
@@ -147,28 +157,36 @@ async function fetchClientAuthOutcome(
   options: { includeProfile?: boolean } = {},
 ): Promise<SessionReadOutcome> {
   const includeProfile = options.includeProfile ?? true;
+
   try {
     const response = await ownApiFetch(
       includeProfile ? "/api/auth/session?profile=1" : "/api/auth/session",
       { method: "GET" },
     );
+
     if (response.headers?.has?.(SCOPE_REFUSED_HEADER)) {
       return { kind: "unavailable", state: createSignedOutState() };
     }
+
     if (response.status === 401) {
       return { kind: "signed_out", state: createSignedOutState() };
     }
+
     if (!response.ok) {
       return { kind: "unavailable", state: createSignedOutState() };
     }
+
     const body = (await response.json()) as {
       user?: SessionUser | null;
       profile?: SessionProfile | null;
     } | null;
+
     const user = body?.user ?? null;
+
     if (!user) {
       return { kind: "signed_out", state: createSignedOutState() };
     }
+
     return {
       kind: "authenticated",
       state: {
@@ -186,6 +204,7 @@ export async function loadClientAuthState(
   options: { includeProfile?: boolean } = {},
 ): Promise<ClientAuthState> {
   const outcome = await fetchClientAuthOutcome(options);
+
   return outcome.state;
 }
 
@@ -206,11 +225,14 @@ export function subscribeToClientAuthState(
       .then((outcome) => {
         if (!active || current !== version) return;
         const liveSignal = readBrowserSessionSignal();
+
         if (readSignal !== liveSignal) {
           seenSignal = liveSignal;
           load(readSignal);
+
           return;
         }
+
         isolateQueryCacheForOutcome(
           outcome,
           logger,
@@ -231,6 +253,7 @@ export function subscribeToClientAuthState(
     )
       return;
     const signal = readBrowserSessionSignal();
+
     if (signal === seenSignal) return;
     const previousSignal = seenSignal;
     seenSignal = signal;
@@ -238,6 +261,7 @@ export function subscribeToClientAuthState(
   }
 
   load();
+
   if (typeof window !== "undefined") {
     window.addEventListener("focus", recheck);
     window.addEventListener("pageshow", recheck);
@@ -246,6 +270,7 @@ export function subscribeToClientAuthState(
 
   return () => {
     active = false;
+
     if (typeof window !== "undefined") {
       window.removeEventListener("focus", recheck);
       window.removeEventListener("pageshow", recheck);
@@ -275,8 +300,10 @@ export async function signOutClientSession(
   const signingOutSignal = readBrowserSessionSignal() ?? null;
   const signOutOnServer = options.signOutOnServer ?? defaultSignOutOnServer;
   const logger = options.logger ?? console;
+
   const serverSignOut = await signOutOnServer().catch((error) => {
     logger.warn("[auth] server signout request failed", error);
+
     return {
       ok: false,
       message: DEFAULT_SIGN_OUT_ERROR,
@@ -286,25 +313,32 @@ export async function signOutClientSession(
   if (!serverSignOut.ok) {
     const message = serverSignOut.message ?? DEFAULT_SIGN_OUT_ERROR;
     (options.notify ?? defaultNotify)(message);
+
     return { ok: false, message, redirected: false };
   }
 
   const liveSignal = readBrowserSessionSignal() ?? null;
+
   const cleanedOwners = cleanups
     .map((cleanup) => cleanup())
     .filter((owned) => typeof owned === "boolean");
+
   const liveSessionReplaced =
     liveSignal !== null &&
     (signingOutSignal === null || liveSignal !== signingOutSignal);
+
   const switchedToDifferentKnownUser =
     signingOutUserId != null &&
     queryCacheUserId != null &&
     queryCacheUserId !== signingOutUserId;
+
   const sessionCookieCleared = signingOutSignal !== null && liveSignal === null;
+
   const foreignCleanupOwner =
     !sessionCookieCleared &&
     cleanedOwners.length > 0 &&
     !cleanedOwners.some(Boolean);
+
   const replacedByAnotherSession =
     liveSessionReplaced || switchedToDifferentKnownUser || foreignCleanupOwner;
 
@@ -319,6 +353,7 @@ export async function signOutClientSession(
         !switchedToDifferentKnownUser &&
         liveSignal === null,
     });
+
     return { ok: true, redirected: false };
   }
 
@@ -335,5 +370,6 @@ export async function signOutClientSession(
 
   const redirectTo = options.redirectTo ?? DEFAULT_SIGN_OUT_REDIRECT;
   (options.redirect ?? defaultRedirect)(redirectTo);
+
   return { ok: true, redirected: true };
 }

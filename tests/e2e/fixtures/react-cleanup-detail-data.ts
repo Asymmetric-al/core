@@ -7,6 +7,7 @@ export function makeDetailPayload(
   const originalCents = 25_000;
   const effectiveCents = 20_000;
   const refundedCents = 5_000;
+
   return {
     requestId: "req-detail-fixture",
     contribution: {

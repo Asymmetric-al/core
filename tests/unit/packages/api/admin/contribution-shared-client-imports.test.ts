@@ -10,23 +10,30 @@ import { ApiHttpError as BrowserSafeApiHttpError } from "../../../../../packages
 import { ApiHttpError } from "../../../../../packages/api/src/shared/http-errors";
 
 const repoRoot = fileURLToPath(new URL("../../../../../", import.meta.url));
+
 const barrelPath = path.join(
   repoRoot,
   "packages/api/src/admin/contribution-shared/index.ts",
 );
+
 const serverOnlySpecifier = /^(?:next\/server|next\/headers|server-only|node:)/;
 
 function workspacePackageDirs(): Map<string, string> {
   const dirs = new Map<string, string>();
   const packagesRoot = path.join(repoRoot, "packages");
+
   for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
     const manifestPath = path.join(packagesRoot, entry.name, "package.json");
+
     if (!entry.isDirectory() || !existsSync(manifestPath)) continue;
+
     const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
       name?: string;
     };
+
     if (manifest.name) dirs.set(manifest.name, path.dirname(manifestPath));
   }
+
   return dirs;
 }
 
@@ -42,14 +49,19 @@ function resolveWorkspaceSpecifier(
 ): string {
   const [scope, name, ...rest] = specifier.split("/");
   const packageDir = packageDirs.get(`${scope}/${name}`);
+
   if (!packageDir) throw new Error(`Unknown workspace package: ${specifier}`);
+
   const manifest = JSON.parse(
     readFileSync(path.join(packageDir, "package.json"), "utf8"),
   ) as { exports?: Record<string, string | { default?: string }> };
+
   const target = manifest.exports?.[["."].concat(rest).join("/")];
   const relative = typeof target === "string" ? target : target?.default;
   const resolved = relative && resolveFile(path.join(packageDir, relative));
+
   if (!resolved) throw new Error(`Cannot resolve ${specifier}`);
+
   return resolved;
 }
 
@@ -61,23 +73,28 @@ function runtimeSpecifiers(filePath: string): string[] {
     readFileSync(filePath, "utf8"),
     ts.ScriptTarget.Latest,
   );
+
   const specifiers: string[] = [];
+
   for (const statement of source.statements) {
     if (
       ts.isImportDeclaration(statement) &&
       !statement.importClause?.isTypeOnly
     ) {
       const bindings = statement.importClause?.namedBindings;
+
       const onlyTypes =
         !statement.importClause?.name &&
         bindings !== undefined &&
         ts.isNamedImports(bindings) &&
         bindings.elements.length > 0 &&
         bindings.elements.every((element) => element.isTypeOnly);
+
       if (!onlyTypes && ts.isStringLiteral(statement.moduleSpecifier)) {
         specifiers.push(statement.moduleSpecifier.text);
       }
     }
+
     if (
       ts.isExportDeclaration(statement) &&
       !statement.isTypeOnly &&
@@ -85,14 +102,17 @@ function runtimeSpecifiers(filePath: string): string[] {
       ts.isStringLiteral(statement.moduleSpecifier)
     ) {
       const clause = statement.exportClause;
+
       const onlyTypes =
         clause !== undefined &&
         ts.isNamedExports(clause) &&
         clause.elements.length > 0 &&
         clause.elements.every((element) => element.isTypeOnly);
+
       if (!onlyTypes) specifiers.push(statement.moduleSpecifier.text);
     }
   }
+
   return specifiers;
 }
 
@@ -101,15 +121,19 @@ function collectRuntimeGraph(entry: string) {
   const modules = new Set<string>();
   const externalSpecifiers = new Set<string>();
   const pending = [entry];
+
   while (pending.length > 0) {
     const filePath = pending.pop()!;
+
     if (modules.has(filePath)) continue;
     modules.add(filePath);
+
     for (const specifier of runtimeSpecifiers(filePath)) {
       if (specifier.startsWith(".")) {
         const resolved = resolveFile(
           path.resolve(path.dirname(filePath), specifier),
         );
+
         if (!resolved) throw new Error(`Cannot resolve ${specifier}`);
         pending.push(resolved);
       } else if (specifier.startsWith("@asym/")) {
@@ -119,6 +143,7 @@ function collectRuntimeGraph(entry: string) {
       }
     }
   }
+
   return {
     modules: [...modules].map((modulePath) =>
       path.relative(repoRoot, modulePath).split(path.sep).join("/"),
@@ -161,6 +186,7 @@ describe("@asym/api/admin/contribution-shared client import graph", () => {
         resolve: (value: { data: null; error: { message: string } }) => void,
       ): void;
     }
+
     const failingQuery: FailingQuery = {
       select: () => failingQuery,
       eq: () => failingQuery,
@@ -169,6 +195,7 @@ describe("@asym/api/admin/contribution-shared client import graph", () => {
       then: (resolve) =>
         resolve({ data: null, error: { message: "corrections offline" } }),
     };
+
     const supabaseStub = {
       from: () => failingQuery,
     } as unknown as Parameters<typeof loadSharedContributionRowInputs>[0];

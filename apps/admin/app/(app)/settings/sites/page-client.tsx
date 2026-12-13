@@ -82,8 +82,10 @@ import {
 } from "./site-settings-api";
 
 const TITLE = "Sites";
+
 const DESCRIPTION =
   "Create Sites, turn them off and on, and set the name donors see on their account.";
+
 const NAME_DESCRIPTION = "Up to 160 characters.";
 
 type Settle = () => Promise<void>;
@@ -111,6 +113,7 @@ function SitesNoAccess() {
 
 function SitesLoading() {
   const labelId = useId();
+
   return (
     <section
       aria-labelledby={labelId}
@@ -171,15 +174,19 @@ function DonorAccountNameSection({
   const errorId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<string | null>(null);
+
   const [committed, setCommitted] = useState<{
     name: string;
     readAt: number;
   } | null>(null);
+
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const inFlightRef = useRef(false);
+
   const committedName =
     committed && committed.readAt === readAt ? committed.name : null;
+
   const baseline = committedName ?? stored ?? "";
   const value = draft ?? baseline;
   const invalid = isInvalidNameError(error);
@@ -187,6 +194,7 @@ function DonorAccountNameSection({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     const displayName = stripNameEdges(value);
@@ -194,19 +202,23 @@ function DonorAccountNameSection({
     setError(null);
     setPending(true);
     let saved: { name: string; readAt: number } | null = null;
+
     try {
       const brand = await setDonorAccountName(displayName);
       saved = { name: brand.display_name, readAt: currentReadAt() };
       toast.success(`Donor account name saved as ${brand.display_name}.`);
     } catch (caught) {
       setError(caught);
+
       if (isInvalidNameError(caught)) inputRef.current?.focus();
     } finally {
       await onSettled();
+
       if (saved) {
         setCommitted(saved);
         setDraft((current) => (current === displayName ? null : current));
       }
+
       inFlightRef.current = false;
       setPending(false);
     }
@@ -277,15 +289,18 @@ function CreateSiteDialog({
 
   const handleOpenChange = (next: boolean) => {
     if (!next && inFlightRef.current) return;
+
     if (!next) {
       setName("");
       setError(null);
     }
+
     onOpenChange(next);
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (inFlightRef.current) return;
     inFlightRef.current = true;
     const stripped = stripNameEdges(name);
@@ -293,17 +308,20 @@ function CreateSiteDialog({
     setError(null);
     setPending(true);
     let created = false;
+
     try {
       const site = await createSite(stripped);
       created = true;
       toast.success(`${site.name} was created.`);
     } catch (caught) {
       setError(caught);
+
       if (isInvalidNameError(caught)) inputRef.current?.focus();
     } finally {
       await onSettled();
       inFlightRef.current = false;
       setPending(false);
+
       if (created) {
         setName("");
         onOpenChange(false);
@@ -395,6 +413,7 @@ function DeactivateSiteDialog({
     setError(null);
     setPending(true);
     let changed = false;
+
     try {
       const site = await setSiteStatus(target.id, "inactive");
       changed = true;
@@ -405,6 +424,7 @@ function DeactivateSiteDialog({
       await onSettled();
       inFlightRef.current = false;
       setPending(false);
+
       if (changed) onClose();
     }
   };
@@ -451,9 +471,11 @@ function SitesSection({
   const headingId = useId();
   const [createOpen, setCreateOpen] = useState(false);
   const [editTarget, setEditTarget] = useState<SiteSummary | null>(null);
+
   const [deactivateTarget, setDeactivateTarget] = useState<SiteSummary | null>(
     null,
   );
+
   const editRefs = useRef(new Map<string, HTMLButtonElement>());
   const lastEditTargetRef = useRef<string | null>(null);
   const [reactivating, setReactivating] = useState<string | null>(null);
@@ -467,6 +489,7 @@ function SitesSection({
     reactivateInFlightRef.current = true;
     setReactivateError(null);
     setReactivating(site.id);
+
     try {
       const updated = await setSiteStatus(site.id, "active");
       toast.success(`${updated.name} is now active.`);
@@ -481,11 +504,13 @@ function SitesSection({
 
   const finalFocus = useCallback(() => {
     const id = lastTargetRef.current;
+
     return (id ? actionRefs.current.get(id) : undefined) ?? true;
   }, []);
 
   const editFinalFocus = useCallback(() => {
     const id = lastEditTargetRef.current;
+
     return (id ? editRefs.current.get(id) : undefined) ?? true;
   }, []);
 
@@ -538,6 +563,7 @@ function SitesSection({
             <TableBody>
               {sites.map((site) => {
                 const active = site.status === "active";
+
                 return (
                   <TableRow key={site.id}>
                     <TableCell>
@@ -672,24 +698,33 @@ function DefaultPublicationReachSection() {
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
     if (formDisabled) return;
+
     if (effectiveReach !== "listed" && effectiveReach !== "link_only") {
       setSubmitError("Choose Listed or Link only before updating.");
+
       return;
     }
+
     const trimmedReason = reason.trim();
+
     if (!trimmedReason) {
       setReasonError("Enter a reason for setting the default reach.");
+
       return;
     }
+
     setPending(true);
     setReasonError(null);
     setSubmitError(null);
+
     try {
       const saved = await setPublicationReachDefault(
         effectiveReach,
         trimmedReason,
       );
+
       setSelected(saved.defaultReach);
       setReason("");
       await queryClient.invalidateQueries({
@@ -807,6 +842,7 @@ function DefaultPublicationReachSection() {
                 aria-describedby={reasonError ? reasonErrorId : undefined}
                 onChange={(event) => {
                   setReason(event.target.value);
+
                   if (reasonError) setReasonError(null);
                 }}
               />
@@ -840,15 +876,18 @@ function SiteSettingsScreen({
   canSetDefaultReach: boolean;
 }) {
   const queryClient = useQueryClient();
+
   const settings = useQuery({
     queryKey: SITE_SETTINGS_QUERY_KEY,
     queryFn: ({ signal }) => loadSiteSettings(signal),
     retry: false,
   });
+
   const refresh = useCallback(
     () => queryClient.invalidateQueries({ queryKey: SITE_SETTINGS_QUERY_KEY }),
     [queryClient],
   );
+
   const currentReadAt = useCallback(
     () =>
       queryClient.getQueryState(SITE_SETTINGS_QUERY_KEY)?.dataUpdatedAt ?? 0,
@@ -863,7 +902,9 @@ function SiteSettingsScreen({
     settings.error instanceof TypeError ||
     (settings.error instanceof SiteSettingsError &&
       settings.error.status >= 500);
+
   let body: React.ReactNode;
+
   if (settings.isPending) {
     body = <SitesLoading />;
   } else if (!settings.data || (settings.isError && !transientFailure)) {
@@ -900,7 +941,9 @@ function SiteSettingsScreen({
 
 export default function SitesPage() {
   const { capabilities } = useMC();
+
   if (!capabilities.includes("sites.manage")) return <SitesNoAccess />;
+
   return (
     <SiteSettingsScreen
       canSetDefaultReach={capabilities.includes("safety.restrict_publication")}

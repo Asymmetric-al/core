@@ -21,9 +21,11 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: auth.context,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: vi.fn(() => ({ client: {}, error: null })),
 }));
+
 vi.mock("@asym/lib/audit/logger", () => ({
   createAuditLogger: vi.fn(() => ({})),
 }));
@@ -118,6 +120,7 @@ describe("contribution batch continuation", () => {
           },
         }),
       );
+
     const onProgress = vi.fn();
 
     const result = await continueContributionBatch({
@@ -148,6 +151,7 @@ describe("contribution batch continuation", () => {
     "stops without another request when the batch is %s",
     async (status) => {
       const fetcher = vi.fn();
+
       const initialResponse = {
         batch: { ...runningBatch, status },
         nextAction: processAction,
@@ -194,6 +198,7 @@ describe("contribution batch continuation", () => {
     const fetcher = vi
       .fn()
       .mockResolvedValue(response({ batch: runningBatch }));
+
     const onContinuationAction = vi.fn();
 
     await expect(
@@ -254,6 +259,7 @@ describe("contribution batch continuation", () => {
 
   it("takes a refusal the batch route answers through its operation wrapper as a refusal in its words, and marks no success or failure of the server", async () => {
     auth.context.mockResolvedValue(staff());
+
     const request = () =>
       new NextRequest(
         "https://admin.example.test/api/admin/contribution-batches",
@@ -262,6 +268,7 @@ describe("contribution batch continuation", () => {
           headers: { cookie: "__Host-sb-127-auth-token=test-session" },
         },
       );
+
     const route = (answer: () => never | Response) =>
       withPlatformOperation(async () => answer() as never)(request());
 
@@ -271,11 +278,14 @@ describe("contribution batch continuation", () => {
         "This confirmation was already used. Close the dialog and start again.",
       );
     });
+
     expect(refused.headers.get(ROUTE_REFUSAL_HEADER)).toBe("1");
+
     const read = await readContributionBatchResponse(
       refused,
       BULK_RECEIPT_CREATE_UNKNOWN,
     ).catch((caught: unknown) => caught);
+
     expect(read).toBeInstanceOf(Error);
     expect((read as Error).name).toBe("Error");
     expect((read as Error).message).toBe(
@@ -285,16 +295,20 @@ describe("contribution batch continuation", () => {
     const failed = await route(() => {
       throw new Error("database down");
     });
+
     expect(failed.status).toBe(500);
     expect(failed.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
+
     const done = await route(() =>
       Response.json({ batch: { ...runningBatch, status: "complete" } }),
     );
+
     expect(done.headers.get(ROUTE_REFUSAL_HEADER)).toBeNull();
   });
 
   it("gives the first request and each step a deadline that covers reading the answer, so an answer whose body never arrives is an unknown outcome, the request is aborted, and the step is kept (red: it waited for ever)", async () => {
     vi.useFakeTimers();
+
     try {
       const stalled = () => ({
         ok: true,
@@ -302,10 +316,12 @@ describe("contribution batch continuation", () => {
         headers: new Headers(),
         json: () => new Promise<never>(() => {}),
       });
+
       const signals: Array<AbortSignal | undefined> = [];
       let created: unknown = "still waiting";
       void createContributionBatch(async (signal?: AbortSignal) => {
         signals.push(signal);
+
         return stalled();
       }).then(
         () => {
@@ -326,6 +342,7 @@ describe("contribution batch continuation", () => {
       void continueContributionBatch({
         fetcher: (_path: string, init?: RequestInit) => {
           signals.push(init?.signal ?? undefined);
+
           return Promise.resolve(stalled());
         },
         initialResponse: { batch: runningBatch, nextAction: processAction },

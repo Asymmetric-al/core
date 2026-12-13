@@ -21,13 +21,16 @@ function body(file: string) {
   const text = readFileSync(file, "utf8");
   const start = text.search(/^BEGIN;$/m);
   const end = text.lastIndexOf("\nCOMMIT;");
+
   if (start < 0 || end < start)
     throw new Error(`${file} has no BEGIN; ... COMMIT; block`);
+
   return text.slice(start + "BEGIN;".length, end);
 }
 
 function psql(url: string, file: string) {
   const { connection, env } = psqlConnection(url);
+
   return spawnSync(
     "psql",
     ["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", connection, "-f", file],
@@ -47,10 +50,13 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       await admin.connect();
       await admin.query(`create database ${name}`);
+
       const url = Object.assign(new URL(ADMIN_URL!), {
         pathname: `/${name}`,
       }).toString();
+
       const first = path.basename(KEYS);
+
       const files = [
         "scripts/sql/supabase-compat-bootstrap.sql",
         ...readdirSync(MIG)
@@ -58,10 +64,12 @@ describe.skipIf(!ADMIN_URL)(
           .sort()
           .map((f) => `${MIG}/${f}`),
       ];
+
       for (const f of files) {
         const r = psql(url, f);
         expect(r.status, `${f}: ${r.stderr}`).toBe(0);
       }
+
       db = new pg.Client({ connectionString: url });
       await db.connect();
     }, 900_000);
@@ -76,6 +84,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function rolledBack(fn: () => Promise<void>) {
       await q("begin");
+
       try {
         await q(
           `insert into public.tenants (id, name, slug) values ($1::uuid, 'backfill A', 'acc2678-bf-' || $1::text), ($2::uuid, 'backfill B', 'acc2678-bf-' || $2::text)`,
@@ -93,12 +102,15 @@ describe.skipIf(!ADMIN_URL)(
 
     async function attempt(sql: string) {
       await q("savepoint attempt");
+
       try {
         await q(sql);
         await q("release savepoint attempt");
+
         return null;
       } catch (e) {
         await q("rollback to savepoint attempt");
+
         return e as { code?: string; message?: string };
       }
     }
@@ -109,6 +121,7 @@ describe.skipIf(!ADMIN_URL)(
         [user],
       );
       await q("delete from authz.memberships where user_id = $1", [user]);
+
       return user;
     }
 
@@ -133,6 +146,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.missionary_tasks (id, missionary_id, title) values ($1, $2, 'donorless')",
         [task, user],
       );
+
       return task;
     }
 
@@ -141,10 +155,12 @@ describe.skipIf(!ADMIN_URL)(
         "select tenant_id from public.missionary_tasks where id = $1",
         [task],
       );
+
       const aside = await q(
         "select set_aside_reason from private.missionary_tasks_unresolved_tenant where id = $1",
         [task],
       );
+
       return {
         placed: placed.rows.map((r) => r.tenant_id),
         aside: aside.rows.map((r) => r.set_aside_reason),
@@ -156,6 +172,7 @@ describe.skipIf(!ADMIN_URL)(
         `select to_regclass('private.missionary_tasks_unresolved_tenant') is null no_table,
                 not exists (select 1 from information_schema.columns where table_schema = 'public' and table_name in ('donor_activities', 'follower_requests', 'missionary_tasks') and column_name = 'tenant_id') no_column`,
       );
+
       return r.rows[0];
     }
 
@@ -292,12 +309,14 @@ describe.skipIf(!ADMIN_URL)(
           [person],
         );
         await missionaryRow(person, TA);
+
         const [dup1, dup2, own, orphan] = [
           randomUUID(),
           randomUUID(),
           randomUUID(),
           randomUUID(),
         ];
+
         await q(
           `insert into public.donors (id, tenant_id, profile_id, name, email) values
              ($1, $5, null, 'Same Name', 'acc2678-bf-dup-1@example.test'),
@@ -308,22 +327,28 @@ describe.skipIf(!ADMIN_URL)(
         );
         await q(body(KEYS));
         await q(body(SPINE));
+
         const donors = await q(
           "select id, party_id from public.donors where id = any($1::uuid[])",
           [[dup1, dup2, own, orphan]],
         );
+
         expect(donors.rows, "all four donor rows remain").toHaveLength(4);
+
         const party = Object.fromEntries(
           donors.rows.map((r) => [r.id, r.party_id]),
         );
+
         expect(typeof party[dup1]).toBe("string");
         expect(typeof party[dup2]).toBe("string");
         expect(party[dup1]).not.toBe(party[dup2]);
         expect(party[orphan]).toBeNull();
+
         const missionary = await q(
           "select party_id from public.missionaries where tenant_id = $1 and profile_id = $2",
           [TA, person],
         );
+
         expect(missionary.rows).toEqual([{ party_id: party[own] }]);
         expect(
           (

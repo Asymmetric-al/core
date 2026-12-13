@@ -100,6 +100,7 @@ function toFieldErrors(errors: unknown[], showErrors: boolean) {
 
     if (typeof error === "object" && "message" in error) {
       const message = error.message;
+
       if (typeof message === "string" && message.length > 0) {
         return [{ message }];
       }
@@ -125,8 +126,10 @@ export function LocationEditor({
   const publishedId = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
   const { mutateAsync: upsertLocation, isPending: isSaving } =
     useUpsertLocation();
+
   const { data: linkedEntities } = useLinkedEntities();
 
   const form = useLocationEditorForm(
@@ -309,8 +312,10 @@ function SaveLocationButton({
         formRef.current?.focus({ preventScroll: true });
         parkedRef.current = true;
       }
+
       return;
     }
+
     if (parkedRef.current && document.activeElement === formRef.current)
       saveRef.current?.focus();
     parkedRef.current = false;
@@ -343,6 +348,7 @@ function LocationTypeField({
       {(field) => {
         const showErrors =
           field.state.meta.isTouched || form.state.submissionAttempts > 0;
+
         const errors = toFieldErrors(field.state.meta.errors, showErrors);
 
         return (
@@ -419,6 +425,7 @@ function LocationLinkedEntityField({
             {(field) => {
               const showErrors =
                 field.state.meta.isTouched || form.state.submissionAttempts > 0;
+
               const errors = toFieldErrors(field.state.meta.errors, showErrors);
 
               return (
@@ -484,8 +491,10 @@ function useLocationEditorForm(
     },
     onSubmit: async ({ value }) => {
       const { lat, lng } = value;
+
       if (lat === undefined || lng === undefined) return;
       setSubmitError(null);
+
       try {
         await upsertLocation({
           ...value,
@@ -502,10 +511,12 @@ function useLocationEditorForm(
           error instanceof Error
             ? error.message
             : "Could not save this location. Try again.";
+
         setSubmitError(message);
         toast.error(message);
       }
     },
   });
+
   return form;
 }

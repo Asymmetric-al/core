@@ -43,11 +43,13 @@ test("a missionary in two organizations calls the workspace's own API in each, u
 
   for (const row of rows) {
     const expectedPrefix = `/${row.tenantId}`;
+
     const call = page.waitForRequest(
       (request) =>
         new URL(request.url()).pathname === "/api/missionary/portal" &&
         new URL(request.frame().url()).pathname.startsWith(expectedPrefix),
     );
+
     await page.goto(tenantPath(row.tenantId, "/"));
     // The workspace renders inside a document scope: a page that lost it
     // would fail here as well as in its calls.
@@ -59,5 +61,6 @@ test("a missionary in two organizations calls the workspace's own API in each, u
     expect(headers["x-asym-tenant"]).toBe(row.tenantId);
     expect(headers["x-asym-assignment"]).toBe(row.id);
   }
+
   expect(rows.map((row) => row.tenantId)).toEqual([DEMO, SECOND]);
 });

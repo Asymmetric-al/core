@@ -37,7 +37,9 @@ function provenInboundDomain(
   listed: DomainAuthentication[] | undefined,
 ): string | null {
   const senderDomain = extractEmailAddress(defaultFromEmail)?.split("@")[1];
+
   if (!senderDomain) return null;
+
   return (listed ?? []).some(
     (domain) =>
       domain.valid === true && domain.domain.toLowerCase() === senderDomain,
@@ -49,6 +51,7 @@ function provenInboundDomain(
 function inboundProof(settings: TenantEmailSettingsRow): ResendInboundProof {
   const domain =
     extractEmailAddress(settings.default_from_email)?.split("@")[1] ?? null;
+
   if (domain && domain === settings.inbound_domain_proven?.toLowerCase()) {
     return {
       status: "proved",
@@ -56,6 +59,7 @@ function inboundProof(settings: TenantEmailSettingsRow): ResendInboundProof {
       provedAt: settings.inbound_domain_proven_at,
     };
   }
+
   return { status: "unproved", domain };
 }
 
@@ -96,6 +100,7 @@ function statusFromResendCode(errorCode?: string): number {
 
 function getApiKeyHint(apiKey: string): string {
   const suffix = apiKey.slice(-4);
+
   return suffix.padStart(4, "*");
 }
 
@@ -123,6 +128,7 @@ const RECOVERY_INCOMPLETE: DeliverabilityWarning = {
   message:
     "Recent replies could not all be recovered. Connect again with a full-access key to retry.",
 };
+
 const RECOVERY_PENDING: DeliverabilityWarning = {
   code: "INBOUND_RECOVERY_PENDING",
   severity: "info",
@@ -198,6 +204,7 @@ export const GET = withOperation(async ({ sessionClient }) => {
   const recoveryWarnings = warningsForInboundRecovery(
     storedSettings.last_error,
   );
+
   if (!validationSnapshot) {
     return NextResponse.json(
       {
@@ -241,6 +248,7 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
   const body = connectResendSchema.parse(
     await ensureJsonBody(request),
   ) as ConnectResendRequest;
+
   const validation = await validateResendApiKey(body.apiKey, {
     defaultFromEmail: body.defaultFromEmail,
   });
@@ -259,6 +267,7 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
   const blockingWarning = getFirstBlockingDeliverabilityWarning(
     validation.warnings,
   );
+
   if (blockingWarning) {
     return NextResponse.json(
       {
@@ -286,8 +295,10 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
       encryptedApiKey: encryptResendApiKey(body.apiKey),
       apiKeyHint: getApiKeyHint(body.apiKey),
     });
+
     if (!saved.connection_verified_at)
       throw new ApiHttpError(500, "The Resend connection could not be saved.");
+
     const settings =
       (await recordVerifiedProviderFacts({
         membershipId: auth.assignment?.assignmentId,
@@ -305,6 +316,7 @@ export const POST = withOperation(async ({ auth, request, sessionClient }) => {
           ),
         },
       })) ?? saved;
+
     proof = inboundProof(settings);
     warnings = [
       ...warnings,

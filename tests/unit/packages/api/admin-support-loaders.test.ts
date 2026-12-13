@@ -30,6 +30,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
     if (!context?.isAuthenticated || !context.userId || !context.tenantId) {
       throw new Error("Unauthorized");
     }
+
     if (!roles.includes(context.role)) {
       throw new Error(`Forbidden: requires one of ${roles.join(", ")} role`);
     }

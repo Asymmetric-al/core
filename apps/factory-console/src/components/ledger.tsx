@@ -97,6 +97,7 @@ function SearchForm({
 }) {
   const id = useId();
   const [text, setText] = useState(value);
+
   return (
     <form
       role="search"
@@ -116,6 +117,7 @@ function SearchForm({
           placeholder={placeholder}
           onChange={(event) => {
             setText(event.target.value);
+
             if (!event.target.value) onSearch("");
           }}
         />
@@ -141,6 +143,7 @@ function FilterSelect<Value extends string>({
 }) {
   const id = useId();
   const labelId = useId();
+
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <Label id={labelId} htmlFor={id}>
@@ -183,6 +186,7 @@ function PageNav({
   const shown = page.view === "history" ? page.events.length : page.rows.length;
   const first = shown ? page.offset + 1 : 0;
   const last = page.offset + shown;
+
   return (
     <nav
       aria-label={label}
@@ -242,6 +246,7 @@ function PageCategories({ page }: { page: LedgerPage }) {
       </ul>
     );
   }
+
   return (
     <ul
       aria-label="Evidence by kind"
@@ -279,9 +284,11 @@ function PageState({
 }) {
   const { now } = useConsole();
   const page = query.data ?? null;
+
   const stale = Boolean(
     page && now && now - page.receivedAt > 2 * STALE_AFTER_MS,
   );
+
   return (
     <>
       {query.isError ? (
@@ -367,6 +374,7 @@ export function HistoryView({ active }: { active: boolean }) {
   const [q, setQ] = useState("");
   const [kind, setKind] = useState<HistoryKind | typeof ALL>(ALL);
   const [offset, setOffset] = useState(0);
+
   const query: LedgerQuery = {
     view: "history",
     offset,
@@ -374,7 +382,9 @@ export function HistoryView({ active }: { active: boolean }) {
     ...(q ? { q } : {}),
     ...(kind === ALL ? {} : { kind }),
   };
+
   const read = useLedger(scope, query, { paused, active });
+
   return (
     <Panel
       title="History & decisions"
@@ -500,6 +510,7 @@ export function EvidenceView({ active }: { active: boolean }) {
   const [category, setCategory] = useState<EvidenceCategory | typeof ALL>(ALL);
   const [currency, setCurrency] = useState<Currency>("current");
   const [offset, setOffset] = useState(0);
+
   const query: LedgerQuery = {
     view: "evidence",
     offset,
@@ -508,7 +519,9 @@ export function EvidenceView({ active }: { active: boolean }) {
     ...(q ? { q } : {}),
     ...(category === ALL ? {} : { category }),
   };
+
   const read = useLedger(scope, query, { paused, active });
+
   return (
     <Panel
       title="Checks & reviews"

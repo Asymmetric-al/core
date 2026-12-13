@@ -6,6 +6,7 @@ import type * as AuthMiddleware from "@asym/auth/middleware";
 
 vi.mock("@asym/auth/middleware", async (importOriginal) => {
   const actual = await importOriginal<typeof AuthMiddleware>();
+
   return {
     ...actual,
     createAuthMiddleware: vi.fn(actual.createAuthMiddleware),
@@ -14,6 +15,7 @@ vi.mock("@asym/auth/middleware", async (importOriginal) => {
 
 const { isMissionaryRoleGatePublicPath, MISSIONARY_PUBLIC_ROUTES } =
   await import("../../../../apps/missionary/lib/route-policy");
+
 /**
  * Every signed-in route in this app lives under the tenant in the page
  * address, and the edge decides membership in that tenant before the page
@@ -23,6 +25,7 @@ const { isMissionaryRoleGatePublicPath, MISSIONARY_PUBLIC_ROUTES } =
  * that decides whether the behaviour is reached at all.
  */
 await import("../../../../apps/missionary/proxy");
+
 const options = vi.mocked(createAuthMiddleware).mock.calls[0]?.[0];
 
 describe("missionary edge gate", () => {

@@ -1,28 +1,36 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { beforeEach, expect, it, vi } from "vitest";
+
 const h = vi.hoisted(() => ({
   ctx: vi.fn(),
   rpc: vi.fn(),
   write: vi.fn(),
   check: vi.fn(),
 }));
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: h.ctx,
   requestScopeOf: () => ({ tenantId: "tenant", assignmentId: "staff" }),
 }));
+
 vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: async () => ({ rpc: h.rpc }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: { rpc: h.write } }),
 }));
+
 vi.mock("../../../../packages/api/src/auth/password", () => ({
   checkCurrentPassword: h.check,
 }));
+
 const email = "staff@localhost.test";
+
 const handlers = () =>
   import("../../../../packages/api/src/auth/staff-password-proof");
+
 function req(path: string, body?: unknown, host = "localhost:3130") {
   return new NextRequest(
     "http://" + host + "/api/admin/staff-session/" + path,
@@ -38,6 +46,7 @@ function req(path: string, body?: unknown, host = "localhost:3130") {
     },
   );
 }
+
 beforeEach(() => {
   vi.resetAllMocks();
   h.ctx.mockResolvedValue({
@@ -59,11 +68,14 @@ beforeEach(() => {
   h.write.mockResolvedValue({ data: true, error: null });
   h.check.mockResolvedValue(null);
 });
+
 it("records password proof in the same session and organization after checking the current password", async () => {
   const password = randomUUID();
+
   const res = await (
     await handlers()
   ).passwordPOST(req("password", { password }));
+
   expect(res.status).toBe(200);
   expect(res.headers.get("cache-control")).toContain("no-store");
   expect(h.check).toHaveBeenCalledWith(
@@ -79,6 +91,7 @@ it("records password proof in the same session and organization after checking t
     p_method: "password",
   });
 });
+
 it("rejects a tenant-owned credential endpoint before opening the session", async () => {
   expect(
     (

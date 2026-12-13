@@ -27,6 +27,7 @@ function databaseRpcRefusingBlankKeys(answer: string | null) {
     const account = String(args.p_account ?? "").trim();
     const address = String(args.p_address ?? "").trim();
     const needsAddress = name !== "clear_sign_in_account";
+
     if (
       !account ||
       account.length > 320 ||
@@ -36,8 +37,10 @@ function databaseRpcRefusingBlankKeys(answer: string | null) {
         data: null,
         error: { code: "22023", message: "sign_in_account_required" },
       };
+
     if (name === "reserve_sign_in_attempt")
       return { data: answer, error: null };
+
     return { data: null, error: null };
   };
 }
@@ -88,11 +91,13 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
 
   it("settles a reservation by the provider's answer: accepted, refused, or the provider's own failure (review of pull request 2875)", async () => {
     admin.rpc.mockImplementation(databaseRpcRefusingBlankKeys(WINDOW));
+
     const reservation = {
       account: "known@example.test",
       address: "198.51.100.7",
       window: WINDOW,
     };
+
     for (const outcome of ["accepted", "refused", "provider_failed"] as const) {
       await settleSignInAttempt(reservation, outcome);
       expect(admin.rpc).toHaveBeenLastCalledWith("settle_sign_in_attempt", {
@@ -102,6 +107,7 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
         p_outcome: outcome,
       });
     }
+
     expect(admin.rpc).toHaveBeenCalledTimes(3);
   });
 
@@ -112,10 +118,12 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
         ? { data: window, error: null }
         : { data: null, error: null },
     );
+
     const reservation = await takeSignInAttempt({
       account: "known@example.test",
       address: "198.51.100.7",
     });
+
     expect(reservation).toEqual({
       account: "known@example.test",
       address: "198.51.100.7",
@@ -160,6 +168,7 @@ describe("Core's sign-in limits adapter (AL-2671 N4 PR 1)", () => {
 
     for (const data of [true, "", 1])
       admin.rpc.mockResolvedValueOnce({ data, error: null });
+
     for (let i = 0; i < 3; i += 1)
       await expect(
         takeSignInAttempt({

@@ -7,6 +7,7 @@ const gift = (
   amount = 1000,
   status = "completed",
 ) => ({ amount, currency, status });
+
 describe("metrics money qualification", () => {
   it("retains and validates currencies instead of inferring USD", () => {
     expect(projectMetricsMoney([gift("jpy")])).toEqual({
@@ -40,6 +41,7 @@ describe("metrics money qualification", () => {
       gift("USD", 250, "Completed"),
       gift("USD", 100, "pending"),
     ]);
+
     expect(projected.donations.map((row) => row.status)).toEqual([
       "completed",
       "completed",
@@ -60,6 +62,7 @@ describe("metrics money qualification", () => {
       ...gift("USD", amount, status),
       refund_amount: refund,
     });
+
     const projected = projectMetricsMoney([
       refunded(10000, 2500),
       refunded(5000, 5000, "succeeded"),
@@ -68,6 +71,7 @@ describe("metrics money qualification", () => {
       refunded(2000, -100),
       refunded(1500, 500, "pending"),
     ]);
+
     expect(projected.donations.map((row) => [row.status, row.amount])).toEqual([
       ["completed", 7500],
       ["refunded", 0],

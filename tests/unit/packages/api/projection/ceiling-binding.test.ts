@@ -16,6 +16,7 @@ function request(
 ) {
   const x = fixture("mission_control");
   const binding = { ...x.auth.binding, purpose, operation };
+
   return {
     ...x,
     auth: {
@@ -36,7 +37,9 @@ function request(
 function poisonedCeiling(patch: Record<string, unknown>, omit?: string) {
   const x = request();
   const ceiling = { ...x.auth.ceiling, ...patch } as Record<string, unknown>;
+
   if (omit) delete ceiling[omit];
+
   return { ...x, auth: { ...x.auth, ceiling: ceiling as ProjectionCeiling } };
 }
 
@@ -85,12 +88,14 @@ describe("general ceiling belongs to this exact purpose and operation", () => {
     "refuses %s despite matching context refs and positive static policies",
     (_case, purpose, operation) => {
       const target = request();
+
       const foreign = request(
         purpose,
         operation,
         ["display_name", "amount"],
         ["display_name", "amount"],
       );
+
       expect(
         resolveProjection({
           ...target,

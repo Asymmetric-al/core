@@ -5,6 +5,7 @@ import { openCoreSession } from "../../../../apps/admin/src/cms/tenancy/core-ses
 import type { PayloadRequest } from "payload";
 
 const USER = "00000000-0000-4000-8000-0000000000a1";
+
 const ACTOR = {
   id: USER,
   collection: "principal-links",
@@ -15,10 +16,12 @@ const ACTOR = {
 };
 
 const names: string[] = [];
+
 const fakeClient = vi.fn((_url: string, _key: string, options: unknown) => {
   names.push(
     (options as { cookieOptions: { name: string } }).cookieOptions.name,
   );
+
   return {
     auth: {
       getSession: async () => ({
@@ -59,6 +62,7 @@ describe("AL-2671 N6 PR 1: Web Studio names the session cookie from its request 
       ),
       { createClient: fakeClient as never },
     );
+
     expect(names).toEqual(["sb-127-auth-token"]);
     expect(session?.tenantId).toBe(ACTOR.tenantId);
   });

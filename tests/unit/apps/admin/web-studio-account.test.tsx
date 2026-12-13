@@ -27,6 +27,7 @@ const payloadConfigSource = readFileSync(
   path.join(adminDir, "payload.config.ts"),
   "utf8",
 );
+
 const accountComponentPath = payloadConfigSource.match(
   /account:\s*{\s*Component:\s*"([^"]+)"/,
 )?.[1];
@@ -35,17 +36,21 @@ vi.mock(
   "../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js",
   async (importOriginal) => {
     const React = await import("react");
+
     const actual =
       await importOriginal<
         typeof import("../../../../apps/admin/node_modules/@payloadcms/ui/dist/exports/client/index.js")
       >();
+
     const DocumentInfoContext = React.createContext<{
       docConfig: { fields: unknown[] };
     } | null>(null);
+
     function DefaultEditView() {
       // Payload's form reads the collection config from DocumentInfoProvider;
       // outside it this is the TypeError the round 12 route threw.
       const info = React.useContext(DocumentInfoContext);
+
       return (
         <main>
           <form data-testid="account-form">
@@ -54,6 +59,7 @@ vi.mock(
         </main>
       );
     }
+
     return { ...actual, DefaultEditView, DocumentInfoContext };
   },
 );
@@ -68,6 +74,7 @@ vi.mock(
           docConfig: { fields: unknown[] };
         } | null>;
       };
+
     // The shape of Payload's AccountView (dist/views/Account/index.js): a
     // document provider, Payload's document header, then the configured
     // account component as the edit form with `doc` in its server props.
@@ -87,6 +94,7 @@ vi.mock(
       user: { email: string };
     }) {
       const { payload } = props.initPageResult.req;
+
       return (
         <client.DocumentInfoContext.Provider
           value={{ docConfig: { fields: ["email", "role"] } }}
@@ -109,6 +117,7 @@ vi.mock(
         </client.DocumentInfoContext.Provider>
       );
     }
+
     return { AccountView };
   },
 );
@@ -117,6 +126,7 @@ vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-top-bar",
   () => ({ StudioTopBar: () => <header>Studio header</header> }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/shell/studio-nav-rail",
   () => ({ StudioNavRail: () => <nav /> }),
@@ -127,10 +137,13 @@ afterEach(cleanup);
 async function renderAccountRoute() {
   if (!accountComponentPath) throw new Error("No account view configured");
   const [file, exportName] = accountComponentPath.split("#");
+
   const module = (await import(
     /* @vite-ignore */ path.join(adminDir, file!)
   )) as Record<string, ComponentType>;
+
   const importMap = { [accountComponentPath]: module[exportName!] };
+
   const initPageResult = {
     req: {
       payload: {
@@ -145,6 +158,7 @@ async function renderAccountRoute() {
       },
     },
   };
+
   // What Payload's Root view passes a custom one-segment view: client props
   // plus server props, and no `doc`.
   const view = RenderServerComponent({
@@ -158,6 +172,7 @@ async function renderAccountRoute() {
       user: { email: "staff@example.org" },
     },
   }) as ReactNode;
+
   return render(<>{view}</>);
 }
 
@@ -166,6 +181,7 @@ describe("Web Studio account route", () => {
     expect(accountComponentPath).toBe(
       "/src/cms-ui/web-studio/shell/studio-account-view.tsx#StudioAccountView",
     );
+
     const source = readFileSync(
       path.join(
         adminDir,
@@ -173,6 +189,7 @@ describe("Web Studio account route", () => {
       ),
       "utf8",
     );
+
     expect(source).not.toMatch(/^["']use client["']/m);
   });
 
@@ -206,6 +223,7 @@ describe("Web Studio account route", () => {
       path.join(payloadUiDir, "views/Account/index.js"),
       "utf8",
     );
+
     expect(accountView).toMatch(
       /Component: config\.admin\?\.components\?\.views\?\.account\?\.Component,\s*Fallback: DefaultEditView/,
     );
@@ -216,6 +234,7 @@ describe("Web Studio account route", () => {
 it("keeps the main landmark for ordinary Studio pages", async () => {
   const { StudioLayout } =
     await import("../../../../apps/admin/src/cms-ui/web-studio/shell/studio-layout");
+
   render(
     <StudioLayout>
       <p>Studio work</p>

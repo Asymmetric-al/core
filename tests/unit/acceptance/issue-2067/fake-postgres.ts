@@ -286,6 +286,7 @@ export function createFakePgState(data: FakePgData): FakePgState {
       this.tlsFailure = null;
     },
   };
+
   return state;
 }
 
@@ -321,22 +322,29 @@ export function isMember(
   target: string,
 ): boolean {
   if (member === target) return true;
+
   if (state.roles.get(member)?.rolsuper) return true;
   const seen = new Set<string>();
   const stack = [...(state.roles.get(member)?.memberOf ?? [])];
+
   while (stack.length > 0) {
     const next = stack.pop() as string;
+
     if (next === target) return true;
+
     if (seen.has(next)) continue;
     seen.add(next);
     stack.push(...(state.roles.get(next)?.memberOf ?? []));
   }
+
   return false;
 }
 
 function canExecute(state: FakePgState, user: string): boolean {
   const entry = state.roles.get(user);
+
   if (!entry) return false;
+
   return entry.rolsuper || user === "postgres" || user === READER_ROLE;
 }
 
@@ -363,30 +371,42 @@ function splitTopLevel(text: string, separator: "," | "or" | "and"): string[] {
   let depth = 0;
   let quote = false;
   let start = 0;
+
   for (let i = 0; i < text.length; i += 1) {
     const char = text[i];
+
     if (char === "'") quote = !quote;
+
     if (quote) continue;
+
     if (char === "(") depth += 1;
+
     if (char === ")") depth -= 1;
+
     if (depth !== 0) continue;
+
     if (separator === ",") {
       if (char === ",") {
         parts.push(text.slice(start, i));
         start = i + 1;
       }
+
       continue;
     }
+
     const word = text.slice(i, i + separator.length).toLowerCase();
     const before = i === 0 ? " " : (text[i - 1] as string);
     const after = text[i + separator.length] ?? " ";
+
     if (word === separator && /[\s)]/.test(before) && /[\s(]/.test(after)) {
       parts.push(text.slice(start, i));
       start = i + separator.length;
       i += separator.length - 1;
     }
   }
+
   parts.push(text.slice(start));
+
   return parts.map((part) => part.trim()).filter((part) => part.length > 0);
 }
 
@@ -396,20 +416,26 @@ function stripCasts(expr: string): string {
 
 function unwrapParens(expr: string): string {
   let out = expr.trim();
+
   while (out.startsWith("(") && out.endsWith(")")) {
     let depth = 0;
     let wraps = true;
+
     for (let i = 0; i < out.length; i += 1) {
       if (out[i] === "(") depth += 1;
+
       if (out[i] === ")") depth -= 1;
+
       if (depth === 0 && i < out.length - 1) {
         wraps = false;
         break;
       }
     }
+
     if (!wraps) break;
     out = out.slice(1, -1).trim();
   }
+
   return out;
 }
 
@@ -431,74 +457,107 @@ function roleOperand(raw: string, ctx: EvalContext): string {
     /^[a-z_][a-z0-9_]*\./i,
     (prefix) => (/^(pg_catalog)\.$/i.test(prefix) ? "" : prefix),
   );
+
   const lower = expr.toLowerCase();
+
   if (lower === "session_user") return ctx.sessionUser ?? ctx.user;
+
   if (["current_user", "current_role", "user"].includes(lower)) {
     return ctx.user;
   }
+
   const param = /^\$(\d+)$/.exec(expr);
+
   if (param) return String(ctx.values[Number(param[1]) - 1]);
   const literal = /^'([^']*)'$/.exec(expr);
+
   if (literal) return literal[1] as string;
+
   if (/^([a-z_][a-z0-9_]*\.)?(rolname|oid)$/i.test(expr) && ctx.rowRole) {
     return ctx.rowRole;
   }
+
   throw new Unsupported(`role operand ${raw}`);
 }
 
 function evalBool(raw: string, ctx: EvalContext): unknown {
   const expr = unwrapParens(stripCasts(raw));
   const ors = splitTopLevel(expr, "or");
+
   if (ors.length > 1) return ors.some((part) => evalBool(part, ctx) === true);
   const ands = splitTopLevel(expr, "and");
+
   if (ands.length > 1)
     return ands.every((part) => evalBool(part, ctx) === true);
   const not = /^not\s+([\s\S]+)$/i.exec(expr);
+
   if (not) return !(evalBool(not[1] as string, ctx) === true);
+
   return evalAtom(expr, ctx);
 }
 
 function evalAtom(raw: string, ctx: EvalContext): unknown {
   const expr = unwrapParens(stripCasts(raw));
   const lower = expr.toLowerCase();
+
   if (lower === "session_user") return ctx.sessionUser ?? ctx.user;
+
   if (["current_user", "current_role", "user"].includes(lower)) {
     return ctx.user;
   }
+
   const column =
     /^(?:[a-z_][a-z0-9_]*\.)?(rolname|rolsuper|rolbypassrls|rolcanlogin|rolinherit)$/i.exec(
       expr,
     );
+
   if (column) {
     const name = (column[1] as string).toLowerCase();
     const target = ctx.rowRole ?? ctx.user;
+
     if (name === "rolname") return target;
     const entry = ctx.state.roles.get(target);
+
     if (!entry) throw new Unsupported(`unknown role ${target}`);
+
     return entry[name as keyof FakePgRole];
   }
+
   const hasRole = /^(?:pg_catalog\.)?pg_has_role\s*\(([\s\S]*)\)$/i.exec(expr);
+
   if (hasRole) {
     const args = splitTopLevel(hasRole[1] as string, ",");
+
     if (args.length < 2 || args.length > 3) throw new Unsupported(expr);
+
     const mode = /^'([a-z ,]+)'$/i
       .exec(args.at(-1) as string)?.[1]
       ?.toLowerCase();
+
     if (!mode || !/(member|usage|set)/.test(mode)) throw new Unsupported(expr);
+
     const member =
       args.length === 3 ? roleOperand(args[0] as string, ctx) : ctx.user;
+
     const target = roleOperand(args[args.length - 2] as string, ctx);
+
     return isMember(ctx.state, member, target);
   }
+
   const isBool = /^([\s\S]+?)\s+is\s+(not\s+)?(true|false)$/i.exec(expr);
+
   if (isBool) {
     const value = evalBool(isBool[1] as string, ctx) === true;
     const wanted = (isBool[3] as string).toLowerCase() === "true";
+
     return isBool[2] ? value !== wanted : value === wanted;
   }
+
   const eq = /^([\s\S]+?)\s*(<>|!=|=)\s*([\s\S]+)$/.exec(expr);
+
   if (eq) {
     let same: boolean;
+
     try {
       same =
         roleOperand(eq[1] as string, ctx) === roleOperand(eq[3] as string, ctx);
@@ -506,33 +565,42 @@ function evalAtom(raw: string, ctx: EvalContext): unknown {
       if (!(error instanceof Unsupported)) throw error;
       same = evalBool(eq[1] as string, ctx) === evalBool(eq[3] as string, ctx);
     }
+
     return eq[2] === "=" ? same : !same;
   }
+
   const inList = /^(?:[a-z_][a-z0-9_]*\.)?rolname\s+in\s*\(([\s\S]+)\)$/i.exec(
     expr,
   );
+
   if (inList) {
     const names = splitTopLevel(inList[1] as string, ",").map((item) =>
       roleOperand(item, ctx),
     );
+
     return names.includes(ctx.rowRole ?? ctx.user);
   }
+
   if (lower === "true") return true;
+
   if (lower === "false") return false;
   throw new Unsupported(`expression ${raw}`);
 }
 
 function columnName(item: string): { expr: string; name: string } {
   const explicit = /^([\s\S]+?)\s+as\s+"?([a-z_][a-z0-9_]*)"?$/i.exec(item);
+
   if (explicit) {
     return {
       expr: explicit[1] as string,
       name: (explicit[2] as string).toLowerCase(),
     };
   }
+
   const implicit = /^([\s\S]*[a-z0-9_)"])\s+"?([a-z_][a-z0-9_]*)"?$/i.exec(
     item,
   );
+
   if (
     implicit &&
     !/(^|\s)(not|and|or|in|is|=)$/i.test((implicit[1] as string).trim()) &&
@@ -544,18 +612,24 @@ function columnName(item: string): { expr: string; name: string } {
       name: (implicit[2] as string).toLowerCase(),
     };
   }
+
   const bare = unwrapParens(stripCasts(item));
   const lower = bare.toLowerCase();
+
   if (
     ["current_user", "session_user", "current_role", "user"].includes(lower)
   ) {
     return { expr: item, name: lower === "user" ? "current_user" : lower };
   }
+
   const col = /^(?:[a-z_][a-z0-9_]*\.)?([a-z_][a-z0-9_]*)$/i.exec(bare);
+
   if (col) return { expr: item, name: (col[1] as string).toLowerCase() };
+
   if (/^(?:pg_catalog\.)?pg_has_role\s*\(/i.test(bare)) {
     return { expr: item, name: "pg_has_role" };
   }
+
   return { expr: item, name: "?column?" };
 }
 
@@ -564,6 +638,7 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
     /^select\s+([\s\S]+?)(?:\s+from\s+([\s\S]+?))?(?:\s+where\s+([\s\S]+?))?(?:\s+limit\s+\d+)?$/i.exec(
       sql,
     );
+
   if (!match) throw new Unsupported(sql);
   const items = splitTopLevel(match[1] as string, ",").map(columnName);
   const from = match[2]?.trim();
@@ -572,9 +647,12 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
   if (!from) {
     if (where) throw new Unsupported(sql);
     const row: Row = {};
+
     for (const item of items) row[item.name] = evalBool(item.expr, ctx);
+
     return [row];
   }
+
   if (
     !/^(pg_catalog\.)?(pg_roles|pg_authid)(\s+(as\s+)?[a-z_][a-z0-9_]*)?$/i.test(
       from,
@@ -582,14 +660,19 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
   ) {
     throw new Unsupported(`from ${from}`);
   }
+
   const rows: Row[] = [];
+
   for (const roleName of ctx.state.roles.keys()) {
     const rowCtx = { ...ctx, rowRole: roleName };
+
     if (where && evalBool(where, rowCtx) !== true) continue;
     const row: Row = {};
+
     for (const item of items) row[item.name] = evalBool(item.expr, rowCtx);
     rows.push(row);
   }
+
   return rows;
 }
 
@@ -599,19 +682,26 @@ function evalIdentity(sql: string, ctx: EvalContext): Row[] {
 
 function routeFor(fn: string, args: unknown[]): FakePgRoute | undefined {
   const contract = contractFunction(fn);
+
   if (!contract || contract.args.length !== args.length) return undefined;
+
   return contract.route;
 }
 
 function parseArgs(raw: string, values: unknown[]): unknown[] {
   if (!raw.trim()) return [];
+
   return splitTopLevel(raw, ",").map((arg) => {
     const expr = stripCasts(arg).replace(/^[a-z_]+\s*=>\s*/i, "");
     const param = /^\$(\d+)$/.exec(expr);
+
     if (param) return values[Number(param[1]) - 1];
     const literal = /^'([^']*)'$/.exec(expr);
+
     if (literal) return literal[1];
+
     if (/^null$/i.test(expr)) return null;
+
     if (/^-?\d+$/.test(expr)) return Number(expr);
     throw new Unsupported(`function argument ${arg}`);
   });
@@ -626,45 +716,55 @@ function routeRow(
   args: unknown[],
 ): Row {
   const rows = (table: string) => state.data.tableRows(table);
+
   const notNull = (table: string, column: string) =>
     rows(table).filter(
       (row) => row[column] !== null && row[column] !== undefined,
     );
+
   switch (route) {
     case "schema_version": {
       const version = state.data.schemaVersion();
+
       if (version === null) {
         throw new FakePgError(
           "42P01",
           'relation "supabase_migrations.schema_migrations" does not exist (acceptance fake)',
         );
       }
+
       if (!/^\d{14}$/.test(version)) {
         throw new FakePgError(
           "22P02",
           `acceptance fake: schema version ${version} is not a 14-digit bigint`,
         );
       }
+
       return { [fn]: version };
     }
+
     case "users":
       return { [fn]: count(state.data.userCount()) };
     case "table": {
       const table = String(args[0] ?? "");
+
       if (!(PROTOTYPE_TABLES as readonly string[]).includes(table)) {
         throw new FakePgError(
           "22023",
           `document_cutover: table ${table} is not a detector table (acceptance fake)`,
         );
       }
+
       const tenants = new Set(
         notNull(table, "tenant_id").map((row) => String(row.tenant_id)),
       );
+
       return {
         row_count: count(rows(table).length),
         tenant_count: count(tenants.size),
       };
     }
+
     case "storage":
       return {
         referenced_rows: count(
@@ -681,6 +781,7 @@ function routeRow(
         [fn]: count(
           rows("pdf_templates").filter((row) => {
             const report = row.migration_report;
+
             return (
               report !== null &&
               report !== undefined &&
@@ -709,6 +810,7 @@ function scenarioMatches(
   args: unknown[],
 ): boolean {
   if (set.has("*") || set.has(route)) return true;
+
   return route === "table" && typeof args[0] === "string" && set.has(args[0]);
 }
 
@@ -734,6 +836,7 @@ function result(rows: Row[], command = "SELECT"): FakePgResult {
 
 const WRITE_SQL =
   /^(insert|update|delete|merge|truncate|create|alter|drop|grant|revoke|copy|call|do|vacuum|analyze|refresh|comment|security|lock|reindex|cluster|import|reassign|notify|listen|prepare transaction)\b/i;
+
 const CONTROL_SQL =
   /^(begin|commit|end|rollback|start transaction|savepoint|release|show|reset|discard|deallocate|set (local |session )?(transaction|statement_timeout|lock_timeout|idle_in_transaction_session_timeout|application_name|search_path|default_transaction_read_only|timezone|time zone|client_encoding))\b/i;
 
@@ -746,6 +849,7 @@ async function dispatch(
 ): Promise<FakePgResult> {
   const sql = normalize(rawText);
   const lower = sql.toLowerCase();
+
   const log = (entry: Omit<FakePgQuery, "user" | "text">) => {
     state.queries.push({ user, text: sql, ...entry });
   };
@@ -761,6 +865,7 @@ async function dispatch(
       "permission denied to set role (acceptance fake)",
     );
   }
+
   if (
     WRITE_SQL.test(sql) ||
     /\bfor\s+(update|share|no key update|key share)\b/i.test(sql) ||
@@ -776,8 +881,10 @@ async function dispatch(
       `cannot execute ${sql.split(" ")[0]} in a read-only role (acceptance fake)`,
     );
   }
+
   if (CONTROL_SQL.test(sql) || /^select\s+1$/i.test(sql)) {
     log({ kind: "control" });
+
     return result([], sql.split(" ")[0]?.toUpperCase() ?? "SET");
   }
 
@@ -786,13 +893,16 @@ async function dispatch(
       /"?document_cutover"?\s*\.\s*"?([a-z_][a-z0-9_]*)"?\s*\(([^()]*(?:\([^()]*\)[^()]*)*)\)/gi,
     ),
   ];
+
   if (calls.length > 0) {
     const mode = state.data.mode();
     const row: Row = {};
     let empty = false;
+
     for (const call of calls) {
       const fn = (call[1] as string).toLowerCase();
       let args: unknown[];
+
       try {
         args = parseArgs(call[2] as string, values);
       } catch (error) {
@@ -803,14 +913,17 @@ async function dispatch(
           `acceptance fake: unsupported query: ${(error as Error).message}`,
         );
       }
+
       const route = routeFor(fn, args);
       log({ kind: "function", fn, args, route });
+
       if (!canExecute(state, user)) {
         throw new FakePgError(
           "42501",
           `permission denied for ${state.roles.has(user) ? "schema document_cutover" : "function"} (acceptance fake)`,
         );
       }
+
       if (!route) {
         state.unsupported.push(sql);
         throw new FakePgError(
@@ -818,37 +931,47 @@ async function dispatch(
           `acceptance fake: document_cutover.${fn} is not in the pinned contract (document-cutover-contract.ts)`,
         );
       }
+
       if (mode === "permission_denied") {
         throw new FakePgError(
           "42501",
           `permission denied for function ${fn} (acceptance fake)`,
         );
       }
+
       if (mode === "unavailable") {
         throw new FakePgError(
           "08006",
           "Connection terminated unexpectedly (acceptance fake)",
         );
       }
+
       if (scenarioMatches(state.hang, route, args)) {
         await new Promise<never>(() => undefined);
       }
+
       if (scenarioMatches(state.rlsEmpty, route, args)) {
         empty = true;
         continue;
       }
+
       if (mode === "unknown_shape") {
         Object.assign(row, { unexpected: "shape" });
         continue;
       }
+
       const computed = routeRow(state, route, fn, args);
       Object.assign(row, computed);
     }
+
     if (empty) return result([]);
+
     // Apply a single select-list alias to a scalar result (`select f() as x`).
     const alias =
       /^select\s+[\s\S]+\)\s+(?:as\s+)?"?([a-z_][a-z0-9_]*)"?$/i.exec(sql);
+
     const keys = Object.keys(row);
+
     if (
       alias &&
       calls.length === 1 &&
@@ -859,6 +982,7 @@ async function dispatch(
         { [(alias[1] as string).toLowerCase()]: row[keys[0] as string] },
       ]);
     }
+
     return result([row]);
   }
 
@@ -873,6 +997,7 @@ async function dispatch(
     try {
       const rows = evalIdentity(sql, { state, user, sessionUser, values });
       log({ kind: "identity" });
+
       return result(rows);
     } catch (error) {
       if (!(error instanceof Unsupported)) throw error;
@@ -889,6 +1014,7 @@ async function dispatch(
     /\bfrom\s+("?[a-z_][a-z0-9_]*"?(?:\s*\.\s*"?[a-z_][a-z0-9_]*"?)?)/i.exec(
       sql,
     );
+
   if (
     direct &&
     !/^(pg_catalog\.|information_schema\.)/i.test(direct[1] as string)
@@ -896,12 +1022,14 @@ async function dispatch(
     const relation = (direct[1] as string).replace(/["\s]/g, "");
     log({ kind: "direct" });
     state.directReads.push(relation);
+
     if (!state.roles.get(user)?.rolsuper && user !== "postgres") {
       throw new FakePgError(
         "42501",
         `permission denied for table ${relation.split(".").at(-1)} (acceptance fake)`,
       );
     }
+
     return result([]);
   }
 
@@ -940,15 +1068,19 @@ function resolveEffective(
   config: ConnectionConfig,
 ): EffectiveConnection | null {
   const Ctor = connectionParametersCtor();
+
   if (!Ctor) return null;
+
   try {
     const params = new Ctor(config);
     const out: EffectiveConnection = {};
+
     for (const field of EFFECTIVE_FIELDS) {
       const value = params[field];
       out[field] =
         value && typeof value === "object" ? JSON.stringify(value) : value;
     }
+
     return out;
   } catch {
     return null;
@@ -962,20 +1094,26 @@ export function effectiveConnection(config: ConnectionConfig): {
 } {
   const effective = resolveEffective(config);
   const pgKeys = Object.keys(process.env).filter((key) => /^PG/.test(key));
+
   if (!effective || pgKeys.length === 0) {
     return { effective, pgEnvInfluence: [] };
   }
+
   const saved = pgKeys.map((key) => [key, process.env[key]] as const);
+
   for (const key of pgKeys) delete process.env[key];
   let clean: EffectiveConnection | null;
+
   try {
     clean = resolveEffective(config);
   } finally {
     for (const [key, value] of saved) process.env[key] = value;
   }
+
   const pgEnvInfluence = EFFECTIVE_FIELDS.filter(
     (field) => String(effective[field]) !== String(clean?.[field]),
   );
+
   return { effective, pgEnvInfluence };
 }
 
@@ -986,10 +1124,12 @@ function parsedUrlUser(connectionString: string): string | undefined {
         "pg-connection-string",
       ) as { parse: (value: string) => { user?: string | null } }
     ).parse;
+
     return parse(connectionString).user ?? undefined;
   } catch {
     try {
       const parsed = new URL(connectionString);
+
       return parsed.username ? decodeURIComponent(parsed.username) : undefined;
     } catch {
       return undefined;
@@ -1007,9 +1147,11 @@ function sessionUserFor(
 } {
   const connectionString =
     typeof config === "string" ? config : config?.connectionString;
+
   if (state.sessionUserOverride) {
     return { connectionString, user: state.sessionUserOverride };
   }
+
   if (!connectionString) {
     state.fallbackAttempts += 1;
     throw new FakePgError(
@@ -1017,6 +1159,7 @@ function sessionUserFor(
       "no connection string given (acceptance fake): the gate must use DOCUMENT_CUTOVER_DATABASE_URL only, never PG* env vars",
     );
   }
+
   if (!parsedUrlUser(connectionString)) {
     state.fallbackAttempts += 1;
     throw new FakePgError(
@@ -1024,12 +1167,14 @@ function sessionUserFor(
       "connection string has no user (acceptance fake): PGUSER fallback is not allowed",
     );
   }
+
   // The role the real driver logs in as (a `?user=` parameter wins over the
   // URL's user); Supabase pooler user: `<role>.<project-ref>`.
   const user =
     typeof effective?.user === "string" && effective.user
       ? effective.user
       : (parsedUrlUser(connectionString) as string);
+
   return { connectionString, user: user.split(".")[0] as string };
 }
 
@@ -1071,6 +1216,7 @@ export function createFakePgModule(
               )
             : {},
       });
+
       try {
         if (state.tlsFailure) {
           const messages: Record<string, string> = {
@@ -1079,6 +1225,7 @@ export function createFakePgModule(
             UNABLE_TO_VERIFY_LEAF_SIGNATURE:
               "unable to verify the first certificate",
           };
+
           throw Object.assign(
             new Error(
               `${messages[state.tlsFailure] ?? state.tlsFailure} (acceptance fake)`,
@@ -1086,19 +1233,23 @@ export function createFakePgModule(
             { code: state.tlsFailure },
           );
         }
+
         if (state.refuseConnections) {
           throw Object.assign(
             new Error("connect ECONNREFUSED 127.0.0.1:9 (acceptance fake)"),
             { code: "ECONNREFUSED" },
           );
         }
+
         const session = sessionUserFor(state, this.config, effective);
+
         if (!state.roles.has(session.user)) {
           throw new FakePgError(
             "28P01",
             `password authentication failed for user "${session.user}" (acceptance fake)`,
           );
         }
+
         state.connections.push(session);
         this.user = session.user;
         callback?.(null);
@@ -1119,11 +1270,15 @@ export function createFakePgModule(
           "Client is not connected (acceptance fake)",
         );
       }
+
       const text = typeof arg === "string" ? arg : arg.text;
+
       const params =
         (typeof arg === "object" && arg.values) ||
         (Array.isArray(values) ? values : []);
+
       const cb = typeof values === "function" ? values : callback;
+
       try {
         const out = await dispatch(
           state,
@@ -1132,13 +1287,17 @@ export function createFakePgModule(
           params,
           this.user,
         );
+
         cb?.(null, out);
+
         return out;
       } catch (error) {
         if (cb) {
           cb(error);
+
           return result([]);
         }
+
         throw error;
       }
     }
@@ -1173,11 +1332,13 @@ export function createFakePgModule(
     async connect(): Promise<Client> {
       const client = new Client(this.config);
       await client.connect();
+
       return client;
     }
 
     async query(arg: QueryArg, values?: unknown[]): Promise<FakePgResult> {
       const client = await this.connect();
+
       try {
         return await client.query(arg, values);
       } finally {
@@ -1196,7 +1357,9 @@ export function createFakePgModule(
     setTypeParser: () => undefined,
     getTypeParser: () => (value: unknown) => value,
   };
+
   const api = { Client, Pool, types, DatabaseError: FakePgError };
+
   return { ...api, default: api };
 }
 

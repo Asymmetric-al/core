@@ -58,31 +58,37 @@ class MissionControlAutomationsQueryStub {
 
   select(columns: string): this {
     this.selected = columns;
+
     return this;
   }
 
   eq(column: string, value: unknown): this {
     this.filters.push(["eq", column, value]);
+
     return this;
   }
 
   insert(payload: unknown): this {
     this.mutation = { kind: "insert", payload };
+
     return this;
   }
 
   update(payload: unknown): this {
     this.mutation = { kind: "update", payload };
+
     return this;
   }
 
   gte(column: string, value: unknown): this {
     this.filters.push(["gte", column, value]);
+
     return this;
   }
 
   in(column: string, values: unknown): this {
     this.filters.push(["in", column, values]);
+
     return this;
   }
 
@@ -93,15 +99,18 @@ class MissionControlAutomationsQueryStub {
     },
   ): this {
     this.orderBy = { column, ascending: options?.ascending };
+
     return this;
   }
 
   limit(count: number): Promise<QueryResult> {
     this.limitCount = count;
+
     // Like PostgREST: never more rows than asked for.
     const rows = Array.isArray(this.result.data)
       ? this.result.data.slice(0, count)
       : (this.result.data ?? null);
+
     return Promise.resolve({
       data: rows,
       error: this.result.error ?? null,
@@ -112,6 +121,7 @@ class MissionControlAutomationsQueryStub {
   range(from: number, to: number): Promise<QueryResult> {
     this.rangeWindow = { from, to };
     const rows = Array.isArray(this.result.data) ? this.result.data : null;
+
     return Promise.resolve({
       data: rows ? rows.slice(from, Math.min(to + 1, from + 1000)) : null,
       error: this.result.error ?? null,
@@ -136,11 +146,13 @@ function createMissionControlAutomationsSupabaseStub(
   const calls: QueryCall[] = [];
   const commands: Array<{ name: string; args: Record<string, unknown> }> = [];
   const callsByTable = new Map<string, number>();
+
   const supabaseAdmin = {
     rpc(name: string, args: Record<string, unknown>) {
       commands.push({ name, args });
       const configured = resultsByTable[name] ?? { data: null };
       const result = Array.isArray(configured) ? configured[0] : configured;
+
       return Promise.resolve({
         data: result?.data ?? null,
         error: result?.error ?? null,
@@ -150,9 +162,11 @@ function createMissionControlAutomationsSupabaseStub(
       const configured = resultsByTable[table] ?? { data: [] };
       const index = callsByTable.get(table) ?? 0;
       callsByTable.set(table, index + 1);
+
       const result = Array.isArray(configured)
         ? (configured[Math.min(index, configured.length - 1)] ?? { data: [] })
         : configured;
+
       return new MissionControlAutomationsQueryStub(table, result, calls);
     },
   } as unknown as AdminSupabaseClient;
@@ -902,11 +916,13 @@ describe("mission control automation dashboard summary", () => {
     const activityCall = calls.find(
       (call) => call.table === "mission_control_automation_activity_logs",
     );
+
     expect(activityCall?.selected).toContain("rule_id");
 
     const byId = Object.fromEntries(
       dashboard.automationRules.map((rule) => [rule.id, rule]),
     );
+
     expect(byId.rule_failing).toMatchObject({
       runs24h: 3,
       failedRuns24h: 2,
@@ -931,6 +947,7 @@ describe("mission control automation dashboard summary", () => {
     const pageRows = Array.from({ length: 100 }, (_, index) =>
       automationRuleRow({ id: `rule_${index}`, name: `Rule ${index}` }),
     );
+
     const { calls, supabaseAdmin } =
       createMissionControlAutomationsSupabaseStub({
         mission_control_automation_rules: [
@@ -977,6 +994,7 @@ describe("mission control automation dashboard summary", () => {
     const ruleCalls = calls.filter(
       (call) => call.table === "mission_control_automation_rules",
     );
+
     expect(ruleCalls).toHaveLength(2);
     // Only the rule the page left out is read, and only in this tenant.
     expect(ruleCalls[1]?.filters).toContainEqual(["in", "id", ["rule_150"]]);
@@ -1116,6 +1134,7 @@ describe("mission control automation dashboard summary", () => {
 
   it("scopes activity queries to the tenant and the last 24 hours", async () => {
     const earliestExpectedCutoff = Date.now() - 24 * 60 * 60 * 1000 - 1000;
+
     const { calls, supabaseAdmin } =
       createMissionControlAutomationsSupabaseStub({
         mission_control_automation_rules: { data: [] },
@@ -1137,9 +1156,11 @@ describe("mission control automation dashboard summary", () => {
       "tenant_id",
       "tenant_1",
     ]);
+
     const cutoffFilter = activityCall?.filters.find(
       ([operator, column]) => operator === "gte" && column === "created_at",
     );
+
     const cutoff = Date.parse(String(cutoffFilter?.[2] ?? ""));
 
     expect(Number.isNaN(cutoff)).toBe(false);
@@ -1199,6 +1220,7 @@ describe("automation activity beyond one page", () => {
         Date.UTC(2026, 10, 10, 9, 0, 0) - index * 1000,
       ).toISOString(),
     }));
+
     const { supabaseAdmin } = createMissionControlAutomationsSupabaseStub({
       mission_control_automation_rules: {
         data: [
@@ -1217,6 +1239,7 @@ describe("automation activity beyond one page", () => {
     const byId = Object.fromEntries(
       dashboard.automationRules.map((rule) => [rule.id, rule]),
     );
+
     expect(byId.rule_quiet).toMatchObject({ runs24h: 1300, failedRuns24h: 1 });
     expect(byId.rule_busy).toMatchObject({ runs24h: 1200, failedRuns24h: 0 });
     expect(dashboard.summary).toMatchObject({

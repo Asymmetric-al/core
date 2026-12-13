@@ -25,11 +25,13 @@ const ready = [url, database, service, anon].every(Boolean);
 
 const TABLE = "workflow_dispatch_requests";
 const COMMAND = "record_workflow_dispatch_outcome";
+
 const accept = async () => ({
   dispatched: true,
   eventIds: ["evt-a", "evt-b"],
   error: null,
 });
+
 const refuse = async () => ({
   dispatched: false,
   eventIds: [],
@@ -45,17 +47,21 @@ describe.skipIf(!ready)(
   "the dispatch ledger records an outcome through the Data API (PostgREST, #3013; the fixture commits and is removed in afterAll)",
   () => {
     const db = new pg.Client({ connectionString: database });
+
     const clientFor = (key: string) =>
       createClient(url!, key, {
         auth: { persistSession: false, autoRefreshToken: false },
       });
+
     const worker = () =>
       clientFor(service!) as unknown as RequestWorkflowDispatchDeps["client"];
+
     let fx: Fixture;
     let key = 0;
 
     const input = () => {
       key += 1;
+
       return {
         tenantId: fx.A.tenant,
         productArea: "giving",
@@ -77,6 +83,7 @@ describe.skipIf(!ready)(
     async function seedRequest(status = "pending", attempts = 0) {
       const { tenantId, productArea, workflowName, subject, idempotencyKey } =
         input();
+
       const id = (
         await db.query(
           `INSERT INTO public.${TABLE}
@@ -96,6 +103,7 @@ describe.skipIf(!ready)(
           ],
         )
       ).rows[0].id as string;
+
       return mapWorkflowDispatchRequestRow(await stored(id));
     }
 
@@ -109,6 +117,7 @@ describe.skipIf(!ready)(
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
+
       try {
         fx = await seedTwoTenants(db);
         await db.query("COMMIT");
@@ -164,6 +173,7 @@ describe.skipIf(!ready)(
         { client: worker(), dispatcher: refuse },
         request,
       );
+
       const returnedAt = await databaseClock();
 
       const next = Date.parse(result.request.nextAttemptAt);
@@ -197,6 +207,7 @@ describe.skipIf(!ready)(
       const counts = results
         .map((result) => result.request.dispatchAttempts)
         .sort((a, b) => a - b);
+
       expect(counts).toEqual(Array.from({ length: 12 }, (_, i) => i + 1));
       expect(await stored(request.id)).toMatchObject({
         status: "failed",
@@ -217,9 +228,11 @@ describe.skipIf(!ready)(
       );
 
       const final = await stored(request.id);
+
       const counts = [
         ...new Set(results.map((result) => result.request.dispatchAttempts)),
       ].sort((a, b) => a - b);
+
       expect(final).toMatchObject({
         status: "dispatched",
         event_ids: ["evt-a", "evt-b"],
@@ -258,11 +271,13 @@ describe.skipIf(!ready)(
 
     it("answers 22023 for a null among the event ids, and finds no command for a call that leaves an argument out, as the oracle's table does", async () => {
       const request = await seedRequest();
+
       const short = {
         p_request_id: request.id,
         p_dispatched: true,
         p_event_ids: ["evt-a"],
       };
+
       const model = new WorkflowLedgerTable().client() as unknown as {
         rpc(name: string, args: object): { error: { code?: string } | null };
       };
@@ -275,6 +290,7 @@ describe.skipIf(!ready)(
         p_error_message: null,
         p_retry_backoff_seconds: null,
       });
+
       const shortCall = await clientFor(service!).rpc(COMMAND, short);
 
       expect(withNull.error).toMatchObject({
@@ -301,6 +317,7 @@ describe.skipIf(!ready)(
             client: worker(),
             dispatcher: async () => {
               sends += 1;
+
               return accept();
             },
           },

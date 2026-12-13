@@ -114,12 +114,14 @@ export interface ProbeTransportOptions {
 export const PROBE_TIMEOUT_MS = 8_000;
 const DEADLINE_PASSED_REASON = "The check's deadline passed.";
 export const MAX_PROBE_BODY_BYTES = 4_096;
+
 function ipv4ToUint32(a: number, b: number, c: number, d: number): number {
   return ((a << 24) | (b << 16) | (c << 8) | d) >>> 0;
 }
 
 function inIpv4Cidr(ip: number, base: number, prefixLen: number): boolean {
   const mask = prefixLen === 0 ? 0 : (0xffffffff << (32 - prefixLen)) >>> 0;
+
   return (ip & mask) >>> 0 === (base & mask) >>> 0;
 }
 
@@ -162,25 +164,32 @@ function isPublicIpv4Octets(
   ) {
     return false;
   }
+
   const value = ipv4ToUint32(a, b, c, d);
+
   for (const [base, prefixLen] of IPV4_IANA_SPECIAL_PURPOSE) {
     if (inIpv4Cidr(value, base, prefixLen)) {
       return false;
     }
   }
+
   return true;
 }
 
 function parseIpv4(ip: string): [number, number, number, number] | null {
   const parts = ip.split(".");
+
   if (parts.length !== 4) return null;
   const nums: number[] = [];
+
   for (const part of parts) {
     if (!/^(0|[1-9]\d{0,2})$/.test(part)) return null;
     const value = Number(part);
+
     if (!Number.isInteger(value) || value < 0 || value > 255) return null;
     nums.push(value);
   }
+
   return [nums[0]!, nums[1]!, nums[2]!, nums[3]!];
 }
 
@@ -188,17 +197,21 @@ function parseIpv6Groups(ip: string): number[] | null {
   if (ip.includes("%")) return null;
   const lower = ip.toLowerCase();
   const doubleColonParts = lower.split("::");
+
   if (doubleColonParts.length > 2) return null;
 
   const parseSegmentList = (segment: string): number[] | null => {
     if (segment === "") return [];
     const tokens = segment.split(":");
     const groups: number[] = [];
+
     for (let i = 0; i < tokens.length; i += 1) {
       const token = tokens[i]!;
+
       if (token.includes(".")) {
         if (i !== tokens.length - 1) return null;
         const v4 = parseIpv4(token);
+
         if (!v4) return null;
         groups.push((v4[0] << 8) | v4[1], (v4[2] << 8) | v4[3]);
       } else {
@@ -206,32 +219,40 @@ function parseIpv6Groups(ip: string): number[] | null {
         groups.push(Number.parseInt(token, 16));
       }
     }
+
     return groups;
   };
 
   if (doubleColonParts.length === 1) {
     const groups = parseSegmentList(doubleColonParts[0]!);
+
     return groups && groups.length === 8 ? groups : null;
   }
 
   const left = parseSegmentList(doubleColonParts[0]!);
   const right = parseSegmentList(doubleColonParts[1]!);
+
   if (!left || !right) return null;
   const missing = 8 - (left.length + right.length);
+
   if (missing < 1) return null;
+
   return [...left, ...Array.from({ length: missing }, () => 0), ...right];
 }
 
 function ipv6GroupsToBigInt(groups: readonly number[]): bigint {
   let value = 0n;
+
   for (const group of groups) {
     value = (value << 16n) | BigInt(group);
   }
+
   return value;
 }
 
 function inIpv6Cidr(value: bigint, base: bigint, prefixLen: number): boolean {
   const shift = BigInt(128 - prefixLen);
+
   return value >> shift === base >> shift;
 }
 
@@ -251,29 +272,37 @@ const IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST: ReadonlyArray<
 
 function isPublicIpv6(ip: string): boolean {
   const g = parseIpv6Groups(ip);
+
   if (!g) return false;
   const value = ipv6GroupsToBigInt(g);
+
   if (!inIpv6Cidr(value, IPV6_GLOBAL_UNICAST_BASE, 3)) {
     return false;
   }
+
   for (const [base, prefixLen] of IPV6_IANA_SPECIAL_PURPOSE_IN_GLOBAL_UNICAST) {
     if (inIpv6Cidr(value, base, prefixLen)) {
       return false;
     }
   }
+
   return true;
 }
 
 export function isPublicIpAddress(ip: string): boolean {
   if (typeof ip !== "string" || ip.length === 0) return false;
   const kind = net.isIP(ip);
+
   if (kind === 4) {
     const octets = parseIpv4(ip);
+
     return octets ? isPublicIpv4Octets(...octets) : false;
   }
+
   if (kind === 6) {
     return isPublicIpv6(ip);
   }
+
   return false;
 }
 
@@ -290,7 +319,9 @@ function isDnsMissingRecordError(error: unknown): boolean {
   if (typeof error !== "object" || error === null || !("code" in error)) {
     return false;
   }
+
   const code = (error as { code?: unknown }).code;
+
   return typeof code === "string" && DNS_MISSING_RECORD_CODES.has(code);
 }
 
@@ -303,6 +334,7 @@ async function resolveDnsRecordsOrEmpty<T>(
     if (isDnsMissingRecordError(error)) {
       return [];
     }
+
     throw error;
   }
 }
@@ -310,18 +342,23 @@ async function resolveDnsRecordsOrEmpty<T>(
 export function createNodeDnsPort(resolvers?: NodeDnsResolvers): DomainDnsPort {
   const resolveTxtFn =
     resolvers?.resolveTxt ?? ((hostname: string) => dns.resolveTxt(hostname));
+
   const resolve4Fn =
     resolvers?.resolve4 ?? ((hostname: string) => dns.resolve4(hostname));
+
   const resolve6Fn =
     resolvers?.resolve6 ?? ((hostname: string) => dns.resolve6(hostname));
+
   const resolveCnameFn =
     resolvers?.resolveCname ??
     ((hostname: string) => dns.resolveCname(hostname));
+
   return {
     async resolveTxt(recordName: string): Promise<string[]> {
       const records = await resolveDnsRecordsOrEmpty(() =>
         resolveTxtFn(recordName),
       );
+
       return records.map((chunks) => joinDnsTxtChunks(chunks));
     },
     async resolveAddress(host: string): Promise<DnsAddressLookup> {
@@ -330,6 +367,7 @@ export function createNodeDnsPort(resolvers?: NodeDnsResolvers): DomainDnsPort {
         resolveDnsRecordsOrEmpty(() => resolve6Fn(host)),
         resolveDnsRecordsOrEmpty(() => resolveCnameFn(host)),
       ]);
+
       return { a, aaaa, cname };
     },
   };
@@ -353,8 +391,10 @@ export function createNodeProbeLookup(
   const lookupAll =
     lookupFn ??
     ((host: string) => dns.lookup(host, { all: true, verbatim: true }));
+
   return async (host) => {
     const results = await resolveDnsRecordsOrEmpty(() => lookupAll(host));
+
     return results
       .filter((entry) => entry.family === 4 || entry.family === 6)
       .map((entry) => ({
@@ -370,12 +410,14 @@ async function lookupWithin(
   timeoutMs: number,
 ): Promise<ReadonlyArray<ResolvedAddress>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+
   const timedOut = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(
       () => reject(new Error("The address lookup timed out.")),
       timeoutMs,
     );
   });
+
   try {
     return await Promise.race([lookup(host), timedOut]);
   } finally {
@@ -392,6 +434,7 @@ async function resolvePinnedPublicAddress(
   | { ok: false; reason: string; outage?: true }
 > {
   let addresses: ReadonlyArray<ResolvedAddress>;
+
   try {
     addresses = await lookupWithin(host, lookup, timeoutMs);
   } catch {
@@ -401,12 +444,14 @@ async function resolvePinnedPublicAddress(
       outage: true,
     };
   }
+
   if (!addresses || addresses.length === 0) {
     return {
       ok: false,
       reason: "Domain name did not resolve to any IP address.",
     };
   }
+
   for (const entry of addresses) {
     if (!isPublicIpAddress(entry.address)) {
       return {
@@ -416,6 +461,7 @@ async function resolvePinnedPublicAddress(
       };
     }
   }
+
   return { ok: true, target: addresses[0]! };
 }
 
@@ -432,10 +478,13 @@ function makePinnedLookup(
       options !== null &&
       "all" in options &&
       Boolean((options as { all?: unknown }).all);
+
     if (wantsAll) {
       callback(null, [{ address: target.address, family: target.family }]);
+
       return;
     }
+
     callback(null, target.address, target.family);
   }) as NonNullable<RequestOptions["lookup"]>;
 }
@@ -445,8 +494,11 @@ function readHeaderString(
   name: string,
 ): string | null {
   const value = headers[name.toLowerCase()];
+
   if (typeof value === "string") return value;
+
   if (Array.isArray(value) && typeof value[0] === "string") return value[0];
+
   return null;
 }
 
@@ -454,19 +506,23 @@ export function createDefaultProbeTransportPort(
   options?: ProbeTransportOptions,
 ): DomainProbeTransportPort {
   const lookup = options?.lookup ?? createNodeProbeLookup();
+
   const httpsRequest =
     options?.request ?? (https.request as ProbeHttpsRequestFn);
+
   const timeoutMs = options?.timeoutMs ?? PROBE_TIMEOUT_MS;
   const maxBodyBytes = options?.maxBodyBytes ?? MAX_PROBE_BODY_BYTES;
 
   return {
     async fetchSignedProbe({ url, host, probeHeader, signal }) {
       let parsedUrl: URL;
+
       try {
         parsedUrl = new URL(url);
       } catch {
         return { ok: false, reason: "Probe URL is invalid." };
       }
+
       if (parsedUrl.protocol !== "https:") {
         return { ok: false, reason: "Probe URL must use HTTPS." };
       }
@@ -476,15 +532,18 @@ export function createDefaultProbeTransportPort(
         lookup,
         timeoutMs,
       );
+
       if (!resolved.ok) {
         return resolved;
       }
+
       if (signal?.aborted) {
         return { ok: false, reason: DEADLINE_PASSED_REASON };
       }
 
       return new Promise<SignedProbeResponse>((resolve) => {
         let settled = false;
+
         const finish = (answer: SignedProbeResponse) => {
           if (settled) return;
           settled = true;
@@ -515,6 +574,7 @@ export function createDefaultProbeTransportPort(
             const socket = res.socket as TLSSocket | undefined;
             const tlsValid = Boolean(socket?.authorized);
             const cert = socket?.getPeerCertificate?.();
+
             const tlsHostMatched =
               tlsValid &&
               cert !== undefined &&
@@ -528,14 +588,17 @@ export function createDefaultProbeTransportPort(
                 ok: false,
                 reason: "TLS certificate is not valid for this host.",
               });
+
               return;
             }
 
             const status = res.statusCode ?? 0;
+
             const headerDigest = readHeaderString(
               res.headers,
               DOMAIN_PROBE_DIGEST_HEADER,
             );
+
             if (status !== 200) {
               res.resume();
               res.destroy();
@@ -546,6 +609,7 @@ export function createDefaultProbeTransportPort(
                 tlsValid,
                 tlsHostMatched,
               });
+
               return;
             }
 
@@ -555,6 +619,7 @@ export function createDefaultProbeTransportPort(
             res.on("data", (chunk: Buffer | string) => {
               const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
               totalBytes += buf.byteLength;
+
               if (totalBytes > maxBodyBytes) {
                 res.destroy();
                 req.destroy();
@@ -562,13 +627,16 @@ export function createDefaultProbeTransportPort(
                   ok: false,
                   reason: "Probe response exceeded the maximum allowed size.",
                 });
+
                 return;
               }
+
               chunks.push(buf);
             });
 
             res.on("end", () => {
               let bodyDigest: string | null = null;
+
               try {
                 const raw = Buffer.concat(chunks).toString("utf8");
                 const parsed = JSON.parse(raw) as { digest?: unknown } | null;
@@ -577,10 +645,12 @@ export function createDefaultProbeTransportPort(
               } catch {
                 bodyDigest = null;
               }
+
               const digest =
                 headerDigest && bodyDigest && headerDigest === bodyDigest
                   ? bodyDigest
                   : null;
+
               finish({
                 ok: true,
                 status,
@@ -614,11 +684,13 @@ export function createDefaultProbeTransportPort(
 
     async probeRefusal({ url, host, method, signal }) {
       let parsedUrl: URL;
+
       try {
         parsedUrl = new URL(url);
       } catch {
         return { kind: "failed", reason: "Refusal URL is invalid." };
       }
+
       if (parsedUrl.protocol !== "https:") {
         return { kind: "failed", reason: "Refusal URL must use HTTPS." };
       }
@@ -628,17 +700,20 @@ export function createDefaultProbeTransportPort(
         lookup,
         timeoutMs,
       );
+
       if (!resolved.ok) {
         return resolved.outage
           ? { kind: "lookup_outage" }
           : { kind: "failed", reason: resolved.reason };
       }
+
       if (signal?.aborted) {
         return { kind: "failed", reason: DEADLINE_PASSED_REASON };
       }
 
       return new Promise<RefusalProbeAnswer>((resolve) => {
         let settled = false;
+
         const finish = (answer: RefusalProbeAnswer) => {
           if (settled) return;
           settled = true;
@@ -673,12 +748,15 @@ export function createDefaultProbeTransportPort(
             const socket = res.socket as TLSSocket | undefined;
             const tlsValid = Boolean(socket?.authorized);
             const cert = socket?.getPeerCertificate?.();
+
             const tlsHostMatched =
               tlsValid &&
               cert !== undefined &&
               Object.keys(cert).length > 0 &&
               tls.checkServerIdentity(host, cert) === undefined;
+
             const setCookie = res.headers["set-cookie"];
+
             const answer: RefusalProbeAnswer =
               tlsValid && tlsHostMatched
                 ? {
@@ -699,6 +777,7 @@ export function createDefaultProbeTransportPort(
                     kind: "failed",
                     reason: "TLS certificate is not valid for this host.",
                   };
+
             res.resume();
             res.destroy();
             req.destroy();
@@ -727,6 +806,7 @@ export function createDefaultAuthMailPort(): DomainAuthMailPort {
     async isTenantMailReady(tenantId: string): Promise<boolean> {
       const { readAuthSender } = await import("../auth/auth-mail");
       const sender = await readAuthSender(tenantId);
+
       return sender !== null;
     },
   };

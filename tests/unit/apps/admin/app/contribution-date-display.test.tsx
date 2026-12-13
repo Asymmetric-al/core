@@ -47,8 +47,10 @@ function stubViewport(width: number) {
 
 const { getContributionColumns } =
   await import("../../../../../apps/admin/app/(app)/contributions/columns");
+
 const { ContributionDetailSheet } =
   await import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-sheet");
+
 const { ContributionsMainBody } =
   await import("../../../../../apps/admin/app/(app)/contributions/main-body");
 
@@ -96,15 +98,19 @@ function DateColumn({ row }: { row: Contribution }) {
     data: [row],
     columns: getContributionColumns({ onViewContribution: vi.fn() }),
   });
+
   const cell = table
     .getRowModel()
     .rows[0]?.getAllCells()
     .find((entry) => entry.column.id === "date");
+
   if (!cell) throw new Error("Actual contribution date column was not found");
+
   return <>{flexRender(cell.column.columnDef.cell, cell.getContext())}</>;
 }
 
 const surfaces = ["detail sheet", "mobile card", "desktop column"] as const;
+
 type Surface = (typeof surfaces)[number];
 
 function show(surface: Surface, row: Contribution) {
@@ -115,8 +121,10 @@ function show(surface: Surface, row: Contribution) {
       </QueryProvider>,
     );
   }
+
   if (surface === "mobile card") {
     stubViewport(390);
+
     return render(
       <ContributionsMainBody
         data={[row]}
@@ -125,6 +133,7 @@ function show(surface: Surface, row: Contribution) {
       />,
     );
   }
+
   return render(<DateColumn row={row} />);
 }
 
@@ -150,6 +159,7 @@ describe.each(surfaces)("contribution calendar date in the %s", (surface) => {
     // Select the known calendar texts without calling the formatter under test.
     const previousDay = new Date(row.date).getTimezoneOffset() > 30;
     show(surface, row);
+
     const text =
       surface === "detail sheet"
         ? previousDay
@@ -158,6 +168,7 @@ describe.each(surfaces)("contribution calendar date in the %s", (surface) => {
         : previousDay
           ? "Oct 2, 2026"
           : "Oct 3, 2026";
+
     await screen.findByText(text);
     expect(row.date).toBe("2026-10-03T00:30:00.000Z");
   });
@@ -169,6 +180,7 @@ describe.each(["mobile card", "desktop column"] as const)(
     it("hydrates a stable UTC snapshot before applying the visitor's instant date", async () => {
       const row = contribution("");
       stubViewport(surface === "desktop column" ? 1024 : 390);
+
       const element =
         surface === "desktop column" ? (
           <DateColumn row={row} />
@@ -179,6 +191,7 @@ describe.each(["mobile card", "desktop column"] as const)(
             onSelectContribution={vi.fn()}
           />
         );
+
       const html = renderToString(element);
       expect(html).toContain("Oct 3, 2026");
       const container = document.createElement("div");
@@ -186,6 +199,7 @@ describe.each(["mobile card", "desktop column"] as const)(
       document.body.appendChild(container);
       const recoverableErrors: string[] = [];
       let root: ReturnType<typeof hydrateRoot> | undefined;
+
       try {
         await act(async () => {
           root = hydrateRoot(container, element, {

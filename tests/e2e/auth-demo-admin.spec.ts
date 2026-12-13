@@ -19,6 +19,7 @@ async function ensureAdminDemo(page: Page) {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
 
   const roles = getDemoRoleMap(await availability.json()) ?? {};
@@ -29,6 +30,7 @@ async function ensureAdminDemo(page: Page) {
     "admin",
     adminBaseURL,
   );
+
   if (!ok) {
     test.skip(true, `Demo admin session install failed (${status})`);
   }
@@ -38,12 +40,14 @@ test("admin demo login redirects and persists session", async ({ page }) => {
   const availability = await page.request.get(
     `${adminBaseURL}/api/auth/demo-account`,
   );
+
   test.skip(!availability.ok(), "Demo availability endpoint is unavailable.");
 
   const payload = (await availability.json()) as {
     roles?: Record<string, boolean>;
     availableRoles?: Record<string, boolean>;
   };
+
   const roles = payload.roles ?? payload.availableRoles ?? {};
   test.skip(!roles.admin, "Admin demo account is not configured.");
 
@@ -83,6 +87,7 @@ test("admin profile menu exposes distinct real destinations", async ({
   const administration = menu.getByRole("menuitem", {
     name: "Administration",
   });
+
   const manageTeam = menu.getByRole("menuitem", { name: "Members" });
   const about = menu.getByRole("menuitem", { name: "About" });
 

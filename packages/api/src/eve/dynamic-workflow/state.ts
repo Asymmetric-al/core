@@ -45,6 +45,7 @@ function assertExecutable(
       "No prepared dynamic workflow is available for dispatch.",
     );
   }
+
   if (state.expiresAt && Date.parse(state.expiresAt) <= Date.now()) {
     throw new EveDynamicWorkflowValidationError(
       "invalid_plan",
@@ -60,14 +61,17 @@ export function dispatchEveDynamicWorkflowStep(input: {
 }): { state: EveDynamicWorkflowRuntimeState; stepId: string } {
   assertExecutable(input.state);
   const plan = input.state.plan;
+
   if (input.state.dispatchedSubagents >= plan.budget.maxSubagentCalls) {
     throw new EveDynamicWorkflowValidationError(
       "budget_cap_exceeded",
       "The workflow subagent call cap has been reached.",
     );
   }
+
   const step = plan.steps.find((candidate) => {
     const stepState = input.state.steps[candidate.id];
+
     return (
       candidate.specialistId === input.specialistId &&
       stepState?.status === "pending" &&
@@ -77,19 +81,23 @@ export function dispatchEveDynamicWorkflowStep(input: {
       )
     );
   });
+
   if (!step) {
     throw new EveDynamicWorkflowValidationError(
       "invalid_plan",
       `No ready plan step authorizes specialist ${input.specialistId}.`,
     );
   }
+
   const current = input.state.steps[step.id];
+
   if (!current) {
     throw new EveDynamicWorkflowValidationError(
       "invalid_plan",
       `Workflow state is missing step ${step.id}.`,
     );
   }
+
   return {
     stepId: step.id,
     state: {
@@ -116,15 +124,19 @@ export function completeEveDynamicWorkflowStep(input: {
   const entry = Object.entries(input.state.steps).find(([, step]) =>
     step.callIds.includes(input.callId),
   );
+
   if (!entry) return input.state;
   const [stepId, current] = entry;
+
   const steps = {
     ...input.state.steps,
     [stepId]: { ...current, status: "completed" as const },
   };
+
   const completed = Object.values(steps).every(
     (step) => step.status === "completed" || step.status === "stopped",
   );
+
   return { ...input.state, steps, status: completed ? "completed" : "running" };
 }
 
@@ -136,28 +148,35 @@ export function failEveDynamicWorkflowStep(input: {
   const entry = Object.entries(input.state.steps).find(([, step]) =>
     step.callIds.includes(input.callId),
   );
+
   if (!entry) return input.state;
   const [stepId, current] = entry;
+
   const status =
     input.assessment.action === "retry_step"
       ? "pending"
       : input.assessment.action === "stop_branch"
         ? "stopped"
         : "failed";
+
   const stateStatus =
     input.assessment.action === "pause_run" ||
     input.assessment.action === "pause_workflow"
       ? "paused"
       : "running";
+
   let steps: EveDynamicWorkflowRuntimeState["steps"] = {
     ...input.state.steps,
     [stepId]: { ...current, status, lastFailure: input.assessment },
   };
+
   if (input.assessment.action === "stop_branch" && input.state.plan) {
     const stopped = new Set([stepId]);
     let changed = true;
+
     while (changed) {
       changed = false;
+
       for (const step of input.state.plan.steps) {
         if (
           !stopped.has(step.id) &&
@@ -168,6 +187,7 @@ export function failEveDynamicWorkflowStep(input: {
         }
       }
     }
+
     steps = Object.fromEntries(
       Object.entries(steps).map(([id, step]) => [
         id,
@@ -175,9 +195,11 @@ export function failEveDynamicWorkflowStep(input: {
       ]),
     );
   }
+
   const terminal = Object.values(steps).every(
     (step) => step.status === "completed" || step.status === "stopped",
   );
+
   return {
     ...input.state,
     status: terminal ? "completed" : stateStatus,
@@ -202,25 +224,33 @@ export function resumeEveDynamicWorkflow(input: {
       "A paused workflow may resume only against the same plan and governance version.",
     );
   }
+
   let steps = Object.fromEntries(
     Object.entries(input.state.steps).map(([id, step]) => {
       if (step.status !== "failed") return [id, step];
+
       const planStep = input.state.plan?.steps.find(
         (candidate) => candidate.id === id,
       );
+
       const status =
         planStep && step.attempts < planStep.maxAttempts
           ? ("pending" as const)
           : ("stopped" as const);
+
       return [id, { ...step, status }];
     }),
   );
+
   if (input.state.plan) {
     let changed = true;
+
     while (changed) {
       changed = false;
+
       for (const planStep of input.state.plan.steps) {
         const current = steps[planStep.id];
+
         if (
           current?.status === "pending" &&
           planStep.dependsOn.some(
@@ -236,9 +266,11 @@ export function resumeEveDynamicWorkflow(input: {
       }
     }
   }
+
   const terminal = Object.values(steps).every(
     (step) => step.status === "completed" || step.status === "stopped",
   );
+
   return {
     ...input.state,
     pause: undefined,

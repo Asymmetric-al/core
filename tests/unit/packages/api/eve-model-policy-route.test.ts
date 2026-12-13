@@ -13,6 +13,7 @@ const evaluateDraftMock = vi.fn();
 const activateMock = vi.fn();
 const rollbackMock = vi.fn();
 const createOverrideMock = vi.fn();
+
 /** AL-2675 (WP2c): the shared operator check, on the caller's own session client. */
 const operatorRpcMock = vi.fn();
 
@@ -133,7 +134,9 @@ describe("Eve model-policy admin route", () => {
   it("creates a valid platform policy draft", async () => {
     const { createDefaultEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/schema");
+
     createDraftMock.mockResolvedValue("00000000-0000-4000-8000-000000000004");
+
     const { POST } =
       await import("../../../../packages/api/src/eve/model-policy/route");
 
@@ -163,9 +166,12 @@ describe("Eve model-policy admin route", () => {
       data: { operator_id: "user_1" },
       error: null,
     });
+
     const { createDefaultEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/schema");
+
     createDraftMock.mockResolvedValue("00000000-0000-4000-8000-000000000004");
+
     const { POST } =
       await import("../../../../packages/api/src/eve/model-policy/route");
 
@@ -186,6 +192,7 @@ describe("Eve model-policy admin route", () => {
   it("answers an emergency allowance with the identity it was applied under, its receipt (R1)", async () => {
     const overrideId = "00000000-0000-4000-8000-000000000010";
     createOverrideMock.mockResolvedValue(overrideId);
+
     const { PATCH } =
       await import("../../../../packages/api/src/eve/model-policy/route");
 
@@ -224,8 +231,10 @@ describe("Eve model-policy admin route", () => {
         message: "platform: the caller is not a platform operator",
       },
     });
+
     const { createDefaultEveModelPolicy } =
       await import("../../../../packages/api/src/eve/model-policy/schema");
+
     const { GET, PATCH, POST } =
       await import("../../../../packages/api/src/eve/model-policy/route");
 

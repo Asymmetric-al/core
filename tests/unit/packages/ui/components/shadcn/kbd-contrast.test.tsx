@@ -11,6 +11,7 @@ import { Kbd } from "../../../../../../packages/ui/components/shadcn/kbd";
 // WCAG 1.4.3 also covers aria-hidden text: the 12px key hint needs 4.5:1
 // against its chip in both themes, computed from the real theme tokens.
 type Rgb = [number, number, number];
+
 type Theme = ":root" | ".dark";
 
 const MIN_TEXT_CONTRAST = 4.5;
@@ -25,6 +26,7 @@ function themeTokens(theme: Theme) {
   const start = css.indexOf(`\n${theme} {`);
   const block = css.slice(start, css.indexOf("}", start));
   const tokens = new Map<string, Rgb>();
+
   for (const match of block.matchAll(
     /--([\w-]+):\s*oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)/g,
   )) {
@@ -33,6 +35,7 @@ function themeTokens(theme: Theme) {
       oklchToSrgb(Number(match[2]), Number(match[3]), Number(match[4])),
     );
   }
+
   return tokens;
 }
 
@@ -42,14 +45,17 @@ function oklchToSrgb(l: number, c: number, h: number): Rgb {
   const lc = (l + 0.3963377774 * a + 0.2158037573 * b) ** 3;
   const mc = (l - 0.1055613458 * a - 0.0638541728 * b) ** 3;
   const sc = (l - 0.0894841775 * a - 1.291485548 * b) ** 3;
+
   const linear = [
     4.0767416621 * lc - 3.3077115913 * mc + 0.2309699292 * sc,
     -1.2684380046 * lc + 2.6097574011 * mc - 0.3413193965 * sc,
     -0.0041960863 * lc - 0.7034186147 * mc + 1.707614701 * sc,
   ];
+
   return linear.map((value) => {
     const x = Math.min(1, Math.max(0, value));
     const encoded = x <= 0.0031308 ? 12.92 * x : 1.055 * x ** (1 / 2.4) - 0.055;
+
     return Math.round(encoded * 255);
   }) as Rgb;
 }
@@ -61,18 +67,22 @@ function over(fg: Rgb, alpha: number, bg: Rgb): Rgb {
 function luminance(rgb: Rgb) {
   const [r, g, b] = rgb.map((v) => {
     const s = v / 255;
+
     return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
   });
+
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
 
 function contrast(a: Rgb, b: Rgb) {
   const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+
   return (hi! + 0.05) / (lo! + 0.05);
 }
 
 function kbdClasses() {
   render(<Kbd>K</Kbd>);
+
   return screen.getByText("K").className.split(/\s+/);
 }
 
@@ -87,9 +97,11 @@ function utility(
   for (const variant of variants) {
     for (const cls of classes) {
       if (!cls.startsWith(variant)) continue;
+
       const match = new RegExp(`^${property}-([a-z-]+)(?:/(\\d+))?$`).exec(
         cls.slice(variant.length),
       );
+
       if (match && tokens.has(match[1]!)) {
         return {
           rgb: tokens.get(match[1]!)!,
@@ -98,6 +110,7 @@ function utility(
       }
     }
   }
+
   throw new Error(`No ${property} colour for variants ${variants.join(", ")}`);
 }
 
@@ -110,6 +123,7 @@ function textContrast(
   const bg = utility(classes, "bg", variants, tokens);
   const chip = over(bg.rgb, bg.alpha, surface);
   const text = utility(classes, "text", variants, tokens);
+
   return contrast(over(text.rgb, text.alpha, chip), chip);
 }
 
@@ -124,6 +138,7 @@ describe("Kbd text contrast", () => {
     ({ theme, variants }) => {
       const tokens = themeTokens(theme);
       const classes = kbdClasses();
+
       for (const surface of ["background", "card", "popover"]) {
         expect(
           textContrast(classes, variants, tokens, tokens.get(surface)!),

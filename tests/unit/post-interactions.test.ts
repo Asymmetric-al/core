@@ -17,6 +17,7 @@ describe("post interaction helpers", () => {
         user_fired: true,
       },
     ];
+
     const rpc = vi.fn().mockResolvedValue({ data: rows, error: null });
     const supabaseAdmin = { rpc };
 
@@ -72,10 +73,12 @@ describe("post interaction helpers", () => {
         user_fired: false,
       },
     ];
+
     const rpc = vi.fn().mockResolvedValue({ data: rows, error: null });
     const supabaseAdmin = { rpc };
 
     const setsFromRows = toUserPostInteractionSets(rows);
+
     const setsFromFetch = await fetchUserPostInteractionSets(
       supabaseAdmin as never,
       "user-1",

@@ -11,6 +11,7 @@ vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: async (path: string) => {
     answers.paths.push(path);
     const answer = answers.next ?? { status: 500, body: {} };
+
     return new Response(JSON.stringify(answer.body), { status: answer.status });
   },
 }));

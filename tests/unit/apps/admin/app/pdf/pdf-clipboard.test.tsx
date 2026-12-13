@@ -24,6 +24,7 @@ import type { LegacyUnlayerDocumentEditorProps } from "@asym/ui/components/studi
 vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", async () => {
   const { forwardRef, useEffect, useImperativeHandle } = await import("react");
   const { getPDFStudioConfig } = await import("@asym/config/pdf-studio");
+
   return {
     LegacyUnlayerDocumentEditor: forwardRef<
       { exportHtml: () => Promise<{ html: string }> },
@@ -39,16 +40,19 @@ vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", async () => {
       useEffect(() => {
         onReady?.(getPDFStudioConfig());
       }, [onReady]);
+
       return null;
     }),
   };
 });
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 const loadStudio = () =>
   import("../../../../../../apps/admin/app/(app)/pdf/page-client");
+
 let studio: Awaited<ReturnType<typeof loadStudio>>;
 
 beforeAll(async () => {
@@ -61,6 +65,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+
   if (vi.isFakeTimers()) vi.clearAllTimers();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -84,6 +89,7 @@ function renderClipboardController(
           : '{"type":"document"}',
     });
   });
+
   return view;
 }
 
@@ -95,12 +101,14 @@ describe("PDF Studio clipboard feedback", () => {
     "waits for the clipboard write before reporting %s copied",
     async (engine, format, source) => {
       let finishWrite!: () => void;
+
       const writeText = vi.fn(
         () =>
           new Promise<void>((resolve) => {
             finishWrite = resolve;
           }),
       );
+
       vi.stubGlobal("navigator", { clipboard: { writeText } });
       const { result } = renderClipboardController(engine);
       let copyResult: void | Promise<void>;
@@ -149,6 +157,7 @@ describe("PDF Studio clipboard feedback", () => {
           new DOMException("Permission denied", "NotAllowedError"),
         )
         .mockResolvedValueOnce(undefined);
+
       vi.stubGlobal("navigator", { clipboard: { writeText } });
       const { result } = renderClipboardController(engine);
 
@@ -200,6 +209,7 @@ describe("PDF Studio clipboard feedback", () => {
     const writeText = vi.fn(() => {
       throw new Error("Clipboard access denied");
     });
+
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { result } = renderClipboardController();
 
@@ -215,12 +225,14 @@ describe("PDF Studio clipboard feedback", () => {
 
   it("keeps one clipboard write in flight across both copy controls", async () => {
     let finishWrite!: () => void;
+
     const writeText = vi.fn(
       () =>
         new Promise<void>((resolve) => {
           finishWrite = resolve;
         }),
     );
+
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { result } = renderClipboardController();
     let copyResult: Promise<void>;
@@ -247,6 +259,7 @@ describe("PDF Studio clipboard feedback", () => {
 
   it("clears an earlier copied state while a new attempt is pending", async () => {
     let finishWrite!: () => void;
+
     const writeText = vi
       .fn()
       .mockResolvedValueOnce(undefined)
@@ -256,6 +269,7 @@ describe("PDF Studio clipboard feedback", () => {
             finishWrite = resolve;
           }),
       );
+
     vi.stubGlobal("navigator", { clipboard: { writeText } });
     const { result } = renderClipboardController();
     await act(() => result.current.handleCopyHtml());
@@ -316,6 +330,7 @@ describe("PDF Studio clipboard feedback", () => {
     async (outcome) => {
       vi.useRealTimers();
       let finishWrite!: () => void;
+
       const writeText = vi.fn(
         () =>
           new Promise<void>((resolve, reject) => {
@@ -328,6 +343,7 @@ describe("PDF Studio clipboard feedback", () => {
             };
           }),
       );
+
       vi.stubGlobal("navigator", {
         userAgent: navigator.userAgent,
         platform: navigator.platform,
@@ -364,6 +380,7 @@ describe("PDF Studio clipboard feedback", () => {
         "false",
       );
       expect(screen.queryByRole("button", { name: "Copying…" })).toBeNull();
+
       if (outcome === "success") {
         expect(screen.getAllByRole("button", { name: "Copied!" })).toHaveLength(
           2,

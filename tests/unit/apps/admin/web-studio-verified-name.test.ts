@@ -19,10 +19,13 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("server-only", () => ({}));
+
 vi.mock("@asym/auth/context", () => ({
   getSignedInAssignments: async () => state.signedIn,
 }));
+
 vi.mock("next/server", () => ({ connection: async () => undefined }));
+
 vi.mock("next/headers", () => ({
   cookies: async () => ({
     get: (name: string) =>
@@ -33,11 +36,13 @@ vi.mock("next/headers", () => ({
   }),
   headers: async () => state.headers,
 }));
+
 class RedirectError extends Error {
   constructor(public readonly target: string) {
     super(`NEXT_REDIRECT:${target}`);
   }
 }
+
 vi.mock("next/navigation", () => ({
   redirect: (target: string) => {
     throw new RedirectError(target);
@@ -50,8 +55,10 @@ vi.mock("next/navigation", () => ({
 
 const { requireWebStudioAccess, readWebStudioSelection } =
   await import("../../../../apps/admin/src/cms/web-studio-access");
+
 const { chooseWebStudioOrganization } =
   await import("../../../../apps/admin/app/(auth)/web-studio/organization/actions");
+
 const { loadOrganizationChoices, loadWebStudioOrganizationChoices } =
   await import("../../../../packages/api/src/auth/organization-choices");
 
@@ -71,6 +78,7 @@ function assignment(
     isTenantAdmin: false,
   };
 }
+
 const P_DEV_A = assignment(0x801, TA);
 const P_FIN_A = assignment(0x802, TA, "staff", "finance");
 const P_DEV_B = assignment(0x803, TB);
@@ -120,6 +128,7 @@ async function redirectOf(run: () => Promise<unknown>) {
     if (error instanceof RedirectError) return error.target;
     throw error;
   }
+
   throw new Error("expected a redirect");
 }
 
@@ -128,6 +137,7 @@ function choose(tenantId: string, assignmentId: string) {
   form.set("tenant", tenantId);
   form.set("assignment", assignmentId);
   form.set("next", "/web-studio");
+
   return chooseWebStudioOrganization(form);
 }
 
@@ -193,6 +203,7 @@ describe("on: Web Studio's render gate takes the name (D-18, N2 part 2a: the nam
     "fails closed when the name is %s: /no-access, and no selection",
     async (_l, name) => {
       onName(null);
+
       if (name) state.headers = new Headers({ [NAME]: name });
       state.signedIn = signedIn(Q);
       expect(
@@ -236,9 +247,11 @@ describe("on: the choice action takes the name", () => {
     ["invalid", "not-a-uuid"],
   ] as const)("signs nothing when the name is %s", async (_l, name) => {
     onName(null);
+
     if (name) {
       state.headers = new Headers({ [NAME]: name, "next-action": "choose" });
     }
+
     expect(await redirectOf(() => choose(TA, P_FIN_A.assignmentId))).toBe(
       "/no-access",
     );
@@ -260,12 +273,14 @@ describe("on: both choosers list the name's rows only", () => {
 
   it("Mission Control's chooser shows nothing of B, whatever ?tenant= says", async () => {
     onName(TA);
+
     for (const tenantId of [TB, null]) {
       const choices = await loadOrganizationChoices({
         roleClass: "staff",
         tenantId,
         next: "/donors",
       });
+
       expect(JSON.stringify(choices), String(tenantId)).not.toContain(TB);
       expect(choices).toMatchObject({
         kind: "ok",
@@ -279,6 +294,7 @@ describe("on: both choosers list the name's rows only", () => {
     ["invalid", "not-a-uuid"],
   ] as const)("both list nothing when the name is %s", async (_l, name) => {
     onName(null);
+
     if (name) state.headers = new Headers({ [NAME]: name });
     await expect(loadWebStudioOrganizationChoices()).resolves.toEqual({
       kind: "ok",
@@ -312,12 +328,14 @@ describe.each([
 
     it("the gate, the selection, the action and the choosers answer as without it", async () => {
       await selectCookie(TB, P_DEV_B.assignmentId);
+
       const without = {
         gate: await gate(),
         selection: await readWebStudioSelection(),
         studio: await loadWebStudioOrganizationChoices(),
         chooser: await loadOrganizationChoices({ roleClass: "staff" }),
       };
+
       state.headers = new Headers({ [NAME]: TA });
       expect({
         gate: await gate(),
@@ -361,9 +379,11 @@ describe("on: Web Studio's scope carries the name's generation", () => {
     async (_label, generation) => {
       onName(TA);
       state.headers.delete("x-asym-name-generation");
+
       if (generation !== null) {
         state.headers.set("x-asym-name-generation", generation);
       }
+
       state.signedIn = signedIn(Q);
       expect(
         await redirectOf(() => requireWebStudioAccess("/web-studio")),

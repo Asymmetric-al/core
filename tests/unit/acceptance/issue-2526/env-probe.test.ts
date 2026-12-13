@@ -22,21 +22,26 @@ function gitLocalNames() {
     encoding: "utf8",
     env: { PATH: process.env.PATH ?? "" },
   });
+
   const names = new Set(r.stdout.split("\n").filter(Boolean));
+
   if (r.status !== 0 || !names.has("GIT_DIR"))
     throw new Error(`git rev-parse --local-env-vars failed: ${r.stderr}`);
+
   return names;
 }
 
 describe("#2526 probe: Git environment visible to unit tests", () => {
   it("no checkout-local Git variable or GIT_CONFIG_KEY/VALUE pair reaches tests", () => {
     const local = gitLocalNames();
+
     const visible = Object.keys(process.env)
       .filter(
         (name) =>
           local.has(name) || /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/.test(name),
       )
       .sort();
+
     expect(visible).toEqual([]);
   });
 

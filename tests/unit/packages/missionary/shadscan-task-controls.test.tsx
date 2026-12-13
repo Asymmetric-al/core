@@ -11,6 +11,7 @@ import type { Task } from "../../../../packages/missionary/types";
 vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
 
 afterEach(cleanup);
+
 const task: Task = {
   id: "task-1",
   title: "Follow up",

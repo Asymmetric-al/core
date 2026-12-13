@@ -30,10 +30,13 @@ export function SignatureForm({
   const { data: agents } = useSupportAgents();
 
   const [name, setName] = React.useState(signature?.name ?? "");
+
   const [ownerAgentId, setOwnerAgentId] = React.useState<string | null>(
     signature?.ownerAgentId ?? null,
   );
+
   const [bodyText, setBodyText] = React.useState(signature?.bodyText ?? "");
+
   const [isDefault, setIsDefault] = React.useState(
     signature?.isDefault ?? false,
   );
@@ -51,12 +54,16 @@ export function SignatureForm({
   const handleSave = async () => {
     if (!name.trim()) {
       toast.info("Give the signature a name first.");
+
       return;
     }
+
     if (!bodyText.trim()) {
       toast.info("Add some content first.");
+
       return;
     }
+
     try {
       await save.mutateAsync({
         id: signature?.id,

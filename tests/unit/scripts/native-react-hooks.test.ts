@@ -19,11 +19,13 @@ const targets = [
   "packages/missionary",
   "packages/ui",
 ];
+
 const invalid = `import { useState, useEffect } from "react";
 export function useConditional(enabled: boolean) { if (enabled) useState(0); }
 export function useEarlyReturn(enabled: boolean) { if (!enabled) return; useEffect(() => {}, []); }
 export function useRepeated() { for (let index = 0; index < 2; index++) useState(0); }
 `;
+
 const valid = `import { useState, useEffect } from "react";
 export function useValid(enabled: boolean) { const [value] = useState(0); useEffect(() => { if (enabled) void value; }, [enabled, value]); return value; }
 `;
@@ -35,10 +37,12 @@ describe("native Rules of Hooks coverage for non-JSX modules", () => {
   beforeAll(() => {
     directory = policyFixture();
     const samples = new Map<string, string>();
+
     for (const target of targets) {
       samples.set(`${target}/native-hook-invalid.ts`, invalid);
       samples.set(`${target}/native-hook-valid.ts`, valid);
     }
+
     findings = lintSamples(directory, samples, 1);
   }, timeout);
 
@@ -50,12 +54,15 @@ describe("native Rules of Hooks coverage for non-JSX modules", () => {
         row.filename === `${target}/native-hook-invalid.ts` &&
         row.code === "react-hooks(rules-of-hooks)",
     );
+
     expect(bad).toHaveLength(3);
+
     const good = findings.filter(
       (row) =>
         row.filename === `${target}/native-hook-valid.ts` &&
         row.code === "react-hooks(rules-of-hooks)",
     );
+
     expect(good).toEqual([]);
   });
 });

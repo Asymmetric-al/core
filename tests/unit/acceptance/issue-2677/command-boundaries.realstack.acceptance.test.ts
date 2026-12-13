@@ -28,8 +28,10 @@ it.skipIf(!ADMIN_URL)(
     const writer = `tenant_guard.wp4a1_writer_${suffix}`;
     const helper = `tenant_guard.wp4a1_helper_${suffix}`;
     const wrapper = `public.wp4a1_wrapper_${suffix}`;
+
     const judge = async () => {
       const result = await queryTenantRlsCatalog(db, { rowMode: "array" });
+
       return evaluateTenantRlsCatalog(
         JSON.parse(result.rows[0][0]),
         list(TENANT_RLS_EXCEPTIONS_PATH),
@@ -42,7 +44,9 @@ it.skipIf(!ADMIN_URL)(
         list(SESSION_CLAIM_REVIEW_PATH),
       ).failures;
     };
+
     await db.connect();
+
     try {
       await db.query("begin");
       expect(await judge()).toEqual([]);

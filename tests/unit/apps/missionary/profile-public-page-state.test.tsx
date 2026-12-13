@@ -74,6 +74,7 @@ it.each(["mobile", "desktop"] as const)(
     expect(preview?.hasAttribute("inert")).toBe(true);
     // The give box is inside the look-only preview…
     expect(preview?.querySelector("input")).not.toBeNull();
+
     // …and every control outside it (the size toggle) stays usable.
     for (const button of document.querySelectorAll("button")) {
       if (!preview?.contains(button))

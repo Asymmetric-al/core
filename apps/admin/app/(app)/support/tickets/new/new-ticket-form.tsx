@@ -66,8 +66,10 @@ interface NewTicketFormProps {
 const priorities: SupportTicketPriority[] = ["low", "normal", "high", "urgent"];
 const NEW_CONTACT = "new-contact";
 const CREATE_REFUSED = "Unable to create support ticket.";
+
 const UNKNOWN_TICKET_CREATE =
   "The ticket may have been created, but its answer couldn’t be read. Check the support tickets before you create it again.";
+
 const TICKETS_UNREAD = "The support tickets couldn’t be read.";
 const CREATES_KEY = ["admin", "support", "tickets", "create"] as const;
 const CREATE_PREFIX = "create:";
@@ -88,14 +90,18 @@ function createThing({ subject, email, queueId }: CreateAttempt) {
 function attemptOf(thing: string): CreateAttempt | null {
   if (!thing.startsWith(CREATE_PREFIX)) return null;
   let fields: unknown;
+
   try {
     fields = JSON.parse(thing.slice(CREATE_PREFIX.length));
   } catch {
     return null;
   }
+
   const parsed = createAttemptSchema.safeParse(fields);
+
   if (!parsed.success) return null;
   const [subject, email, queueId] = parsed.data;
+
   return { subject, email, queueId };
 }
 
@@ -103,6 +109,7 @@ function matchesAttempt(ticket: StoredTicket, attempt: CreateAttempt) {
   const email = (ticket.contactEmailSnapshot ?? ticket.contactEmail ?? "")
     .trim()
     .toLowerCase();
+
   return (
     ticket.subject.trim() === attempt.subject &&
     ticket.queueId === attempt.queueId &&
@@ -117,6 +124,7 @@ async function readTickets(): Promise<ReadResult<SupportTicketListAnswer>> {
       supportTicketListAnswerSchema,
       { refused: TICKETS_UNREAD, unread: TICKETS_UNREAD },
     );
+
     return { isSuccess: true, data: tickets };
   } catch {
     return { isSuccess: false };
@@ -129,6 +137,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
   const pendingActionLabelId = useId();
 
   const [error, setError] = useState<string | null>(null);
+
   const [fieldErrors, setFieldErrors] = useState<
     Partial<
       Record<
@@ -143,25 +152,32 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
       >
     >
   >({});
+
   const [createdId, setCreatedId] = useState("");
+
   const invalidProps = (field: keyof typeof fieldErrors) => ({
     "aria-invalid": Boolean(fieldErrors[field]),
     "aria-describedby": fieldErrors[field]
       ? pendingActionLabelId + "-" + field + "-error"
       : undefined,
   });
+
   const clearFieldError = (field: keyof typeof fieldErrors) =>
     setFieldErrors((previous) => ({ ...previous, [field]: undefined }));
+
   const [success, setSuccess] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
   const [found, setFound] = useState<{ ticket: StoredTicket | null } | null>(
     null,
   );
+
   const creates = useRereadAfterUnknown<SupportTicketListAnswer>(
     CREATES_KEY,
     TICKETS_READ,
     (things, tickets) => {
       const attempt = things.map(attemptOf).find((each) => each !== null);
+
       if (!attempt || !tickets) return;
       setFound({
         ticket:
@@ -169,16 +185,19 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
       });
     },
   );
+
   const createHeld = creates.unavailable;
   const submissionInFlight = useRef(false);
   const [contactValue, setContactValue] = useState<string | null>(null);
   const typingContact = contacts.length === 0 || contactValue === NEW_CONTACT;
   const [queueValue, setQueueValue] = useState<string | null>(null);
+
   const [priorityValue, setPriorityValue] =
     useState<SupportTicketPriority>("normal");
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (submissionInFlight.current || createHeld) return;
     const form = event.currentTarget;
     setError(null);
@@ -189,12 +208,15 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
     const formData = new FormData(form);
     const contactId = String(formData.get("contact") ?? "");
     const contact = contacts.find((item) => item.id === contactId);
+
     const contactName = typingContact
       ? String(formData.get("contactName") ?? "").trim()
       : (contact?.name ?? "");
+
     const contactEmail = typingContact
       ? String(formData.get("contactEmail") ?? "").trim()
       : (contact?.email ?? "");
+
     const subject = String(formData.get("subject") ?? "").trim();
     const summary = String(formData.get("summary") ?? "").trim();
     const queueId = String(formData.get("queueId") ?? "");
@@ -217,11 +239,14 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
         ? undefined
         : "Choose a priority.",
     };
+
     setFieldErrors(missing);
+
     if (Object.values(missing).some(Boolean)) return;
 
     submissionInFlight.current = true;
     setIsSubmitting(true);
+
     try {
       const ticket = await writeRoute(
         () =>
@@ -352,6 +377,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
               clearFieldError("contact");
               clearFieldError("contactName");
               clearFieldError("contactEmail");
+
               if (value !== null) setContactValue(value);
             }}
             id="support-contact"
@@ -438,6 +464,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
             value={queueValue}
             onValueChange={(value) => {
               clearFieldError("queueId");
+
               if (value !== null) setQueueValue(value);
             }}
             id="support-queue"
@@ -470,6 +497,7 @@ export function NewTicketForm({ contacts, queues }: NewTicketFormProps) {
             value={priorityValue}
             onValueChange={(value) => {
               clearFieldError("priority");
+
               if (value !== null) setPriorityValue(value);
             }}
             id="support-priority"

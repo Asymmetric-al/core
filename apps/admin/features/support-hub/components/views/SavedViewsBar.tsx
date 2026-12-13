@@ -126,13 +126,20 @@ function findActiveSavedView(
   return (
     savedViews.find((view) => {
       const filter = view.filter;
+
       if (filter.view !== state.view) return false;
+
       if (filter.layout !== state.layout) return false;
+
       if (filter.status !== state.status) return false;
+
       if (filter.q !== state.q) return false;
+
       if (filter.assignee !== state.assignee) return false;
+
       if (filter.labelSlugs.length !== state.labelSlugs.length) return false;
       const stateLabels = new Set(state.labelSlugs);
+
       return filter.labelSlugs.every((slug) => stateLabels.has(slug));
     }) ?? null
   );

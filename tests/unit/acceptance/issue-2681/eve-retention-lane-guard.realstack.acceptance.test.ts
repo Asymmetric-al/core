@@ -118,6 +118,7 @@ describe.skipIf(!ADMIN_URL)(
     async function listed(sql: string): Promise<string[]> {
       const answer = await service(sql);
       expect(answer.error).toBeNull();
+
       return (answer.rows[0]?.res as Array<{ id: string }>).map(
         (row) => row.id,
       );
@@ -151,10 +152,12 @@ describe.skipIf(!ADMIN_URL)(
       expect(await rowOf(db, "eve_audit_events", eventB)).toEqual(before);
       expect(await lifecycleOf(db, [eventB])).toEqual([]);
       const unknown = randomUUID();
+
       const viaWrapper = await service(
         "SELECT public.expire_eve_audit_event($1) AS res",
         [unknown],
       );
+
       expect(viaWrapper.error).toBeNull();
       expect(viaWrapper.rows[0]?.res).toEqual({
         outcome: "unknown_anchor",
@@ -174,10 +177,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(await rowOf(db, "eve_run_summaries", summaryB)).toEqual(before);
       const unknown = randomUUID();
+
       const viaWrapper = await service(
         "SELECT public.expire_eve_run_summary($1) AS res",
         [unknown],
       );
+
       expect(viaWrapper.rows[0]?.res).toEqual({
         outcome: "unknown_anchor",
         run_summary_id: unknown,
@@ -189,6 +194,7 @@ describe.skipIf(!ADMIN_URL)(
       const eventB = await auditEvent(db, b.tenant);
       const summaryA = await runSummary(db, a.profile);
       const summaryB = await runSummary(db, b.profile);
+
       const commands = [
         [
           "tenant_guard.expire_eve_audit_event",
@@ -203,14 +209,17 @@ describe.skipIf(!ADMIN_URL)(
           "run_summary_id",
         ],
       ] as const;
+
       const held: Record<string, string | undefined> = {};
       const mutex = new pg.Client({ connectionString: ADMIN_URL });
       await mutex.connect();
+
       try {
         await mutex.query("BEGIN");
         await mutex.query(
           "SELECT pg_advisory_xact_lock(hashtextextended('eve_retention:record_hold_expiry', 0))",
         );
+
         for (const [fn, own, foreign, key] of commands) {
           const sql = `SELECT ${fn}($1, $2) AS res`;
           await sameRefusal(sql, [a.tenant, foreign], [a.tenant, randomUUID()]);
@@ -234,12 +243,14 @@ describe.skipIf(!ADMIN_URL)(
           a.tenant,
           randomUUID(),
         ]);
+
         expect({ fn, code: free.error?.code, message: held[fn] }).toEqual({
           fn,
           code: "42501",
           message: free.error?.message,
         });
       }
+
       expect(await rowOf(db, "eve_audit_events", eventB)).toBeDefined();
       expect(await rowOf(db, "eve_run_summaries", summaryB)).toBeDefined();
       expect(
@@ -249,27 +260,33 @@ describe.skipIf(!ADMIN_URL)(
 
     it("an artifact of B cannot be claimed, released or finalized through an anchor of A, which answers for it as for an artifact that does not exist", async () => {
       const artifactB = await replayArtifact(db, b);
+
       const startedB = await replayArtifact(db, b, {
         status: "delete_pending",
         deletionStartedIn: -60,
       });
+
       const before = await rowOf(db, "eve_replay_artifacts", artifactB);
       const beforeStarted = await rowOf(db, "eve_replay_artifacts", startedB);
 
       for (const command of ["claim", "release", "finalize"] as const) {
         const fn = GUARD[command].split("(")[0];
+
         const start =
           command === "release" ? [beforeStarted?.deletion_started_at] : [];
+
         await sameRefusal(
           `SELECT ${fn}($1, $2${start.length ? ", $3::timestamptz" : ""}) AS res`,
           [a.tenant, command === "claim" ? artifactB : startedB, ...start],
           [a.tenant, randomUUID(), ...start],
         );
         const unknown = randomUUID();
+
         const viaWrapper = await service(
           `SELECT ${WRAPPERS[command].split("(")[0]}($1) AS res`,
           [unknown],
         );
+
         expect({ command, res: viaWrapper.rows[0]?.res }).toEqual({
           command,
           res: { outcome: "unknown_anchor", artifact_id: unknown },
@@ -300,7 +317,9 @@ describe.skipIf(!ADMIN_URL)(
       const due = await listed(
         "SELECT public.expired_eve_retention_records(2000) AS res",
       );
+
       expect(due).toEqual(expect.arrayContaining([eventA, summaryA]));
+
       for (const id of [eventB, summaryB, heldEventA, notYet]) {
         expect(due).not.toContain(id);
       }
@@ -343,6 +362,7 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(await rowOf(db, "eve_audit_events", eventA)).toBeUndefined();
       expect(await rowOf(db, "eve_run_summaries", summaryA)).toBeUndefined();
+
       for (const [table, id] of [
         ["eve_audit_events", eventB],
         ["eve_audit_events", heldEventA],
@@ -360,6 +380,7 @@ describe.skipIf(!ADMIN_URL)(
         summaryA,
         summaryB,
       ]);
+
       expect(rows).toEqual(
         [
           { id: eventA, type: "audit_event", category: "audit_record" },
@@ -382,17 +403,21 @@ describe.skipIf(!ADMIN_URL)(
       const artifactB = await replayArtifact(db, b);
       const heldA = await replayArtifact(db, a);
       const releasedA = await replayArtifact(db, a);
+
       const startedRecently = await replayArtifact(db, a, {
         status: "delete_pending",
         deletionStartedIn: -60,
       });
+
       await hold(db, b, "category", "replay_artifact");
       await hold(db, a, "artifact", heldA);
 
       const due = await listed(
         "SELECT public.expired_eve_replay_artifacts(500) AS res",
       );
+
       expect(due).toEqual(expect.arrayContaining([artifactA, releasedA]));
+
       for (const id of [artifactB, heldA, startedRecently]) {
         expect(due).not.toContain(id);
       }
@@ -404,6 +429,7 @@ describe.skipIf(!ADMIN_URL)(
             [id],
           )
         ).rows[0]?.res as Record<string, unknown>;
+
       const claimedA = await claim(artifactA);
       expect(claimedA).toMatchObject({
         tenant_id: a.tenant,
@@ -424,6 +450,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.finalize_eve_replay_artifact_expiry($1) AS res",
         [artifactA],
       );
+
       expect(finalized.rows[0]?.res).toMatchObject({
         tenant_id: a.tenant,
         artifact_id: artifactA,
@@ -437,10 +464,12 @@ describe.skipIf(!ADMIN_URL)(
 
       const claimedReleased = await claim(releasedA);
       expect(claimedReleased).toMatchObject({ claimed: true });
+
       const released = await service(
         "SELECT public.release_eve_replay_artifact_deletion($1, $2::timestamptz) AS res",
         [releasedA, claimedReleased.deletion_started_at],
       );
+
       expect(released.rows[0]?.res).toMatchObject({
         tenant_id: a.tenant,
         artifact_id: releasedA,
@@ -457,6 +486,7 @@ describe.skipIf(!ADMIN_URL)(
           deletion_started_at: null,
         });
       }
+
       expect(await lifecycleOf(db, [artifactA, artifactB, heldA])).toEqual([
         {
           tenant_id: a.tenant,
@@ -479,17 +509,21 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a finalize after a hold was set leaves the artifact unexpired", async () => {
       const artifact = await replayArtifact(db, a);
+
       const claimed = await service(
         "SELECT public.claim_eve_replay_artifact_expiry($1) AS res",
         [artifact],
       );
+
       expect(claimed.rows[0]?.res).toMatchObject({ claimed: true });
       await hold(db, a, "category", "replay_artifact");
+
       try {
         const finalized = await service(
           "SELECT public.finalize_eve_replay_artifact_expiry($1) AS res",
           [artifact],
         );
+
         expect(finalized.rows[0]?.res).toMatchObject({ expired: false });
         expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject(
           { status: "delete_pending" },
@@ -546,10 +580,12 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT public.expired_eve_retention_records(2000) AS res",
         ),
       ).not.toContain(held);
+
       const answer = await service(
         "SELECT public.expire_eve_run_summary($1) AS res",
         [held],
       );
+
       expect(answer.rows[0]?.res).toMatchObject({
         tenant_id: a.tenant,
         expired: false,
@@ -576,6 +612,7 @@ describe.skipIf(!ADMIN_URL)(
       const ofB = await runSummary(db, b.profile);
       const who = await laneOperatorCaller(db, a.tenant, admin.profile);
       const ctx = await humanContext(db, who);
+
       const setHold = (target: string) =>
         asHumanCommitted(
           db,
@@ -620,18 +657,22 @@ describe.skipIf(!ADMIN_URL)(
       const due = await listed(
         "SELECT public.expired_eve_retention_records(2000) AS res",
       );
+
       expect(due).not.toContain(lonelyEvent);
       expect(due).not.toContain(lonelySummary);
 
       const answer = await service(
         "SELECT public.expire_eve_unowned_retention_records(2000) AS res",
       );
+
       expect(answer.error).toBeNull();
+
       const counts = answer.rows[0]?.res as {
         auditEvents: number;
         runSummaries: number;
         referenced: number;
       };
+
       expect(Object.keys(counts).sort()).toEqual([
         "auditEvents",
         "referenced",
@@ -661,6 +702,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.expire_eve_audit_event($1) AS res",
         [cited],
       );
+
       expect(answer.error).toBeNull();
       expect(answer.rows[0]?.res).toMatchObject({
         tenant_id: a.tenant,
@@ -675,6 +717,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.expire_eve_audit_event($1) AS res",
         [next],
       );
+
       expect(after.rows[0]?.res).toMatchObject({ expired: true });
     });
 
@@ -707,6 +750,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       expect(ids).toContain(next);
+
       for (const id of [byManifest, byReview, byActivation, byClose])
         expect({ id, listed: ids.includes(id) }).toEqual({ id, listed: false });
     });
@@ -735,12 +779,15 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(await unownedLifecycleCount(db)).toBe(unowned);
       const rows = await lifecycleOf(db, [event, summary, artifact]);
+
       const owner = new Map([
         [event, a.tenant],
         [summary, b.tenant],
         [artifact, a.tenant],
       ]);
+
       expect(rows).toHaveLength(4);
+
       for (const row of rows) {
         expect({ target: row.target_id, tenant: row.tenant_id }).toEqual({
           target: row.target_id,
@@ -754,6 +801,7 @@ describe.skipIf(!ADMIN_URL)(
       const foundB = await finding(db, b);
       await recipient(db, a);
       await recipient(db, b);
+
       const enqueue = (
         findingId: string,
         channel: "email" | "discord",
@@ -779,11 +827,13 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT public.ensure_eve_notification_channels($1) AS res",
         [foundA.finding],
       );
+
       expect(ensured.error).toBeNull();
       expect(ensured.rows[0]?.res).toMatchObject({
         tenant_id: a.tenant,
         finding_id: foundA.finding,
       });
+
       const policyVersion = Number(
         (
           await db.query(
@@ -792,6 +842,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].policy_version,
       );
+
       const channelRows = (
         await db.query(
           `SELECT tenant_id, channel, enabled, paused, minimum_severity, rich_detail_enabled,
@@ -802,6 +853,7 @@ describe.skipIf(!ADMIN_URL)(
           [[a.tenant, b.tenant]],
         )
       ).rows;
+
       expect(channelRows).toEqual(
         [
           ["discord", "high", "discord:ops-primary", 3_600],
@@ -844,12 +896,14 @@ describe.skipIf(!ADMIN_URL)(
       const seed = randomUUID();
       const first = await enqueue(foundA.finding, "discord", null, seed);
       expect(first.error).toBeNull();
+
       const created = first.rows[0]?.res as {
         tenant_id: string;
         finding_id: string;
         created: boolean;
         notification_id: string;
       };
+
       expect(created).toMatchObject({
         tenant_id: a.tenant,
         finding_id: foundA.finding,
@@ -862,6 +916,7 @@ describe.skipIf(!ADMIN_URL)(
         finding_id: foundA.finding,
         status: "pending",
       });
+
       const deadline = Number(
         (
           await db.query(
@@ -870,8 +925,10 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].s,
       );
+
       expect(deadline).toBeGreaterThan(21_500);
       expect(deadline).toBeLessThanOrEqual(21_600);
+
       for (const seconds of [0, 86_401]) {
         const refused = await service(
           `SELECT public.enqueue_eve_notification_record($1, 'discord', 'discord:ops-primary', NULL, $2::jsonb, $3, $4, ${seconds}) AS res`,
@@ -882,11 +939,13 @@ describe.skipIf(!ADMIN_URL)(
             `eve-notification/${dedupeFor(`bounds-${seconds}`)}`,
           ],
         );
+
         expect({ seconds, code: refused.error?.code }).toEqual({
           seconds,
           code: "22023",
         });
       }
+
       const again = await enqueue(foundA.finding, "discord", null, seed);
       expect(again.rows[0]?.res).toMatchObject({
         created: false,
@@ -902,21 +961,26 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].n,
         );
+
       const inB = await recordsOf(b.tenant);
+
       const foreignRecipient = await enqueue(
         foundA.finding,
         "email",
         b.profile,
         randomUUID(),
       );
+
       expect(foreignRecipient.error?.code).toBe("42501");
       expect(await recordsOf(b.tenant)).toBe(inB);
+
       const ownRecipient = await enqueue(
         foundA.finding,
         "email",
         a.profile,
         randomUUID(),
       );
+
       expect(ownRecipient.rows[0]?.res).toMatchObject({
         tenant_id: a.tenant,
         created: true,
@@ -962,6 +1026,7 @@ describe.skipIf(!ADMIN_URL)(
           "eve-notification/direct",
         ],
       );
+
       expect(direct.error?.code).toBe("42501");
     });
 
@@ -969,6 +1034,7 @@ describe.skipIf(!ADMIN_URL)(
       const c = await retentionOrg(db, "Retention channels");
       orgs.push(c);
       const foundC = await finding(db, c);
+
       const channelsOf = async (tenant: string) =>
         Number(
           (
@@ -987,10 +1053,12 @@ describe.skipIf(!ADMIN_URL)(
 
       expect(await channelsOf(c.tenant)).toBe(0);
       const unknown = randomUUID();
+
       const viaWrapper = await service(
         "SELECT public.ensure_eve_notification_channels($1) AS res",
         [unknown],
       );
+
       expect(viaWrapper.error).toBeNull();
       expect(viaWrapper.rows[0]?.res).toEqual({
         outcome: "unknown_anchor",
@@ -1012,6 +1080,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(await rowOf(db, "eve_run_summaries", named)).toMatchObject({
         tenant_id: a.tenant,
       });
+
       for (const tenant of [b.tenant, null]) {
         await db.query(
           "UPDATE public.eve_run_summaries SET tenant_id = $2 WHERE id = $1",
@@ -1034,12 +1103,14 @@ describe.skipIf(!ADMIN_URL)(
         initiated_by_profile_id: null,
         tenant_id: gone.tenant,
       });
+
       const refused = await db
         .query("DELETE FROM public.tenants WHERE id = $1", [gone.tenant])
         .then(
           () => null,
           (error: { code?: string; constraint?: string }) => error,
         );
+
       expect(refused).toMatchObject({
         code: "23503",
         constraint: "eve_run_summaries_tenant_id_fkey",
@@ -1067,6 +1138,7 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, $2, 'staff', 'finance', true, true)`,
         [a.profile, b.tenant],
       );
+
       try {
         const chosenB = randomUUID();
         straySummaries.push(chosenB);
@@ -1090,11 +1162,13 @@ describe.skipIf(!ADMIN_URL)(
            VALUES ($1, 'retention_lane.multi_member_unauth', 'allowed', 'governance_allowed', 'completed', $2, $3)`,
           [unauthorizedC, a.profile, multiOrg.tenant],
         );
+
         const derivedUnauth = await rowOf(
           db,
           "eve_run_summaries",
           unauthorizedC,
         );
+
         expect([a.tenant, b.tenant]).toContain(derivedUnauth?.tenant_id);
         expect(derivedUnauth?.tenant_id).not.toBe(multiOrg.tenant);
       } finally {
@@ -1113,12 +1187,14 @@ describe.skipIf(!ADMIN_URL)(
       straySummaries.push(gaining);
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
+
       try {
         await holder.query("BEGIN");
         await holder.query(
           "UPDATE public.eve_run_summaries SET initiated_by_profile_id = $2 WHERE id = $1",
           [gaining, a.profile],
         );
+
         const answer = await Promise.race([
           service(
             "SELECT public.expire_eve_unowned_retention_records(2000) AS res",
@@ -1127,16 +1203,20 @@ describe.skipIf(!ADMIN_URL)(
             setTimeout(() => resolve("waited"), 4_000),
           ),
         ]);
+
         expect(answer).not.toBe("waited");
+
         const counts = (
           answer as { rows: Array<{ res: Record<string, number> }> }
         ).rows[0]!.res;
+
         expect(counts.referenced).toBeGreaterThanOrEqual(1);
         await holder.query("COMMIT");
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
       }
+
       expect(await rowOf(db, "eve_audit_events", cited)).toBeDefined();
       expect(await rowOf(db, "eve_run_summaries", gaining)).toMatchObject({
         tenant_id: a.tenant,
@@ -1148,6 +1228,7 @@ describe.skipIf(!ADMIN_URL)(
       straySummaries.push(gained);
       const owner = new pg.Client({ connectionString: ADMIN_URL });
       await owner.connect();
+
       try {
         await owner.query("BEGIN");
         await owner.query(
@@ -1178,14 +1259,18 @@ describe.skipIf(!ADMIN_URL)(
       const c = await retentionOrg(db, "Retention backlog");
       const d = await retentionOrg(db, "Retention waiting");
       orgs.push(c, d);
+
       const olderC = [
         await auditEvent(db, c.tenant, { expiresIn: -30 * 86_400 }),
         await auditEvent(db, c.tenant, { expiresIn: -29 * 86_400 }),
       ];
+
       const newerD = await auditEvent(db, d.tenant, { expiresIn: -60 });
+
       const records = await listed(
         "SELECT public.expired_eve_retention_records(2000) AS res",
       );
+
       expect(records).toEqual(expect.arrayContaining([...olderC, newerD]));
       expect(records.indexOf(olderC[0]!)).toBeLessThan(
         records.indexOf(olderC[1]!),
@@ -1196,10 +1281,13 @@ describe.skipIf(!ADMIN_URL)(
         await replayArtifact(db, c, { expiresIn: -30 * 86_400 }),
         await replayArtifact(db, c, { expiresIn: -29 * 86_400 }),
       ];
+
       const newerArtifact = await replayArtifact(db, d, { expiresIn: -60 });
+
       const artifacts = await listed(
         "SELECT public.expired_eve_replay_artifacts(500) AS res",
       );
+
       expect(artifacts).toEqual(
         expect.arrayContaining([...olderArtifacts, newerArtifact]),
       );
@@ -1214,6 +1302,7 @@ describe.skipIf(!ADMIN_URL)(
       const artifact = await replayArtifact(db, a);
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
+
       try {
         await holder.query("BEGIN");
         await holder.query(
@@ -1228,6 +1317,7 @@ describe.skipIf(!ADMIN_URL)(
           "SELECT 1 FROM public.eve_replay_artifacts WHERE id = $1 FOR UPDATE",
           [artifact],
         );
+
         for (const [sql, id, busy] of [
           [
             "SELECT public.expire_eve_audit_event($1) AS res",
@@ -1251,6 +1341,7 @@ describe.skipIf(!ADMIN_URL)(
               setTimeout(() => resolve("waited"), 4_000),
             ),
           ]);
+
           expect({ sql, waited: answer === "waited" }).toEqual({
             sql,
             waited: false,
@@ -1263,6 +1354,7 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("ROLLBACK").catch(() => undefined);
         await holder.end();
       }
+
       expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
       expect(await rowOf(db, "eve_run_summaries", summary)).toBeDefined();
       expect(await rowOf(db, "eve_replay_artifacts", artifact)).toMatchObject({
@@ -1279,6 +1371,7 @@ describe.skipIf(!ADMIN_URL)(
       const caller = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
       await caller.connect();
+
       try {
         await holder.query("BEGIN");
         await asHumanInTx(
@@ -1288,6 +1381,7 @@ describe.skipIf(!ADMIN_URL)(
              'audit_record', 'Kept while expiring')`,
         );
         let settled = false;
+
         const expiring = asRole(
           caller,
           "service_role",
@@ -1296,6 +1390,7 @@ describe.skipIf(!ADMIN_URL)(
         ).finally(() => {
           settled = true;
         });
+
         expect(
           await untilLockWait(db, "expire_eve_audit_event", () => settled),
         ).toBe(true);
@@ -1325,24 +1420,31 @@ describe.skipIf(!ADMIN_URL)(
         status: "delete_pending",
         deletionStartedIn: -20 * 60,
       });
+
       const recent = await replayArtifact(db, a, {
         status: "delete_pending",
         deletionStartedIn: -5 * 60,
       });
+
       const due = await listed(
         "SELECT public.expired_eve_replay_artifacts(500) AS res",
       );
+
       expect(due).toContain(died);
       expect(due).not.toContain(recent);
+
       const claimed = await service(
         "SELECT public.claim_eve_replay_artifact_expiry($1) AS res",
         [died],
       );
+
       expect(claimed.rows[0]?.res).toMatchObject({ claimed: true });
+
       const finalized = await service(
         "SELECT public.finalize_eve_replay_artifact_expiry($1) AS res",
         [died],
       );
+
       expect(finalized.rows[0]?.res).toMatchObject({ expired: true });
       expect(await rowOf(db, "eve_replay_artifacts", recent)).toMatchObject({
         status: "delete_pending",
@@ -1368,6 +1470,7 @@ describe.skipIf(!ADMIN_URL)(
           ORDER BY s.sig`,
         [LANE],
       );
+
       expect(catalog.rows).toEqual(
         [...LANE].sort().map((sig) => ({
           sig,
@@ -1380,6 +1483,7 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const event = await auditEvent(db, a.tenant);
+
       const calls: Array<[string, unknown[]]> = [
         ["SELECT public.expire_eve_audit_event($1)", [event]],
         ["SELECT public.expire_eve_run_summary($1)", [randomUUID()]],
@@ -1440,9 +1544,11 @@ describe.skipIf(!ADMIN_URL)(
           ],
         ],
       ];
+
       expect(
         calls.map(([call]) => /^SELECT ([\w.]+)\(/u.exec(call)?.[1]).sort(),
       ).toEqual(LANE.map((sig) => sig.slice(0, sig.indexOf("("))).sort());
+
       for (const role of ["anon", "authenticated"] as const) {
         for (const [call, params] of calls) {
           const answer = await asRole(db, role, call, params);
@@ -1453,6 +1559,7 @@ describe.skipIf(!ADMIN_URL)(
           });
         }
       }
+
       expect(await rowOf(db, "eve_audit_events", event)).toBeDefined();
     });
 
@@ -1475,6 +1582,7 @@ describe.skipIf(!ADMIN_URL)(
         result: string;
         names: string[];
       }>;
+
       expect(
         rows.map(({ sig, owner, definer, config, result }) => ({
           sig,
@@ -1492,6 +1600,7 @@ describe.skipIf(!ADMIN_URL)(
           result: "jsonb",
         })),
       );
+
       for (const row of rows.filter((r) => r.sig.startsWith("public."))) {
         expect({
           sig: row.sig,
@@ -1503,6 +1612,7 @@ describe.skipIf(!ADMIN_URL)(
         "SELECT s.sig, to_regprocedure(s.sig) IS NULL AS gone FROM unnest($1::text[]) AS s(sig) ORDER BY s.sig",
         [RETIRED],
       );
+
       expect(retired.rows).toEqual(
         [...RETIRED].sort().map((sig) => ({ sig, gone: true })),
       );

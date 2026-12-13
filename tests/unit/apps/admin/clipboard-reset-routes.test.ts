@@ -7,6 +7,7 @@ const shared = vi.hoisted(() => ({
 async function sharedAnswer(request: Request, location: string) {
   const { NextResponse } = await import("next/server");
   shared.requests.push(request);
+
   return new NextResponse(null, {
     status: 307,
     headers: { Location: location },
@@ -27,6 +28,7 @@ vi.mock("@asym/api/auth/demo-account", () => ({
   POST: async (request: Request) => {
     const { NextResponse } = await import("next/server");
     shared.requests.push(request);
+
     return NextResponse.json({ ok: true, role: "admin" });
   },
 }));
@@ -34,6 +36,7 @@ vi.mock("@asym/api/auth/demo-account", () => ({
 vi.mock("@asym/api/auth/sign-in", () => ({
   POST: async (request: Request) => {
     const { NextResponse } = await import("next/server");
+
     return request.headers.get("x-test-outcome") === "refused"
       ? NextResponse.json(
           { ok: false, code: "SIGN_IN_REFUSED" },
@@ -47,6 +50,7 @@ vi.mock("@asym/api/auth/signout", () => ({
   POST: async (request: Request) => {
     const { NextResponse } = await import("next/server");
     shared.requests.push(request);
+
     return NextResponse.json({ ok: true });
   },
 }));
@@ -55,6 +59,7 @@ vi.mock("@asym/api/invitations/accept", () => ({
   POST: async (request: Request) => {
     const { NextResponse } = await import("next/server");
     shared.requests.push(request);
+
     return NextResponse.json({ destination: "/web-studio" });
   },
 }));
@@ -110,6 +115,7 @@ describe("each way into or out of a session marks the browser, with no identifie
         string,
         (request: Request) => Promise<Response>
       >;
+
       const request = new Request(url, { method });
       const shareable = await route[method]!(request);
       expect(shared.requests).toEqual([request]);
@@ -125,16 +131,20 @@ describe("each way into or out of a session marks the browser, with no identifie
   it("marks a sign-in through Core only when it signs someone in, so a refusal answers exactly as the other apps' do (N4 fix round, Y9)", async () => {
     const { POST } =
       await import("../../../../apps/admin/app/api/auth/sign-in/route");
+
     const signedIn = await POST(
       new Request("https://admin.test/api/auth/sign-in", { method: "POST" }),
     );
+
     expect(markOf(signedIn)).toHaveLength(1);
+
     const refused = await POST(
       new Request("https://admin.test/api/auth/sign-in", {
         method: "POST",
         headers: { "x-test-outcome": "refused" },
       }),
     );
+
     expect(refused.status).toBe(401);
     expect(markOf(refused)).toEqual([]);
   });
@@ -142,9 +152,11 @@ describe("each way into or out of a session marks the browser, with no identifie
   it("keeps the shared callbacks' redirects", async () => {
     const callback =
       await import("../../../../apps/admin/app/auth/callback/route");
+
     const answer = await callback.GET(
       new Request("https://admin.test/auth/callback?code=c"),
     );
+
     expect(answer.status).toBe(307);
     expect(answer.headers.get("location")).toBe(
       "/00000000-0000-0000-0000-000000000001",
@@ -154,6 +166,7 @@ describe("each way into or out of a session marks the browser, with no identifie
   it("leaves the demo account's availability check unmarked: it signs nobody in", async () => {
     const demo =
       await import("../../../../apps/admin/app/api/auth/demo-account/route");
+
     expect(markOf(await demo.GET())).toEqual([]);
   });
 });

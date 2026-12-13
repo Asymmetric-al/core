@@ -100,9 +100,11 @@ async function runCareAction(
   try {
     await action();
     toast.success(success);
+
     return true;
   } catch {
     toast.error(failure);
+
     return false;
   }
 }
@@ -157,6 +159,7 @@ function ProfileCard({
   children: ReactNode;
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId}>
       <Card>
@@ -197,10 +200,12 @@ function decodeHtmlEntities(value: string): string {
     (entity, code: string) => {
       if (!code.startsWith("#"))
         return HTML_ENTITIES[code.toLowerCase()] ?? entity;
+
       const point =
         code[1]?.toLowerCase() === "x"
           ? parseInt(code.slice(2), 16)
           : Number(code.slice(1));
+
       return point > 0 && point <= 0x10ffff
         ? String.fromCodePoint(point)
         : "\uFFFD";
@@ -213,12 +218,15 @@ const HTML_IMG_SRC_PATTERN =
 
 function hasCustodyImageHtml(value: string): boolean {
   if (!value || isRichText(value)) return false;
+
   for (const match of value.matchAll(HTML_IMG_SRC_PATTERN)) {
     const rawSrc = match[1] ?? match[2];
+
     if (rawSrc && custodyImageSource(decodeHtmlEntities(rawSrc)) !== null) {
       return true;
     }
   }
+
   return false;
 }
 
@@ -226,11 +234,13 @@ function hasCustodyImageNode(node: CareContentNode): boolean {
   if (node.type === "image" && custodyImageSource(node.attrs?.src) !== null) {
     return true;
   }
+
   return (node.content ?? []).some(hasCustodyImageNode);
 }
 
 function hasCustodyImage(value: string): boolean {
   if (!value) return false;
+
   if (isRichText(value)) {
     try {
       return hasCustodyImageNode(JSON.parse(value) as CareContentNode);
@@ -238,6 +248,7 @@ function hasCustodyImage(value: string): boolean {
       return false;
     }
   }
+
   return hasCustodyImageHtml(value);
 }
 
@@ -250,6 +261,7 @@ function plainText(value: string) {
       )
     )
       return value;
+
     const text = extractPlainText(
       value
         .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "")
@@ -258,16 +270,21 @@ function plainText(value: string) {
           "\n",
         ),
     );
+
     return decodeHtmlEntities(text).trim();
   }
+
   const readNode = (node: CareContentNode): string => {
     if (node.type === "text") return node.text ?? "";
+
     if (node.type === "hardBreak") return "\n";
     const text = (node.content ?? []).map(readNode).join("");
+
     return ["paragraph", "heading", "listItem"].includes(node.type ?? "")
       ? `${text}\n`
       : text;
   };
+
   try {
     return readNode(JSON.parse(value)).trim();
   } catch {
@@ -286,6 +303,7 @@ const ENTRY_DATE_OPTIONS: Intl.DateTimeFormatOptions = {
 
 function useEntryDate() {
   const { formatDateTime } = useLocaleFormat();
+
   return (value: string) => formatDateTime(value, ENTRY_DATE_OPTIONS);
 }
 
@@ -300,9 +318,11 @@ function ActivityTimeline({
   rich?: boolean;
 }) {
   const entryDate = useEntryDate();
+
   if (activities.length === 0) {
     return <p className="text-sm text-muted-foreground">{emptyText}</p>;
   }
+
   return (
     <ol className="flex flex-col gap-4">
       {[...activities]
@@ -372,6 +392,7 @@ function OverviewTab({
               >
             ).map((key) => {
               const value = personnel.healthSignals[key];
+
               return (
                 <li key={key} className="flex flex-col gap-1.5">
                   <div className="flex items-center justify-between text-sm">
@@ -475,6 +496,7 @@ function CareThreadTab({
                 onClick={async () => {
                   if (createThreadPost.isPending || isPostContentEmpty(draft))
                     return;
+
                   const posted = await runCareAction(
                     () =>
                       createThreadPost.mutateAsync({
@@ -486,6 +508,7 @@ function CareThreadTab({
                       failure: "The update could not be posted. Try again.",
                     },
                   );
+
                   if (posted) setDraft("");
                 }}
               >
@@ -505,6 +528,7 @@ const RHYTHM_ACTIVITY_LABELS = {
   "In-Person Visit": "In-person visit",
   "Pastoral Note": "Pastoral note",
 } as const;
+
 type RhythmActivity = keyof typeof RHYTHM_ACTIVITY_LABELS;
 
 function CareRhythmForm({
@@ -515,19 +539,25 @@ function CareRhythmForm({
   requirements: MemberCareRequirement[];
 }) {
   const fieldId = useId();
+
   const initial = requirements.find(
     (requirement) => requirement.activityType === "Check-in",
   );
+
   const [activity, setActivity] = useState<RhythmActivity>("Check-in");
+
   const [days, setDays] = useState(
     String(initial?.intervalDays ?? CHECK_IN_INTERVAL_DAYS),
   );
+
   const [note, setNote] = useState(initial?.notes ?? "");
   const [daysChecked, setDaysChecked] = useState(false);
   const daysRef = useRef<HTMLInputElement>(null);
+
   const existing = requirements.find(
     (requirement) => requirement.activityType === activity,
   );
+
   const upsertRequirement = useUpsertCareRequirement();
   const interval = Number(days);
   const valid = Number.isInteger(interval) && interval > 0;
@@ -539,13 +569,18 @@ function CareRhythmForm({
       className="flex flex-col gap-3"
       onSubmit={async (event) => {
         event.preventDefault();
+
         if (upsertRequirement.isPending) return;
+
         if (!valid) {
           setDaysChecked(true);
           daysRef.current?.focus();
+
           return;
         }
+
         const trimmed = note.trim();
+
         const saved = await runCareAction(
           () =>
             upsertRequirement.mutateAsync({
@@ -560,6 +595,7 @@ function CareRhythmForm({
             failure: "The contact schedule could not be saved. Try again.",
           },
         );
+
         if (!saved) return;
       }}
     >
@@ -586,9 +622,11 @@ function CareRhythmForm({
             onValueChange={(value) => {
               if (!value) return;
               setActivity(value);
+
               const saved = requirements.find(
                 (requirement) => requirement.activityType === value,
               );
+
               setDays(String(saved?.intervalDays ?? CHECK_IN_INTERVAL_DAYS));
               setNote(saved?.notes ?? "");
             }}
@@ -678,6 +716,7 @@ function CarePlanTab({
   const [datePickerOpen, setDatePickerOpen] = useState(false);
   const upsertCareGoal = useCreateOrUpdateCareGoal();
   const { formatDate } = useLocaleFormat();
+
   return (
     <TabsContent value="care-plan">
       <ProfileCard
@@ -761,7 +800,9 @@ function CarePlanTab({
             className="flex flex-col gap-3"
             onSubmit={async (event) => {
               event.preventDefault();
+
               if (!goal.trim() || upsertCareGoal.isPending) return;
+
               const saved = await runCareAction(
                 () =>
                   upsertCareGoal.mutateAsync({
@@ -777,6 +818,7 @@ function CarePlanTab({
                   failure: "The goal could not be saved. Try again.",
                 },
               );
+
               if (saved) {
                 setGoal("");
                 setTargetDate(undefined);
@@ -970,6 +1012,7 @@ function PrivateNotesTab({
                 onClick={async () => {
                   if (createPrivateNote.isPending || isPostContentEmpty(draft))
                     return;
+
                   const saved = await runCareAction(
                     () =>
                       createPrivateNote.mutateAsync({
@@ -981,6 +1024,7 @@ function PrivateNotesTab({
                       failure: "The note could not be saved. Try again.",
                     },
                   );
+
                   if (saved) setDraft("");
                 }}
               >
@@ -1016,6 +1060,7 @@ export function PersonnelProfile({
   requirements = [],
 }: PersonnelProfileProps) {
   const [tab, setTab] = useState<ProfileTab>("overview");
+
   return (
     <Tabs
       value={tab}

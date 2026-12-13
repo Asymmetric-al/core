@@ -44,6 +44,7 @@ vi.mock("@supabase/ssr", () => ({
     auth: {
       getUser: async () => {
         state.sessionReads += 1;
+
         return { data: { user: null } };
       },
       signOut: async () => ({ error: null }),
@@ -60,14 +61,17 @@ vi.mock("@supabase/supabase-js", () => ({
     rpc: (fn: string, args: { p_host: string }) => {
       if (fn === "admit_public_media") {
         state.mediaAdmissions.push(args.p_host);
+
         return {
           abortSignal: () => Promise.resolve({ data: [], error: null }),
         };
       }
+
       if (fn !== "resolve_verified_host" && fn !== "admit_public_request_v2")
         throw new Error(fn);
       state.lookups.push(args.p_host);
       const answer = state.answer(args.p_host, state.lookups.length);
+
       return { abortSignal: () => Promise.resolve(answer) };
     },
   }),
@@ -80,14 +84,17 @@ vi.mock(
       await importOriginal<
         typeof import("../../../packages/api/src/shared/request-session-client")
       >();
+
     return {
       ...original,
       createRequestSessionClient: async (request: Request) => {
         state.handlerAuthorization.push(request.headers.get("authorization"));
+
         return {
           auth: {
             getUser: async (token?: string) => {
               state.handlerTokens.push(token ?? null);
+
               return token === MEMBER_BEARER
                 ? { data: { user: { id: "member" } }, error: null }
                 : { data: { user: null }, error: null };
@@ -111,12 +118,15 @@ const { GET: mediaGet } = await import("@asym/api/media/route");
 function handlerRequest(sent: NextRequest, proxied: Response): NextRequest {
   const listed = proxied.headers.get("x-middleware-override-headers");
   const headers = new Headers(listed === null ? sent.headers : undefined);
+
   if (listed !== null) {
     for (const name of listed.split(",").map((entry) => entry.trim())) {
       const value = proxied.headers.get(`x-middleware-request-${name}`);
+
       if (name && value !== null) headers.set(name, value);
     }
   }
+
   return new NextRequest(sent.url, { headers });
 }
 
@@ -127,6 +137,7 @@ async function throughTheDonorApp(
   const sent = donorRequest(host, `/api/media/${assetId}${query}`, {
     headers,
   });
+
   const proxied = await donor.proxy(sent);
   expect(proxied.headers.get("x-middleware-next")).toBe("1");
   expect(proxied.headers.get("x-robots-tag")).toBeNull();
@@ -135,9 +146,11 @@ async function throughTheDonorApp(
     authorization: handled.headers.get("authorization"),
     cookie: handled.headers.get("cookie"),
   });
+
   const answered = await mediaGet(handled, {
     params: Promise.resolve({ assetId }),
   });
+
   return {
     status: answered.status,
     cacheControl: answered.headers.get("cache-control"),
@@ -182,10 +195,12 @@ describe.each(["off", "on"] as const)(
 
     it("the media handler answers a valid bearer and a session cookie exactly as it answers a caller with none", async () => {
       const none = await throughTheDonorApp({});
+
       const credentialed = await throughTheDonorApp({
         authorization: `Bearer ${MEMBER_BEARER}`,
         cookie: "sb-example-auth-token=member; consent=yes",
       });
+
       expect(credentialed).toEqual(none);
       expect(none.status).toBe(404);
       expect(state.handlerAuthorization).toEqual([]);
@@ -200,6 +215,7 @@ describe.each(["off", "on"] as const)(
     it("with public releases off, every media request is the route's own 404 even while the name lookup is down: the proxy looks nothing up (N1)", async () => {
       vi.stubEnv("PUBLIC_RELEASES_ENABLED", "false");
       state.answer = () => ({ data: null, error: { message: "down" } });
+
       for (const request of [
         {},
         { assetId: "not-a-uuid" },
@@ -211,6 +227,7 @@ describe.each(["off", "on"] as const)(
           JSON.stringify(request),
         ).toEqual(ROUTE_REFUSAL);
       }
+
       expect(state.lookups).toEqual([]);
       expect(state.mediaAdmissions).toEqual([]);
     });
@@ -218,6 +235,7 @@ describe.each(["off", "on"] as const)(
     it("with public releases on, a malformed request is refused by the route before any lookup, and a refused name gets the route's own refusal, not the proxy's (N1)", async () => {
       vi.stubEnv("PUBLIC_RELEASES_ENABLED", "true");
       state.answer = () => ({ data: null, error: { message: "down" } });
+
       for (const request of [
         { assetId: "not-a-uuid" },
         { query: "?variant=original" },
@@ -227,6 +245,7 @@ describe.each(["off", "on"] as const)(
           JSON.stringify(request),
         ).toEqual(ROUTE_REFUSAL);
       }
+
       expect(state.mediaAdmissions).toEqual([]);
 
       state.answer = () => ({ data: [], error: null });

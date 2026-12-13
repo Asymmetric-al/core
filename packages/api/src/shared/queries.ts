@@ -34,6 +34,7 @@ export async function findProfileById(
   ) {
     return NOT_A_MEMBER;
   }
+
   return supabase.from("profiles").select("*").eq("id", profileId).single();
 }
 
@@ -64,10 +65,13 @@ export async function findOwnDonor<Row = { id: string }>(
     .eq("tenant_id", person.tenantId)
     .eq("user_id", person.userId)
     .maybeSingle();
+
   if (linkError) {
     throw new Error(linkError.message || "Failed to read the account link.");
   }
+
   const partyId = (link as { party_id?: string | null } | null)?.party_id;
+
   if (!partyId) return { status: "none" };
 
   const { data: donors, error: donorsError } = await supabase
@@ -76,12 +80,17 @@ export async function findOwnDonor<Row = { id: string }>(
     .eq("tenant_id", person.tenantId)
     .eq("party_id", partyId)
     .limit(2);
+
   if (donorsError) {
     throw new Error(donorsError.message || "Failed to read the donor record.");
   }
+
   const rows = (donors ?? []) as unknown as Row[];
+
   if (rows.length === 0) return { status: "none" };
+
   if (rows.length > 1) return { status: "multiple" };
+
   return { status: "found", donor: rows[0]! };
 }
 
@@ -102,6 +111,7 @@ export async function accountLinksOf(
 ): Promise<AccountLinkRow[]> {
   const unique = [...new Set([...ids].filter(Boolean))];
   const rows: AccountLinkRow[] = [];
+
   for (let offset = 0; offset < unique.length; offset += ACCOUNT_LINK_CHUNK) {
     const { data, error } = await supabase
       .from("account_links")
@@ -109,11 +119,14 @@ export async function accountLinksOf(
       .eq("tenant_id", tenantId)
       .in(column, unique.slice(offset, offset + ACCOUNT_LINK_CHUNK))
       .order("user_id", { ascending: true });
+
     if (error) {
       throw new Error(`Failed to load account links: ${error.message}`);
     }
+
     rows.push(...((data ?? []) as AccountLinkRow[]));
   }
+
   return rows;
 }
 
@@ -123,6 +136,7 @@ export async function linkedLoginsByParty(
   partyIds: Iterable<string>,
 ): Promise<Map<string, string>> {
   const linked = new Map<string, string[]>();
+
   for (const link of await accountLinksOf(
     supabase,
     tenantId,
@@ -134,10 +148,13 @@ export async function linkedLoginsByParty(
       link.user_id,
     ]);
   }
+
   const logins = new Map<string, string>();
+
   for (const [party, users] of linked) {
     if (users.length === 1) logins.set(party, users[0]!);
   }
+
   return logins;
 }
 
@@ -162,12 +179,16 @@ export async function missionariesWithLoginProfiles(
     .select("id, party_id")
     .eq("tenant_id", tenantId)
     .in("id", missionaryIds);
+
   if (workers.error) return { data: [], error: workers.error };
+
   const rows = (workers.data ?? []) as {
     id: string;
     party_id: string | null;
   }[];
+
   let loginByParty: Map<string, string>;
+
   try {
     loginByParty = await linkedLoginsByParty(
       supabase,
@@ -177,7 +198,9 @@ export async function missionariesWithLoginProfiles(
   } catch (error) {
     return { data: [], error: { message: (error as Error).message } };
   }
+
   const loginIds = [...new Set(loginByParty.values())];
+
   const profiles =
     loginIds.length > 0
       ? await supabase
@@ -185,16 +208,20 @@ export async function missionariesWithLoginProfiles(
           .select("id, display_name, full_name, first_name, last_name, email")
           .in("id", loginIds)
       : { data: [], error: null };
+
   if (profiles.error) return { data: [], error: profiles.error };
+
   const byId = new Map(
     ((profiles.data ?? []) as (LoginProfileLabel & { id: string })[]).map(
       (profile) => [profile.id, profile],
     ),
   );
+
   return {
     data: rows.map((row) => {
       const login = row.party_id ? loginByParty.get(row.party_id) : undefined;
       const profile = login ? byId.get(login) : undefined;
+
       return {
         id: row.id,
         profile: profile

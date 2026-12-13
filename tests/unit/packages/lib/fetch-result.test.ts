@@ -43,6 +43,7 @@ describe("fetchResult", () => {
     const result = await fetchResult("/api/things");
 
     expect(result.ok).toBe(false);
+
     if (result.ok) throw new Error("expected failure");
     expect(result.error).toMatchObject({
       kind: "http",
@@ -60,6 +61,7 @@ describe("fetchResult", () => {
     const result = await fetchResult("/api/things");
 
     expect(result.ok).toBe(false);
+
     if (result.ok) throw new Error("expected failure");
     expect(result.error).toMatchObject({
       kind: "http",
@@ -103,6 +105,7 @@ describe("fetchJsonResult", () => {
     const result = await fetchJsonResult("/api/posts");
 
     expect(result.ok).toBe(false);
+
     if (result.ok) throw new Error("expected failure");
     expect(result.error.kind).toBe("parse");
     expect(result.error.message).toContain("/api/posts");
@@ -114,6 +117,7 @@ describe("fetchJsonResult", () => {
     const result = await fetchJsonResult("/api/posts");
 
     expect(result.ok).toBe(false);
+
     if (result.ok) throw new Error("expected failure");
     expect(result.error).toMatchObject({
       kind: "http",
@@ -128,6 +132,7 @@ describe("fetchJsonResult", () => {
     const result = await fetchJsonResult("/api/posts");
 
     expect(result.ok).toBe(false);
+
     if (result.ok) throw new Error("expected failure");
     expect(result.error.message).toBe("Request failed with status 503");
   });

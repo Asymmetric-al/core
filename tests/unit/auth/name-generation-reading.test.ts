@@ -27,10 +27,12 @@ const api = requestHeaders as unknown as {
 
 function raw(value: string | null) {
   let reads = 0;
+
   return {
     headers: {
       get: (name: string) => {
         reads += 1;
+
         return name === NAME_GENERATION ? value : null;
       },
     },
@@ -44,6 +46,7 @@ function on(basePath: string) {
 }
 
 beforeEach(() => on("/admin"));
+
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the two generation headers", () => {

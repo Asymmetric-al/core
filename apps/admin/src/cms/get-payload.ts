@@ -30,6 +30,7 @@ function isDnsLookupFailure(error: unknown) {
 
   const code =
     "code" in error && typeof error.code === "string" ? error.code : null;
+
   const message =
     error instanceof Error
       ? error.message

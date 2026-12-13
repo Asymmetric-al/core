@@ -133,6 +133,7 @@ describe("capability holders, derived from the accepted text rather than the bun
           ...held("staff", subrole, flag),
         ]),
       );
+
       const shared = memberRoles().flatMap((role) =>
         [false, true].flatMap((flag) =>
           [...held(role, null, flag)].filter((capability) =>
@@ -140,6 +141,7 @@ describe("capability holders, derived from the accepted text rather than the bun
           ),
         ),
       );
+
       expect(shared).toEqual([]);
     });
   });

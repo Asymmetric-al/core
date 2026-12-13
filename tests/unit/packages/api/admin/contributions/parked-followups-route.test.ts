@@ -1,20 +1,27 @@
 import { NextRequest } from "next/server";
 import { expect, it, vi } from "vitest";
+
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
+
 vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
   withOperation:
     (handler: (ctx: unknown) => Promise<Response>) => (request: Request) =>
       handler({ request, requestId: "parked", sessionClient: { rpc } }),
 }));
+
 import {
   parkedGET,
   parkedPOST,
 } from "../../../../../../packages/api/src/admin/contribution-operations/parked";
+
 const endpoint = "http://localhost/api/admin/contribution-operations/parked";
+
 const id = "00000000-0000-4000-8000-000000000001",
   event = "00000000-0000-4000-8000-000000000002";
+
 it("passes the decision and bounded directory candidates through the staff session", async () => {
   rpc.mockResolvedValueOnce({ data: [id], error: null });
+
   const res = await parkedGET(
     new NextRequest(
       endpoint +
@@ -29,6 +36,7 @@ it("passes the decision and bounded directory candidates through the staff sessi
         }),
     ),
   );
+
   expect(await res.json()).toEqual([id]);
   expect(rpc).toHaveBeenLastCalledWith("parked_allocation_destinations", {
     p_kind: "operation",
@@ -39,6 +47,7 @@ it("passes the decision and bounded directory candidates through the staff sessi
     p_candidates: [id],
   });
 });
+
 it.each([
   ["PARKED_GENERATION_CHANGED", "Item changed"],
   ["PARKED_GENERATION_CHANGED", "Item already decided"],
@@ -51,6 +60,7 @@ it.each([
       data: null,
       error: { code: "55000", hint, message },
     });
+
     const res = await parkedPOST(
       new NextRequest(endpoint, {
         method: "POST",
@@ -65,11 +75,13 @@ it.each([
         }),
       }),
     );
+
     expect(res.status).toBe(409);
     const answer = await res.json();
     expect(answer.code).toBe(
       hint === "PARKED_GENERATION_CHANGED" ? hint : undefined,
     );
+
     if (hint === "PARKED_BINDING_INACTIVE")
       expect(answer.error).toBe(
         "The original payment account cannot retry this operation in its current state.",

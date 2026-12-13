@@ -29,10 +29,12 @@ afterEach(() => {
   for (const root of fixtureRoots) {
     rmSync(root, { recursive: true, force: true });
   }
+
   fixtureRoots.clear();
 });
 
 const repoRoot = process.cwd();
+
 const verifierSourcePath = path.join(
   repoRoot,
   "scripts",
@@ -84,6 +86,7 @@ function writeIsolatedVerifier(options: {
   mkdirSync(scriptDir, { recursive: true });
   const scriptPath = path.join(scriptDir, "bun-version.mjs");
   copyFileSync(verifierSourcePath, scriptPath);
+
   return { repoRoot: isolatedRoot, scriptPath };
 }
 
@@ -131,11 +134,13 @@ describe("Bun toolchain pin sync", () => {
   it("keeps every first-party GitHub Actions BUN_VERSION on the same pin", () => {
     const workflowFiles =
       readdirSync(WORKFLOW_DIR).filter(isGitHubWorkflowFile);
+
     const bunPins: string[] = [];
 
     for (const fileName of workflowFiles) {
       const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf8");
       const matches = [...workflow.matchAll(/^\s*BUN_VERSION:\s*"([^"]+)"/gm)];
+
       for (const match of matches) {
         bunPins.push(`${fileName}:${match[1]}`);
       }
@@ -150,14 +155,17 @@ describe("Bun toolchain pin sync", () => {
   it("pins every oven-sh/setup-bun step to env.BUN_VERSION", () => {
     const workflowFiles =
       readdirSync(WORKFLOW_DIR).filter(isGitHubWorkflowFile);
+
     let scannedWorkflows = 0;
 
     for (const fileName of workflowFiles) {
       const workflow = readFileSync(path.join(WORKFLOW_DIR, fileName), "utf8");
+
       const setupBunCount = countMatches(
         workflow,
         /uses:\s*oven-sh\/setup-bun@/g,
       );
+
       if (setupBunCount === 0) {
         continue;
       }
@@ -205,6 +213,7 @@ describe("Bun toolchain pin sync", () => {
       for (const scriptName of ["dev", "build", "start"] as const) {
         const script = appPackage.scripts?.[scriptName] ?? "";
         expect(script, `${app} scripts.${scriptName}`).not.toMatch(/--bun\b/);
+
         if (app === "admin" && scriptName === "build") {
           expect(script, `${app} scripts.${scriptName}`).toMatch(
             /^node \.\.\/\.\.\/scripts\/cms\/check-payload-database-config\.mjs && next /,
@@ -292,6 +301,7 @@ describe("bun-version.mjs pin contract", () => {
       packageManager: "bun@1.4.0",
       bunVersion: "1.4.0",
     });
+
     try {
       writeIsolatedWorkflow(root, "9.9.9", "ci.yaml");
 
@@ -308,6 +318,7 @@ describe("bun-version.mjs pin contract", () => {
       packageManager: "bun@1.4.0",
       bunVersion: "1.4.0",
     });
+
     try {
       expect(collectGitHubWorkflowBunPinDrift(root, "1.4.0")).toEqual([]);
     } finally {
@@ -322,9 +333,11 @@ describe("workflow setup-bun step ownership", () => {
       packageManager: "bun@1.4.0",
       bunVersion: "1.4.0",
     });
+
     try {
       mkdirSync(path.join(root, ".github", "workflows"), { recursive: true });
       writeFileSync(path.join(root, ".github", "workflows", "ci.yml"), source);
+
       return collectGitHubWorkflowBunPinDrift(root, "1.4.0");
     } finally {
       rmSync(root, { recursive: true, force: true });
@@ -333,8 +346,10 @@ describe("workflow setup-bun step ownership", () => {
 
   const prefix =
     'env:\n  BUN_VERSION: "1.4.0"\njobs:\n  check:\n    runs-on: ubuntu-latest\n';
+
   const pinnedStep =
     "      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: ${{ env.BUN_VERSION }}\n";
+
   const badStep =
     '      - uses: oven-sh/setup-bun@v2\n        with:\n          bun-version: "9.9.9"\n';
 
@@ -461,6 +476,7 @@ describe("bun-version.mjs CLI", () => {
       packageManager: `bun@${VERIFIED_STABLE_BUN}`,
       bunVersion: VERIFIED_STABLE_BUN,
     });
+
     try {
       rmSync(path.join(repoRoot, "node_modules"), {
         recursive: true,
@@ -496,6 +512,7 @@ describe("bun-version.mjs CLI", () => {
         tmpdir(),
         `bun-version-link-${Date.now()}.mjs`,
       );
+
       symlinkSync(verifierSourcePath, linkPath);
 
       try {
@@ -541,6 +558,7 @@ describe("bun-version.mjs CLI", () => {
       packageManager: `bun@${VERIFIED_STABLE_BUN}`,
       bunVersion: VERIFIED_STABLE_BUN,
     });
+
     try {
       writeIsolatedWorkflow(repoRoot, "9.9.9");
 
@@ -561,11 +579,13 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
       engines: { node: string };
     }
   ).engines.node;
+
   const required = `but this repository requires Bun ${VERIFIED_STABLE_BUN} (package.json packageManager) and Node.js ${nodeRange} (package.json engines).`;
 
   function fakeRuntimeDir(versions: Record<string, string>): string {
     const dir = mkdtempSync(path.join(tmpdir(), "fake-runtime-"));
     fixtureRoots.add(dir);
+
     for (const [command, version] of Object.entries(versions)) {
       writeFileSync(
         path.join(dir, command),
@@ -581,6 +601,7 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
         { mode: 0o755 },
       );
     }
+
     return dir;
   }
 
@@ -608,6 +629,7 @@ describe("bun-version.mjs --runtime (AL-2671, release 7)", () => {
         packageManager: "bun@1.4.0",
         bunVersion: "1.4.0",
       });
+
       writeFileSync(
         path.join(root, "package.json"),
         `${JSON.stringify({ packageManager: "bun@1.4.0", engines: range === undefined ? undefined : { node: range } })}\n`,

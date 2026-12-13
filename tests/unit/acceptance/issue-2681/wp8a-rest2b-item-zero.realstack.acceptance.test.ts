@@ -49,9 +49,11 @@ describe.skipIf(!ADMIN_URL)(
 
     async function committed<T>(fn: () => Promise<T>): Promise<T> {
       await db.query("BEGIN");
+
       try {
         const value = await fn();
         await db.query("COMMIT");
+
         return value;
       } catch (error) {
         await db.query("ROLLBACK");
@@ -65,6 +67,7 @@ describe.skipIf(!ADMIN_URL)(
       await session.query(
         "SELECT pg_catalog.set_config('app.current_tenant_id', '', true)",
       );
+
       return launch(session, CLAIM_SQL, [operationId]);
     }
 
@@ -74,12 +77,14 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const hosts = await admitHosts(db, fx.A);
           await feeFund(db, fx.A);
+
           const gift = begun(
             await begin(db, {
               host: hosts.site,
               lines: [{ fund: fx.A.fund, amount: 1500 }],
             }),
           );
+
           await role(db, null);
           await db.query(
             "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
@@ -98,6 +103,7 @@ describe.skipIf(!ADMIN_URL)(
       it("two sessions: the organization is suspended while the claim waits on it: organization_inactive, nothing claimed", () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await committed(() => feeFund(db, fx.A));
+
           const gift = await committed(async () =>
             begun(
               await begin(db, {
@@ -106,6 +112,7 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ),
           );
+
           const pid2 = await pidOf(s2);
           await s1.query("BEGIN");
           await s1.query(
@@ -130,6 +137,7 @@ describe.skipIf(!ADMIN_URL)(
       it("two sessions: the binding is disconnected while the claim waits on it: binding_inactive, and a request whose outcome is unknown is not sent again", () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await committed(() => feeFund(db, fx.A));
+
           const gift = await committed(async () => {
             const g = begun(
               await begin(db, {
@@ -137,6 +145,7 @@ describe.skipIf(!ADMIN_URL)(
                 lines: [{ fund: fx.A.fund, amount: 1500 }],
               }),
             );
+
             await claim(db, g.operation_id);
             await report(db, g.operation_id, 1, {
               result: "unknown",
@@ -144,15 +153,19 @@ describe.skipIf(!ADMIN_URL)(
               error_code: "stripe_timeout",
             });
             await makeDue(db, g.operation_id);
+
             return g;
           });
+
           const eventId = await committed(() => accountClosedEvent(db, fx.A));
           const pid2 = await pidOf(s2);
           await s1.query("BEGIN");
           await s1.query("SET LOCAL ROLE service_role");
+
           const applied = (await s1.query(APPLY_SQL, [eventId])).rows[0].r as {
             status: string;
           };
+
           expect(applied.status).toBe("disconnected");
           const pending = claimIn(s2, gift.operation_id);
           const waited = await blockedBy(db, pid2);
@@ -177,12 +190,14 @@ describe.skipIf(!ADMIN_URL)(
           const fx = await seedTwoTenants(db);
           const hosts = await admitHosts(db, fx.A);
           await feeFund(db, fx.A);
+
           const gift = begun(
             await begin(db, {
               host: hosts.site,
               lines: [{ fund: fx.A.fund, amount: 1500 }],
             }),
           );
+
           await claim(db, gift.operation_id);
           await report(db, gift.operation_id, 1, {
             result: "unknown",
@@ -191,12 +206,15 @@ describe.skipIf(!ADMIN_URL)(
           });
           const eventId = await accountClosedEvent(db, fx.A);
           await role(db, "service_role");
+
           const applied = (await db.query(APPLY_SQL, [eventId])).rows[0].r as {
             task_id: string;
             status: string;
           };
+
           await role(db, null);
           expect(applied.status).toBe("disconnected");
+
           const links = (
             await db.query(
               `SELECT t.id AS task, t.issue_type, l.record_type, l.relationship, l.metadata ->> 'status' AS status
@@ -206,6 +224,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, gift.operation_id],
             )
           ).rows;
+
           expect(links).toEqual([
             {
               task: applied.task_id,
@@ -228,6 +247,7 @@ describe.skipIf(!ADMIN_URL)(
       it("two sessions: a first send claimed while the disconnect waits on its binding is linked to the disconnect task as sending", () =>
         twoSessions(db, ADMIN_URL, async (s1, s2, fx, hosts) => {
           await committed(() => feeFund(db, fx.A));
+
           const gift = await committed(async () =>
             begun(
               await begin(db, {
@@ -236,6 +256,7 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ),
           );
+
           const eventId = await committed(() => accountClosedEvent(db, fx.A));
           const pid2 = await pidOf(s2);
           const claimed = await claimIn(s1, gift.operation_id);
@@ -251,9 +272,11 @@ describe.skipIf(!ADMIN_URL)(
             waited: true,
             applied: "committed",
           });
+
           const task = applied.ok
             ? (applied.rows[0]!.r as { task_id: string }).task_id
             : null;
+
           const links = (
             await db.query(
               `SELECT l.task_id AS task, l.relationship, l.metadata ->> 'status' AS status
@@ -262,6 +285,7 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, gift.operation_id],
             )
           ).rows;
+
           expect(links).toEqual([
             {
               task,
@@ -285,6 +309,7 @@ describe.skipIf(!ADMIN_URL)(
           await feeFund(db, fx.A);
           await feeFund(db, fx.B);
           const refused: string[] = [];
+
           for (let i = 0; i < 25; i += 1)
             refused.push(
               begun(
@@ -294,12 +319,14 @@ describe.skipIf(!ADMIN_URL)(
                 }),
               ).operation_id,
             );
+
           const other = begun(
             await begin(db, {
               host: hostsB.site,
               lines: [{ fund: fx.B.fund, amount: 1500 }],
             }),
           ).operation_id;
+
           await replica(
             db,
             `UPDATE public.donation_saga_outbox AS o
@@ -318,16 +345,19 @@ describe.skipIf(!ADMIN_URL)(
             "UPDATE public.tenants SET status = 'suspended' WHERE id = $1",
             [fx.A.tenant],
           );
+
           for (const id of refused)
             expect(await claim(db, id)).toMatchObject({
               outcome: "organization_inactive",
             });
           await role(db, "service_role");
+
           const due = (
             await db.query(
               "SELECT d.id FROM public.money_due_work(25) AS d WHERE d.kind = 'operation'",
             )
           ).rows.map((row) => row.id as string);
+
           await role(db, null);
           expect(due).toContain(other);
           expect(due.filter((id) => refused.includes(id))).toEqual([]);
@@ -352,6 +382,7 @@ describe.skipIf(!ADMIN_URL)(
           );
           await s2.query("BEGIN");
           await s2.query("SET LOCAL ROLE service_role");
+
           const second = launch(
             s2,
             BEGIN_SQL,
@@ -361,6 +392,7 @@ describe.skipIf(!ADMIN_URL)(
               lines: [{ fund: fx.B.fund, amount: 2500 }],
             }),
           );
+
           const waited = await blockedBy(db, pid2);
           await s1.query("COMMIT");
           const answer = await second;
@@ -383,12 +415,14 @@ describe.skipIf(!ADMIN_URL)(
             "INSERT INTO public.parties (id, tenant_id, display_name) VALUES ($1, $2, 'Many Gifts Donor')",
             [partyId, fx.A.tenant],
           );
+
           const donorId = (
             await db.query(
               "INSERT INTO public.donors (tenant_id, party_id, name) VALUES ($1, $2, 'Many Gifts Donor') RETURNING id",
               [fx.A.tenant, partyId],
             )
           ).rows[0]!.id as string;
+
           for (let i = 0; i < 252; i += 1)
             await giftIntake(db, fx.A, {
               actor: { user, email: null, confirmed: true },
@@ -400,12 +434,14 @@ describe.skipIf(!ADMIN_URL)(
             [fx.A.tenant],
           );
           await role(db, "service_role");
+
           const unpostedLifetime = (
             await db.query(
               "SELECT * FROM public.donor_portal_login_lifetime($1, $2, $3)",
               [fx.A.tenant, donorId, user],
             )
           ).rows;
+
           await role(db, null);
           expect(unpostedLifetime).toEqual([
             { given_cents: "0", gift_count: "0" },
@@ -413,6 +449,7 @@ describe.skipIf(!ADMIN_URL)(
 
           const batchId = randomUUID();
           await db.query("SET CONSTRAINTS ALL DEFERRED");
+
           for (let i = 0; i < 252; i += 1) {
             const postedGiftId = randomUUID();
             await db.query(
@@ -438,15 +475,18 @@ describe.skipIf(!ADMIN_URL)(
               [fx.A.tenant, postedGiftId, fx.A.entity, fx.A.fund],
             );
           }
+
           await db.query("SET CONSTRAINTS ALL IMMEDIATE");
 
           await role(db, "service_role");
+
           const lifetime = (
             await db.query(
               "SELECT * FROM public.donor_portal_login_lifetime($1, $2, $3)",
               [fx.A.tenant, donorId, user],
             )
           ).rows;
+
           await role(db, null);
           expect(lifetime).toEqual([
             { given_cents: "25200", gift_count: "252" },

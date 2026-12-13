@@ -19,11 +19,13 @@ const KINDS = ["tables", "sequences", "functions"];
 describe("hosted Supabase default privileges (one source)", () => {
   it("holds the platform's grants to the API roles in public", () => {
     const sql = readFileSync(FILE, "utf8").toLowerCase();
+
     for (const kind of KINDS) {
       expect(sql).toContain(
         `alter default privileges for role postgres in schema public grant all on ${kind} to postgres, anon, authenticated, service_role;`,
       );
     }
+
     expect(sql).toContain(
       "grant usage on schema public to postgres, anon, authenticated, service_role;",
     );
@@ -44,6 +46,7 @@ describe("hosted Supabase default privileges (one source)", () => {
 
   it("has no second copy in code, tests or workflows", () => {
     const pattern = `in schema public grant all on (${KINDS.join("|")}) to`;
+
     const hits = execFileSync(
       "git",
       [
@@ -65,6 +68,7 @@ describe("hosted Supabase default privileges (one source)", () => {
       .trim()
       .split("\n")
       .filter(Boolean);
+
     expect(hits).toEqual([FILE]);
   });
 
@@ -102,14 +106,18 @@ describe("hosted Supabase default privileges (one source)", () => {
     )
       .split("\n")
       .filter((file) => /\.(sql|ts|tsx|mjs|cjs|js|ya?ml|md)$/.test(file));
+
     const statement =
       /alter\s+default\s+privileges[^;]*?\bin\s+schema\s+public\b/i;
+
     const hits = files.filter(
       (file) => existsSync(file) && statement.test(readFileSync(file, "utf8")),
     );
+
     expect(hits.filter((file) => file !== FILE).sort()).toEqual(
       Object.keys(EXCEPTIONS).sort(),
     );
+
     for (const [file, says] of Object.entries(EXCEPTIONS))
       expect(readFileSync(file, "utf8"), file).toContain(says);
     // The bootstrap's grant points at the platform's defaults.

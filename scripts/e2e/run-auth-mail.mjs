@@ -50,6 +50,7 @@ const START_HINT =
 /** The CLI arguments that print the stack's values. */
 export function statusArguments(env = process.env) {
   const workdir = env.AUTH_MAIL_SUPABASE_WORKDIR?.trim();
+
   return ["status", "-o", "env", ...(workdir ? ["--workdir", workdir] : [])];
 }
 
@@ -65,13 +66,17 @@ export function authMailEnvFromStatus(
       PUBLISHABLE_KEY: "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY",
     }),
   };
+
   const reported = {};
+
   for (const line of String(output).split(/\r?\n/)) {
     const match = /^([A-Z_]+)="?(.*?)"?$/.exec(line.trim());
+
     if (match) reported[match[1]] = match[2];
   }
 
   const missing = Object.keys(names).filter((name) => !reported[name]);
+
   if (missing.length > 0) {
     throw new Error(
       `the local Supabase stack did not report ${missing.join(", ")}. ${START_HINT}`,
@@ -87,6 +92,7 @@ export function authMailEnvFromStatus(
       name === "DB_URL"
         ? isLoopbackDatabaseUrl(reported[name])
         : LOOPBACK_DATABASE_HOSTS.includes(new URL(reported[name]).hostname);
+
     if (!local) {
       throw new Error(
         `${name} is not on this machine; the auth email journeys run only against a local Supabase stack.`,
@@ -112,6 +118,7 @@ export function authMailCmsEnv(env) {
   const ports = authMailPorts(env);
   const admin = `http://localhost:${ports.admin}`;
   const donor = `http://localhost:${ports.donor}`;
+
   return {
     DATABASE_URL: env.E2E_AUTH_MAIL_DB_URL,
     PAYLOAD_DATABASE_URI: env.E2E_AUTH_MAIL_DB_URL,
@@ -136,30 +143,37 @@ function main(args) {
     ["scripts/supabase-cli.mjs", ...statusArguments()],
     { cwd: repoRoot, encoding: "utf8", shell: false },
   );
+
   if (status.error || status.status !== 0) {
     console.error(
       `error: could not read the local Supabase stack (\`supabase status\` exit ${status.status ?? status.error?.message}). ${START_HINT}`,
     );
+
     return 1;
   }
 
   let suiteEnv;
+
   try {
     suiteEnv = authMailEnvFromStatus(status.stdout, { linkIssuers: true });
   } catch (error) {
     console.error(`error: ${error instanceof Error ? error.message : error}`);
+
     return 1;
   }
 
   const env = { ...process.env, ...suiteEnv, ...authMailDeliveryEnv() };
+
   if (env.CMS_LOCAL_STRICT === "1") {
     Object.assign(env, authMailCmsEnv(env));
+
     for (const script of ["cms:migrate", "cms:fixtures"]) {
       const setup = spawnSync("bun", ["run", script], {
         cwd: repoRoot,
         env,
         stdio: "inherit",
       });
+
       if (setup.status !== 0) return setup.status ?? 1;
     }
   }
@@ -180,6 +194,7 @@ function main(args) {
       shell: false,
     },
   );
+
   return run.status ?? 1;
 }
 

@@ -87,6 +87,7 @@ import {
 
 vi.mock("@asym/database/supabase/admin", () => {
   let client: ReturnType<typeof createClient> | undefined;
+
   const serviceClient = () =>
     (client ??= createClient(
       process.env.WP3_TENANT_IT_URL ?? "http://127.0.0.1:1",
@@ -96,6 +97,7 @@ vi.mock("@asym/database/supabase/admin", () => {
         global: { fetch: (...args) => globalThis.fetch(...args) },
       },
     ));
+
   return {
     getAdminClient: () => ({ client: serviceClient(), error: null }),
     createAdminClient: () => serviceClient(),
@@ -143,6 +145,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
          VALUES ($1, $2, 'Wave3 post', 'published', 'public')`,
         [post, o.tenant],
       );
+
       const [kept, removed] = (
         await db.query(
           `INSERT INTO public.post_comments (post_id, user_id, content)
@@ -150,6 +153,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [post, o.staff.user],
         )
       ).rows.map((row) => row.id as string);
+
       const edited = CommentAnswer.parse(
         await ok(
           "PATCH",
@@ -161,6 +165,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       );
+
       expect(edited.comment).toMatchObject({ id: kept, content: "edited" });
       expect(
         await ok(
@@ -210,6 +215,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
          VALUES ($1, $2, 'Wave3 post', 'published', 'public')`,
         [post, o.tenant],
       );
+
       const comment = (
         await db.query(
           `INSERT INTO public.post_comments (post_id, user_id, content)
@@ -217,10 +223,13 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           [post, o.staff.user],
         )
       ).rows[0].id as string;
+
       const path = `/api/admin/comments?postId=${post}`;
+
       const listed = CommentsAnswer.parse(
         await ok("GET", listComments(call(o.staff, "GET", path))),
       );
+
       expect(listed.comments).toEqual([
         expect.objectContaining({
           id: comment,
@@ -245,18 +254,21 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         "INSERT INTO public.legal_entities (id, tenant_id, name, country_code, currency, legal_name) VALUES ($1, $1, 'Wave3 LE', 'US', 'usd', 'Wave3 LE')",
         [o.tenant],
       );
+
       const party = (
         await db.query(
           "INSERT INTO public.parties (tenant_id, display_name) VALUES ($1, 'Wave3 picker worker') RETURNING id",
           [o.tenant],
         )
       ).rows[0].id as string;
+
       const worker = (
         await db.query(
           "INSERT INTO public.missionaries (tenant_id, party_id, legal_entity_id) VALUES ($1, $2, $1) RETURNING id",
           [o.tenant, party],
         )
       ).rows[0].id as string;
+
       const location = (title: string, id?: string) => ({
         ...(id ? { id } : {}),
         title,
@@ -265,6 +277,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
         type: "custom",
         status: "draft",
       });
+
       const base = LocationAnswer.parse(
         await ok(
           "POST",
@@ -273,6 +286,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       ).location.id;
+
       const spare = LocationAnswer.parse(
         await ok(
           "POST",
@@ -281,6 +295,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       ).location.id;
+
       expect(
         await ok(
           "DELETE",
@@ -300,12 +315,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       );
+
       const listed = LocationsAnswer.parse(
         await ok(
           "GET",
           listLocations(call(o.staff, "GET", "/api/admin/locations")),
         ),
       );
+
       expect(listed.locations.map(({ id, title }) => ({ id, title }))).toEqual([
         { id: base, title: "Renamed" },
       ]);
@@ -344,12 +361,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("admin/mission-control-automations/route.ts: the dashboard and the rule save answer the active administrator, and refuse the same administrator once suspended, leaving the rules as they were", async () => {
       const o = await org("automations");
+
       const rule = (name: string) =>
         compileSimpleAutomation({
           name,
           when: "receipt_failed",
           then: "create_task",
         });
+
       const saved = AutomationRuleAnswer.parse(
         await ok(
           "POST",
@@ -361,7 +380,9 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           201,
         ),
       );
+
       const id = saved.automationRule.id;
+
       const dashboard = AutomationsAnswer.parse(
         await ok(
           "GET",
@@ -370,6 +391,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       );
+
       expect(dashboard.automationRules).toEqual([
         expect.objectContaining({ id, name: "Wave3 rule" }),
       ]);
@@ -444,6 +466,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
          VALUES ($1, 'giving', 'giving/test', 'fixture', 'wave3-suspended', $2)`,
         [o.tenant, `wave3-${randomUUID()}`],
       );
+
       for (const who of [o.staff, o.admin]) {
         const listed = SummariesAnswer.parse(
           await ok(
@@ -451,13 +474,16 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             readSummaries(call(who, "GET", "/api/admin/workflows/summaries")),
           ),
         );
+
         expect(listed.summaries).toEqual([
           expect.objectContaining({ subjectId: "wave3-suspended" }),
         ]);
       }
+
       const before = await tenantState(o.tenant);
 
       await suspend(o.tenant);
+
       for (const who of [o.staff, o.admin])
         await refused(
           "GET",
@@ -469,6 +495,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("email/assets.ts: the upload stores the active administrator's image, and once suspended the same upload is refused and stores nothing", async () => {
       const o = await org("assets");
+
       const png = await sharp({
         create: {
           width: 8,
@@ -479,6 +506,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       })
         .png()
         .toBuffer();
+
       const form = () => {
         const data = new FormData();
         data.set(
@@ -486,8 +514,10 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           new File([new Uint8Array(png)], "logo.png", { type: "image/png" }),
         );
         data.set("templateId", "welcome");
+
         return data;
       };
+
       const uploaded = AssetAnswer.parse(
         await ok(
           "POST",
@@ -495,6 +525,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           201,
         ),
       );
+
       const path = uploaded.asset.path;
       expect(path.startsWith(`email-assets/${o.tenant}/welcome/`)).toBe(true);
       const stored = await storedAssets(o.tenant);
@@ -567,6 +598,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("email/templates.ts (template-store): reads, create, update, delete, duplicate and restore answer the active administrator, and refuse the same administrator once suspended, leaving the templates as they were", async () => {
       const o = await org("templates");
+
       const created = emailTemplateSavedAnswerSchema.parse(
         await ok(
           "POST",
@@ -581,6 +613,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           201,
         ),
       );
+
       const id = created.template.id;
       const at = (path = "") => `/api/email/templates/${id}${path}`;
       await ok(
@@ -593,6 +626,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           route({ templateId: id }),
         ),
       );
+
       const restored = emailTemplateSavedAnswerSchema.parse(
         await ok(
           "POST restore",
@@ -602,12 +636,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       );
+
       expect(restored.template).toMatchObject({
         id,
         name: "Renamed",
         default_subject: "First subject",
         version: 3,
       });
+
       const copy = emailTemplateSavedAnswerSchema.parse(
         await ok(
           "POST duplicate",
@@ -618,6 +654,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           201,
         ),
       ).template.id;
+
       await ok(
         "DELETE",
         deleteTemplate(
@@ -646,6 +683,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
       ).toMatchObject({
         template: { id, name: "Renamed", default_subject: "First subject" },
       });
+
       const { versions } = EmailTemplateVersionsAnswer.parse(
         await ok(
           "GET versions",
@@ -655,6 +693,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           ),
         ),
       );
+
       expect(versions.length).toBeGreaterThan(1);
       expect(versions.map((version) => version.subject)).toEqual(
         expect.arrayContaining(["First subject", "Second subject"]),
@@ -759,6 +798,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
     it("email/template-test-send.ts: the draft and stored-template test sends reach Resend for the active administrator, and once suspended both are refused and nothing is sent", async () => {
       const o = await org("template test send");
       await connected(o);
+
       const stored = emailTemplateSavedAnswerSchema.parse(
         await ok(
           "POST template",
@@ -776,12 +816,14 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
           201,
         ),
       ).template.id;
+
       const draft = {
         toEmail: "inbox@example.test",
         subject: "Draft subject",
         html: "<p>Draft</p>",
         text: "Draft",
       };
+
       const first = sent();
       expect(
         resendTestSendAnswerSchema.parse(
@@ -839,6 +881,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
 
     it("pdf-templates/index.ts (store): reads, create, update and archive answer the active administrator, and refuse the same administrator once suspended, leaving the templates as they were", async () => {
       const o = await org("pdf");
+
       const create = async (name: string) =>
         pdfTemplateAnswerSchema.parse(
           await ok(
@@ -849,6 +892,7 @@ describe.skipIf(!required && ![url, database, anon, service].some(Boolean))(
             201,
           ),
         ).template.id;
+
       const id = await create("Receipt");
       const spare = await create("Spare");
       await ok(

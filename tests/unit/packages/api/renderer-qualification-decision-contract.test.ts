@@ -43,6 +43,7 @@ describe("renderer qualification frozen decision contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const rules = mutableScoringRules(charter);
 
     expect(rules).toMatchObject({
@@ -133,6 +134,7 @@ describe("renderer qualification frozen decision contract", () => {
   it("closes each dimension rubric against after-results overrides", () => {
     const input = structuredClone(buildFixtureContestInput());
     const firstDimension = input.score_dimensions[0];
+
     if (!firstDimension) throw new Error("Fixture is missing score dimensions");
 
     Object.assign(firstDimension, {
@@ -149,6 +151,7 @@ describe("renderer qualification frozen decision contract", () => {
     (variant) => {
       const input = structuredClone(buildFixtureContestInput());
       const rules = mutableScoringRules(input);
+
       if (variant === "missing") {
         delete rules.tie_break_order;
       } else {
@@ -167,6 +170,7 @@ describe("renderer qualification frozen decision contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     expect(mutableEvidenceRules(charter).decision_record_format).toBe(
       EXPECTED_DECISION_RECORD_FORMAT,
     );
@@ -186,6 +190,7 @@ describe("renderer qualification frozen decision contract", () => {
   it("does not expose a scorer, selector, decision record, or runtime descriptor", async () => {
     const moduleExports =
       await import("../../../../packages/api/src/generated-documents/renderer-qualification");
+
     const forbiddenRuntimeNames = [
       "decide",
       "select",

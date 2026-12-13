@@ -102,19 +102,24 @@ describe.skipIf(!ADMIN_URL)(
           const read = await s.settle(
             s.payload.findByID(asA({ collection, id: doc.id, draft: true })),
           );
+
           expect(read.ok, collection).toBe(false);
+
           const listed = await s.payload.find(
             asA({ collection, draft: true, limit: 0, pagination: false }),
           );
+
           expect(
             listed.docs.every((item) => item.tenant === A),
             collection,
           ).toBe(true);
           expect(listed.docs.map((item) => item.id)).not.toContain(doc.id);
+
           const viaPort = await s.actor.actorFind(await s.reqFor(editorA), {
             collection,
             where: { id: { equals: doc.id } },
           });
+
           expect(viaPort, collection).toEqual([]);
         }
       });
@@ -122,6 +127,7 @@ describe.skipIf(!ADMIN_URL)(
       it("staff of A cannot update or delete B's page, navigation or media, and B's rows do not change", async () => {
         for (const [collection, doc] of others()) {
           const before = await row(collection.replace("-", "_"), doc.id);
+
           const updated = await s.settle(
             s.payload.update(
               asA({
@@ -131,10 +137,13 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ),
           );
+
           expect(updated.ok, collection).toBe(false);
+
           const deleted = await s.settle(
             s.payload.delete(asA({ collection, id: doc.id })),
           );
+
           expect(deleted.ok, collection).toBe(false);
           expect(await row(collection.replace("-", "_"), doc.id)).toEqual(
             before,
@@ -147,16 +156,20 @@ describe.skipIf(!ADMIN_URL)(
           collection: "pages",
           where: {},
         });
+
         expect(versionsB.length).toBeGreaterThan(0);
+
         const bVersion = (
           await s.admin.query(
             "select id from cms._pages_v where parent_id = $1 limit 1",
             [pageB.id],
           )
         ).rows[0].id as string;
+
         const listed = await s.payload.findVersions(
           asA({ collection: "pages", limit: 0, pagination: false }),
         );
+
         expect(listed.docs.map((doc) => doc.id)).not.toContain(bVersion);
         expect(
           (
@@ -176,20 +189,24 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).ok,
         ).toBe(false);
+
         const restList = await s.restAs(
           editorA,
           "GET",
           "/web-studio/api/pages/versions?limit=0&depth=0",
         );
+
         expect(restList.status).toBe(200);
         const restIds = (restList.json?.docs as Doc[]).map((doc) => doc.id);
         expect(restIds).not.toContain(bVersion);
+
         const restRestore = await s.restAs(
           editorA,
           "POST",
           `/web-studio/api/pages/versions/${bVersion}`,
           {},
         );
+
         expect(restRestore.status).toBeGreaterThanOrEqual(400);
         expect((await row("pages", pageB.id))?.tenant).toBe(B);
       });
@@ -264,6 +281,7 @@ describe.skipIf(!ADMIN_URL)(
             },
           }),
         );
+
         expect(updated).toMatchObject({
           alt: "Edited alt",
           credit: "Edited credit",
@@ -276,6 +294,7 @@ describe.skipIf(!ADMIN_URL)(
         const own = await s.payload.findByID(
           asA({ collection: "principal-links", id: editorA.id }),
         );
+
         expect(own.id).toBe(editorA.id);
         expect(
           (
@@ -286,6 +305,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).ok,
         ).toBe(false);
+
         for (const attempt of [
           () =>
             s.payload.create(
@@ -325,8 +345,10 @@ describe.skipIf(!ADMIN_URL)(
               user: viewerA,
             }),
           );
+
           expect(listed.ok, collection).toBe(false);
         }
+
         expect(
           (
             await s.settle(
@@ -352,12 +374,15 @@ describe.skipIf(!ADMIN_URL)(
           "GET",
           "/web-studio/api/site-presentations?limit=0&depth=0",
         );
+
         expect(sites.status).toBe(200);
         const ids = (sites.json?.docs as Doc[]).map((doc) => doc.id);
         expect(ids).toEqual(expect.arrayContaining([siteA.id, siteA2.id]));
         expect(ids).not.toContain(siteB.id);
+
         const { sameTenantOptions, sameSitePageOptions } =
           await import("../../../../apps/admin/src/cms/collections/page-builders");
+
         const req = await s.reqFor(editorA);
         expect(
           (sameTenantOptions as (a: unknown) => unknown)({
@@ -396,7 +421,9 @@ describe.skipIf(!ADMIN_URL)(
               draft: collection === "pages",
             }),
           );
+
           expect(outcome.ok, collection).toBe(false);
+
           if (!outcome.ok) expect(outcome.paths).toContain("tenant");
         }
       });
@@ -409,6 +436,7 @@ describe.skipIf(!ADMIN_URL)(
         "an update that sends a %s tenant is refused on every collection; one that sends none is kept",
         async (_label, value) => {
           const tenantValue = value === "BOTHER" ? B : value;
+
           const targets: Array<
             [string, Doc, Record<string, unknown>, boolean]
           > = [
@@ -417,6 +445,7 @@ describe.skipIf(!ADMIN_URL)(
             ["media", mediaA, { alt: "Kept" }, true],
             ["site-presentations", siteA, {}, false],
           ];
+
           for (const [collection, doc, data, actorWrites] of targets) {
             const refused = actorWrites
               ? await s.settle(
@@ -436,12 +465,15 @@ describe.skipIf(!ADMIN_URL)(
                     data: { tenant: tenantValue },
                   }),
                 );
+
             expect(refused.ok, collection).toBe(false);
+
             if (!refused.ok)
               expect(refused.paths, collection).toContain("tenant");
             expect(
               (await row(collection.replace("-", "_"), doc.id))?.tenant,
             ).toBe(A);
+
             const kept = actorWrites
               ? await s.settle(
                   s.payload.update(
@@ -460,6 +492,7 @@ describe.skipIf(!ADMIN_URL)(
                     data: {},
                   }),
                 );
+
             expect(kept.ok, collection).toBe(true);
           }
         },
@@ -469,6 +502,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("test 2: supplied IDs", () => {
       it("REST and the actor port replace a supplied id on create, for pages and navigation", async () => {
         const supplied = randomUUID();
+
         const rest = await s.restAs(
           editorA,
           "POST",
@@ -480,10 +514,12 @@ describe.skipIf(!ADMIN_URL)(
             slug: `supplied-${randomUUID().slice(0, 8)}`,
           },
         );
+
         expect(rest.status).toBe(201);
         const restId = (rest.json?.doc as Doc).id;
         s.created.push(["pages", restId]);
         expect(restId).not.toBe(supplied);
+
         const viaPort = await s.actor.actorCreate(await s.reqFor(editorA), {
           collection: "navigation",
           data: {
@@ -493,6 +529,7 @@ describe.skipIf(!ADMIN_URL)(
             items: [{ label: "x", href: "https://x.test" }],
           },
         });
+
         s.created.push(["navigation", viaPort.id]);
         expect(viaPort.id).not.toBe(supplied);
         expect(await row("pages", supplied)).toBeUndefined();
@@ -504,12 +541,15 @@ describe.skipIf(!ADMIN_URL)(
         expect(await row("site_presentations", presentation.id)).toBeDefined();
         expect(await row("media", record.id)).toBeDefined();
         const login = randomUUID();
+
         const link = await s.service.ensurePrincipalLink(s.payload as never, {
           userId: login,
           email: null,
         });
+
         expect(link.id).toBe(login);
         const supplied = randomUUID();
+
         const servicePage = await s.service.serviceCreate(s.payload as never, {
           collection: "pages",
           data: {
@@ -521,8 +561,10 @@ describe.skipIf(!ADMIN_URL)(
           },
           draft: true,
         });
+
         s.created.push(["pages", servicePage.id]);
         expect(servicePage.id).not.toBe(supplied);
+
         const serviceNav = await s.service.serviceCreate(s.payload as never, {
           collection: "navigation",
           data: {
@@ -533,18 +575,21 @@ describe.skipIf(!ADMIN_URL)(
             items: [{ label: "x", href: "https://x.test" }],
           },
         });
+
         s.created.push(["navigation", serviceNav.id]);
         expect(serviceNav.id).not.toBe(supplied);
       });
 
       it("an update cannot change a document's id", async () => {
         const other = randomUUID();
+
         const updated = await s.restAs(
           editorA,
           "PATCH",
           `/web-studio/api/navigation/${navA.id}`,
           { id: other, label: "Same id" },
         );
+
         expect(updated.status).toBe(200);
         expect(await row("navigation", navA.id)).toBeDefined();
         expect(await row("navigation", other)).toBeUndefined();
@@ -555,19 +600,23 @@ describe.skipIf(!ADMIN_URL)(
       it("each named constraint is in the catalog with its definition", async () => {
         const { TENANT_CONSTRAINTS } =
           await import("../../../../apps/admin/src/cms/tenancy/constraints");
+
         const constraints = (
           await s.admin.query(
             "select c.relname as table, con.conname as name, pg_get_constraintdef(con.oid) as definition from pg_constraint con join pg_class c on c.oid = con.conrelid join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'cms'",
           )
         ).rows as Array<{ table: string; name: string; definition: string }>;
+
         const indexes = (
           await s.admin.query(
             "select tablename as table, indexname as name, indexdef as definition from pg_indexes where schemaname = 'cms'",
           )
         ).rows as Array<{ table: string; name: string; definition: string }>;
+
         for (const expected of TENANT_CONSTRAINTS) {
           const source =
             expected.kind === "unique index" ? indexes : constraints;
+
           const found = source.find((item) => item.name === expected.name);
           expect(found, expected.name).toBeDefined();
           expect(found?.table, expected.name).toBe(expected.table);
@@ -622,11 +671,13 @@ describe.skipIf(!ADMIN_URL)(
         "as owner, %s fails in the database",
         async (_label, sql, params, code) => {
           await s.owner.query("begin");
+
           try {
             const outcome = await s.owner
               .query(sql, params())
               .then(() => "inserted")
               .catch((error: { code?: string }) => error.code);
+
             expect(outcome).toBe(code);
           } finally {
             await s.owner.query("rollback");
@@ -642,12 +693,16 @@ describe.skipIf(!ADMIN_URL)(
             draft: true,
           }),
         );
+
         expect(created.ok).toBe(false);
+
         if (!created.ok) {
           expect(created.name).toBe("ValidationError");
           expect(created.paths).toContain("site");
         }
+
         const before = await versionsOf(pageA.id);
+
         const drafted = await s.settle(
           s.payload.update(
             asA({
@@ -658,7 +713,9 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ),
         );
+
         expect(drafted.ok).toBe(false);
+
         if (!drafted.ok) expect(drafted.paths).toContain("site");
         expect(await versionsOf(pageA.id)).toBe(before);
       });
@@ -666,6 +723,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("test 4, note 2 and note 12: references in drafts, rich text and pasted blocks", () => {
       type Case = [string, () => unknown, boolean];
+
       const cases = (): Case[] => [
         [
           "a relationship to own media",
@@ -719,6 +777,7 @@ describe.skipIf(!ADMIN_URL)(
           false,
         ],
       ];
+
       const placements = [
         [
           "content",
@@ -737,6 +796,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       ] as const;
+
       const saves = [
         ["a draft save", { draft: true }],
         ["an autosave", { draft: true, autosave: true }],
@@ -749,6 +809,7 @@ describe.skipIf(!ADMIN_URL)(
             async (_label, index) => {
               const [, node, allowed] = cases()[index as number]!;
               const before = await versionsOf(pageA.id);
+
               const outcome = await s.settle(
                 s.payload.update(
                   asA({
@@ -759,8 +820,11 @@ describe.skipIf(!ADMIN_URL)(
                   }),
                 ),
               );
+
               expect(outcome.ok).toBe(allowed);
+
               if (allowed) return;
+
               if (!outcome.ok) expect(outcome.status).toBe(400);
               expect(await versionsOf(pageA.id)).toBe(before);
             },
@@ -777,6 +841,7 @@ describe.skipIf(!ADMIN_URL)(
             data: { content: lexical([relationshipNode("media", mediaA.id)]) },
           }),
         );
+
         const node = (
           saved.content as {
             root: { children: Array<{ children: unknown[] }> };
@@ -785,6 +850,7 @@ describe.skipIf(!ADMIN_URL)(
           relationTo?: string;
           value?: unknown;
         };
+
         expect(node.relationTo).toBe("media");
         expect(
           typeof node.value === "object" ? (node.value as Doc).id : node.value,
@@ -815,12 +881,14 @@ describe.skipIf(!ADMIN_URL)(
         "a pasted block with %s is refused over REST and nothing is written",
         async (_label, block) => {
           const before = await versionsOf(pageA.id);
+
           const response = await s.restAs(
             editorA,
             "PATCH",
             `/web-studio/api/pages/${pageA.id}?draft=true&autosave=true`,
             { layout: [block()] },
           );
+
           expect(response.status).toBe(400);
           expect(await versionsOf(pageA.id)).toBe(before);
         },
@@ -839,7 +907,9 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ),
         );
+
         expect(outcome.ok).toBe(false);
+
         if (!outcome.ok) expect(outcome.status).toBe(400);
       });
     });
@@ -847,6 +917,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("test 5: status", () => {
       it("REST POST without ?draft=true carrying _status published is refused and writes nothing", async () => {
         const slug = `published-${randomUUID().slice(0, 8)}`;
+
         const response = await s.restAs(
           editorA,
           "POST",
@@ -858,6 +929,7 @@ describe.skipIf(!ADMIN_URL)(
             _status: "published",
           },
         );
+
         expect(response.status).toBe(400);
         expect(
           (
@@ -876,6 +948,7 @@ describe.skipIf(!ADMIN_URL)(
           `/web-studio/api/pages/${pageA.id}`,
           { _status: "published" },
         );
+
         expect(response.status).toBe(400);
         expect((await row("pages", pageA.id))?._status).toBe("draft");
       });
@@ -892,6 +965,7 @@ describe.skipIf(!ADMIN_URL)(
             _status: "published",
           },
         );
+
         expect(response.status).toBe(201);
         const doc = response.json?.doc as Doc;
         s.created.push(["pages", doc.id]);
@@ -917,6 +991,7 @@ describe.skipIf(!ADMIN_URL)(
         async (href) => {
           const outcome = await save({ href });
           expect(outcome.ok).toBe(true);
+
           if (outcome.ok)
             s.created.push(["navigation", (outcome.value as Doc).id]);
         },
@@ -943,6 +1018,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await save({ page: pageB.id })).ok).toBe(false);
         const kept = await save({ page: pageA.id });
         expect(kept.ok).toBe(true);
+
         if (kept.ok) s.created.push(["navigation", (kept.value as Doc).id]);
       });
     });
@@ -967,7 +1043,9 @@ describe.skipIf(!ADMIN_URL)(
               draft: true,
             }),
           );
+
           expect(outcome.ok).toBe(false);
+
           const rest = await s.restAs(
             editorA,
             "POST",
@@ -980,6 +1058,7 @@ describe.skipIf(!ADMIN_URL)(
               ...ids,
             },
           );
+
           expect(rest.status).toBe(400);
         },
       );
@@ -987,6 +1066,7 @@ describe.skipIf(!ADMIN_URL)(
 
     describe("F1 (fix round): nothing a client adds to a page stops the rich-text walk", () => {
       const spoof = { root: { children: [] } };
+
       const placements = [
         [
           "a top-level root beside content",
@@ -1009,6 +1089,7 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       ] as const;
+
       const nodes = [
         [
           "another organization's media",
@@ -1025,12 +1106,14 @@ describe.skipIf(!ADMIN_URL)(
           }),
         ],
       ] as const;
+
       const operations = [
         ["create, draft", "create", true],
         ["create, not draft", "create", false],
         ["update, draft", "update", true],
         ["update, not draft", "update", false],
       ] as const;
+
       const stored = async (id: string) =>
         (
           await s.admin.query(
@@ -1038,6 +1121,7 @@ describe.skipIf(!ADMIN_URL)(
             [id],
           )
         ).rows[0] as { content: string | null; layout: string | null };
+
       const slugCount = async (slug: string) =>
         Number(
           (
@@ -1055,6 +1139,7 @@ describe.skipIf(!ADMIN_URL)(
             async (_label, operation, draft) => {
               if (operation === "create") {
                 const slug = `f1-${randomUUID().slice(0, 8)}`;
+
                 const outcome = await s.settle(
                   s.payload.create(
                     asA({
@@ -1069,16 +1154,21 @@ describe.skipIf(!ADMIN_URL)(
                     }),
                   ),
                 );
+
                 if (outcome.ok)
                   s.created.push(["pages", (outcome.value as Doc).id]);
                 expect(outcome.ok).toBe(false);
+
                 if (!outcome.ok) expect(outcome.status).toBe(400);
                 expect(await slugCount(slug)).toBe(0);
+
                 return;
               }
+
               const target = await s.page(A, siteA.id);
               const before = await versionsOf(target.id);
               const rowBefore = await stored(target.id);
+
               const outcome = await s.settle(
                 s.payload.update(
                   asA({
@@ -1089,7 +1179,9 @@ describe.skipIf(!ADMIN_URL)(
                   }),
                 ),
               );
+
               expect(outcome.ok).toBe(false);
+
               if (!outcome.ok) expect(outcome.status).toBe(400);
               expect(await versionsOf(target.id)).toBe(before);
               expect(await stored(target.id)).toEqual(rowBefore);
@@ -1100,6 +1192,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("over REST too: a draft POST with a top-level root and another organization's media is refused and nothing is stored", async () => {
         const slug = `f1-rest-${randomUUID().slice(0, 8)}`;
+
         const response = await s.restAs(
           editorA,
           "POST",
@@ -1112,6 +1205,7 @@ describe.skipIf(!ADMIN_URL)(
             content: lexical([relationshipNode("media", mediaB.id)]),
           },
         );
+
         if (response.status === 201)
           s.created.push(["pages", (response.json?.doc as Doc).id]);
         expect(response.status).toBe(400);
@@ -1137,6 +1231,7 @@ describe.skipIf(!ADMIN_URL)(
               relationshipNode("media", mediaA.id),
               internalLink("pages", pageA.id),
             ]);
+
           const created = await s.payload.create(
             asA({
               collection: "pages",
@@ -1149,7 +1244,9 @@ describe.skipIf(!ADMIN_URL)(
               },
             }),
           );
+
           s.created.push(["pages", created.id]);
+
           const updated = await s.payload.update(
             asA({
               collection: "pages",
@@ -1158,6 +1255,7 @@ describe.skipIf(!ADMIN_URL)(
               data: honest(),
             }),
           );
+
           expect(JSON.stringify(updated)).toContain(mediaA.id);
           expect(JSON.stringify(updated)).toContain(pageA.id);
         },
@@ -1173,6 +1271,7 @@ describe.skipIf(!ADMIN_URL)(
         async (_label, draft) => {
           const target = await s.page(A, siteA.id);
           const before = await versionsOf(target.id);
+
           const outcome = await s.settle(
             s.payload.update(
               asA({
@@ -1183,7 +1282,9 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ),
           );
+
           expect(outcome.ok).toBe(false);
+
           if (!outcome.ok) expect(outcome.paths).toContain("site");
           expect(await versionsOf(target.id)).toBe(before);
           expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
@@ -1193,23 +1294,28 @@ describe.skipIf(!ADMIN_URL)(
       it("the review's case: a draft PATCH moving a page between Sites is refused over REST, so a menu of the old Site never links a page that left it", async () => {
         const target = await s.page(A, siteA.id);
         const before = await versionsOf(target.id);
+
         const response = await s.restAs(
           editorA,
           "PATCH",
           `/web-studio/api/pages/${target.id}?draft=true`,
           { site: siteA2.id },
         );
+
         expect(response.status).toBe(400);
         expect(await versionsOf(target.id)).toBe(before);
+
         const latest = await s.admin.query(
           "select version_site_id from cms._pages_v where parent_id = $1 order by created_at desc limit 1",
           [target.id],
         );
+
         expect(latest.rows[0]?.version_site_id).toBe(siteA.id);
       });
 
       it("the service port cannot move a page either", async () => {
         const target = await s.page(A, siteA.id);
+
         const outcome = await s.settle(
           s.service.serviceUpdate(s.payload as never, {
             collection: "pages",
@@ -1218,12 +1324,14 @@ describe.skipIf(!ADMIN_URL)(
             data: { site: siteA2.id },
           }),
         );
+
         expect(outcome.ok).toBe(false);
         expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
       });
 
       it("a later draft that moves a page to another organization's Site is refused once, at site, as cms:qualify asks", async () => {
         const target = await s.page(A, siteA.id);
+
         const outcome = await s.settle(
           s.payload.update(
             asA({
@@ -1234,13 +1342,16 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ),
         );
+
         expect(outcome.ok).toBe(false);
+
         if (!outcome.ok) expect(outcome.paths).toEqual(["site"]);
         expect((await row("pages", target.id))?.site_id).toBe(siteA.id);
       });
 
       it("guard: an update that sends the page's own Site again is kept", async () => {
         const target = await s.page(A, siteA.id);
+
         const kept = await s.payload.update(
           asA({
             collection: "pages",
@@ -1249,6 +1360,7 @@ describe.skipIf(!ADMIN_URL)(
             data: { site: siteA.id, title: "Same Site" },
           }),
         );
+
         expect(kept.title).toBe("Same Site");
       });
     });
@@ -1273,10 +1385,12 @@ describe.skipIf(!ADMIN_URL)(
         "refuses %s on create, update and historical version restore at the slug field (D-18, AL-2680 4e part 2: donate became a Page name, so missionaries, reserved for good, takes its place)",
         async (slug) => {
           const page = await s.page(A, siteA.id);
+
           const version = await s.admin.query(
             "update cms._pages_v set version_slug = $1 where parent_id = $2 returning id",
             [slug, page.id],
           );
+
           const refused = { ok: false, status: 400, paths: ["slug"] };
           expect
             .soft(await s.settle(s.page(A, siteA.id, { slug })))
@@ -1320,6 +1434,7 @@ describe.skipIf(!ADMIN_URL)(
     describe("F7 (fix round): a person changes no page's published state; only the service port does", () => {
       const published = async () => {
         const live = await s.page(A, siteA.id, { title: "Live title" });
+
         const draftVersion = String(
           (
             await s.admin.query(
@@ -1328,35 +1443,41 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].id,
         );
+
         await s.service.serviceUpdate(s.payload as never, {
           collection: "pages",
           id: live.id,
           data: { _status: "published" },
         });
         expect((await row("pages", live.id))?._status).toBe("published");
+
         return { live, draftVersion };
       };
 
       it("a non-draft PATCH with _status draft is refused and the page stays published", async () => {
         const { live } = await published();
+
         const response = await s.restAs(
           editorA,
           "PATCH",
           `/web-studio/api/pages/${live.id}`,
           { _status: "draft" },
         );
+
         expect(response.status).toBe(400);
         expect((await row("pages", live.id))?._status).toBe("published");
       });
 
       it("guard: a non-draft PATCH that changes the title is refused, and the published row keeps its title", async () => {
         const { live } = await published();
+
         const response = await s.restAs(
           editorA,
           "PATCH",
           `/web-studio/api/pages/${live.id}`,
           { title: "Changed live" },
         );
+
         expect(response.status).toBe(400);
         expect(await row("pages", live.id)).toMatchObject({
           _status: "published",
@@ -1366,11 +1487,13 @@ describe.skipIf(!ADMIN_URL)(
 
       it("a non-draft version restore is refused and the page stays published", async () => {
         const { live, draftVersion } = await published();
+
         const response = await s.restAs(
           editorA,
           "POST",
           `/web-studio/api/pages/versions/${draftVersion}`,
         );
+
         expect(response.status).toBeGreaterThanOrEqual(400);
         expect(await row("pages", live.id)).toMatchObject({
           _status: "published",
@@ -1381,18 +1504,22 @@ describe.skipIf(!ADMIN_URL)(
       it("guard: a draft PATCH and a draft restore are drafts, and the published row is unchanged", async () => {
         const { live, draftVersion } = await published();
         const before = await versionsOf(live.id);
+
         const patched = await s.restAs(
           editorA,
           "PATCH",
           `/web-studio/api/pages/${live.id}?draft=true`,
           { title: "Draft title" },
         );
+
         expect(patched.status).toBe(200);
+
         const restored = await s.restAs(
           editorA,
           "POST",
           `/web-studio/api/pages/versions/${draftVersion}?draft=true`,
         );
+
         expect(restored.status).toBe(200);
         expect(await versionsOf(live.id)).toBeGreaterThan(before);
         expect(await row("pages", live.id)).toMatchObject({
@@ -1418,6 +1545,7 @@ describe.skipIf(!ADMIN_URL)(
             version__status: "published",
             version_title: "Live title",
           });
+
           return {
             live,
             versions,
@@ -1435,24 +1563,28 @@ describe.skipIf(!ADMIN_URL)(
 
         it("by id: PATCH ?draft=true&unpublishAllLocales=true is refused, and the published snapshot and the page are unchanged", async () => {
           const state = await publishedWithSnapshot();
+
           const response = await s.restAs(
             editorA,
             "PATCH",
             `/web-studio/api/pages/${state.live.id}?draft=true&unpublishAllLocales=true`,
             { title: "Unpublished draft" },
           );
+
           await expectUnchanged(state);
           expect(response.status).toBe(400);
         });
 
         it("in bulk: PATCH ?where[id][equals]=…&draft=true&unpublishAllLocales=true updates no page, and the published snapshot and the page are unchanged", async () => {
           const state = await publishedWithSnapshot();
+
           const response = await s.restAs(
             editorA,
             "PATCH",
             `/web-studio/api/pages?where[id][equals]=${state.live.id}&draft=true&unpublishAllLocales=true`,
             { title: "Unpublished draft" },
           );
+
           await expectUnchanged(state);
           expect((response.json?.docs as unknown[] | undefined) ?? []).toEqual(
             [],
@@ -1462,6 +1594,7 @@ describe.skipIf(!ADMIN_URL)(
 
         it("through the Local API as an actor: a draft update with unpublishAllLocales is refused, and the published snapshot and the page are unchanged", async () => {
           const state = await publishedWithSnapshot();
+
           const outcome = await s.settle(
             s.payload.update(
               asA({
@@ -1473,19 +1606,23 @@ describe.skipIf(!ADMIN_URL)(
               }),
             ),
           );
+
           await expectUnchanged(state);
           expect(outcome.ok).toBe(false);
+
           if (!outcome.ok) expect(outcome.paths).toContain("_status");
         });
 
         it("guard: a plain ?draft=true save succeeds and adds a draft version beside the published snapshot", async () => {
           const state = await publishedWithSnapshot();
+
           const response = await s.restAs(
             editorA,
             "PATCH",
             `/web-studio/api/pages/${state.live.id}?draft=true`,
             { title: "Plain draft" },
           );
+
           expect(response.status).toBe(200);
           const after = await versionRows(state.live.id);
           expect(after).toHaveLength(state.versions.length + 1);
@@ -1511,6 +1648,7 @@ describe.skipIf(!ADMIN_URL)(
             tenantId: B,
           }),
         );
+
         expect(outcome.ok).toBe(false);
         expect((await row("site_presentations", siteA.id))?.tenant).toBe(A);
       });
@@ -1518,6 +1656,7 @@ describe.skipIf(!ADMIN_URL)(
       it("registerMediaRecord refuses a media id another organization holds", async () => {
         const before = await row("media", mediaA.id);
         expect(before?.tenant).toBe(A);
+
         const outcome = await s.settle(
           s.service.registerMediaRecord(s.payload as never, {
             id: mediaA.id,
@@ -1525,12 +1664,14 @@ describe.skipIf(!ADMIN_URL)(
             alt: "Not B's",
           }),
         );
+
         expect(outcome.ok).toBe(false);
         expect(await row("media", mediaA.id)).toEqual(before);
       });
 
       it("two concurrent first creations of one presentation return the one row", async () => {
         const siteId = randomUUID();
+
         const results = await Promise.allSettled([
           s.service.createSitePresentation(s.payload as never, {
             siteId,
@@ -1541,11 +1682,13 @@ describe.skipIf(!ADMIN_URL)(
             tenantId: A,
           }),
         ]);
+
         s.created.push(["site-presentations", siteId]);
         expect(results.map((result) => result.status)).toEqual([
           "fulfilled",
           "fulfilled",
         ]);
+
         for (const result of results)
           if (result.status === "fulfilled")
             expect((result.value as Doc).id).toBe(siteId);
@@ -1561,6 +1704,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("two concurrent first creations of one media record return the one row", async () => {
         const id = randomUUID();
+
         const results = await Promise.allSettled([
           s.service.registerMediaRecord(s.payload as never, {
             id,
@@ -1573,6 +1717,7 @@ describe.skipIf(!ADMIN_URL)(
             alt: "One",
           }),
         ]);
+
         s.created.push(["media", id]);
         expect(results.map((result) => result.status)).toEqual([
           "fulfilled",
@@ -1590,6 +1735,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("of two concurrent first creations for two organizations, one wins and the other is refused", async () => {
         const siteId = randomUUID();
+
         const results = await Promise.allSettled([
           s.service.createSitePresentation(s.payload as never, {
             siteId,
@@ -1600,6 +1746,7 @@ describe.skipIf(!ADMIN_URL)(
             tenantId: B,
           }),
         ]);
+
         s.created.push(["site-presentations", siteId]);
         const won = results.filter((result) => result.status === "fulfilled");
         expect(won).toHaveLength(1);
@@ -1613,18 +1760,22 @@ describe.skipIf(!ADMIN_URL)(
     describe("WP6 rest, pull request 2: media records by any spelling of their id, removed only in their organization (rule 13, invariant 4)", () => {
       it("registers an upper-case id and tenant as the one lower-case row, and registers it again as the same row", async () => {
         const id = randomUUID();
+
         const first = (await s.service.registerMediaRecord(s.payload as never, {
           id: id.toUpperCase(),
           tenantId: A.toUpperCase(),
           alt: "Upper",
         })) as Doc;
+
         s.created.push(["media", id]);
         expect(first).toMatchObject({ id, tenant: A });
+
         const again = (await s.service.registerMediaRecord(s.payload as never, {
           id,
           tenantId: A,
           alt: "Upper",
         })) as Doc;
+
         expect(again.id).toBe(id);
         expect(
           (
@@ -1638,9 +1789,11 @@ describe.skipIf(!ADMIN_URL)(
 
       it("deleteMediaRecord refuses another organization's row and leaves it", async () => {
         const before = await row("media", mediaB.id);
+
         const outcome = await s.settle(
           s.service.deleteMediaRecord(s.payload as never, mediaB.id, A),
         );
+
         expect(outcome.ok).toBe(false);
         expect(await row("media", mediaB.id)).toEqual(before);
       });
@@ -1669,6 +1822,7 @@ describe.skipIf(!ADMIN_URL)(
         async (action, extra) => {
           const assetId = randomUUID();
           const path = `/web-studio/api/web-studio/media/${action}`;
+
           const stale = await s.restAs(
             editorA,
             "POST",
@@ -1676,10 +1830,12 @@ describe.skipIf(!ADMIN_URL)(
             { assetId, ...extra },
             { tenantHeader: B },
           );
+
           expect([stale.status, stale.refusal]).toEqual([
             409,
             "scope_mismatch",
           ]);
+
           const ended = await s.restAs(
             editorA,
             "POST",
@@ -1687,6 +1843,7 @@ describe.skipIf(!ADMIN_URL)(
             { assetId, ...extra },
             { signedIn: false },
           );
+
           expect([ended.status, ended.refusal]).toEqual([401, "no_session"]);
           expect(await row("media", assetId)).toBeUndefined();
         },
@@ -1708,11 +1865,13 @@ describe.skipIf(!ADMIN_URL)(
           req: await s.reqFor(holder),
         });
       };
+
       const unlock = () =>
         s.admin.query(
           "delete from cms.payload_locked_documents where id in (select parent_id from cms.payload_locked_documents_rels where pages_id = $1)",
           [page.id],
         );
+
       const restoreAs = (user: Person) =>
         s.settle(
           s.payload.restoreVersion({
@@ -1726,6 +1885,7 @@ describe.skipIf(!ADMIN_URL)(
 
       beforeAll(async () => {
         page = await s.page(A, siteA.id);
+
         for (const title of ["Second draft", "Third draft"]) {
           await s.payload.update({
             collection: "pages",
@@ -1736,6 +1896,7 @@ describe.skipIf(!ADMIN_URL)(
             user: editorA,
           });
         }
+
         version = (
           await s.admin.query(
             "select id from cms._pages_v where parent_id = $1 order by created_at asc limit 1",
@@ -1777,24 +1938,30 @@ describe.skipIf(!ADMIN_URL)(
           collection: string;
           req?: { transactionID?: unknown };
         }) => Promise<unknown>;
+
         const db = (
           s.payload as unknown as {
             db: { find: Find; sessions: Record<string, unknown> };
           }
         ).db;
+
         const find = db.find.bind(db);
+
         const lockReads: Array<{
           inTheTransaction: boolean;
           aTransactionIsOpen: boolean;
         }> = [];
+
         const spy = vi.spyOn(db, "find").mockImplementation(async (args) => {
           if (args.collection === "payload-locked-documents")
             lockReads.push({
               inTheTransaction: Boolean(args.req?.transactionID),
               aTransactionIsOpen: Object.keys(db.sessions).length > 0,
             });
+
           return find(args);
         });
+
         try {
           const saved = await s.restAs(
             editorA,
@@ -1802,10 +1969,12 @@ describe.skipIf(!ADMIN_URL)(
             `/web-studio/api/navigation/${navA.id}`,
             { label: "Pool minimum" },
           );
+
           expect(saved.status).toBe(200);
         } finally {
           spy.mockRestore();
         }
+
         expect(
           lockReads,
           "Payload now reads the document lock inside the save's transaction: the reason payload-database-config.ts, the Web Studio runbook and .env.example give for a minimum of 2 is out of date",

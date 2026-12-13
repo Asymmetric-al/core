@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 const FEED = fileURLToPath(
   new URL("../../../../apps/missionary/app/feed/", import.meta.url),
 );
+
 const PROBE = path.join(FEED, "follower-request-probe.ts");
 
 function probe(donorId: string): string[] {
@@ -23,6 +24,7 @@ export const request: FollowerRequest = {
   initials: "AP",
 };
 `;
+
   const options: ts.CompilerOptions = {
     strict: true,
     noEmit: true,
@@ -32,8 +34,10 @@ export const request: FollowerRequest = {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     types: [],
   };
+
   const isProbe = (fileName: string) =>
     path.resolve(fileName) === path.resolve(PROBE);
+
   const host = ts.createCompilerHost(options);
   const readSource = host.getSourceFile.bind(host);
   const exists = host.fileExists.bind(host);
@@ -44,6 +48,7 @@ export const request: FollowerRequest = {
   host.fileExists = (fileName) => isProbe(fileName) || exists(fileName);
   const program = ts.createProgram([PROBE], options, host);
   const file = program.getSourceFile(PROBE)!;
+
   return [
     ...program.getSyntacticDiagnostics(file),
     ...program.getSemanticDiagnostics(file),

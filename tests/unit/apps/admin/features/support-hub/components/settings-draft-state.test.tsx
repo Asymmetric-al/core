@@ -61,6 +61,7 @@ vi.mock(
     useSupportBusinessHours: () => ({ data: [], ...hooks.optionState.hours }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -72,16 +73,19 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-signatures",
   () => ({
     useSupportSignatures: () => ({ data: [], ...hooks.optionState.signatures }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => hooks.currentAgentId }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
   () => ({
@@ -96,6 +100,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -109,6 +114,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function inboxSettings(
@@ -173,6 +179,7 @@ beforeEach(() => {
     state.isError = false;
     state.refetch.mockClear();
   }
+
   hooks.settings = undefined;
   hooks.settingsLoading = false;
   hooks.settingsError = false;
@@ -187,6 +194,7 @@ beforeEach(() => {
   hooks.access = { agentId: null, canManageAll: true };
   hooks.savePreferences.mockClear();
 });
+
 afterEach(cleanup);
 
 describe("Support Hub settings drafts", () => {
@@ -206,9 +214,11 @@ describe("Support Hub settings drafts", () => {
   it("says the in-app choices feed the inbox's For you note, with no promise about alerts that are not sent", () => {
     hooks.agents = [agent("agent-a", "Alex")];
     render(<NotificationPreferencesForm />);
+
     const form = screen.getByRole("region", {
       name: "Notification preferences",
     });
+
     expect(form.textContent).toMatch(/For you/);
     expect(screen.queryByText(/saved for when/i)).toBeNull();
     expect(screen.queryByText(/bell/i)).toBeNull();
@@ -412,10 +422,12 @@ describe("Support Hub settings drafts", () => {
       hooks.agents = initiallyLoaded ? [alex, blair] : [];
       hooks.preferences = [preferences("agent-1"), preferences("agent-2")];
       const { rerender } = render(<NotificationPreferencesForm />);
+
       if (!initiallyLoaded) {
         hooks.agents = [alex, blair];
         rerender(<NotificationPreferencesForm />);
       }
+
       expect(
         screen.getByRole("combobox", { name: "Agent" }).textContent,
       ).toContain("Alex");
@@ -481,6 +493,7 @@ describe("Support Hub settings drafts", () => {
     "offers no switches, Save or 'No agents yet' while %s",
     (_label, state) => {
       Object.assign(hooks, state);
+
       if (!("agentsLoading" in state))
         hooks.agents = [agent("agent-1", "Alex")];
       render(<NotificationPreferencesForm />);
@@ -523,9 +536,11 @@ describe("Support Hub settings drafts", () => {
     rerender(<NotificationPreferencesForm />);
     expect(screen.getByText(/Choose what the For you note/)).toBe(description);
     const empty = screen.getByText("No agents yet.");
+
     const unavailable = screen.getByRole("region", {
       name: "Not available yet",
     });
+
     expect(empty.compareDocumentPosition(unavailable)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -550,6 +565,7 @@ describe("Support Hub settings drafts", () => {
     hooks.agents = [agent("agent-1", "Alex"), agent("agent-2", "Blair")];
     hooks.currentAgentId = "agent-2";
     render(<NotificationPreferencesForm />);
+
     for (const name of ["Assignments", "SLA warnings"]) {
       const description = describedText(screen.getByRole("switch", { name }));
       expect(description).toContain("Blair’s For you note");
@@ -578,14 +594,17 @@ describe("Support Hub settings drafts", () => {
   it("offers switches only for the alerts the inbox shows today", () => {
     hooks.agents = [agent("agent-1", "Alex")];
     render(<NotificationPreferencesForm />);
+
     const form = screen.getByRole("region", {
       name: "Notification preferences",
     });
+
     const switches = screen.getAllByRole("switch");
     expect(switches.map((node) => node.getAttribute("aria-label"))).toEqual([
       "Assignments",
       "SLA warnings",
     ]);
+
     for (const node of switches) expect(form.contains(node)).toBe(true);
     expect(screen.queryByRole("switch", { name: "Daily digest" })).toBeNull();
     expect(screen.queryByRole("switch", { name: "Mentions" })).toBeNull();
@@ -594,12 +613,15 @@ describe("Support Hub settings drafts", () => {
   it("states the alerts that are not available yet as plain text outside the form", () => {
     hooks.agents = [agent("agent-1", "Alex")];
     render(<NotificationPreferencesForm />);
+
     const form = screen.getByRole("region", {
       name: "Notification preferences",
     });
+
     const unavailable = screen.getByRole("region", {
       name: "Not available yet",
     });
+
     expect(form.contains(unavailable)).toBe(false);
     expect(unavailable.textContent).toMatch(/mention/i);
     expect(unavailable.textContent).toMatch(/assign/i);

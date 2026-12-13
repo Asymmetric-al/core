@@ -10,7 +10,9 @@ function database(answers: Answers) {
       if (name === "normalize_email" || name === "mail_suppression_key") {
         return { data: String(args.raw).trim().toLowerCase(), error: null };
       }
+
       if (name === "login_ids_at_address") return { data: [], error: null };
+
       return { data: null, error: { message: `unexpected ${name}` } };
     },
     from(table: keyof Answers) {
@@ -18,15 +20,19 @@ function database(answers: Answers) {
         data: table in answers ? answers[table] : [],
         error: null,
       };
+
       const chain: Record<string, unknown> = {};
+
       for (const method of ["select", "eq", "ilike", "in", "limit", "order"]) {
         chain[method] = () => chain;
       }
+
       chain.maybeSingle = () => Promise.resolve(answer);
       chain.then = (
         resolve: (value: unknown) => unknown,
         reject?: (reason: unknown) => unknown,
       ) => Promise.resolve(answer).then(resolve, reject);
+
       return chain;
     },
   };

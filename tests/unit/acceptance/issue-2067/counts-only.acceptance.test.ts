@@ -45,6 +45,7 @@ import {
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -59,11 +60,15 @@ const unique = (label: string) =>
 function seedDistinctiveTarget(): string[] {
   cleanTarget();
   const values: string[] = [];
+
   const remember = (value: string) => {
     values.push(value);
+
     return value;
   };
+
   const tenant = remember(unique("tenant"));
+
   for (const table of PHASE_18_PROTOTYPE_DOCUMENT_TABLES) {
     fakeDb.tableRows.set(
       table,
@@ -85,10 +90,12 @@ function seedDistinctiveTarget(): string[] {
       })),
     );
   }
+
   fakeDb.users = [1, 2].map(() => ({
     id: remember(unique("user-id")),
     email: remember(`${unique("user")}@example.test`),
   }));
+
   return values;
 }
 
@@ -107,6 +114,7 @@ describe("issue #2067 addendum 4 ruling 11 — counts only", () => {
   it("fake: on a seeded target every contract function returns only numeric values in exactly its contract columns", async () => {
     seedDistinctiveTarget();
     fakeDb.schemaVersion = "20260704140000";
+
     const pg = createFakePgModule(fakePg) as {
       Client: new (url: string) => {
         connect: () => Promise<void>;
@@ -116,20 +124,25 @@ describe("issue #2067 addendum 4 ruling 11 — counts only", () => {
         ) => Promise<{ rows: Array<Record<string, unknown>> }>;
       };
     };
+
     const client = new pg.Client(fakeDatabaseUrl(READER_ROLE));
     await client.connect();
+
     for (const fn of DOCUMENT_CUTOVER_FUNCTIONS) {
       const params = fn.args.map(() => "pdf_templates");
       const placeholders = params.map((_, index) => `$${index + 1}`);
+
       const { rows } = await client.query(
         `select * from document_cutover.${fn.name}(${placeholders.join(", ")})`,
         params,
       );
+
       expect(rows, fn.name).toHaveLength(1);
       const row = rows[0] as Record<string, unknown>;
       expect(Object.keys(row).sort(), fn.name).toEqual(
         fn.columns.map((column) => column.name).sort(),
       );
+
       for (const value of Object.values(row)) {
         expect(String(value), fn.name).toMatch(/^\d+$/);
       }
@@ -139,11 +152,13 @@ describe("issue #2067 addendum 4 ruling 11 — counts only", () => {
   it("ruling 11: a no_go run over a seeded target records the counts, but no seeded id, tenant id, name, email, URL or storage path appears in the proof or the output", async () => {
     const seeded = seedDistinctiveTarget();
     const store = new InMemoryDocumentCutoverProofStore();
+
     const result = await runCommand({
       argv: decisionArgs("no_go", allowlistedOwner()),
       env: LOCAL_TARGET_ENV,
       store,
     });
+
     const [proof] = await store.list();
     expect(proof, `${result.stdout}\n${result.stderr}`).toBeDefined();
 
@@ -153,6 +168,7 @@ describe("issue #2067 addendum 4 ruling 11 — counts only", () => {
         item.surfaceKind === "database_table" &&
         item.surfaceId === "pdf_templates",
     );
+
     expect(templates?.relianceCounts.rows).toBe(2);
     expect(templates?.relianceCounts.tenants).toBe(1);
 

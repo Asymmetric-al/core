@@ -27,6 +27,7 @@ vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
     await importOriginal<
       typeof import("../../../packages/auth/tenant-address")
     >();
+
   return {
     ...actual,
     // A parse that lets a second authority through as the inner path.
@@ -41,6 +42,7 @@ vi.mock("../../../packages/auth/tenant-address", async (importOriginal) => {
         : actual.parseTenantAddress(pathname),
   };
 });
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "https://example.supabase.co",
@@ -48,6 +50,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: { getUser: async () => ({ data: { user: { id: USER } } }) },
@@ -56,6 +59,7 @@ vi.mock("@supabase/ssr", () => ({
 }));
 
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
+
 const { proxy: missionaryProxy } =
   await import("../../../apps/missionary/proxy");
 
@@ -92,6 +96,7 @@ describe.each([
     "is refused as no page, with nothing sent elsewhere, for the inner path %j",
     async (inner) => {
       state.inner = inner;
+
       const response = await proxy(
         new NextRequest(new URL(`/${TA}/x`, ORIGIN), {
           headers: { cookie: "sb-session=member-token" },
@@ -111,14 +116,19 @@ describe.each([
       // The proxy takes an account path out of the tenant segment with a
       // redirect to the inner path; that redirect stays on the origin too.
       state.inner = inner.replace("/x", "/login");
+
       const response = await proxy(
         new NextRequest(new URL(`/${TA}/x`, ORIGIN)),
       );
+
       const location = response.headers.get("location");
+
       if (location !== null) {
         expect(new URL(location, ORIGIN).origin).toBe(ORIGIN);
       }
+
       const rewrite = response.headers.get("x-middleware-rewrite");
+
       if (rewrite !== null) {
         expect(new URL(rewrite, ORIGIN).origin).toBe(ORIGIN);
       }

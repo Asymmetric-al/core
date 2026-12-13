@@ -21,6 +21,7 @@ function suppressionsTable(
   } = {},
 ) {
   const key = options.key ?? "ada@example.test";
+
   const store = strictTableClient(
     {
       email_suppressions: [
@@ -39,22 +40,28 @@ function suppressionsTable(
         : {},
     },
   );
+
   const rpc = vi.fn(async (name: string, _args: { raw: string }) => {
     expect(name).toBe("mail_suppression_key");
+
     return {
       data: options.keyError ? null : key,
       error: options.keyError ?? null,
     };
   });
+
   const filters: [string, unknown][][] = [];
+
   const client = {
     rpc,
     from(table: string) {
       const query = store.from(table);
       filters.push(vi.spyOn(query, "eq").mock.calls);
+
       return query;
     },
   };
+
   return { client, store, filters };
 }
 
@@ -85,6 +92,7 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
         [{ email: address, suppression_type: "bounce" }],
         { key: address },
       );
+
       expect(await consentOf(same, ` ${address.toUpperCase()} `)).toMatchObject(
         {
           allowed: false,
@@ -93,10 +101,12 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
         },
       );
       expect(askedFor(same)).toEqual([["email", address]]);
+
       const other = suppressionsTable(
         [{ email: lookAlike, suppression_type: "bounce" }],
         { key: address },
       );
+
       expect(await consentOf(other, address)).toMatchObject({
         allowed: true,
         suppressions: [],
@@ -113,6 +123,7 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
     const table = suppressionsTable([
       { email: "ada@example.test", suppression_type: "spam" },
     ]);
+
     expect(await consentOf(table, spelling)).toMatchObject({
       allowed: false,
       suppression_type: "spam",
@@ -130,6 +141,7 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
         suppression_type: "unsubscribe",
       })),
     );
+
     await expect(consentOf(table, "ada@example.test")).rejects.toThrow(
       "Failed to load email suppression",
     );
@@ -143,6 +155,7 @@ describe("AL-2681 P3b-2b fix 3: the suppression read asks for exactly the key ev
         suppression_type: "bounce",
       },
     ]);
+
     expect(await consentOf(elsewhere, "ada@example.test")).toMatchObject({
       allowed: true,
     });
@@ -177,9 +190,11 @@ describe("AL-2681 P3b-2a fix 4: a suppression read that answers no list refuses"
         donors: [],
         email_suppressions: [],
       }).from(table);
+
       if (table === "donors")
         return Object.assign(query, { ilike: () => query });
       const malformed = Promise.resolve({ data, error: null });
+
       return Object.assign(query, { then: malformed.then.bind(malformed) });
     },
   });

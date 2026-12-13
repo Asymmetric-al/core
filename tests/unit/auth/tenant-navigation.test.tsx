@@ -20,6 +20,7 @@ const nav = vi.hoisted(() => ({
   back: vi.fn(),
   refresh: vi.fn(),
 }));
+
 const reloadDocument = vi.hoisted(() => vi.fn());
 const loadDocument = vi.hoisted(() => vi.fn());
 
@@ -34,12 +35,14 @@ vi.mock("next/navigation", () => ({
     refresh: nav.refresh,
   }),
 }));
+
 vi.mock("next/link", async () => {
   // next/link's own formatting of an object href, so the anchor carries the
   // address the real link renders (council round 2, AR4).
   const { formatUrl } = await vi.importActual<typeof FormatUrl>(
     "next/dist/shared/lib/router/utils/format-url",
   );
+
   return {
     default: ({
       href,
@@ -59,10 +62,12 @@ vi.mock("next/link", async () => {
     ),
   };
 });
+
 vi.mock(
   "../../../packages/database/document-reload",
   async (importOriginal) => {
     const actual = await importOriginal<Record<string, unknown>>();
+
     return {
       ...actual,
       reloadDocument,
@@ -73,6 +78,7 @@ vi.mock(
 
 const TA = "00000000-0000-0000-0000-000000000001";
 const TB = "00000000-0000-0000-0000-000000000002";
+
 const scopeA = {
   userId: "00000000-0000-4000-8000-0000000000a1",
   tenantId: TA,
@@ -82,6 +88,7 @@ const scopeA = {
 
 async function load() {
   vi.resetModules();
+
   return import("../../../packages/auth/tenant-navigation");
 }
 
@@ -230,6 +237,7 @@ describe("TenantDocument: the guard", () => {
     "renders nothing and reloads after a soft navigation to %s",
     async (_label, address) => {
       const { TenantDocument } = await load();
+
       const view = render(
         <TenantDocument scope={scopeA}>
           <p>page</p>
@@ -250,11 +258,13 @@ describe("TenantDocument: the guard", () => {
 
   it("reloads when the guard mounts afresh after a soft navigation, with the old scope and a new address", async () => {
     const { TenantDocument } = await load();
+
     const first = render(
       <TenantDocument scope={scopeA}>
         <p>page</p>
       </TenantDocument>,
     );
+
     first.unmount();
 
     // A parent remounted the guard during a soft navigation to tenant B; the
@@ -288,11 +298,13 @@ describe("TenantDocument: the guard", () => {
 
   it("renders nothing instead of throwing when the address leaves the segment of a document that fixed its scope, loaded outside it (council round 1, A6)", async () => {
     const { TenantDocument } = await load();
+
     const view = render(
       <TenantDocument scope={scopeA}>
         <p>page</p>
       </TenantDocument>,
     );
+
     expect(screen.getByText("page")).toBeTruthy();
     // The navigation entry names an address outside the segment, as the
     // reviewer read for a document signed in through the form. (Since the
@@ -335,8 +347,10 @@ describe("TenantDocument: the guard", () => {
 
   it("publishes the scope to the browser data layer", async () => {
     const { TenantDocument } = await load();
+
     const { getDocumentScope, useDocumentScope } =
       await import("../../../packages/database/document-scope");
+
     function Probe() {
       return <p>{useDocumentScope()?.assignmentId}</p>;
     }
@@ -384,10 +398,13 @@ describe("one way to build an address", () => {
   it("prefixes links, router calls and hrefs with the document's prefix", async () => {
     const { TenantDocument, TenantLink, useTenantHref, useTenantRouter } =
       await load();
+
     let router: ReturnType<typeof useTenantRouter> | null = null;
+
     function Page() {
       router = useTenantRouter();
       const href = useTenantHref();
+
       return (
         <>
           <TenantLink href="/care/directory/p-01">Person</TenantLink>
@@ -444,8 +461,10 @@ describe("one way to build an address", () => {
     const { TenantLink, useTenantRouter } = await load();
     nav.pathname = "/login";
     let router: ReturnType<typeof useTenantRouter> | null = null;
+
     function Page() {
       router = useTenantRouter();
+
       return <TenantLink href="/care">Care</TenantLink>;
     }
 
@@ -458,6 +477,7 @@ describe("one way to build an address", () => {
 
   it("reads the route pathname, without the prefix, for active-navigation tests", async () => {
     const { useRoutePathname } = await load();
+
     function Page() {
       return <p>{useRoutePathname()}</p>;
     }
@@ -497,8 +517,10 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
       );
       expect(screen.queryByText("page")).toBeNull();
       expect(reloadDocument).toHaveBeenCalledTimes(1);
+
       const { getDocumentScope } =
         await import("../../../packages/database/document-scope");
+
       expect(getDocumentScope()).toBeNull();
     },
   );
@@ -507,13 +529,16 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     const mod = await load();
     nav.pathname = pathname;
     loadDocumentAt(pathname);
+
     const page = () => (
       <mod.TenantSegmentBoundary>
         <p>app</p>
       </mod.TenantSegmentBoundary>
     );
+
     const view = render(page());
     expect(screen.getByText("app")).toBeTruthy();
+
     return {
       ...mod,
       moveTo(address: string) {
@@ -594,8 +619,10 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     const mod = await boundaryLoadedAt(`${scopeA.addressPrefix}/contributions`);
     cleanup();
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return (
         <>
           <mod.TenantLink href="/web-studio">Web Studio</mod.TenantLink>
@@ -604,6 +631,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
         </>
       );
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <mod.TenantDocument scope={scopeA}>
@@ -670,6 +698,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
       const mod = await boundaryLoadedAt(
         `${scopeA.addressPrefix}/contributions`,
       );
+
       cleanup();
       render(
         <mod.TenantSegmentBoundary>
@@ -719,10 +748,13 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     const mod = await boundaryLoadedAt("/login");
     cleanup();
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return null;
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <Page />
@@ -744,10 +776,13 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     const mod = await boundaryLoadedAt(`${scopeA.addressPrefix}/contributions`);
     cleanup();
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return <mod.TenantLink href="/web-studio">Web Studio</mod.TenantLink>;
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <mod.TenantDocument scope={scopeA}>
@@ -776,10 +811,13 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     const mod = await boundaryLoadedAt("/login");
     cleanup();
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return null;
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <Page />
@@ -818,8 +856,10 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     const mod = await boundaryLoadedAt("/no-access");
     cleanup();
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return (
         <>
           <mod.TenantLink href="/">Go to home</mod.TenantLink>
@@ -827,6 +867,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
         </>
       );
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <Page />
@@ -853,8 +894,10 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     cleanup();
     const entry = `organization=${TA}&assignment=${scopeA.assignmentId}`;
     let href: ((target: string) => string) | null = null;
+
     function Page() {
       href = mod.useTenantHref();
+
       return (
         <>
           <mod.TenantLink href="/web-studio/collections/ministry-updates">
@@ -870,6 +913,7 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
         </>
       );
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <mod.TenantDocument scope={scopeA}>
@@ -901,10 +945,13 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     const mod = await boundaryLoadedAt("/login");
     cleanup();
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return null;
     }
+
     render(
       <mod.TenantSegmentBoundary>
         <Page />
@@ -960,12 +1007,15 @@ describe("TenantSegmentBoundary: a crossing is a document load", () => {
     const mod = await load();
     nav.pathname = "/donor-dashboard";
     let router: ReturnType<typeof mod.useTenantRouter> | null = null;
+
     function Page() {
       router = mod.useTenantRouter();
+
       return (
         <mod.TenantLink href="/donor-dashboard/history">History</mod.TenantLink>
       );
     }
+
     render(<Page />);
     act(() => screen.getByText("History").click());
     act(() => router!.push("/donor-dashboard/pledges"));
@@ -1007,11 +1057,13 @@ describe("one bounded reload for every guard, with a status in place of the page
       const mod = await load();
       nav.pathname = `/${TA}/tasks`;
       loadDocumentAt(nav.pathname);
+
       const page = () => (
         <mod.TenantSegmentBoundary>
           <p>app</p>
         </mod.TenantSegmentBoundary>
       );
+
       const view = render(page());
       nav.pathname = `/${TB}/tasks`;
       view.rerender(page());
@@ -1033,11 +1085,13 @@ describe("one bounded reload for every guard, with a status in place of the page
       const outside = await load();
       nav.pathname = "/choose-organization";
       loadDocumentAt(nav.pathname);
+
       const page = () => (
         <outside.TenantSegmentBoundary>
           <p>app</p>
         </outside.TenantSegmentBoundary>
       );
+
       const view = render(page());
       nav.pathname = `/${TA}~finance/contributions`;
       view.rerender(page());
@@ -1092,11 +1146,13 @@ describe("one bounded reload for every guard, with a status in place of the page
       const mod = await load();
       nav.pathname = `/${TA}/tasks`;
       loadDocumentAt(nav.pathname);
+
       const page = () => (
         <mod.TenantSegmentBoundary>
           <p>app</p>
         </mod.TenantSegmentBoundary>
       );
+
       const view = render(page());
       expect(screen.getByText("app")).toBeTruthy();
       nav.pathname = `/${TB}/tasks`;
@@ -1109,6 +1165,7 @@ describe("one bounded reload for every guard, with a status in place of the page
           : "This page could not load again.",
       );
     }
+
     expect(reloadDocument).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: "Reload" })).toBeTruthy();
   });
@@ -1124,6 +1181,7 @@ describe("one bounded reload for every guard, with a status in place of the page
     const mod = await load();
     nav.pathname = `/${TA}~finance/contributions`;
     loadDocumentAt(nav.pathname);
+
     const page = () => (
       <Boundary>
         <mod.TenantSegmentBoundary>
@@ -1133,6 +1191,7 @@ describe("one bounded reload for every guard, with a status in place of the page
         </mod.TenantSegmentBoundary>
       </Boundary>
     );
+
     const view = render(page());
     expect(screen.getByText("page")).toBeTruthy();
 

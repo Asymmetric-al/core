@@ -151,6 +151,7 @@ function viewerScopedActionAvailability(input: {
   viewerCapabilities: string[];
 }): ContributionActionAvailability[] {
   const { detail, approvalPolicy, viewerCapabilities } = input;
+
   const baseEntries = detail.actionAvailability.filter(
     (entry) =>
       !isCorrectionRequestActionType(entry.actionType) &&
@@ -183,9 +184,11 @@ export function projectContributionDetailForViewer(
 ): ViewerProjectedContributionDetail {
   const approvalPolicy =
     options.approvalPolicy ?? resolveCorrectionApprovalPolicy(null);
+
   const hasProviderAccess = viewerCapabilities.includes(
     "contributions.use_provider_actions",
   );
+
   const actionAvailability = viewerScopedActionAvailability({
     detail,
     approvalPolicy,
@@ -296,6 +299,7 @@ export function projectContributionActionResultForViewer<
   );
 
   const canonical = result.canonicalContribution;
+
   const projected: TResult =
     canonical && typeof canonical === "object"
       ? {

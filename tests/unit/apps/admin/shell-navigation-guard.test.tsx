@@ -8,13 +8,17 @@ import {
   useStudioDirtyState,
   useStudioFullscreen,
 } from "../../../../apps/admin/components/studio/shell-navigation-guard";
+
 const push = vi.fn();
+
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   push.mockReset();
 });
+
 function Editor({
   dirty = true,
   fullscreen = false,
@@ -26,6 +30,7 @@ function Editor({
   const root = useRef<HTMLDivElement>(null);
   useStudioFullscreen(fullscreen, root);
   const { requestAction } = useShellNavigation();
+
   return (
     <div ref={root} tabIndex={-1}>
       <a href="/crm">CRM</a>
@@ -35,6 +40,7 @@ function Editor({
     </div>
   );
 }
+
 describe("shell editor navigation", () => {
   it("confirms links and page-search commands, and lets staff keep editing", async () => {
     const view = render(
@@ -42,6 +48,7 @@ describe("shell editor navigation", () => {
         <Editor />
       </ShellNavigationProvider>,
     );
+
     fireEvent.click(view.getByRole("link", { name: "CRM" }));
     expect(view.getByRole("alertdialog").textContent).toContain(
       "Discard unsaved changes?",
@@ -60,6 +67,7 @@ describe("shell editor navigation", () => {
         <Editor />
       </ShellNavigationProvider>,
     );
+
     fireEvent.click(view.getByRole("link", { name: "CRM" }), { ctrlKey: true });
     expect(view.queryByRole("alertdialog")).toBeNull();
     view.rerender(
@@ -72,11 +80,13 @@ describe("shell editor navigation", () => {
   });
   it("restores a blocked history traversal before asking to discard", () => {
     const go = vi.spyOn(history, "go").mockImplementation(() => {});
+
     const view = render(
       <ShellNavigationProvider>
         <Editor />
       </ShellNavigationProvider>,
     );
+
     history.pushState({}, "", "/email");
     fireEvent.popState(window, {
       state: { ...history.state, coreShellIndex: 0 },
@@ -91,16 +101,20 @@ describe("shell editor navigation", () => {
   });
   it("does not overwrite a later framework history wrapper during cleanup", () => {
     const originalPush = history.pushState;
+
     try {
       const view = render(
         <ShellNavigationProvider>
           <Editor dirty={false} />
         </ShellNavigationProvider>,
       );
+
       const wrappedPush = history.pushState;
+
       const frameworkPush: History["pushState"] = function (data, unused, url) {
         wrappedPush.call(this, data, unused, url);
       };
+
       history.pushState = frameworkPush;
       view.unmount();
       expect(history.pushState).toBe(frameworkPush);
@@ -118,6 +132,7 @@ describe("shell editor navigation", () => {
         <Editor dirty={false} />
       </ShellNavigationProvider>,
     );
+
     const trigger = view.getByRole("button", { name: "Full screen" });
     trigger.focus();
     view.rerender(

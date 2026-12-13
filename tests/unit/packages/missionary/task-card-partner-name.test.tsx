@@ -57,6 +57,7 @@ it("shows a long partner name on up to two lines, keeping the full name", () => 
   // No ancestor inside the card caps the name's width.
   const card = name.closest('[data-slot="card"]');
   expect(card).not.toBeNull();
+
   for (
     let element = name.parentElement;
     element && element !== card;

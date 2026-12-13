@@ -160,6 +160,7 @@ describe("AL-2681 #2857 item 77: donor billing route returns 500 Internal error 
       const consoleError = vi
         .spyOn(console, "error")
         .mockImplementation(() => {});
+
       try {
         state.session.mockResolvedValue(
           strictTableClient(

@@ -24,6 +24,7 @@ const FINANCE_APPROVER = [
 ] as const;
 
 const PERMISSIONS_VIEWER = ["permissions.view"] as const;
+
 const PERMISSIONS_PROPOSER = [
   ...PERMISSIONS_VIEWER,
   "permissions.propose_widening",

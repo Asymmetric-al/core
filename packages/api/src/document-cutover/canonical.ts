@@ -14,7 +14,9 @@ export const DOCUMENT_CUTOVER_SERIALIZER_VERSION = "1";
 /** Locale-independent ordinal comparison; digests must never depend on ICU. */
 export function compareOrdinal(left: string, right: string): number {
   if (left < right) return -1;
+
   if (left > right) return 1;
+
   return 0;
 }
 
@@ -30,6 +32,7 @@ function canonicalize(value: unknown): unknown {
   if (value instanceof Date) {
     return value.toISOString();
   }
+
   if (value instanceof Map || value instanceof Set) {
     throw new TypeError(
       "canonicalize does not support Map/Set values; convert to a plain object or array first.",

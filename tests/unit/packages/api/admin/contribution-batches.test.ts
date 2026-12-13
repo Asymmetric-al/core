@@ -19,6 +19,7 @@ import { strictTableClient } from "../../../../../packages/api/tests/fixtures/st
 
 function unwrittenBatchFixture(operation: string, ageMinutes: number) {
   const batchUpdates: Array<Record<string, unknown>> = [];
+
   const batch = {
     id: "batch_1",
     tenant_id: "tenant_1",
@@ -31,6 +32,7 @@ function unwrittenBatchFixture(operation: string, ageMinutes: number) {
     confirmation_snapshot: { confirmationToken: "confirm_1" },
     created_at: new Date(Date.now() - ageMinutes * 60_000).toISOString(),
   };
+
   const reads = strictTableClient({
     contribution_operation_batches: [
       batch,
@@ -45,21 +47,25 @@ function unwrittenBatchFixture(operation: string, ageMinutes: number) {
       },
     ],
   });
+
   const supabaseAdmin = {
     from(table: string) {
       return Object.assign(reads.from(table), {
         update(payload: Record<string, unknown>) {
           if (table === "contribution_operation_batches")
             batchUpdates.push(payload);
+
           const done = Object.assign(Promise.resolve({ error: null }), {
             eq: () => done,
             in: () => done,
           });
+
           return done;
         },
       });
     },
   };
+
   return { batchUpdates, supabaseAdmin };
 }
 
@@ -119,12 +125,14 @@ describe("bulk contribution preview and execution", () => {
       lineId: "12345678-0000-4000-8000-123456789abc",
       revision: 0,
     };
+
     const planned = createContributionBatchPreview({
       actionType: "designation_correction",
       records: [
         { id: "gift", stagedGiftId: null, receiptStatus: null, payload },
       ],
     });
+
     expect(planned.affectedRecords).toMatchObject([
       { contributionId: "gift", payload },
     ]);
@@ -294,6 +302,7 @@ describe("bulk contribution preview and execution", () => {
     const executeContributionAction = vi
       .fn()
       .mockRejectedValueOnce(new Error("Stripe failed"));
+
     const createFollowUpTask = vi.fn().mockResolvedValue("task_1");
 
     const result = await processContributionBatch({
@@ -326,8 +335,10 @@ describe("bulk contribution preview and execution", () => {
   it("accepts high-risk and large background route inputs", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
     const { batchRequestSchema, createContributionBatchSelectionHash } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
     const records = [
       {
         id: "00000000-0000-4000-8000-000000000001",
@@ -361,6 +372,7 @@ describe("bulk contribution preview and execution", () => {
   it("rejects retired CRM repost batch inputs", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
     const { batchRequestSchema } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
 
@@ -382,6 +394,7 @@ describe("bulk contribution preview and execution", () => {
   it("accepts seeded gift ids the single-action endpoint accepts", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
     const { batchRequestSchema } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
 
@@ -402,8 +415,10 @@ describe("bulk contribution preview and execution", () => {
   it("rejects duplicate contribution ids in a batch request", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
     const { batchRequestSchema, createContributionBatchSelectionHash } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
     const records = [
       {
         id: "00000000-0000-4000-8000-000000000001",
@@ -438,11 +453,13 @@ describe("bulk contribution preview and execution", () => {
   it("rejects mismatched high-risk preview snapshots", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
     const {
       assertPreviewSnapshotMatchesBatchSelection,
       createContributionBatchSelectionHash,
     } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
     const records = [
       {
         id: "00000000-0000-4000-8000-000000000001",
@@ -467,6 +484,7 @@ describe("bulk contribution preview and execution", () => {
       actionType: "refund",
       records,
     });
+
     expect(() =>
       assertPreviewSnapshotMatchesBatchSelection({
         actionType: "refund",
@@ -488,10 +506,12 @@ describe("bulk contribution preview and execution", () => {
   it("executes persisted batches with stored reason and confirmation", async () => {
     const itemUpdates: Array<Record<string, unknown>> = [];
     const batchUpdates: Array<Record<string, unknown>> = [];
+
     const supabaseAdmin = {
       from(table: string) {
         let itemSelectMode: "claim" | "claim-update" | "summary" = "summary";
         let activeItemUpdate: Record<string, unknown> | null = null;
+
         const builder = {
           select(columns?: string) {
             if (
@@ -500,6 +520,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim";
             }
+
             if (
               table === "contribution_operation_batch_items" &&
               columns === "id" &&
@@ -507,6 +528,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim-update";
             }
+
             return builder;
           },
           eq() {
@@ -536,6 +558,7 @@ describe("bulk contribution preview and execution", () => {
             } else {
               batchUpdates.push(payload);
             }
+
             return builder;
           },
           limit() {
@@ -578,6 +601,7 @@ describe("bulk contribution preview and execution", () => {
                       error: null,
                     }
                   : { error: null };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -585,6 +609,7 @@ describe("bulk contribution preview and execution", () => {
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn().mockResolvedValue({
       auditEventId: "audit_1",
       taskIds: ["task_1"],
@@ -630,6 +655,7 @@ describe("bulk contribution preview and execution", () => {
     const itemUpdates: Array<Record<string, unknown>> = [];
     const batchUpdates: Array<Record<string, unknown>> = [];
     let openItemsFailed = false;
+
     const supabaseAdmin = {
       from(table: string) {
         const builder = {
@@ -660,12 +686,14 @@ describe("bulk contribution preview and execution", () => {
           update(payload: Record<string, unknown>) {
             if (table === "contribution_operation_batch_items") {
               itemUpdates.push(payload);
+
               if (payload.status === "failed") {
                 openItemsFailed = true;
               }
             } else {
               batchUpdates.push(payload);
             }
+
             return builder;
           },
           limit(): never {
@@ -688,6 +716,7 @@ describe("bulk contribution preview and execution", () => {
               ],
               error: null,
             };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -695,6 +724,7 @@ describe("bulk contribution preview and execution", () => {
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
@@ -753,6 +783,7 @@ describe("bulk contribution preview and execution", () => {
         payload: { amount: 3000 },
       },
     ];
+
     let requestedLimit: number | null = null;
     let claimedIds: string[] = [];
 
@@ -760,6 +791,7 @@ describe("bulk contribution preview and execution", () => {
       from(table: string) {
         let itemSelectMode: "claim" | "claim-update" | "summary" = "summary";
         let activeItemUpdate: Record<string, unknown> | null = null;
+
         const builder = {
           select(columns?: string) {
             if (
@@ -768,6 +800,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim";
             }
+
             if (
               table === "contribution_operation_batch_items" &&
               columns === "id" &&
@@ -775,6 +808,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim-update";
             }
+
             return builder;
           },
           eq() {
@@ -787,6 +821,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               claimedIds = [...values];
             }
+
             return builder;
           },
           order() {
@@ -807,10 +842,12 @@ describe("bulk contribution preview and execution", () => {
             if (table === "contribution_operation_batch_items") {
               activeItemUpdate = payload;
             }
+
             return builder;
           },
           limit(limit: number) {
             requestedLimit = limit;
+
             return Promise.resolve({
               data: pendingRows.slice(0, limit),
               error: null,
@@ -855,6 +892,7 @@ describe("bulk contribution preview and execution", () => {
                       error: null,
                     }
                   : { error: null };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -862,6 +900,7 @@ describe("bulk contribution preview and execution", () => {
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn().mockResolvedValue({
       auditEventId: "audit_1",
       taskIds: [],
@@ -894,11 +933,13 @@ describe("bulk contribution preview and execution", () => {
       id: string;
       payload: Record<string, unknown>;
     }> = [];
+
     let activeItemUpdate: Record<string, unknown> | null = null;
 
     const supabaseAdmin = {
       from(table: string) {
         let itemSelectMode: "claim" | "claim-update" | "summary" = "summary";
+
         const builder = {
           select(columns?: string) {
             if (
@@ -907,6 +948,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim";
             }
+
             if (
               table === "contribution_operation_batch_items" &&
               columns === "id" &&
@@ -914,6 +956,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim-update";
             }
+
             return builder;
           },
           eq(column: string, value: unknown) {
@@ -927,6 +970,7 @@ describe("bulk contribution preview and execution", () => {
                 payload: activeItemUpdate,
               });
             }
+
             return builder;
           },
           in() {
@@ -950,6 +994,7 @@ describe("bulk contribution preview and execution", () => {
             if (table === "contribution_operation_batch_items") {
               activeItemUpdate = payload;
             }
+
             return builder;
           },
           limit() {
@@ -1004,6 +1049,7 @@ describe("bulk contribution preview and execution", () => {
                       error: null,
                     }
                   : { error: null };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -1011,6 +1057,7 @@ describe("bulk contribution preview and execution", () => {
         return builder;
       },
     };
+
     const executeContributionAction = vi
       .fn()
       .mockResolvedValueOnce({ auditEventId: "audit_1", taskIds: [] })
@@ -1050,6 +1097,7 @@ describe("bulk contribution preview and execution", () => {
     const supabaseAdmin = {
       from(table: string) {
         let itemSelectMode: "claim-update" | "summary" = "summary";
+
         const builder = {
           select(columns?: string) {
             if (
@@ -1059,6 +1107,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim-update";
             }
+
             return builder;
           },
           eq() {
@@ -1086,6 +1135,7 @@ describe("bulk contribution preview and execution", () => {
               activeItemUpdate = payload;
               itemUpdates.push(payload);
             }
+
             return builder;
           },
           limit() {
@@ -1111,11 +1161,13 @@ describe("bulk contribution preview and execution", () => {
               activeItemUpdate?.status === "succeeded"
                 ? { message: "result persistence failed" }
                 : null;
+
             const value =
               table === "contribution_operation_batch_items" &&
               itemSelectMode === "claim-update"
                 ? { data: [{ id: "item_1" }], error: null }
                 : { error };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -1123,6 +1175,7 @@ describe("bulk contribution preview and execution", () => {
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn().mockResolvedValue({
       auditEventId: "audit_1",
       taskIds: [],
@@ -1171,9 +1224,11 @@ describe("bulk contribution preview and execution", () => {
             error: null,
           }),
         };
+
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
@@ -1223,9 +1278,11 @@ describe("bulk contribution preview and execution", () => {
             error: null,
           }),
         };
+
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn();
 
     await expect(
@@ -1243,6 +1300,7 @@ describe("bulk contribution preview and execution", () => {
 
   it("requires the batch creator to process a persisted background batch", async () => {
     const executeContributionAction = vi.fn();
+
     const supabaseAdmin = {
       from() {
         const builder = {
@@ -1265,6 +1323,7 @@ describe("bulk contribution preview and execution", () => {
             error: null,
           }),
         };
+
         return builder;
       },
     };
@@ -1285,9 +1344,11 @@ describe("bulk contribution preview and execution", () => {
 
   it("finalizes the batch when no pending rows are claimed", async () => {
     const batchUpdates: Array<Record<string, unknown>> = [];
+
     const supabaseAdmin = {
       from(table: string) {
         let itemSelectMode: "claim" | "summary" = "summary";
+
         const builder = {
           select(columns?: string) {
             if (
@@ -1296,6 +1357,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim";
             }
+
             return builder;
           },
           eq() {
@@ -1324,6 +1386,7 @@ describe("bulk contribution preview and execution", () => {
             if (table === "contribution_operation_batches") {
               batchUpdates.push(payload);
             }
+
             return builder;
           },
           limit() {
@@ -1350,6 +1413,7 @@ describe("bulk contribution preview and execution", () => {
                     error: null,
                   }
                 : { error: null };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -1357,6 +1421,7 @@ describe("bulk contribution preview and execution", () => {
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
@@ -1384,9 +1449,11 @@ describe("bulk contribution preview and execution", () => {
       summaryRows: Array<Record<string, unknown>>,
     ) {
       const batchUpdates: Array<Record<string, unknown>> = [];
+
       const supabaseAdmin = {
         from(table: string) {
           let itemSelectMode: "claim" | "summary" = "summary";
+
           const builder = {
             select(columns?: string) {
               if (
@@ -1395,6 +1462,7 @@ describe("bulk contribution preview and execution", () => {
               ) {
                 itemSelectMode = "claim";
               }
+
               return builder;
             },
             eq() {
@@ -1418,6 +1486,7 @@ describe("bulk contribution preview and execution", () => {
               if (table === "contribution_operation_batches") {
                 batchUpdates.push(payload);
               }
+
               return builder;
             },
             limit() {
@@ -1434,6 +1503,7 @@ describe("bulk contribution preview and execution", () => {
                 itemSelectMode === "summary"
                   ? { data: summaryRows, error: null }
                   : { error: null };
+
               return Promise.resolve(value).then(onfulfilled);
             },
           };
@@ -1461,6 +1531,7 @@ describe("bulk contribution preview and execution", () => {
         updated_at: new Date().toISOString(),
       },
     ]);
+
     expect(skipped.result.status).toBe("complete_with_issues");
     expect(skipped.batchUpdates[0]).toEqual(
       expect.objectContaining({
@@ -1477,6 +1548,7 @@ describe("bulk contribution preview and execution", () => {
         updated_at: new Date().toISOString(),
       },
     ]);
+
     expect(failed.result.status).toBe("failed");
     expect(failed.batchUpdates[0]).toEqual(
       expect.objectContaining({
@@ -1488,9 +1560,11 @@ describe("bulk contribution preview and execution", () => {
 
   it("does not complete the batch while claimed rows are still running", async () => {
     const batchUpdates: Array<Record<string, unknown>> = [];
+
     const supabaseAdmin = {
       from(table: string) {
         let itemSelectMode: "claim" | "summary" = "summary";
+
         const builder = {
           select(columns?: string) {
             if (
@@ -1499,6 +1573,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim";
             }
+
             return builder;
           },
           eq() {
@@ -1525,6 +1600,7 @@ describe("bulk contribution preview and execution", () => {
             if (table === "contribution_operation_batches") {
               batchUpdates.push(payload);
             }
+
             return builder;
           },
           then<TResult>(
@@ -1548,6 +1624,7 @@ describe("bulk contribution preview and execution", () => {
                     error: null,
                   }
                 : { error: null };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -1555,6 +1632,7 @@ describe("bulk contribution preview and execution", () => {
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
@@ -1581,6 +1659,7 @@ describe("bulk contribution preview and execution", () => {
       "resend_receipt",
       0,
     );
+
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
@@ -1612,6 +1691,7 @@ describe("bulk contribution preview and execution", () => {
         operation,
         ageMinutes,
       );
+
       const executeContributionAction = vi.fn();
 
       const result = await processPersistedContributionBatch({
@@ -1643,10 +1723,12 @@ describe("bulk contribution preview and execution", () => {
     const itemUpdates: Array<Record<string, unknown>> = [];
     let summaryReads = 0;
     const staleUpdatedAt = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+
     const supabaseAdmin = {
       from(table: string) {
         let itemSelectMode: "claim" | "summary" = "summary";
         let updatePayload: Record<string, unknown> | null = null;
+
         const builder = {
           select(columns?: string) {
             if (
@@ -1655,6 +1737,7 @@ describe("bulk contribution preview and execution", () => {
             ) {
               itemSelectMode = "claim";
             }
+
             return builder;
           },
           eq() {
@@ -1682,15 +1765,18 @@ describe("bulk contribution preview and execution", () => {
           }),
           update(payload: Record<string, unknown>) {
             updatePayload = payload;
+
             if (table === "contribution_operation_batches") {
               batchUpdates.push(payload);
             }
+
             if (
               table === "contribution_operation_batch_items" &&
               payload.status === "failed"
             ) {
               itemUpdates.push(payload);
             }
+
             return builder;
           },
           then<TResult>(
@@ -1708,6 +1794,7 @@ describe("bulk contribution preview and execution", () => {
             }
 
             summaryReads += 1;
+
             const value =
               summaryReads === 1
                 ? {
@@ -1732,6 +1819,7 @@ describe("bulk contribution preview and execution", () => {
                     ],
                     error: null,
                   };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -1770,9 +1858,11 @@ describe("bulk contribution preview and execution", () => {
     const itemUpdates: Array<Record<string, unknown>> = [];
     let summaryReads = 0;
     const staleCreatedAt = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+
     const supabaseAdmin = {
       from(table: string) {
         let updatePayload: Record<string, unknown> | null = null;
+
         const builder = {
           select() {
             return builder;
@@ -1797,12 +1887,15 @@ describe("bulk contribution preview and execution", () => {
           }),
           update(payload: Record<string, unknown>) {
             updatePayload = payload;
+
             if (table === "contribution_operation_batches") {
               batchUpdates.push(payload);
             }
+
             if (table === "contribution_operation_batch_items") {
               itemUpdates.push(payload);
             }
+
             return builder;
           },
           then<TResult>(
@@ -1819,6 +1912,7 @@ describe("bulk contribution preview and execution", () => {
             }
 
             summaryReads += 1;
+
             const value =
               summaryReads === 1
                 ? {
@@ -1843,6 +1937,7 @@ describe("bulk contribution preview and execution", () => {
                     ],
                     error: null,
                   };
+
             return Promise.resolve(value).then(onfulfilled);
           },
         };
@@ -1850,6 +1945,7 @@ describe("bulk contribution preview and execution", () => {
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({
@@ -1881,6 +1977,7 @@ describe("bulk contribution preview and execution", () => {
   it("marks a batch failed so persistence/processing errors never strand it as running", async () => {
     const batchUpdates: Array<Record<string, unknown>> = [];
     const itemUpdates: Array<Record<string, unknown>> = [];
+
     const supabaseAdmin = {
       from(table: string) {
         const builder = {
@@ -1890,6 +1987,7 @@ describe("bulk contribution preview and execution", () => {
             } else {
               itemUpdates.push(payload);
             }
+
             return builder;
           },
           eq() {
@@ -1904,6 +2002,7 @@ describe("bulk contribution preview and execution", () => {
             return Promise.resolve({ error: null }).then(onfulfilled);
           },
         };
+
         return builder;
       },
     };
@@ -1931,9 +2030,11 @@ describe("bulk contribution preview and execution", () => {
 
   it("still marks the batch failed when open item cleanup fails", async () => {
     const batchUpdates: Array<Record<string, unknown>> = [];
+
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     const supabaseAdmin = {
       from(table: string) {
         const builder = {
@@ -1941,6 +2042,7 @@ describe("bulk contribution preview and execution", () => {
             if (table === "contribution_operation_batches") {
               batchUpdates.push(payload);
             }
+
             return builder;
           },
           eq() {
@@ -1962,6 +2064,7 @@ describe("bulk contribution preview and execution", () => {
             }).then(onfulfilled);
           },
         };
+
         return builder;
       },
     };
@@ -1988,6 +2091,7 @@ describe("bulk contribution preview and execution", () => {
     const consoleError = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     const supabaseAdmin = {
       from() {
         const builder = {
@@ -2008,6 +2112,7 @@ describe("bulk contribution preview and execution", () => {
             }).then(onfulfilled);
           },
         };
+
         return builder;
       },
     };

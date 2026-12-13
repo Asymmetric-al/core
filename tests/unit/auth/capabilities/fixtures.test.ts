@@ -24,6 +24,7 @@ function taggedErrors() {
         .split(/\r?\n/)
         .flatMap((line, index) => {
           const match = TAG.exec(line);
+
           return match ? [`${file}:${index + 1} TS${match[1]}`] : [];
         }),
     );
@@ -35,12 +36,16 @@ function compilerErrors() {
     {},
     { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} },
   );
+
   if (!config) throw new Error("fixture tsconfig did not parse");
   const program = ts.createProgram(config.fileNames, config.options);
+
   return ts.getPreEmitDiagnostics(program).map((diagnostic) => {
     const file = diagnostic.file;
+
     if (!file) return `global TS${diagnostic.code}`;
     const { line } = file.getLineAndCharacterOfPosition(diagnostic.start ?? 0);
+
     return `${relative(DIR, file.fileName)}:${line + 1} TS${diagnostic.code}`;
   });
 }
@@ -59,9 +64,11 @@ describe("capability registry tsc poison fixtures", () => {
         "authenticated-context.ts:7 TS2741",
       ],
     ]);
+
     const expected = taggedErrors()
       .map((tag) => nativeCodes.get(tag) ?? tag)
       .sort();
+
     const result = spawnSync(
       process.execPath,
       [
@@ -74,6 +81,7 @@ describe("capability registry tsc poison fixtures", () => {
       ],
       { encoding: "utf8" },
     );
+
     const output = `${result.stdout}${result.stderr}`;
     expect(result.error).toBeUndefined();
     expect([1, 2], output).toContain(result.status);

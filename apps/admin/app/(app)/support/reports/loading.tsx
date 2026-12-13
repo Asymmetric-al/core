@@ -1,6 +1,7 @@
 import { Skeleton } from "@asym/ui/components/shadcn/skeleton";
 
 import { SupportWorkspaceShell } from "@/features/support-hub/components/workspace";
+
 export default function SupportReportsLoading() {
   return (
     <SupportWorkspaceShell section="reports" title="Support reports">

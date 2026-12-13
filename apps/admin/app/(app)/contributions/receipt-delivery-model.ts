@@ -2,6 +2,7 @@ import type { ReceiptDeliveryOutcome } from "@asym/api/admin/contribution-operat
 
 function sentenceCaseWords(value: string): string {
   const words = value.replace(/[_-]+/g, " ").trim().toLowerCase();
+
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
@@ -49,8 +50,10 @@ export function receiptOutcomeStatusLabel(status: string): string {
  */
 export function formatReceiptFieldList(fields: readonly string[]): string {
   const labels = fields.map((field) => field.replace(/[_-]+/g, " ").trim());
+
   if (labels.length <= 1) {
     return labels.join("");
   }
+
   return `${labels.slice(0, -1).join(", ")} and ${labels.at(-1) ?? ""}`;
 }

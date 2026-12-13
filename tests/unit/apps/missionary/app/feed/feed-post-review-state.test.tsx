@@ -12,6 +12,7 @@ vi.mock("@asym/ui/components/ministry-update", () => ({
     </button>
   ),
 }));
+
 vi.mock("@asym/ui/components/shadcn/rich-text-editor", async () => ({
   PostContent: (
     await import("../../../../../../packages/ui/components/shadcn/rich-text-editor/post-content")
@@ -34,6 +35,7 @@ beforeEach(() => {
     removeListener: vi.fn(),
     dispatchEvent: () => false,
   }));
+
   for (const name of ["ResizeObserver", "IntersectionObserver"]) {
     vi.stubGlobal(
       name,
@@ -81,11 +83,13 @@ function renderCard(entry: Post, onWithdraw = vi.fn()) {
       onWithdraw={onWithdraw}
     />,
   );
+
   return onWithdraw;
 }
 
 async function menuItems() {
   fireEvent.click(screen.getByRole("button", { name: /Update actions for/ }));
+
   return (await screen.findAllByRole("menuitem")).map(
     (item) => item.textContent,
   );

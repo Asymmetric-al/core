@@ -21,11 +21,14 @@ export function resolveDrawerSwipeDirection(options: {
   direction?: LegacyDrawerDirection;
 }): SwipeDirection | undefined {
   const { swipeDirection, direction } = options;
+
   if (swipeDirection !== undefined) {
     return swipeDirection;
   }
+
   if (direction === undefined) {
     return undefined;
   }
+
   return LEGACY_DIRECTION_TO_SWIPE_DIRECTION[direction];
 }

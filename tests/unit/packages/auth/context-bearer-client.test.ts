@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@supabase/supabase-js", () => ({
   createClient: mocks.createClient,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: mocks.admin,
 }));

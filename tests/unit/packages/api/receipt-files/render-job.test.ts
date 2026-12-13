@@ -79,6 +79,7 @@ const lastWork = (fake: { rpcCalls: Call[] }) =>
 
 function fileAt(index: number) {
   const id = `22222222-2222-4222-8222-${String(index).padStart(12, "0")}`;
+
   return claimedRow({ id, storage_key: `${TENANT}/${id}.pdf` });
 }
 
@@ -87,9 +88,11 @@ function loggingRenderer(log: string[], advance?: () => void) {
     render: async ({ fileId }) => {
       log.push(`render ${fileId}`);
       advance?.();
+
       return RENDERED;
     },
   };
+
   return renderer;
 }
 
@@ -103,13 +106,16 @@ function fakeClient(options: {
   const queue = [...(options.rows ?? [])];
   const log: string[] = [];
   const rpcCalls: Call[] = [];
+
   const storageCalls: Array<{
     op: string;
     bucket: string;
     key: string;
     options?: unknown;
   }> = [];
+
   const tables: string[] = [];
+
   const client = {
     from: (table: string) => {
       tables.push(table);
@@ -117,23 +123,31 @@ function fakeClient(options: {
     },
     rpc: vi.fn(async (fn: string, args: Record<string, unknown> = {}) => {
       rpcCalls.push({ fn, args });
+
       if (fn === "gift_receipt_file_hold")
         return { data: { held: 3 }, error: null };
+
       if (fn === "gift_receipt_file_claim") {
         if (options.claimError) {
           return { data: null, error: options.claimError };
         }
+
         const taken = queue.splice(0, Number(args.p_limit));
         const ids = taken.map((row) => (row as { id: string }).id);
         log.push(`claim ${String(args.p_limit)} -> ${ids.join(",") || "none"}`);
+
         return { data: { rows: taken }, error: null };
       }
+
       if (fn === "gift_receipt_file_finish") {
         log.push(`finish ${String(args.p_file_id)}`);
+
         return { data: options.finish ?? { outcome: "ready" }, error: null };
       }
+
       if (fn === "gift_receipt_file_fail")
         return { data: { outcome: "pending" }, error: null };
+
       return { data: null, error: { message: `unexpected ${fn}` } };
     }),
     storage: {
@@ -141,6 +155,7 @@ function fakeClient(options: {
         return {
           async upload(key: string, body: Uint8Array, opts: unknown) {
             storageCalls.push({ op: "upload", bucket, key, options: opts });
+
             if (objects.has(key))
               return {
                 data: null,
@@ -150,11 +165,13 @@ function fakeClient(options: {
                 },
               };
             objects.set(key, new Uint8Array(body));
+
             return { data: { path: key }, error: null };
           },
           async download(key: string) {
             storageCalls.push({ op: "download", bucket, key });
             const found = objects.get(key);
+
             return found
               ? { data: new Blob([new Uint8Array(found)]), error: null }
               : {
@@ -166,6 +183,7 @@ function fakeClient(options: {
       },
     },
   };
+
   return {
     client: client as unknown as ReceiptFileJobClient,
     rpcCalls,
@@ -179,12 +197,15 @@ function fakeClient(options: {
 
 function countingRenderer(bytes: Uint8Array = RENDERED) {
   const calls: Array<{ html: string; title: string; fileId: string }> = [];
+
   const renderer: ReceiptRenderer = {
     render: async (input) => {
       calls.push(input);
+
       return bytes;
     },
   };
+
   return { renderer, calls };
 }
 
@@ -276,6 +297,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       rows: [claimedRow({ stored: true, attempt: 4 })],
       objects: { [KEY]: STORED },
     });
+
     const { renderer, calls } = countingRenderer();
 
     const result = await runReceiptFileJob({
@@ -297,6 +319,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       rows: [claimedRow()],
       objects: { [KEY]: STORED },
     });
+
     const { renderer, calls } = countingRenderer();
 
     await runReceiptFileJob({
@@ -335,6 +358,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
 
   it("(bot 4) a claimed row whose facts or lines do not parse is given back as render_failed and never rendered; one with no id or claim token is skipped", async () => {
     const base = claimedRow();
+
     const fake = fakeClient({
       rows: [
         { ...fileAt(1), lines: [{ ...base.lines[0], kind: "missionary" }] },
@@ -343,6 +367,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
         { ...fileAt(4), claim_token: 7 },
       ],
     });
+
     const { renderer, calls } = countingRenderer();
 
     const result = await runReceiptFileJob({
@@ -399,6 +424,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       rows: [claimedRow()],
       finish: { outcome: "stale_claim" },
     });
+
     expect(
       await runReceiptFileJob({
         client: stale.client,
@@ -412,6 +438,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     const refused = fakeClient({
       claimError: { message: "permission denied" },
     });
+
     await expect(
       runReceiptFileJob({
         client: refused.client,
@@ -424,6 +451,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
     const fns = new Set<string>();
     const buckets = new Set<string>();
     const tables: string[] = [];
+
     const runs: Array<
       [Parameters<typeof fakeClient>[0], ReceiptRenderer | null]
     > = [
@@ -446,6 +474,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
         },
       ],
     ];
+
     for (const [options, renderer] of runs) {
       const fake = fakeClient(options);
       await runReceiptFileJob({
@@ -457,6 +486,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       tables.push(...fake.tables);
       expect(sendEmailMock).not.toHaveBeenCalled();
     }
+
     expect([...fns].sort()).toEqual([
       "gift_receipt_file_claim",
       "gift_receipt_file_fail",
@@ -472,6 +502,7 @@ describe("AL-2681 WP8b P4a: the receipt-file job", () => {
       "packages/api/src/receipt-files/render-job.ts",
       "utf8",
     );
+
     expect(source).not.toMatch(/mail/i);
     expect(source).not.toMatch(/\.pdf["'`]/);
     expect(sendEmailMock).not.toHaveBeenCalled();
@@ -581,11 +612,13 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
 
   it("renders through the existing client in production, keyed by the file, and refuses a test-mode document", async () => {
     const good = client(false);
+
     const renderer = await resolveProductionReceiptRenderer({
       runtime: { configured: true, mode: "production" },
       getClient: async () => good as never,
       env: ON,
     });
+
     expect(
       await renderer!.render({
         html: "<p>x</p>",
@@ -611,6 +644,7 @@ describe("AL-2681 WP8b P4a: the one production renderer", () => {
       getClient: async () => client(true) as never,
       env: ON,
     });
+
     await expect(
       watermarked!.render({
         html: "<p>x</p>",
@@ -641,6 +675,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
     ]) {
       expect(receiptFileRenderingOn({ env, runtime: PRODUCTION })).toBe(false);
     }
+
     for (const runtime of [
       { configured: false, mode: "production" },
       { configured: true, mode: "test" },
@@ -648,6 +683,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
     ]) {
       expect(receiptFileRenderingOn({ env: ON, runtime })).toBe(false);
     }
+
     expect(receiptFileRenderingOn({ env: ON, runtime: PRODUCTION })).toBe(true);
   });
 
@@ -665,6 +701,7 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
     }
 
     vi.stubEnv("RECEIPT_FILE_RENDERING_ENABLED", "");
+
     try {
       const getClient = vi.fn(async () => provider() as never);
       expect(
@@ -701,10 +738,12 @@ describe("AL-2681 WP8b P4a fix: the receipt-file rendering switch", () => {
 
   it("is a server-only switch of its own: an optional boolean in the server schema, false in .env.example", () => {
     const schema = readFileSync("packages/env/src/schema.ts", "utf8");
+
     const server = schema.slice(
       schema.indexOf("  server: {"),
       schema.indexOf("  client: {"),
     );
+
     expect(server).toContain(
       "RECEIPT_FILE_RENDERING_ENABLED: optionalBoolean,",
     );

@@ -52,9 +52,11 @@ async function fetchDonorFeedPostsResponse(
 ): Promise<DonorFeedPost[]> {
   const params = new URLSearchParams();
   params.set("status", options.status ?? "published");
+
   if (typeof options.limit === "number") {
     params.set("limit", String(options.limit));
   }
+
   if (options.offset) {
     params.set("offset", String(options.offset));
   }
@@ -65,16 +67,20 @@ async function fetchDonorFeedPostsResponse(
 
   if (!response.ok) {
     let message = `Failed to load updates (${response.status})`;
+
     try {
       const body = (await response.json()) as { error?: unknown };
+
       if (body?.error) message = String(body.error);
     } catch {
       // keep the status-based message
     }
+
     throw Object.assign(new Error(message), { status: response.status });
   }
 
   const body = (await response.json()) as { posts?: DonorFeedPost[] };
+
   return body.posts ?? [];
 }
 
@@ -137,9 +143,11 @@ function accessDenied(error: Error | null): boolean {
  */
 function uniqueUpdates(pages: DonorFeedPost[][]): DonorFeedPost[] {
   const seen = new Set<DonorFeedPost["id"]>();
+
   return pages.flat().filter((post) => {
     if (seen.has(post.id)) return false;
     seen.add(post.id);
+
     return true;
   });
 }
@@ -174,6 +182,7 @@ export function useDonorFeedPostPages(
     enabled,
     staleTime: 30_000,
   });
+
   const denied = accessDenied(query.error);
 
   return {
@@ -233,9 +242,13 @@ export function formatPostRelativeTime(
   const diffDays = Math.floor(diffHours / 24);
 
   if (diffHours < 1) return "Just now";
+
   if (diffHours < 24) return `${diffHours}h ago`;
+
   if (diffDays === 1) return "Yesterday";
+
   if (diffDays < 7) return `${diffDays}d ago`;
+
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
@@ -244,6 +257,7 @@ export function postAuthorName(
   post: Pick<PostWithAuthor, "post_author_public_name">,
 ): string {
   const name = post.post_author_public_name?.trim() ?? "";
+
   return name.length > 0 ? name : "Missionary";
 }
 
@@ -253,8 +267,10 @@ export function postInitials(post: DonorFeedPost): string {
     .trim()
     .split(/\s+/)
     .filter(Boolean);
+
   const first = words[0]?.charAt(0) ?? "";
   const last = words.length > 1 ? (words.at(-1)?.charAt(0) ?? "") : "";
+
   return `${first}${last}`.toUpperCase();
 }
 
@@ -272,8 +288,10 @@ type RichTextNode = { type?: string; text?: string; content?: RichTextNode[] };
 
 function nodeText(node: RichTextNode): string {
   if (node.type === "text") return node.text ?? "";
+
   if (node.type === "hardBreak") return " ";
   const text = (node.content ?? []).map(nodeText).join("");
+
   return node.type && RICH_TEXT_BLOCKS.has(node.type) ? `${text} ` : text;
 }
 
@@ -302,6 +320,7 @@ export function postPlainText(content: string): string {
   if (content.trimStart().startsWith("{")) {
     try {
       const doc = JSON.parse(content) as RichTextNode;
+
       if (doc?.type === "doc") {
         return nodeText(doc).replace(/\s+/g, " ").trim();
       }
@@ -309,6 +328,7 @@ export function postPlainText(content: string): string {
       // Not JSON: read it as HTML below.
     }
   }
+
   return content
     .replace(/<[^>]*>/g, " ")
     .replace(/\s+/g, " ")
@@ -321,10 +341,14 @@ export function postPlainText(content: string): string {
  */
 export function postTitle(post: DonorFeedPost, maxLength = 80): string {
   const ownTitle = post.title?.trim();
+
   if (ownTitle) return ownTitle;
   const text = postPlainText(post.content);
+
   if (text.length === 0) return "Ministry Update";
+
   if (text.length <= maxLength) return text;
+
   return `${text.slice(0, maxLength)}…`;
 }
 
@@ -334,12 +358,14 @@ export function postTitle(post: DonorFeedPost, maxLength = 80): string {
  */
 export function postReadTime(post: DonorFeedPost): string {
   const words = postPlainText(post.content).split(" ").filter(Boolean).length;
+
   return `${Math.max(1, Math.round(words / 200))} min read`;
 }
 
 export function postImages(post: DonorFeedPost): string[] {
   return post.media.flatMap((item) => {
     const path = item.type === "image" ? custodyImagePath(item.url) : null;
+
     return path ? [path] : [];
   });
 }
@@ -353,6 +379,7 @@ export function mapToRecentUpdate(
 ): DonorRecentUpdate {
   const [image] = postImages(post);
   const authorAvatar = custodyImagePath(post.author?.avatar_url);
+
   return {
     id: post.id,
     author: postAuthorName(post),

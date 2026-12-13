@@ -42,6 +42,7 @@ const rows: Person[] = [
     city: "City",
   },
 ];
+
 const columns: DataGridColumnDef<Person>[] = [
   { accessorKey: "name", header: "Name", meta: { headerTitle: "Person name" } },
   { accessorKey: "hidden", header: "Hidden detail" },
@@ -49,10 +50,12 @@ const columns: DataGridColumnDef<Person>[] = [
   { accessorKey: "email", header: "Email" },
   { accessorKey: "city", header: "City" },
 ];
+
 const initialState = {
   columnVisibility: { hidden: false },
   columnPinning: { start: ["pinned"], end: [] },
 };
+
 const tableLayout = {
   columnsMovable: true,
   columnsPinnable: true,
@@ -77,6 +80,7 @@ function HeaderFixture({
     columns: definitions,
     initialState,
   });
+
   return (
     <DataGrid
       table={table}
@@ -141,6 +145,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+
   if (animationDescriptor)
     Object.defineProperty(
       Element.prototype,
@@ -153,6 +158,7 @@ afterEach(() => {
 async function openHeader(name = "Person name") {
   const trigger = screen.getByRole("button", { name, exact: true });
   fireEvent.click(trigger);
+
   return screen.findByRole("menu");
 }
 
@@ -229,6 +235,7 @@ describe("DataGridColumnHeader builder compatibility", () => {
       { accessorKey: "email", header: "Email" },
       { accessorKey: "city", header: "City" },
     ];
+
     render(<HeaderFixture definitions={definitions} />);
     await openHeader("Name");
     await clickAction("Move to right");
@@ -241,6 +248,7 @@ describe("DataGridColumnHeader builder compatibility", () => {
     const view = render(
       <HeaderFixture filter={<input aria-label="Original filter" />} />,
     );
+
     await openHeader();
     view.rerender(
       <HeaderFixture
@@ -273,9 +281,11 @@ describe("DataGridColumnHeader builder compatibility", () => {
       screen.getByRole("menuitem", { name: "Visible fields" }),
       { key: "ArrowRight" },
     );
+
     const hidden = await screen.findByRole("menuitemcheckbox", {
       name: "Hidden detail",
     });
+
     expect(hidden.getAttribute("aria-checked")).toBe("false");
     fireEvent.click(hidden);
     await waitFor(() =>
@@ -296,6 +306,7 @@ describe("DataGridColumnHeader builder compatibility", () => {
   it("lines plain items up with the sort and pin check column", async () => {
     render(<HeaderFixture />);
     await openHeader();
+
     for (const name of ["Move to left", "Move to right", "Columns"]) {
       expect(
         screen.getByRole("menuitem", { name }).getAttribute("data-inset"),

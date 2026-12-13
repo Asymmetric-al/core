@@ -19,15 +19,18 @@ import {
 vi.mock("@asym/database/supabase/config", async () =>
   (await import("./operator-area-proxy-harness")).supabaseConfigModule(),
 );
+
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
 );
+
 vi.mock("@supabase/supabase-js", async () =>
   (await import("./operator-area-proxy-harness")).supabaseJsModule(),
 );
 
 const { proxy } = await import("../../../../apps/admin/proxy");
 const { frontNotFound } = await import("../../../../packages/auth/front");
+
 const { isOperatorApiPath } =
   await import("../../../../packages/auth/operator-area");
 
@@ -88,9 +91,11 @@ describe.each(MODES)(
       "%s: refuses a foreign write to %s before any session read",
       async (_shape, path) => {
         state.user = { id: USER };
+
         const response = await proxy(
           request(mode, path, { method: "POST", headers: FOREIGN }),
         );
+
         await expectSameAs(response, frontNotFound());
         expectNoSessionRead();
       },
@@ -122,9 +127,11 @@ describe.each(MODES)(
       "%s: answers a foreign write to %s with the source check's 403 before any session read",
       async (_shape, path) => {
         state.user = { id: USER };
+
         const response = await proxy(
           request(mode, path, { method: "POST", headers: FOREIGN }),
         );
+
         expect(response.status).toBe(403);
         expectNoSessionRead();
       },
@@ -134,9 +141,11 @@ describe.each(MODES)(
       "%s: still admits a signed-in operator's own write to %s after the session and the operator list",
       async (_shape, path) => {
         state.user = { id: USER };
+
         const response = await proxy(
           request(mode, path, { method: "POST", headers: OWN }),
         );
+
         expect(response.status).toBe(200);
         expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
       },

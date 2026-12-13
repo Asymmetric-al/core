@@ -29,6 +29,7 @@ function charterPairWithConflictingManifests(): readonly [
   expect(conflicting.charter_id).toBe(original.charter_id);
   expect(conflicting.charter_version).toBe(original.charter_version);
   expect(conflicting.manifest_digest).not.toBe(original.manifest_digest);
+
   return [original, conflicting];
 }
 
@@ -39,6 +40,7 @@ function sealInitialSubmission(
 ) {
   const actor =
     candidateId === "P18-R-P" ? "operator-prince" : "operator-typst";
+
   return sealCandidateSubmission({
     charter,
     expected_manifest_digest: charter.manifest_digest,
@@ -103,6 +105,7 @@ describe("renderer qualification charter identity binding", () => {
     const original = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const nextInput = structuredClone(buildFixtureContestInput());
     nextInput.charter_version = "2.0.0";
     const next = freezeRendererQualificationCharter(nextInput);

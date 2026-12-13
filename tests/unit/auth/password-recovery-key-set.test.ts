@@ -15,6 +15,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("next/headers", () => ({
   headers: async () => new Headers({ host: "localhost:3000" }),
   cookies: async () => ({
@@ -24,6 +25,7 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
+
 vi.mock("../../../packages/api/src/identity/protected-links", () => ({
   loginRecoveryUnused: fixture.recoveryUnused,
   advanceLoginLinkEpoch: fixture.advanceEpoch,
@@ -33,6 +35,7 @@ import { POST } from "../../../packages/api/src/auth/password";
 
 const USER_ID = "3a6c9e1f-2b4d-4f6a-8c0e-1f3a5c7e9b2d";
 const EMAIL = "recover@example.test";
+
 const USER = {
   id: USER_ID,
   aud: "authenticated",
@@ -42,14 +45,18 @@ const USER = {
   user_metadata: {},
   created_at: "2026-11-01T00:00:00Z",
 };
+
 const keys = generateKeyPairSync("ec", { namedCurve: "P-256" });
 const now = () => Math.floor(Date.now() / 1000);
+
 const part = (value: unknown) =>
   Buffer.from(JSON.stringify(value)).toString("base64url");
+
 let kid = "";
 
 function recoveryToken(): string {
   const header = part({ alg: "ES256", typ: "JWT", kid });
+
   const payload = part({
     sub: USER_ID,
     email: EMAIL,
@@ -59,10 +66,12 @@ function recoveryToken(): string {
     exp: now() + 3600,
     amr: [{ method: "recovery", timestamp: now() - 30 }],
   });
+
   const signature = sign("sha256", Buffer.from(`${header}.${payload}`), {
     key: keys.privateKey,
     dsaEncoding: "ieee-p1363",
   }).toString("base64url");
+
   return `${header}.${payload}.${signature}`;
 }
 
@@ -75,6 +84,7 @@ function withRecoverySession() {
     refresh_token: "fixture-refresh",
     user: USER,
   };
+
   fixture.jar.set(
     "sb-key-set-fixture-auth-token",
     `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
@@ -88,18 +98,25 @@ function provider(keySet: () => Response) {
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : String(input);
       const method = init?.method ?? "GET";
+
       if (url.includes("/.well-known/jwks.json")) return keySet();
+
       if (url.endsWith("/auth/v1/user") && method === "GET")
         return Response.json(USER);
+
       if (url.endsWith("/auth/v1/user") && method === "PUT") {
         saves.push(String(init?.body ?? ""));
+
         return Response.json(USER);
       }
+
       if (url.includes("/auth/v1/logout"))
         return new Response(null, { status: 204 });
+
       return Response.json({}, { status: 404 });
     }),
   );
+
   return saves;
 }
 
@@ -122,6 +139,7 @@ beforeEach(() => {
   fixture.advanceEpoch.mockReset().mockResolvedValue(undefined);
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -130,12 +148,14 @@ afterEach(() => {
 describe("AL-2671 N4 2a fix round F7: the password route reads a recovery window through the same key-set watch as the reset screen", () => {
   it("answers unavailable, saving nothing, when the provider's key set answers a structured 404 it cannot read", async () => {
     withRecoverySession();
+
     const saves = provider(() =>
       Response.json(
         { code: 404, error_code: "not_found", msg: "not found" },
         { status: 404 },
       ),
     );
+
     const response = await change();
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({
@@ -146,6 +166,7 @@ describe("AL-2671 N4 2a fix round F7: the password route reads a recovery window
 
   it("saves through a recovery window whose key set the provider serves (guard)", async () => {
     withRecoverySession();
+
     const saves = provider(() =>
       Response.json({
         keys: [
@@ -158,6 +179,7 @@ describe("AL-2671 N4 2a fix round F7: the password route reads a recovery window
         ],
       }),
     );
+
     const response = await change();
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });

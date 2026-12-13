@@ -21,6 +21,7 @@ const boundaries = vi.hoisted(() => {
     patch: vi.fn(),
     delete: vi.fn(),
   };
+
   const donorRead = vi.fn();
 
   return {
@@ -30,6 +31,7 @@ const boundaries = vi.hoisted(() => {
     ownApiFetch: vi.fn(async (path: string, init: RequestInit = {}) => {
       if (path.startsWith("/api/missionary/donors")) {
         donorRead(path);
+
         return Response.json({
           donors: [
             {
@@ -43,14 +45,17 @@ const boundaries = vi.hoisted(() => {
           nextOffset: null,
         });
       }
+
       if (path.startsWith("/api/missionary/tasks")) {
         const method = (init.method ?? "GET").toLowerCase();
         taskWrites[method as keyof typeof taskWrites]?.(path, init);
+
         return Response.json(
           { error: "Unexpected task write" },
           { status: 500 },
         );
       }
+
       throw new Error(`Unexpected own-API path: ${path}`);
     }),
     completeTask: vi.fn(),
@@ -73,6 +78,7 @@ vi.mock("@asym/lib/hooks", () => ({
     refresh: boundaries.refresh,
   }),
 }));
+
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: boundaries.ownApiFetch,
 }));
@@ -90,6 +96,7 @@ beforeEach(() => {
     },
   );
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -112,6 +119,7 @@ function expectNoTaskWrites() {
   for (const write of Object.values(boundaries.taskWrites)) {
     expect(write).not.toHaveBeenCalled();
   }
+
   expect(boundaries.completeTask).not.toHaveBeenCalled();
   expect(boundaries.reopenTask).not.toHaveBeenCalled();
   expect(boundaries.deleteTask).not.toHaveBeenCalled();
@@ -138,12 +146,15 @@ it.each(["Escape", "Cancel"] as const)(
     const dialog = await screen.findByRole("dialog", {
       name: "Create Task",
     });
+
     expect(
       within(dialog).getByRole("textbox", { name: "Title *" }),
     ).toBeTruthy();
+
     const partner = within(dialog).getByRole("combobox", {
       name: "Partner",
     });
+
     await waitFor(() => expect(partner.textContent).toContain("Anna Fixture"));
     // The route takes the missionary from the resolved assignment.
     expect(boundaries.donorRead).toHaveBeenCalledWith(
@@ -172,6 +183,7 @@ it("WP7 1e, issue 2835 point 3: the task dialog reads its partners afresh each t
   boundaries.donorRead.mockClear();
   render(<DonorTasks donorId="donor-anna-fixture" donorName="Anna Fixture" />);
   const trigger = screen.getByRole("button", { name: "Add task" });
+
   for (const opening of [1, 2]) {
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: "Create Task" });
@@ -186,6 +198,7 @@ it("WP7 1e, issue 2835 point 3: the task dialog reads its partners afresh each t
 it("WP7 1e, issue 2835 point 4: when Partners comes back, a tasks panel still marked not set up asks again", async () => {
   boundaries.tasksNotSetUp = true;
   boundaries.refresh.mockClear();
+
   try {
     const { rerender } = render(
       <DonorTasks
@@ -194,6 +207,7 @@ it("WP7 1e, issue 2835 point 4: when Partners comes back, a tasks panel still ma
         paused
       />,
     );
+
     expect(boundaries.refresh).not.toHaveBeenCalled();
     rerender(
       <DonorTasks

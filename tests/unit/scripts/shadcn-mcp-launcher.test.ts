@@ -23,6 +23,7 @@ const repoRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "../../..",
 );
+
 const launcher = "scripts/shadcn/mcp.mjs";
 
 function read(relativePath: string) {
@@ -41,6 +42,7 @@ const studioParams = {
 describe("shadcn MCP launcher", () => {
   const pinned = JSON.parse(read("package.json")).devDependencies.shadcn;
   const env = { SHADCN_STUDIO_EMAIL: "owner@example.test" };
+
   const options = {
     cwd: path.join(repoRoot, "packages/ui"),
     env,
@@ -104,12 +106,14 @@ describe("installed shadcn CLI detection", () => {
   function installed(manifest: object, entryFile?: string) {
     fixture = mkdtempSync(path.join(os.tmpdir(), "shadcn-cli-"));
     writeFileSync(path.join(fixture, "package.json"), JSON.stringify(manifest));
+
     if (entryFile) {
       mkdirSync(path.dirname(path.join(fixture, entryFile)), {
         recursive: true,
       });
       writeFileSync(path.join(fixture, entryFile), "");
     }
+
     return fixture;
   }
 
@@ -136,9 +140,11 @@ describe("installed shadcn CLI detection", () => {
     "resolves the real workspace install from its manifest",
     () => {
       const dir = path.join(repoRoot, "node_modules/shadcn");
+
       const { bin } = JSON.parse(
         readFileSync(path.join(dir, "package.json"), "utf8"),
       );
+
       const entry = path.join(dir, typeof bin === "string" ? bin : bin.shadcn);
       expect(installedShadcnCli()).toBe(entry);
       expect(existsSync(entry)).toBe(true);
@@ -184,9 +190,11 @@ describe("registry environment", () => {
     });
 
     const codex = read(".codex/config.toml");
+
     const section = codex.match(
       /^\[mcp_servers\.shadcn\]\r?\n([\s\S]*?)(?=^\[)/m,
     );
+
     expect(section?.[1]).toMatch(/^command = "bun"$/m);
     expect(section?.[1].replace(/\s+/g, "")).toContain(`args=["${launcher}",]`);
     expect(section?.[1]).not.toMatch(/npx/);
@@ -198,6 +206,7 @@ describe("registry environment", () => {
         .match(/^\[mcp_servers\.shadcn\]\r?\n([\s\S]*?)(?=^\[)/m)?.[1]
         .match(/^startup_timeout_sec = (\d+)$/m)?.[1],
     );
+
     const claude = JSON.parse(read(".claude/settings.json"));
 
     expect(codexSeconds).toBeGreaterThanOrEqual(120);

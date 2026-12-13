@@ -43,18 +43,22 @@ async function runtimeBoundary(input: {
     rootSessionId: input.rootSessionId,
     sessionId: input.rootSessionId,
   });
+
   if (!access) {
     throw new Error("Dynamic workflow governance is unavailable.");
   }
+
   const clientArgs =
     access.kind === "session"
       ? { sessionClient: access.sessionClient }
       : { supabaseAdmin: access.supabaseAdmin };
+
   await claimEveSpecialistSession({
     identity: access.identity,
     sessionId: input.rootSessionId,
     ...clientArgs,
   });
+
   const sharedContextStore =
     access.kind === "session"
       ? createSessionEveSharedContextStore(
@@ -62,6 +66,7 @@ async function runtimeBoundary(input: {
           access.tenantId,
         )
       : createEveSharedContextStore(access.supabaseAdmin);
+
   const [governance, policy, sharedContext] = await Promise.all([
     loadEveGovernanceSnapshot(
       access.kind === "session"
@@ -81,9 +86,11 @@ async function runtimeBoundary(input: {
       store: sharedContextStore,
     }),
   ]);
+
   const fieldPaths = sharedContext.conflicts.map(
     (conflict) => conflict.fieldPath,
   );
+
   const decision = evaluateEveDynamicWorkflowControl({
     approvalGranted: true,
     currentGovernance: governance,
@@ -96,9 +103,11 @@ async function runtimeBoundary(input: {
       eveDynamicWorkflowState.get().preparedGovernanceStateVersion,
     requiresApproval: false,
   });
+
   if (!decision.allowed) {
     throw new Error(`Dynamic workflow dispatch paused: ${decision.reason}.`);
   }
+
   return { identity: access.identity };
 }
 
@@ -119,11 +128,13 @@ async function auditSubagentEvent(input: {
   ) {
     return;
   }
+
   const access = await resolveEveRuntimeDbAccess({
     auth: input.sessionAuth,
     rootSessionId: input.rootSessionId,
     sessionId: input.rootSessionId,
   });
+
   if (!access) return;
   await claimEveSpecialistSession({
     identity: access.identity,
@@ -163,16 +174,23 @@ function failureSignals(value: unknown): EveDynamicWorkflowFailureSignal[] {
   const serialized = JSON.stringify(value) ?? String(value);
   const text = serialized.toLocaleLowerCase("en-US");
   const signals: EveDynamicWorkflowFailureSignal[] = ["step_error"];
+
   if (/scope|outside.*path|workspace/iu.test(text))
     signals.push("scope_violation");
+
   if (/secret|credential|private key|token/iu.test(text))
     signals.push("secret_exposure");
+
   if (/tenant/iu.test(text)) signals.push("tenant_violation");
+
   if (/identity|actor|ownership|auth/iu.test(text))
     signals.push("identity_violation");
+
   if (/policy|governance|kill.switch/iu.test(text))
     signals.push("policy_bypass");
+
   if (/budget|rate.limit/iu.test(text)) signals.push("budget_exhausted");
+
   return signals;
 }
 
@@ -185,6 +203,7 @@ export default defineHook({
   events: {
     async "actions.requested"(event, context) {
       const current = eveDynamicWorkflowState.get();
+
       for (const action of event.data.actions) {
         if (
           action.kind === "tool-call" &&
@@ -195,10 +214,12 @@ export default defineHook({
             "Workflow requires a current app-owned workflow ticket.",
           );
         }
+
         if (action.kind === "subagent-call") {
           if (current.status === "paused") {
             throw new Error("Dynamic workflow is paused pending human review.");
           }
+
           authorizeEveDynamicWorkflowSubagentRequest({
             state: current,
             specialistId: action.subagentName,
@@ -214,10 +235,12 @@ export default defineHook({
     },
     async "subagent.called"(event, context) {
       const current = eveDynamicWorkflowState.get();
+
       if (["prepared", "running", "paused"].includes(current.status)) {
         if (current.status === "paused") {
           throw new Error("Dynamic workflow is paused pending human review.");
         }
+
         eveDynamicWorkflowState.update(
           (latest) =>
             dispatchEveDynamicWorkflowStep({
@@ -227,6 +250,7 @@ export default defineHook({
             }).state,
         );
       }
+
       await auditSubagentEvent({
         callId: event.data.callId,
         childSessionId: event.data.childSessionId,
@@ -253,6 +277,7 @@ export default defineHook({
     },
     async "subagent.event"(event, context) {
       const childEvent = event.data.event;
+
       if (
         childEvent.type !== "step.failed" &&
         childEvent.type !== "turn.failed" &&
@@ -260,18 +285,24 @@ export default defineHook({
       ) {
         return;
       }
+
       const current = eveDynamicWorkflowState.get();
+
       const stepEntry = current.plan?.steps.find((step) =>
         current.steps[step.id]?.callIds.includes(event.data.callId),
       );
+
       const stepState = stepEntry ? current.steps[stepEntry.id] : undefined;
+
       if (!stepEntry || !stepState) return;
+
       const assessment = classifyEveDynamicWorkflowFailure({
         attempts: stepState.attempts,
         maxAttempts: stepEntry.maxAttempts,
         failurePolicy: stepEntry.failurePolicy,
         signals: failureSignals(childEvent),
       });
+
       eveDynamicWorkflowState.update((state) =>
         failEveDynamicWorkflowStep({
           state,
@@ -290,13 +321,16 @@ export default defineHook({
     },
     async "turn.cancelled"(_event, context) {
       const current = eveDynamicWorkflowState.get();
+
       if (["prepared", "running", "paused"].includes(current.status)) {
         eveDynamicWorkflowState.update(cancelEveDynamicWorkflow);
+
         const access = await resolveEveRuntimeDbAccess({
           auth: context.session.auth.current,
           rootSessionId: context.session.id,
           sessionId: context.session.id,
         });
+
         if (access) {
           await claimEveSpecialistSession({
             identity: access.identity,

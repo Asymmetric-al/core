@@ -8,8 +8,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as H from "./harness";
 
 const URL = process.env.TENANT_GUARD_IT_ADMIN_DATABASE_URL ?? "";
+
 const D18 =
   "D-18, AL-2678: each fixture missionary names a Party and each donor and missionary that names a profile is linked to it, as the migration backfills, where the chain has parties";
+
 describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
   let s: H.Stack;
   beforeAll(async () => {
@@ -19,10 +21,13 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
   afterAll(async () => {
     if (s) await s.close();
   });
+
   const check = (name: string, fn: () => Promise<void>) =>
     it(name, () => s.tx(fn));
+
   const select = (columns: string, filter = "") =>
     `select ${columns} from public.missionaries ${filter} order by id`;
+
   const auth = (columns: string, filter = "", actor = "missionary") =>
     s.as("authenticated", actor, select(columns, filter));
 
@@ -45,6 +50,7 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
           ["anon", "PUBLIC"].includes(String(r.role)),
         ),
       ).toEqual([]);
+
       for (const p of state.policies.filter(
         (r) => r.tablename === "missionaries",
       ))
@@ -74,6 +80,7 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
     "#2364 criterion 3: service_role ACL is unchanged and SELECT * sees both tenants",
     async () => {
       const before = await s.catalog();
+
       const all = () =>
         s.as(
           "service_role",
@@ -83,6 +90,7 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
             `where id in (${["mA", "mOther", "mB"].map((k) => s.q(k)).join(",")})`,
           ),
         );
+
       const original = await all();
       expect(original.code).toBeNull();
       expect(original.rows.map((r) => r.id).sort()).toEqual(
@@ -90,6 +98,7 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       );
       await s.apply();
       const after = await s.catalog();
+
       for (const key of ["table", "columns"] as const)
         expect(after[key].filter((r) => r.role === "service_role")).toEqual(
           before[key].filter((r) => r.role === "service_role"),
@@ -97,6 +106,7 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       expect(await all()).toEqual(original);
     },
   );
+
   for (const [actor, expected] of [
     ["donor", ["giftD"]],
     ["missionary", ["giftM"]],
@@ -107,6 +117,7 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       async () => {
         for (const stage of ["before", "after"]) {
           if (stage === "after") await s.apply();
+
           for (const table of ["donations", "donor_pledges"])
             expect(
               (await s.gifts(actor, table)).map((r) => r.id).sort(),
@@ -121,11 +132,14 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
           await s.gifts(actor, "donations"),
           await s.gifts(actor, "donor_pledges"),
         ];
+
         await s.apply();
+
         const after = [
           await s.gifts(actor, "donations"),
           await s.gifts(actor, "donor_pledges"),
         ];
+
         expect(after).toEqual(before);
         const catalog = await s.catalog();
         expect(
@@ -136,16 +150,20 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
       },
     );
   }
+
   check(
     "#2364 criterion 12: health_status is denied filtered and unfiltered; every column ACL is exact",
     async () => {
       await s.apply();
+
       for (const filter of ["", `where id=${s.q("mOther")}`])
         expect((await auth("health_status", filter)).code).toBe("42501");
+
       const columns =
         await s.rows(`select column_name, has_column_privilege('authenticated',
       'public.missionaries',column_name,'SELECT') as allowed from information_schema.columns
       where table_schema='public' and table_name='missionaries' order by column_name`);
+
       expect(columns.length).toBeGreaterThan(2);
       expect(
         columns.filter((c) => c.allowed).map((c) => c.column_name),
@@ -159,10 +177,12 @@ describe.skipIf(!URL)(`#2364 [A] realstack (${D18})`, () => {
     "#2364 criterion 13: other missionary and tenant B return zero keys; own-profile aliases work; donor gets none",
     async () => {
       await s.apply();
+
       for (const key of ["mOther", "mB"]) {
         const result = await auth("id, profile_id", `where id=${s.q(key)}`);
         expect(result).toEqual({ code: null, rows: [] });
       }
+
       for (const actor of ["missionary", "pM"])
         expect(await auth("id, profile_id", "", actor)).toEqual({
           code: null,

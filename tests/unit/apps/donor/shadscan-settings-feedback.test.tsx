@@ -36,6 +36,7 @@ it("retains profile fields after route eviction without retaining credentials", 
   fireEvent.change(screen.getByRole("textbox", { name: "First name" }), {
     target: { value: "Retained name" },
   });
+
   for (let route = 1; route <= 5; route += 1)
     view.rerender(<p>Route {route}</p>);
   view.rerender(<DonorSettingsPage />);
@@ -127,13 +128,16 @@ vi.mock("@asym/database/hooks", () => ({
     mutateAsync: fixture.mutateAsync,
   }),
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => false,
 }));
+
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
   useMediaQuery: () => false,
   useIsDesktop: () => fixture.desktop,
 }));
+
 vi.mock("@asym/ui/components/primitives/image-upload", () => ({
   ImageUpload: () => null,
 }));
@@ -180,23 +184,29 @@ it("announces profile saving and completion while keeping the save action disabl
 // by clicking the form's first submit button unless that button is disabled.
 function pressEnterIn(field: HTMLInputElement) {
   fireEvent.keyDown(field, { key: "Enter" });
+
   const defaultButton = Array.from(field.form?.elements ?? []).find(
     (element): element is HTMLButtonElement =>
       element instanceof HTMLButtonElement && element.type === "submit",
   );
+
   if (defaultButton && !defaultButton.disabled) defaultButton.click();
 }
 
 it("saves profile details once when Enter is pressed in a field", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
+
   const firstName = screen.getByRole<HTMLInputElement>("textbox", {
     name: "First name",
   });
+
   fireEvent.change(firstName, { target: { value: "Entered name" } });
+
   const save = screen.getByRole<HTMLButtonElement>("button", {
     name: "Save changes",
   });
+
   expect(save.type).toBe("submit");
   expect(firstName.form).not.toBeNull();
   expect(save.form).toBe(firstName.form);
@@ -217,9 +227,11 @@ it("keeps focus with the save action while the profile saves", async () => {
       }),
   );
   const view = render(<DonorSettingsPage />);
+
   const save = screen.getByRole<HTMLButtonElement>("button", {
     name: "Save changes",
   });
+
   save.focus();
   fireEvent.click(save);
   fixture.pending = true;
@@ -241,9 +253,11 @@ it("keeps focus with the save action while the profile saves", async () => {
 it("does not save from Enter while a profile save is pending", () => {
   fixture.pending = true;
   render(<DonorSettingsPage />);
+
   const firstName = screen.getByRole<HTMLInputElement>("textbox", {
     name: "First name",
   });
+
   expect(firstName.form).not.toBeNull();
   pressEnterIn(firstName);
   fireEvent.submit(firstName.form!);
@@ -291,12 +305,15 @@ it("starts the name switch off until the donor chooses to be named", async () =>
   fixture.givingPreferences = { causes: ["water"] };
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const panel = await screen.findByRole("tabpanel", {
     name: "Email & privacy",
   });
+
   const showName = within(panel).getByRole("switch", {
     name: "Show my name to the missionaries I support",
   });
+
   expect(showName.getAttribute("aria-checked")).toBe("false");
   fireEvent.click(showName);
   await waitFor(() =>
@@ -311,6 +328,7 @@ it("starts the name switch off until the donor chooses to be named", async () =>
 
 it("saves a switch's changes in click order, so a slow save can't win", async () => {
   let finishFirst = () => {};
+
   fixture.mutateAsync
     .mockImplementationOnce(
       () => new Promise<void>((resolve) => (finishFirst = resolve)),
@@ -318,9 +336,11 @@ it("saves a switch's changes in click order, so a slow save can't win", async ()
     .mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const panel = await screen.findByRole("tabpanel", {
     name: "Email & privacy",
   });
+
   const news = within(panel).getByRole("switch", { name: "News and appeals" });
 
   fireEvent.click(news);
@@ -342,9 +362,11 @@ it("ignores an older switch failure while the latest choice is saving", async ()
   );
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const panel = await screen.findByRole("tabpanel", {
     name: "Email & privacy",
   });
+
   const news = within(panel).getByRole("switch", { name: "News and appeals" });
   fireEvent.click(news);
   fireEvent.click(news);
@@ -366,6 +388,7 @@ it("preserves privacy save order when the donor leaves and reopens the tab", asy
   );
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const nameSwitch = () =>
     screen.getByRole("switch", {
       name: "Show my name to the missionaries I support",
@@ -404,6 +427,7 @@ it("saves email and privacy choices as soon as they change", async () => {
   fixture.mutateAsync.mockResolvedValue(undefined);
   render(<DonorSettingsPage />);
   fireEvent.click(screen.getByRole("tab", { name: "Email & privacy" }));
+
   const panel = await screen.findByRole("tabpanel", {
     name: "Email & privacy",
   });

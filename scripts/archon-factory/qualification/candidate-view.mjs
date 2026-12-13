@@ -15,6 +15,7 @@ export async function qualifyCandidateViews({ root, image }) {
   await mkdir(root, { mode: 0o700 });
   await mkdir(repositoryDirectory, { mode: 0o700 });
   await mkdir(disposableRoot, { mode: 0o700 });
+
   const git = (...args) =>
     execFileSync("/usr/bin/git", ["-C", repositoryDirectory, ...args], {
       encoding: "utf8",
@@ -27,6 +28,7 @@ export async function qualifyCandidateViews({ root, image }) {
       },
       stdio: ["ignore", "pipe", "pipe"],
     }).trim();
+
   git("init", "--quiet");
   git("config", "user.name", "Core Qualification");
   git("config", "user.email", "qualification@example.invalid");
@@ -50,6 +52,7 @@ export async function qualifyCandidateViews({ root, image }) {
     path.join(repositoryDirectory, ".env"),
     "synthetic-private-sentinel\n",
   );
+
   const input = {
     gitExecutable: "/usr/bin/git",
     repositoryDirectory,
@@ -60,6 +63,7 @@ export async function qualifyCandidateViews({ root, image }) {
     attemptId: "qualification-first-pass",
     role: "micaiah",
   };
+
   const first = await prepareCandidateView(input);
   await writeFile(
     path.join(first.workspaceDirectory, "peer-report.txt"),
@@ -68,6 +72,7 @@ export async function qualifyCandidateViews({ root, image }) {
   const second = await prepareCandidateView({ ...input, role: "luke" });
   assert.notEqual(first.workspaceDirectory, second.workspaceDirectory);
   assert.equal(first.contentDigest, second.contentDigest);
+
   const checked = await executeCandidateCheck({
     dockerExecutable: "/usr/bin/docker",
     image,
@@ -89,6 +94,7 @@ export async function qualifyCandidateViews({ root, image }) {
     ],
     limits: { timeoutMs: 30_000 },
   });
+
   assert.equal(checked.status, "passed");
   assert.equal(checked.cleanupConfirmed, true);
   assert.equal(
@@ -113,11 +119,13 @@ export async function qualifyCandidateViews({ root, image }) {
     prepareCandidateView({ ...input, candidateSha: git("rev-parse", "HEAD") }),
     /mode/,
   );
+
   for (const [firstPath, secondPath] of [
     ["Config/one.txt", "config/two.txt"],
     ["Config", "config/one.txt"],
   ]) {
     git("read-tree", candidateSha);
+
     for (const relativePath of [firstPath, secondPath])
       git(
         "update-index",
@@ -125,6 +133,7 @@ export async function qualifyCandidateViews({ root, image }) {
         "--cacheinfo",
         `100644,${blob},${relativePath}`,
       );
+
     const collisionSha = git(
       "commit-tree",
       git("write-tree"),
@@ -133,6 +142,7 @@ export async function qualifyCandidateViews({ root, image }) {
       "-m",
       "synthetic collision",
     );
+
     const before = await readdir(disposableRoot);
     await assert.rejects(
       prepareCandidateView({ ...input, candidateSha: collisionSha }),
@@ -140,6 +150,7 @@ export async function qualifyCandidateViews({ root, image }) {
     );
     assert.deepEqual(await readdir(disposableRoot), before);
   }
+
   const subdirectory = path.join(repositoryDirectory, "subdirectory");
   const nestedViews = path.join(repositoryDirectory, "views");
   await mkdir(subdirectory);
@@ -153,6 +164,7 @@ export async function qualifyCandidateViews({ root, image }) {
     /top-level/,
   );
   assert.deepEqual(await readdir(nestedViews), []);
+
   const receipt = {
     qualification: "candidate-view-and-disposable-check",
     root,
@@ -171,11 +183,13 @@ export async function qualifyCandidateViews({ root, image }) {
     },
     runtimeRoleIsolationQualified: false,
   };
+
   await writeFile(
     path.join(root, "qualification-receipt.json"),
     JSON.stringify(receipt, null, 2) + "\n",
     { flag: "wx", mode: 0o600 },
   );
+
   return receipt;
 }
 

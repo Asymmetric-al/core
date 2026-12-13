@@ -49,6 +49,7 @@ const photo = () =>
 function openUpload(onUploaded = vi.fn()) {
   render(<MediaUploadButton onUploaded={onUploaded} />);
   fireEvent.click(screen.getByRole("button", { name: "Upload image" }));
+
   return onUploaded;
 }
 

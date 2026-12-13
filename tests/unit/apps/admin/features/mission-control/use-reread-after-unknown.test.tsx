@@ -26,12 +26,14 @@ type Read = { isSuccess: boolean; data?: unknown };
 
 function reads() {
   const answers: Array<(read: Read) => void> = [];
+
   const refetch = vi.fn(
     () =>
       new Promise<Read>((resolve) => {
         answers.push(resolve);
       }),
   );
+
   return {
     refetch,
     async answer(index: number, isSuccess: boolean, data?: unknown) {
@@ -47,6 +49,7 @@ function mount(
 ) {
   const client = new QueryClient();
   const query = { dataUpdatedAt: 0, refetch };
+
   return renderHook(
     () => useRereadAfterUnknown(["rule-a", key], query, onReleased),
     {
@@ -228,12 +231,15 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
 
   it("a write made while the first read is still loading is released only by a read that began after it", async () => {
     const answers: Array<(value: unknown) => void> = [];
+
     const queryFn = vi.fn(
       () => new Promise((resolve) => answers.push(resolve)),
     );
+
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
+
     const { result } = renderHook(
       () =>
         useRereadAfterUnknown(
@@ -246,6 +252,7 @@ describe("one rule A for every screen: a write whose outcome is unknown is held 
         ),
       },
     );
+
     await waitFor(() => expect(queryFn).toHaveBeenCalledTimes(1));
 
     act(() => result.current.afterWriteError(UNKNOWN));

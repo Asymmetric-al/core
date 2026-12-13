@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const TENANT_A = "00000000-0000-4000-8000-0000000000a1";
 const OP_USER = "00000000-0000-4000-9000-0000000000f1";
 const OPS_HOST = "ops.asymmetric.al";
+
 const NEXT_ROUTE_PATH = path.resolve(
   __dirname,
   "../../../../apps/admin/app/api/operator/tenants/[tenantId]/status/route.ts",
@@ -38,6 +39,7 @@ function opPost(
   } = {},
 ) {
   const host = init.host ?? OPS_HOST;
+
   return new NextRequest(
     `https://${host}/api/operator/tenants/${tenantId}/status`,
     {
@@ -78,6 +80,7 @@ function mockSessionClient(options: {
         }
       );
     }
+
     if (fn === "set_tenant_status") {
       return (
         options.setTenantStatus ?? {
@@ -92,6 +95,7 @@ function mockSessionClient(options: {
         }
       );
     }
+
     return { data: null, error: { code: "42883", message: "unknown rpc" } };
   });
 
@@ -106,7 +110,9 @@ function mockSessionClient(options: {
     },
     rpc,
   };
+
   h.sessionClient.mockResolvedValue(client);
+
   return { client, rpc };
 }
 
@@ -136,6 +142,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
       ),
       routeCtx(TENANT_A),
     );
+
     expect(response.status).toBe(404);
     expect(h.sessionClient).not.toHaveBeenCalled();
   });
@@ -149,6 +156,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
       ),
       routeCtx(TENANT_A),
     );
+
     expect(response.status).toBe(401);
     expect(h.sessionClient).not.toHaveBeenCalled();
   });
@@ -164,10 +172,12 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
         },
       },
     });
+
     const response = await POST(
       opPost(TENANT_A, { status: "suspended", reason: "Billing hold" }),
       routeCtx(TENANT_A),
     );
+
     expect(response.status).toBe(403);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith("platform_operator_session");
@@ -175,10 +185,12 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
 
   it("returns 400 on invalid tenantId path parameter before calling set_tenant_status", async () => {
     const { rpc } = mockSessionClient({});
+
     const response = await POST(
       opPost("not-a-uuid", { status: "suspended", reason: "Billing hold" }),
       routeCtx("not-a-uuid"),
     );
+
     expect(response.status).toBe(400);
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).not.toHaveBeenCalledWith(
@@ -200,12 +212,14 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
     "returns 400 on %s before calling set_tenant_status",
     async (_label, input) => {
       const { rpc } = mockSessionClient({});
+
       const response = await POST(
         opPost(TENANT_A, "body" in input ? input.body : {}, {
           rawBody: "rawBody" in input ? input.rawBody : undefined,
         }),
         routeCtx(TENANT_A),
       );
+
       expect(response.status).toBe(400);
       expect(rpc).not.toHaveBeenCalledWith(
         "set_tenant_status",
@@ -216,6 +230,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
 
   it("calls public.set_tenant_status on sessionClient with trimmed reason and returns 200 with no-store headers", async () => {
     const { rpc } = mockSessionClient({});
+
     const response = await POST(
       opPost(TENANT_A, {
         status: "suspended",
@@ -223,6 +238,7 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
       }),
       routeCtx(TENANT_A),
     );
+
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toContain("no-store");
     expect(response.headers.get("referrer-policy")).toBe("no-referrer");
@@ -253,21 +269,27 @@ describe("AL-2676 WP3a part 2b: operator tenant status route", () => {
       mockSessionClient({
         setTenantStatus: { data: null, error: { code, message } },
       });
+
       const response = await POST(
         opPost(TENANT_A, { status: "closed", reason: "Offboarding complete" }),
         routeCtx(TENANT_A),
       );
+
       expect(response.status).toBe(expectedStatus);
+
       const body = (await response.json()) as {
         error: string;
         code: string;
         requestId: string;
       };
+
       expect(body.requestId).toBeTruthy();
       expect(body.code).toBeTruthy();
+
       if (message === "tenant_has_active_obligations") {
         expect(body.code).toBe("TENANT_HAS_ACTIVE_OBLIGATIONS");
       }
+
       if (message === "tenant_closed_is_terminal") {
         expect(body.code).toBe("TENANT_CLOSED_IS_TERMINAL");
       }

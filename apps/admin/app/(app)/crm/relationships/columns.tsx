@@ -81,13 +81,19 @@ export function crmRelationshipColumnTiers(
   rows: readonly CrmRelationshipRow[],
 ): Array<Record<string, boolean>> {
   if (rows.length === 0) return CRM_RELATIONSHIP_TIER_SETS.neither;
+
   const filled = (has: (row: CrmRelationshipRow) => boolean) =>
     rows.filter(has).length * 2 >= rows.length;
+
   const contact = filled((row) => Boolean(row.primaryContactName));
   const commitment = filled((row) => row.commitmentAmountCents != null);
+
   if (contact && commitment) return CRM_RELATIONSHIP_TIER_SETS.both;
+
   if (contact) return CRM_RELATIONSHIP_TIER_SETS.contact;
+
   if (commitment) return CRM_RELATIONSHIP_TIER_SETS.commitment;
+
   return CRM_RELATIONSHIP_TIER_SETS.neither;
 }
 
@@ -125,10 +131,13 @@ export function crmRelationshipSecondaryLabel(
   row: CrmRelationshipRow,
 ): string | null {
   const label = row.secondaryLabel?.trim();
+
   if (!label) return null;
+
   const repeats = [row.commitmentFrequency, row.primaryContactName].some(
     (value) => value && label.toLowerCase() === value.trim().toLowerCase(),
   );
+
   return repeats ? null : label;
 }
 
@@ -137,6 +146,7 @@ export function crmRelationshipMembersLabel(
   row: CrmRelationshipRow,
 ): string | null {
   if (row.memberCount == null) return null;
+
   return row.memberCount === 1 ? "1 member" : `${row.memberCount} members`;
 }
 
@@ -152,10 +162,12 @@ export function formatCrmCommitment(row: CrmRelationshipRow): string | null {
   if (row.commitmentAmountCents == null) {
     return null;
   }
+
   const amount = formatCrmMoneyCents(
     row.commitmentAmountCents,
     row.commitmentCurrency,
   );
+
   // Labelled as the Commitment column labels it ("semi_annual" reads
   // "semi annual"), lower case as it follows the amount.
   return row.commitmentFrequency
@@ -204,6 +216,7 @@ export function CrmRelationshipName({
   onOpenDetails: (row: CrmRelationshipRow) => void;
 }) {
   const href = crmRelationshipRecordHref(row);
+
   if (!href) {
     return (
       <DataGridRowPrimary
@@ -217,6 +230,7 @@ export function CrmRelationshipName({
       </DataGridRowPrimary>
     );
   }
+
   // The arrow marks a name that leaves for the CRM record; names without
   // a record open their details in place.
   return (
@@ -238,6 +252,7 @@ export function CrmRelationshipName({
 
 function DateCell({ value }: { value: string | null }) {
   const formatted = formatCrmDate(value);
+
   return formatted ? (
     <span className="text-sm whitespace-nowrap text-muted-foreground tabular-nums">
       {formatted}
@@ -259,8 +274,10 @@ export function getCrmRelationshipColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row, table }) => {
         const relationship = row.original;
+
         const hidden = (columnId: string) =>
           table.getColumn(columnId)?.getIsVisible() === false;
+
         // A hidden Commitment or Contact column moves its value under the
         // name, so a pledge keeps its amount and a household its contact.
         const detail = [
@@ -275,6 +292,7 @@ export function getCrmRelationshipColumns({
         ]
           .filter(Boolean)
           .join(" · ");
+
         // Name and type share the first line; detail, when there is any,
         // sits under it, so rows without detail stay one line tall.
         return (
@@ -373,6 +391,7 @@ export function getCrmRelationshipColumns({
       ),
       cell: ({ row }) => {
         const relationship = row.original;
+
         if (relationship.commitmentAmountCents == null) {
           return (
             <div className="text-end">
@@ -380,6 +399,7 @@ export function getCrmRelationshipColumns({
             </div>
           );
         }
+
         return (
           <div className="flex flex-col items-end whitespace-nowrap">
             <span className="text-sm font-medium text-foreground tabular-nums">

@@ -56,6 +56,7 @@ const linkedPaymentRefusals: (EventTerms & { name: string })[] = [
 
 async function paymentState(db: pg.Client, tenant: string) {
   const { tasks, intakes: _intakes, ...payment } = await moneyRows(db, tenant);
+
   const { rows } = await db.query(
     `SELECT
        ARRAY(SELECT to_jsonb(d) FROM public.donations AS d
@@ -77,6 +78,7 @@ async function paymentState(db: pg.Client, tenant: string) {
              ) AS balance) AS balances`,
     [tenant],
   );
+
   return { tasks, money: { ...payment, accounting: rows[0] } };
 }
 
@@ -107,11 +109,13 @@ describe.skipIf(!ADMIN_URL)(
         await recordReference(db, intake.donationId, pi);
       } else {
         const request = await enqueue(db, side, intake.donationId);
+
         if (!request.ok) {
           throw new Error(
             `enqueue refused: ${request.code} ${request.message}`,
           );
         }
+
         const operationId = request.rows[0]!.id as string;
         metadata = {
           asym_operation: operationId,
@@ -126,6 +130,7 @@ describe.skipIf(!ADMIN_URL)(
           retry_delay_seconds: 30,
           error_code: "stripe_timeout",
         });
+
         if (path.match === "parked") {
           await windowEndsIn(db, operationId, 60);
           const parked = await claim(db, operationId);
@@ -133,11 +138,14 @@ describe.skipIf(!ADMIN_URL)(
           repairCaseId = parked.case_id;
           expect(typeof repairCaseId).toBe("string");
         }
+
         const { rows } = await db.query<{ amount: string; status: string }>(
           "SELECT amount, status FROM public.donation_saga_outbox WHERE id = $1",
           [operationId],
         );
+
         expect(rows[0]?.status).toBe(path.match);
+
         if (path.match === "retry_wait")
           expectedAmount = Number(rows[0]?.amount);
       }
@@ -151,6 +159,7 @@ describe.skipIf(!ADMIN_URL)(
         currency,
         metadata,
       });
+
       return { intake, event, repairCaseId };
     }
 
@@ -159,12 +168,14 @@ describe.skipIf(!ADMIN_URL)(
         path.effect === "succeeded"
           ? linkedPaymentRefusals
           : [overpayment, wrongCurrency];
+
       const refusals = path.match === "linked" ? linkedRefusals : [overpayment];
 
       it.each(refusals)("refuses $name and leaves money unchanged", (refusal) =>
         inTx(db, async () => {
           const { intake, event } = await prepareEvent(path, refusal);
           const before = await paymentState(db, intake.side.tenant);
+
           const contradiction = {
             outcome: "contradiction",
             reason: "amount_mismatch",
@@ -184,11 +195,13 @@ describe.skipIf(!ADMIN_URL)(
             after.money,
             "amount_mismatch must refuse the event without changing money or linking the payment intent",
           ).toEqual(before.money);
+
           const links = after.tasks.filter(
             (link) =>
               link.record_id === event.id &&
               link.relationship === "payment_contradiction",
           );
+
           expect(links).toHaveLength(1);
           expect(links[0]).toMatchObject({
             issue_type: "payment_contradiction",
@@ -207,12 +220,14 @@ describe.skipIf(!ADMIN_URL)(
           const { intake, event, repairCaseId } = await prepareEvent(path, {
             extraCents: 0,
           });
+
           const result = await work(db, event.id);
           expect(result).toMatchObject({
             donation_id: intake.donationId,
             payment_object_id: event.pi,
             effect: path.effect,
           });
+
           const { gifts, observations } = await moneyRows(
             db,
             intake.side.tenant,

@@ -12,9 +12,11 @@ test.describe.configure({ timeout: 240_000 });
 
 test.beforeEach(async ({ request }) => {
   await request.post(`${FIXTURE}/fixture/reset`);
+
   const scaled = await request.post(`${FIXTURE}/fixture/scale`, {
     data: { issues: ISSUES, history: 40 },
   });
+
   expect(await scaled.json()).toEqual({ issues: ISSUES, history: 40 });
 });
 
@@ -38,10 +40,12 @@ test("about 2,000 labeled issues page instead of rendering every row, within the
   const view = panel(page);
   await expect(view.getByText(/Page 1 of \d+/)).toBeVisible();
   const rendered = Date.now() - started;
+
   // One page of rows is in the DOM, not two thousand.
   const issueButtons = await view
     .getByRole("button", { name: /^#\d+$/ })
     .count();
+
   expect(issueButtons).toBeGreaterThan(0);
   expect(issueButtons).toBeLessThanOrEqual(100);
   expect(rendered).toBeLessThan(60_000);
@@ -50,6 +54,7 @@ test("about 2,000 labeled issues page instead of rendering every row, within the
     description: `First issues page of ${ISSUES} synthetic issues in ${rendered} ms`,
   });
   await noHorizontalOverflow(page);
+
   for (const tab of [
     "Overview",
     "Live work map",
@@ -60,14 +65,17 @@ test("about 2,000 labeled issues page instead of rendering every row, within the
     await open(page, tab);
     await noHorizontalOverflow(page);
   }
+
   const history = panel(page);
   await open(page, "History & decisions");
   await expect(history.getByText(/\d+ matching records\./)).toBeVisible();
+
   const total = Number(
     /(\d+) matching/.exec(
       (await history.getByText(/\d+ matching records\./).textContent()) ?? "",
     )?.[1],
   );
+
   expect(total).toBeGreaterThan(ISSUES * 12);
   expect(
     await history
@@ -86,29 +94,37 @@ test("browser memory stays bounded across repeated refreshes", async ({
   test.skip(browserName !== "chromium", "Heap sampling needs Chromium CDP");
   await ready(page);
   const session = await page.context().newCDPSession(page);
+
   const heap = async () => {
     await session.send("HeapProfiler.collectGarbage");
+
     const usage = (await session.send("Runtime.getHeapUsage")) as {
       usedSize: number;
     };
+
     return usage.usedSize;
   };
+
   const refresh = page.getByRole("button", { name: "Refresh now" });
+
   const settle = async () => {
     await expect(refresh).toBeEnabled({ timeout: 60_000 });
     await expect(page.getByText("Live", { exact: true }).first()).toBeVisible();
   };
+
   await settle();
   // Warm up once so caches and code paths exist before the baseline.
   await refresh.click();
   await settle();
   const baseline = await heap();
   const samples: number[] = [];
+
   for (let round = 0; round < 8; round += 1) {
     await refresh.click();
     await settle();
     samples.push(await heap());
   }
+
   test.info().annotations.push({
     type: "memory",
     description: `baseline ${Math.round(baseline / 1e6)} MB; samples ${samples

@@ -38,15 +38,18 @@ function database(links: Row[], donors: Row[]) {
     donors: [...ELSEWHERE.donors, ...donors],
     email_suppressions: [],
   });
+
   return {
     rpc: async (name: string, args: Row) => {
       if (name === "normalize_email" || name === "mail_suppression_key")
         return { data: String(args.raw).trim().toLowerCase(), error: null };
+
       if (name === "login_ids_at_address")
         return {
           data: args.p_email === ADDRESS ? ["user-1"] : [],
           error: null,
         };
+
       return { data: null, error: { message: `unexpected ${name}` } };
     },
     from: tables.from,

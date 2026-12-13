@@ -56,11 +56,13 @@ function escapeSearchTerm(value: string) {
 
 function supportTagSearchVariants(value: string): string[] {
   const cleaned = escapeSearchTerm(value);
+
   if (!cleaned) {
     return [];
   }
 
   const lower = cleaned.toLowerCase();
+
   if (lower === "null") {
     return [];
   }
@@ -83,6 +85,7 @@ function isUnavailableSupportError(error: SupportQueryError) {
   }
 
   const code = error.code ?? "";
+
   if (
     code === "PGRST205" ||
     code === "42P01" ||
@@ -93,6 +96,7 @@ function isUnavailableSupportError(error: SupportQueryError) {
   }
 
   const lowerMessage = (error.message ?? "").toLowerCase();
+
   return (
     lowerMessage.includes("schema cache") ||
     lowerMessage.includes("does not exist") ||
@@ -224,10 +228,12 @@ export async function listSupportTickets(
 
   if (params.search) {
     const term = escapeSearchTerm(params.search);
+
     if (term) {
       const tagClauses = supportTagSearchVariants(term).map(
         (variant) => `tags.cs.{${variant}}`,
       );
+
       query = query.or(
         [
           `subject.ilike.%${term}%`,
@@ -243,6 +249,7 @@ export async function listSupportTickets(
   const { data, error } = await query.order("updated_at", {
     ascending: false,
   });
+
   if (error) {
     throw supportReadError(
       error,
@@ -264,6 +271,7 @@ export async function getSupportTicket(
     .eq("tenant_id", tenantId)
     .eq("public_id", id)
     .maybeSingle();
+
   if (error) {
     throw supportReadError(
       error,
@@ -273,7 +281,9 @@ export async function getSupportTicket(
 
   if (!data) return null;
   const ticket = mapTicketRow(data as SupportTicketRow);
+
   if (!ticket.assignedTo) return ticket;
+
   // The assignee is named when their login holds a membership in this
   // tenant, a revoked one included (AL-2675, NR-68).
   const { data: names, error: namesError } = await supabase.rpc(
@@ -283,18 +293,21 @@ export async function getSupportTicket(
       p_profile_ids: [ticket.assignedTo],
     },
   );
+
   const profile =
     !namesError && Array.isArray(names)
       ? (names[0] as
           | { first_name?: string | null; last_name?: string | null }
           | undefined)
       : undefined;
+
   const assignedToName = !profile
     ? undefined
     : [profile.first_name, profile.last_name]
         .filter(Boolean)
         .join(" ")
         .trim() || undefined;
+
   return { ...ticket, assignedToName };
 }
 
@@ -310,7 +323,9 @@ export async function createSupportTicket(
   ) {
     throw new ApiHttpError(422, "Choose a valid saved contact.");
   }
+
   const publicId = createSupportTicketPublicId();
+
   const { data, error } = await supabase.rpc("support_create_ticket", {
     p_tenant_id: tenantId,
     p_public_id: publicId,
@@ -327,9 +342,11 @@ export async function createSupportTicket(
     if (error.code === "22023") {
       throw new ApiHttpError(422, "Choose a contact in this workspace.");
     }
+
     if (error.code === "42501") {
       throw new ApiHttpError(403, "Forbidden.");
     }
+
     console.error("Support ticket creation failed", {
       code: error.code,
       tenantId,
@@ -349,6 +366,7 @@ export async function listSupportContacts(
     .select("*")
     .eq("tenant_id", tenantId)
     .order("last_seen_at", { ascending: false });
+
   if (error) {
     throw supportReadError(
       error,

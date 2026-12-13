@@ -57,6 +57,7 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
 
   const name = displayNameFor(profile, user?.email ?? null);
   const secondary = profile?.email ?? user?.email ?? roleLabel;
+
   const closeOnMobile = () => {
     if (isMobile) setOpenMobile(false);
   };
@@ -141,12 +142,16 @@ export function SidebarAccountMenu({ roleLabel }: { roleLabel: string }) {
 
 function displayNameFor(profile: SessionProfile | null, email: string | null) {
   const display = profile?.display_name?.trim();
+
   if (display) return display;
+
   const full = [profile?.first_name, profile?.last_name]
     .map((part) => part?.trim())
     .filter(Boolean)
     .join(" ");
+
   if (full) return full;
+
   return email ?? "Your account";
 }
 
@@ -157,5 +162,6 @@ function initialsFor(name: string) {
     .slice(0, 2)
     .map((part) => part.charAt(0).toUpperCase())
     .join("");
+
   return letters || "?";
 }

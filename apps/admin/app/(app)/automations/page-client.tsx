@@ -48,16 +48,21 @@ function FailedRunsDetail({
   summary: MissionControlAutomationSummary;
 }) {
   if (summary.failedRuns24h === 0) return ACTIVITY_LOG_WINDOW;
+
   const { failingRules, note } = automationFailureAttribution(
     automationRules,
     summary,
   );
+
   const text = note ? `Last 24 hours. ${note}` : "Last 24 hours.";
+
   if (failingRules.length === 0) return text;
+
   const showLabel =
     failingRules.length === 1
       ? "Show the failing rule"
       : `Show the ${formatCount(failingRules.length)} failing rules`;
+
   return (
     <>
       {text}{" "}
@@ -90,6 +95,7 @@ function AutomationStatsRow({
       </MetricGrid>
     );
   }
+
   if (!summary) return null;
 
   return (
@@ -181,6 +187,7 @@ export function AutomationsPageView({
 
   const filteredRules = useMemo(() => {
     const matching = filterAutomationRules(automationRules, search);
+
     return failingOnly ? failingAutomationRules(matching) : matching;
   }, [automationRules, failingOnly, search]);
 
@@ -192,6 +199,7 @@ export function AutomationsPageView({
   const toggleFailingOnly = () => {
     const next = !failingOnly;
     setFailingOnly(next);
+
     if (next) focusRulesHeading();
   };
 
@@ -203,23 +211,28 @@ export function AutomationsPageView({
   // A successful retry unmounts the alert holding Retry; land on the rules
   // unless the person has already moved focus elsewhere.
   const focusAfterRetry = useRef(false);
+
   const retry = onRetry
     ? () => {
         focusAfterRetry.current = true;
+
         // A failed refetch leaves isError true, so the effect never clears
         // the flag; clear it here or a later background load takes focus.
         const forget = () => {
           focusAfterRetry.current = false;
         };
+
         void Promise.resolve(onRetry()).then((result) => {
           if (result?.isError) forget();
         }, forget);
       }
     : undefined;
+
   useEffect(() => {
     if (isError || !focusAfterRetry.current) return;
     focusAfterRetry.current = false;
     const active = document.activeElement;
+
     if (!active || active === document.body) focusRulesHeading();
   }, [isError]);
 
@@ -280,6 +293,7 @@ export function AutomationsPageView({
 
 export default function AutomationsPage() {
   const automationsQuery = useMissionControlAutomations();
+
   const errorMessage =
     automationsQuery.error instanceof Error
       ? automationsQuery.error.message

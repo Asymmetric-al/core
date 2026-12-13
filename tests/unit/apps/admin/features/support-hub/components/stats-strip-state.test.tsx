@@ -2,7 +2,9 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { StatsStrip } from "../../../../../../../apps/admin/features/support-hub/components/stats/StatsStrip";
+
 const state = vi.hoisted(() => ({ loading: true, error: false }));
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-stats",
   () => ({
@@ -13,6 +15,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
   () => ({
@@ -23,7 +26,9 @@ vi.mock(
     }),
   }),
 );
+
 afterEach(cleanup);
+
 it("delegates loading and unavailable figures to shared MetricCard state", () => {
   const { rerender, container } = render(<StatsStrip />);
   expect(

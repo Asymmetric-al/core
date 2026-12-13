@@ -32,11 +32,13 @@ export function assertProjectCaFile(file) {
     throw new Error(
       "PGSSLROOTCERT=system would make psql trust every certificate authority this machine trusts. Set PGSSLROOTCERT to a file holding the project's CA certificate, the PEM from its Database settings.",
     );
+
   if (!path.isAbsolute(file))
     throw new Error(
       "PGSSLROOTCERT names a relative path, which psql would resolve against its own working directory rather than this check's. Set it to the absolute path of a file holding the project's CA certificate.",
     );
   let pem;
+
   try {
     pem = readFileSync(file, "utf8");
   } catch (error) {
@@ -44,26 +46,33 @@ export function assertProjectCaFile(file) {
       `PGSSLROOTCERT names a file that cannot be read (${error?.code ?? "error"}). Set it to a file holding the project's CA certificate, the PEM from its Database settings.`,
     );
   }
+
   return readDatabaseCa(pem, { name: "PGSSLROOTCERT's file" });
 }
 
 function getPsqlConnection(databaseUrl) {
   let connection;
+
   try {
     connection = new URL(databaseUrl);
   } catch {
     throw new Error("CMS database connection must be a valid Postgres URL.");
   }
+
   if (!["postgres:", "postgresql:"].includes(connection.protocol)) {
     throw new Error("CMS database connection must use Postgres.");
   }
+
   // Review L2: the one check judges every address, and nothing in the query
   // passes to libpq unread; a query host is never a target.
   const problem = databaseUrlProblem(databaseUrl);
+
   if (problem !== null) {
     throw new Error(`CMS database connection is refused: ${problem}.`);
   }
+
   let fields;
+
   try {
     fields = {
       // Never decoded (review L1).
@@ -76,22 +85,27 @@ function getPsqlConnection(databaseUrl) {
   } catch {
     throw new Error("CMS database connection must be a valid Postgres URL.");
   }
+
   // Reviews L2 and M3: the address is the whole target. The runner keeps
   // only the shared list of ambient settings: the CA file the release job
   // hands it as PGSSLROOTCERT, and a password kept out of the address.
   const env = keptAmbientLibpqEnv(process.env);
+
   for (const [key, value] of Object.entries(fields)) {
     if (value) env[key] = value;
   }
+
   for (const [key, value] of libpqQueryEntries(databaseUrl)) {
     // Node pg's encrypted, non-verifying mode is named `require` in libpq.
     env[DATABASE_URL_QUERY_ENV[key]] =
       key === "sslmode" && value === "no-verify" ? "require" : value;
   }
+
   if (!isLoopbackDatabaseUrl(connection)) {
     assertHostedDatabaseTls(connection);
     // Review L1: a hosted server may never ask for the password in clear text.
     Object.assign(env, HOSTED_LIBPQ_ENV);
+
     // The last check's P3: a CA file psql is handed for a hosted address,
     // ambient or from the address, is the project's CA. Phase 16, Q4: and
     // there is one. With none named, libpq reads ~/.postgresql/root.crt
@@ -101,12 +115,14 @@ function getPsqlConnection(databaseUrl) {
       throw new Error(
         "CMS database connection is refused: a hosted address needs the project's CA, and none is named. Set PGSSLROOTCERT to a file holding the project's CA certificate, the PEM from its Database settings.",
       );
+
     try {
       assertProjectCaFile(env.PGSSLROOTCERT);
     } catch (error) {
       throw new Error(`CMS database connection is refused: ${error.message}`);
     }
   }
+
   return { env, args: [] };
 }
 
@@ -134,6 +150,7 @@ export function runPsql(sql, options = {}) {
   const databaseUrl = options.databaseUrl ?? getLocalDatabaseUrl();
   const connection = getPsqlConnection(databaseUrl);
   requireFloor(connection, options.cwd);
+
   const args = [
     "--no-psqlrc",
     ...connection.args,
@@ -174,6 +191,7 @@ export function runPsql(sql, options = {}) {
 
 export function queryJson(sql, options = {}) {
   const output = runPsql(sql, options);
+
   if (!output) {
     return null;
   }
@@ -189,6 +207,7 @@ export function runPsqlFile(filePath, options = {}) {
   const databaseUrl = options.databaseUrl ?? getLocalDatabaseUrl();
   const connection = getPsqlConnection(databaseUrl);
   requireFloor(connection, options.cwd);
+
   const args = [
     "--no-psqlrc",
     ...connection.args,

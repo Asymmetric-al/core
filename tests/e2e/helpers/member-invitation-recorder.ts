@@ -8,11 +8,14 @@ export async function invitationRecorder() {
     string,
     { id: string; data: ReturnType<typeof memberInvitationEvent.parse> }
   >();
+
   const accepted: string[] = [];
   const transport = { available: true };
   const uncertainKeys: string[] = [];
+
   const server = createServer(async (req, res) => {
     res.setHeader("content-type", "application/json");
+
     if (req.method === "POST" && req.url === "/emails") {
       uncertainKeys.push(String(req.headers["idempotency-key"]));
       res.writeHead(409).end(
@@ -22,17 +25,24 @@ export async function invitationRecorder() {
           message: "Submission outcome unknown.",
         }),
       );
+
       return;
     }
+
     if (req.method !== "POST" || req.url !== "/e/local-invitation-events") {
       res.writeHead(404).end();
+
       return;
     }
+
     try {
       const chunks: Buffer[] = [];
+
       for await (const chunk of req) chunks.push(chunk);
       const batch: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+
       if (!Array.isArray(batch)) throw new Error();
+
       if (!transport.available) {
         res.writeHead(400).end(
           JSON.stringify({
@@ -40,11 +50,15 @@ export async function invitationRecorder() {
             error: "local event handoff unavailable",
           }),
         );
+
         return;
       }
+
       const ids: string[] = [];
+
       for (const item of batch) {
         const data = memberInvitationEvent.parse(item.data);
+
         if (
           item.name !== data.workflowName ||
           item.id !== data.workflowName + ":" + data.dispatchRequestId
@@ -54,16 +68,19 @@ export async function invitationRecorder() {
         ids.push(item.id);
         events.set(data.subject.id, { id: item.id, data });
       }
+
       res.writeHead(200).end(JSON.stringify({ status: 200, ids }));
     } catch {
       res.writeHead(400).end();
     }
   });
+
   const port = Number(process.env.AUTH_MAIL_INVITATION_PORT || 3198);
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
     server.listen(port, "127.0.0.1", resolve);
   });
+
   return {
     accepted,
     transport,
@@ -89,5 +106,6 @@ export async function dispatchedLink(mail: CoreMail, email: string) {
   expect(sent!.body.html.includes(`href="${link}"`)).toBe(true);
   expect(/^\/invite\/[A-Za-z0-9_-]{43}$/.test(url.pathname)).toBe(true);
   expect(/^#v1\.[A-Za-z0-9_-]{43}$/.test(url.hash)).toBe(true);
+
   return { link, path: url.pathname, subject: sent!.body.subject };
 }

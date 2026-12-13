@@ -10,6 +10,7 @@ export const commentBaselineFile =
 const SOURCE_FILE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
 const JAVASCRIPT_FILE = /\.(?:[cm]?js|jsx)$/;
 const BANNED_TREES = /^(?:(?:apps|packages|scripts|tooling|tests)\/|[^/]+$)/;
+
 const GENERATED_OR_DATA = [
   /(?:^|\/)fixtures\//,
   /(?:^|\/)public\//,
@@ -35,6 +36,7 @@ const DIRECTIVES = [
   /^\s*[@#]__(?:PURE|NO_SIDE_EFFECTS)__\s*$/,
   /^\s*\*?\s*@jsx(?:ImportSource|Runtime|Frag)?\s/,
 ];
+
 const BLOCK_DIRECTIVES = [
   /^\s*eslint(?:-env)?\s/,
   /^\s*globals?\s/,
@@ -42,7 +44,9 @@ const BLOCK_DIRECTIVES = [
   /^!/,
   /^\*?[\s*]*@(?:license|preserve)\b/,
 ];
+
 const DEPRECATION = /^\*[^]*@deprecated\b/;
+
 const JSDOC_TYPE =
   /^\*[^]*@(?:type|typedef|import|satisfies|template|callback|overload|param|arg|argument|returns?|this|enum|extends|augments|implements|property|prop)\b\s*\{|^\*[^]*@(?:typedef|import|template|overload|readonly|override)\b/;
 
@@ -57,8 +61,11 @@ export function inCommentBanScope(file) {
 
 function isMachineRead(comment, file) {
   if (comment.type === "Shebang") return true;
+
   if (DIRECTIVES.some((pattern) => pattern.test(comment.value))) return true;
+
   if (comment.type !== "Block") return false;
+
   return (
     BLOCK_DIRECTIVES.some((pattern) => pattern.test(comment.value)) ||
     DEPRECATION.test(comment.value) ||
@@ -72,7 +79,9 @@ export function bannedComments(comments, file) {
 
 function repositoryFile(root, filename) {
   const relative = path.relative(root, path.resolve(root, filename));
+
   if (!relative.startsWith("..")) return relative.replaceAll("\\", "/");
+
   try {
     return path
       .relative(realpathSync(root), realpathSync(filename))
@@ -106,13 +115,18 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
       return {
         Program() {
           const file = repositoryFile(root, context.filename);
+
           if (!inCommentBanScope(file)) return;
+
           const comments = bannedComments(
             context.sourceCode.getAllComments(),
             file,
           );
+
           const allowed = allowance(file);
+
           if (comments.length <= allowed) return;
+
           for (const comment of comments) {
             context.report({
               loc: comment.loc,
@@ -127,8 +141,10 @@ export function createNoCommentsRule({ root = repositoryRoot, allowance }) {
 }
 
 let baseline;
+
 const baselineAllowance = (file) => {
   baseline ??= readCommentBaseline();
+
   return baseline[file] ?? 0;
 };
 

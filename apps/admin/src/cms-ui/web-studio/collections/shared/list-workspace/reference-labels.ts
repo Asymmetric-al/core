@@ -31,14 +31,18 @@ const REFERENCE_SOURCES: Record<string, ReferenceSource> = {
     url: `/api/admin/missionaries?limit=${REFERENCE_LIMIT}`,
     read: (body) => {
       const rows = (body as { missionaries?: unknown[] } | null)?.missionaries;
+
       return (rows ?? []).flatMap((raw) => {
         const row = (raw ?? {}) as {
           id?: unknown;
           profile?: { full_name?: unknown; display_name?: unknown } | null;
         };
+
         if (typeof row.id !== "string") return [];
+
         const label =
           trimmed(row.profile?.full_name) || trimmed(row.profile?.display_name);
+
         return label ? [{ value: row.id, label }] : [];
       });
     },
@@ -48,10 +52,13 @@ const REFERENCE_SOURCES: Record<string, ReferenceSource> = {
     url: `/api/admin/funds?limit=${REFERENCE_LIMIT}`,
     read: (body) => {
       const rows = (body as { funds?: unknown[] } | null)?.funds;
+
       return (rows ?? []).flatMap((raw) => {
         const row = (raw ?? {}) as { id?: unknown; name?: unknown };
+
         if (typeof row.id !== "string") return [];
         const label = trimmed(row.name);
+
         return label ? [{ value: row.id, label }] : [];
       });
     },
@@ -112,6 +119,7 @@ export function documentReferenceOf(
 ): { accessor: string; id: string; idLabel: string } | null {
   for (const accessor of Object.keys(REFERENCE_SOURCES)) {
     const value = data?.[accessor];
+
     if (typeof value === "string" && value.trim()) {
       return {
         accessor,
@@ -120,6 +128,7 @@ export function documentReferenceOf(
       };
     }
   }
+
   return null;
 }
 
@@ -144,7 +153,9 @@ export async function loadReferenceLabels({
   const entries = await Promise.all(
     accessors.flatMap((accessor) => {
       const source = referenceSource(accessor);
+
       if (!source) return [];
+
       return [
         (async () => {
           try {
@@ -152,7 +163,9 @@ export async function loadReferenceLabels({
               credentials: "include",
               signal,
             });
+
             if (!response.ok) return [accessor, []] as const;
+
             return [accessor, source.read(await response.json())] as const;
           } catch {
             return [accessor, []] as const;
@@ -161,6 +174,7 @@ export async function loadReferenceLabels({
       ];
     }),
   );
+
   return Object.fromEntries(entries);
 }
 
@@ -181,6 +195,7 @@ export function useReferenceLabels(
     }).then((loaded) => {
       if (!controller.signal.aborted) setLabels(loaded);
     });
+
     return () => controller.abort();
   }, [key]);
 

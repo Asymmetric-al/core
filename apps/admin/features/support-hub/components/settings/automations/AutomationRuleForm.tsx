@@ -54,51 +54,64 @@ export function AutomationRuleForm({
   const [name, setName] = React.useState(rule?.name ?? "");
   const [description, setDescription] = React.useState(rule?.description ?? "");
   const [enabled, setEnabled] = React.useState(rule?.enabled ?? true);
+
   const [trigger, setTrigger] = React.useState<
     SupportAutomationRule["trigger"]
   >(rule?.trigger ?? "conversation_created");
+
   const [conditionRows, setConditionRows] = React.useState(() =>
     createDraftRows(rule?.conditions ?? []),
   );
+
   const [actionRows, setActionRows] = React.useState(() =>
     createDraftRows(rule?.actions ?? []),
   );
+
   const conditions = React.useMemo(
     () => conditionRows.map((row) => row.value),
     [conditionRows],
   );
+
   const actions = React.useMemo(
     () => actionRows.map((row) => row.value),
     [actionRows],
   );
+
   // Inline errors wait for the first save attempt, then track every edit.
   const [showErrors, setShowErrors] = React.useState(false);
+
   const conditionIssues = React.useMemo(
     () => conditions.map(automationConditionIssue),
     [conditions],
   );
+
   const actionIssues = React.useMemo(
     () => actions.map(automationActionIssue),
     [actions],
   );
+
   const nameError = name.trim() ? null : "Give the rule a name.";
   const actionsError = actions.length === 0 ? "Add at least one action." : null;
   const conditionListRef = React.useRef<HTMLOListElement>(null);
   const actionListRef = React.useRef<HTMLOListElement>(null);
   const addConditionRef = React.useRef<HTMLButtonElement>(null);
   const addActionRef = React.useRef<HTMLButtonElement>(null);
+
   const handleAddCondition = () => {
     const row = createDraftRow<SupportAutomationCondition>({
       kind: "subject_contains",
       value: "",
     });
+
     setConditionRows((previous) => [...previous, row]);
   };
+
   const handleAddAction = () => {
     const row = createDraftRow<SupportAutomationAction>({
       kind: "add_label",
       labelId: "",
     });
+
     setActionRows((previous) => [...previous, row]);
   };
 
@@ -139,16 +152,20 @@ export function AutomationRuleForm({
       { noun: "condition", numbers: incompleteRowNumbers(conditionIssues) },
       { noun: "action", numbers: incompleteRowNumbers(actionIssues) },
     ]);
+
     const problems = [nameError, actionsError, rowSummary].filter(
       (problem): problem is string => problem !== null,
     );
+
     // Stop before sending: the server would reject the rule with a generic
     // payload error that doesn't say which row is incomplete.
     if (problems.length > 0) {
       setShowErrors(true);
       toast.error(problems.join(" "));
+
       return;
     }
+
     try {
       await save.mutateAsync({
         id: rule?.id,
@@ -364,6 +381,7 @@ function focusNeighbourRow(
   fallback: HTMLButtonElement | null,
 ) {
   const rows = list?.children;
+
   if (!rows?.[index]?.contains(document.activeElement)) return;
   const neighbour = rows[index + 1] ?? rows[index - 1];
   (

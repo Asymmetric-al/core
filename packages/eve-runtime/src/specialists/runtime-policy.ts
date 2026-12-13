@@ -30,6 +30,7 @@ export async function resolveEveSpecialistActivation(input: {
     auth: input.auth,
     sessionId: input.sessionId,
   });
+
   if (!access) return null;
 
   const clientArgs =
@@ -81,6 +82,7 @@ export async function resolveEveSpecialistActivation(input: {
         );
 
   if (!governance || !activePolicy) return null;
+
   if (
     governance.source !== "persisted" ||
     !governance.releaseEnabled ||
@@ -94,6 +96,7 @@ export async function resolveEveSpecialistActivation(input: {
   }
 
   const specialist = EVE_SPECIALIST_CATALOG[input.specialistId];
+
   const modelResolution = resolveEveModelRole({
     governance,
     overrides,
@@ -102,6 +105,7 @@ export async function resolveEveSpecialistActivation(input: {
     subagentName: specialist.id,
     usage: input.usage,
   });
+
   if (
     !modelResolution.allowed ||
     modelResolution.evalGate.suiteId !== specialist.evalGate.suiteId ||
@@ -110,6 +114,7 @@ export async function resolveEveSpecialistActivation(input: {
   ) {
     return null;
   }
+
   const approvalBudget = await executeEveRuntimePolicyConsult({
     actionId: input.actionId ?? "engineering.subagent.delegate",
     identity: access.identity,
@@ -117,10 +122,12 @@ export async function resolveEveSpecialistActivation(input: {
     ...clientArgs,
     targetKey: `subagent:${input.specialistId}:session:${input.sessionId}`,
   });
+
   const activation = prepareEveRuntimeActivation({
     approvalBudget,
     governance,
     modelResolution,
   });
+
   return activation.enabled ? activation : null;
 }

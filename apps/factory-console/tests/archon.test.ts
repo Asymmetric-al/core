@@ -11,6 +11,7 @@ const config = configuration({
   ARCHON_CODEBASE_ID: "core",
   ARCHON_STORE_ID: "store",
 });
+
 const health = {
   status: "ok",
   version: "0.14.0",
@@ -18,6 +19,7 @@ const health = {
   concurrency: { active: 0, queuedTotal: 0, maxConcurrent: 2 },
   runningWorkflows: 0,
 };
+
 const run = {
   id: "run-1",
   workflow_name: "core-deliver",
@@ -36,10 +38,13 @@ describe("pinned Archon adapter", () => {
     const wrongStore = new Archon(config, async () =>
       Response.json({ ...health, storeId: "other" }),
     );
+
     await expect(wrongStore.health()).rejects.toThrow("instance");
+
     const malformed = new Archon(config, async () =>
       Response.json({ status: "ok" }),
     );
+
     await expect(malformed.health()).rejects.toBeInstanceOf(BackendError);
   });
 
@@ -52,17 +57,21 @@ describe("pinned Archon adapter", () => {
             events: [],
           }),
     );
+
     await expect(engine.detail("run-1")).rejects.toThrow("scope");
   });
 
   it("only issues GET requests: mutations go through control.mjs", async () => {
     const methods: string[] = [];
+
     const engine = new Archon(config, async (input, init) => {
       methods.push(init?.method ?? "GET");
+
       return String(input).endsWith("/health")
         ? Response.json(health)
         : Response.json({ run: { ...run, nodes: [] }, events: [] });
     });
+
     await engine.detail("run-1");
     expect(new Set(methods)).toEqual(new Set(["GET"]));
   });
@@ -102,6 +111,7 @@ describe("pinned Archon adapter", () => {
         data: {},
       },
     ]);
+
     expect(timings.build).toEqual({
       node: "build",
       startedAt: "2026-11-10T00:02:00Z",

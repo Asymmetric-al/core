@@ -38,11 +38,13 @@ class FakeQuery {
 
   select(columns: string) {
     this.selected = columns;
+
     return this;
   }
 
   eq(column: string, value: unknown) {
     this.filters.push([column, value]);
+
     return this;
   }
 
@@ -60,9 +62,11 @@ class FakeQuery {
 
   private resolve() {
     const next = this.responses.shift();
+
     if (!next) {
       throw new Error(`No fake Supabase response for ${this.table}`);
     }
+
     return Promise.resolve({
       data: next.data ?? null,
       error: next.error ?? null,
@@ -76,18 +80,21 @@ function createFakeSupabase(
 ) {
   const records: QueryRecord[] = [];
   const commands: Array<[string, Record<string, unknown>]> = [];
+
   const client = {
     from(table: string) {
       return new FakeQuery(table, responses, records);
     },
     rpc(name: string, args: Record<string, unknown>) {
       commands.push([name, args]);
+
       return Promise.resolve({
         data: commandResponse.data ?? null,
         error: commandResponse.error ?? null,
       });
     },
   };
+
   return { client: client as never, records, commands };
 }
 
@@ -150,6 +157,7 @@ function versionRow(
 describe("email template store", () => {
   it("creates a template through create_email_template with the provider-neutral payload and no actor of its own (D-18: AL-2677 WP4b Wave 3: template writes are tenant_guard commands)", async () => {
     const saved = { template: templateRow(), version: versionRow() };
+
     const { client, records, commands } = createFakeSupabase([], {
       data: saved,
     });
@@ -199,6 +207,7 @@ describe("email template store", () => {
       template: templateRow({ version: 2, html_content: "<p>Updated</p>" }),
       version: versionRow({ id: "version_2", version: 2 }),
     };
+
     const { client, records, commands } = createFakeSupabase(
       [{ data: templateRow({ version: 1 }) }],
       { data: saved },
@@ -245,6 +254,7 @@ describe("email template store", () => {
         variant: "refund_completed",
       },
     };
+
     const { client, commands } = createFakeSupabase(
       [
         {
@@ -288,10 +298,12 @@ describe("email template store", () => {
       html_content: "<p>Original</p>",
       editor_metadata: { source: "original" },
     });
+
     const saved = {
       template: templateRow({ version: 3, html_content: "<p>Original</p>" }),
       version: versionRow({ id: "version_3", version: 3 }),
     };
+
     const { client, records, commands } = createFakeSupabase(
       [{ data: templateRow({ version: 2 }) }, { data: restoredVersion }],
       { data: saved },

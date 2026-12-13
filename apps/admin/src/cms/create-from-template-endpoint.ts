@@ -33,6 +33,7 @@ type ParsedBody = z.infer<typeof bodySchema>;
 
 export const NO_PRESENTATION_MESSAGE =
   "This organization has no Site in Web Studio yet, so pages cannot be created.";
+
 const NO_SESSION_MESSAGE =
   "Web Studio needs your signed-in session to check this reference. Sign in again and retry.";
 
@@ -51,21 +52,25 @@ async function chooseSite(
   const presentations = await actorFind(req, {
     collection: "site-presentations",
   });
+
   if (presentations.length === 0) {
     return {
       ok: false,
       response: jsonResponse({ error: NO_PRESENTATION_MESSAGE }, 409),
     };
   }
+
   if (!requested) {
     if (presentations.length === 1) {
       return { ok: true, site: String(presentations[0]!.id) };
     }
+
     return {
       ok: false,
       response: jsonResponse({ error: "Choose a Site for this page." }, 400),
     };
   }
+
   if (!presentations.some((presentation) => presentation.id === requested)) {
     return {
       ok: false,
@@ -75,6 +80,7 @@ async function chooseSite(
       ),
     };
   }
+
   return { ok: true, site: requested };
 }
 
@@ -112,6 +118,7 @@ async function resolveTarget(
         response: jsonResponse({ error: "Enter a title and an address." }, 400),
       };
     }
+
     return {
       ok: true,
       fields: {
@@ -120,8 +127,10 @@ async function resolveTarget(
       },
     };
   }
+
   const reference =
     family === "missionary" ? parsed.missionaryId : parsed.fundId;
+
   if (!reference) {
     return {
       ok: false,
@@ -136,16 +145,21 @@ async function resolveTarget(
       ),
     };
   }
+
   const session = await openCoreSession(req);
+
   if (!session) {
     return {
       ok: false,
       response: jsonResponse({ error: NO_SESSION_MESSAGE }, 403),
     };
   }
+
   const field = family === "missionary" ? "missionaryId" : "fundId";
+
   if (family === "missionary") {
     const missionary = await readMissionary(session, reference);
+
     if (!missionary) {
       return {
         ok: false,
@@ -155,7 +169,9 @@ async function resolveTarget(
         ),
       };
     }
+
     const duplicate = await existingPage(req, field, reference);
+
     if (duplicate) {
       return {
         ok: false,
@@ -168,6 +184,7 @@ async function resolveTarget(
         ),
       };
     }
+
     return {
       ok: true,
       fields: {
@@ -179,14 +196,18 @@ async function resolveTarget(
       },
     };
   }
+
   const fund = await readFund(session, reference);
+
   if (!fund) {
     return {
       ok: false,
       response: jsonResponse({ error: "Fund not found for tenant" }, 404),
     };
   }
+
   const duplicate = await existingPage(req, field, reference);
+
   if (duplicate) {
     return {
       ok: false,
@@ -199,7 +220,9 @@ async function resolveTarget(
       ),
     };
   }
+
   const title = fund.name?.trim() || "Project page";
+
   return {
     ok: true,
     fields: {
@@ -218,9 +241,11 @@ function refusalResponse(error: unknown): Response | null {
     const errors =
       (error.data as { errors?: Array<{ path?: string; message?: string }> })
         ?.errors ?? [];
+
     const slug = errors
       .filter((item) => item.path === "slug")
       .map((item) => item.message ?? "");
+
     return jsonResponse(
       {
         error: errors[0]?.message ?? error.message,
@@ -229,6 +254,7 @@ function refusalResponse(error: unknown): Response | null {
       400,
     );
   }
+
   return null;
 }
 
@@ -241,17 +267,20 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
     }
 
     let parsed: ParsedBody;
+
     try {
       const json = await ensureJsonBody(req as Request);
       parsed = bodySchema.parse(json);
     } catch (error) {
       if (error instanceof ApiHttpError && error.status === 415)
         return jsonResponse({ errors: [{ message: error.message }] }, 415);
+
       return jsonResponse({ error: "Invalid request body" }, 400);
     }
 
     if (parsed.slug !== undefined && !slugifySegment(parsed.slug)) {
       const message = "Enter an address with at least one letter or number.";
+
       return jsonResponse(
         { error: message, fieldErrors: { slug: [message] } },
         400,
@@ -259,14 +288,17 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
     }
 
     const starter = findPageStarter(parsed.starterKey);
+
     if (!starter) {
       return jsonResponse({ error: "Starter not found" }, 404);
     }
 
     const site = await chooseSite(req, parsed.site);
+
     if (!site.ok) return site.response;
 
     const target = await resolveTarget(req, starter.family, parsed);
+
     if (!target.ok) return target.response;
 
     const data: PageCreateFields = {
@@ -286,9 +318,11 @@ export const webStudioCreateFromTemplateEndpoint: Endpoint = {
         data,
         draft: true,
       });
+
       return jsonResponse({ id: String(doc.id), collectionSlug: "pages" });
     } catch (error) {
       const response = refusalResponse(error);
+
       if (response) return response;
       throw error;
     }

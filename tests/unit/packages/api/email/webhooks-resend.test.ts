@@ -23,12 +23,15 @@ const {
   const upsertEmailEvents = vi
     .fn()
     .mockResolvedValue({ data: null, error: null });
+
   const insertEmailEvents = vi
     .fn()
     .mockResolvedValue({ data: null, error: null });
+
   const upsertSuppressions = vi
     .fn()
     .mockResolvedValue({ data: null, error: null });
+
   const storeInbound = vi.fn(async (_message: Record<string, unknown>) => ({
     data: {
       stored: true,
@@ -39,22 +42,30 @@ const {
     } as Record<string, unknown> | null,
     error: null as { code?: string; message?: string } | null,
   }));
+
   const emailSendLogsSelectLimit = vi
     .fn()
     .mockResolvedValue({ data: [], error: null });
+
   const emailSendLogsSelectEq = vi.fn(() => ({
     limit: emailSendLogsSelectLimit,
   }));
+
   const emailSendLogsSelect = vi.fn(() => ({ eq: emailSendLogsSelectEq }));
+
   const updateSendLogsIs = vi
     .fn()
     .mockResolvedValue({ data: null, error: null });
+
   const updateSendLogsEqSecond = vi.fn(() => ({ is: updateSendLogsIs }));
+
   const applyEvent = vi
     .fn()
     .mockResolvedValue({ data: { attached: false }, error: null });
+
   const updateSendLogsEqFirst = vi.fn(() => ({ eq: updateSendLogsEqSecond }));
   const updateSendLogs = vi.fn(() => ({ eq: updateSendLogsEqFirst }));
+
   const serverEnv: {
     RESEND_API_KEY: string | undefined;
     RESEND_WEBHOOK_SECRET: string | undefined;
@@ -64,8 +75,10 @@ const {
   };
 
   const lifecycle = { status: "active" };
+
   const read = (result: () => unknown) => {
     const query: Record<string, unknown> = {};
+
     for (const step of ["select", "eq", "is", "order"])
       query[step] = vi.fn(() => query);
     query.maybeSingle = vi.fn(async () => result());
@@ -73,38 +86,46 @@ const {
       resolve: (value: unknown) => unknown,
       reject: (reason: unknown) => unknown,
     ) => Promise.resolve(result()).then(resolve, reject);
+
     return query;
   };
+
   const from = vi.fn((table: string) => {
     if (table === "tenants") {
       return read(() => ({ data: { status: lifecycle.status }, error: null }));
     }
+
     if (table === "workflow_dispatch_requests") {
       return read(() => ({ data: [], count: 0, error: null }));
     }
+
     if (table === "email_inbound_messages") {
       return read(() => ({
         data: { initial_dispatch_request_id: null },
         error: null,
       }));
     }
+
     if (table === "email_events") {
       return {
         upsert: upsertEmailEvents,
         insert: insertEmailEvents,
       };
     }
+
     if (table === "email_suppressions") {
       return {
         upsert: upsertSuppressions,
       };
     }
+
     if (table === "email_send_logs") {
       return {
         select: emailSendLogsSelect,
         update: updateSendLogs,
       };
     }
+
     return {};
   });
 
@@ -162,6 +183,7 @@ vi.mock("../../../../../packages/api/src/workflows/ledger", async () => {
   const actual = await vi.importActual<
     typeof import("../../../../../packages/api/src/workflows/ledger")
   >("../../../../../packages/api/src/workflows/ledger");
+
   return {
     ...actual,
     requestWorkflowDispatch: requestWorkflowDispatchMock,
@@ -277,6 +299,7 @@ describe("api/email/webhooks/resend", () => {
     const consoleErrorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       getAdminClientMock.mockReturnValueOnce({
         client: null,
@@ -349,6 +372,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("AL-2681 P3b-2b: an outbound event naming an organization in its payload, metadata and tags, whose message no record carries, is held by the record function and never written under that organization", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -409,6 +433,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("AL-2681 P3b-2b: a held event delivered again answers duplicate and writes no second warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record", true));
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -437,6 +462,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("AL-2681 P3b-2b: an outbound event with no message id goes to the record function and is held there", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       applyEventMock.mockResolvedValueOnce(held("no_message"));
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -478,6 +504,7 @@ describe("api/email/webhooks/resend", () => {
     const error = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       applyEventMock.mockResolvedValueOnce({
         data: { attached: false },
@@ -509,6 +536,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("AL-2681 P3b-2b: a marked event the record function holds answers 503 so the provider retries until the record carries its message", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -540,6 +568,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("AL-2681 P3b-2b fix 7: the verified svix-id goes to the record function as the event's id, with the id the older build used as the older id", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record"));
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -570,6 +599,7 @@ describe("api/email/webhooks/resend", () => {
     const error = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       const marked = {
         success: true,
@@ -579,6 +609,7 @@ describe("api/email/webhooks/resend", () => {
           data: { email_id: "msg_logged", tags: { asym_record: "1" } },
         },
       };
+
       applyEventMock.mockResolvedValueOnce({
         data: null,
         error: {
@@ -619,6 +650,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("AL-2681 P3b-2b fix 11: a marked event that is already held answers 503 again without a second warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       applyEventMock.mockResolvedValueOnce(held("no_record", true));
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -648,9 +680,11 @@ describe("api/email/webhooks/resend", () => {
       const info = vi
         .spyOn(console, "info")
         .mockImplementation(() => undefined);
+
       const warn = vi
         .spyOn(console, "warn")
         .mockImplementation(() => undefined);
+
       try {
         verifyResendWebhookSignatureMock.mockReturnValueOnce({
           success: true,
@@ -683,6 +717,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("uses deterministic synthetic event ids when resend_event_id is missing", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       applyEventMock
         .mockResolvedValueOnce(held("no_record"))
@@ -702,17 +737,20 @@ describe("api/email/webhooks/resend", () => {
       const firstResponse = await POST(
         createWebhookRequest({ hello: "world" }),
       );
+
       const secondResponse = await POST(
         createWebhookRequest({ hello: "world" }),
       );
 
       expect(firstResponse.status).toBe(200);
       expect(secondResponse.status).toBe(200);
+
       const ids = applyEventMock.mock.calls.map(
         ([, args]) =>
           (args as { p_event: { legacy_event_id?: string } }).p_event
             .legacy_event_id,
       );
+
       expect(ids).toHaveLength(2);
       expect(ids[0]).toMatch(/^synthetic_[a-f0-9]{64}$/);
       expect(ids[1]).toBe(ids[0]);
@@ -771,6 +809,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to two organizations is held, answered 200, stored nowhere and dispatched nowhere", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       storeInboundMock.mockResolvedValueOnce(
         held("inbound_many_organizations"),
@@ -820,6 +859,7 @@ describe("api/email/webhooks/resend", () => {
 
   it("AL-2681 P3b-2b: an inbound email whose recipient domain maps to no organization is held, answered 200, stored nowhere and dispatched nowhere", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+
     try {
       storeInboundMock.mockResolvedValueOnce(held("inbound_no_organization"));
       verifyResendWebhookSignatureMock.mockReturnValueOnce({
@@ -936,9 +976,11 @@ describe("api/email/webhooks/resend", () => {
         recipients: ["Donor <Donor@Example.com>"],
       }),
     });
+
     const sent = (
       applyEventMock.mock.calls[0]?.[1] as { p_event: Record<string, unknown> }
     ).p_event;
+
     expect(Object.keys(sent).sort()).toEqual([
       "bounce_sub_type",
       "bounce_type",
@@ -964,6 +1006,7 @@ describe("api/email/webhooks/resend", () => {
     const consoleErrorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     try {
       applyEventMock.mockResolvedValueOnce({
         data: null,
@@ -1029,10 +1072,12 @@ describe("api/email/webhooks/resend", () => {
     expect(routeInboundToSupportHubMock).not.toHaveBeenCalled();
 
     expect(storeInboundMock).toHaveBeenCalledTimes(1);
+
     const placeholder = storeInboundMock.mock.calls[0]?.[0] as Record<
       string,
       unknown
     >;
+
     expect(placeholder).toMatchObject({
       resend_email_id: "inbound_placeholder_1",
     });
@@ -1153,9 +1198,11 @@ describe("api/email/webhooks/resend", () => {
       },
       error: null,
     });
+
     const ledger = await vi.importActual<typeof LedgerModule>(
       "../../../../../packages/api/src/workflows/ledger",
     );
+
     const table = new WorkflowLedgerTable();
     table.now = "2026-02-23T10:00:00.000Z";
     table.autoOwnInbound = true;
@@ -1167,6 +1214,7 @@ describe("api/email/webhooks/resend", () => {
             table.beforeWrite = () => {
               table.refusedElsewhere(table.rows[0]!.id, 1, false);
             };
+
             return {
               dispatched: false,
               eventIds: [],
@@ -1219,6 +1267,7 @@ describe("api/email/webhooks/resend", () => {
         reused: true,
         error: null,
       });
+
     const inboundEvent = {
       type: "email.received",
       created_at: "2026-02-23T10:00:00.000Z",
@@ -1230,6 +1279,7 @@ describe("api/email/webhooks/resend", () => {
         subject: "replay",
       },
     };
+
     verifyResendWebhookSignatureMock
       .mockReturnValueOnce({ success: true, event: inboundEvent })
       .mockReturnValueOnce({ success: true, event: inboundEvent });
@@ -1245,6 +1295,7 @@ describe("api/email/webhooks/resend", () => {
     const idempotencyKeys = requestWorkflowDispatchMock.mock.calls.map(
       ([, input]) => (input as { idempotencyKey: string }).idempotencyKey,
     );
+
     expect(idempotencyKeys).toEqual([
       "inbound-email/inbound_replay_1",
       "inbound-email/inbound_replay_1",

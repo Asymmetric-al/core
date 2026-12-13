@@ -15,6 +15,7 @@ import {
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const toastMock = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+
 vi.mock("sonner", () => ({ toast: toastMock }));
 
 import { getContributionColumns } from "../../../../../apps/admin/app/(app)/contributions/columns";
@@ -38,10 +39,12 @@ function ActionCell<TData>({
     data: [record],
     columns,
   });
+
   const cell = table
     .getRowModel()
     .rows[0]?.getAllCells()
     .find((candidate) => candidate.column.id === "actions");
+
   return cell
     ? flexRender(cell.column.columnDef.cell, cell.getContext())
     : null;
@@ -162,9 +165,11 @@ describe("record action menu groups", () => {
         screen.getByRole("button", { name: "CRM actions for Ada Lovelace" }),
       );
       const group = await screen.findByRole("group", { name: "Actions" });
+
       const details = within(group).getByRole("menuitem", {
         name: "Open details",
       });
+
       expect(within(group).getAllByRole("menuitem")).toHaveLength(
         email ? 2 : 1,
       );
@@ -194,10 +199,12 @@ describe("record action menu groups", () => {
         />
       </>,
     );
+
     // A recurring donor's gifts must not share one name.
     const names = screen
       .getAllByRole("button", { name: /^Contribution actions for/ })
       .map((button) => button.getAttribute("aria-label"));
+
     expect(names).toEqual([
       expect.stringMatching(
         /^Contribution actions for \$100\.00 from Ada Lovelace on May \d{1,2}, 2026$/,
@@ -239,6 +246,7 @@ describe("record action menu groups", () => {
       configurable: true,
       value: { writeText },
     });
+
     try {
       render(
         <ActionCell
@@ -296,6 +304,7 @@ describe("record action menu groups", () => {
       configurable: true,
       value: undefined,
     });
+
     try {
       render(
         <ActionCell

@@ -26,9 +26,11 @@ import { QueryProvider } from "../../../../../packages/database/providers/query-
 import type { EveAdminMemoryAdminView } from "../../../../../packages/api/src/eve/admin-memory/types";
 
 let EveAdminMemoryPanel: React.ComponentType;
+
 beforeAll(async () => {
   const module =
     await import("../../../../../apps/admin/app/(app)/settings/eve/admin-memory-panel");
+
   EveAdminMemoryPanel = module.EveAdminMemoryPanel;
 });
 
@@ -112,6 +114,7 @@ afterEach(() => {
 describe("Eve admin-memory concurrency intents", () => {
   it("announces a pending read and the genuine empty result", async () => {
     let finishRead: (value: ReturnType<typeof response>) => void = () => {};
+
     vi.stubGlobal(
       "fetch",
       () =>
@@ -257,6 +260,7 @@ describe("Eve admin-memory category controls", () => {
     renderPanel();
     fireEvent.click(await screen.findByRole("button", { name: /^Edit: / }));
     const category = screen.getAllByRole("combobox", { name: /Category/ })[1];
+
     if (!category) throw new Error("An editing category control is required");
     category.focus();
     fireEvent.click(category);
@@ -288,6 +292,7 @@ it.each(["success", "failure"] as const)(
       ok: boolean;
       json: () => Promise<unknown>;
     }) => void = () => {};
+
     const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
       init?.method
         ? new Promise<{ ok: boolean; json: () => Promise<unknown> }>(
@@ -297,6 +302,7 @@ it.each(["success", "failure"] as const)(
           )
         : Promise.resolve(response(createView(1))),
     );
+
     vi.stubGlobal("fetch", fetchMock);
     renderPanel();
     await screen.findByRole("button", { name: /^Edit: / });
@@ -323,6 +329,7 @@ it.each(["success", "failure"] as const)(
           : { ok: false, json: async () => ({ error: "Memory save failed" }) },
       ),
     );
+
     if (outcome === "success") {
       await screen.findByText("Private memory change saved.");
       expect((screen.getByLabelText("Title") as HTMLInputElement).value).toBe(
@@ -343,6 +350,7 @@ it.each(["success", "failure"] as const)(
 
 it("blocks duplicate delete requests while preserving the captured version", async () => {
   let finishDelete: (value: ReturnType<typeof response>) => void = () => {};
+
   const fetchMock = vi.fn((_input: RequestInfo | URL, init?: RequestInit) =>
     init?.method
       ? new Promise<ReturnType<typeof response>>((resolve) => {
@@ -350,14 +358,17 @@ it("blocks duplicate delete requests while preserving the captured version", asy
         })
       : Promise.resolve(response(createView(1))),
   );
+
   vi.stubGlobal("fetch", fetchMock);
   renderPanel();
   const trigger = await screen.findByRole("button", { name: /^Delete: / });
   fireEvent.click(trigger);
   const dialog = await screen.findByRole("alertdialog");
+
   const confirm = within(dialog).getByRole("button", {
     name: "Confirm delete",
   });
+
   fireEvent.click(confirm);
   await screen.findByText("Saving private memory change…");
   await waitFor(() => {

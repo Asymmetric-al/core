@@ -19,6 +19,7 @@ const { toastError } = vi.hoisted(() => ({
 
 vi.mock("@tiptap/react", async (importOriginal) => {
   const mod = await importOriginal<typeof import("@tiptap/react")>();
+
   return {
     ...mod,
     useEditorState: ({
@@ -36,6 +37,7 @@ vi.mock("sonner", async (importOriginal) => {
   Object.assign(actual.toast, {
     error: (...args: unknown[]) => toastError(...args),
   });
+
   return actual;
 });
 
@@ -106,6 +108,7 @@ function createEditorMock(overrides?: {
     isActive: (name: string, attrs?: { level?: number }) => {
       if (name === "heading")
         return Boolean(isActive[`heading:${attrs?.level}`]);
+
       return Boolean(isActive[name]);
     },
     can: () => ({
@@ -143,11 +146,13 @@ function focusEditorText(editor: { view: { dom: HTMLElement } }) {
   dom.tabIndex = 0;
   document.body.append(dom);
   dom.focus();
+
   return dom;
 }
 
 function PageSearchShortcut({ onRun }: { onRun: () => void }) {
   useShortcut("mod+k", onRun, { description: "Search pages" });
+
   return null;
 }
 
@@ -212,6 +217,7 @@ describe("rich-text-editor/toolbar", () => {
       canUndo: false,
       canRedo: false,
     });
+
     render(<EditorToolbar editor={editor as never} tools={["undo", "redo"]} />);
     const undo = screen.getByRole("button", { name: "Undo" });
     expect(undo.hasAttribute("aria-pressed")).toBe(false);
@@ -372,6 +378,7 @@ describe("rich-text-editor/toolbar", () => {
     const onImageUpload = vi
       .fn()
       .mockResolvedValue("https://cdn.example.com/img.png");
+
     rerender(
       <EditorToolbar
         editor={editor as never}
@@ -383,6 +390,7 @@ describe("rich-text-editor/toolbar", () => {
     const uploadInput = container.querySelector(
       'input[type="file"]',
     ) as HTMLInputElement;
+
     const file = new File(["abc"], "avatar.png", { type: "image/png" });
     fireEvent.change(uploadInput, { target: { files: [file] } });
 
@@ -461,6 +469,7 @@ describe("rich-text-editor/toolbar", () => {
         screen.getByRole("button", { name }).hasAttribute("data-disabled"),
       ).toBe(true);
     }
+
     fireEvent.click(screen.getByRole("button", { name: "Bold" }));
     expect(calls).not.toContain("toggleBold");
   });
@@ -574,11 +583,14 @@ describe("rich-text-editor/toolbar", () => {
 
   it("draws its divider above the content when placed at the bottom", () => {
     const { editor } = createEditorMock();
+
     const { container, rerender } = render(
       <EditorToolbar editor={editor as never} tools={["bold"]} />,
     );
+
     const bar = () =>
       container.querySelector('[data-slot="editor-toolbar"]') as HTMLElement;
+
     expect(bar().className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "border-b"]),
     );
@@ -611,14 +623,17 @@ describe("rich-text-editor/toolbar", () => {
 
     it("shows nothing when there are no actions to keep", () => {
       const { editor } = createEditorMock({ editable: false });
+
       const { container } = render(
         renderInEditor(editor, true, <EditorToolbar tools={["bold"]} />),
       );
+
       expect(container.innerHTML).toBe("");
     });
 
     it("keeps the actions row and drops only the formatting controls", () => {
       const { editor } = createEditorMock({ editable: false });
+
       const { container } = render(
         renderInEditor(
           editor,
@@ -635,9 +650,11 @@ describe("rich-text-editor/toolbar", () => {
       expect(screen.queryByRole("button", { name: "Bold" })).toBeNull();
       expect(screen.queryByRole("button", { name: "Add link" })).toBeNull();
       const save = screen.getByRole("button", { name: "Save draft" });
+
       const bar = container.querySelector(
         '[data-slot="editor-toolbar"]',
       ) as HTMLElement;
+
       expect(bar.contains(save)).toBe(true);
       // One divider above the row: the bar's own, not a second one for the actions.
       expect(bar.className.split(" ")).toContain("border-t");
@@ -663,6 +680,7 @@ describe("rich-text-editor/toolbar", () => {
 
     it("keeps the same action, and its focus, when the editor turns read-only", () => {
       const { editor } = createEditorMock();
+
       const toolbar = (
         <EditorToolbar
           tools={["bold"]}
@@ -670,6 +688,7 @@ describe("rich-text-editor/toolbar", () => {
           actions={<button type="button">Save draft</button>}
         />
       );
+
       const { rerender } = render(renderInEditor(editor, false, toolbar));
       expect(
         screen.getByRole("toolbar", { name: "Text formatting" }),

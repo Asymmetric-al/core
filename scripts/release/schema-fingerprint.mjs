@@ -189,11 +189,15 @@ export function buildFingerprint(entries) {
   const sorted = [...entries]
     .map(([key, def]) => [String(key), def === null ? "" : String(def)])
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+
   const duplicate = sorted.find(([key], i) => sorted[i - 1]?.[0] === key);
+
   if (duplicate)
     throw new Error(`Fingerprint key appears twice: ${duplicate[0]}`);
   const hash = createHash("sha256");
+
   for (const [key, def] of sorted) hash.update(`${key}\t${def}\n`);
+
   return {
     version: FINGERPRINT_VERSION,
     digest: hash.digest("hex"),
@@ -208,8 +212,10 @@ export function captureFingerprint({ databaseUrl, query = queryJson }) {
     sql: FINGERPRINT_SQL,
     label: "capture schema fingerprint",
   });
+
   if (!Array.isArray(entries))
     throw new Error("The fingerprint query returned no list.");
+
   return buildFingerprint(entries);
 }
 
@@ -229,6 +235,7 @@ export function diffFingerprints(expected, actual) {
       );
     }
   }
+
   if (expected.version !== actual.version) {
     return {
       equal: false,
@@ -238,13 +245,16 @@ export function diffFingerprints(expected, actual) {
       changed: [],
     };
   }
+
   const left = new Map(expected.entries);
   const right = new Map(actual.entries);
   const missing = [...left.keys()].filter((key) => !right.has(key));
   const unexpected = [...right.keys()].filter((key) => !left.has(key));
+
   const changed = [...left.keys()].filter(
     (key) => right.has(key) && right.get(key) !== left.get(key),
   );
+
   return {
     equal:
       expected.digest === actual.digest &&
@@ -262,11 +272,14 @@ export function formatFingerprintDiff(
 ) {
   if (diff.equal)
     return `Schema fingerprints match (${expectedLabel} = ${actualLabel}).`;
+
   if (diff.versionMismatch)
     return "Schema fingerprints were made by different versions.";
+
   const lines = [
     `Schema fingerprints differ (${expectedLabel} vs ${actualLabel}):`,
   ];
+
   for (const [label, keys] of [
     [`only in ${expectedLabel}`, diff.missing],
     [`only in ${actualLabel}`, diff.unexpected],
@@ -274,58 +287,74 @@ export function formatFingerprintDiff(
   ]) {
     if (keys.length === 0) continue;
     lines.push(`- ${label} (${keys.length}):`);
+
     for (const key of keys.slice(0, limit)) lines.push(`  - ${key}`);
+
     if (keys.length > limit) lines.push(`  - ... ${keys.length - limit} more`);
   }
+
   return lines.join("\n");
 }
 
 export function readFingerprint(file) {
   const parsed = JSON.parse(readFileSync(file, "utf8"));
+
   if (!Array.isArray(parsed?.entries))
     throw new Error(`${file} is not a fingerprint.`);
+
   return { ...buildFingerprint(parsed.entries), version: parsed.version };
 }
 
 function argValue(argv, name) {
   const index = argv.indexOf(name);
+
   return index === -1 ? undefined : argv[index + 1];
 }
 
 export function runCli(argv, { env = process.env, log = console.log } = {}) {
   const [command, ...rest] = argv;
+
   if (command === "capture") {
     const variable = argValue(rest, "--database-url-env");
     const out = argValue(rest, "--out");
     const databaseUrl = variable ? env[variable] : undefined;
+
     if (!databaseUrl || !out) {
       throw new Error(
         "capture needs --database-url-env <NAME> naming a set variable, and --out <file>.",
       );
     }
+
     const fingerprint = captureFingerprint({ databaseUrl });
     writeFileSync(out, `${JSON.stringify(fingerprint, null, 1)}\n`);
     log(
       `Captured schema fingerprint ${fingerprint.digest} (${fingerprint.count} objects).`,
     );
+
     return 0;
   }
+
   if (command === "compare") {
     const [expectedFile, actualFile] = rest;
+
     if (!expectedFile || !actualFile)
       throw new Error("compare needs two fingerprint files.");
+
     const diff = diffFingerprints(
       readFingerprint(expectedFile),
       readFingerprint(actualFile),
     );
+
     log(
       formatFingerprintDiff(diff, {
         expectedLabel: path.basename(expectedFile),
         actualLabel: path.basename(actualFile),
       }),
     );
+
     return diff.equal ? 0 : 1;
   }
+
   throw new Error("Usage: schema-fingerprint.mjs capture|compare ...");
 }
 

@@ -46,11 +46,13 @@ const DEFAULT_TENANT_ID = "00000000-0000-0000-0000-000000000001";
  */
 function isLoopbackSupabaseUrl(value: string) {
   let url: URL;
+
   try {
     url = new URL(value);
   } catch {
     return false;
   }
+
   return (
     ["http:", "https:"].includes(url.protocol) &&
     !url.username &&
@@ -70,10 +72,12 @@ function toDisplayName(role: DemoRole) {
  */
 async function requireDisposableEnvironment(adminClient: SupabaseClient) {
   const { data, error } = await adminClient.rpc("platform_health");
+
   const environment =
     data && typeof data === "object" && "environment" in data
       ? (data as { environment: unknown }).environment
       : null;
+
   if (error || environment !== "disposable") {
     throw new Error(
       `Refusing to seed demo users: the database ${
@@ -105,6 +109,7 @@ async function listUsersByEmail(
   adminClient: SupabaseClient,
 ): Promise<Map<string, string>> {
   const usersByEmail = new Map<string, string>();
+
   const { data, error } = await adminClient.auth.admin.listUsers({
     page: 1,
     perPage: 1000,
@@ -116,6 +121,7 @@ async function listUsersByEmail(
 
   for (const user of data.users) {
     const email = user.email?.toLowerCase();
+
     if (email) {
       usersByEmail.set(email, user.id);
     }
@@ -134,6 +140,7 @@ async function upsertProfile(
   },
 ) {
   const displayName = toDisplayName(input.role);
+
   const { error } = await adminClient.from("profiles").upsert(
     {
       id: input.userId,
@@ -204,6 +211,7 @@ async function run() {
     }
 
     const existingUserId = usersByEmail.get(email);
+
     if (existingUserId) {
       const { error } = await adminClient.auth.admin.updateUserById(
         existingUserId,
@@ -215,6 +223,7 @@ async function run() {
           },
         },
       );
+
       if (error) {
         throw new Error(`Failed to update user ${email}: ${error.message}`);
       }

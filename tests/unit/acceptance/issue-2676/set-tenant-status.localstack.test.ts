@@ -12,9 +12,11 @@ const ANON = process.env.OPERATOR_MFA_ANON_KEY ?? "";
 const SERVICE = process.env.OPERATOR_MFA_SERVICE_KEY ?? "";
 const DB_URL = process.env.OPERATOR_MFA_DB_URL ?? "";
 const READY = Boolean(API && ANON && SERVICE && DB_URL);
+
 const REQUIRED =
   process.env.OPERATOR_MFA_REQUIRED === "1" ||
   process.env.GITHUB_JOB === "local-supabase";
+
 const OPS_HOST = "ops.asymmetric.al";
 
 it.runIf(REQUIRED && !READY)(
@@ -27,17 +29,21 @@ function base32(secret: string): Buffer {
   const bytes: number[] = [];
   let bits = 0;
   let value = 0;
+
   for (const char of secret.replace(/=+$/, "").toUpperCase()) {
     const index = alphabet.indexOf(char);
+
     if (index < 0) throw new Error("the TOTP secret is not base32");
     value = (value << 5) | index;
     bits += 5;
+
     if (bits >= 8) {
       bytes.push((value >>> (bits - 8)) & 0xff);
       bits -= 8;
       value &= (1 << bits) - 1;
     }
   }
+
   return Buffer.from(bytes);
 }
 
@@ -46,11 +52,13 @@ function totp(secret: string, at = Date.now()): string {
   step.writeBigUInt64BE(BigInt(Math.floor(at / 30_000)));
   const mac = createHmac("sha1", base32(secret)).update(step).digest();
   const offset = mac[mac.length - 1]! & 0x0f;
+
   const code =
     ((mac[offset]! & 0x7f) << 24) |
     (mac[offset + 1]! << 16) |
     (mac[offset + 2]! << 8) |
     mac[offset + 3]!;
+
   return String(code % 1_000_000).padStart(6, "0");
 }
 
@@ -68,7 +76,9 @@ async function call(url: string, init: RequestInit): Promise<Reply> {
     redirect: "error",
     signal: AbortSignal.timeout(15_000),
   });
+
   const text = await response.text();
+
   return {
     status: response.status,
     json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
@@ -89,16 +99,20 @@ describe.skipIf(!READY)(
       query_timeout: 15_000,
       statement_timeout: 15_000,
     });
+
     const password = `ta8-status-${randomUUID()}`;
     const tenantId = randomUUID();
+
     const operator = {
       email: `ta8-status-op-${randomUUID()}@example.test`,
       id: "",
     };
+
     const outsider = {
       email: `ta8-status-outsider-${randomUUID()}@example.test`,
       id: "",
     };
+
     let setStatus: StatusRoute;
     let operatorAal1 = "";
     let connected = false;
@@ -127,6 +141,7 @@ describe.skipIf(!READY)(
         undefined,
         true,
       );
+
       expect(created.status, JSON.stringify(created.json)).toBe(200);
       login.id = String(created.json!.id);
     }
@@ -136,7 +151,9 @@ describe.skipIf(!READY)(
         email,
         password,
       });
+
       expect(session.status, JSON.stringify(session.json)).toBe(200);
+
       return String(session.json!.access_token);
     }
 
@@ -146,17 +163,21 @@ describe.skipIf(!READY)(
         { factor_type: "totp", friendly_name: `ta8-${randomUUID()}` },
         token,
       );
+
       expect(enrolled.status, JSON.stringify(enrolled.json)).toBe(200);
       const factorId = String(enrolled.json!.id);
       const secret = String((enrolled.json!.totp as { secret: string }).secret);
       const challenge = await auth(`/factors/${factorId}/challenge`, {}, token);
       expect(challenge.status, JSON.stringify(challenge.json)).toBe(200);
+
       const verified = await auth(
         `/factors/${factorId}/verify`,
         { challenge_id: String(challenge.json!.id), code: totp(secret) },
         token,
       );
+
       expect(verified.status, JSON.stringify(verified.json)).toBe(200);
+
       return String(verified.json!.access_token);
     }
 
@@ -179,7 +200,9 @@ describe.skipIf(!READY)(
         ),
         { params: Promise.resolve({ tenantId }) },
       );
+
       const text = await response.text();
+
       return {
         status: response.status,
         json: text ? (JSON.parse(text) as Record<string, unknown>) : null,
@@ -194,15 +217,18 @@ describe.skipIf(!READY)(
            from public.tenants t where t.id = $1`,
         [tenantId],
       );
+
       return rows[0] as { status: string; changes: number };
     }
 
     beforeAll(async () => {
       for (const url of [API]) {
         const host = new URL(url).hostname;
+
         if (!["localhost", "127.0.0.1", "::1", "[::1]"].includes(host))
           throw new Error(`Expected loopback URL, got ${host}`);
       }
+
       if (!isLoopbackDatabaseUrl(DB_URL))
         throw new Error("DB_URL must point to a local database");
       vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", API);
@@ -222,6 +248,7 @@ describe.skipIf(!READY)(
       );
       await createLogin(operator);
       await createLogin(outsider);
+
       const added = spawnSync(
         process.execPath,
         [
@@ -240,6 +267,7 @@ describe.skipIf(!READY)(
           env: { ...process.env, OPERATORS_DATABASE_URL: DB_URL },
         },
       );
+
       expect(added.status, added.stderr).toBe(0);
       operatorAal1 = await signIn(operator.email);
     });
@@ -248,6 +276,7 @@ describe.skipIf(!READY)(
       vi.unstubAllEnvs();
       const ids = [operator.id, outsider.id].filter(Boolean);
       const errors: unknown[] = [];
+
       async function attempt(fn: () => Promise<void>) {
         try {
           await fn();
@@ -255,6 +284,7 @@ describe.skipIf(!READY)(
           errors.push(err);
         }
       }
+
       if (connected)
         await attempt(async () => {
           await db.query(
@@ -264,6 +294,7 @@ describe.skipIf(!READY)(
           await db.query("delete from public.tenants where id = $1", [
             tenantId,
           ]);
+
           if (ids.length > 0) {
             await db.query(
               "delete from authz.platform_operators where user_id = any($1::uuid[])",
@@ -275,19 +306,23 @@ describe.skipIf(!READY)(
             );
           }
         });
+
       for (const id of ids) {
         await attempt(async () => {
           const removed = await call(`${API}/auth/v1/admin/users/${id}`, {
             method: "DELETE",
             headers: { apikey: SERVICE, authorization: `Bearer ${SERVICE}` },
           });
+
           if (removed.status !== 200)
             throw new Error(
               `deleting proof login ${id} returned ${removed.status}`,
             );
         });
       }
+
       if (connected) await attempt(() => db.end());
+
       if (errors.length > 0)
         throw new AggregateError(errors, "status route proof cleanup failed");
     });
@@ -307,6 +342,7 @@ describe.skipIf(!READY)(
       const outsiderAal1 = await signIn(outsider.email);
       const outsiderAal2 = await secondFactor(outsiderAal1);
       expect(claims(outsiderAal2).aal).toBe("aal2");
+
       for (const token of [outsiderAal1, outsiderAal2]) {
         const refused = await post(token);
         expect(refused.status, JSON.stringify(refused.json)).toBe(403);

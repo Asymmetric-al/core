@@ -51,45 +51,58 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const orgs: LaneOrg[] = [];
+
     const supabaseAdmin = () =>
       serviceClient(ADMIN_URL) as unknown as AdminSupabaseClient;
+
     const org = async (
       label: string,
       channel?: Parameters<typeof laneOrg>[2],
     ) => {
       const made = await laneOrg(db, label, channel);
       orgs.push(made);
+
       return made;
     };
+
     const claimDue = async (mine: string[]) => {
       const claimed: EveNotificationRecord[] = [];
+
       for (const id of mine) {
         const record = await claimEveNotificationRecord({
           notificationId: id,
           supabaseAdmin: supabaseAdmin(),
         });
+
         if (record) claimed.push(record);
       }
+
       return claimed;
     };
+
     const listedDue = async (mine: string[]) => {
       const { data, error } = await supabaseAdmin().rpc(
         "due_eve_notification_records",
         { p_limit: 100 },
       );
+
       expect(error).toBeNull();
       const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
+
       return mine.filter((id) => ids.includes(id));
     };
+
     const listedOnly = (
       ids: string[],
       list = "due_eve_notification_records",
     ) => {
       const inner = serviceClient(ADMIN_URL);
+
       return {
         ...inner,
         rpc: async (name: string, params: Record<string, unknown> = {}) => {
           const answer = await inner.rpc(name, params);
+
           return name === list && Array.isArray(answer.data)
             ? {
                 ...answer,
@@ -101,6 +114,7 @@ describe.skipIf(!ADMIN_URL)(
         },
       } as unknown as AdminSupabaseClient;
     };
+
     const move = (id: string, column: string, seconds: number) =>
       db.query(
         `UPDATE public.eve_notification_records SET ${column} = now() + make_interval(secs => $2::double precision) WHERE id = $1`,
@@ -118,22 +132,27 @@ describe.skipIf(!ADMIN_URL)(
 
     it("due records are claimed once and completed, and a retry after a crash neither loses nor doubles a notification", async () => {
       const w = await org("Claimed once");
+
       try {
         const pending = await laneRecord(db, w.tenant);
+
         const retrying = await laneRecord(db, w.tenant, {
           status: "retryable_failed",
           attemptCount: 1,
         });
+
         const lapsed = await laneRecord(db, w.tenant, {
           status: "sending",
           leaseToken: randomUUID(),
           leaseIn: -1,
         });
+
         const leased = await laneRecord(db, w.tenant, {
           status: "sending",
           leaseToken: randomUUID(),
           leaseIn: 300,
         });
+
         const notYet = await laneRecord(db, w.tenant, { nextIn: 3_600 });
         const mine = [pending, retrying, lapsed, leased, notYet];
 
@@ -144,6 +163,7 @@ describe.skipIf(!ADMIN_URL)(
         expect(first.map((r) => r.id).sort()).toEqual(
           [pending, retrying, lapsed].sort(),
         );
+
         for (const record of first) {
           expect(record).toMatchObject({
             tenantId: w.tenant,
@@ -151,6 +171,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(record.leaseToken).toBeTruthy();
         }
+
         expect(await claimDue(mine)).toEqual([]);
 
         const delivered = first.find((r) => r.id === pending)!;
@@ -200,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("a deferred attempt comes due again at the time given, without an attempt counted", async () => {
       const w = await org("Deferred");
+
       try {
         const id = await laneRecord(db, w.tenant);
         const [claimed] = await claimDue([id]);
@@ -227,20 +249,24 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 5: with the worker's clock an hour ahead or behind, the claim answers the seconds left to the deadline on the database's clock, and a retry or a deferral is a delay the database applies on its own clock", async () => {
       const w = await org("One clock");
+
       try {
         for (const offset of [3_600_000, -3_600_000]) {
           const retried = await laneRecord(db, w.tenant, { deliveryIn: 120 });
           const deferred = await laneRecord(db, w.tenant, { deliveryIn: 120 });
           vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + offset });
+
           try {
             const [first] = await claimDue([retried]);
             const [second] = await claimDue([deferred]);
+
             for (const record of [first, second]) {
               expect(record?.deliveryWindow?.secondsLeft).toBeGreaterThan(100);
               expect(record?.deliveryWindow?.secondsLeft).toBeLessThanOrEqual(
                 120,
               );
             }
+
             await completeEveNotificationAttempt({
               providerResponseClass: "transient_provider_error",
               record: first!,
@@ -257,6 +283,7 @@ describe.skipIf(!ADMIN_URL)(
           } finally {
             vi.useRealTimers();
           }
+
           const lag = async (id: string) =>
             Number(
               (
@@ -266,6 +293,7 @@ describe.skipIf(!ADMIN_URL)(
                 )
               ).rows[0].s,
             );
+
           const retriedLag = await lag(retried);
           expect(retriedLag).toBeGreaterThan(50);
           expect(retriedLag).toBeLessThanOrEqual(60);
@@ -280,10 +308,12 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 5: a retry or deferral delay outside one second to one day is refused and changes nothing", async () => {
       const w = await org("Bounded delay");
+
       try {
         const id = await laneRecord(db, w.tenant);
         const [claimed] = await claimDue([id]);
         const before = await laneRow(db, id);
+
         for (const delay of [0, 86_401]) {
           await expect(
             deferEveNotificationAttempt({
@@ -303,6 +333,7 @@ describe.skipIf(!ADMIN_URL)(
             }),
           ).rejects.toThrow("invalid_eve_notification_delay");
         }
+
         expect(await laneRow(db, id)).toEqual(before);
         expect(await laneAttempts(db, id)).toEqual([]);
       } finally {
@@ -314,6 +345,7 @@ describe.skipIf(!ADMIN_URL)(
       const w = await org("Held claim");
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
+
       try {
         const held = await laneRecord(db, w.tenant, { nextIn: -60 });
         const free = await laneRecord(db, w.tenant, { nextIn: -30 });
@@ -332,6 +364,7 @@ describe.skipIf(!ADMIN_URL)(
             setTimeout(() => resolve("waited"), 4_000),
           ),
         ]);
+
         expect(result).not.toBe("waited");
         const run = result as Exclude<typeof result, "waited">;
         expect(run.records.map((record) => record.id)).toEqual([free]);
@@ -353,6 +386,7 @@ describe.skipIf(!ADMIN_URL)(
       const other = await org("Mutex other");
       const mutex = new pg.Client({ connectionString: ADMIN_URL });
       await mutex.connect();
+
       try {
         const own = await laneRecord(db, w.tenant, ENDED);
         const foreign = await laneRecord(db, other.tenant, ENDED);
@@ -360,6 +394,7 @@ describe.skipIf(!ADMIN_URL)(
         await mutex.query(
           "SELECT pg_advisory_xact_lock(hashtextextended('eve_retention:record_hold_expiry', 0))",
         );
+
         const expire = (id: string) =>
           asRole(
             db,
@@ -367,6 +402,7 @@ describe.skipIf(!ADMIN_URL)(
             "SELECT tenant_guard.expire_eve_notification_record($1, $2) AS res",
             [w.tenant, id],
           );
+
         for (const id of [randomUUID(), foreign]) {
           const answer = await expire(id);
           expect({ id, code: answer.error?.code }).toEqual({
@@ -374,6 +410,7 @@ describe.skipIf(!ADMIN_URL)(
             code: "42501",
           });
         }
+
         expect((await expire(own)).rows[0]?.res).toMatchObject({
           tenant_id: w.tenant,
           expired: false,
@@ -390,6 +427,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("late item 9: a completion reported as retryable_failed leaves the next attempt later than the database's clock even when the caller sends no delay", async () => {
       const w = await org("Retry floor");
+
       try {
         const id = await laneRecord(db, w.tenant, { nextIn: -600 });
         const [claimed] = await claimDue([id]);
@@ -399,6 +437,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "retryable_failed",
           supabaseAdmin: supabaseAdmin(),
         });
+
         const lag = Number(
           (
             await db.query(
@@ -407,6 +446,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0].s,
         );
+
         expect(lag).toBeGreaterThan(0);
         expect(await laneRow(db, id)).toMatchObject({
           status: "retryable_failed",
@@ -420,6 +460,7 @@ describe.skipIf(!ADMIN_URL)(
     it("late item 7: a completion or deferral refused because the record names another organization leaves the record and its attempts unchanged, and the true record still reports", async () => {
       const w = await org("Report owner");
       const other = await org("Report other");
+
       try {
         const id = await laneRecord(db, w.tenant);
         const [claimed] = await claimDue([id]);
@@ -466,15 +507,18 @@ describe.skipIf(!ADMIN_URL)(
 
     it("an expired record is not claimed", async () => {
       const w = await org("Expired");
+
       try {
         const id = await laneRecord(db, w.tenant, {
           createdIn: -2 * 86_400,
           retentionIn: -60,
         });
+
         const run = await expireEveNotificationRecords({
           limit: 500,
           supabaseAdmin: supabaseAdmin(),
         });
+
         expect(run.expired).toBeGreaterThanOrEqual(1);
         expect(await laneRow(db, id)).toBeUndefined();
         expect(await claimDue([id])).toEqual([]);
@@ -491,8 +535,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("two workers at once claim disjoint sets", async () => {
       const w = await org("Two workers");
+
       try {
         const mine: string[] = [];
+
         for (let i = 0; i < 20; i += 1)
           mine.push(await laneRecord(db, w.tenant, { nextIn: -60 - i }));
 
@@ -510,6 +556,7 @@ describe.skipIf(!ADMIN_URL)(
       const w = await org("Two expiries");
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
+
       try {
         const id = await laneRecord(db, w.tenant, ENDED);
         await holder.query("BEGIN");
@@ -523,12 +570,14 @@ describe.skipIf(!ADMIN_URL)(
           ).rows[0].res,
         ).toEqual({ tenant_id: w.tenant, notification_id: id, expired: true });
         let settled = false;
+
         const second = expireEveNotificationRecords({
           limit: 1_000,
           supabaseAdmin: listedOnly([id], "expired_eve_notification_records"),
         }).finally(() => {
           settled = true;
         });
+
         expect(
           await untilLockWait(
             db,
@@ -566,19 +615,23 @@ describe.skipIf(!ADMIN_URL)(
       const w = await org("Expired between");
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
+
       try {
         const kept = await laneRecord(db, w.tenant, { nextIn: -120 });
+
         const gone = await laneRecord(db, w.tenant, {
           nextIn: -60,
           createdIn: -3 * 86_400,
           retentionIn: -86_400,
         });
+
         await holder.query("BEGIN");
         await holder.query("SET LOCAL ROLE service_role");
         await holder.query(
           "SELECT public.expire_eve_notification_record($1) AS res",
           [gone],
         );
+
         const result = await Promise.race([
           claimDueEveNotificationRecords({
             limit: 50,
@@ -588,6 +641,7 @@ describe.skipIf(!ADMIN_URL)(
             setTimeout(() => resolve("waited"), 4_000),
           ),
         ]);
+
         expect(result).not.toBe("waited");
         await holder.query("COMMIT");
 
@@ -610,8 +664,10 @@ describe.skipIf(!ADMIN_URL)(
     it("item 6: one organization cannot hold up another: the due list takes each organization's oldest record first, then each one's second, so a page one organization's backlog would fill still holds the other's record", async () => {
       const a = await org("Backlog due");
       const b = await org("Waiting due");
+
       try {
         const backlog: string[] = [];
+
         for (let i = 0; i < 101; i += 1)
           backlog.push(
             await laneRecord(db, a.tenant, {
@@ -625,6 +681,7 @@ describe.skipIf(!ADMIN_URL)(
           "due_eve_notification_records",
           { p_limit: 100 },
         );
+
         expect(error).toBeNull();
         const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
         expect(ids).toHaveLength(100);
@@ -640,8 +697,10 @@ describe.skipIf(!ADMIN_URL)(
     it("item 6: the expired list takes each organization's oldest record first, then each one's second, so a page one organization's backlog would fill still holds the other's record", async () => {
       const a = await org("Backlog expired");
       const b = await org("Waiting expired");
+
       try {
         const backlog: string[] = [];
+
         for (let i = 0; i < 2_001; i += 1)
           backlog.push(
             await laneRecord(db, a.tenant, {
@@ -649,6 +708,7 @@ describe.skipIf(!ADMIN_URL)(
               retentionIn: -2 * 86_400 + i,
             }),
           );
+
         const waiting = await laneRecord(db, b.tenant, {
           ...ENDED,
           retentionIn: -60,
@@ -658,6 +718,7 @@ describe.skipIf(!ADMIN_URL)(
           "expired_eve_notification_records",
           { p_limit: 2_000 },
         );
+
         expect(error).toBeNull();
         const ids = (data as Array<{ id: string }>).map((anchor) => anchor.id);
         expect(ids).toHaveLength(2_000);
@@ -681,6 +742,7 @@ describe.skipIf(!ADMIN_URL)(
       const ctx = await humanContext(db, who);
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
+
       try {
         const id = await laneRecord(db, w.tenant, ENDED);
         await holder.query("BEGIN");
@@ -691,6 +753,7 @@ describe.skipIf(!ADMIN_URL)(
              'notification_record', 'Kept while expiring')`,
         );
         let settled = false;
+
         const expiring = Promise.resolve(
           supabaseAdmin().rpc("expire_eve_notification_record", {
             p_notification_id: id,
@@ -698,6 +761,7 @@ describe.skipIf(!ADMIN_URL)(
         ).finally(() => {
           settled = true;
         });
+
         expect(
           await untilLockWait(
             db,
@@ -735,6 +799,7 @@ describe.skipIf(!ADMIN_URL)(
       const w = await org("Held row");
       const holder = new pg.Client({ connectionString: ADMIN_URL });
       await holder.connect();
+
       try {
         const id = await laneRecord(db, w.tenant, ENDED);
         await holder.query("BEGIN");
@@ -753,6 +818,7 @@ describe.skipIf(!ADMIN_URL)(
             setTimeout(() => resolve("waited"), 4_000),
           ),
         ]);
+
         expect(answer).not.toBe("waited");
         expect(answer).toMatchObject({
           error: null,
@@ -766,10 +832,12 @@ describe.skipIf(!ADMIN_URL)(
         await holder.query("ROLLBACK");
 
         expect(await laneRow(db, id)).toBeDefined();
+
         const { data } = await supabaseAdmin().rpc(
           "expired_eve_notification_records",
           { p_limit: 2_000 },
         );
+
         expect((data as Array<{ id: string }>).map((a) => a.id)).toContain(id);
       } finally {
         await holder.query("ROLLBACK").catch(() => undefined);
@@ -782,12 +850,14 @@ describe.skipIf(!ADMIN_URL)(
       const a = await org("Retention A");
       const b = await org("Retention B");
       const c = await org("Retention C");
+
       try {
         const ended = {
           createdIn: -3 * 86_400,
           deliveryIn: -2 * 86_400,
           retentionIn: -86_400,
         };
+
         const aHeld = await laneRecord(db, a.tenant, ended);
         const aLive = await laneRecord(db, a.tenant);
         const bEnded = await laneRecord(db, b.tenant, ended);
@@ -840,11 +910,13 @@ describe.skipIf(!ADMIN_URL)(
             [[a.tenant, b.tenant, c.tenant]],
           )
         ).rows;
+
         const expected = [
           { tenant: b.tenant, id: bEnded },
           { tenant: b.tenant, id: bCleared },
           { tenant: c.tenant, id: cEnded },
         ].sort((x, y) => x.id.localeCompare(y.id));
+
         expect(lifecycle).toEqual(
           expected.map(({ tenant, id }) => ({
             tenant_id: tenant,
@@ -864,8 +936,10 @@ describe.skipIf(!ADMIN_URL)(
 
     it("item 7: a run whose page is smaller than what has expired says records remain, and a run that reaches them all says none remain", async () => {
       const w = await org("Remaining");
+
       try {
         const mine: string[] = [];
+
         for (let i = 0; i < 3; i += 1)
           mine.push(
             await laneRecord(db, w.tenant, {
@@ -878,13 +952,16 @@ describe.skipIf(!ADMIN_URL)(
           limit: 2,
           supabaseAdmin: supabaseAdmin(),
         });
+
         expect(cut).toMatchObject({ listed: 2, remaining: true });
 
         const all = await expireEveNotificationRecords({
           limit: 500,
           supabaseAdmin: supabaseAdmin(),
         });
+
         expect(all.remaining).toBe(false);
+
         for (const id of mine) expect(await laneRow(db, id)).toBeUndefined();
       } finally {
         await pauseLaneOrgs(db, [w]);
@@ -893,18 +970,22 @@ describe.skipIf(!ADMIN_URL)(
 
     it("the retention run stops at its time budget, reports listed, expired and remaining, and a cut run leaves nothing half done", async () => {
       const w = await org("Budget");
+
       try {
         const ended = {
           createdIn: -3 * 86_400,
           deliveryIn: -2 * 86_400,
           retentionIn: -86_400,
         };
+
         const mine: string[] = [];
+
         for (let i = 0; i < 5; i += 1) {
           const id = await laneRecord(db, w.tenant, {
             ...ended,
             retentionIn: -86_400 - 600 + i,
           });
+
           await db.query(
             `INSERT INTO public.eve_notification_attempts
                (tenant_id, notification_id, attempt_number, status, provider_response_class)
@@ -913,7 +994,9 @@ describe.skipIf(!ADMIN_URL)(
           );
           mine.push(id);
         }
+
         let ticks = 0;
+
         const run = await expireEveNotificationRecords({
           limit: 500,
           supabaseAdmin: supabaseAdmin(),
@@ -925,9 +1008,11 @@ describe.skipIf(!ADMIN_URL)(
         expect(run.expired).toBe(2);
         expect(run.remaining).toBe(true);
         const gone = [];
+
         for (const id of mine) {
           const row = await laneRow(db, id);
           const attempts = await laneAttempts(db, id);
+
           if (row) {
             expect(attempts).toHaveLength(1);
           } else {
@@ -935,13 +1020,16 @@ describe.skipIf(!ADMIN_URL)(
             gone.push(id);
           }
         }
+
         expect(gone).toEqual(mine.slice(0, 2));
+
         const lifecycle = (
           await db.query(
             "SELECT target_id FROM public.eve_retention_lifecycle_events WHERE action = 'records.expired' AND tenant_id = $1 ORDER BY target_id",
             [w.tenant],
           )
         ).rows.map((row) => row.target_id);
+
         expect(lifecycle).toEqual([...gone].sort());
       } finally {
         await pauseLaneOrgs(db, [w]);

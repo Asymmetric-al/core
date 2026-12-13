@@ -7,6 +7,7 @@ const ROOT = path.resolve(__dirname, "../../../..");
 const read = (file: string) => readFileSync(path.join(ROOT, file), "utf8");
 
 const h = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
+
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
 
 beforeEach(() => {
@@ -23,8 +24,10 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
         /import\s+(type\s+)?\{([^}]*)\}\s+from\s+"@asym\/auth\/operator-mfa"/g,
       ),
     ];
+
     for (const [, wholeType, names] of imports) {
       if (wholeType) continue;
+
       for (const name of names!.split(",").map((part) => part.trim()))
         if (name) expect(name, file).toMatch(/^type\s/);
     }
@@ -40,6 +43,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
   it("reads the state, enrols, verifies, removes and reads the history through the routes", async () => {
     const routes =
       await import("../../../../packages/auth/operator-mfa-client");
+
     h.ownApiFetch.mockImplementation(async (url: string) =>
       url === "/api/operator/history"
         ? Response.json({ kind: "rows", rows: [] })
@@ -85,6 +89,7 @@ describe("AL-2671 N6 PR 1, invariant 4: the screens call Core's operator routes"
   it("answers the fixed generic text and a re-read when a route cannot be reached or answers no JSON", async () => {
     const routes =
       await import("../../../../packages/auth/operator-mfa-client");
+
     h.ownApiFetch.mockRejectedValue(new TypeError("offline"));
     expect(await routes.readFactorState()).toEqual({
       kind: "failed",

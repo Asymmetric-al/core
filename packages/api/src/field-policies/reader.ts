@@ -16,12 +16,14 @@ export type FieldPolicyRow = Readonly<{
   exportable: boolean;
   sensitivityCategory: SensitivityCategory;
 }>;
+
 export type FieldPolicySet = Readonly<{
   surface: Surface;
   recordType: string;
   /** Missing, unclassified and dotted keys are denied, without a positive fallback. */
   get(fieldKey: string): FieldPolicyRow | undefined;
 }>;
+
 export type LoadFieldPoliciesInput = Readonly<{
   sessionClient: RequestSessionClient;
   surface: Surface;
@@ -35,6 +37,7 @@ const reservedReceipts = new Set([
   "gift_receipt_records",
   "contribution_receipt_snapshots",
 ]);
+
 const processorIdentifiers = new Set([
   "stripe_charge_id",
   "stripe_customer_id",
@@ -43,11 +46,13 @@ const processorIdentifiers = new Set([
   "stripe_payment_method_id",
   "stripe_refund_ids",
 ]);
+
 const restrictedCategories = new Set<SensitivityCategory>([
   "internal",
   "care",
   "security",
 ]);
+
 const wholeKey = /^[a-z_][a-z0-9_]*$/;
 
 /** Returns a static ceiling, never actor authority. RLS remains a separate backup. */
@@ -57,6 +62,7 @@ export async function loadFieldPolicies({
   recordType,
 }: LoadFieldPoliciesInput): Promise<FieldPolicySet> {
   const rows = new Map<string, FieldPolicyRow>();
+
   const result: FieldPolicySet = Object.freeze({
     surface,
     recordType,
@@ -64,6 +70,7 @@ export async function loadFieldPolicies({
       return wholeKey.test(fieldKey) ? rows.get(fieldKey) : undefined;
     },
   });
+
   if (!wholeKey.test(surface) || reservedReceipts.has(recordType))
     return result;
 
@@ -75,9 +82,11 @@ export async function loadFieldPolicies({
     .eq("record_type", recordType)
     .eq("surface", surface)
     .is("tenant_id", null);
+
   if (error) throw new Error("Unable to load field policies");
 
   const duplicates = new Set<string>();
+
   for (const raw of data ?? []) {
     // Validate the boundary even if a privileged writer or malformed adapter supplied it.
     if (
@@ -93,15 +102,19 @@ export async function loadFieldPolicies({
     )
       continue;
     const fieldKey: string = raw.field_key;
+
     if (rows.has(fieldKey) || duplicates.has(fieldKey)) {
       rows.delete(fieldKey);
       duplicates.add(fieldKey);
       continue;
     }
+
     const processor = processorIdentifiers.has(fieldKey);
+
     const deny =
       surface !== "mission_control" &&
       (processor || restrictedCategories.has(raw.sensitivity_category));
+
     rows.set(
       fieldKey,
       Object.freeze({
@@ -116,5 +129,6 @@ export async function loadFieldPolicies({
       }),
     );
   }
+
   return result;
 }

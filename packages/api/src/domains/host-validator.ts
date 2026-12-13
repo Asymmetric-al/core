@@ -107,6 +107,7 @@ function hasNonAsciiChar(value: string): boolean {
       return true;
     }
   }
+
   return false;
 }
 
@@ -114,13 +115,17 @@ function isValidALabel(label: string): boolean {
   if (!label.startsWith("xn--")) {
     return true;
   }
+
   if (label.length <= 4) {
     return false;
   }
+
   const unicode = domainToUnicode(label);
+
   if (!unicode || unicode === label || !hasNonAsciiChar(unicode)) {
     return false;
   }
+
   return domainToASCII(unicode) === label;
 }
 
@@ -132,6 +137,7 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
       message: "Enter a valid domain name.",
     };
   }
+
   if (raw.length === 0 || /[^A-Za-z0-9.-]/.test(raw)) {
     return {
       ok: false,
@@ -140,12 +146,15 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
         "Use a bare ASCII domain name with letters, digits, hyphens, and dots only.",
     };
   }
+
   let normalized = raw.replace(/[A-Z]/g, (c) =>
     String.fromCharCode(c.charCodeAt(0) + 32),
   );
+
   if (normalized.endsWith(".")) {
     normalized = normalized.slice(0, -1);
   }
+
   if (
     normalized.length === 0 ||
     normalized.length > 253 ||
@@ -159,7 +168,9 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
       message: "Enter a valid domain name up to 253 characters.",
     };
   }
+
   const labels = normalized.split(".");
+
   if (labels.length < 2) {
     return {
       ok: false,
@@ -167,6 +178,7 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
       message: "Enter a full domain name with at least two labels.",
     };
   }
+
   for (const label of labels) {
     if (!LABEL_PATTERN.test(label) || !isValidALabel(label)) {
       return {
@@ -177,7 +189,9 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
       };
     }
   }
+
   const tld = labels[labels.length - 1] ?? "";
+
   if (NUMERIC_TLD_PATTERN.test(tld)) {
     return {
       ok: false,
@@ -185,6 +199,7 @@ export function normalizeDomainHost(raw: string): DomainHostResult {
       message: "IP addresses and numeric top-level labels are not allowed.",
     };
   }
+
   return { ok: true, host: normalized };
 }
 
@@ -197,10 +212,13 @@ function operationsHostsFromEnv(
 ): string[] {
   const parsed = parseOperationsNames(env.OPERATIONS_NAMES);
   const hosts: string[] = [];
+
   for (const entry of parsed.names) {
     const bare = entry.replace(/:\d+$/, "");
+
     if (bare) hosts.push(bare);
   }
+
   return hosts;
 }
 
@@ -211,22 +229,27 @@ export function isReservedDomainHost(
   if (isLegacyPlatformHost(canonicalHost, env)) {
     return true;
   }
+
   for (const suffix of LEGACY_PLATFORM_SUFFIXES) {
     if (matchesSuffix(canonicalHost, suffix)) return true;
   }
+
   if (PUBLIC_SUFFIX_ONLY_SET.has(canonicalHost)) {
     return true;
   }
+
   for (const suffix of RESERVED_DOMAIN_SUFFIXES) {
     if (matchesSuffix(canonicalHost, suffix)) {
       return true;
     }
   }
+
   for (const opsHost of operationsHostsFromEnv(env)) {
     if (matchesSuffix(canonicalHost, opsHost)) {
       return true;
     }
   }
+
   return false;
 }
 
@@ -237,7 +260,9 @@ export function validateDomainHostForOnboarding(
   env: Record<string, string | undefined> = process.env,
 ): DomainHostResult {
   const normalized = normalizeDomainHost(raw);
+
   if (!normalized.ok) return normalized;
+
   if (normalized.host.length > MAX_ONBOARDING_HOST_LENGTH) {
     return {
       ok: false,
@@ -246,6 +271,7 @@ export function validateDomainHostForOnboarding(
         "Domain names for onboarding must be 240 characters or fewer so the verification TXT host fits DNS limits.",
     };
   }
+
   if (isReservedDomainHost(normalized.host, env)) {
     return {
       ok: false,
@@ -254,11 +280,13 @@ export function validateDomainHostForOnboarding(
         "This domain is reserved and cannot be claimed by an organization.",
     };
   }
+
   return normalized;
 }
 
 export function joinDnsTxtChunks(chunks: readonly string[]): string {
   const joined = chunks.join("");
+
   return joined.replace(/^[ \t]+|[ \t]+$/g, "");
 }
 
@@ -270,11 +298,13 @@ function isApexUnderMultiLabelPublicSuffix(host: string): boolean {
   for (const suffix of PUBLIC_SUFFIX_ONLY_HOSTS) {
     if (host.endsWith(`.${suffix}`)) {
       const prefix = host.slice(0, -(suffix.length + 1));
+
       if (prefix.length > 0 && !prefix.includes(".")) {
         return true;
       }
     }
   }
+
   return false;
 }
 
@@ -284,8 +314,10 @@ export function expectedPointingRecords(host: string): Array<{
   value: string;
 }> {
   const labels = host.split(".");
+
   if (labels.length <= 2 || isApexUnderMultiLabelPublicSuffix(host)) {
     return [{ type: "A", name: host, value: "76.76.21.21" }];
   }
+
   return [{ type: "CNAME", name: host, value: "cname.vercel-dns.com" }];
 }

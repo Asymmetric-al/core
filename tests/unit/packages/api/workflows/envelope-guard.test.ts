@@ -19,6 +19,7 @@ describe("workflow envelope guard", () => {
 
   it("throws a NonRetriableError naming the invalid paths, not the values", () => {
     let thrown: unknown;
+
     try {
       parseWorkflowEnvelopeOrThrow({
         tenantId: "not-a-uuid",

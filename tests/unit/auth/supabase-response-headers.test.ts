@@ -11,6 +11,7 @@ vi.mock("@asym/auth", () => ({
   E2E_AUTH_COOKIE_NAME: "asym_e2e_auth",
   isE2EAuthBypassEnabled: () => false,
 }));
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@asym/auth/context")>()),
   getAuthContext: async () => ({
@@ -40,21 +41,25 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
   }),
   hasAnyContextRole: () => true,
 }));
+
 vi.mock("@asym/database/supabase/config", () => ({
   getSupabasePublicConfig: () => ({
     url: "http://127.0.0.1:54321",
     key: "test-anon-key",
   }),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: null }),
 }));
+
 vi.mock("@asym/env", () => ({
   serverEnv: {
     NEXT_PUBLIC_SUPABASE_URL: "http://127.0.0.1:54321",
     NEXT_PUBLIC_SUPABASE_ANON_KEY: "test-anon-key",
   },
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: (
     _url: string,
@@ -78,10 +83,12 @@ vi.mock("@supabase/ssr", () => ({
         CACHE_HEADERS,
       );
     };
+
     return {
       auth: {
         signOut: async () => {
           refresh();
+
           return { error: null };
         },
       },
@@ -91,13 +98,16 @@ vi.mock("@supabase/ssr", () => ({
           eq: () => chain,
           maybeSingle: async () => {
             refresh();
+
             return { data: null, error: null };
           },
           limit: async () => {
             refresh();
+
             return { data: [], error: null };
           },
         };
+
         return chain;
       },
       rpc: () => {
@@ -105,9 +115,11 @@ vi.mock("@supabase/ssr", () => ({
           select: () => chain,
           maybeSingle: async () => {
             refresh();
+
             return { data: null, error: null };
           },
         };
+
         return chain;
       },
     };
@@ -118,6 +130,7 @@ describe("Supabase route response adapters", () => {
   it("runs metrics on the request session client without service-key fallback (D-18, AL-2677 WP4b Wave 2A: metrics moved to withOperation and createRequestSessionClient)", async () => {
     const { GET } =
       await import("../../../packages/api/src/missionaries/metrics");
+
     const response = await GET(
       new NextRequest("http://localhost/api/metrics", {
         headers: { authorization: "Bearer test-token" },
@@ -132,6 +145,7 @@ describe("Supabase route response adapters", () => {
 
   it("keeps cookie cleanup and SDK expiry headers while signout answers uncached (D-18, fix round 1, R6: the cookie module's one cache header)", async () => {
     const { POST } = await import("../../../packages/api/src/auth/signout");
+
     const response = await POST(
       new Request("http://localhost/api/auth/signout", {
         method: "POST",

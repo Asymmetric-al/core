@@ -50,6 +50,7 @@ export interface ContributionCorrectionNotificationSettings {
 export function donorHistoryLinks() {
   const origin = coreSurfaceOrigin("donor");
   const history = origin ? origin + "/donor-dashboard/history" : null;
+
   return {
     donor_portal_link: history,
     receipt_link: history,
@@ -238,6 +239,7 @@ async function createOrReuseTaskIntent(input: {
   reason: string;
 }) {
   const existingTaskIds = normalizeTaskIds(input.logResult?.taskIds);
+
   if (existingTaskIds.length > 0) {
     return existingTaskIds;
   }
@@ -268,10 +270,12 @@ async function blockNotification(
     tenantModeOverride: input.tenantModeOverride,
     suppressionReasonRequiredOverride: input.suppressionReasonRequiredOverride,
   });
+
   const policySnapshot = {
     mode: policy.mode,
     suppressionReasonRequired: policy.suppressionReasonRequired,
   };
+
   const logResult = await logEvent(input, {
     idempotencyKey: buildDecisionIdempotencyKey({
       tenantId: input.tenantId,
@@ -292,6 +296,7 @@ async function blockNotification(
     errorMessage: message,
     taskIds: [],
   });
+
   const taskIds = await createOrReuseTaskIntent({
     notificationInput: input,
     logResult,
@@ -337,6 +342,7 @@ async function suppressForConsent(
 ) {
   const errorCode = `consent_${consent.reason ?? "refused"}`;
   const message = consentBlockMessage(consent);
+
   const idempotencyKey = buildDecisionIdempotencyKey({
     tenantId: input.tenantId,
     operationAuditEventId: input.operationAuditEventId,
@@ -384,6 +390,7 @@ export async function sendContributionCorrectionNotification(
     tenantModeOverride: input.tenantModeOverride,
     suppressionReasonRequiredOverride: input.suppressionReasonRequiredOverride,
   });
+
   const policySnapshot = {
     mode: policy.mode,
     suppressionReasonRequired: policy.suppressionReasonRequired,
@@ -488,6 +495,7 @@ export async function sendContributionCorrectionNotification(
   }
 
   const historyLinks = donorHistoryLinks();
+
   if (
     !historyLinks.donor_portal_link ||
     Object.entries(historyLinks).some(
@@ -507,6 +515,7 @@ export async function sendContributionCorrectionNotification(
     ...historyLinks,
     personal_note: input.personalNote?.trim() ?? "",
   };
+
   const rendered = (() => {
     try {
       return renderTemplateForRecipient(
@@ -571,6 +580,7 @@ export async function sendContributionCorrectionNotification(
   const settings = input.settings;
   const template = input.template;
   const mail = input.dependencies?.mail;
+
   if (!mail) {
     return blockNotification(
       input,
@@ -578,7 +588,9 @@ export async function sendContributionCorrectionNotification(
       "mail_gateway_missing",
     );
   }
+
   const donorId = input.recipient.donorId;
+
   if (!donorId) {
     return blockNotification(
       input,
@@ -594,6 +606,7 @@ export async function sendContributionCorrectionNotification(
     family: template.family,
     variant: template.variant,
   });
+
   const logOutcome = (
     decision: ContributionNotificationDecision,
     emailSendLogId: string | null,
@@ -621,6 +634,7 @@ export async function sendContributionCorrectionNotification(
     });
 
   let outcome: MailOutcome;
+
   try {
     outcome = await deliverMail(
       mail.client,
@@ -675,17 +689,20 @@ export async function sendContributionCorrectionNotification(
         "The mail gateway refused the correction notice.",
       ),
     );
+
     const logResult = await logOutcome(
       "failed",
       null,
       "mail_gateway_error",
       errorMessage,
     );
+
     const taskIds = await createOrReuseTaskIntent({
       notificationInput: input,
       logResult,
       reason: errorMessage ?? "The mail gateway refused the correction notice.",
     });
+
     return {
       decision: "failed" as const,
       taskIds,
@@ -705,16 +722,19 @@ export async function sendContributionCorrectionNotification(
 
   const decision: ContributionNotificationDecision =
     outcome.status === "sent" ? "sent" : "failed";
+
   const unconfirmed =
     outcome.status === "pending" ||
     outcome.status === "submitting" ||
     outcome.status === "unknown";
+
   const errorCode =
     decision === "sent"
       ? null
       : unconfirmed
         ? "delivery_unconfirmed"
         : (outcome.errorCode ?? outcome.status);
+
   const errorMessage =
     decision === "sent"
       ? null
@@ -722,12 +742,14 @@ export async function sendContributionCorrectionNotification(
         ? "The mail provider did not answer, so whether the correction notice was sent is not known yet."
         : (withoutAddress(outcome.errorMessage) ??
           "Contribution correction email failed.");
+
   const logResult = await logOutcome(
     decision,
     outcome.recordId || null,
     errorCode,
     errorMessage,
   );
+
   const taskIds =
     decision === "failed"
       ? await createOrReuseTaskIntent({

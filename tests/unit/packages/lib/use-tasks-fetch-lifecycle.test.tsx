@@ -2,15 +2,19 @@
 import { cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useTasks } from "@asym/lib/hooks/use-tasks";
+
 vi.mock("../../../../packages/lib/hooks/use-auth", () => ({
   useAuth: () => ({ profile: { id: "missionary-test" } }),
 }));
+
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
 describe("task fetch result lifecycle", () => {
   it("clears loading and exposes a network rejection through the non-throwing result boundary", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

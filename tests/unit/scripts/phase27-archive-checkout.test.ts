@@ -16,6 +16,7 @@ it.each(["capture.py", "capture.log", "capture.md", "capture.json"])(
       ],
       { encoding: "utf8", windowsHide: true },
     );
+
     expect(attributes).toContain(": text: unset");
     expect(attributes).toContain(": eol: unset");
   },

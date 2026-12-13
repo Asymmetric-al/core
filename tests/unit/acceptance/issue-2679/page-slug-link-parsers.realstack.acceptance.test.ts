@@ -23,6 +23,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const ORDINARY = ["about-us", "where-we-work"];
 const FREED = ["donate", "give"];
+
 const PROBED = [
   ...new Set([...NON_PAGE_FIRST_SEGMENTS, ...FREED, ...ORDINARY]),
 ].sort();
@@ -39,6 +40,7 @@ describe.skipIf(!ADMIN_URL)(
     beforeAll(async () => {
       s = await bootCmsStack();
       editor = await s.person(A);
+
       const read = await s.admin.query<{ name: string; page_paths: string[] }>(
         `select probe.name, links.page_paths
            from pg_catalog.unnest($2::text[]) as probe(name)
@@ -48,6 +50,7 @@ describe.skipIf(!ADMIN_URL)(
            ) as links`,
         [A, PROBED],
       );
+
       databaseRefuses = read.rows
         .filter((row) => !row.page_paths.includes(`/${row.name}`))
         .map((row) => row.name)
@@ -67,10 +70,12 @@ describe.skipIf(!ADMIN_URL)(
     const refusedAtTheSlug = async (slug: string) => {
       const site = await s.site(A);
       const page = await s.page(A, site.id);
+
       const version = await s.admin.query(
         "update cms._pages_v set version_slug = $1 where parent_id = $2 returning id",
         [slug, page.id],
       );
+
       const refused = { ok: false, status: 400, paths: ["slug"] };
       expect
         .soft(await s.settle(s.page(A, site.id, { slug })), `create ${slug}`)
@@ -127,6 +132,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(FREED.filter((name) => NON_PAGE_FIRST_SEGMENTS.has(name))).toEqual(
         [],
       );
+
       for (const slug of FREED) {
         const site = await s.site(A);
         expect(

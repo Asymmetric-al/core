@@ -18,11 +18,14 @@ import type { AuthContext } from "@asym/auth/context";
 
 const network = vi.hoisted(() => {
   const reached: string[] = [];
+
   const fetchSpy = vi.fn(async (input: unknown) => {
     reached.push(String(input));
     throw new Error("a test reached the network");
   });
+
   vi.stubGlobal("fetch", fetchSpy);
+
   return { reached, fetchSpy };
 });
 
@@ -74,9 +77,11 @@ const refused: AuthContext = {
 
 async function get() {
   const request = new NextRequest(`http://localhost:3000/api/media/${assetId}`);
+
   const response = await mediaGet(request, {
     params: Promise.resolve({ assetId }),
   });
+
   return { request, response };
 }
 

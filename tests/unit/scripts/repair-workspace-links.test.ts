@@ -49,6 +49,7 @@ describe("repairWorkspaceLinks", () => {
       repoRoot,
       "apps/admin/node_modules/@asym/fixture-data",
     );
+
     mkdirSync(path.join(hollow, "dist"), { recursive: true });
     writeFileSync(path.join(hollow, "dist/tsconfig.tsbuildinfo"), "{}");
 
@@ -66,6 +67,7 @@ describe("repairWorkspaceLinks", () => {
       repoRoot,
       "apps/admin/node_modules/@asym/fixture-data",
     );
+
     mkdirSync(path.dirname(linkPath), { recursive: true });
     symlinkSync(
       path.join(repoRoot, "packages/fixture-data"),
@@ -83,6 +85,7 @@ describe("repairWorkspaceLinks", () => {
       repoRoot,
       "apps/admin/node_modules/@asym/fixture-data",
     );
+
     writeJson(path.join(materialized, "package.json"), {
       name: "@asym/fixture-data",
     });
@@ -114,6 +117,7 @@ describe("repairWorkspaceLinks", () => {
       repoRoot,
       "apps/admin/node_modules/@asym/fixture-data",
     );
+
     const hollowBuildInfo = path.join(hollow, "dist/tsconfig.tsbuildinfo");
     mkdirSync(path.dirname(hollowBuildInfo), { recursive: true });
     writeFileSync(hollowBuildInfo, "{}");
@@ -143,6 +147,7 @@ describe("repairWorkspaceLinks", () => {
       repoRoot,
       "apps/admin/node_modules/@asym/fixture-data",
     );
+
     const backupPath = `${linkPath}.repair-backup-12345-0`;
     mkdirSync(path.join(linkPath, "dist"), { recursive: true });
     writeFileSync(path.join(linkPath, "dist/tsconfig.tsbuildinfo"), "{}");
@@ -163,6 +168,7 @@ describe("repairWorkspaceLinks", () => {
       repoRoot,
       "apps/admin/node_modules/@asym/fixture-data",
     );
+
     const hollowBuildInfo = path.join(hollow, "dist/tsconfig.tsbuildinfo");
     mkdirSync(path.dirname(hollowBuildInfo), { recursive: true });
     writeFileSync(hollowBuildInfo, "{}");
@@ -192,6 +198,7 @@ describe("repairWorkspaceLinks", () => {
       repoRoot,
       "apps/admin/node_modules/@asym/fixture-data",
     );
+
     mkdirSync(path.join(hollow, "dist"), { recursive: true });
     writeFileSync(path.join(hollow, "dist/tsconfig.tsbuildinfo"), "{}");
 
@@ -199,6 +206,7 @@ describe("repairWorkspaceLinks", () => {
       repairWorkspaceLinks(repoRoot, {
         existsSync(filePath) {
           if (filePath.includes(".repair-backup-")) return true;
+
           return existsSync(filePath);
         },
         lstatSync,

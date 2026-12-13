@@ -19,6 +19,7 @@ const TENANT = "00000000-0000-0000-0000-000000000001";
 function redirectFor(pathname: string) {
   for (const redirect of legacyRedirects) {
     const matched = match<Record<string, string>>(redirect.source)(pathname);
+
     if (matched) {
       return {
         to: compile(redirect.destination)(matched.params),
@@ -26,6 +27,7 @@ function redirectFor(pathname: string) {
       };
     }
   }
+
   return null;
 }
 

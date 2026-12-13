@@ -67,12 +67,16 @@ export function isLockedByAnotherEditor({
   userId: unknown;
 }): boolean {
   if (!documentIsLocked) return false;
+
   const editor =
     currentEditor && typeof currentEditor === "object"
       ? (currentEditor as { id?: unknown }).id
       : currentEditor;
+
   if (editor === null || editor === undefined) return true;
+
   if (userId === null || userId === undefined) return true;
+
   return String(editor) !== String(userId);
 }
 
@@ -160,6 +164,7 @@ export function resolveNativeDocumentPrimaryState(
   }
 
   const publication = resolvePublicationDecision(input);
+
   if (
     publication.kind === "unconfirmed" ||
     publication.kind === "unavailable"
@@ -211,7 +216,9 @@ export function glanceNativeDocumentStateItems(
 ): NativeDocumentStateItem[] {
   return items.filter((item) => {
     if (item.id === "editing") return false;
+
     if (item.id === "publication") return item.tone !== "muted";
+
     return item.tone === "warning" || item.tone === "danger";
   });
 }
@@ -223,9 +230,11 @@ function instantsDiffer(
   if (!current || !published) return false;
   const currentMs = Date.parse(current);
   const publishedMs = Date.parse(published);
+
   if (!Number.isNaN(currentMs) && !Number.isNaN(publishedMs)) {
     return currentMs !== publishedMs;
   }
+
   return current !== published;
 }
 
@@ -246,9 +255,11 @@ function resolveConfirmedPublicationState(
       Boolean(input.currentVersionId) &&
       Boolean(input.coreHead.sourceVersionId) &&
       input.currentVersionId !== input.coreHead.sourceVersionId;
+
     const hasNewerNavigationEdit =
       !input.hasDrafts &&
       instantsDiffer(input.currentUpdatedAt, input.coreHead.sourceUpdatedAt);
+
     if (hasNewerPageDraft || hasNewerNavigationEdit) {
       return {
         description:
@@ -257,6 +268,7 @@ function resolveConfirmedPublicationState(
         tone: "warning",
       };
     }
+
     if (input.coreHead.reach === "link_only") {
       return {
         description:
@@ -265,6 +277,7 @@ function resolveConfirmedPublicationState(
         tone: "success",
       };
     }
+
     return {
       description:
         "The organization's site can show this version. Only editors see drafts.",
@@ -282,6 +295,7 @@ function resolveConfirmedPublicationState(
         tone: "warning",
       };
     }
+
     return {
       description:
         "This document was withdrawn from the site. Publish again to make it live.",
@@ -319,6 +333,7 @@ function resolvePublicationDecision(
   if (input.coreHeadStatus === "unavailable") {
     if (input.coreHead) {
       const lastConfirmed = resolveConfirmedPublicationState(input);
+
       return {
         kind: "unconfirmed",
         state: {
@@ -328,6 +343,7 @@ function resolvePublicationDecision(
         },
       };
     }
+
     return {
       kind: "unavailable",
       state: {
@@ -425,6 +441,7 @@ function resolvePreviewState(
 
 export function describeUnpublishedVersions(count: number | undefined): string {
   if (!count) return "None";
+
   return count === 1 ? "1 saved version" : `${count} saved versions`;
 }
 
@@ -438,6 +455,8 @@ export function documentHeading({
   singular: string;
 }): string {
   const id = documentId == null ? "" : String(documentId);
+
   if (title && title !== id) return title;
+
   return id ? `Untitled (${id})` : `Untitled ${singular.toLowerCase()}`;
 }

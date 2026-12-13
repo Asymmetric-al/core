@@ -38,9 +38,12 @@ async function readOrganizationFund(
     .eq("fund_kind", "organization")
     .is("system_purpose", null)
     .limit(1);
+
   assertRead(error, "Failed to load the fund.");
   const fund = ((data ?? []) as OrganizationFundRow[])[0];
+
   if (!fund) throw new ApiHttpError(404, "Organization fund not found.");
+
   return fund;
 }
 
@@ -50,6 +53,7 @@ async function readPostedDonationIds(
   postedGiftIds: string[],
 ): Promise<Map<string, string>> {
   const donationByPostedGift = new Map<string, string>();
+
   for (
     let start = 0;
     start < postedGiftIds.length;
@@ -60,7 +64,9 @@ async function readPostedDonationIds(
       .select("id, donation_id")
       .eq("tenant_id", tenantId)
       .in("id", postedGiftIds.slice(start, start + CRM_LOOKUP_CHUNK_SIZE));
+
     assertRead(error, "Failed to load the posted gifts.");
+
     for (const row of (data ?? []) as Array<{
       id: string;
       donation_id: string | null;
@@ -68,6 +74,7 @@ async function readPostedDonationIds(
       if (row.donation_id) donationByPostedGift.set(row.id, row.donation_id);
     }
   }
+
   return donationByPostedGift;
 }
 
@@ -83,6 +90,7 @@ export async function buildOrganizationFundGifts(input: {
         input.fundId,
       )
     : null;
+
   const { giftSets, report } = await buildAdminCrmReportGiftSets({
     params: {
       filters: {
@@ -96,28 +104,37 @@ export async function buildOrganizationFundGifts(input: {
     sessionClient: input.sessionClient,
     tenantId: input.tenantId,
   });
+
   const rows = fund
     ? report.rows.filter((row) => row.id === fund.id)
     : report.rows;
+
   const giftIds = new Set(
     rows.flatMap((row) => [...(giftSets.byRow.get(row.id) ?? [])]),
   );
+
   const postedGiftIds = [...giftIds].filter((id) => giftSets.posted.has(id));
+
   const donationByPostedGift = await readPostedDonationIds(
     input.sessionClient,
     input.tenantId,
     postedGiftIds,
   );
+
   const donationIds = new Set<string>();
+
   for (const id of giftIds) {
     const donationId = giftSets.posted.has(id)
       ? donationByPostedGift.get(id)
       : id;
+
     if (donationId) donationIds.add(donationId);
   }
+
   const currencies = [
     ...new Set(rows.flatMap((row) => currenciesOf(row.metadata))),
   ].sort();
+
   const amountCents = rows.reduce((sum, row) => sum + row.amountCents, 0);
 
   return {
@@ -146,19 +163,24 @@ export const GET = withOperation(
   async ({ auth, request, requestId, sessionClient }) => {
     try {
       requireCapability(auth, "admin.gifts.manage");
+
       const actor = requireCrmAccess(auth, {
         action: "crm.report.read",
         resourceType: "report",
       });
+
       const fundId = new URL(request.url).searchParams.get("fundId");
+
       if (fundId !== null && !UUID_PATTERN.test(fundId)) {
         throw new ApiHttpError(400, "That fund link isn’t valid.");
       }
+
       const gifts = await buildOrganizationFundGifts({
         fundId,
         sessionClient,
         tenantId: actor.tenantId,
       });
+
       return noStoreJson({ ...gifts, requestId });
     } catch (error) {
       return toErrorResponse(

@@ -55,6 +55,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const code = async (sql: string, params: unknown[] = []) => {
       const r = await attempt(db, sql, params);
+
       return r.ok ? "ok" : `${r.code} ${r.message}`;
     };
 
@@ -63,6 +64,7 @@ describe.skipIf(!ADMIN_URL)(
 
     const atCommit = async (fn: () => Promise<unknown>) => {
       await db.query("SAVEPOINT r2a_commit");
+
       try {
         await fn();
         await role(db, null);
@@ -70,16 +72,20 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("ROLLBACK TO SAVEPOINT r2a_commit");
         throw error;
       }
+
       try {
         await db.query(`SET CONSTRAINTS ${LINE_BALANCE} IMMEDIATE`);
       } catch (error) {
         await db.query("ROLLBACK TO SAVEPOINT r2a_commit");
         await db.query(`SET CONSTRAINTS ${LINE_BALANCE} DEFERRED`);
         const e = error as { code?: string; message?: string };
+
         return `${e.code} ${e.message}`;
       }
+
       await db.query(`SET CONSTRAINTS ${LINE_BALANCE} DEFERRED`);
       await db.query("RELEASE SAVEPOINT r2a_commit");
+
       return "ok";
     };
 
@@ -93,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
          VALUES ($1, $2, $3, $4, $5, false, $6, 'usd')`,
         [id, side.tenant, side.entity, side.binding, side.account, amount],
       );
+
       return id;
     }
 
@@ -147,11 +154,14 @@ describe.skipIf(!ADMIN_URL)(
         ]);
 
         const text = r2aMigration("fee_cover_key").text;
+
         const backfill =
           /INSERT INTO public\.funds \(tenant_id[\s\S]*?DO NOTHING;/.exec(
             text,
           )![0];
+
         const first = await db.query(backfill);
+
         const without = async () =>
           (
             await db.query(
@@ -160,6 +170,7 @@ describe.skipIf(!ADMIN_URL)(
                         WHERE f.legal_entity_id = e.id AND f.is_reserved_fee_cover) <> 1`,
             )
           ).rows[0].n as number;
+
         expect(first.rowCount).toBeGreaterThanOrEqual(3);
         expect(await without()).toBe(0);
         expect((await db.query(backfill)).rowCount).toBe(0);
@@ -175,6 +186,7 @@ describe.skipIf(!ADMIN_URL)(
 
         const preflight =
           /DO \$\$\nDECLARE\n  v_inactive[\s\S]*?\nEND\n\$\$;/.exec(text)![0];
+
         expect(await code(preflight)).toBe("ok");
         await db.query(
           "UPDATE public.funds SET is_active = false WHERE id = $1",
@@ -186,9 +198,11 @@ describe.skipIf(!ADMIN_URL)(
           "fee_cover_fund_inactive",
         ]);
         await db.query("SAVEPOINT detail");
+
         const detail = await db
           .query(preflight)
           .catch((e: { detail?: string }) => e.detail);
+
         await db.query("ROLLBACK TO SAVEPOINT detail");
         expect(detail).toMatch(
           /^\d+ reserved fee-cover funds are not active; nothing was changed\.$/,
@@ -208,6 +222,7 @@ describe.skipIf(!ADMIN_URL)(
         await role(db, null);
         await db.query("SAVEPOINT r2a_keys");
         const id = await bareIntake(fx.A, 1000);
+
         const line = (
           over: Record<string, unknown>,
           as: "tenant_guard" | "postgres" = "tenant_guard",
@@ -223,19 +238,24 @@ describe.skipIf(!ADMIN_URL)(
             amount: 1000,
             ...over,
           };
+
           return (async () => {
             if (as === "tenant_guard")
               await enterAs(db, "tenant_guard", fx.A.tenant);
             else await role(db, null);
             const names = Object.keys(v);
+
             const r = await code(
               `INSERT INTO public.donation_intake_lines (${names.join(", ")}) VALUES (${names.map((_, i) => `$${i + 1}`).join(", ")})`,
               Object.values(v),
             );
+
             await role(db, null);
+
             return r.replace(/^(\d{5}) .*"(\w+)".*$/, "$1 $2");
           })();
         };
+
         expect([
           await line({ fund_id: fee }),
           await line({ fund_id: fx.A.fund, is_fee_cover: true }),
@@ -279,11 +299,13 @@ describe.skipIf(!ADMIN_URL)(
 
         await role(db, null);
         await db.query("ROLLBACK TO SAVEPOINT r2a_keys");
+
         const unbalanced = async (lines: Parameters<typeof insertLines>[3]) =>
           atCommit(async () => {
             const d = await bareIntake(fx.A, 1000);
             await insertLines(db, fx.A, d, lines);
           });
+
         const verdict = (s: string) => s.replace(/^(\d{5}) (\w+).*$/, "$1 $2");
         expect(
           [
@@ -307,9 +329,11 @@ describe.skipIf(!ADMIN_URL)(
         const done = await lineIntake(db, fx.A, {
           lines: [{ amount: 400 }, { amount: 600 }],
         });
+
         await role(db, null);
         await db.query(`SET CONSTRAINTS ${LINE_BALANCE} IMMEDIATE`);
         const after: string[] = [];
+
         for (const as of ["tenant_guard", "postgres"]) {
           if (as === "tenant_guard") {
             await grant(db, [
@@ -332,6 +356,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
         }
+
         await role(db, null);
         after.push(
           verdict(
@@ -357,17 +382,23 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         await grant(db, [...HOSTED_SERVICE_GRANTS]);
         const intake = await lineIntake(db, fx.A, { method: "card" });
+
         const move = async (to: string, as = "postgres") => {
           await role(db, as === "postgres" ? null : as);
+
           if (as === "tenant_guard")
             await enterAs(db, "tenant_guard", fx.A.tenant);
+
           const r = await code(
             "UPDATE public.donations SET status = $2 WHERE id = $1",
             [intake.donationId, to],
           );
+
           await role(db, null);
+
           return `${to}: ${r.replace(/^(\d{5}) (\w+).*$/, "$1 $2")}`;
         };
+
         expect([
           await move("pending"),
           await move("processing", "tenant_guard"),
@@ -392,6 +423,7 @@ describe.skipIf(!ADMIN_URL)(
           "refunded: 23514 donation_line_status_move",
         ]);
         const method: string[] = [];
+
         for (const [as, value] of [
           ["postgres", "ach"],
           ["service_role", null],
@@ -404,6 +436,7 @@ describe.skipIf(!ADMIN_URL)(
             ),
           );
         }
+
         await role(db, null);
         expect(
           method.map((m) => m.replace(/^(\d{5}) (\w+).*$/, "$1 $2")),
@@ -420,12 +453,14 @@ describe.skipIf(!ADMIN_URL)(
         const other = await lineIntake(db, fx.A);
         const user = randomUUID();
         await db.query("INSERT INTO auth.users (id) VALUES ($1)", [user]);
+
         const donor = (
           await db.query(
             "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
             [fx.A.tenant, `${user}@example.org`],
           )
         ).rows[0].id as string;
+
         await role(db, "service_role");
         expect(
           await code(
@@ -448,15 +483,19 @@ describe.skipIf(!ADMIN_URL)(
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
         const intake = await lineIntake(db, fx.A);
+
         const insertAs = async (amount: number, currency: string) => {
           const id = randomUUID();
+
           const params = {
             amount,
             currency,
             metadata: { asym_operation: id, asym_intake: intake.donationId },
             automatic_payment_methods: { enabled: true },
           };
+
           await enterAs(db, "tenant_guard", fx.A.tenant);
+
           const r = await code(
             `INSERT INTO public.donation_saga_outbox
                (id, tenant_id, donation_id, amount, currency, idempotency_key, status, next_attempt_at,
@@ -474,9 +513,12 @@ describe.skipIf(!ADMIN_URL)(
               JSON.stringify(params),
             ],
           );
+
           await role(db, null);
+
           return r.replace(/^(\d{5}) .*"(\w+)".*$/, "$1 $2");
         };
+
         expect([
           await insertAs(intake.amount - 1, "usd"),
           await insertAs(intake.amount, "eur"),
@@ -490,20 +532,24 @@ describe.skipIf(!ADMIN_URL)(
 
         await grant(db, HOSTED_SERVICE_GRANTS);
         await role(db, null);
+
         const legacy = (
           await db.query(
             "INSERT INTO public.donations (tenant_id, amount, currency) VALUES ($1, 500, 'usd') RETURNING id",
             [fx.A.tenant],
           )
         ).rows[0].id as string;
+
         const donor = (
           await db.query(
             "INSERT INTO public.donors (tenant_id, party_id, email) VALUES ($1, public.donor_party_for_insert($1, null, null, $2), $2) RETURNING id",
             [fx.A.tenant, `${randomUUID()}@example.org`],
           )
         ).rows[0].id as string;
+
         const legacyOutbox = `INSERT INTO public.donation_saga_outbox (tenant_id, donation_id, donor_id, amount, currency, idempotency_key)
                VALUES ($1, $2, $3, 999, 'eur', $4)`;
+
         expect(
           refusal(
             await attempt(db, legacyOutbox, [

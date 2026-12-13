@@ -158,6 +158,7 @@ describe("public block registry", () => {
               ...surface,
               renderMedia: ({ releaseImage, slot }) => {
                 slots.push([slot, releaseImage]);
+
                 return null;
               },
             },
@@ -284,11 +285,15 @@ describe("stored links", () => {
       ],
       { keyPrefix: "links", surface },
     );
+
     render(<div>{rendered}</div>);
+
     const links = screen
       .queryAllByRole("link")
       .map((link) => link.getAttribute("href"));
+
     cleanup();
+
     return links;
   }
 

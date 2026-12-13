@@ -14,6 +14,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 );
 
 const FIRST = "20261127060000";
+
 const FUNCTIONS = [
   "public.begin_donation_saga(uuid,uuid,uuid,bigint,text,uuid,uuid,text,text,text,jsonb)",
   "public.atomic_create_donation_with_audit(uuid,uuid,uuid,uuid,bigint,text,uuid,text,text,jsonb,text,text)",
@@ -59,8 +60,10 @@ describe.skipIf(!ADMIN_URL)(
     let db: pg.Client;
     let url = "";
     let created = false;
+
     const psql = (target: string) => {
       const { connection, env } = psqlConnection(url);
+
       return spawnSync(
         "psql",
         [
@@ -78,12 +81,15 @@ describe.skipIf(!ADMIN_URL)(
         { encoding: "utf8", env, timeout: 120_000 },
       );
     };
+
     const applied = new Set<string>();
+
     const apply = (file: string) => {
       const run = psql(file);
       expect(run.status, run.stderr).toBe(0);
       applied.add(file);
     };
+
     const catchUp = (version: string) => {
       for (const f of readdirSync(MIG)
         .filter(
@@ -95,10 +101,12 @@ describe.skipIf(!ADMIN_URL)(
         .sort())
         if (!applied.has(`${MIG}/${f}`)) apply(`${MIG}/${f}`);
     };
+
     const committed = async (file: string) =>
       Object.values(
         (await db.query(checkSql(file))).rows[0] as Record<string, unknown>,
       )[0];
+
     const snapshot = async () => ({
       functions: (
         await db.query(
@@ -136,6 +144,7 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows,
     });
+
     const upAndDown = async (
       suffix: string,
       data: {
@@ -165,6 +174,7 @@ describe.skipIf(!ADMIN_URL)(
       await admin.connect();
       await admin.query(`create database ${name} template template0`);
       created = true;
+
       for (const step of [
         "scripts/sql/supabase-compat-bootstrap.sql",
         ...readdirSync(MIG)
@@ -175,6 +185,7 @@ describe.skipIf(!ADMIN_URL)(
         const run = psql(step);
         expect(run.status, `replay stopped at ${step}: ${run.stderr}`).toBe(0);
       }
+
       db = new pg.Client({ connectionString: url });
       await db.connect();
     }, 900_000);
@@ -198,6 +209,7 @@ describe.skipIf(!ADMIN_URL)(
     it("20261127060100 (Add Partner's digest): the check, the file, the Down (the command and its comment restored, the column grant revoked) and the file again; the file corrects only add_partner's donors with no e-mail by private.normalize_safety_text and the old default, records each in the audit log, and its Down sets back only those still holding the corrected value: a preference of text, a phone that was there before, and one a missionary changed since stay", async () => {
       const tenant = randomUUID();
       const party = randomUUID();
+
       const ids = Object.fromEntries(
         [
           "corrected",
@@ -209,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
           "notAdded",
         ].map((key) => [key, randomUUID()]),
       ) as Record<string, string>;
+
       await db.query(
         "insert into public.tenants (id, name, slug) values ($1::uuid, 'acc2678 rest2', 'acc2678-rest2-' || $1::text)",
         [tenant],
@@ -217,6 +230,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into public.parties (id, tenant_id, display_name) values ($1, $2, 'Hand added')",
         [party, tenant],
       );
+
       const rows: [string, string | null, string | null, string][] = [
         [ids.corrected!, null, "+256 700 000 001", "email"],
         [ids.blankEmail!, "", null, "email"],
@@ -226,17 +240,20 @@ describe.skipIf(!ADMIN_URL)(
         [ids.hasEmail!, "kept@example.test", null, "email"],
         [ids.notAdded!, null, null, "email"],
       ];
+
       for (const [id, email, phone, preferred] of rows) {
         await db.query(
           "insert into public.donors (id, tenant_id, party_id, name, email, phone, preferred_contact) values ($1, $2, $3, 'Hand added', $4, $5, $6)",
           [id, tenant, party, email, phone, preferred],
         );
+
         if (id !== ids.notAdded)
           await db.query(
             "insert into public.crm_command_logs (tenant_id, actor_user_id, action, resource_type, resource_id, status, command_payload) values ($1, $2, 'missionary.partner.create', 'donor', $3, 'succeeded', '{\"name\":\"Hand added\"}')",
             [tenant, randomUUID(), id],
           );
       }
+
       const preferences = async () =>
         Object.fromEntries(
           (
@@ -249,6 +266,7 @@ describe.skipIf(!ADMIN_URL)(
             r.preferred_contact,
           ]),
         );
+
       const audited = async () =>
         (
           await db.query(
@@ -353,12 +371,14 @@ describe.skipIf(!ADMIN_URL)(
       );
 
       const beforeRefusal = await snapshot();
+
       const rowsBefore = (
         await db.query(
           "select id, tenant_id, party_id, name from public.donors where id = any($1::uuid[]) order by id",
           [[nullInTenant, nullNoTenant]],
         )
       ).rows;
+
       const refused = psql(file);
       expect(refused.status).not.toBe(0);
       expect(refused.stderr).toContain(

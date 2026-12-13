@@ -16,11 +16,14 @@ const DEFAULT_REF_FALLBACK = "develop";
 function pickFirstEnv(names: string[]): string | undefined {
   for (const name of names) {
     const value = serverEnv[name as keyof typeof serverEnv];
+
     if (typeof value === "string") {
       const trimmed = value.trim();
+
       if (trimmed) return trimmed;
     }
   }
+
   return undefined;
 }
 
@@ -39,6 +42,7 @@ function normalizeBuildDate(value: string): string | undefined {
   if (/^\d{10}$/.test(value)) {
     const asNumber = Number(value) * 1000;
     const asDate = new Date(asNumber);
+
     if (!Number.isNaN(asDate.getTime()))
       return asDate.toISOString().slice(0, 10);
   }
@@ -47,6 +51,7 @@ function normalizeBuildDate(value: string): string | undefined {
   if (/^\d{13}$/.test(value)) {
     const asNumber = Number(value);
     const asDate = new Date(asNumber);
+
     if (!Number.isNaN(asDate.getTime()))
       return asDate.toISOString().slice(0, 10);
   }

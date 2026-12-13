@@ -35,9 +35,11 @@ describe("SettingsRow control relationships", () => {
     expect(document.activeElement).toBe(trigger);
     expect(screen.queryByRole("listbox")).toBeNull();
     fireEvent.click(trigger);
+
     const search = await screen.findByRole("combobox", {
       name: "Search options",
     });
+
     expect(search.id).not.toBe(trigger.id);
   });
 
@@ -103,6 +105,7 @@ describe("SettingsRow control relationships", () => {
         <Input />
       </SettingsRow>,
     );
+
     expect(container.innerHTML).toContain(
       "sm:grid-cols-[minmax(0,240px)_minmax(0,1fr)]",
     );

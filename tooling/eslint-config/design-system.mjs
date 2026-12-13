@@ -58,7 +58,9 @@ const dimensions = [
   "max-h-*",
   "size-*",
 ];
+
 const popupWidth = [...placement, "w-*", "min-w-*", "max-w-*"];
+
 const composition = [
   ...placement,
   ...dimensions,
@@ -72,6 +74,7 @@ const composition = [
   "overflow-*",
   "spacing",
 ];
+
 const contracts = [
   {
     pattern: "^(EditorRoot|EditorContent|EditorToolbar|DataGrid)$",
@@ -145,6 +148,7 @@ const motionTokens = [
   "duration-[var(--duration-drawer)]",
   "[animation-timing-function:var(--ease-out-soft)]",
 ];
+
 const primitiveArbitrary = [
   ...motionTokens,
   "focus-visible:ring-[3px]",
@@ -318,6 +322,7 @@ export function designSystemConfig({
   rootDir = repositoryRoot,
 } = {}) {
   const scopes = workspace ? [workspace] : uiWorkspaces;
+
   return scopes.flatMap((scope) => [
     {
       name: `core/design-system/${scope}`,

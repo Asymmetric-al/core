@@ -31,12 +31,14 @@ describe("shared motion layout scan", () => {
     (hookEnvironment) => {
       const root = mkdtempSync(path.join(tmpdir(), "core-motion-inventory-"));
       const foreign = mkdtempSync(path.join(tmpdir(), "core-motion-foreign-"));
+
       try {
         execFileSync("git", ["init", "--quiet", root], {
           env: repositoryGitEnvironment(),
         });
         const gitConfig = path.join(root, ".git/config");
         const configBefore = readFileSync(gitConfig, "utf8");
+
         if (hookEnvironment) {
           execFileSync("git", ["init", "--quiet", foreign], {
             env: repositoryGitEnvironment(),
@@ -45,6 +47,7 @@ describe("shared motion layout scan", () => {
           vi.stubEnv("GIT_WORK_TREE", foreign);
           vi.stubEnv("GIT_INDEX_FILE", path.join(foreign, ".git/index"));
         }
+
         mkdirSync(path.join(root, "apps/example"), { recursive: true });
         writeFileSync(path.join(root, ".gitignore"), "ignored.tsx\n");
         writeFileSync(
@@ -64,6 +67,7 @@ describe("shared motion layout scan", () => {
           path.join(root, "apps/example/ignored.tsx"),
           "<motion.div />",
         );
+
         for (const generated of [
           "packages/eve-runtime/skill-catalog/extension/skills/example.tsx",
           "packages/eve-runtime/agent/subagents/ci-triage/.catalog-stage-test/skills/example.tsx",
@@ -74,6 +78,7 @@ describe("shared motion layout scan", () => {
           });
           writeFileSync(path.join(root, generated), "<motion.div />");
         }
+
         expect(listScanTargets(root)).toEqual(["apps/example/new.tsx"]);
         expect(readFileSync(gitConfig, "utf8")).toBe(configBefore);
       } finally {

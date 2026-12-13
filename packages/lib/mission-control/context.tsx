@@ -133,6 +133,7 @@ export function MCProvider({
     initialState,
     createInitialMCState,
   );
+
   const {
     user,
     tenant,
@@ -143,6 +144,7 @@ export function MCProvider({
     sidebarCollapsed,
     loading,
   } = state;
+
   const isDevMode = runtimeEnvFlags.NODE_ENV === "development";
   const currentUserRef = useRef(user);
   const hadBrowserSessionRef = useRef(false);
@@ -177,6 +179,7 @@ export function MCProvider({
       ({ user: sessionUser }) => {
         if (!sessionUser) {
           applySignedOutState(hadBrowserSessionRef.current);
+
           return;
         }
 
@@ -186,9 +189,11 @@ export function MCProvider({
         // person as signed in. The document's scope retires and the page
         // reloads once, where the proxy decides (plan 5.2; AL-2675, JB1).
         const bootstrapUser = currentUserRef.current;
+
         if (bootstrapUser && bootstrapUser.id !== sessionUser.id) {
           applySignedOutState(true);
           retireDocumentScope();
+
           return;
         }
 
@@ -242,11 +247,14 @@ export function MCProvider({
 
 export function useMC() {
   const ctx = use(MCContext);
+
   if (!ctx) throw new Error("useMC must be used within MCProvider");
+
   return ctx;
 }
 
 export function useRole() {
   const { role, setRole, isDevMode } = useMC();
+
   return { role, setRole, isDevMode, roleLabel: ROLE_LABELS[role] };
 }

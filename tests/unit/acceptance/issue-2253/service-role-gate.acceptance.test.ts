@@ -28,8 +28,10 @@ afterAll(removeTempDirs);
 
 const K = "SUPABASE_SERVICE_ROLE_KEY";
 const OP = 'import { withPlatformOperation } from "../shared/with-operation";';
+
 const call = (n: number, fn = "getAdminClient") =>
   `import { ${fn} } from "${FACTORY}";\n${`${fn}();\n`.repeat(n)}`;
+
 /** Each fixture is an unlisted file; [file, kind, text, site lines, non-site lines]. */
 const SITES: [string, string, string, number[], number[]][] = [
   ["apps/web/lib/direct.ts", "admin_client", call(1), [2], []],
@@ -166,6 +168,7 @@ const CLEAN: Record<string, string> = {
     ].map((f) => [f, `${call(1)}process.env.${K};`]),
   ),
 };
+
 const e = (
   file: string,
   kind: string,
@@ -177,6 +180,7 @@ const e = (
   count,
   ...(reason === undefined ? {} : { reason }),
 });
+
 const CLEAN_LIST: Entry[] = [
   e("packages/api/src/workflows/admin-client.ts", "admin_client", 1),
   e("packages/api/src/shared/with-operation.ts", "admin_client", 1),
@@ -198,7 +202,9 @@ const CLEAN_LIST: Entry[] = [
     1,
   ),
 ];
+
 const POSTS = "packages/api/src/health/db.ts";
+
 const posts = (calls: number, entries: Entry[]) =>
   gate({ ...CLEAN, [POSTS]: calls ? call(calls) : "export {};" }, [
     ...CLEAN_LIST.filter((x) => x.file !== POSTS),
@@ -216,19 +222,23 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
       { ...CLEAN, ...Object.fromEntries(SITES.map(([f, , t]) => [f, t])) },
       CLEAN_LIST,
     );
+
     expect(r.status).not.toBe(0);
+
     for (const [file, kind, , lines, not] of SITES) {
       for (const n of lines)
         expect(
           names(r.out, file, kind, [n]),
           `${file}:${n} ${kind}\n${r.out}`,
         ).toBe(true);
+
       for (const n of not)
         expect(
           names(r.out, file, kind, [n]),
           `${file}:${n} is not a site`,
         ).toBe(false);
     }
+
     expect(r.out).not.toMatch(
       /fx-neg|a\.test|b\.spec|__tests__|e2e\/d|types\.d|dist\/e|\.next\/f|node_modules\/g/,
     );
@@ -252,11 +262,14 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
         `export { withPlatformOperation as w } from "../shared/with-operation";\n${OP}\nexport const a = withPlatformOperation(async ({ supabaseAdmin }) => supabaseAdmin);`,
       ],
     ];
+
     const r = gate(
       { ...CLEAN, ...Object.fromEntries(fx.map(([f, , t]) => [f, t])) },
       [...CLEAN_LIST, ...fx.map(([f, k]) => e(f, k, 1))],
     );
+
     expect(r.status).not.toBe(0);
+
     for (const [file] of fx)
       expect(
         r.out.split("\n").some((l) => l.includes(file) && /:1(?!\d)/.test(l)),
@@ -293,11 +306,13 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
 
   it("8: the gate never counts itself, by an exact exemption only: unlisted sites beside it, under a gate-prefixed name or in a nested copy of its name still fail", () => {
     const dir = GATE.slice(0, GATE.lastIndexOf("/"));
+
     const fx = [
       `${dir}/acc2253-sibling.mjs`,
       GATE.replace(/\.mjs$/, "-helper.mjs"),
       `${dir}/nested/${GATE.slice(dir.length + 1)}`,
     ];
+
     const r = gate(
       {
         ...CLEAN,
@@ -305,7 +320,9 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
       },
       CLEAN_LIST,
     );
+
     expect(r.status, r.out).not.toBe(0);
+
     for (const f of fx)
       expect(names(r.out, f, "service_role_key", [1]), `${f}:1\n${r.out}`).toBe(
         true,
@@ -317,11 +334,14 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
       "apps/admin/app/api/tests/route.ts",
       "apps/admin/app/api/example.test.com/route.ts",
     ];
+
     const r = gate(
       { ...CLEAN, ...Object.fromEntries(fx.map((f) => [f, call(1)])) },
       CLEAN_LIST,
     );
+
     expect(r.status, r.out).not.toBe(0);
+
     for (const f of fx)
       expect(names(r.out, f, "admin_client", [2]), `${f}:2\n${r.out}`).toBe(
         true,
@@ -330,10 +350,12 @@ describe("#2253 service-role gate on fixtures (8, 9, 10)", () => {
 
   it("9: an allowlist entry that is not in the frozen ceiling fails (growth)", () => {
     const f = "packages/fx/new-site.ts";
+
     const r = gate({ ...CLEAN, [f]: call(1) }, [
       ...CLEAN_LIST,
       e(f, "admin_client", 1),
     ]);
+
     expect(r.status, r.out).not.toBe(0);
     expect(names(r.out, f, "admin_client"), r.out).toBe(true);
   });
@@ -349,12 +371,15 @@ type Allow = {
     follow_up: unknown;
   })[];
 };
+
 const doc = () => JSON.parse(read(ALLOWLIST) || "null") as Allow | null;
+
 const CEILING_TOTALS = [
   [...CEILING.values()].reduce((a, n) => a + n, 0),
   CEILING.size,
   new Set([...CEILING.keys()].map((key) => key.split(" ")[0])).size,
 ] as const;
+
 const live = (d: Allow) => [
   d.entries.reduce((a, x) => a + x.count, 0),
   d.entries.length,
@@ -377,23 +402,29 @@ const scannedTree = () =>
         !/^tests\/|(^|\/)(__tests__|e2e|node_modules|\.next|dist)\//.test(f),
     )
     .filter((f) => f !== GATE && f !== "packages/database/supabase/admin.ts");
+
 const SOURCE_SPECS = ["apps", "packages", "scripts", "tooling"].flatMap((dir) =>
   ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"].map(
     (ext) => `${dir}/*.${ext}`,
   ),
 );
+
 const listedBy = (pattern: RegExp, scanned: string[]) => {
   const r = spawnSync(
     "git",
     ["grep", "-l", "-z", "-P", "-e", pattern.source, "--", ...SOURCE_SPECS],
     { encoding: "utf8" },
   );
+
   expect(r.status, `git grep: ${r.stderr}`).toBe(0);
   const keep = new Set(scanned);
+
   return r.stdout.split("\0").filter((f) => keep.has(f));
 };
+
 const FORWARD_RE = /(?<![A-Za-z0-9_$.])visitorForwardingFetch\s*\(/g;
 const FORWARD_NAME = /(?<![A-Za-z0-9_$.])visitorForwardingFetch/;
+
 const listedOf = (kind: string) =>
   Object.fromEntries(
     (doc()?.entries ?? [])
@@ -412,13 +443,16 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     ]);
     const keys = d!.entries.map((x) => `${x.file}\0${x.kind}`);
     expect(keys).toEqual([...new Set(keys)].sort());
+
     for (const x of d!.entries) {
       expect(KINDS, x.file).toContain(x.kind);
       expect(Number.isInteger(x.count) && x.count > 0, x.file).toBe(true);
       expect(String(x.reason ?? "").trim(), `${x.file} reason`).not.toBe("");
+
       for (const k of ["lines", "path_ref", "follow_up"] as const)
         expect(x, x.file).toHaveProperty(k);
     }
+
     for (const k of KINDS) {
       const xs = d!.entries.filter((x) => x.kind === k);
       const got = [xs.reduce((n, x) => n + x.count, 0), xs.length];
@@ -427,6 +461,7 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
       const ok = got.every((n, i) => n <= limit[i]!);
       expect(ok, `${k} ${got.join("/")} <= ${limit.join("/")}`).toBe(true);
     }
+
     const got = live(d!);
     const ok = got.every((n, i) => n <= CEILING_TOTALS[i]!);
     expect(ok, `${got.join("/")} <= ${CEILING_TOTALS.join("/")}`).toBe(true);
@@ -435,11 +470,13 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
   it("9 (non-vacuous): service_role_key entries equal an independent key-name count over the scanned tree, the gate itself excluded (D-18, AL-2910 ruling D-16: the identity module is counted, as the gate now scans it)", () => {
     const files = scannedTree();
     expect(files.length).toBeGreaterThan(1000);
+
     const counted = Object.fromEntries(
       listedBy(KEY_RE, files)
         .map((f) => [f, readFileSync(f, "utf8").match(KEY_RE)?.length ?? 0])
         .filter(([, n]) => n),
     );
+
     expect(listedOf("service_role_key")).toEqual(counted);
   });
 
@@ -447,12 +484,15 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     const files = scannedTree().filter(
       (f) => f !== "packages/api/src/auth/auth-links.ts",
     );
+
     expect(files.length).toBeGreaterThan(1000);
+
     const counted = Object.fromEntries(
       listedBy(FORWARD_NAME, files)
         .map((f) => [f, readFileSync(f, "utf8").match(FORWARD_RE)?.length ?? 0])
         .filter(([, n]) => n),
     );
+
     expect(Object.keys(counted).length).toBeGreaterThan(0);
     expect(listedOf("visitor_forwarding_fetch")).toEqual(counted);
   });
@@ -461,10 +501,13 @@ describe("#2253 service-role gate on the real tree (9, 11)", () => {
     const r = spawnSync(process.execPath, [GATE], { encoding: "utf8" });
     expect(r.status, `${r.stdout}${r.stderr}`).toBe(0);
     const d = doc()!;
+
     const per = KINDS.map((k) => {
       const n = d.entries.filter((x) => x.kind === k);
+
       return `${n.reduce((a, x) => a + x.count, 0)} ${k}`;
     });
+
     const [sites, , files] = live(d);
     const scan = `${sites} sites in ${files} files (${per.join(", ")})`;
     expect(r.stdout, "the gate's scan equals the allowlist").toContain(scan);

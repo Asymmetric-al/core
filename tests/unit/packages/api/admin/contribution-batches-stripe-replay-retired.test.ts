@@ -9,6 +9,7 @@ vi.mock("../../../../../packages/api/src/shared/with-operation", () => ({
 import { processPersistedContributionBatch } from "../../../../../packages/api/src/admin/contribution-batches/process-batch";
 
 const RECORD = "00000000-0000-4000-8000-000000000001";
+
 const STRIPE_REPLAY_RETIRED_REASON =
   "Stored Stripe events can no longer be replayed here, because the old payment webhook that processed them was retired. Record any change with a contribution correction.";
 
@@ -16,10 +17,13 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
   it("POST /api/admin/contribution-batches refuses stripe_replay as an unknown action type and writes no batch or item row", async () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL ??= "http://127.0.0.1:54321";
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
+
     const { POST } =
       await import("../../../../../packages/api/src/admin/contribution-batches/route");
+
     const records = [{ id: RECORD, stagedGiftId: null, payload: {} }];
     const tables: string[] = [];
+
     const supabaseAdmin = {
       from(table: string) {
         tables.push(table);
@@ -63,9 +67,11 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
     const batchUpdates: Array<Record<string, unknown>> = [];
     const touched: string[] = [];
     let openItemsFailed = false;
+
     const supabaseAdmin = {
       from(table: string) {
         touched.push(table);
+
         const builder = {
           select() {
             return builder;
@@ -94,10 +100,12 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
           update(payload: Record<string, unknown>) {
             if (table === "contribution_operation_batch_items") {
               itemUpdates.push(payload);
+
               if (payload.status === "failed") openItemsFailed = true;
             } else {
               batchUpdates.push(payload);
             }
+
             return builder;
           },
           limit(): never {
@@ -122,9 +130,11 @@ describe("AL-2681 part C-2b fix round F1: a bulk Replay Stripe event is refused 
             }).then(onfulfilled);
           },
         };
+
         return builder;
       },
     };
+
     const executeContributionAction = vi.fn();
 
     const result = await processPersistedContributionBatch({

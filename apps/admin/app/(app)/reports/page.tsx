@@ -16,5 +16,6 @@ export default function Page() {
       <ReportsGivingTrend />
     </Suspense>
   );
+
   return <PageClient givingTrend={givingTrend} />;
 }

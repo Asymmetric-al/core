@@ -17,6 +17,7 @@ export const executeEvePolicyTracerSchema = z
     targetKey,
   })
   .strict();
+
 export const requestEvePolicyApprovalSchema = z
   .object({
     action: z.literal("request_approval"),
@@ -24,6 +25,7 @@ export const requestEvePolicyApprovalSchema = z
     targetKey,
   })
   .strict();
+
 export const decideEvePolicyApprovalSchema = z
   .object({
     action: z.literal("decide_approval"),
@@ -32,6 +34,7 @@ export const decideEvePolicyApprovalSchema = z
     reason: z.string().trim().min(1).max(500),
   })
   .strict();
+
 export const createEveBudgetOverrideSchema = z
   .object({
     action: z.literal("override_budget"),
@@ -60,6 +63,7 @@ export const createEveBudgetOverrideSchema = z
       0,
     "An override must increase at least one limit.",
   );
+
 export const mutateEveApprovalBudgetSchema = z.discriminatedUnion("action", [
   executeEvePolicyTracerSchema,
   requestEvePolicyApprovalSchema,

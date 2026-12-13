@@ -56,20 +56,26 @@ type DonorDonationsClient = {
 
 function parseLimit(value: string | null, fallback: number): number {
   const parsed = Number.parseInt(value ?? "", 10);
+
   if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+
   return Math.min(parsed, SQL_INT_MAX);
 }
 
 function parseOffset(value: string | null): number {
   if (value === null || value.trim() === "") return 0;
   const trimmed = value.trim();
+
   if (!/^-?\d+$/.test(trimmed)) {
     throw new ApiHttpError(400, "Invalid offset");
   }
+
   const parsed = Number(trimmed);
+
   if (!Number.isSafeInteger(parsed) || parsed < 0 || parsed > SQL_INT_MAX) {
     throw new ApiHttpError(400, "Invalid offset");
   }
+
   return parsed;
 }
 
@@ -80,6 +86,7 @@ export const GET = withOperation(
     const offset = parseOffset(searchParams.get("offset"));
 
     const rpcClient = sessionClient as unknown as DonorDonationsClient;
+
     const [donationsRes, donationPolicies, missionaryPolicies] =
       await Promise.all([
         rpcClient.rpc("donor_own_donations", {
@@ -101,10 +108,13 @@ export const GET = withOperation(
           { status: 409 },
         );
       }
+
       if (donationsRes.error.code === "42501") {
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
       }
+
       console.error("[donations] Donations query failed", donationsRes.error);
+
       return NextResponse.json(
         { error: "Failed to load donations" },
         { status: 500 },
@@ -117,6 +127,7 @@ export const GET = withOperation(
 
     const donations = rawRows.map((donation) => {
       let projectedDonation: Record<string, unknown> = donation;
+
       if (auth.assignment && donationPolicies) {
         const allowed = projectPortalRow({
           surface: "donor",
@@ -127,6 +138,7 @@ export const GET = withOperation(
           readableFields: DONOR_DONATION_FIELDS,
           row: donation,
         });
+
         projectedDonation = {
           id: donation.id,
           tenant_id: donation.tenant_id,
@@ -142,8 +154,10 @@ export const GET = withOperation(
       }
 
       let missionary: Record<string, unknown> | null = null;
+
       if (donation.missionary) {
         const rawWorker = donation.missionary;
+
         if (auth.assignment && missionaryPolicies) {
           const allowedWorker = projectPortalRow({
             surface: "donor",
@@ -154,6 +168,7 @@ export const GET = withOperation(
             readableFields: DONOR_MISSIONARY_FIELDS,
             row: rawWorker,
           });
+
           missionary = giftWorker({
             id: rawWorker.id,
             tenant_id: rawWorker.tenant_id,

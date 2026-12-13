@@ -44,10 +44,12 @@ const fallbackName = (installedName) => installedName.replace(/\.md$/u, ".mdx");
  */
 async function filesUnder(root, prefix = "", strict = false) {
   const files = [];
+
   for (const entry of await readdir(path.join(root, prefix), {
     withFileTypes: true,
   })) {
     const relative = path.posix.join(prefix, entry.name);
+
     if (entry.isDirectory())
       files.push(...(await filesUnder(root, relative, strict)));
     else if (entry.isFile()) files.push(relative);
@@ -56,6 +58,7 @@ async function filesUnder(root, prefix = "", strict = false) {
         `${path.posix.join(FALLBACK_DIRECTORY, relative)} is not a regular file; remove it and run the sync again.`,
       );
   }
+
   return files.sort();
 }
 
@@ -65,6 +68,7 @@ async function filesUnder(root, prefix = "", strict = false) {
  */
 export function resolveInstalledNextDocs(root = repoRoot) {
   let manifestPath;
+
   try {
     manifestPath = createRequire(path.join(root, "package.json")).resolve(
       "next/package.json",
@@ -72,7 +76,9 @@ export function resolveInstalledNextDocs(root = repoRoot) {
   } catch {
     return null;
   }
+
   const { version } = JSON.parse(readFileSync(manifestPath, "utf8"));
+
   return {
     version,
     docsRoot: path.join(path.dirname(manifestPath), "dist", "docs"),
@@ -94,20 +100,25 @@ export async function runNextDocsSync({
   const installed = existsSync(installedRoot)
     ? (await filesUnder(installedRoot)).filter((file) => file.endsWith(".md"))
     : [];
+
   if (installed.length === 0)
     throw new Error(
       `Installed Next.js docs not found at ${installedRoot}. Run \`bun install\` first.`,
     );
 
   const expected = new Map(installed.map((file) => [fallbackName(file), file]));
+
   const read = async (root, file) =>
     normalize(await readFile(path.join(root, file), "utf8"));
+
   const compare = async () => {
     const existing = new Set(
       existsSync(fallbackRoot) ? await filesUnder(fallbackRoot, "", true) : [],
     );
+
     const changed = [];
     const missing = [];
+
     for (const [target, source] of expected) {
       if (!existing.has(target)) missing.push(target);
       else if (
@@ -116,15 +127,20 @@ export async function runNextDocsSync({
       )
         changed.push(target);
     }
+
     const stale = [...existing].filter((file) => !expected.has(file)).sort();
+
     return { changed, missing, stale };
   };
+
   const countsOf = ({ changed, missing, stale }) =>
     `${changed.length} changed, ${missing.length} missing, ${stale.length} stale`;
+
   const driftOf = ({ changed, missing, stale }) =>
     changed.length + missing.length + stale.length;
 
   const before = await compare();
+
   if (driftOf(before) === 0)
     return {
       ok: true,
@@ -132,6 +148,7 @@ export async function runNextDocsSync({
       pages: expected.size,
       message: `${FALLBACK_DIRECTORY} matches next@${version} (${expected.size} pages).`,
     };
+
   if (!write)
     return {
       ok: false,
@@ -150,13 +167,16 @@ export async function runNextDocsSync({
   // pages emptied (deepest first) before recreating their paths. A directory
   // that still holds pages stays.
   const directories = new Set();
+
   for (const file of before.stale) {
     let dir = path.posix.dirname(file);
+
     while (dir !== ".") {
       directories.add(dir);
       dir = path.posix.dirname(dir);
     }
   }
+
   for (const dir of [...directories].sort((a, b) => b.length - a.length)) {
     try {
       await fileSystem.rmdir(path.join(fallbackRoot, dir));
@@ -164,6 +184,7 @@ export async function runNextDocsSync({
       if (!["ENOTEMPTY", "EEXIST", "ENOENT"].includes(error.code)) throw error;
     }
   }
+
   for (const target of [...before.missing, ...before.changed]) {
     const destination = path.join(fallbackRoot, target);
     await fileSystem.mkdir(path.dirname(destination), { recursive: true });
@@ -175,6 +196,7 @@ export async function runNextDocsSync({
   }
 
   const after = await compare();
+
   if (driftOf(after) > 0)
     return {
       ok: false,
@@ -182,6 +204,7 @@ export async function runNextDocsSync({
       pages: expected.size,
       message: `${FALLBACK_DIRECTORY} still does not match next@${version} after writing: ${countsOf(after)}. Check for paths that differ only in case.`,
     };
+
   return {
     ok: true,
     ...before,
@@ -192,10 +215,12 @@ export async function runNextDocsSync({
 
 async function main(argv) {
   const unknown = argv.filter((arg) => arg !== "--write" && arg !== "--check");
+
   if (unknown.length > 0)
     throw new Error(`Unknown argument: ${unknown.join(" ")}`);
 
   const installed = resolveInstalledNextDocs();
+
   if (!installed)
     throw new Error(
       "The next package is not installed. Run `bun install` first.",
@@ -207,7 +232,9 @@ async function main(argv) {
     version: installed.version,
     write: argv.includes("--write"),
   });
+
   console.log(result.message);
+
   if (!result.ok) {
     for (const [label, files] of [
       ["changed", result.changed],

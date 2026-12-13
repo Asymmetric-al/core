@@ -24,6 +24,7 @@ afterEach(() => {
 function repository(workspaces: Record<string, string[]>) {
   const root = mkdtempSync(path.join(os.tmpdir(), "oracle-run-"));
   roots.push(root);
+
   for (const [dir, oracleFiles] of Object.entries(workspaces)) {
     const files: Record<string, string> = {
       [`${dir}/package.json`]: '{ "name": "fixture" }\n',
@@ -32,12 +33,14 @@ function repository(workspaces: Record<string, string[]>) {
         oracleFiles.map((name) => [`${dir}/tests/oracles/${name}`, "\n"]),
       ),
     };
+
     for (const [file, content] of Object.entries(files)) {
       const target = path.join(root, file);
       mkdirSync(path.dirname(target), { recursive: true });
       writeFileSync(target, content);
     }
   }
+
   return root;
 }
 
@@ -208,6 +211,7 @@ describe("the run's exit status", () => {
 
   function runner(failing: string[] = []) {
     const runs: Run[] = [];
+
     const run = async (
       _root: string,
       workspace: { dir: string },
@@ -215,13 +219,16 @@ describe("the run's exit status", () => {
       passthrough: string[],
     ) => {
       runs.push({ dir: workspace.dir, seed: env.ORACLE_SEED, passthrough });
+
       return failing.includes(workspace.dir) ? 1 : 0;
     };
+
     return { runs, run };
   }
 
   const quietConsole = () => {
     vi.spyOn(console, "log").mockImplementation(() => {});
+
     return vi.spyOn(console, "error").mockImplementation(() => {});
   };
 
@@ -251,11 +258,13 @@ describe("the run's exit status", () => {
   it("runs only the workspace that was named and hands Vitest what follows --", async () => {
     quietConsole();
     const { runs, run } = runner();
+
     const status = await main(["packages/b", "--", "-t", "money"], {
       root: twoWorkspaces(),
       env: { ORACLE_SEED: "7" },
       run,
     });
+
     expect(status).toBe(0);
     expect(runs).toEqual([
       { dir: "packages/b", seed: "7", passthrough: ["-t", "money"] },
@@ -265,11 +274,13 @@ describe("the run's exit status", () => {
   it("is 1 for a path that is no oracle workspace, and runs nothing", async () => {
     const errors = quietConsole();
     const { runs, run } = runner();
+
     const status = await main(["packages/none"], {
       root: twoWorkspaces(),
       env: {},
       run,
     });
+
     expect(status).toBe(1);
     expect(runs).toEqual([]);
     expect(errors.mock.calls).toEqual([
@@ -287,10 +298,12 @@ describe("the run's exit status", () => {
   it("is 1 for a workspace with a configuration and no oracle file, and still runs the others", async () => {
     const errors = quietConsole();
     const { runs, run } = runner();
+
     const root = repository({
       "packages/a": [],
       "packages/b": ["b.oracle.ts"],
     });
+
     expect(await main([], { root, env: {}, run })).toBe(1);
     expect(runs.map((one) => one.dir)).toEqual(["packages/b"]);
     expect(errors.mock.calls).toEqual([
@@ -303,11 +316,13 @@ describe("the run's exit status", () => {
   it("does not pin a seed for an exploring run", async () => {
     quietConsole();
     const { runs, run } = runner();
+
     const status = await main(["--explore"], {
       root: twoWorkspaces(),
       env: {},
       run,
     });
+
     expect(status).toBe(0);
     expect(runs.map((one) => one.seed)).toEqual([undefined, undefined]);
   });

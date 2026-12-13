@@ -10,18 +10,23 @@ import {
 import { ProcessError } from "../../../scripts/archon-factory/pack/.shared/proc.mjs";
 
 type Reply = { code: number; stdout?: string; stderr?: string } | Error;
+
 type Call = { argv: string[]; options: Record<string, unknown> };
 
 // The Archon CLI boundary: records each invocation and answers with the
 // runProcess result shape ({code, signal, stdout, stderr}).
 function cli(...replies: Reply[]) {
   const calls: Call[] = [];
+
   const run = vi.fn(
     async (argv: string[], options: Record<string, unknown>) => {
       calls.push({ argv, options });
       const reply = replies.shift();
+
       if (!reply) throw new Error("unexpected Archon CLI call");
+
       if (reply instanceof Error) throw reply;
+
       return {
         code: reply.code,
         signal: null,
@@ -30,6 +35,7 @@ function cli(...replies: Reply[]) {
       };
     },
   );
+
   return { run, calls };
 }
 
@@ -72,6 +78,7 @@ describe("invocation", () => {
       ok({ id: "run-1", events: [] }),
       ok({ id: "run-1", events: [] }),
     );
+
     const archon = archonWith(fake);
     await archon.raw(["workflow", "get", "run-1", "--json"], undefined, {
       maxOutput: 64 * 1024 * 1024,
@@ -178,6 +185,7 @@ describe("get", () => {
       value: { v: 1, status: "active" },
       lease: { runId: "run-1", live: true },
     };
+
     const fake = cli(ok(document));
     await expect(archonWith(fake).get("core/issues/12")).resolves.toEqual(
       document,
@@ -213,9 +221,11 @@ describe("get", () => {
       code: 1,
       stderr: "h".repeat(500) + "t".repeat(2000),
     });
+
     const error = await archonWith(fake)
       .get("core/factory")
       .catch((caught: unknown) => caught);
+
     expect((error as ProcessError & { stderr: string }).stderr).toBe(
       "t".repeat(2000),
     );
@@ -376,6 +386,7 @@ describe("put", () => {
       stdout:
         '{"name":"core/issues/12","revision":5,"value":{"round":2,"status":"active","v":1}}',
     });
+
     await expect(
       archonWith(fake).put("core/issues/12", value, { ifRevision: 4 }),
     ).resolves.toMatchObject({ revision: 5 });
@@ -450,6 +461,7 @@ describe("put", () => {
       "Command timed out; termination unconfirmed; reconcile before retry",
       { terminationConfirmed: false },
     );
+
     const fake = cli(failure);
     await expect(
       archonWith(fake).put("core/issues/12", value, { ifRevision: 4 }),
@@ -545,6 +557,7 @@ describe("runStatus", () => {
     const fake = cli(
       ok({ id: RUN, status: "cancelled", workflow_name: "core-deliver" }),
     );
+
     const status = await archonWith(fake).runStatus(RUN);
     expect({ status, argv: fake.calls[0].argv }).toEqual({
       status: { id: RUN, status: "cancelled" },
@@ -582,7 +595,9 @@ describe("conditionalWrite", () => {
       revision,
       value: { n: revision },
     }));
+
     let conflicts = revisions.length - 1;
+
     return {
       get: vi.fn(async () => gets.shift()),
       put: vi.fn(
@@ -595,11 +610,13 @@ describe("conditionalWrite", () => {
             conflicts -= 1;
             throw new StateConflict("conflict", null);
           }
+
           return { name, revision: options.ifRevision + 1, value };
         },
       ),
     };
   }
+
   const plan = (document: { revision: number; value: { n: number } }) => ({
     name: "core/x",
     ifRevision: document.revision,
@@ -626,9 +643,11 @@ describe("conditionalWrite", () => {
 
   it("writes nothing for a no-op plan", async () => {
     const archon = store([1]);
+
     const result = await conditionalWrite(archon, "core/x", () => ({
       noop: true,
     }));
+
     expect({ noop: result.noop, puts: archon.put.mock.calls.length }).toEqual({
       noop: true,
       puts: 0,
@@ -719,10 +738,12 @@ describe("archonEnvironment", () => {
 
   it("returns only allow-listed names", () => {
     vi.stubEnv("SOME_UNLISTED_VARIABLE", "value");
+
     const allowed = (key: string) =>
       key.startsWith("ARCHON_") ||
       key.startsWith("XDG_") ||
       ["WORKFLOW_ID", "HOME", "PATH", "LANG", "TZ", "USER"].includes(key);
+
     expect(
       Object.keys(archonEnvironment()).filter((key) => !allowed(key)),
     ).toEqual([]);

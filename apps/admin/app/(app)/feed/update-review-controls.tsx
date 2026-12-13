@@ -45,6 +45,7 @@ const REASON_MAX = 500;
 function useSubmit() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
   const run = async (action: () => Promise<string | null>) => {
     if (pending) return false;
     setPending(true);
@@ -52,8 +53,10 @@ function useSubmit() {
     const refusal = await action();
     setPending(false);
     setError(refusal);
+
     return refusal === null;
   };
+
   return { pending, error, setError, run };
 }
 
@@ -86,6 +89,7 @@ export function ReasonDialog({
   const [reason, setReason] = useState("");
   const [blank, setBlank] = useState(false);
   const submit = useSubmit();
+
   return (
     <Dialog
       open={open}
@@ -94,6 +98,7 @@ export function ReasonDialog({
       }}
       onOpenChange={(next) => {
         if (submit.pending) return;
+
         if (next) {
           dialogVisibility(id, true);
           setReason("");
@@ -101,6 +106,7 @@ export function ReasonDialog({
           submit.setError(null);
           onOpen?.();
         }
+
         setOpen(next);
       }}
     >
@@ -122,12 +128,16 @@ export function ReasonDialog({
           noValidate
           onSubmit={(event) => {
             event.preventDefault();
+
             if (submit.pending) return;
+
             if (normalizesToNothing(reason)) {
               setBlank(true);
               field.current?.focus();
+
               return;
             }
+
             void submit
               .run(() => onSubmit(reason))
               .then((done) => {
@@ -190,12 +200,14 @@ type BoundVersion = {
 
 function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
   const { reject, held } = useModerationActions();
+
   const [bound, setBound] = useState<BoundVersion>({
     version: post.content_version,
     content: post.content,
     name,
     changed: false,
   });
+
   return (
     <ReasonDialog
       trigger="Don’t approve"
@@ -217,6 +229,7 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
           { id: post.id, content_version: bound.version, name: bound.name },
           reason,
         );
+
         if (changedTo)
           setBound({
             version: changedTo.content_version,
@@ -224,6 +237,7 @@ function RejectDialog({ post, name }: { post: ModerationPost; name: string }) {
             name: changedTo.title || authorName(changedTo.author),
             changed: true,
           });
+
         return error;
       }}
     >
@@ -252,7 +266,9 @@ export function UpdateReviewActions({
 }) {
   const { review, held } = useModerationActions();
   const approve = useSubmit();
+
   if (post.status !== "published") return null;
+
   if (post.review_state === "submitted")
     return (
       <div className="flex flex-col gap-2">
@@ -276,6 +292,7 @@ export function UpdateReviewActions({
         ) : null}
       </div>
     );
+
   if (post.review_state === "approved")
     return (
       <ReasonDialog
@@ -288,6 +305,7 @@ export function UpdateReviewActions({
         onSubmit={(reason) => review({ ...post, name }, "withdraw", reason)}
       />
     );
+
   return null;
 }
 
@@ -303,10 +321,13 @@ export function PublicationPolicyDialog({
   path?: "update" | "profile";
 }) {
   const id = useId();
+
   const label =
     path === "profile" ? "Profile publication policy" : "Publication policy";
+
   const { setPolicy, held } = useModerationActions();
   const [choice, setChoice] = useState<PublicationMode>(mode);
+
   return (
     <ReasonDialog
       trigger="Publication policy"

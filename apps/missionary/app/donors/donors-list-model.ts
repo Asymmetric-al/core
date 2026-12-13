@@ -68,22 +68,28 @@ function compareDonors(a: Donor, b: Donor, sortBy: SortOption): number {
       const dateA = a.last_gift_date
         ? parseDisplayDate(a.last_gift_date).getTime()
         : 0;
+
       const dateB = b.last_gift_date
         ? parseDisplayDate(b.last_gift_date).getTime()
         : 0;
+
       return dateA - dateB;
     }
+
     case "total_given":
       return (a.total_given || 0) - (b.total_given || 0);
     case "joined_date": {
       const joinA = a.joined_date
         ? parseDisplayDate(a.joined_date).getTime()
         : 0;
+
       const joinB = b.joined_date
         ? parseDisplayDate(b.joined_date).getTime()
         : 0;
+
       return joinA - joinB;
     }
+
     default: {
       const exhaustive: never = sortBy;
       throw new Error(`Unhandled donor sort: ${String(exhaustive)}`);
@@ -112,6 +118,7 @@ export function filterAndSortDonors(
     })
     .sort((a, b) => {
       const comparison = compareDonors(a, b, filters.sortBy);
+
       return filters.sortAsc ? comparison : -comparison;
     });
 }

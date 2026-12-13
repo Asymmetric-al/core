@@ -13,21 +13,27 @@ const MIGRATIONS = path.resolve(
 /** Columns each public table has once every forward migration has run. */
 function migratedColumns(): Map<string, Set<string>> {
   const tables = new Map<string, Set<string>>();
+
   const files = readdirSync(MIGRATIONS)
     .filter((file) => file.endsWith(".sql") && !file.startsWith("rollback_"))
     .sort();
+
   for (const file of files) {
     const sql = readFileSync(path.join(MIGRATIONS, file), "utf8")
       .replace(/--[^\n]*/g, "")
       .replace(/\$(\w*)\$[\s\S]*?\$\1\$/g, "");
+
     for (const statement of sql.split(";")) {
       const create = statement.match(
         /CREATE TABLE (?:IF NOT EXISTS )?(?:public\.)?(\w+)\s*\(([\s\S]*)\)/i,
       );
+
       if (create) {
         const columns = new Set<string>();
+
         for (const element of topLevel(create[2] ?? "")) {
           const name = element.match(/^"?(\w+)"?/)?.[1];
+
           if (
             name &&
             !/^(constraint|primary|unique|foreign|check|exclude|like)$/i.test(
@@ -36,31 +42,40 @@ function migratedColumns(): Map<string, Set<string>> {
           )
             columns.add(name);
         }
+
         tables.set(create[1]!, columns);
         continue;
       }
+
       const computed = statement.match(
         /CREATE (?:OR REPLACE )?FUNCTION (?:public\.)?(\w+)\s*\(\s*\w+\s+(?:public\.)?(\w+)\s*\)/i,
       );
+
       if (computed) {
         tables.get(computed[2]!)?.add(computed[1]!);
         continue;
       }
+
       const alter = statement.match(
         /ALTER TABLE (?:IF EXISTS )?(?:ONLY )?(?:public\.)?(\w+)\b([\s\S]*)/i,
       );
+
       if (!alter) continue;
       const columns = tables.get(alter[1]!);
+
       if (!columns) continue;
       const body = alter[2] ?? "";
+
       for (const [, name] of body.matchAll(
         /ADD COLUMN (?:IF NOT EXISTS )?"?(\w+)"?/gi,
       ))
         columns.add(name!);
+
       for (const [, name] of body.matchAll(
         /DROP COLUMN (?:IF EXISTS )?"?(\w+)"?/gi,
       ))
         columns.delete(name!);
+
       for (const [, from, to] of body.matchAll(
         /RENAME COLUMN "?(\w+)"? TO "?(\w+)"?/gi,
       )) {
@@ -69,6 +84,7 @@ function migratedColumns(): Map<string, Set<string>> {
       }
     }
   }
+
   return tables;
 }
 
@@ -77,9 +93,12 @@ function topLevel(list: string): string[] {
   const parts: string[] = [];
   let depth = 0;
   let current = "";
+
   for (const char of list) {
     if (char === "(") depth += 1;
+
     if (char === ")") depth -= 1;
+
     if (char === "," && depth === 0) {
       parts.push(current.trim());
       current = "";
@@ -87,7 +106,9 @@ function topLevel(list: string): string[] {
       current += char;
     }
   }
+
   if (current.trim()) parts.push(current.trim());
+
   return parts;
 }
 
@@ -104,6 +125,7 @@ function recordingClient(selects: Map<string, string[]>) {
     profiles: [{ id: "profile-1", tenant_id: "tenant-1" }],
     missionaries: [{ id: "missionary-1", profile_id: "profile-1" }],
   };
+
   return {
     rpc(name: string) {
       if (
@@ -111,17 +133,21 @@ function recordingClient(selects: Map<string, string[]>) {
         name === "missionary_workspace_record"
       )
         return this.from("missionaries");
+
       if (name === "missionary_own_partners") return this.from("donors");
+
       if (
         name === "missionary_own_tasks" ||
         name === "missionary_workspace_tasks"
       )
         return this.from("missionary_tasks");
+
       if (
         name === "missionary_posted_effective_lines" ||
         name === "posted_gift_effective_lines_for_tenant"
       )
         return this.from("posted_gift_effective_lines");
+
       if (name === "missionary_own_legacy_gifts") return this.from("donations");
       throw Error(`Unexpected RPC ${name}`);
     },
@@ -129,6 +155,7 @@ function recordingClient(selects: Map<string, string[]>) {
       const query = {
         select(columns: string) {
           selects.set(table, [...(selects.get(table) ?? []), columns]);
+
           return query;
         },
         eq: () => query,
@@ -143,6 +170,7 @@ function recordingClient(selects: Map<string, string[]>) {
         then: (resolve: (value: { data: unknown[]; error: null }) => unknown) =>
           resolve({ data: rows[table] ?? [], error: null }),
       };
+
       return query;
     },
   };
@@ -176,10 +204,13 @@ describe("missionary portal snapshot reads", () => {
     const migration = readdirSync(MIGRATIONS).find((name) =>
       name.endsWith("_wp4b_wave2a_portals.sql"),
     )!;
+
     const source = readFileSync(path.join(MIGRATIONS, migration), "utf8");
+
     const payload = source.match(
       /INSERT INTO public\.missionary_tasks(?: AS \w+)?\s*\(([^)]+)\)/i,
     )?.[1];
+
     expect(payload).toBeDefined();
     const keys = payload!.split(",").map((key) => key.trim());
     const columns = migratedColumns().get("missionary_tasks");

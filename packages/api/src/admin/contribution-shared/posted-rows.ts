@@ -45,9 +45,11 @@ function parseNullableString(value: unknown, field: string): string | null {
   if (value === null) {
     return null;
   }
+
   if (typeof value === "string") {
     return value;
   }
+
   throw new ApiHttpError(
     500,
     `Invalid posted contribution line field: ${field}.`,
@@ -58,6 +60,7 @@ function parsePositiveInteger(value: unknown, field: string): number {
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
     return value;
   }
+
   throw new ApiHttpError(500, `Invalid posted contribution field: ${field}.`);
 }
 
@@ -66,17 +69,22 @@ function parseNonNegativeCents(value: unknown): number {
     if (Number.isSafeInteger(value) && value >= 0) {
       return value;
     }
+
     throw new ApiHttpError(500, "Invalid posted contribution line amount.");
   }
+
   if (typeof value === "string") {
     const trimmed = value.trim();
+
     if (/^(?:0|[1-9]\d*)$/.test(trimmed)) {
       const parsed = Number(trimmed);
+
       if (Number.isSafeInteger(parsed) && parsed >= 0) {
         return parsed;
       }
     }
   }
+
   throw new ApiHttpError(500, "Invalid posted contribution line amount.");
 }
 
@@ -97,12 +105,14 @@ export function parseStaffPostedContributionRows(
     }
 
     const donationId = item.donation_id;
+
     if (!expectedSet.has(donationId)) {
       throw new ApiHttpError(
         500,
         "Unexpected donation in posted contribution rows.",
       );
     }
+
     if (rowsByDonationId.has(donationId)) {
       throw new ApiHttpError(
         500,
@@ -112,15 +122,18 @@ export function parseStaffPostedContributionRows(
 
     const parsedCorrectionState =
       sharedContributionCorrectionStateSchema.safeParse(item.correction_state);
+
     if (!parsedCorrectionState.success) {
       throw new ApiHttpError(
         500,
         "Invalid correction state in posted contribution rows.",
       );
     }
+
     const correctionState = parsedCorrectionState.data;
 
     const lineCount = parsePositiveInteger(item.line_count, "line_count");
+
     if (!Array.isArray(item.lines) || item.lines.length !== lineCount) {
       throw new ApiHttpError(
         500,
@@ -141,12 +154,14 @@ export function parseStaffPostedContributionRows(
         rawLine.line_number,
         "line_number",
       );
+
       if (seenLineNumbers.has(lineNumber)) {
         throw new ApiHttpError(
           500,
           "Duplicate line number in posted contribution rows.",
         );
       }
+
       seenLineNumbers.add(lineNumber);
 
       if (typeof rawLine.is_fee_cover !== "boolean") {
@@ -155,8 +170,10 @@ export function parseStaffPostedContributionRows(
           "Invalid fee cover flag in posted contribution rows.",
         );
       }
+
       if (rawLine.is_fee_cover) {
         feeCoverCount += 1;
+
         if (feeCoverCount > 1) {
           throw new ApiHttpError(
             500,
@@ -208,15 +225,18 @@ export async function loadStaffPostedContributionRows(
   donationIds: readonly string[],
 ): Promise<Map<string, StaffPostedContributionRow>> {
   const uniqueIds = Array.from(new Set(donationIds.filter(Boolean)));
+
   if (uniqueIds.length === 0) {
     return new Map();
   }
+
   if (uniqueIds.length > MAX_POSTED_CONTRIBUTION_ROW_BATCH) {
     throw new ApiHttpError(
       500,
       "Posted contribution row batch exceeds page limit.",
     );
   }
+
   if (!client || typeof client.rpc !== "function") {
     throw new ApiHttpError(500, "Posted contribution row reader unavailable.");
   }
@@ -225,6 +245,7 @@ export async function loadStaffPostedContributionRows(
     p_tenant_id: tenantId,
     p_donation_ids: uniqueIds,
   });
+
   if (error) {
     throw new ApiHttpError(
       500,

@@ -89,12 +89,15 @@ const DISPATCH_INPUT = {
   subject: { type: "donation_saga_outbox", id: "outbox-1" },
   idempotencyKey: "donation-saga/outbox-1",
 };
+
 const ACCEPTED = { dispatched: true, eventIds: ["evt-late"], error: null };
+
 const REFUSED = {
   dispatched: false,
   eventIds: [],
   error: "connect ECONNREFUSED",
 };
+
 const OUTCOME_COMMAND = "record_workflow_dispatch_outcome";
 const LONG_AFTER = new Date("2070-01-01T00:00:00.000Z");
 const SENT_AT = "2026-06-11T00:00:07.000Z";
@@ -102,6 +105,7 @@ const SENT_AT = "2026-06-11T00:00:07.000Z";
 async function atInstant<T>(instant: string, run: () => Promise<T>) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(instant));
+
   try {
     return await run();
   } finally {
@@ -112,22 +116,28 @@ async function atInstant<T>(instant: string, run: () => Promise<T>) {
 function ledgerTable() {
   const table = new WorkflowLedgerTable();
   table.now = "2026-06-11T00:00:00.000Z";
+
   return { table, client: table.client() };
 }
 
 function heldSend() {
   let entered!: () => void;
   let answer!: (result: typeof ACCEPTED | typeof REFUSED) => void;
+
   const started = new Promise<void>((resolve) => {
     entered = resolve;
   });
+
   const result = new Promise<typeof ACCEPTED | typeof REFUSED>((resolve) => {
     answer = resolve;
   });
+
   const dispatcher = vi.fn(async () => {
     entered();
+
     return result;
   });
+
   return { dispatcher, started, answer };
 }
 
@@ -136,17 +146,22 @@ function storageCallsAfter(table: WorkflowLedgerTable, sent: () => boolean) {
     from(name: string): unknown;
     rpc(name: string, args: unknown): unknown;
   };
+
   const calls: string[] = [];
+
   const client = {
     from: (name: string) => {
       if (sent()) calls.push("from:" + name);
+
       return inner.from(name);
     },
     rpc: (name: string, args: unknown) => {
       if (sent()) calls.push("rpc:" + name);
+
       return inner.rpc(name, args);
     },
   } as never;
+
   return { client, calls };
 }
 
@@ -169,6 +184,7 @@ function createLedgerClientMock(options: LedgerClientMockOptions) {
   const existingSingle = vi
     .fn()
     .mockResolvedValue({ data: options.existingData ?? null, error: null });
+
   const select = vi.fn().mockReturnValue({
     eq: vi.fn().mockReturnValue({
       eq: vi.fn().mockReturnValue({ single: existingSingle }),
@@ -357,6 +373,7 @@ describe("workflow dispatch ledger (#288)", () => {
 
   it("reuses the existing dispatch request for a repeated idempotency key", async () => {
     const existing = ledgerRow({ status: "failed", dispatch_attempts: 2 });
+
     const mock = createLedgerClientMock({
       upsertData: null,
       existingData: existing,
@@ -377,6 +394,7 @@ describe("workflow dispatch ledger (#288)", () => {
 
   it("records a successful immediate dispatch on the ledger row", async () => {
     const row = ledgerRow();
+
     const mock = createLedgerClientMock({
       upsertData: row,
       outcomeRow: ledgerRow({
@@ -385,6 +403,7 @@ describe("workflow dispatch ledger (#288)", () => {
         event_ids: ["evt-9"],
       }),
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["evt-9"],
@@ -434,6 +453,7 @@ describe("workflow dispatch ledger (#288)", () => {
         event_ids: ["evt-winner"],
       }),
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: false,
       eventIds: [],
@@ -455,10 +475,12 @@ describe("workflow dispatch ledger (#288)", () => {
 
   it("records a failed immediate dispatch so a later scan can recover it", async () => {
     const row = ledgerRow();
+
     const mock = createLedgerClientMock({
       upsertData: row,
       outcomeRow: ledgerRow({ status: "failed", dispatch_attempts: 1 }),
     });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: false,
       eventIds: [],
@@ -490,10 +512,12 @@ describe("workflow dispatch ledger (#288)", () => {
 
   it("does not re-send when the dispatch request was already dispatched", async () => {
     const dispatched = ledgerRow({ status: "dispatched" });
+
     const mock = createLedgerClientMock({
       upsertData: null,
       existingData: dispatched,
     });
+
     const dispatcher = vi.fn();
 
     const result = await requestWorkflowDispatch(
@@ -515,17 +539,21 @@ describe("workflow dispatch ledger (#288)", () => {
   it("counts every attempt when a send in flight is accepted after the request was refused ten times and parked (#2979)", async () => {
     const { table, client } = ledgerTable();
     const inFlight = heldSend();
+
     const first = requestWorkflowDispatch(
       { client, dispatcher: inFlight.dispatcher },
       DISPATCH_INPUT,
     );
+
     await inFlight.started;
+
     for (let refusal = 0; refusal < 10; refusal += 1) {
       await requestWorkflowDispatch(
         { client, dispatcher: async () => REFUSED },
         DISPATCH_INPUT,
       );
     }
+
     const scanSender = vi.fn();
     await runDispatchRecoveryScan(
       { client, dispatcher: scanSender },
@@ -554,10 +582,12 @@ describe("workflow dispatch ledger (#288)", () => {
   it("counts both attempts when a send in flight is refused after another refusal was recorded", async () => {
     const { table, client } = ledgerTable();
     const inFlight = heldSend();
+
     const first = requestWorkflowDispatch(
       { client, dispatcher: inFlight.dispatcher },
       DISPATCH_INPUT,
     );
+
     await inFlight.started;
     await requestWorkflowDispatch(
       { client, dispatcher: async () => REFUSED },
@@ -587,11 +617,14 @@ describe("workflow dispatch ledger (#288)", () => {
     async (_own, answer) => {
       const { table, client } = ledgerTable();
       const inFlight = heldSend();
+
       const first = requestWorkflowDispatch(
         { client, dispatcher: inFlight.dispatcher },
         DISPATCH_INPUT,
       );
+
       await inFlight.started;
+
       const other = await requestWorkflowDispatch(
         {
           client,
@@ -603,6 +636,7 @@ describe("workflow dispatch ledger (#288)", () => {
         },
         DISPATCH_INPUT,
       );
+
       expect(other.outcome).toBe("dispatched");
 
       inFlight.answer(answer);
@@ -638,6 +672,7 @@ describe("workflow dispatch ledger (#288)", () => {
         if (landed < 6 && table.refusedElsewhere(table.rows[0]!.id, 1, false))
           landed += 1;
       };
+
       const dispatcher = vi.fn(async () => answer);
 
       const result = await requestWorkflowDispatch(
@@ -670,7 +705,9 @@ describe("workflow dispatch ledger (#288)", () => {
       { client, dispatcher: async () => REFUSED },
       DISPATCH_INPUT,
     );
+
     table.beforeWrite = null;
+
     for (; others > 0; others -= 1) table.refusedElsewhere(id, 1, false);
 
     expect(result.outcome).toBe("failed");
@@ -680,10 +717,12 @@ describe("workflow dispatch ledger (#288)", () => {
       dispatch_attempts: 10,
     });
     const eleventh = vi.fn(async () => ACCEPTED);
+
     const scan = await runDispatchRecoveryScan(
       { client, dispatcher: eleventh },
       { now: LONG_AFTER },
     );
+
     expect(eleventh).not.toHaveBeenCalled();
     expect(scan).toMatchObject({ dispatched: 0, deadLettered: 1 });
     expect(table.rows[0]).toMatchObject({
@@ -699,10 +738,12 @@ describe("workflow dispatch ledger (#288)", () => {
     "counts a send that was %s on the stored count, not on the count the sender read",
     async (_own, answer, status, attempts) => {
       const { table, client } = ledgerTable();
+
       const { request } = await createOrReuseDispatchRequest(
         client,
         DISPATCH_INPUT,
       );
+
       table.refusedElsewhere(table.rows[0]!.id, 3, false);
       expect(request.dispatchAttempts).toBe(0);
 
@@ -729,8 +770,10 @@ describe("workflow dispatch ledger (#288)", () => {
       const { table } = ledgerTable();
       let sent = false;
       const { client, calls } = storageCallsAfter(table, () => sent);
+
       const dispatcher = vi.fn(async () => {
         sent = true;
+
         return answer;
       });
 
@@ -800,6 +843,7 @@ describe("workflow dispatch ledger (#288)", () => {
         });
         table.beforeWrite = null;
       };
+
       const dispatcher = vi.fn(async () => answer);
 
       const result = await requestWorkflowDispatch(
@@ -825,6 +869,7 @@ describe("workflow dispatch ledger (#288)", () => {
       table.refusedElsewhere(table.rows[0]!.id, 1, true);
       table.beforeWrite = null;
     };
+
     const dispatcher = vi.fn(async () => REFUSED);
 
     const result = await requestWorkflowDispatch(
@@ -849,6 +894,7 @@ describe("workflow dispatch ledger (#288)", () => {
       table.refusedElsewhere(table.rows[0]!.id, 1, true);
       table.beforeWrite = null;
     };
+
     const dispatcher = vi.fn(async () => ACCEPTED);
 
     const result = await requestWorkflowDispatch(
@@ -883,6 +929,7 @@ describe("workflow dispatch ledger (#288)", () => {
         });
         table.beforeWrite = null;
       };
+
       const dispatcher = vi.fn(async () => answer);
 
       const result = await requestWorkflowDispatch(
@@ -910,8 +957,10 @@ describe("workflow dispatch ledger (#288)", () => {
     "surfaces a failed outcome command after %s send and leaves the request for the scan",
     async (_send, sent) => {
       const { table, client } = ledgerTable();
+
       const dispatcher = vi.fn(async () => {
         table.fault = "update";
+
         return sent;
       });
 
@@ -929,10 +978,12 @@ describe("workflow dispatch ledger (#288)", () => {
         dispatch_attempts: 0,
       });
       const scanSender = vi.fn(async () => ACCEPTED);
+
       const scan = await runDispatchRecoveryScan(
         { client, dispatcher: scanSender },
         { now: LONG_AFTER },
       );
+
       expect(scan.dispatched).toBe(1);
       expect(table.rows[0]).toMatchObject({
         status: "dispatched",
@@ -972,10 +1023,12 @@ describe("workflow dispatch ledger (#288)", () => {
 
   it("refuses dispatch when the envelope would carry sensitive context", async () => {
     const row = ledgerRow();
+
     const mock = createLedgerClientMock({
       upsertData: row,
       outcomeRow: ledgerRow({ status: "failed", dispatch_attempts: 1 }),
     });
+
     const dispatcher = vi.fn();
 
     const result = await requestWorkflowDispatch(
@@ -1031,12 +1084,14 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
             error: null,
           };
         }
+
         if (name === "release_workflow_work_claim") {
           return {
             data: { released: true, tenant_id: currentRow.tenant_id },
             error: null,
           };
         }
+
         if (name === OUTCOME_COMMAND) {
           if (args.p_request_id !== currentRow.id) {
             return {
@@ -1047,11 +1102,14 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
               error: null,
             };
           }
+
           const dispatched = Boolean(args.p_dispatched);
+
           const writable =
             currentRow.status === "pending" ||
             currentRow.status === "failed" ||
             (dispatched && currentRow.status === "dead_letter");
+
           if (!writable) {
             return {
               data: {
@@ -1062,10 +1120,13 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
               error: null,
             };
           }
+
           const attemptAlreadyCounted = Boolean(args.p_attempt_already_counted);
+
           const attempts = attemptAlreadyCounted
             ? currentRow.dispatch_attempts
             : currentRow.dispatch_attempts + 1;
+
           const nowIso = new Date().toISOString();
           currentRow = dispatched
             ? {
@@ -1102,6 +1163,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                 ).toISOString(),
                 updated_at: nowIso,
               };
+
           return {
             data: {
               outcome: "recorded",
@@ -1111,45 +1173,55 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
             error: null,
           };
         }
+
         return { data: null, error: { message: `unexpected rpc ${name}` } };
       },
     );
 
     const from = vi.fn((table: string) => {
       queriedTables.push(table);
+
       if (table === "workflow_dispatch_requests") {
         return {
           select: () => {
             const filters: Array<[string, unknown]> = [];
+
             const chain = {
               eq: (col: string, val: unknown) => {
                 filters.push([col, val]);
+
                 return chain;
               },
               single: async () => {
                 if (options.rereadAnswer) return options.rereadAnswer;
+
                 const matches = filters.every(
                   ([col, val]) =>
                     (currentRow as unknown as Record<string, unknown>)[col] ===
                     val,
                 );
+
                 return matches
                   ? { data: { ...currentRow }, error: null }
                   : { data: null, error: { message: "missing row" } };
               },
             };
+
             return chain;
           },
           update: (patch: Partial<WorkflowDispatchRequestRow>) => {
             const eqFilters: Array<[string, unknown]> = [];
             let inFilter: [string, unknown[]] | null = null;
+
             const chain = {
               eq: (col: string, val: unknown) => {
                 eqFilters.push([col, val]);
+
                 return chain;
               },
               in: (col: string, vals: unknown[]) => {
                 inFilter = [col, vals];
+
                 return chain;
               },
               select: () => ({
@@ -1158,30 +1230,39 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                     string,
                     unknown
                   >;
+
                   const eqMatches = eqFilters.every(
                     ([col, val]) => rowRecord[col] === val,
                   );
+
                   const inMatches =
                     !inFilter || inFilter[1].includes(rowRecord[inFilter[0]]);
+
                   if (!eqMatches || !inMatches) {
                     return { data: null, error: null };
                   }
+
                   currentRow = { ...currentRow, ...patch };
+
                   return { data: { ...currentRow }, error: null };
                 },
               }),
             };
+
             return chain;
           },
         };
       }
+
       if (table === "email_inbound_messages") {
         return {
           select: () => {
             const filters: Array<[string, unknown]> = [];
+
             const chain = {
               eq: (col: string, val: unknown) => {
                 filters.push([col, val]);
+
                 return chain;
               },
               maybeSingle: async () => {
@@ -1193,13 +1274,16 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
                         val,
                     ),
                   ) ?? null;
+
                 return { data: found, error: null };
               },
             };
+
             return chain;
           },
         };
       }
+
       throw new Error(`unexpected table ${table}`);
     });
 
@@ -1221,7 +1305,9 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       status: "pending",
       dispatch_attempts: 0,
     });
+
     const fake = createClaimLedgerClient({ storedRow });
+
     const dispatcher = vi.fn().mockResolvedValue({
       dispatched: true,
       eventIds: ["evt-invite-1"],
@@ -1266,12 +1352,14 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       status: "pending",
       dispatch_attempts: 0,
     });
+
     const storedDispatched = ledgerRow({
       ...stalePending,
       status: "dispatched",
       dispatch_attempts: 1,
       event_ids: ["evt-earlier"],
     });
+
     const fake = createClaimLedgerClient({ storedRow: storedDispatched });
     const dispatcher = vi.fn();
 
@@ -1310,6 +1398,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
         status: "pending",
         dispatch_attempts: 0,
       });
+
       const fake = createClaimLedgerClient({ storedRow, rereadAnswer: answer });
       const dispatcher = vi.fn();
 
@@ -1341,6 +1430,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       status: "pending",
       dispatch_attempts: 0,
     });
+
     const fake = createClaimLedgerClient({
       storedRow,
       inboundMessages: [
@@ -1351,6 +1441,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
         },
       ],
     });
+
     const dispatcher = vi.fn();
 
     const result = await dispatchWithWorkClaim(
@@ -1386,8 +1477,10 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     const dispatcher = vi.fn(async () => REFUSED);
 
     vi.useFakeTimers({ toFake: ["Date"] });
+
     try {
       let currentMs = baseMs;
+
       for (let attempt = 1; attempt <= 10; attempt += 1) {
         vi.setSystemTime(currentMs);
         table.now = new Date(currentMs).toISOString();
@@ -1414,6 +1507,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
 
       vi.setSystemTime(currentMs);
       table.now = new Date(currentMs).toISOString();
+
       const parked = await runDispatchRecoveryScan(
         { client, dispatcher },
         { now: new Date(currentMs) },
@@ -1437,6 +1531,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
   it("keeps the inbound-resume start fence against concurrent dispatch and counts an accepted send once", async () => {
     const { table, client } = ledgerTable();
     table.autoOwnInbound = true;
+
     const seeded = table.seedStored({
       tenantId: TENANT_ID,
       productArea: "email",
@@ -1445,6 +1540,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       idempotencyKey: `inbound-email-resume/${INBOUND_ID}/2`,
       context: {},
     });
+
     const blockedDispatcher = vi.fn(async () => ACCEPTED);
     table.beforeWrite = () => {
       table.beforeWrite = null;
@@ -1462,6 +1558,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
 
     table.rows[0]!.dispatch_attempts = 0;
     const acceptedDispatcher = vi.fn(async () => ACCEPTED);
+
     const delivered = await dispatchWithWorkClaim(
       { client, dispatcher: acceptedDispatcher },
       mapWorkflowDispatchRequestRow(seeded as WorkflowDispatchRequestRow),
@@ -1489,6 +1586,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
     "names the $names request when $step fails and the claim release fails too",
     async ({ fault, names }) => {
       const { table, client } = ledgerTable();
+
       const earlier = table.seedStored({
         tenantId: TENANT_ID,
         productArea: "donations",
@@ -1497,6 +1595,7 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
         idempotencyKey: "donation-saga/outbox-1",
         context: {},
       });
+
       table.failedReleaseTenants.add(TENANT_ID);
       table.fault = fault;
       const dispatcher = vi.fn(async () => ACCEPTED);
@@ -1509,9 +1608,11 @@ describe("dispatchWithWorkClaim reread and inbound ownership guard", () => {
       );
 
       await expect(handoff).rejects.toBeInstanceOf(HandoffAndReleaseError);
+
       const prepared = table.rows.find(
         (row) => row.idempotency_key === "donation-saga/outbox-1/resume",
       );
+
       expect(Boolean(prepared)).toBe(names === "prepared");
       await expect(handoff).rejects.toHaveProperty(
         "requestId",

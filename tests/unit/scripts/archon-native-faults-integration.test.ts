@@ -59,6 +59,7 @@ describe("native adapter settlement integration seam", () => {
 
   it("does not replace a stored held observation with a fresh clear observation", () => {
     const stored = { ...faultReport(), action: "code-failure" };
+
     const fresh = classifyNativeFaults({
       runId: RUN_ID,
       detail: { id: RUN_ID, status: "running", metadata: {}, events: [] },
@@ -108,6 +109,7 @@ describe("native adapter settlement integration seam", () => {
       nodes: [{ node_id: "publish", state: "failed" }],
       nativeFaults: faultReport("publish", { failure_kind: "exec_failed" }),
     });
+
     expect(decision.blocker.recovery).toMatch(/external readback/);
     expect(decision.blocker.recovery).toMatch(
       /did not publish.*feedback stage/s,
@@ -127,6 +129,7 @@ describe("native adapter settlement integration seam", () => {
         { nodeId: "micaiah", providerClass: "quota_exhausted", resetAt },
       ],
     });
+
     const decide = (stored: unknown, fresh: unknown) =>
       decideRound({
         ledger: {},
@@ -140,6 +143,7 @@ describe("native adapter settlement integration seam", () => {
         quota("2026-11-16T15:00:00.000Z"),
         quota("2026-11-23T15:00:00.000Z"),
       );
+
       expect(decision.nativeFaults.faults[0].resetAt).toBe(
         "2026-11-23T15:00:00.000Z",
       );
@@ -151,6 +155,7 @@ describe("native adapter settlement integration seam", () => {
         action: "owner-action",
         reason: "provider-auth",
       });
+
       expect(decision).toMatchObject({
         outcome: "owner-action",
         nativeFaults: { action: "owner-action", reason: "provider-auth" },
@@ -172,6 +177,7 @@ describe("native adapter settlement integration seam", () => {
           nodes: [{ node_id: nodeId, state: "failed" }],
           nativeFaults: faultReport(nodeId, { failure_kind: "exec_failed" }),
         });
+
         expect(decision).toMatchObject({
           outcome: "reconcile",
           nativeFaults: {
@@ -200,6 +206,7 @@ describe("native adapter settlement integration seam", () => {
         action: "owner-action",
         reason: "provider-auth",
       };
+
       expect(
         decide(person, quota("2026-11-23T15:00:00.000Z")).nativeFaults,
       ).toEqual(person);

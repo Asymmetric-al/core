@@ -7,7 +7,9 @@ import RouteError from "../../../../apps/admin/app/(app)/error";
 import RouteNotFound from "../../../../apps/admin/app/(app)/not-found";
 
 const { captureException } = vi.hoisted(() => ({ captureException: vi.fn() }));
+
 vi.mock("@sentry/nextjs", () => ({ captureException }));
+
 afterEach(cleanup);
 
 describe("in-shell route recovery", () => {
@@ -15,6 +17,7 @@ describe("in-shell route recovery", () => {
     const error = Object.assign(new Error("private database detail"), {
       digest: "ref-123",
     });
+
     const retry = vi.fn();
     render(<RouteError error={error} retry={retry} />);
     expect(captureException).toHaveBeenCalledWith(error);

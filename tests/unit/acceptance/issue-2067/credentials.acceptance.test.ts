@@ -48,6 +48,7 @@ import { InMemoryDocumentCutoverProofStore } from "../../../../packages/api/src/
 vi.mock("@supabase/supabase-js", async (importOriginal) =>
   (await import("./fake-supabase")).mockSupabaseModule(await importOriginal()),
 );
+
 vi.mock("pg", async () => (await import("./fake-postgres")).mockPgModule());
 
 afterEach(() => {
@@ -63,11 +64,13 @@ async function goWithEnv(env: Record<string, string>) {
   const marker = proofRunMarker();
   const before = listProofFiles();
   const store = new InMemoryDocumentCutoverProofStore();
+
   const result = await runCommand({
     argv: decisionArgs("go", allowlistedOwner(), markedStatement(marker)),
     env,
     store,
   });
+
   return {
     result,
     output: `${result.stdout}\n${result.stderr}`,

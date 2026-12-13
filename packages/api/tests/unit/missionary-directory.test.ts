@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("../../src/shared/with-operation", () => ({
   withOperation: (handler: unknown) => handler,
 }));
+
 import { GET } from "../../src/admin/missionary-directory";
 
 const handler = GET as unknown as (ctx: {
@@ -37,6 +38,7 @@ describe("admin missionary directory context", () => {
       ],
       error: null,
     });
+
     const response = await handler({
       sessionClient: { rpc },
       auth: { tenantId: "t1", role: "staff" },
@@ -44,6 +46,7 @@ describe("admin missionary directory context", () => {
         "https://example.com/api/admin/missionaries?offset=10&limit=20",
       ),
     });
+
     expect(rpc).toHaveBeenCalledWith("admin_missionary_directory_rows", {
       p_limit: 20,
       p_offset: 10,
@@ -74,11 +77,13 @@ describe("admin missionary directory context", () => {
       data: null,
       error: { message: "Lookup failed" },
     });
+
     const response = await handler({
       sessionClient: { rpc },
       auth: { tenantId: "t1", role: "staff" },
       request: new NextRequest("https://example.com/api/admin/missionaries"),
     });
+
     expect(rpc).toHaveBeenCalledWith("admin_missionary_directory_rows", {
       p_limit: 50,
       p_offset: 0,

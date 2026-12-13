@@ -47,6 +47,7 @@ async function acceptedDestination() {
   await waitFor(() => expect(window.location.hash).toBe(""));
   fireEvent.click(screen.getByRole("button", { name: /accept invitation/i }));
   await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+
   return navigate.mock.calls[0]![0] as string;
 }
 

@@ -33,6 +33,7 @@ function Page({
   loaded?: ReactNode;
 }) {
   const retryButton = useRef<HTMLButtonElement>(null);
+
   const retry = useLoadRetry({
     error: load.error,
     loading: load.loading,
@@ -40,6 +41,7 @@ function Page({
     landing,
     retryRef: withRetryRef ? retryButton : undefined,
   });
+
   return (
     <main>
       <h1>Partners</h1>
@@ -67,10 +69,12 @@ function Page({
 function deferred<T>() {
   let resolve!: (value: T) => void;
   let reject!: (reason: unknown) => void;
+
   const promise = new Promise<T>((settle, fail) => {
     resolve = settle;
     reject = fail;
   });
+
   return { promise, resolve, reject };
 }
 
@@ -82,13 +86,16 @@ afterEach(() => {
 
 const heading = () =>
   screen.getByRole("heading", { level: 1, name: "Partners" });
+
 const elsewhere = () => screen.getByRole("button", { name: "Elsewhere" });
 
 function failToLoad(page: ReactNode, { focus = true } = {}) {
   load.error = "Offline";
   const view = render(page);
   const button = screen.getByRole("button", { name: "Try again" });
+
   if (focus) act(() => button.focus());
+
   return { view, button, alert: screen.getByRole("alert") };
 }
 
@@ -117,9 +124,11 @@ it("keeps the failure view and its busy Try again up while a retry runs, and ign
 
 it("counts a retry that fails again, so its alert is new, and leaves focus on Try again", async () => {
   const pending = deferred<unknown>();
+
   const { button, alert } = failToLoad(
     <Page onRetry={() => pending.promise} />,
   );
+
   fireEvent.click(button);
 
   load.error = "Still offline";
@@ -132,11 +141,13 @@ it("counts a retry that fails again, so its alert is new, and leaves focus on Tr
 
 it("puts lost focus back on Try again after a retry that fails again, given its ref", async () => {
   const pending = deferred<unknown>();
+
   // A tap on Safari does not focus the button.
   const { button } = failToLoad(
     <Page withRetryRef onRetry={() => pending.promise} />,
     { focus: false },
   );
+
   fireEvent.click(button);
   expect(document.activeElement).toBe(document.body);
 
@@ -147,10 +158,12 @@ it("puts lost focus back on Try again after a retry that fails again, given its 
 
 it("leaves lost focus alone after a retry that fails again without a ref to Try again", async () => {
   const pending = deferred<unknown>();
+
   const { button, alert } = failToLoad(
     <Page onRetry={() => pending.promise} />,
     { focus: false },
   );
+
   fireEvent.click(button);
 
   await act(async () => pending.resolve({ isError: true }));
@@ -175,10 +188,12 @@ it("moves focus from Try again to the landing once a retry works", async () => {
 it("moves lost focus to the landing, found from the pressed Try again, once a retry works", async () => {
   const pending = deferred<unknown>();
   const landing = vi.fn<Landing>(pageHeading);
+
   const { button } = failToLoad(
     <Page landing={landing} onRetry={() => pending.promise} />,
     { focus: false },
   );
+
   fireEvent.click(button);
 
   load.error = null;
@@ -249,11 +264,13 @@ it("leaves focus elsewhere, or nowhere, where it is when the load recovers on it
 it("tries to land again after later renders while there is nowhere to land and focus is still lost", () => {
   const landing: Landing = () =>
     document.querySelector<HTMLElement>("[data-landing]");
+
   const loaded = (
     <h2 data-landing tabIndex={-1}>
       Partner list
     </h2>
   );
+
   const { view } = failToLoad(<Page landing={landing} loaded={loaded} />);
 
   // The load starts over, with no heading to land on until it finishes.
@@ -295,21 +312,26 @@ it("stops waiting to land once focus is put somewhere", () => {
 // renders without anywhere to land; returns a render that adds the landing.
 async function tapRetryThatWorksBeforeALanding() {
   const pending = deferred<unknown>();
+
   const landing: Landing = () =>
     document.querySelector<HTMLElement>("[data-landing]");
+
   const page = (loaded: ReactNode) => (
     <Page landing={landing} loaded={loaded} onRetry={() => pending.promise} />
   );
+
   // A tap on Safari does not focus the button.
   const { view, button } = failToLoad(page(<p>Loading details</p>), {
     focus: false,
   });
+
   fireEvent.click(button);
 
   load.error = null;
   await act(async () => pending.resolve({ isError: false }));
   expect(button.isConnected).toBe(false);
   expect(document.activeElement).toBe(document.body);
+
   return () =>
     view.rerender(
       page(
@@ -367,6 +389,7 @@ it("counts an error that is still there a task after the retry settles as a fail
   const { button, alert } = failToLoad(
     <Page onRetry={() => Promise.resolve()} />,
   );
+
   fireEvent.click(button);
   await waitFor(() => expect(button.textContent).toBe("Try again"));
   expect(screen.getByRole("alert")).not.toBe(alert);
@@ -379,6 +402,7 @@ it("waits a task for a result that says the retry worked while the error still s
     Promise.resolve({ isError: false }).finally(() =>
       setTimeout(() => (load.error = null)),
     );
+
   const { button } = failToLoad(<Page onRetry={onRetry} />);
   fireEvent.click(button);
   await act(async () => {});
@@ -394,6 +418,7 @@ it("reads a query collection's list of results, and a rejection, as the retry's 
       onRetry={() => Promise.resolve([{ isError: false }, { isError: true }])}
     />,
   );
+
   fireEvent.click(button);
   await act(async () => {});
   expect(button.textContent).toBe("Try again");
@@ -401,18 +426,22 @@ it("reads a query collection's list of results, and a rejection, as the retry's 
   expect(second).not.toBe(alert);
 
   cleanup();
+
   const failed = failToLoad(
     <Page onRetry={() => Promise.reject(new Error("Offline"))} />,
   );
+
   fireEvent.click(failed.button);
   await act(async () => {});
   expect(failed.button.textContent).toBe("Try again");
   expect(screen.getByRole("alert")).not.toBe(failed.alert);
 
   cleanup();
+
   const worked = failToLoad(
     <Page onRetry={() => Promise.resolve([{ isError: false }])} />,
   );
+
   fireEvent.click(worked.button);
   load.error = null;
   await act(async () => {});
@@ -433,6 +462,7 @@ function FailedFlagPage({
     onRetry,
     landing: pageHeading,
   });
+
   return (
     <main>
       <h1>Partners</h1>
@@ -469,9 +499,11 @@ it("takes false for no failure, so a page can pass whether its load failed", () 
 
 it("lands from the element the failure view was removed from, or from the pressed Try again", async () => {
   const panel = () => screen.getByRole("tabpanel", { name: "Partner list" });
+
   const landing = vi.fn<Landing>(
     (from) => from?.closest<HTMLElement>('[role="tabpanel"]') ?? null,
   );
+
   const { view } = failToLoad(<Page landing={landing} />);
   load.error = null;
   view.rerender(<Page landing={landing} />);
@@ -479,12 +511,14 @@ it("lands from the element the failure view was removed from, or from the presse
   expect(document.activeElement).toBe(panel());
 
   cleanup();
+
   const pressed = failToLoad(
     <Page
       landing={landing}
       onRetry={() => Promise.resolve({ isError: false })}
     />,
   );
+
   fireEvent.click(pressed.button);
   load.error = null;
   await act(async () => {});
@@ -499,6 +533,7 @@ function ReplacedPage() {
     onRetry: undefined,
     landing: pageHeading,
   });
+
   return (
     <main>
       <h1>Partners</h1>

@@ -23,12 +23,14 @@ vi.mock("node:fs", async (original) => ({
   mkdirSync: vi.fn(),
   writeFileSync: vi.fn(),
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/storage-policy.mjs",
   () => ({
     checkFactoryStorage: (...args: unknown[]) => state.guard(...args),
   }),
 );
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
   openRound: () => state.round,
   input: () => null,
@@ -49,10 +51,12 @@ vi.mock("../../../scripts/archon-factory/pack/.shared/round.mjs", () => ({
     state.output = output;
   },
 }));
+
 vi.mock("../../../scripts/archon-factory/pack/.shared/github.mjs", () => ({
   createGitHub: () => state.github,
   githubToken: async () => "fixture-token",
 }));
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/git.mjs",
   async (original) => ({
@@ -62,6 +66,7 @@ vi.mock(
     remoteHead: (...args: unknown[]) => state.remoteHead(...args),
   }),
 );
+
 vi.mock(
   "../../../scripts/archon-factory/pack/.shared/readiness.mjs",
   async (original) => ({
@@ -73,12 +78,14 @@ vi.mock(
 const HEAD = "a".repeat(40);
 const EXIT = new Error("readiness fixture exited");
 const WRITER = new Error("base writer reached");
+
 const refused = (code = "STORAGE_PROBE_FAILED") => ({
   ok: false,
   code,
   role: "effective-artifacts",
   targetIndex: 16,
 });
+
 const ready = () => ({ ok: true, code: "STORAGE_READY" });
 
 beforeEach(() => {
@@ -88,10 +95,12 @@ beforeEach(() => {
   state.output = null;
   state.guard.mockImplementation(async () => {
     state.events.push("storage");
+
     return ready();
   });
   state.run.mockImplementation(async () => {
     state.events.push("pre-push");
+
     return {
       status: "passed",
       exitCode: 0,
@@ -102,10 +111,12 @@ beforeEach(() => {
   });
   state.publish.mockImplementation(async () => {
     state.events.push("host-push");
+
     return { code: 0, stderr: "" };
   });
   state.remoteHead.mockResolvedValue(HEAD);
   state.decide.mockReturnValue({ verdict: "MERGE", reasons: [] });
+
   const value = createAssignment({
     issue: 12,
     assignmentId: "a12",
@@ -116,6 +127,7 @@ beforeEach(() => {
     endState: "MERGED",
     now: "2026-11-12T00:00:00Z",
   });
+
   Object.assign(value, {
     status: "active",
     run: { id: "round-12" },
@@ -125,6 +137,7 @@ beforeEach(() => {
     pr: { number: 99, head: HEAD },
   });
   state.document = { revision: 1, lease: { runId: "round-12" }, value };
+
   const pr = {
     title: "Fixture",
     head: { sha: HEAD },
@@ -133,6 +146,7 @@ beforeEach(() => {
     mergeable: true,
     mergeable_state: "clean",
   };
+
   state.github = {
     pull: vi.fn(async () => structuredClone(pr)),
     reviewThreads: vi.fn(async () => []),
@@ -149,6 +163,7 @@ beforeEach(() => {
         merge_commit_sha: "d".repeat(40),
         merged_at: "2026-11-12T00:00:01Z",
       });
+
       return { merged: true, sha: "d".repeat(40) };
     }),
     compare: vi.fn(async () => ({ status: "ahead" })),
@@ -188,13 +203,16 @@ beforeEach(() => {
     throw EXIT;
   });
 });
+
 afterEach(() => vi.restoreAllMocks());
 
 const publish = async (branch = "factory/12-fixture") => {
   const { publishCandidate } =
     await import("../../../scripts/archon-factory/pack/.shared/publication.mjs");
+
   return publishCandidate(state.round, { branch, candidate: HEAD });
 };
+
 const readiness = () =>
   import("../../../scripts/archon-factory/pack/deliver/scripts/readiness.ts");
 
@@ -253,6 +271,7 @@ describe("fresh storage on the actual publication caller", () => {
 
   it("awaits the final re-probe then performs the existing verified outbox publication", async () => {
     let release: (value: unknown) => void = () => {};
+
     state.guard.mockResolvedValueOnce(ready()).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
@@ -301,6 +320,7 @@ describe("storage immediately before readiness writer effects", () => {
     });
     state.run.mockRejectedValue(WRITER);
     let release: (value: unknown) => void = () => {};
+
     state.guard.mockImplementation(
       () =>
         new Promise((resolve) => {

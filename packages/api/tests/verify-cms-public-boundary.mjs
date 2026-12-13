@@ -16,11 +16,14 @@ import { fileURLToPath } from "node:url";
 const apiDir = path.dirname(
   fileURLToPath(new URL("../package.json", import.meta.url)),
 );
+
 const repoDir = path.resolve(apiDir, "../..");
+
 const fixtureDir = path.join(
   apiDir,
   "tests/fixtures/cms-public-client-boundary",
 );
+
 const buildDir = mkdtempSync(path.join(fixtureDir, ".next-boundary-"));
 
 try {
@@ -41,6 +44,7 @@ try {
       timeout: 120_000,
     },
   );
+
   const output = `${build.stdout ?? ""}\n${build.stderr ?? ""}`;
 
   assert.equal(
@@ -63,6 +67,7 @@ try {
 }
 
 const adminFixtureImport = "../../../../../apps/admin/lib/admin-access";
+
 assert.ok(
   existsSync(
     path.resolve(apiDir, "src/cms/public", adminFixtureImport + ".ts"),
@@ -71,12 +76,14 @@ assert.ok(
 );
 
 const lintDir = mkdtempSync(path.join(tmpdir(), "cms-public-boundary-lint-"));
+
 try {
   symlinkSync(
     path.join(repoDir, "node_modules"),
     path.join(lintDir, "node_modules"),
     "junction",
   );
+
   for (const file of [
     "oxlint.config.mts",
     "tooling/quality/lint.mts",
@@ -95,8 +102,10 @@ try {
     mkdirSync(path.dirname(path.join(lintDir, file)), { recursive: true });
     copyFileSync(path.join(repoDir, file), path.join(lintDir, file));
   }
+
   const probeRelative =
     "packages/api/src/cms/public/forbidden-import-fixture.mjs";
+
   const probePath = path.join(lintDir, probeRelative);
   mkdirSync(path.dirname(probePath), { recursive: true });
   writeFileSync(
@@ -120,6 +129,7 @@ try {
       timeout: 120_000,
     },
   );
+
   assert.equal(lint.error, undefined, `Oxlint could not run: ${lint.error}`);
   assert.equal(
     lint.status,
@@ -127,9 +137,11 @@ try {
     `Expected Oxlint exit 1, got ${lint.status}: ${lint.stderr}`,
   );
   const report = JSON.parse(lint.stdout);
+
   const restricted = report.diagnostics.filter(
     (diagnostic) => diagnostic.code === "eslint(no-restricted-imports)",
   );
+
   const text = (message) => `${message.message} ${message.help ?? ""}`;
   assert.ok(
     restricted.some((message) =>

@@ -8,12 +8,15 @@ type Doc = Record<string, unknown> & { id: string };
 
 export function requireEditingActor(req: PayloadRequest): CmsActor {
   const actor = readEditingActor(req);
+
   if (!actor) throw new Forbidden(req.t);
+
   return actor;
 }
 
 function withTenant(actor: CmsActor, where?: Where): Where {
   const tenant: Where = { tenant: { equals: actor.tenantId } };
+
   return where ? { and: [where, tenant] } : tenant;
 }
 
@@ -34,6 +37,7 @@ export async function actorFind(
   },
 ): Promise<Doc[]> {
   const actor = requireEditingActor(req);
+
   const { docs } = await req.payload.find({
     collection,
     depth,
@@ -45,6 +49,7 @@ export async function actorFind(
     user: req.user,
     where: withTenant(actor, where),
   });
+
   return docs as unknown as Doc[];
 }
 
@@ -53,6 +58,7 @@ export async function actorFindOne(
   options: { collection: CollectionSlug; where: Where; draft?: boolean },
 ): Promise<Doc | null> {
   const [doc] = await actorFind(req, { ...options, limit: 1 });
+
   return doc ?? null;
 }
 
@@ -69,6 +75,7 @@ export async function actorCreate(
   },
 ): Promise<Doc> {
   requireEditingActor(req);
+
   return (await req.payload.create({
     collection,
     data,
@@ -99,7 +106,9 @@ export async function actorUpdate(
     draft,
     where: { id: { equals: id } },
   });
+
   if (!existing) throw new Forbidden(req.t);
+
   return (await req.payload.update({
     id,
     collection,
@@ -120,6 +129,7 @@ export async function actorDelete(
     collection,
     where: { id: { equals: id } },
   });
+
   if (!existing) throw new Forbidden(req.t);
   await req.payload.delete({
     id,

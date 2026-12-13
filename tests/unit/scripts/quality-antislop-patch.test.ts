@@ -21,16 +21,21 @@ const patchPath = "tooling/quality/patches/ultracite@8.3.2.patch";
 const pluginPath = "config/oxlint/anti-slop/plugin.mjs";
 const installed = join(root, "node_modules/ultracite", pluginPath);
 const oxlint = join(root, "node_modules/oxlint/bin/oxlint");
+
 const pristineHash =
   "9bfb19ea9e86908fdf930103d3f1ee0825e0e0eabdf016ac54bc96ab871884c4";
+
 const bundleRevision = "13909c9e07590f5a85d93c62712259fe14a883f7";
+
 // Each test starts several Oxlint processes; a loaded machine must not turn that into a timeout.
 const testTimeoutMs = 120_000;
+
 // A caller's type parameter that shares a name with an alias's own parameter: upstream reports a false finding.
 const scopeCases = [
   { fixture: "dictionary", rule: "no-unsafe-dictionary-type" },
   { fixture: "widening", rule: "no-known-value-widening" },
 ];
+
 // An alias that passes a wrapped parameter on (`Box<Readonly<T>>`): upstream overflows the stack, so the
 // genuinely unsafe line in the same file is never reported.
 const crashCases = [
@@ -76,12 +81,15 @@ function lint(
     join(root, "tests/fixtures/quality/antislop", filename + ".txt"),
     join(directory, filename),
   );
+
   const config = {
     categories: { correctness: "off" },
     jsPlugins: [{ name: "anti-slop", specifier: plugin }],
     rules: { ["anti-slop/" + rule]: "error" },
   };
+
   writeFileSync(join(directory, "config.json"), JSON.stringify(config));
+
   const result = spawnSync(
     process.execPath,
     [
@@ -96,7 +104,9 @@ function lint(
     ],
     { cwd: directory, encoding: "utf8", shell: false, timeout: 60_000 },
   );
+
   if (result.error) throw result.error;
+
   return { filename, result };
 }
 
@@ -135,9 +145,11 @@ describe("Ultracite anti-slop alias scopes", () => {
     mkdirSync(dirname(pristine), { recursive: true });
     mkdirSync(dirname(patched), { recursive: true });
     copyFileSync(installed, pristine);
+
     if (hash(pristine) !== pristineHash) {
       applyPatch(pristineRoot, true);
     }
+
     expect(hash(pristine), "unmodified upstream plugin").toBe(pristineHash);
     expect(readFileSync(pristine, "utf8")).toContain(
       "at commit " + bundleRevision + ".",

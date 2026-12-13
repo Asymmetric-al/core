@@ -69,9 +69,11 @@ beforeAll(() => {
       disconnect() {}
     },
   );
+
   if (typeof Element.prototype.scrollIntoView !== "function") {
     Element.prototype.scrollIntoView = () => {};
   }
+
   if (typeof window.matchMedia !== "function") {
     Object.defineProperty(window, "matchMedia", {
       configurable: true,
@@ -181,6 +183,7 @@ function PaginationProbeHarness({
   pageSizes: readonly number[];
 }) {
   const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
+
   const [pagination, setPagination] = React.useState<PaginationState>({
     pageIndex: 0,
     pageSize: 2,
@@ -226,11 +229,13 @@ describe("pagination chrome focused subscriptions", () => {
     // exactly once per render while building the page-size options, so a
     // stable proxied array counts its renders without touching the component.
     const paginationRenderProbe = vi.fn();
+
     const probedPageSizes = new Proxy([2, 4] as readonly number[], {
       get(target, property, receiver) {
         if (property === "map") {
           paginationRenderProbe();
         }
+
         return Reflect.get(target, property, receiver) as unknown;
       },
     }) as readonly number[];

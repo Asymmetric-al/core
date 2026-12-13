@@ -70,21 +70,26 @@ describe("closed BFF boundary", () => {
     expect(
       (await POST(post("runs/run-1/hold", { requestId: "x" }))).status,
     ).toBe(404);
+
     const forged = await POST(
       post("controls", {
         requestId: "cr-forged0-0000000000000000-0000000000000000",
         action: { kind: "factory", action: "pause-intake" },
       }),
     );
+
     expect(forged.status).toBe(400);
     expect((await forged.json()).error).toContain("not issued");
+
     const invalid = await POST(
       post("controls", {
         requestId: "cr-x",
         action: { kind: "factory", action: "explode" },
       }),
     );
+
     expect(invalid.status).toBe(400);
+
     const large = await POST(
       post("chat/ask", {
         requestId: "x",
@@ -92,6 +97,7 @@ describe("closed BFF boundary", () => {
         question: "a".repeat(50_000),
       }),
     );
+
     expect(large.status).toBe(413);
   });
 
@@ -101,11 +107,13 @@ describe("closed BFF boundary", () => {
       "fetch",
       vi.fn(async () => new Response("down", { status: 503 })),
     );
+
     const response = await GET(
       new Request(`${origin}/api/console/snapshot`, {
         headers: { authorization: auth },
       }),
     );
+
     expect(response.status).toBe(200);
     const snapshot = await response.json();
     expect(snapshot.factory).toMatchObject({
@@ -123,11 +131,13 @@ test("passes unencoded, uncacheable JSON from the route handler to Next's HTTP s
     "fetch",
     vi.fn(async () => new Response("down", { status: 503 })),
   );
+
   const response = await GET(
     new Request(`${origin}/api/console/snapshot`, {
       headers: { authorization: auth, "accept-encoding": "gzip" },
     }),
   );
+
   expect(response.status).toBe(200);
   expect(response.headers.get("content-encoding")).toBeNull();
   expect(response.headers.get("cache-control")).toBe("no-store");
@@ -140,9 +150,11 @@ test("passes unencoded, uncacheable JSON from the route handler to Next's HTTP s
 describe("dispatch over the factory seams", () => {
   it("mints, applies and reads back an issue control end to end", async () => {
     const { factory } = harness();
+
     const minted = await (
       await dispatch(post("request-ids", {}), factory)
     ).json();
+
     const response = await dispatch(
       post("controls", {
         requestId: minted.requestId,
@@ -155,27 +167,34 @@ describe("dispatch over the factory seams", () => {
       }),
       factory,
     );
+
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       outcome: "applied",
       observed: { recorded: true },
     });
+
     const issue = await (
       await dispatch(new Request(`${origin}/api/console/issues/102`), factory)
     ).json();
+
     expect(issue.item.control).toBe("hold");
+
     const missing = await dispatch(
       new Request(`${origin}/api/console/issues/abc`),
       factory,
     );
+
     expect(missing.status).toBe(400);
   });
 
   it("requires confirmation for a cancel and serves run detail and chat", async () => {
     const { factory } = harness();
+
     const minted = await (
       await dispatch(post("request-ids", {}), factory)
     ).json();
+
     const unconfirmed = await dispatch(
       post("controls", {
         requestId: minted.requestId,
@@ -183,7 +202,9 @@ describe("dispatch over the factory seams", () => {
       }),
       factory,
     );
+
     expect(unconfirmed.status).toBe(400);
+
     const confirmed = await dispatch(
       post("controls", {
         requestId: minted.requestId,
@@ -192,22 +213,29 @@ describe("dispatch over the factory seams", () => {
       }),
       factory,
     );
+
     expect((await confirmed.json()).outcome).toBe("applied");
+
     const detail = await (
       await dispatch(
         new Request(`${origin}/api/console/runs/${RUN.review}`),
         factory,
       )
     ).json();
+
     expect(detail.run.status).toBe("cancelled");
+
     const chat = await (
       await dispatch(new Request(`${origin}/api/console/chat`), factory)
     ).json();
+
     expect(chat.conversations).toHaveLength(1);
+
     const report = await dispatch(
       new Request(`${origin}/api/console/analysis/${RUN.analysis}`),
       factory,
     );
+
     expect((await report.json()).result.findings[0].material).toBe(true);
   });
 });

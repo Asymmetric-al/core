@@ -44,9 +44,11 @@ const wire = vi.hoisted(() => ({
   decide: vi.fn(),
   settings: vi.fn(),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: () => ({ client: wire.client, error: null }),
 }));
+
 vi.mock("@asym/email", async (original) => ({
   ...(await original<typeof import("@asym/email")>()),
   verifyResendWebhookSignature: wire.verify,
@@ -54,8 +56,10 @@ vi.mock("@asym/email", async (original) => ({
   listReceivedEmailAttachments: wire.attachments,
   listReceivedEmails: wire.list,
 }));
+
 vi.mock("@asym/env", async (original) => {
   const actual = await original<typeof import("@asym/env")>();
+
   return {
     ...actual,
     serverEnv: new Proxy(actual.serverEnv, {
@@ -66,6 +70,7 @@ vi.mock("@asym/env", async (original) => {
     }),
   };
 });
+
 vi.mock(
   "../../../../packages/api/src/email/sender-secrets",
   async (original) => ({
@@ -75,12 +80,14 @@ vi.mock(
     readSystemTenantSender: wire.settings,
   }),
 );
+
 vi.mock("../../../../packages/api/src/email/crypto", async (original) => ({
   ...(await original<
     typeof import("../../../../packages/api/src/email/crypto")
   >()),
   decryptResendApiKey: () => "local-fixture",
 }));
+
 vi.mock(
   "../../../../packages/api/src/workflows/dispatch",
   async (original) => ({
@@ -90,6 +97,7 @@ vi.mock(
     dispatchWorkflowEvent: wire.dispatch,
   }),
 );
+
 vi.mock(
   "../../../../packages/api/src/admin/support-hub/inbound-router",
   async (original) => ({
@@ -99,6 +107,7 @@ vi.mock(
     routeInboundToSupportHub: wire.route,
   }),
 );
+
 vi.mock(
   "../../../../packages/api/src/workflows/adapters/inbound-routing",
   async (original) => ({
@@ -110,6 +119,7 @@ vi.mock(
 );
 
 const running = new Set<Promise<unknown>>();
+
 const tracked =
   <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
   (...args: A) => {
@@ -117,8 +127,10 @@ const tracked =
     running.add(inFlight);
     const settle = () => running.delete(inFlight);
     void inFlight.then(settle, settle);
+
     return inFlight;
   };
+
 const it = Object.assign(
   (name: string, body: () => Promise<void>) => vitestIt(name, tracked(body)),
   {
@@ -129,18 +141,21 @@ const it = Object.assign(
     runIf: (condition: unknown) => vitestIt.runIf(condition),
   },
 );
+
 let caseEnded = Promise.withResolvers<void>();
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
   "migrate supplies its local database",
   () => expect(ADMIN_URL).toBeTruthy(),
 );
+
 describe.skipIf(!ADMIN_URL)(
   "inbound mail of a suspended or closed organization on PostgreSQL",
   () => {
     let replay: Awaited<ReturnType<typeof openMailReplay>>,
       db: pg.Client,
       client: ReturnType<typeof serviceClient>;
+
     const [active, held] = [randomUUID(), randomUUID()];
     beforeAll(async () => {
       replay = await openMailReplay(ADMIN_URL);
@@ -148,6 +163,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       client = serviceClient(replay.url);
       wire.client = client;
+
       for (const tenant of [active, held]) {
         const domain = tenant + ".example";
         await db.query(
@@ -204,6 +220,7 @@ describe.skipIf(!ADMIN_URL)(
     });
     afterEach(async () => {
       caseEnded.resolve();
+
       while (running.size > 0) await Promise.allSettled([...running]);
     });
     afterAll(async () => {
@@ -213,19 +230,23 @@ describe.skipIf(!ADMIN_URL)(
         await replay?.close();
       }
     });
+
     const connection = {
       is_connected: true,
       resend_api_key_encrypted: "local-fixture",
     };
+
     const status = (tenant: string, value: string) =>
       db.query("UPDATE public.tenants SET status = $2 WHERE id = $1", [
         tenant,
         value,
       ]);
+
     const store = tracked(async (owner: string) => {
       const email = randomUUID(),
         event = randomUUID(),
         recipient = "reply@" + owner + ".example";
+
       const result = await client.rpc("mail_inbound_store", {
         p_message: {
           event_id: event,
@@ -233,9 +254,12 @@ describe.skipIf(!ADMIN_URL)(
           to_recipients: [recipient],
         },
       });
+
       expect(result.error).toBeNull();
+
       return { id: result.data.id as string, email, event, recipient, owner };
     });
+
     const webhook = tracked(async (mail: Awaited<ReturnType<typeof store>>) => {
       wire.verify.mockReturnValueOnce({
         success: true,
@@ -245,6 +269,7 @@ describe.skipIf(!ADMIN_URL)(
           data: { email_id: mail.email, to: [mail.recipient] },
         },
       });
+
       const response = await POST(
         new Request("http://localhost/api/email/webhooks/resend", {
           method: "POST",
@@ -256,24 +281,30 @@ describe.skipIf(!ADMIN_URL)(
           body: "{}",
         }) as never,
       );
+
       return { status: response.status, body: await response.json() };
     });
+
     const scan = tracked((limit?: number, afterDueAt?: Date) =>
       runDispatchRecoveryScan(
         { client: client as never },
         { limit, now: afterDueAt && new Date(afterDueAt.getTime() + 1) },
       ),
     );
+
     const sent = () =>
       wire.dispatch.mock.calls.map(
         ([call]: [WorkflowDispatchInput]) => call.envelope,
       );
+
     const subjects = () => sent().map((e) => [e.tenantId, e.subject.id]);
+
     const work = tracked((envelope: WorkflowDispatchInput["envelope"]) =>
       new InngestTestEngine({ function: inboundEmailProcessing }).execute({
         events: [{ name: EMAIL_INBOUND_PROCESS_EVENT, data: envelope }],
       }),
     );
+
     const link = async (id: string) =>
       (
         await db.query(
@@ -281,6 +312,7 @@ describe.skipIf(!ADMIN_URL)(
           [id],
         )
       ).rows[0]?.link as string | null;
+
     const ledger = async (id: string) =>
       (
         await db.query(
@@ -288,6 +320,7 @@ describe.skipIf(!ADMIN_URL)(
           [id],
         )
       ).rows;
+
     const provider = () =>
       wire.body.mock.calls.length +
       wire.attachments.mock.calls.length +
@@ -299,6 +332,7 @@ describe.skipIf(!ADMIN_URL)(
           WHERE contype = 'f' AND conrelid = 'public.email_inbound_messages'::regclass
             AND confrelid = 'public.tenants'::regclass`,
       );
+
       expect(keys.rows).toEqual([{ n: 1 }]);
     });
 
@@ -321,6 +355,7 @@ describe.skipIf(!ADMIN_URL)(
           new Date().toISOString(),
           "local-fixture",
         );
+
         for (let pass = 0; pass < 3; pass++) await scan();
         expect(sent()).toEqual([]);
         expect(provider()).toBe(0);
@@ -350,6 +385,7 @@ describe.skipIf(!ADMIN_URL)(
       const [envelope] = sent();
       wire.body.mockImplementationOnce(async () => {
         await status(held, "suspended");
+
         return {
           success: true,
           error: null,
@@ -377,14 +413,17 @@ describe.skipIf(!ADMIN_URL)(
                   atStore.resolve();
                   await ended;
                 }
+
                 return target.rpc(name, args);
               }
             : Reflect.get(target, key),
       });
       let settled = false;
+
       const markSettled = () => {
         settled = true;
       };
+
       void webhook(mail).then(markSettled, markSettled);
       await atStore.promise;
       expect(settled).toBe(false);
@@ -431,6 +470,7 @@ describe.skipIf(!ADMIN_URL)(
       await status(held, "suspended");
       await work(envelope!);
       await status(held, "closed");
+
       for (let pass = 0; pass < 3; pass++) await scan();
       expect(sent()).toHaveLength(1);
       expect(await ledger(mail.id)).toHaveLength(1);
@@ -448,18 +488,22 @@ describe.skipIf(!ADMIN_URL)(
       expect(result).toMatchObject({ routing: { status: "skipped" } });
       expect(wire.body).toHaveBeenCalledTimes(1);
       expect(wire.route).toHaveBeenCalledTimes(1);
+
       for (const mail of older) expect(await link(mail.id)).toBeNull();
     });
 
     const outage = { dispatched: false, eventIds: [], error: "fixture outage" };
+
     const held_ = async (mail: Awaited<ReturnType<typeof store>>) => {
       await webhook(mail);
       const envelope = sent().at(-1)!;
       await status(mail.owner, "suspended");
       await work(envelope);
       await status(mail.owner, "active");
+
       return envelope;
     };
+
     const resumeKeys = async (id: string) =>
       (await ledger(id))
         .map((r) => r.idempotency_key as string)
@@ -472,6 +516,7 @@ describe.skipIf(!ADMIN_URL)(
             AND conrelid IN ('public.workflow_dispatch_requests'::regclass, 'public.tenant_email_settings'::regclass)
           GROUP BY 1 ORDER BY 1`,
       );
+
       expect(keys.rows).toEqual([
         { t: "tenant_email_settings", n: 1 },
         { t: "workflow_dispatch_requests", n: 1 },
@@ -481,6 +526,7 @@ describe.skipIf(!ADMIN_URL)(
     it("the ledger scan neither retries nor dead-letters a suspended organization's failed handoffs, and they do not fill its limit", async () => {
       const older = [await store(held), await store(held)];
       wire.dispatch.mockResolvedValue(outage);
+
       for (const mail of older) await webhook(mail);
       const mine = await store(active);
       await webhook(mine);
@@ -496,14 +542,17 @@ describe.skipIf(!ADMIN_URL)(
         eventIds: ["accepted"],
         error: null,
       });
+
       for (let pass = 0; pass < 2; pass++) await scan(1);
       expect(subjects()).toEqual([[active, mine.id]]);
+
       for (const mail of older) {
         expect((await ledger(mail.id)).map((r) => r.status)).toEqual([
           "failed",
         ]);
         expect(await link(mail.id)).not.toBeNull();
       }
+
       await status(held, "active");
       await scan();
       expect(
@@ -522,10 +571,12 @@ describe.skipIf(!ADMIN_URL)(
         );
         await webhook(mail);
         const [envelope] = sent();
+
         if (step === "attachments")
           wire.settings.mockResolvedValueOnce(connection);
         wire.settings.mockImplementationOnce(async () => {
           await status(held, "suspended");
+
           return connection;
         });
         const { result } = await work(envelope!);
@@ -543,6 +594,7 @@ describe.skipIf(!ADMIN_URL)(
       const [envelope] = sent();
       wire.decide.mockImplementationOnce(async () => {
         await status(held, "suspended");
+
         return { kind: "inbox", inboxId: randomUUID(), source: "fixture" };
       });
       const { result } = await work(envelope!);
@@ -570,20 +622,25 @@ describe.skipIf(!ADMIN_URL)(
         inboxId: inbox,
         source: "fixture",
       });
+
       const router = await vi.importActual<
         typeof import("../../../../packages/api/src/admin/support-hub/inbound-router")
       >("../../../../packages/api/src/admin/support-hub/inbound-router");
+
       wire.route.mockImplementationOnce(async (message) => {
         await status(held, "closed");
+
         return router.routeInboundToSupportHub(message);
       });
       const { result } = await work(envelope!);
       expect(result).toEqual({ held: true });
+
       const written = await db.query(
         `SELECT (SELECT count(*)::int FROM public.support_messages WHERE tenant_id = $1) AS messages,
                 (SELECT count(*)::int FROM public.support_conversations WHERE tenant_id = $1) AS conversations`,
         [held],
       );
+
       expect(written.rows).toEqual([{ messages: 0, conversations: 0 }]);
       expect(await link(mail.id)).toBeNull();
     });
@@ -604,16 +661,20 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.email_inbound_messages SET from_email = 'donor@example.org' WHERE id = $1",
         [mail.id],
       );
+
       const router = await vi.importActual<
         typeof import("../../../../packages/api/src/admin/support-hub/inbound-router")
       >("../../../../packages/api/src/admin/support-hub/inbound-router");
+
       wire.decide.mockResolvedValue({
         kind: "inbox",
         inboxId: inbox,
         source: "fixture",
       });
+
       return { mail, router };
     };
+
     const supportRows = async (owner: string) =>
       (
         await db.query(
@@ -622,6 +683,7 @@ describe.skipIf(!ADMIN_URL)(
           [owner],
         )
       ).rows[0];
+
     const clearSupport = (owner: string) =>
       db.query(
         "DELETE FROM public.support_conversations WHERE tenant_id = $1",
@@ -641,6 +703,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         `CREATE TRIGGER ${close} AFTER INSERT ON public.support_conversations FOR EACH ROW EXECUTE FUNCTION public.${close}()`,
       );
+
       try {
         const { result } = await work(envelope!);
         expect(result).toEqual({ held: true });
@@ -660,9 +723,11 @@ describe.skipIf(!ADMIN_URL)(
       const { mail, router } = await routable(held);
       await webhook(mail);
       const [envelope] = sent();
+
       const real = wire.client as {
         from: (table: string) => unknown;
       };
+
       const failing = new Proxy(real, {
         get: (target, key) =>
           key === "from"
@@ -681,17 +746,21 @@ describe.skipIf(!ADMIN_URL)(
                   : target.from(table)
             : Reflect.get(target, key),
       });
+
       wire.route.mockImplementation(async (message) => {
         wire.client = failing;
+
         try {
           return await router.routeInboundToSupportHub(message);
         } finally {
           wire.client = real;
         }
       });
+
       try {
         const attempts = 1 + inboundEmailProcessing.opts.retries;
         let failure: Error | undefined;
+
         for (let attempt = 0; attempt < attempts; attempt++) {
           const run = await work(envelope!);
           expect(run.error).toMatchObject({
@@ -699,6 +768,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           failure = new Error(run.error!.message);
         }
+
         expect(wire.route).toHaveBeenCalledTimes(attempts);
         await inboundEmailProcessing.opts.onFailure({
           event: {
@@ -709,10 +779,12 @@ describe.skipIf(!ADMIN_URL)(
           },
           error: failure,
         } as never);
+
         const row = await db.query(
           "SELECT body_retrieval_status AS body, initial_dispatch_request_id AS link FROM public.email_inbound_messages WHERE id = $1",
           [mail.id],
         );
+
         expect(row.rows[0]).toMatchObject({ link: null });
         expect(row.rows[0]!.body).not.toBe("failed");
         expect(await supportRows(held)).toEqual({
@@ -731,6 +803,7 @@ describe.skipIf(!ADMIN_URL)(
         const mail = await store(held);
         await held_(mail);
         wire.dispatch.mockClear();
+
         if (outcome === "failed") wire.dispatch.mockResolvedValueOnce(outage);
         else
           wire.dispatch.mockRejectedValueOnce(new Error("handoff answer lost"));
@@ -772,6 +845,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a stale reader cannot relink a resume after the winning worker holds it", async () => {
       const mail = await store(held);
       await held_(mail);
+
       const orphan = await db.query(
         "INSERT INTO public.workflow_dispatch_requests(tenant_id, product_area, workflow_name, subject_type, subject_id, idempotency_key) VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id",
         [
@@ -781,17 +855,21 @@ describe.skipIf(!ADMIN_URL)(
           `inbound-email-resume/${mail.id}/1`,
         ],
       );
+
       const priorId = orphan.rows[0]!.id;
       wire.dispatch.mockClear();
       let interleaved = false;
+
       const staleClient = {
         ...client,
         from(table: string) {
           const q = client.from(table);
+
           if (table !== "workflow_dispatch_requests") return q;
           const read = q.maybeSingle;
           q.maybeSingle = async () => {
             const previous = await read();
+
             if (
               !interleaved &&
               previous.data &&
@@ -805,11 +883,14 @@ describe.skipIf(!ADMIN_URL)(
               expect((await work(sent()[0]!)).result).toEqual({ held: true });
               expect(await link(mail.id)).toBeNull();
             }
+
             return previous;
           };
+
           return q;
         },
       };
+
       await dispatchInboundMessage(
         staleClient as never,
         held,
@@ -825,6 +906,7 @@ describe.skipIf(!ADMIN_URL)(
       const mail = await store(held);
       await held_(mail);
       wire.dispatch.mockClear();
+
       const params = {
         p_tenant_id: held,
         p_subject_type: "email_inbound_message",
@@ -832,6 +914,7 @@ describe.skipIf(!ADMIN_URL)(
         p_claimed_by: "other-caller",
         p_ttl_seconds: 300,
       };
+
       const claim = await client.rpc("acquire_workflow_work_claim", params);
       expect(claim.data.acquired).toBe(true);
       await webhook(mail);
@@ -865,10 +948,12 @@ describe.skipIf(!ADMIN_URL)(
           },
           code + ": fixture",
         );
+
         const state = await db.query(
           "SELECT body_retrieval_status AS body, initial_dispatch_request_id AS link FROM public.email_inbound_messages WHERE id = $1",
           [mail.id],
         );
+
         expect(state.rows).toEqual([{ body: "pending", link: null }]);
       },
     );
@@ -881,12 +966,14 @@ describe.skipIf(!ADMIN_URL)(
       expect(current).toBeTruthy();
       expect(current).not.toBe(old.dispatchRequestId);
       await status(held, "suspended");
+
       for (const dispatchRequestId of [old.dispatchRequestId, undefined]) {
         const target = {
           tenantId: held,
           inboundEmailRowId: mail.id,
           dispatchRequestId,
         };
+
         expect(
           await holdInboundForInactiveTenant(client as never, target),
         ).toBe(true);
@@ -899,14 +986,18 @@ describe.skipIf(!ADMIN_URL)(
       await held_(mail);
       wire.dispatch.mockClear();
       const rpc = client.rpc;
+
       const intercept = vi
         .spyOn(client, "rpc")
         .mockImplementation(async (name, args) => {
           const result = await rpc(name, args);
+
           if (name === "acquire_workflow_work_claim")
             await status(held, "suspended");
+
           return result;
         });
+
       try {
         await webhook(mail);
         expect(sent()).toHaveLength(0);
@@ -914,6 +1005,7 @@ describe.skipIf(!ADMIN_URL)(
       } finally {
         intercept.mockRestore();
       }
+
       await status(held, "active");
       await scan();
       expect(sent()).toHaveLength(1);
@@ -922,6 +1014,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a resume request left unlinked by an interrupted handoff is reused and dispatched once while a webhook races the scan, and a losing request does nothing", async () => {
       const mail = await store(held);
       await held_(mail);
+
       const orphan = await db.query(
         `INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key)
          VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id`,
@@ -932,6 +1025,7 @@ describe.skipIf(!ADMIN_URL)(
           `inbound-email-resume/${mail.id}/1`,
         ],
       );
+
       const resumeId = orphan.rows[0]!.id as string;
       wire.dispatch.mockClear();
       await Promise.all([scan(), webhook(mail)]);
@@ -952,13 +1046,16 @@ describe.skipIf(!ADMIN_URL)(
           `inbound-email-resume/${mail.id}/9`,
         ],
       );
+
       const loserId = loser.rows[0]!.id as string;
       await scan(undefined, loser.rows[0]!.next_attempt_at);
       expect(sent().map((e) => e.dispatchRequestId)).toEqual([resumeId]);
+
       const retired = await db.query(
         "SELECT status, last_error_code AS code FROM public.workflow_dispatch_requests WHERE id = $1",
         [loserId],
       );
+
       expect(retired.rows).toEqual([
         { status: "dispatched", code: "inbound_resume_superseded" },
       ]);
@@ -969,6 +1066,7 @@ describe.skipIf(!ADMIN_URL)(
         ...sent()[0]!,
         dispatchRequestId: loserId,
       });
+
       expect(stale.result).toEqual({ superseded: true });
       expect(wire.body).not.toHaveBeenCalled();
       expect(wire.route).not.toHaveBeenCalled();
@@ -979,16 +1077,19 @@ describe.skipIf(!ADMIN_URL)(
         [mail.id],
       );
       wire.route.mockImplementation(router.routeInboundToSupportHub);
+
       try {
         const { result } = await work(sent()[0]!);
         expect(result).toMatchObject({ routing: { status: "routed" } });
         expect(wire.body).toHaveBeenCalledTimes(1);
         expect(wire.route).toHaveBeenCalledTimes(1);
         expect(await link(mail.id)).toBe(resumeId);
+
         const persisted = await db.query(
           "SELECT count(*)::int AS n FROM public.support_messages WHERE tenant_id = $1 AND inbound_email_id = $2",
           [held, mail.id],
         );
+
         expect(persisted.rows).toEqual([{ n: 1 }]);
       } finally {
         await clearSupport(held);
@@ -999,6 +1100,7 @@ describe.skipIf(!ADMIN_URL)(
       const first = await store(active);
       const mail = await store(held);
       await held_(mail);
+
       const orphan = await db.query(
         `INSERT INTO public.workflow_dispatch_requests(tenant_id,product_area,workflow_name,subject_type,subject_id,idempotency_key)
          VALUES ($1,'email',$2,'email_inbound_message',$3,$4) RETURNING id, next_attempt_at`,
@@ -1009,6 +1111,7 @@ describe.skipIf(!ADMIN_URL)(
           `inbound-email-resume/${mail.id}/1`,
         ],
       );
+
       const resumeId = orphan.rows[0]!.id as string;
       wire.dispatch.mockClear();
       await scan(1, orphan.rows[0]!.next_attempt_at);
@@ -1034,9 +1137,11 @@ describe.skipIf(!ADMIN_URL)(
       await held_(mail);
       wire.dispatch.mockClear().mockResolvedValueOnce(outage);
       await scan();
+
       const [resume] = (await ledger(mail.id)).filter((r) =>
         String(r.idempotency_key).startsWith("inbound-email-resume/"),
       );
+
       expect(resume).toMatchObject({ status: "failed" });
       expect(await link(mail.id)).toBe(resume!.id);
       const answer = await webhook(mail);
@@ -1053,6 +1158,7 @@ describe.skipIf(!ADMIN_URL)(
       const [envelope] = sent();
       wire.decide.mockImplementationOnce(async () => {
         await status(held, "suspended");
+
         return { kind: "inbox", inboxId: randomUUID(), source: "fixture" };
       });
       expect((await work(envelope!)).result).toEqual({ held: true });
@@ -1087,10 +1193,12 @@ describe.skipIf(!ADMIN_URL)(
         },
         "inbound_body_retrieval_failed: fixture",
       );
+
       const rows = await db.query(
         "SELECT id, body_retrieval_status AS body, initial_dispatch_request_id AS link FROM public.email_inbound_messages WHERE id = ANY($1)",
         [[lost.id, failed.id]],
       );
+
       const byId = Object.fromEntries(rows.rows.map((r) => [r.id, r]));
       expect(byId[lost.id]).toMatchObject({ body: "pending", link: null });
       expect(byId[failed.id]).toMatchObject({
@@ -1104,6 +1212,7 @@ describe.skipIf(!ADMIN_URL)(
     it("a reconnect keeps the recovery pending while the organization is suspended, and the scan recovers the missed reply after reactivation (D-18: AL-2677 WP4b Wave 3 fix W1: a tenant administrator's own session saves the connection and the mail hub records the provider's proof, which a suspended organization's staff cannot do, so the reconnect comes before the suspension; since fix W7 the scan takes the row up at once, so the fixture no longer ages it past a grace period)", async () => {
       await status(held, "active");
       const who = await caller(db, held, "admin");
+
       const saved = await upsertTenantEmailSettings({
         client: sessionClient(replay.url, await humanContext(db, who)) as never,
         tenantId: held,
@@ -1112,7 +1221,9 @@ describe.skipIf(!ADMIN_URL)(
         encryptedApiKey: "local-fixture",
         apiKeyHint: "fixture",
       });
+
       expect(saved.last_error).toBeNull();
+
       const proved = await recordVerifiedProviderFacts({
         membershipId: who.assignment,
         actorUserId: who.user,
@@ -1126,6 +1237,7 @@ describe.skipIf(!ADMIN_URL)(
           inboundDomainProven: held + ".example",
         },
       });
+
       expect(proved?.last_error).toBe("inbound_recovery_pending");
       await status(held, "suspended");
       expect(wire.list).not.toHaveBeenCalled();
@@ -1147,15 +1259,19 @@ describe.skipIf(!ADMIN_URL)(
       ]);
       await scan();
       expect(wire.list).toHaveBeenCalledTimes(1);
+
       const marker = await db.query(
         "SELECT last_error FROM public.tenant_email_settings WHERE tenant_id = $1",
         [held],
       );
+
       expect(marker.rows).toEqual([{ last_error: null }]);
+
       const recovered = await db.query(
         "SELECT id FROM public.email_inbound_messages WHERE tenant_id = $1 AND resend_email_id = $2",
         [held, missed],
       );
+
       expect(recovered.rows).toHaveLength(1);
       expect(subjects()).toEqual([[held, recovered.rows[0]!.id]]);
       await scan();
@@ -1165,6 +1281,7 @@ describe.skipIf(!ADMIN_URL)(
     it("W7 (AL-2677 WP4b Wave 3 fix): a connection proven a moment ago is recovered on the very next scan, with no grace period", async () => {
       await status(active, "active");
       const who = await caller(db, active, "admin");
+
       const saved = await upsertTenantEmailSettings({
         client: sessionClient(replay.url, await humanContext(db, who)) as never,
         tenantId: active,
@@ -1173,6 +1290,7 @@ describe.skipIf(!ADMIN_URL)(
         encryptedApiKey: "local-fixture",
         apiKeyHint: "fixture",
       });
+
       const proved = await recordVerifiedProviderFacts({
         membershipId: who.assignment,
         actorUserId: who.user,
@@ -1186,6 +1304,7 @@ describe.skipIf(!ADMIN_URL)(
           inboundDomainProven: active + ".example",
         },
       });
+
       expect(proved?.last_error).toBe("inbound_recovery_pending");
       const missed = randomUUID();
       wire.list.mockResolvedValue([

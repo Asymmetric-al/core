@@ -53,23 +53,31 @@ export interface BuildContributionActionAvailabilityInput {
  */
 const NO_STAGED_GIFT_REASON =
   "This gift has no staged gift workflow record, so finance workflow actions are unavailable.";
+
 const NO_STAGED_GIFT_NEXT_STEP =
   "The donation is valid and shown read-only. Import or create a staged gift to run finance workflow actions for it.";
 
 export const RETIRED_CRM_POSTING_REASON =
   "CRM posting actions are unavailable because external CRM posting is no longer an active product workflow. Treat the recorded posting state as historical evidence. Current CRM data is maintained in Asym; any future provider recovery requires a new audited integration workflow.";
+
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_REASON =
   "Direct legacy refunds and corrections are disabled for posted gifts. Use the Posted gift requests panel on the contribution detail screen.";
+
 export const POSTED_GIFT_MUTATION_UNAVAILABLE_NEXT_STEP =
   "Open the Posted gift requests panel on the contribution detail screen to request posted-gift corrections or refunds.";
+
 export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_REASON =
   "Corrections are not available for a line-based gift before it is posted. Use allocation review to change this gift's lines before approving and posting.";
+
 export const UNPOSTED_LINE_BASED_CORRECTION_UNAVAILABLE_NEXT_STEP =
   "Open allocation review to edit this gift's lines before approving and posting.";
+
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_RESERVED_REASON =
   "A refund has been reserved or is in progress for this gift, so it cannot be approved or posted. It remains received and not counted.";
+
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_DONE_REASON =
   "This gift has already been refunded, voided, or closed, so it cannot be approved or posted. It remains received and not counted.";
+
 export const LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP =
   "Reconcile the refund attempt before posting; the gift remains received and not counted.";
 
@@ -123,6 +131,7 @@ function approveAvailability(
         nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
       });
     }
+
     if (lineBasedRefundApprovalBlock === "refunded") {
       return entry("approve_staged_gift", {
         available: false,
@@ -130,6 +139,7 @@ function approveAvailability(
         nextStep: LINE_BASED_REFUND_APPROVAL_BLOCKED_NEXT_STEP,
       });
     }
+
     return entry("approve_staged_gift", { available: true });
   }
 
@@ -155,6 +165,7 @@ function receiptAvailability(
     isLineBasedGift,
     stagedGiftStatus: stagedGift.status,
   });
+
   if (block) {
     return entry("resend_receipt", { available: false, ...block });
   }
@@ -190,6 +201,7 @@ function refundAvailability(
   }
 
   const remaining = refund.amountCents - refund.refundedAmountCents;
+
   if (remaining <= 0) {
     return entry("refund", {
       available: false,
@@ -213,6 +225,7 @@ export function buildContributionActionAvailability(
   input: BuildContributionActionAvailabilityInput,
 ): ContributionActionAvailability[] {
   const { stagedGift, paymentStatus } = input;
+
   const refund = input.refund ?? {
     amountCents: 0,
     refundedAmountCents: 0,
@@ -221,6 +234,7 @@ export function buildContributionActionAvailability(
 
   const isLineBasedGift = input.isLineBasedGift === true;
   const isPostedLineBasedGift = input.isPostedLineBasedGift === true;
+
   const lineBasedRefundApprovalBlock =
     input.lineBasedRefundApprovalBlock ?? null;
 

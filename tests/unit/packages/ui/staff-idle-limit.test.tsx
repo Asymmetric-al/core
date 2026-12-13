@@ -18,13 +18,17 @@ const h = vi.hoisted(() => ({
   requestDocumentReload: vi.fn(),
   signOutOnServer: vi.fn(),
 }));
+
 vi.mock("@asym/database/own-api", () => ({ ownApiFetch: h.ownApiFetch }));
+
 vi.mock("@asym/database/document-reload", () => ({
   reloadDocument: h.reloadDocument,
 }));
+
 vi.mock("@asym/database/document-reload-claim", () => ({
   requestDocumentReload: h.requestDocumentReload,
 }));
+
 vi.mock("@asym/auth/client-signout", () => ({
   signOutOnServer: h.signOutOnServer,
 }));
@@ -38,6 +42,7 @@ import {
 
 const START = Date.parse("2026-12-05T10:00:00Z");
 const MINUTE = 60_000;
+
 const at = (minutes: number) =>
   new Date(START + minutes * MINUTE).toISOString();
 
@@ -51,6 +56,7 @@ function answer(
     (endsAt && Date.parse(checkedAt) >= Date.parse(endsAt))
   )
     return expired();
+
   return Response.json({ idleEndsAt, endsAt, checkedAt });
 }
 
@@ -80,6 +86,7 @@ async function advance(ms: number) {
 function person(type: string, init: Record<string, unknown> = {}) {
   const add = vi.mocked(window.addEventListener);
   const remove = vi.mocked(window.removeEventListener);
+
   const order = [
     ...add.mock.calls.map(
       (call, i) => [add.mock.invocationCallOrder[i]!, true, call] as const,
@@ -88,30 +95,38 @@ function person(type: string, init: Record<string, unknown> = {}) {
       (call, i) => [remove.mock.invocationCallOrder[i]!, false, call] as const,
     ),
   ].sort((a, b) => a[0] - b[0]);
+
   const live = new Set<EventListener>();
+
   for (const [, added, [name, listener, options]] of order) {
     if (name !== type || typeof listener !== "function") continue;
+
     if (!added) live.delete(listener);
     else if (typeof options === "object" && options.capture && options.passive)
       live.add(listener);
   }
+
   const event = { type, isTrusted: true, repeat: false, ...init };
+
   for (const listener of live) listener(event as unknown as Event);
 }
 
 async function closed(name?: string) {
   const open = () =>
     screen.queryByRole("alertdialog", name === undefined ? {} : { name });
+
   for (let frame = 0; frame < 30 && open(); frame++)
     await act(async () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       await vi.advanceTimersByTimeAsync(50);
     });
+
   return open();
 }
 
 const concealed = () =>
   document.querySelector("[data-staff-session-concealed]") !== null;
+
 const concealedInPrint = () =>
   document.querySelector("[data-staff-session-ended]") !== null;
 
@@ -128,6 +143,7 @@ async function initialFocusIn(dialog: HTMLElement) {
     await act(async () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
     });
+
   return document.activeElement;
 }
 
@@ -143,10 +159,12 @@ beforeEach(() => {
   h.reloadDocument.mockReset();
   h.requestDocumentReload.mockReset().mockImplementation(() => {
     h.reloadDocument();
+
     return true;
   });
   h.signOutOnServer.mockReset().mockResolvedValue({ ok: true });
 });
+
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
@@ -191,9 +209,11 @@ describe("the staff idle limit on a page", () => {
     expect(calls("GET")).toHaveLength(1);
     expect(calls("POST")).toEqual([]);
     const dialog = screen.getByRole("alertdialog");
+
     const description = dialog.querySelector(
       "[data-slot=alert-dialog-description]",
     )!.textContent;
+
     expect(description).toContain("Mission Control");
     expect(description).toContain("60 minutes without activity");
     expect(screen.getByTestId("staff-idle-limit-countdown").textContent).toBe(
@@ -443,10 +463,12 @@ describe("a person's input", () => {
     await advance(10 * MINUTE);
     person("keydown", { key: "a" });
     await advance(0);
+
     for (let minute = 11; minute <= 50; minute++) {
       await advance(MINUTE);
       person("keydown", { key: "a", repeat: true });
     }
+
     await advance(0);
     expect(calls("POST")).toHaveLength(1);
   });
@@ -458,6 +480,7 @@ describe("a renewal", () => {
     endsAt: at(600) as string | null,
     checkedAt: at(0),
   });
+
   let deadlines = fresh();
   beforeEach(() => {
     deadlines = fresh();
@@ -480,6 +503,7 @@ describe("a renewal", () => {
 
   it("is told to other tabs only once it succeeded", async () => {
     let renew: (response: Response) => void = () => {};
+
     h.ownApiFetch.mockImplementation(
       () =>
         new Promise<Response>((resolve) => {
@@ -516,6 +540,7 @@ describe("a renewal", () => {
 
   it("is not undone by an answer the server gave before it", async () => {
     let answerRead: (response: Response) => void = () => {};
+
     h.ownApiFetch.mockImplementation(async (_path, init) =>
       init?.method === "GET"
         ? new Promise<Response>((resolve) => {
@@ -629,6 +654,7 @@ describe("confirming a staff session", () => {
           <StaffIdleLimit deadlines={deadlines} appName="Mission Control" />,
         );
       });
+
       try {
         await advance(0);
         expect(h.ownApiFetch).not.toHaveBeenCalled();
@@ -647,10 +673,12 @@ describe("confirming a staff session", () => {
   it("conceals in the same task as the deadline GET and as scheduling the unavailable retry", async () => {
     const marker = () =>
       document.querySelector("[data-staff-session-concealed]") !== null;
+
     const pending = Promise.withResolvers<Response>();
     const observations: [string, boolean][] = [];
     h.ownApiFetch.mockImplementationOnce(() => {
       observations.push(["deadline GET", marker()]);
+
       return pending.promise;
     });
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
@@ -659,6 +687,7 @@ describe("confirming a staff session", () => {
       (callback, delay, ...args) => {
         if (delay === 10_000)
           observations.push(["unavailable retry", marker()]);
+
         return schedule(callback, delay, ...args);
       },
     );
@@ -696,21 +725,26 @@ describe("confirming a staff session", () => {
       />,
     );
     await advance(55 * MINUTE + 10_000);
+
     const warningDialog = screen.getByRole("alertdialog", {
       name: "Are you still there?",
     });
+
     const stay = within(warningDialog).getByRole("button", {
       name: "Stay signed in",
     });
+
     stay.focus();
     expect(document.activeElement).toBe(stay);
     const renewal = Promise.withResolvers<Response>();
     h.ownApiFetch.mockImplementationOnce(() => renewal.promise);
     await advance(4 * MINUTE + 50_000);
     expect(calls("GET")).toHaveLength(2);
+
     const checking = screen.getByRole("alertdialog", {
       name: "Checking your session",
     });
+
     expect(checking.contains(await initialFocusIn(checking))).toBe(true);
     await act(async () => renewal.resolve(answer(at(120))));
     expect(await closed()).toBeNull();
@@ -734,23 +768,28 @@ describe("confirming a staff session", () => {
       );
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);
+
     const dialog = screen.getByRole("alertdialog", {
       name: "Checking your session",
     });
+
     const region = within(dialog).getByRole("status");
     expect(region.getAttribute("aria-live")).toBe("polite");
     expect(region.textContent).toBe("");
     const reload = within(dialog).getByRole("button", { name: "Reload page" });
     reload.focus();
     const said: string[] = [];
+
     const observer = new MutationObserver(() => {
       said.push(region.textContent ?? "");
     });
+
     observer.observe(region, {
       childList: true,
       characterData: true,
       subtree: true,
     });
+
     try {
       await act(async () => first.resolve(new Response(null, { status: 503 })));
       expect(
@@ -762,6 +801,7 @@ describe("confirming a staff session", () => {
         "Unable to verify your session. Trying again.",
       );
       expect(document.activeElement).toBe(reload);
+
       for (let retry = 0; retry < 2; retry++) {
         await advance(10_000);
         expect(
@@ -772,6 +812,7 @@ describe("confirming a staff session", () => {
         );
         await advance(1000);
       }
+
       expect(calls("GET")).toHaveLength(3);
       expect(region.isConnected).toBe(true);
       expect(said).toEqual(["Unable to verify your session. Trying again."]);
@@ -794,12 +835,15 @@ describe("confirming a staff session", () => {
         <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
       );
       await advance(0);
+
       const region = document.querySelector(
         '[role="status"][aria-live="polite"]',
       );
+
       expect(region).not.toBeNull();
       expect(region!.textContent).toBe("");
       const events: string[] = [];
+
       const observer = new MutationObserver((records) => {
         for (const record of records) {
           if (record.type === "attributes") events.push("concealment lifted");
@@ -807,12 +851,14 @@ describe("confirming a staff session", () => {
             events.push(region!.textContent);
         }
       });
+
       observer.observe(document.body, {
         attributeFilter: ["data-staff-session-concealed"],
         childList: true,
         characterData: true,
         subtree: true,
       });
+
       try {
         await advance(10_000);
         expect(
@@ -847,6 +893,7 @@ describe("confirming a staff session", () => {
     const unregister = registerSessionEndCleanup(clean);
     h.requestDocumentReload.mockReturnValue(false);
     h.ownApiFetch.mockResolvedValue(expired());
+
     try {
       render(
         <StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />,
@@ -1114,12 +1161,14 @@ describe("the time an answer took to arrive", () => {
 
   it("counts the page's own deadlines from when the page was asked for, not from when it arrived", async () => {
     h.ownApiFetch.mockResolvedValue(expired());
+
     const element = (
       <StaffIdleLimit
         appName="Mission Control"
         deadlines={{ idleEndsAt: at(60), endsAt: at(3), checkedAt: at(0) }}
       />
     );
+
     Object.defineProperty(performance, "timeOrigin", {
       value: START,
       configurable: true,
@@ -1132,6 +1181,7 @@ describe("the time an answer took to arrive", () => {
     document.body.append(container);
     await advance(6 * MINUTE);
     let root: ReturnType<typeof hydrateRoot> | undefined;
+
     try {
       await act(async () => {
         root = hydrateRoot(container, element);
@@ -1200,6 +1250,7 @@ describe("round 2 of the reporter's notes", () => {
     endsAt: at(600) as string | null,
     checkedAt: at(0),
   });
+
   let deadlines = fresh();
   beforeEach(() => {
     deadlines = fresh();
@@ -1211,11 +1262,13 @@ describe("round 2 of the reporter's notes", () => {
     person("keydown", { key: "Enter" });
     person("click");
     await advance(0);
+
     for (let minute = 11; minute <= 50; minute++) {
       await advance(MINUTE);
       person("keydown", { key: "Enter", repeat: true });
       person("click");
     }
+
     await advance(0);
     expect(calls("POST")).toHaveLength(1);
     person("keyup", { key: "Enter" });
@@ -1288,6 +1341,7 @@ describe("round 2 of the reporter's notes", () => {
         deadlines={deadlines}
       />,
     );
+
     await advance(30 * MINUTE);
     rerender(
       <StaffIdleLimit
@@ -1333,6 +1387,7 @@ describe("round 2 of the reporter's notes", () => {
 
   it("keeps a failed sign-out in view, with its retry, when another tab's renewal closes the warning meanwhile", async () => {
     let refuse: (result: { ok: false }) => void = () => {};
+
     h.signOutOnServer.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -1395,6 +1450,7 @@ describe("round 2 of the reporter's notes", () => {
 
   it("a sign-out that fails after the deadline does not bring the warning back over the ended session", async () => {
     let refuse: (result: { ok: false }) => void = () => {};
+
     h.signOutOnServer.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -1431,18 +1487,23 @@ describe("round 2 of the reporter's notes", () => {
 
 describe("a session the server has ended", () => {
   const due = { idleEndsAt: at(0), endsAt: at(600), checkedAt: at(0) };
+
   const ENDED =
     "Sign in again to continue. Nothing on this page can be saved now. If you have unsaved work here, show the page and copy it first.";
 
   function watchTheEnd(claim: "granted" | "refused") {
     const seen: [string, boolean][] = [];
+
     const stop = registerSessionEndCleanup(() => {
       seen.push(["cleanup", concealed()]);
     });
+
     h.requestDocumentReload.mockImplementation(() => {
       seen.push(["reload request", concealed()]);
+
       return claim === "granted";
     });
+
     return { seen, stop };
   }
 
@@ -1451,9 +1512,11 @@ describe("a session the server has ended", () => {
     expect(
       dialog.querySelector("[data-slot=alert-dialog-description]")!.textContent,
     ).toBe(ENDED);
+
     const signIn = within(dialog).getByRole("button", {
       name: "Sign in again",
     });
+
     within(dialog).getByRole("button", { name: "Show page to copy work" });
     expect(await initialFocusIn(dialog)).toBe(signIn);
   }
@@ -1462,6 +1525,7 @@ describe("a session the server has ended", () => {
     h.ownApiFetch.mockImplementation(async () => expired());
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
     await advance(0);
+
     return endedDialog();
   }
 
@@ -1475,6 +1539,7 @@ describe("a session the server has ended", () => {
     async (way, claim) => {
       const { seen, stop } = watchTheEnd(claim);
       h.ownApiFetch.mockImplementation(async () => expired());
+
       try {
         if (way === "the deadline check") {
           render(
@@ -1490,6 +1555,7 @@ describe("a session the server has ended", () => {
           expect(concealed()).toBe(false);
           person("click");
         }
+
         await advance(0);
         expect(seen).toEqual([
           ["cleanup", true],
@@ -1512,6 +1578,7 @@ describe("a session the server has ended", () => {
     "a Sign out the server confirms, with the reload claim %s, keeps the page hidden through the cleanups and the reload request and offers both actions",
     async (claim) => {
       const { seen, stop } = watchTheEnd(claim);
+
       try {
         render(
           <StaffIdleLimit
@@ -1575,6 +1642,7 @@ describe("a session the server has ended", () => {
       await advance(0);
       expect(concealed()).toBe(confirmed);
       expect(concealedInPrint()).toBe(confirmed);
+
       if (confirmed) {
         expect(h.requestDocumentReload).toHaveBeenCalledExactlyOnceWith(
           "refused",
@@ -1630,6 +1698,7 @@ describe("a session the server has ended", () => {
 
   it("hides the page while Sign out waits for the server, and shows it again with the warning when the server refuses", async () => {
     let answer: (result: { ok: false; message: string }) => void = () => {};
+
     h.signOutOnServer.mockImplementation(
       () =>
         new Promise((resolve) => {
@@ -1755,6 +1824,7 @@ describe("a session the server has ended", () => {
         const backdrop = document.querySelector(
           "[data-slot=alert-dialog-overlay]",
         )!;
+
         fireEvent.pointerDown(backdrop);
         fireEvent.mouseDown(backdrop);
         fireEvent.click(backdrop);
@@ -1793,6 +1863,7 @@ describe("a session the server has ended", () => {
   ] as const)("%s, the page is never offered", async (_state, reply) => {
     h.ownApiFetch.mockImplementation(reply);
     render(<StaffIdleLimit deadlines={{ ...due }} appName="Mission Control" />);
+
     for (const wait of [0, 10_000, 10_000]) {
       await advance(wait);
       screen.getByRole("alertdialog");
@@ -1830,6 +1901,7 @@ describe("the time of the last activity signal shared across tabs", () => {
       .mockImplementation(() => {
         throw new Error("blocked");
       });
+
     expect(lastSentAt(START, START - 5000)).toBe(START - 5000);
     read.mockRestore();
   });

@@ -23,6 +23,7 @@ describe("real Stripe.js module loader", () => {
     document
       .querySelectorAll('script[src^="https://js.stripe.com/"]')
       .forEach((script) => script.remove());
+
     if (initialStripe) Object.defineProperty(window, "Stripe", initialStripe);
     else Reflect.deleteProperty(window, "Stripe");
   });
@@ -38,13 +39,16 @@ describe("real Stripe.js module loader", () => {
       const scripts = document.querySelectorAll(
         'script[src^="https://js.stripe.com/"]',
       );
+
       expect(scripts).toHaveLength(1);
+
       const factory = Object.assign(
         vi.fn((key: string) => ({ key })),
         {
           version: "endive",
         },
       );
+
       Object.defineProperty(window, "Stripe", {
         configurable: true,
         value: factory,
@@ -54,6 +58,7 @@ describe("real Stripe.js module loader", () => {
       // Race only to make an unresolved SDK promise fail promptly; no network can load a script in this JSDOM harness.
       let timeout: ReturnType<typeof setTimeout> | undefined;
       let outcome;
+
       try {
         outcome = await Promise.race([
           Promise.all([first, second]),
@@ -68,6 +73,7 @@ describe("real Stripe.js module loader", () => {
       } finally {
         clearTimeout(timeout);
       }
+
       expect(outcome).toEqual([
         { key: "pk_test_local_first" },
         { key: "pk_test_local_second" },

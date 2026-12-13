@@ -33,17 +33,20 @@ it.skipIf(!ADMIN_URL)(
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
+
     try {
       await db.query("begin");
       const ids = fixtureIds();
       await db.query(fixtureSql(ids));
       const anonymousDonor = randomUUID();
       const namedDonor = randomUUID();
+
       const completeness = {
         complete: true,
         donationLimit: 100,
         includedGiftCount: 2,
       };
+
       const group = (id: string, label: string, anonymous: boolean) => {
         const row = {
           id,
@@ -55,7 +58,9 @@ it.skipIf(!ADMIN_URL)(
           status: null,
           metadata: {},
         };
+
         const groupId = `donors:${id}`;
+
         return {
           anonymous,
           revision: reportGroupRevision({
@@ -72,6 +77,7 @@ it.skipIf(!ADMIN_URL)(
           row,
         };
       };
+
       const exported = serializeAdminCrmReportCsv(
         {
           slice: "donors",
@@ -95,12 +101,15 @@ it.skipIf(!ADMIN_URL)(
           { fieldKey: "gift_count" },
         ]),
       );
+
       // Finance sees both names in the file.
       expect(exported.csv).toContain("Quiet Giver");
+
       const details = crmExportAuditDetails(
         { dateFrom: null, dateTo: null, search: null },
         exported,
       );
+
       const {
         rows: [row],
       } = await db.query(
@@ -108,6 +117,7 @@ it.skipIf(!ADMIN_URL)(
          values ($1, $2, 'crm_export_created', 'crm_report', 'donors', $3) returning id`,
         [ids.TA, ids.UFC, details],
       );
+
       const read = await asRole(db, ids)(
         "authenticated",
         {
@@ -116,6 +126,7 @@ it.skipIf(!ADMIN_URL)(
         },
         `select details from public.audit_logs where id='${row.id}'`,
       );
+
       expect(read.rows).toHaveLength(1);
       const text = JSON.stringify(read.rows[0].details);
       expect(text).toContain(namedDonor);

@@ -12,6 +12,7 @@ import type { EveAuditEventRecord } from "@asym/api/eve/audit";
 import type { EveGovernanceSnapshot } from "@asym/api/eve/governance/types";
 
 const HEAD_SHA = "a".repeat(40);
+
 const identity = createGithubBotEveAuditIdentity({
   actorProfileId: "11111111-1111-4111-8111-111111111111",
   actorRole: "super_admin",
@@ -182,6 +183,7 @@ describe("Eve strict auto-merge policy", () => {
         },
       }),
     );
+
     expect(decision.outcome).toBe("escalate");
     expect(decision.reasons).toEqual(
       expect.arrayContaining([
@@ -200,11 +202,14 @@ describe("Eve strict auto-merge policy", () => {
 
   it("executes the merge only after governance, policy, and strict evidence pass", async () => {
     const audit: EveAuditEventRecord[] = [];
+
     const merge = vi.fn(async () => ({
       merged: true,
       resourceId: "c".repeat(40),
     }));
+
     const escalate = vi.fn(async () => undefined);
+
     const result = await executeEveStrictAutoMerge(mergeInput(), {
       auditStore: { append: async (record) => void audit.push(record) },
       consultPolicy: vi.fn(async () => ({
@@ -236,11 +241,13 @@ describe("Eve strict auto-merge policy", () => {
     const merge = vi.fn();
     const escalate = vi.fn(async () => undefined);
     const audit: EveAuditEventRecord[] = [];
+
     const protectedEvidence = evidence({
       protectedAreas: [
         { path: "packages/auth/session.ts", rules: ["identity_data_runtime"] },
       ],
     });
+
     const result = await executeEveStrictAutoMerge(mergeInput(), {
       auditStore: { append: async (record) => void audit.push(record) },
       consultPolicy: vi.fn(async () => ({

@@ -23,6 +23,7 @@ import type { EngagementTransport } from "../../../../packages/ui/components/min
  */
 
 const ownApi = vi.hoisted(() => ({ ownApiFetch: vi.fn() }));
+
 vi.mock("@asym/database/own-api", () => ownApi);
 
 afterEach(cleanup);
@@ -33,6 +34,7 @@ const NAMELESS = {
   created_at: "2026-11-01T10:00:00.000Z",
   user: { id: "u1", first_name: "", last_name: "", avatar_url: null },
 };
+
 const NAMED = {
   id: "c2",
   content: "Thank you for the update",
@@ -48,7 +50,9 @@ const NAMED = {
 /** The byline of the comment whose text is `content`, and its avatar's text. */
 function byline(content: string) {
   const row = screen.getByText(content).closest("div.flex.gap-3");
+
   if (!row) throw new Error(`no comment row for ${content}`);
+
   return {
     name: row.querySelector("span.font-semibold")?.textContent ?? "",
     avatar: row.querySelector('[data-slot="avatar"]'),
@@ -59,11 +63,13 @@ describe("the Ministry Update comments dialog (@asym/ui)", () => {
   it('labels an author with no name "Commenter", with the neutral fallback avatar', async () => {
     const { CommentsDialog } =
       await import("../../../../packages/ui/components/ministry-update/comments-dialog");
+
     const transport: EngagementTransport = {
       listComments: vi.fn().mockResolvedValue([NAMELESS, NAMED]),
       addComment: vi.fn(),
       setReaction: vi.fn().mockResolvedValue({ applied: true }),
     };
+
     render(
       <QueryClientProvider
         client={
@@ -96,8 +102,10 @@ describe("the missionary workspace's comments dialog", () => {
     ownApi.ownApiFetch.mockResolvedValue(
       Response.json({ comments: [NAMELESS, NAMED] }),
     );
+
     const { CommentsDialog } =
       await import("../../../../apps/missionary/features/feed/components/comments-dialog");
+
     render(
       <MissionaryQueryClientProvider
         client={

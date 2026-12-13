@@ -12,6 +12,7 @@ const bannedApiRouteImports = [
   "@supabase/ssr",
   "@supabase/supabase-js",
 ];
+
 const bannedAppSourcePatterns = [
   "@asym/api/crm/client",
   "@asym/api/src/crm/client",
@@ -20,9 +21,11 @@ const bannedAppSourcePatterns = [
   "TWENTY_WEBHOOK_SECRET",
   "NEXT_PUBLIC_TWENTY_",
 ];
+
 const bannedRawSupabaseAppImports = ["@supabase/supabase-js"];
 const appRawSupabaseImportAllowlist = new Set([]);
 const PRODUCT_SCAN_ROOTS = ["apps", "packages"];
+
 export const BROWSER_CLIENT_LOADS = Object.freeze({
   followed: Object.freeze([
     "createBrowserClient named on any line",
@@ -41,12 +44,16 @@ export const BROWSER_CLIENT_LOADS = Object.freeze({
     "a file under a skipped build or dependency directory: node_modules, .next, dist, coverage, .turbo and the deployment bundles of eve-runtime and admin",
   ]),
 });
+
 const CLIENT_DIRECTIVE =
   /^(?:\s|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*["']use client["']/;
+
 const BROWSER_CLIENT_LINE =
   /\bcreateBrowserClient\b|@asym\/database\/supabase(?:\/client|["'`])/;
+
 const UP_TO_FROM = String.raw`(?:[^;/]|\/(?![/*])|\/\/[^\n]*\n|\/\*[\s\S]*?\*\/)*?\bfrom`;
 const SUPABASE_SPECIFIER = String.raw`\s*["'\x60]@supabase\/`;
+
 const CLIENT_MODULE_SUPABASE_LOADS = [
   String.raw`^[ \t]*import(?!\s+type\b)\s+${UP_TO_FROM}${SUPABASE_SPECIFIER}`,
   String.raw`^[ \t]*import${SUPABASE_SPECIFIER}`,
@@ -54,6 +61,7 @@ const CLIENT_MODULE_SUPABASE_LOADS = [
   String.raw`\bimport\s*\(${SUPABASE_SPECIFIER}`,
   String.raw`\brequire\s*\(${SUPABASE_SPECIFIER}`,
 ].map((pattern) => new RegExp(pattern, "gm"));
+
 const SOURCE_EXTENSIONS = new Set([
   ".ts",
   ".tsx",
@@ -64,6 +72,7 @@ const SOURCE_EXTENSIONS = new Set([
   ".mjs",
   ".cjs",
 ]);
+
 const SKIP_DIRECTORY_NAMES = new Set([
   "node_modules",
   ".next",
@@ -71,6 +80,7 @@ const SKIP_DIRECTORY_NAMES = new Set([
   "coverage",
   ".turbo",
 ]);
+
 const SKIP_REPO_RELATIVE_DIRECTORIES = new Set([
   "packages/eve-runtime/.eve",
   "packages/eve-runtime/.nitro",
@@ -79,6 +89,7 @@ const SKIP_REPO_RELATIVE_DIRECTORIES = new Set([
   "apps/admin/.eve/vercel-services",
   "apps/admin/.vercel/output",
 ]);
+
 const RETIRED_TWENTY_RUNTIME_MARKERS = [
   "TWENTY_API_URL",
   "TWENTY_API_KEY",
@@ -95,9 +106,11 @@ const RETIRED_TWENTY_RUNTIME_MARKERS = [
   "packages/api/src/crm/client",
   "NEXT_PUBLIC_TWENTY_",
 ];
+
 const HISTORICAL_TWENTY_PATH_PREFIXES = ["docs/", "openspec/", "tests/"];
 const RETIRED_TWENTY_SCAN_ROOTS = ["apps", "packages", "scripts"];
 const RETIRED_TWENTY_SCANNER_PATH = "scripts/verify/data-boundary-check.mjs";
+
 const IGNORED_GENERATED_RUNTIME_PREFIXES = [
   "packages/eve-runtime/.eve/",
   "packages/eve-runtime/.nitro/",
@@ -119,6 +132,7 @@ export function collectTypeScriptFiles(
 
   for (const entry of entries) {
     const entryPath = path.join(directoryPath, entry.name);
+
     if (entry.isDirectory()) {
       if (
         SKIP_DIRECTORY_NAMES.has(entry.name) ||
@@ -128,6 +142,7 @@ export function collectTypeScriptFiles(
       ) {
         continue;
       }
+
       files.push(...collectTypeScriptFiles(entryPath, repositoryRoot));
       continue;
     }
@@ -145,6 +160,7 @@ export function collectRetiredTwentyRuntimeViolationsFromSource(
   source,
 ) {
   const normalized = relativePath.replaceAll("\\", "/");
+
   if (
     HISTORICAL_TWENTY_PATH_PREFIXES.some((prefix) =>
       normalized.startsWith(prefix),
@@ -176,13 +192,16 @@ export function collectRetiredTwentyRuntimeViolationsFromSource(
 export function collectRetiredTwentyRuntimeViolations() {
   const files = RETIRED_TWENTY_SCAN_ROOTS.flatMap((dir) => {
     const directoryPath = path.join(repoRoot, dir);
+
     if (!statExists(directoryPath)) {
       return [];
     }
+
     return collectTypeScriptFiles(directoryPath);
   });
 
   const envExample = path.join(repoRoot, ".env.example");
+
   if (statExists(envExample)) {
     files.push(envExample);
   }
@@ -197,6 +216,7 @@ export function collectRetiredTwentyRuntimeViolations() {
 
 function collectApiRouteFiles() {
   const appsRoot = path.join(repoRoot, "apps");
+
   if (!statExists(appsRoot)) {
     return [];
   }
@@ -206,10 +226,12 @@ function collectApiRouteFiles() {
     .map((entry) => path.join(appsRoot, entry.name));
 
   const apiFiles = [];
+
   // App Router roots: `app/` (product apps) or `src/app/` (apps/factory-console).
   for (const appDirectory of appDirectories) {
     for (const routerRoot of [["app"], ["src", "app"]]) {
       const apiDirectory = path.join(appDirectory, ...routerRoot, "api");
+
       if (!statExists(apiDirectory)) {
         continue;
       }
@@ -225,6 +247,7 @@ function collectApiRouteFiles() {
 
 function collectAppSourceFiles() {
   const appsRoot = path.join(repoRoot, "apps");
+
   if (!statExists(appsRoot)) {
     return [];
   }
@@ -239,6 +262,7 @@ function collectAppSourceFiles() {
 function collectProductSourceFiles() {
   return PRODUCT_SCAN_ROOTS.flatMap((dir) => {
     const directoryPath = path.join(repoRoot, dir);
+
     return statExists(directoryPath)
       ? collectTypeScriptFiles(directoryPath)
       : [];
@@ -262,6 +286,7 @@ function collectViolations(filePath, bannedPatterns) {
     const matchedImport = bannedPatterns.find((importPath) =>
       line.includes(importPath),
     );
+
     if (!matchedImport) {
       continue;
     }
@@ -290,11 +315,13 @@ export function collectAppSupabaseViolationsFromSource(relativePath, source) {
 
 export function collectBrowserClientViolationsFromSource(relativePath, source) {
   const lines = source.split(/\r?\n/);
+
   const flagged = new Set(
     lines.flatMap((line, index) =>
       BROWSER_CLIENT_LINE.test(line) ? [index] : [],
     ),
   );
+
   if (CLIENT_DIRECTIVE.test(source)) {
     for (const pattern of CLIENT_MODULE_SUPABASE_LOADS) {
       for (const match of source.matchAll(pattern)) {
@@ -310,6 +337,7 @@ export function collectBrowserClientViolationsFromSource(relativePath, source) {
 
 function collectAppSupabaseViolations(filePath) {
   const relativePath = toRepoRelative(filePath);
+
   return collectAppSupabaseViolationsFromSource(
     relativePath,
     readFileSync(filePath, "utf8"),
@@ -337,12 +365,15 @@ function runDataBoundaryCheck() {
   const apiRouteViolations = apiRouteFiles.flatMap((filePath) =>
     collectViolations(filePath, bannedApiRouteImports),
   );
+
   const appTwentyViolations = appSourceFiles.flatMap((filePath) =>
     collectViolations(filePath, bannedAppSourcePatterns),
   );
+
   const appSupabaseViolations = appSourceFiles.flatMap((filePath) =>
     collectAppSupabaseViolations(filePath),
   );
+
   const browserClientViolations = productSourceFiles.flatMap((filePath) =>
     collectBrowserClientViolationsFromSource(
       toRepoRelative(filePath),
@@ -409,6 +440,7 @@ function runDataBoundaryCheck() {
 
   const retiredTwentyRuntimeViolations =
     collectRetiredTwentyRuntimeViolations();
+
   if (retiredTwentyRuntimeViolations.length > 0) {
     console.error("Retired Twenty CRM runtime violations detected:");
     console.error(retiredTwentyRuntimeViolations.join("\n"));

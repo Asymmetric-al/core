@@ -205,20 +205,25 @@ export const LegacyUnlayerEmailEditor = forwardRef<
       loadingState === "unavailable"
     )
       return;
+
     const unavailable = () =>
       setLoadingState((current) =>
         current === "ready" ? current : "unavailable",
       );
+
     const onResourceError = (event: Event) => {
       const target = event.target;
+
       if (
         target instanceof HTMLScriptElement &&
         target.src === EMBED_SCRIPT_URL
       )
         unavailable();
     };
+
     const timer = window.setTimeout(unavailable, EDITOR_READY_TIMEOUT_MS);
     window.addEventListener("error", onResourceError, true);
+
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("error", onResourceError, true);
@@ -231,6 +236,7 @@ export const LegacyUnlayerEmailEditor = forwardRef<
         .querySelector<HTMLScriptElement>(`script[src="${EMBED_SCRIPT_URL}"]`)
         ?.remove();
     }
+
     editorRegionRef.current?.focus();
     setLoadingState("mounting");
     setAttempt((current) => current + 1);
@@ -244,9 +250,11 @@ export const LegacyUnlayerEmailEditor = forwardRef<
   const handleEditorReady: EmailEditorProps["onReady"] = useCallback(
     (unlayer: UnlayerEditorInstance) => {
       if (emailEditorRef.current?.editor !== unlayer) return;
+
       if (!designLoadedRef.current) {
         const designToLoad =
           pendingDesignRef.current ?? initialDesign ?? DEFAULT_BLANK_DESIGN;
+
         unlayer.loadDesign(designToLoad as never);
         designLoadedRef.current = true;
         pendingDesignRef.current = null;
@@ -498,20 +506,26 @@ function useLegacyUnlayerController({
   ref: React.ForwardedRef<LegacyUnlayerEditorHandle>;
 }) {
   const emailEditorRef = useRef<EditorRef>(null);
+
   const [loadingState, setLoadingState] = useState<
     "mounting" | "loading" | "ready" | "unavailable"
   >("mounting");
+
   const designLoadedRef = useRef(false);
   const pendingDesignRef = useRef<UnlayerDesignJSON | null>(null);
+
   const [readyEditor, setReadyEditor] = useState<UnlayerEditorInstance | null>(
     null,
   );
+
   const isMounted = useSyncExternalStore(
     emptySubscribe,
     getClientSnapshot,
     getServerSnapshot,
   );
+
   const reactId = useId();
+
   const stableEditorId =
     editorId || `unlayer-editor-${mode}-${reactId.replace(/:/g, "")}`;
 
@@ -534,6 +548,7 @@ function useLegacyUnlayerController({
 
   const resolvedProjectId = useMemo(() => {
     if (projectIdProp && projectIdProp > 0) return projectIdProp;
+
     return accountConfig.projectId || undefined;
   }, [projectIdProp, accountConfig.projectId]);
 
@@ -573,8 +588,10 @@ function useLegacyUnlayerController({
     (options?: ExportOptions): Promise<UnlayerExportHTML> => {
       return new Promise((resolve, reject) => {
         const unlayer = emailEditorRef.current?.editor;
+
         if (!unlayer) {
           reject(new Error("Editor not ready"));
+
           return;
         }
 
@@ -598,8 +615,10 @@ function useLegacyUnlayerController({
     (options?: PdfExportOptions): Promise<UnlayerPdfExportResult> => {
       return new Promise((resolve, reject) => {
         const unlayer = emailEditorRef.current?.editor;
+
         if (!unlayer) {
           reject(new Error("Editor not ready"));
+
           return;
         }
 
@@ -621,10 +640,13 @@ function useLegacyUnlayerController({
   const exportDesign = useCallback((): Promise<UnlayerDesignJSON> => {
     return new Promise((resolve, reject) => {
       const unlayer = emailEditorRef.current?.editor;
+
       if (!unlayer) {
         reject(new Error("Editor not ready"));
+
         return;
       }
+
       unlayer.saveDesign((design: UnlayerDesignJSON) => {
         resolve(design);
       });
@@ -633,6 +655,7 @@ function useLegacyUnlayerController({
 
   const loadDesign = useCallback((design: UnlayerDesignJSON) => {
     const unlayer = emailEditorRef.current?.editor;
+
     if (unlayer && designLoadedRef.current) {
       unlayer.loadDesign(design as never);
     } else {
@@ -642,6 +665,7 @@ function useLegacyUnlayerController({
 
   const saveDesign = useCallback(async (): Promise<UnlayerDesignJSON> => {
     const unlayer = emailEditorRef.current?.editor;
+
     if (!unlayer) {
       throw new Error("Editor not ready");
     }
@@ -663,6 +687,7 @@ function useLegacyUnlayerController({
 
   const setMergeTags = useCallback((tags: UnlayerMergeTags) => {
     const unlayer = emailEditorRef.current?.editor;
+
     if (unlayer) {
       unlayer.setMergeTags(tags);
     }
@@ -670,6 +695,7 @@ function useLegacyUnlayerController({
 
   const showPreview = useCallback((device: "desktop" | "mobile") => {
     const unlayer = emailEditorRef.current?.editor;
+
     if (unlayer) {
       unlayer.showPreview({ device });
     }
@@ -677,6 +703,7 @@ function useLegacyUnlayerController({
 
   const undo = useCallback(() => {
     const unlayer = emailEditorRef.current?.editor;
+
     if (unlayer) {
       unlayer.undo();
     }
@@ -684,6 +711,7 @@ function useLegacyUnlayerController({
 
   const redo = useCallback(() => {
     const unlayer = emailEditorRef.current?.editor;
+
     if (unlayer) {
       unlayer.redo();
     }

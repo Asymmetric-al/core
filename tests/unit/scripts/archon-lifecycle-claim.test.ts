@@ -86,11 +86,15 @@ describe("roleNodes", () => {
     root: "/srv/core-factory/issues/12",
     repo: "/srv/core-factory/issues/12/repo",
   };
+
   const mirror = "/srv/core-factory/mirror.git";
+
   const materials = (role: string) =>
     `/srv/core-factory/runs/run-5/materials/${role}`;
+
   const brief = { source_paths: ["apps/x/**"], test_paths: ["tests/x/**"] };
   const nodes = roleNodes({ where, mirror, materials, brief });
+
   const writerCheck = {
     workspaceRoot: where.root,
     workspaceDirectory: where.repo,

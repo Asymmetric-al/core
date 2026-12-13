@@ -71,6 +71,7 @@ const FRESH_DB_UPDATED_AT = "2026-12-01T07:05:00.000000+00:00";
 function makeTableChain(result: { data: unknown; error: unknown }) {
   const chain: Record<string, unknown> = {};
   const returnChain = () => chain;
+
   for (const method of [
     "select",
     "eq",
@@ -84,10 +85,12 @@ function makeTableChain(result: { data: unknown; error: unknown }) {
   ]) {
     chain[method] = vi.fn(returnChain);
   }
+
   chain.maybeSingle = vi.fn().mockResolvedValue(result);
   chain.single = vi.fn().mockResolvedValue(result);
   chain.then = (resolve: (v: unknown) => unknown) =>
     Promise.resolve(result).then(resolve);
+
   return chain;
 }
 
@@ -107,6 +110,7 @@ function makeAdminStub(options: {
     twenty_record_id: null,
     updated_at: options.stagedUpdatedAt ?? FRESH_DB_UPDATED_AT,
   };
+
   const donationRow = {
     id: DONATION_ID,
     tenant_id: TENANT_ID,
@@ -156,15 +160,19 @@ function makeAdminStub(options: {
           error: null,
         });
       }
+
       if (table === "donations") {
         return makeTableChain({ data: donationRow, error: null });
       }
+
       if (table === "staged_gifts") {
         return makeTableChain({ data: stagedRow, error: null });
       }
+
       if (table === "posted_gifts") {
         return makeTableChain({ data: null, error: null });
       }
+
       if (table === "donors") {
         return makeTableChain({
           data: {
@@ -180,6 +188,7 @@ function makeAdminStub(options: {
           error: null,
         });
       }
+
       if (table === "contribution_correction_requests") {
         if (options.pendingRequest) {
           return makeTableChain({
@@ -187,8 +196,10 @@ function makeAdminStub(options: {
             error: null,
           });
         }
+
         return makeTableChain({ data: [], error: null });
       }
+
       if (
         table === "contribution_operation_audit_events" ||
         table === "contribution_corrections"
@@ -197,14 +208,17 @@ function makeAdminStub(options: {
         chain.insert = vi.fn(() =>
           makeTableChain({ data: { id: `${table}-1` }, error: null }),
         );
+
         return chain;
       }
+
       if (table === "contribution_notification_policies") {
         return makeTableChain({
           data: { donor_relink_mode: "suppressed" },
           error: null,
         });
       }
+
       return makeTableChain({ data: [], error: null });
     }),
   } as unknown as AdminSupabaseClient;
@@ -381,6 +395,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       tenantId: TENANT_ID,
       contributionId: DONATION_ID,
     });
+
     const detailAtT1 = await loadContributionDetailFromSupabase({
       supabaseAdmin: makeAdminStub({ stagedUpdatedAt: FRESH_DB_UPDATED_AT }),
       tenantId: TENANT_ID,
@@ -398,6 +413,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
 
   it("passes caller-supplied expectedStagedGiftUpdatedAt directly to relink and approve RPCs instead of re-reading fresh updated_at", async () => {
     const admin = makeAdminStub({ stagedUpdatedAt: FRESH_DB_UPDATED_AT });
+
     const rpc = vi
       .fn()
       .mockResolvedValueOnce({
@@ -408,6 +424,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
         data: { posted_gift_id: "posted-1", duplicate: false },
         error: null,
       });
+
     const deps = createContributionActionDependencies(admin, {
       sessionClient: { rpc } as unknown as RequestSessionClient,
     });
@@ -474,6 +491,7 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       before: { donorId: OLD_DONOR_ID },
       after: { donorId: NEW_DONOR_ID },
     });
+
     await expect(
       executeContributionAction({
         tenantId: TENANT_ID,
@@ -538,14 +556,17 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
       created_at: "2026-12-01T07:02:00.000Z",
       updated_at: "2026-12-01T07:02:00.000Z",
     };
+
     const admin = makeAdminStub({
       stagedUpdatedAt: FRESH_DB_UPDATED_AT,
       pendingRequest,
     });
+
     const rpc = vi.fn().mockResolvedValue({
       data: null,
       error: { code: "40001", message: "staged_gift_stale_revision" },
     });
+
     mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
     mocks.createRequestSessionClient.mockResolvedValue({ rpc });
 
@@ -577,10 +598,12 @@ describe("WP8b PR 2b R2 & R5: page-held staged gift revision and plain-sentence 
   it("forwards expectedStagedGiftUpdatedAt on POST approve_staged_gift and maps every 2a refusal code to a plain sentence (R5)", async () => {
     for (const refusal of ALL_REFUSAL_CASES) {
       const admin = makeAdminStub({ stagedUpdatedAt: PAGE_UPDATED_AT });
+
       const rpc = vi.fn().mockResolvedValue({
         data: null,
         error: { code: refusal.pgCode, message: refusal.rawMessage },
       });
+
       mocks.getAdminClient.mockReturnValue({ client: admin, error: null });
       mocks.createRequestSessionClient.mockResolvedValue({ rpc });
 

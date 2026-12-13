@@ -64,6 +64,7 @@ function useStudioSites() {
   const {
     config: { routes, serverURL },
   } = useConfig();
+
   return useQuery({
     queryKey: ["web-studio", "site-presentations", serverURL, routes.api],
     queryFn: async () => {
@@ -71,12 +72,15 @@ function useStudioSites() {
         apiRoute: routes.api,
         path: "/site-presentations",
       });
+
       const res = await fetch(
         `${serverURL}${path}?limit=100&pagination=false&depth=0`,
         { credentials: "include" },
       );
+
       if (!res.ok) throw new Error("Sites didn't load. Try again.");
       const json = (await res.json()) as { docs?: SiteOption[] };
+
       return (json.docs ?? []).map((doc) => ({ id: String(doc.id) }));
     },
   });
@@ -103,16 +107,20 @@ function StandardPageFromTemplateViewContent() {
   const [reference, setReference] = useState(missionaryParam);
   const [slugEdited, setSlugEdited] = useState(false);
   const fieldErrors = useStudioFieldErrors(FIELD_IDS);
+
   const templateId =
     (findStudioTemplate(templateParam) ? templateParam : "") ||
     chosenTemplateId ||
     (STUDIO_TEMPLATES.length === 1 ? STUDIO_TEMPLATES[0]!.id : "");
+
   const template = findStudioTemplate(templateId);
   const family = template?.family ?? "standard";
 
   const sites = useStudioSites();
+
   const siteId =
     chosenSite || (sites.data?.length === 1 ? sites.data[0]!.id : "");
+
   const noSite = sites.isSuccess && sites.data.length === 0;
 
   const missionaries = useQuery({
@@ -120,14 +128,17 @@ function StandardPageFromTemplateViewContent() {
     queryFn: ({ signal }) => fetchStudioMissionaries(signal),
     enabled: family === "missionary",
   });
+
   const funds = useQuery({
     queryKey: ["web-studio", "admin-funds"],
     queryFn: ({ signal }) => fetchStudioFunds(signal),
     enabled: family === "project",
   });
+
   const referenceReady =
     family === "standard" ||
     (family === "missionary" ? missionaries.isSuccess : funds.isSuccess);
+
   const referenceOptions =
     family === "missionary"
       ? studioMissionaryOptions(missionaries.data ?? [])
@@ -158,6 +169,7 @@ function StandardPageFromTemplateViewContent() {
       const parsed = formSchema.safeParse(value);
       const issues = parsed.success ? {} : parsed.error.flatten().fieldErrors;
       const standard = family === "standard";
+
       const valid = fieldErrors.report({
         template: template ? undefined : "Choose a template to start from.",
         site: siteId ? undefined : "Choose a Site for this page.",
@@ -170,6 +182,7 @@ function StandardPageFromTemplateViewContent() {
         title: standard ? issues.title?.[0] : undefined,
         slug: standard ? issues.slug?.[0] : undefined,
       });
+
       if (!valid || !template || (standard && !parsed.success)) {
         return;
       }
@@ -193,6 +206,7 @@ function StandardPageFromTemplateViewContent() {
         setSubmitError(
           "Unable to create draft. Check your connection and try again.",
         );
+
         return;
       }
 
@@ -207,6 +221,7 @@ function StandardPageFromTemplateViewContent() {
         if (body?.fieldErrors?.slug?.[0])
           fieldErrors.report({ slug: body.fieldErrors.slug[0] });
         setSubmitError(body?.error ?? "Create failed");
+
         return;
       }
 
@@ -222,6 +237,7 @@ function StandardPageFromTemplateViewContent() {
       }
     },
   });
+
   const isSubmitting = useStore(form.store, (state) => state.isSubmitting);
 
   return (
@@ -238,9 +254,11 @@ function StandardPageFromTemplateViewContent() {
       }
       onSubmit={(e) => {
         e.preventDefault();
+
         if (form.state.isSubmitting || !referenceReady) {
           return;
         }
+
         void form.handleSubmit();
       }}
     >
@@ -301,9 +319,11 @@ function StandardPageFromTemplateViewContent() {
                   onChange={(e) => {
                     field.handleChange(e.target.value);
                     fieldErrors.clear("title");
+
                     if (!slugEdited) {
                       const slug = slugFromTitle(e.target.value);
                       form.setFieldValue("slug", slug);
+
                       if (slug) fieldErrors.clear("slug");
                     }
                   }}

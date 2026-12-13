@@ -12,8 +12,10 @@ export const proof = "docs/contract.md";
 export const adapter = "components/shadcn/toolbar.tsx";
 export const support = "packages/ui/lib/base-ui.ts";
 export const registry = "components/shadcn/button.tsx";
+
 export const implementation =
   "packages/ui/components/shadcn/button-component.tsx";
+
 const oldHash = "a".repeat(64);
 
 export function refreshFixture(root: string) {
@@ -22,15 +24,19 @@ export function refreshFixture(root: string) {
     mkdirSync(path.dirname(target), { recursive: true });
     writeFileSync(target, source);
   }
+
   const config = { style: "base-maia" };
+
   const review = {
     reason: `Keep reviewed behavior (${oldHash}).`,
     proofs: [proof],
   };
+
   const names = [
     ...SHADCN_SOURCE_MAPPINGS.map(({ name }) => name),
     "dialog",
   ].sort();
+
   const components = names.map((name) => ({
     name,
     previewSha256: oldHash,
@@ -39,6 +45,7 @@ export function refreshFixture(root: string) {
       : [`components/shadcn/${name}.tsx`]
     ).map((file) => ({ path: file, status: "overwrite" })),
   }));
+
   const baseline = {
     schemaVersion: 3,
     cliVersion: SHADCN_CLI_VERSION,
@@ -63,6 +70,7 @@ export function refreshFixture(root: string) {
       sha256: oldHash,
     })),
   };
+
   function serialize() {
     return (
       JSON.stringify(baseline, null, 2)
@@ -73,10 +81,13 @@ export function refreshFixture(root: string) {
         .replaceAll("\n", "\r\n") + "\r\n"
     );
   }
+
   const read = () =>
     readFileSync(path.join(root, SHADCN_REVIEW_BASELINE), "utf8");
+
   const reset = () => write(SHADCN_REVIEW_BASELINE, serialize());
   reset();
+
   for (const file of [
     proof,
     support,
@@ -84,10 +95,12 @@ export function refreshFixture(root: string) {
     ...baseline.files.map((entry) => `packages/ui/${entry.localPath}`),
   ])
     write(file, `${file}\r\n`);
+
   for (const mapping of SHADCN_SOURCE_MAPPINGS) {
     write(`packages/ui/${mapping.entrypoint}`, "facade");
     write(`packages/ui/${mapping.support}`, "variants");
   }
+
   write(
     "packages/ui/package.json",
     JSON.stringify({
@@ -122,6 +135,7 @@ const output = JSON.parse(fs.readFileSync(__dirname + '/responses.json'))[reques
 if (output === undefined || fs.readFileSync('${registry}', 'utf8') !== ${JSON.stringify(implementation + "\r\n")}) process.exit(1);
 console.log(output);`,
   );
+
   const responses: Record<string, string> = {
     "--version": SHADCN_CLI_VERSION,
     "info --json": JSON.stringify({
@@ -129,6 +143,7 @@ console.log(output);`,
       components: names,
     }),
   };
+
   for (const { name, files } of components) {
     const start = `┌ shadcn add ${name} (dry run)`;
     const end = "└ Run without --dry-run to apply.";
@@ -149,14 +164,17 @@ console.log(output);`,
       end,
     ].join("\n");
   }
+
   const setResponses = () =>
     write(`${cli}responses.json`, JSON.stringify(responses));
+
   setResponses();
   const script = "scripts/verify/shadcn-diff.mjs";
   mkdirSync(path.join(root, path.dirname(script)), { recursive: true });
   copyFileSync(script, path.join(root, script));
   const temp = path.join(root, "temp");
   mkdirSync(temp);
+
   const run = (args: string[], env: NodeJS.ProcessEnv = {}) => {
     const result = spawnSync(process.execPath, [script, ...args], {
       cwd: root,
@@ -172,9 +190,12 @@ console.log(output);`,
         ...env,
       },
     });
+
     if (result.error) throw result.error;
+
     return result;
   };
+
   return {
     baseline,
     read,

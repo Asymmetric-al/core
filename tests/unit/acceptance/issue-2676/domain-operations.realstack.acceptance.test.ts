@@ -68,19 +68,23 @@ describe.skipIf(!ADMIN_URL)(
         [id.TA, host],
       );
     });
+
     function target(tenant = id.TA, targetId = invite, kind = "invitation") {
       return `select public.operator_handoff_target('${tenant}','${targetId}','${kind}','${email}') as result`;
     }
+
     it("hands off a reissued first-admin invitation only while it is eligible", async () => {
       const op = { sub: "UB", aal: "aal2" };
       await db.query("select set_config('request.jwt.claims',$1,true)", [
         JSON.stringify({ sub: id.UB, role: "authenticated", aal: "aal2" }),
       ]);
       await db.query("set local role authenticated");
+
       const reissue = await db.query(
         "select platform.issue_admin_invitation($1,$2,'development','Replace expired handoff')->>'invitation_id' as id",
         [id.TA, email],
       );
+
       await db.query("reset role");
       const replacement = reissue.rows[0]!.id as string;
       expect(replacement).not.toBe(invite);
@@ -92,16 +96,19 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows,
       ).toEqual([{ status: "revoked" }]);
+
       const mint = (invitation: string) =>
         call(
           "authenticated",
           op,
           `select public.issue_operator_handoff('${id.TA}','${invitation}','invitation','${email}','${id.UDEV}',repeat('b',43),sha256('digest'),'sealed',sha256('inner')) as link`,
         );
+
       expect((await mint(invite)).code).toBe("42501");
       const handoff = await mint(replacement);
       expect(handoff.code, handoff.message).toBeNull();
       expect(handoff.rows[0]?.link).toMatchObject({ host: "admin.core.org" });
+
       for (const admin of [true, false]) {
         expect(
           (
@@ -125,6 +132,7 @@ describe.skipIf(!ADMIN_URL)(
           "42501",
         );
       }
+
       const op = { sub: "UB", aal: "aal2" };
       expect((await call("authenticated", op, target(id.TB))).code).toBe(
         "42501",
@@ -155,11 +163,13 @@ describe.skipIf(!ADMIN_URL)(
       "issues a 15-minute Core %s for a custom-home organization",
       async (kind) => {
         const key = kind === "recovery" ? id.mDev : invite;
+
         const out = await call(
           "authenticated",
           { sub: "UB", aal: "aal2" },
           `select public.issue_operator_handoff('${id.TA}','${key}','${kind}','${email}','${id.UDEV}',repeat('b',43),sha256('digest'),'sealed',${kind === "invitation" ? "sha256('inner')" : "null"}) as link`,
         );
+
         expect(out.code, out.message).toBeNull();
         expect(out.rows[0]?.link).toMatchObject({ host: "admin.core.org" });
         expect(
@@ -182,6 +192,7 @@ describe.skipIf(!ADMIN_URL)(
           JSON.stringify({ sub: id.UB, role: "authenticated", aal: "aal2" }),
         ]);
         await db.query("set local role authenticated");
+
         const mint = (selector: string) =>
           db.query(
             "select public.issue_operator_handoff($1,$2,$3,$4,$5,$6,sha256('digest'),'sealed',$7)",
@@ -195,17 +206,22 @@ describe.skipIf(!ADMIN_URL)(
               kind === "invitation" ? Buffer.alloc(32) : null,
             ],
           );
+
         await mint("a".repeat(43));
         await mint("b".repeat(43));
         await db.query("reset role");
+
         const audit = await db.query(
           "select details from public.audit_logs where tenant_id=$1 and user_id=$2 and action='operator_handoff_issued' and resource_id=$3",
           [id.TA, id.UB, key],
         );
+
         expect(audit.rowCount).toBe(2);
+
         for (const row of audit.rows)
           expect(row.details).toEqual({ kind, expires_at: expect.any(String) });
         await db.query("set local role service_role");
+
         const press = async (selector: string) =>
           (
             await db.query(
@@ -213,6 +229,7 @@ describe.skipIf(!ADMIN_URL)(
               [selector],
             )
           ).rows[0].status;
+
         expect(await press("a".repeat(43))).toBe("refused");
         expect(await press("b".repeat(43))).toBe("redeemed");
         expect(await press("b".repeat(43))).toBe("replayed");
@@ -225,8 +242,10 @@ describe.skipIf(!ADMIN_URL)(
           [host],
         )
       ).rows[0];
+
       expect(row).toBeDefined();
       await db.query("set local role service_role");
+
       const args = [
         row.generation,
         row.observed_at,
@@ -236,8 +255,10 @@ describe.skipIf(!ADMIN_URL)(
         "critical",
         "2026-01-01",
       ];
+
       const save =
         "select public.record_website_recheck($1,$2,$3,$4,$5,$6,$7) as saved";
+
       expect((await db.query(save, args)).rows[0].saved).toBe(true);
       expect((await db.query(save, args)).rows[0].saved).toBe(false);
       await db.query("reset role");

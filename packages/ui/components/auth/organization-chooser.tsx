@@ -112,9 +112,11 @@ function OptionName({
 export function OrganizationChooser(props: OrganizationChooserProps) {
   const { organizations } = props;
   const only = organizations.length === 1 ? organizations[0]! : null;
+
   const title = only
     ? `Choose your role in ${only.name}`
     : "Choose an organization";
+
   const description = props.choose
     ? "Web Studio works in one organization at a time. Your choice applies to every Web Studio tab; pages already open for another organization ask you to reload before they save."
     : only

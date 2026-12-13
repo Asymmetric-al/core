@@ -18,6 +18,8 @@ function isPopulatedReference(value: unknown): value is PopulatedReference {
 
 export function idOf(value: unknown): string | null {
   if (isReferenceId(value)) return String(value);
+
   if (isPopulatedReference(value)) return String(value.id);
+
   return null;
 }

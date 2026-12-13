@@ -68,14 +68,17 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2680 WP7 4e part 1: the worker and project frames on the real database",
   () => {
     const id = admissionIds();
+
     const sensitive = {
       party: randomUUID(),
       worker: randomUUID(),
       fund: randomUUID(),
     };
+
     let db: pg.Client;
     let seeded: Seeded;
     const pages: Record<string, string> = {};
+
     const posts = {
       newest: randomUUID(),
       second: randomUUID(),
@@ -96,6 +99,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
+
       for (const key of WORKER_KEYS)
         await db.query(
           "update public.parties set display_name = $2, public_alias = $3 where id = $1",
@@ -146,6 +150,7 @@ describe.skipIf(!ADMIN_URL)(
       );
       await db.query("set local session_replication_role = origin");
       const A = { tenant: id.TA, site: id.sites.a };
+
       const extra: Record<string, Parameters<typeof insertRelease>[2]> = {
         "/w-highrisk-link": {
           ...A,
@@ -238,12 +243,14 @@ describe.skipIf(!ADMIN_URL)(
           subject: { kind: "missionary", worker: id.workers.foreign },
         },
       };
+
       for (const [key, page] of Object.entries(extra))
         pages[key] = await insertRelease(db, id, page);
       Object.assign(pages, seeded.releases);
 
       await db.query("savepoint seed");
       await db.query("set local session_replication_role = replica");
+
       for (const [key, worker] of [
         ["ok", id.workers.ok],
         ["restricted", id.workers.restricted],
@@ -263,6 +270,7 @@ describe.skipIf(!ADMIN_URL)(
             `Profile name of ${key}`,
           ],
         );
+
       const post = (
         postId: string,
         tenant: string,
@@ -295,6 +303,7 @@ describe.skipIf(!ADMIN_URL)(
             minutesAgo,
           ],
         );
+
       await post(posts.newest, id.TA, id.workers.ok, "Newest", 1);
       await post(posts.second, id.TA, id.workers.ok, "Second", 2);
       await post(posts.third, id.TA, id.workers.ok, "Third", 3);
@@ -336,8 +345,10 @@ describe.skipIf(!ADMIN_URL)(
       role?: string,
     ): Promise<T[]> {
       await db.query("savepoint read");
+
       try {
         if (role) await db.query(`set local role ${role}`);
+
         return (await db.query<T>(sql, params)).rows;
       } finally {
         await db.query("rollback to savepoint read");
@@ -346,6 +357,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function within<T>(run: () => Promise<T>): Promise<T> {
       await db.query("savepoint change");
+
       try {
         return await run();
       } finally {
@@ -404,6 +416,7 @@ describe.skipIf(!ADMIN_URL)(
 
       it("reads the same frame to authenticated and service_role", async () => {
         const anon = await worker(...onA("/w-ok"));
+
         for (const role of ["authenticated", "service_role"])
           expect(await worker(...onA("/w-ok"), role), role).toEqual(anon);
       });
@@ -538,6 +551,7 @@ describe.skipIf(!ADMIN_URL)(
             [orphanFund, id.TA, orphan],
           );
           const A = { tenant: id.TA, site: id.sites.a, kind: "page" as const };
+
           const own = {
             "/w-no-party": await insertRelease(db, id, {
               ...A,
@@ -550,6 +564,7 @@ describe.skipIf(!ADMIN_URL)(
               subject: { kind: "project", fund: orphanFund },
             }),
           };
+
           await db.query("set local session_replication_role = origin");
           expect(
             await worker(id.hosts.a, "/w-no-party", own["/w-no-party"]),
@@ -776,12 +791,14 @@ describe.skipIf(!ADMIN_URL)(
             public_note: "A note anyone may read",
           },
         ]);
+
         const checkout = (target: Record<string, string>) =>
           read(
             "select * from public.checkout_giving_config($1, $2::jsonb, 'website', null)",
             [id.hosts.a, JSON.stringify([target])],
             "anon",
           );
+
         expect(await checkout({ fund_id: id.funds.open })).toHaveLength(1);
         expect(await checkout({ missionary_id: id.workers.ok })).toHaveLength(
           1,
@@ -818,6 +835,7 @@ describe.skipIf(!ADMIN_URL)(
         "the %s frame reads nothing for another organization's name, another Site, another path, another release, no release or a withdrawn head",
         async (_label, frame, path) => {
           const release = pages[path]!;
+
           for (const args of [
             [id.hosts.b, path, release],
             [id.hosts.a3, path, release],
@@ -883,12 +901,16 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).map((row) => [row.id, row.kind]),
         );
+
         const hosts = [...Object.values(id.hosts), null];
+
         const entries = Object.entries(pages).map(([key, release]) => ({
           path: key.split(" ").pop()!,
           release,
         }));
+
         const other = pages["/about-us"]!;
+
         const rows = await read<{
           release: string | null;
           worker: boolean;
@@ -912,8 +934,10 @@ describe.skipIf(!ADMIN_URL)(
           ],
           "anon",
         );
+
         const kind = (release: string | null) =>
           release ? kinds[release] : undefined;
+
         expect(
           rows.filter(
             (row) =>
@@ -929,12 +953,14 @@ describe.skipIf(!ADMIN_URL)(
       it("no legal name, care description or money reaches either frame, on any name, for any page", async () => {
         await db.query("savepoint legal");
         await db.query("set local session_replication_role = replica");
+
         for (const key of ["restricted", "highRisk"] as const)
           await db.query(
             "insert into private.party_restricted (party_id, tenant_id, legal_name) values ($1, $2, $3)",
             [id.parties[key], id.TA, `Legal name of ${key}`],
           );
         await db.query("set local session_replication_role = origin");
+
         try {
           const rows = await read<{ frames: unknown }>(
             `select coalesce(jsonb_agg(to_jsonb(w)) filter (where w.worker_id is not null), '[]'::jsonb)
@@ -950,6 +976,7 @@ describe.skipIf(!ADMIN_URL)(
             ],
             "anon",
           );
+
           const text = JSON.stringify(rows);
           expect(text).toContain("Alias ok");
           expect(text).toContain("Alias restricted");
@@ -1005,6 +1032,7 @@ describe.skipIf(!ADMIN_URL)(
                 and a.privilege_type = 'EXECUTE' and a.grantee <> p.proowner`,
             [signature],
           );
+
           expect(rows[0]!.grantees).toEqual([
             "anon",
             "authenticated",
@@ -1029,6 +1057,7 @@ describe.skipIf(!ADMIN_URL)(
                                         and has_column_privilege(r.oid, a.attrelid, a.attnum, p.privilege))))`,
             [table, PRIVILEGES],
           );
+
           expect(rows).toEqual([]);
         },
       );
@@ -1052,12 +1081,14 @@ describe.skipIf(!ADMIN_URL)(
                    ('public_project_frames', 'name'))
             order by 1, 2`,
         );
+
         const flags = (key: string) =>
           Object.fromEntries(
             rows
               .filter((row) => row.key === key)
               .map((row) => [row.surface, `${row.flags} ${row.category}`]),
           );
+
         expect(flags("missionaries.id")).toEqual({
           mission_control: "ve- public",
           donor: "--- public",
@@ -1072,6 +1103,7 @@ describe.skipIf(!ADMIN_URL)(
           public: "v-- public",
           export: "--- public",
         });
+
         for (const [key, category] of [
           ["public_worker_frames.name", "contact"],
           ["public_worker_frames.updates", "public"],

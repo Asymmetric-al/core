@@ -61,11 +61,13 @@ describe("EmailStudioMergeTagMenu", () => {
       await waitFor(() => {
         const items = screen.getAllByRole("menuitem");
         expect(items).toHaveLength(labels.length);
+
         for (const label of labels) {
           expect(
             screen.getByRole("menuitem", { name: new RegExp(label, "u") }),
           ).toBeTruthy();
         }
+
         expect(screen.queryByText("No matching tags")).toBeNull();
       });
     },
@@ -103,9 +105,11 @@ describe("EmailStudioMergeTagMenu", () => {
       expect(document.activeElement).toBe(trigger);
     });
     fireEvent.click(trigger);
+
     const reopened = (await screen.findByRole("searchbox", {
       name: "Search merge tags",
     })) as HTMLInputElement;
+
     expect(reopened.value).toBe("");
     expect(screen.getAllByRole("menuitem").length).toBeGreaterThan(1);
     expect(
@@ -116,6 +120,7 @@ describe("EmailStudioMergeTagMenu", () => {
   it("keeps the menu closed while the trigger is disabled", () => {
     const onInsert = vi.fn();
     render(<EmailStudioMergeTagMenu disabled onInsert={onInsert} />);
+
     const trigger = screen.getByRole("button", {
       name: "Merge tag",
     }) as HTMLButtonElement;

@@ -50,19 +50,24 @@ describe.skipIf(!ADMIN_URL)(
         );
         const event = await storeEvent(db, fx.A, { pi, amount: intake.amount });
         await role(db, null);
+
         for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
         await db.query("COMMIT");
+
         try {
           for (const level of ["REPEATABLE READ", "SERIALIZABLE"]) {
             await db.query(`BEGIN ISOLATION LEVEL ${level}`);
+
             try {
               await db.query("SET LOCAL ROLE tenant_guard");
               await db.query("SELECT tenant_guard.enter($1)", [fx.A.tenant]);
+
               const direct = await attempt(
                 db,
                 "SELECT tenant_guard.money_apply_payment_event($1) AS r",
                 [event.id],
               );
+
               expect([level, direct.code, direct.message]).toEqual([
                 level,
                 "25001",
@@ -71,20 +76,26 @@ describe.skipIf(!ADMIN_URL)(
             } finally {
               await db.query("ROLLBACK");
             }
+
             await db.query(`BEGIN ISOLATION LEVEL ${level}`);
+
             try {
               await db.query("SET LOCAL ROLE service_role");
+
               const entry = await attempt(
                 db,
                 "SELECT public.apply_payment_outcome($1, 1) AS r",
                 [event.id],
               );
+
               expect([level, entry.code]).toEqual([level, "25001"]);
             } finally {
               await db.query("ROLLBACK");
             }
           }
+
           await db.query("BEGIN ISOLATION LEVEL READ COMMITTED");
+
           try {
             const r = await core(db, fx.A.tenant, event.id);
             expect(coreOutcome(r)).toMatchObject({ outcome: "applied" });
@@ -100,11 +111,13 @@ describe.skipIf(!ADMIN_URL)(
     describe("2837, its comment: an operation on another account, or in the other mode, is unknown", () => {
       async function mutantCore(filter: RegExp) {
         await role(db, null);
+
         const text = (
           await db.query(
             "SELECT pg_get_functiondef('tenant_guard.money_apply_payment_event(uuid)'::regprocedure) AS d",
           )
         ).rows[0].d as string;
+
         expect(filter.test(text)).toBe(true);
         await db.query(text.replace(filter, ""));
       }
@@ -127,18 +140,22 @@ describe.skipIf(!ADMIN_URL)(
           inTx(db, async () => {
             const fx = await seedTwoTenants(db);
             const intake = await giftIntake(db, fx.A);
+
             const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
               .id as string;
+
             await replica(
               db,
               `UPDATE public.donation_saga_outbox SET ${column} = $2 WHERE id = $1`,
               [op, value],
             );
+
             const event = await storeEvent(db, fx.A, {
               pi: paymentIntent(),
               amount: intake.amount,
               metadata: { asym_operation: op, asym_intake: intake.donationId },
             });
+
             expect(
               coreOutcome(await core(db, fx.A.tenant, event.id)),
             ).toMatchObject({
@@ -159,8 +176,10 @@ describe.skipIf(!ADMIN_URL)(
       async function parkedRequest() {
         const fx = await seedTwoTenants(db);
         const intake = await giftIntake(db, fx.A);
+
         const op = (await enqueue(db, fx.A, intake.donationId)).rows[0]!
           .id as string;
+
         await claim(db, op);
         await report(db, op, 1, {
           result: "unknown",
@@ -169,6 +188,7 @@ describe.skipIf(!ADMIN_URL)(
         });
         await windowEndsIn(db, op, 60);
         expect(await claim(db, op)).toMatchObject({ outcome: "parked" });
+
         return { fx, intake, op };
       }
 
@@ -176,6 +196,7 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const { fx, intake, op } = await parkedRequest();
           const before = await moneyRows(db, fx.A.tenant);
+
           for (const event of [
             { amount: intake.amount - 100 },
             { amount: intake.amount, received: intake.amount - 100 },
@@ -186,6 +207,7 @@ describe.skipIf(!ADMIN_URL)(
               ...event,
               metadata: { asym_operation: op, asym_intake: intake.donationId },
             });
+
             expect(
               coreOutcome(await core(db, fx.A.tenant, stored.id)),
             ).toMatchObject({
@@ -193,6 +215,7 @@ describe.skipIf(!ADMIN_URL)(
               reason: "amount_mismatch",
             });
           }
+
           const after = await moneyRows(db, fx.A.tenant);
           expect([after.intakes, after.gifts, after.observations]).toEqual([
             before.intakes,
@@ -209,11 +232,13 @@ describe.skipIf(!ADMIN_URL)(
       it("an agreeing event stays the case's evidence and writes nothing", () =>
         inTx(db, async () => {
           const { fx, intake, op } = await parkedRequest();
+
           const stored = await storeEvent(db, fx.A, {
             pi: paymentIntent(),
             amount: intake.amount,
             metadata: { asym_operation: op, asym_intake: intake.donationId },
           });
+
           expect(
             coreOutcome(await core(db, fx.A.tenant, stored.id)),
           ).toMatchObject({ outcome: "case_evidence" });
@@ -226,38 +251,46 @@ describe.skipIf(!ADMIN_URL)(
         inTx(db, async () => {
           const fx = await seedTwoTenants(db);
           await role(db, null);
+
           const donation = (
             await db.query(
               "INSERT INTO public.donations (tenant_id, amount, currency, status) VALUES ($1, 500, 'usd', 'completed') RETURNING id",
               [fx.A.tenant],
             )
           ).rows[0].id as string;
+
           await db.query(
             "INSERT INTO public.staged_gifts (tenant_id, donation_id, amount, currency) VALUES ($1, $2, 500, 'usd')",
             [fx.A.tenant, donation],
           );
           await grant(db, HOSTED_SERVICE_GRANTS);
           await role(db, "service_role");
+
           const moved = await attempt(
             db,
             "UPDATE public.donations SET tenant_id = $2, donor_id = NULL, fund_id = NULL, missionary_id = NULL WHERE id = $1",
             [donation, fx.B.tenant],
           );
+
           expect([moved.code, moved.message]).toEqual([
             "23514",
             "donation_tenant_frozen",
           ]);
+
           const updated = await attempt(
             db,
             "UPDATE public.donations SET status = 'refunded' WHERE id = $1 RETURNING status",
             [donation],
           );
+
           expect(updated.rows).toEqual([{ status: "refunded" }]);
+
           const deleted = await attempt(
             db,
             "DELETE FROM public.donations WHERE id = $1",
             [donation],
           );
+
           expect(deleted.ok).toBe(true);
           await role(db, null);
           expect(

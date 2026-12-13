@@ -14,14 +14,17 @@ import {
 vi.mock("@asym/database/supabase/config", async () =>
   (await import("./operator-area-proxy-harness")).supabaseConfigModule(),
 );
+
 vi.mock("@supabase/ssr", async () =>
   (await import("./operator-area-proxy-harness")).supabaseSsrModule(),
 );
+
 vi.mock("@supabase/supabase-js", async () =>
   (await import("./operator-area-proxy-harness")).supabaseJsModule(),
 );
 
 const { proxy } = await import("../../../../apps/admin/proxy");
+
 const { frontNotFound, frontRefusal } =
   await import("../../../../packages/auth/front");
 
@@ -32,6 +35,7 @@ const { admitOperatorArea, isEvePath, isOperatorApiPath, isOperatorAreaPath } =
 
 const SHARED_STAFF_HOST = "admin.asymmetric.al";
 const ORGANIZATION_HOST = "giving.example.org";
+
 const PREFETCH_HEADERS: Record<string, string>[] = [
   { rsc: "1" },
   { "next-router-prefetch": "1" },
@@ -48,12 +52,15 @@ type ProtectedRow = {
 
 const encoded = (text: string, times: number) => {
   let value = text;
+
   for (let round = 1; round < times; round += 1)
     value = value.replace(/%/g, "%25");
+
   return value;
 };
 
 const ENCODINGS = [2, 3, 4];
+
 const ROOTS = [
   { page: "/operator", word: "/%6Fperator", rest: "" },
   { page: "/operator/domains", word: "/%6Fperator", rest: "/domains" },
@@ -199,6 +206,7 @@ describe.each(MODES)(
       async (_shape, _path, row) => {
         expect(row.answer).toBe("refused");
         state.user = { id: USER };
+
         for (const host of [SHARED_STAFF_HOST, ORGANIZATION_HOST]) {
           const page = await proxy(request(mode, row.page, { host }));
           expect(page.status, `${host} ${row.page}`).not.toBe(200);
@@ -210,6 +218,7 @@ describe.each(MODES)(
             await proxy(request(mode, row.page, { host })),
           );
         }
+
         expectNoSessionRead();
       },
     );
@@ -221,16 +230,21 @@ describe.each(MODES)(
         expect(isOperatorApiPath(path)).toBe(false);
         expect(isEvePath(path)).toBe(false);
         state.user = { id: USER };
+
         const control = path.replace(/operator|eve/i, (word) =>
           "z".repeat(word.length),
         );
+
         const response = await proxy(
           request(mode, path, { host: SHARED_STAFF_HOST }),
         );
+
         const ordinary = await proxy(
           request(mode, control, { host: SHARED_STAFF_HOST }),
         );
+
         expect(response.status).toBe(ordinary.status);
+
         if (mode.name === "on") {
           await expectSameAs(response, frontRefusal());
         }
@@ -283,6 +297,7 @@ describe.each(MODES)(
       async (_shape, path) => {
         for (const user of [null, { id: USER }]) {
           state.user = user;
+
           for (const host of [OPS, "unlisted.example"]) {
             await expectSameAs(
               await proxy(request(mode, path, { host })),
@@ -290,6 +305,7 @@ describe.each(MODES)(
             );
           }
         }
+
         expectNoSessionRead();
       },
     );
@@ -355,6 +371,7 @@ const SUB_ROLE_CONTAINED = SUB_ROLE_FORMS.flatMap(([shape, path, plain]) =>
 
 async function answerOf(response: Response | null) {
   if (response === null) return null;
+
   return {
     status: response.status,
     headers: [...response.headers.entries()].sort(),
@@ -376,6 +393,7 @@ describe.each(MODES)(
       async (_shape, path, plain) => {
         for (const user of [null, { id: USER }]) {
           state.user = user;
+
           for (const host of [OPS, "unlisted.example"]) {
             expect(
               await answerOf(
@@ -403,6 +421,7 @@ describe.each(MODES)(
       async (_shape, path) => {
         for (const user of [null, { id: USER }]) {
           state.user = user;
+
           for (const host of [OPS, "unlisted.example"]) {
             expect((await proxy(request(mode, path, { host }))).status).toBe(
               404,
@@ -416,6 +435,7 @@ describe.each(MODES)(
             );
           }
         }
+
         expectNoSessionRead();
       },
     );
@@ -427,12 +447,15 @@ describe.each(MODES)(
           request(mode, path),
           process.env,
         );
+
         expect([307, 401]).toContain(signedOut?.status);
         state.user = { id: USER };
+
         const admitted = await admitOperatorArea(
           request(mode, path),
           process.env,
         );
+
         expect(admitted?.status).toBe(200);
         expect(state.rpcCalls).toEqual(["caller_is_platform_operator"]);
       },

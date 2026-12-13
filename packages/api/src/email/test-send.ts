@@ -22,6 +22,7 @@ const sendTestEmailSchema = z.object({
 export const POST = withOperation(
   async ({ auth, request }) => {
     const body = sendTestEmailSchema.parse(await ensureJsonBody(request));
+
     return deliverAuthorizedTestSend({
       tenantId: auth.tenantId,
       membershipId: auth.assignment?.assignmentId,

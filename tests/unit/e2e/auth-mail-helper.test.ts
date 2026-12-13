@@ -63,6 +63,7 @@ describe("the auth email helpers' database", () => {
       "fetch",
       vi.fn(async () => new Response(JSON.stringify({ id: "user-1" }))),
     );
+
     const env: AuthMailEnv = {
       supabaseUrl: LOCAL.NEXT_PUBLIC_SUPABASE_URL,
       anonKey: LOCAL.NEXT_PUBLIC_SUPABASE_ANON_KEY,
@@ -70,6 +71,7 @@ describe("the auth email helpers' database", () => {
       mailUrl: LOCAL.E2E_AUTH_MAIL_URL,
       dbUrl: QUERY_HOSTS[2][1],
     };
+
     await expect(
       createConfirmedUser(env, {
         email: "auth-mail@example.test",
@@ -117,6 +119,7 @@ describe("the auth email helpers' service-role requests", () => {
       const fetch = vi.fn(
         async () => new Response(JSON.stringify({ id: "user-1" })),
       );
+
       vi.stubGlobal("fetch", fetch);
       await expect(call()).rejects.toThrow(
         /only against a local Supabase stack, not abc\.supabase\.co/,

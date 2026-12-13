@@ -18,10 +18,13 @@ import { fileURLToPath } from "node:url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const defaultRepoRoot = path.resolve(__dirname, "..");
+
 const gitSafeEnv = Object.fromEntries(
   Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")),
 );
+
 const unsupportedMirrorPaths = [".agent/skills"];
+
 const comparedTrees = [
   ".agents/skills",
   ".cursor/skills",
@@ -29,6 +32,7 @@ const comparedTrees = [
   ".claude/commands",
   ".claude/agents",
 ];
+
 const WINDOWS_TEMP_RETRY_CODES = new Set([
   "EPERM",
   "EACCES",
@@ -59,9 +63,11 @@ function parseArgs(argv) {
 
     if (argument === "--repo-root") {
       const value = argv[index + 1];
+
       if (!value || value.startsWith("-")) {
         throw new Error("Unknown argument: --repo-root requires a path");
       }
+
       parsedRoot = value;
       index += 1;
       continue;
@@ -69,9 +75,11 @@ function parseArgs(argv) {
 
     if (argument.startsWith("--repo-root=")) {
       parsedRoot = argument.slice("--repo-root=".length);
+
       if (!parsedRoot) {
         throw new Error("Unknown argument: --repo-root requires a path");
       }
+
       continue;
     }
 
@@ -143,6 +151,7 @@ function gitLsFiles(repoRoot, gitDir, extraArgs) {
     if (result.stderr) {
       process.stderr.write(result.stderr);
     }
+
     process.exit(result.status ?? 1);
   }
 
@@ -168,12 +177,15 @@ async function rmWithRetry(targetPath) {
   for (let attempt = 0; attempt < 8; attempt += 1) {
     try {
       await rm(targetPath, { recursive: true, force: true });
+
       return;
     } catch (error) {
       const code = getErrorCode(error);
+
       if (!WINDOWS_TEMP_RETRY_CODES.has(code) || attempt === 7) {
         throw error;
       }
+
       await new Promise((resolve) => {
         setTimeout(resolve, 20 * 2 ** attempt);
       });
@@ -191,18 +203,22 @@ function normalizeNewlines(buffer) {
 
 async function collectRelativeFiles(root) {
   const files = new Map();
+
   if (!existsSync(root)) {
     return files;
   }
 
   async function walk(directory) {
     const entries = await readdir(directory, { withFileTypes: true });
+
     for (const entry of entries) {
       const fullPath = path.join(directory, entry.name);
+
       if (entry.isDirectory()) {
         await walk(fullPath);
         continue;
       }
+
       if (entry.isFile() || entry.isSymbolicLink()) {
         files.set(posixRelative(root, fullPath), {
           content: await readFile(fullPath),
@@ -216,6 +232,7 @@ async function collectRelativeFiles(root) {
   }
 
   await walk(root);
+
   return files;
 }
 
@@ -223,6 +240,7 @@ function reportDrift(entries) {
   console.error(
     "Skill mirror drift detected. Run `bun run skills:sync` and commit mirror updates.",
   );
+
   for (const entry of entries) {
     console.error(`${entry.tree}/${entry.relativePath} (${entry.reason})`);
   }
@@ -233,9 +251,11 @@ async function compareTrees(liveRoot, expectedRoot) {
 
   for (const tree of comparedTrees) {
     const liveFiles = await collectRelativeFiles(path.join(liveRoot, tree));
+
     const expectedFiles = await collectRelativeFiles(
       path.join(expectedRoot, tree),
     );
+
     const keys = new Set([...liveFiles.keys(), ...expectedFiles.keys()]);
 
     for (const relativePath of keys) {
@@ -246,16 +266,19 @@ async function compareTrees(liveRoot, expectedRoot) {
         drifted.push({ tree, relativePath, reason: "extra" });
         continue;
       }
+
       if (!liveContent) {
         drifted.push({ tree, relativePath, reason: "missing" });
         continue;
       }
+
       if (
         normalizeNewlines(liveContent.content) !==
         normalizeNewlines(expectedContent.content)
       ) {
         drifted.push({ tree, relativePath, reason: "changed" });
       }
+
       if (liveContent.executableMode !== expectedContent.executableMode) {
         drifted.push({ tree, relativePath, reason: "executable mode changed" });
       }
@@ -303,9 +326,11 @@ async function renderExpectedMirrors(repoRoot, syncScriptPath) {
       if (syncResult.stdout) {
         process.stderr.write(syncResult.stdout);
       }
+
       if (syncResult.stderr) {
         process.stderr.write(syncResult.stderr);
       }
+
       throw new Error(
         "Unable to render expected skill mirrors for verification.",
       );
@@ -320,8 +345,10 @@ async function renderExpectedMirrors(repoRoot, syncScriptPath) {
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
+
   if (options.help) {
     printHelp();
+
     return;
   }
 
@@ -335,6 +362,7 @@ async function main() {
     "--",
     ...unsupportedMirrorPaths,
   ]);
+
   if (unsupportedMirrorResult) {
     console.error(unsupportedMirrorResult);
     console.error(
@@ -349,11 +377,13 @@ async function main() {
     "verify",
     "inngest-skill-references.mjs",
   );
+
   if (existsSync(inngestScript)) {
     const inngestResult = run(process.execPath, [inngestScript], {
       cwd: repoRoot,
       stdio: "inherit",
     });
+
     if (inngestResult.status !== 0) {
       process.exit(inngestResult.status ?? 1);
     }
@@ -364,6 +394,7 @@ async function main() {
     "scripts",
     "sync-agent-skills.mjs",
   );
+
   const expectedRoot = await renderExpectedMirrors(repoRoot, syncScriptPath);
   let drifted = [];
 
@@ -386,6 +417,7 @@ main().catch((error) => {
     console.error(error.message);
     process.exit(1);
   }
+
   console.error(error);
   process.exit(1);
 });

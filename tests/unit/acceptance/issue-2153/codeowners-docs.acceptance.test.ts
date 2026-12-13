@@ -24,12 +24,15 @@ const CONRAD = "@cobmojo";
 const BOTH = [BLAKE, CONRAD].sort();
 const text = (f: string) => readFileSync(f, "utf8");
 const rules = (): CodeownersRule[] => parseCodeowners(text(FILE));
+
 /** Last matching rule (GitHub semantics), so `*` alone cannot satisfy coverage. */
 const lastRule = (file: string) => {
   const all = rules();
   const hit = all.filter((r) => effectiveOwners([r], file) !== undefined);
+
   return hit.at(-1);
 };
+
 const PROTECTED = [
   ".github/workflows/ci.yml",
   ".github/workflows/ci-integration.yml",
@@ -42,19 +45,25 @@ const PROTECTED = [
   "apps/admin/src/migrations/20260101_000000.ts",
   "apps/admin/src/migrations/index.ts",
 ];
+
 const GITHUB_2067: [string, string[]][] = [
   ["docs/ops/document-cutover/allowlist.json", BOTH],
   ["docs/ops/document-cutover/proofs/2026-10-23T00-00-00.000Z-x.json", [BLAKE]],
 ];
+
 const flat = (s: string) => s.replace(/\s+/g, " ");
+
 const section = (md: string, heading: RegExp) => {
   const lines = md.split("\n");
   const at = lines.findIndex((l) => heading.test(l));
+
   if (at < 0) return "";
   const level = /^#+/.exec(lines[at]!)![0].length;
+
   const end = lines.findIndex(
     (l, i) => i > at && (/^#+ /.exec(l)?.[0].trim().length ?? 99) <= level,
   );
+
   return flat(lines.slice(at, end < 0 ? undefined : end).join("\n"));
 };
 
@@ -77,9 +86,11 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
     const all = rules();
     const first2067 = all.findIndex((r) => /document-cutover/.test(r.pattern));
     const new2153 = [/workflows/, /CODEOWNERS/, /skills/, /migrations/];
+
     for (const p of new2153) {
       const hits = all.flatMap((r, i) => (p.test(r.pattern) ? [i] : []));
       expect(hits.length, String(p)).toBeGreaterThan(0);
+
       for (const i of hits) {
         expect(i, String(p)).toBeGreaterThan(0);
         expect(i, String(p)).toBeLessThan(first2067);
@@ -89,6 +100,7 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
   it("only Blake and Conrad own anything (no teams, Apps, bots or typos)", () => {
     const owners = new Set(rules().flatMap((r) => r.owners));
     expect([...owners].sort()).toEqual(BOTH);
+
     for (const r of rules()) {
       expect(r.owners.length, r.pattern).toBeGreaterThan(0);
       expect(r.pattern, "GitHub rejects !, [ ] and \\").toMatch(/^[^![\]\\]+$/);
@@ -97,8 +109,10 @@ describe("#2153 criterion 7: .github/CODEOWNERS effective owners", () => {
   it("comments map Blake and Conrad to their handles and say Apps cannot own", () => {
     const lines = text(FILE).split("\n");
     const notes = flat(lines.filter((l) => /^\s*#/.test(l)).join(" "));
+
     const near = (a: string, b: string) =>
       `${a}[^.]{0,40}${b}|${b}[^.]{0,40}${a}`;
+
     expect(notes).toMatch(new RegExp(near("Blake", BLAKE)));
     expect(notes).toMatch(new RegExp(near("Conrad", CONRAD)));
     expect(notes).toMatch(new RegExp(near("Apps?", "cannot"), "i"));
@@ -131,6 +145,7 @@ describe("#2153 criterion 9: docs/ci.md documents the check, the fold and owners
     const rows = md()
       .split("\n")
       .filter((l) => l.startsWith("|"));
+
     const row = rows.find((l) => l.includes("`.github/workflows/ci.yml`"));
     expect(row).toContain("`acceptance-tests`");
   });
@@ -150,8 +165,10 @@ describe("#2153 criterion 9: docs/ci.md documents the check, the fold and owners
   });
   it("A3: no sentence about acceptance-tests promises it will become required", () => {
     const sentences = flat(md()).split(/(?<=[.;])\s/);
+
     const future =
       /\b(not yet|yet to|will|eventually|later|once|until|soon|planned|follow-?up|S-1)\b[^.]{0,120}\brequired\b|\brequired\b[^.]{0,60}\b(later|soon|eventually|follow-?up)\b/i;
+
     for (const s of sentences.filter((x) => x.includes("acceptance-tests")))
       expect(s).not.toMatch(future);
   });

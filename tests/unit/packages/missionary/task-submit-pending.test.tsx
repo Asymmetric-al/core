@@ -28,6 +28,7 @@ const mutation = vi.hoisted(() => ({
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "missionary-1" } }),
 }));
+
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: async (path: string, init: RequestInit = {}) => {
     if (path.startsWith("/api/missionary/donors")) {
@@ -37,15 +38,18 @@ vi.mock("@asym/database/own-api", () => ({
         nextOffset: null,
       });
     }
+
     mutation.write({
       method: init.method,
       path,
       body: JSON.parse(String(init.body)),
     });
+
     const { data, error } = (await mutation.single()) as {
       data: unknown;
       error: { message: string } | null;
     };
+
     return error
       ? Response.json({ error: error.message }, { status: 500 })
       : Response.json({ task: data });
@@ -90,16 +94,20 @@ it.each([
         onSuccess={onSuccess}
       />,
     );
+
     if (!editing) {
       fireEvent.change(screen.getByRole("textbox", { name: /Title/ }), {
         target: { value: task.title },
       });
     }
+
     fireEvent.click(screen.getByRole("button", { name: action, exact: true }));
+
     const button = await screen.findByRole("button", {
       name: pending,
       exact: true,
     });
+
     expect(button).toHaveProperty("disabled", true);
     expect(button.getAttribute("aria-busy")).toBe("true");
     fireEvent.click(button);
@@ -126,6 +134,7 @@ async function openTaskDialog() {
   render(<TaskDialog open onOpenChange={vi.fn()} />);
   const title = screen.getByRole("textbox", { name: /Title/ });
   await waitFor(() => expect(document.activeElement).toBe(title));
+
   return title;
 }
 

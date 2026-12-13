@@ -98,6 +98,7 @@ function queryResult(data: unknown) {
     order: vi.fn(() => query),
     select: vi.fn(() => query),
   };
+
   query.then = (onFulfilled, onRejected) =>
     Promise.resolve({ data, error: null }).then(onFulfilled, onRejected);
 

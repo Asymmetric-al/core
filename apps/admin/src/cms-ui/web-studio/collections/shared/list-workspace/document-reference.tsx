@@ -17,13 +17,17 @@ export function DocumentReference({
   data: Record<string, unknown> | null | undefined;
 }) {
   const reference = documentReferenceOf(data);
+
   const labels = useReferenceLabels(
     reference ? [reference.accessor] : NO_ACCESSORS,
   );
+
   if (!reference) return null;
+
   const name = labels[reference.accessor]?.find(
     (option) => option.value === reference.id,
   )?.label;
+
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
       <span>for</span>

@@ -19,11 +19,13 @@ export function mintToken(
   if (secret.length < 32)
     throw new Error("JWT secret must be at least 32 characters");
   const now = options.now ?? Math.floor(Date.now() / 1000);
+
   const body = `${encode({ alg: "HS256", typ: "JWT" })}.${encode({
     ...claims,
     iat: now,
     exp: now + (options.ttlSeconds ?? 3600),
   })}`;
+
   return `${body}.${createHmac("sha256", secret).update(body).digest("base64url")}`;
 }
 

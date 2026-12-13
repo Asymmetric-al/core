@@ -82,6 +82,7 @@ describe("scope glob overlap (independence#8)", () => {
 // paths and the round was blocked with scope-paths.
 describe("acceptance-only scope", () => {
   const ACCEPTANCE = ["tests/unit/acceptance/issue-2155/**"];
+
   const brief = (overrides: Record<string, unknown> = {}) => ({
     summary: "s",
     source_paths: [],
@@ -141,6 +142,7 @@ describe("acceptance-only scope", () => {
       contextChanged: false,
       fingerprint: "f1",
     });
+
     expect(plan).toMatchObject({
       define: true,
       build: true,
@@ -161,12 +163,14 @@ describe("acceptance-only scope", () => {
       implementation: ["Fix the handler"],
       source: "after-assess",
     });
+
     const plan = planScopeStages({
       route: "repair",
       brief: brief({ source_paths: ["apps/x/**"], repair }),
       contextChanged: false,
       fingerprint: "f1",
     });
+
     expect(plan).toMatchObject({
       define: false,
       build: true,
@@ -184,6 +188,7 @@ describe("acceptance-only scope", () => {
       contextChanged: false,
       fingerprint: "f1",
     });
+
     expect(plan).toMatchObject({
       define: false,
       build: false,
@@ -246,6 +251,7 @@ describe("protected paths (boundary-shell-secrets#11)", () => {
       const result = validateScope(
         scope({ source_paths: [glob], test_paths: ["apps/donor/tests/**"] }),
       );
+
       expect(result, glob).toMatchObject({
         ok: false,
         blocked: { code: "protected-path" },
@@ -254,6 +260,7 @@ describe("protected paths (boundary-shell-secrets#11)", () => {
         (result as { blocked: { recovery: string } }).blocked.recovery,
       ).toMatch(/allowProtected/);
     }
+
     const tests = validateScope(scope({ test_paths: [".github/**"] }));
     expect(tests).toMatchObject({
       ok: false,
@@ -268,11 +275,13 @@ describe("protected paths (boundary-shell-secrets#11)", () => {
       const result = validateScope(
         scope({ source_paths: [glob], test_paths: ["apps/donor/tests/**"] }),
       );
+
       expect(result, glob).toMatchObject({
         ok: false,
         blocked: { code: "protected-path" },
       });
     }
+
     expect(
       protectedTouches(["apps/donor/package.json", "packages/*/package.json"]),
     ).toEqual([]);
@@ -310,6 +319,7 @@ describe("protected paths (boundary-shell-secrets#11)", () => {
         allowProtected: [".github/**"],
       }),
     ).toMatchObject({ ok: false, blocked: { code: "protected-path" } });
+
     for (const invalid of [false, "yes", 1, {}, null])
       expect(
         validateScope(scope({ source_paths: [".github/x"] }), {
@@ -407,11 +417,13 @@ describe("shared-area reservations (I4)", () => {
     const writes: unknown[] = [];
     let reads = 0;
     let failures = conflicts;
+
     return {
       writes,
       archon: {
         async get(name: string) {
           expect(name).toBe("core/reservations");
+
           return documents[Math.min(reads++, documents.length - 1)];
         },
         async put(
@@ -421,6 +433,7 @@ describe("shared-area reservations (I4)", () => {
         ) {
           if (failures-- > 0) throw new StateConflict("conflict", null);
           writes.push({ name, value, options });
+
           return { name, revision: options.ifRevision + 1, value };
         },
       },
@@ -432,6 +445,7 @@ describe("shared-area reservations (I4)", () => {
       [doc({}, 1), doc({}, 2), doc({}, 3)],
       2,
     );
+
     await expect(
       reserveAreas(archon, { issue: 12, areas: ["bun.lock"] }),
     ).resolves.toMatchObject({ kind: "reserved", areas: ["bun.lock"] });
@@ -449,6 +463,7 @@ describe("shared-area reservations (I4)", () => {
       [doc({}, 1), doc({ "bun.lock": 30 }, 2)],
       1,
     );
+
     await expect(
       reserveAreas(archon, { issue: 12, areas: ["bun.lock"] }),
     ).resolves.toMatchObject({ kind: "parked", holders: { "bun.lock": 30 } });
@@ -472,16 +487,20 @@ describe("shared-area reservations (I4)", () => {
 
   it("uses the reservation document record releases (lifecycle request)", () => {
     expect(RESERVATIONS).toBe(SHARED_RESERVATIONS);
+
     const written = planReservation(doc({ "packages/ui": 9 }), {
       issue: 12,
       areas: ["bun.lock"],
     });
+
     expect(written.kind).toBe("write");
+
     const reserved = {
       name: RESERVATIONS,
       revision: 4,
       value: (written as { value: unknown }).value,
     };
+
     expect(planRelease(reserved, 12)).toMatchObject({
       ifRevision: 4,
       value: { v: 1, areas: { "packages/ui": 9 } },
@@ -494,6 +513,7 @@ describe("shared-area reservations (I4)", () => {
       areas: ["supabase/migrations", "bun.lock"],
       holders: { "supabase/migrations": 7 },
     });
+
     expect(stop.ledger).toEqual({
       define: false,
       build: false,
@@ -504,6 +524,7 @@ describe("shared-area reservations (I4)", () => {
       },
     });
     expect(stop.reason).toMatch(/supabase\/migrations \(#7\)/);
+
     const decision = decideRound({
       ledger: {
         claim: { proceed: true, route: "initial" },
@@ -513,6 +534,7 @@ describe("shared-area reservations (I4)", () => {
       nodes: [],
       item: { route: "initial", run: { route: "initial" } },
     });
+
     expect(decision).toMatchObject({
       outcome: "parked",
       parked: {
@@ -526,6 +548,7 @@ describe("shared-area reservations (I4)", () => {
 describe("round stages after scope (I1, I2)", () => {
   const M1 = "[M1 P1] totals ignore refunds";
   const L1 = "[L1 P2] C2 asserts the wrong currency";
+
   const brief = (repair: unknown) => ({
     summary: "s",
     source_paths: ["apps/x/**"],
@@ -546,6 +569,7 @@ describe("round stages after scope (I1, I2)", () => {
       contextChanged: false,
       fingerprint: "f0",
     });
+
     expect(plan).toMatchObject({
       kind: "proceed",
       define: false,
@@ -564,6 +588,7 @@ describe("round stages after scope (I1, I2)", () => {
       contextChanged: true,
       fingerprint: "f1",
     });
+
     expect(plan).toMatchObject({
       kind: "proceed",
       define: true,
@@ -592,6 +617,7 @@ describe("round stages after scope (I1, I2)", () => {
       contextChanged: true,
       fingerprint: "f1",
     });
+
     expect(plan.brief.repair).toEqual({
       acceptance: [L1, CONTEXT_CHANGE],
       implementation: [M1],
@@ -607,6 +633,7 @@ describe("round stages after scope (I1, I2)", () => {
       contextChanged: false,
       fingerprint: "f0",
     });
+
     expect(plan).toMatchObject({ define: true, build: true });
   });
 
@@ -635,6 +662,7 @@ describe("round stages after scope (I1, I2)", () => {
       contextChanged: true,
       fingerprint: "f1",
     });
+
     expect(plan).toMatchObject({
       kind: "proceed",
       define: false,

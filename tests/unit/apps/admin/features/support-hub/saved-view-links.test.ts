@@ -30,6 +30,7 @@ describe("savedViewHref", () => {
       labelSlugs: ["receipts", "address"],
       assignee: "agent-1",
     });
+
     const url = new URL(href, "https://example.org");
     expect(url.pathname).toBe("/support");
     expect(Object.fromEntries(url.searchParams)).toEqual({

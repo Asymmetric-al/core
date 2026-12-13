@@ -13,8 +13,10 @@ const loadRecentEveAuditEventsMock = vi.fn();
 const traceEveAuditEventMock = vi.fn();
 const setEveKillSwitchMock = vi.fn();
 const sessionFromMock = vi.fn();
+
 /** AL-2675 (WP2c): the shared operator check, on the caller's own session client. */
 const operatorRpcMock = vi.fn();
+
 const NOT_AN_OPERATOR = {
   data: null,
   error: {
@@ -22,6 +24,7 @@ const NOT_AN_OPERATOR = {
     message: "platform: the caller is not a platform operator",
   },
 };
+
 const AN_OPERATOR = { data: { operator_id: "user_1" }, error: null };
 let operatorSession: { data: unknown; error: unknown } = AN_OPERATOR;
 
@@ -52,6 +55,7 @@ vi.mock("../../../../packages/api/src/eve/governance/store", async () => {
   const actual = await vi.importActual<
     typeof import("../../../../packages/api/src/eve/governance/store")
   >("../../../../packages/api/src/eve/governance/store");
+
   return {
     ...actual,
     loadEveGovernanceAdminView: loadEveGovernanceAdminViewMock,
@@ -154,7 +158,9 @@ describe("Eve governance admin route", () => {
             error: null,
           };
         }
+
         if (fn === "platform_operator_session") return operatorSession;
+
         return NOT_AN_OPERATOR;
       },
     );
@@ -304,10 +310,12 @@ describe("Eve governance admin route", () => {
         from: vi.fn((table: string) => {
           expect(table).toBe("eve_audit_events");
           let rows: Array<Record<string, unknown>> = [...ROWS];
+
           const builder = {
             select: () => builder,
             eq: (column: string, value: unknown) => {
               rows = rows.filter((row) => row[column] === value);
+
               return builder;
             },
             order: () => builder,
@@ -316,6 +324,7 @@ describe("Eve governance admin route", () => {
               error: null,
             }),
           };
+
           return builder;
         }),
       };
@@ -325,6 +334,7 @@ describe("Eve governance admin route", () => {
       const actual = await vi.importActual<
         typeof import("../../../../packages/api/src/eve/audit/store")
       >("../../../../packages/api/src/eve/audit/store");
+
       loadRecentEveAuditEventsMock.mockImplementation(
         actual.loadRecentEveAuditEvents,
       );
@@ -379,6 +389,7 @@ describe("Eve governance admin route", () => {
               error: null,
             };
           }
+
           return AN_OPERATOR;
         },
       );
@@ -391,9 +402,11 @@ describe("Eve governance admin route", () => {
       const response = await GET(createRequest());
 
       expect(response.status).toBe(200);
+
       const body = (await response.json()) as {
         auditHistory: Array<{ id: string; tenantId?: string }>;
       };
+
       expect(
         body.auditHistory.map((event) => [event.id, event.tenantId]),
       ).toEqual([["00000000-0000-4000-8000-0000000000e1", TENANT_A]]);
@@ -421,9 +434,11 @@ describe("Eve governance admin route", () => {
         { p_tenant_id: TENANT_A },
       );
       expect(setEveKillSwitchMock).toHaveBeenCalledTimes(1);
+
       const body = (await response.json()) as {
         auditHistory: Array<{ id: string; tenantId?: string }>;
       };
+
       expect(
         body.auditHistory.map((event) => [event.id, event.tenantId]),
       ).toEqual([["00000000-0000-4000-8000-0000000000e1", TENANT_A]]);
@@ -451,6 +466,7 @@ describe("Eve governance admin route", () => {
       profileId: "profile_1",
       isAuthenticated: true,
     });
+
     const { GET } =
       await import("../../../../packages/api/src/eve/governance/route");
 
@@ -463,6 +479,7 @@ describe("Eve governance admin route", () => {
 
   it("refuses the governance read and tracer to a tenant administrator who is not a confirmed operator (ADR-0241)", async () => {
     operatorSession = NOT_AN_OPERATOR;
+
     const { GET, POST } =
       await import("../../../../packages/api/src/eve/governance/route");
 
@@ -531,8 +548,10 @@ describe("Eve governance admin route", () => {
           error: null,
         };
       }
+
       return AN_OPERATOR;
     });
+
     const { PATCH } =
       await import("../../../../packages/api/src/eve/governance/route");
 
@@ -575,6 +594,7 @@ describe("Eve governance admin route", () => {
 
   it("refuses the kill switch to a tenant administrator who is not a confirmed operator (WP2c)", async () => {
     operatorSession = NOT_AN_OPERATOR;
+
     const { PATCH } =
       await import("../../../../packages/api/src/eve/governance/route");
 
@@ -593,6 +613,7 @@ describe("Eve governance admin route", () => {
 
   it("rejects an unknown kill-switch key before any mutation", async () => {
     operatorRpcMock.mockResolvedValue(AN_OPERATOR);
+
     const { PATCH } =
       await import("../../../../packages/api/src/eve/governance/route");
 

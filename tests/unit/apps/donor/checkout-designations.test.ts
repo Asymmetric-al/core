@@ -43,6 +43,7 @@ describe("checkout designation links", () => {
 describe("AL-2681 part C item 49: a link on the public site never names a fund the organization has not defined", () => {
   it("the builder has no general alias: a fund that is not an id is left out of the link", () => {
     expect(Object.keys(designations)).not.toContain("isGeneralCheckoutAlias");
+
     for (const fundId of ["general", " General ", "global-resilience"]) {
       expect(resolveCheckoutFundId(fundId)).toBeNull();
       expect(buildCheckoutHref({ fundId })).toBe("/checkout");
@@ -56,8 +57,10 @@ describe("AL-2681 part C item 49: a link on the public site never names a fund t
     })
       .split("\n")
       .filter((file) => /\.(tsx?|jsx?|mdx?)$/.test(file));
+
     const offenders = files.filter((file) => {
       const text = readFileSync(path.join(ROOT, file), "utf8");
+
       return (
         /fund=general/.test(text) ||
         /fundId:\s*["']general["']/i.test(text) ||
@@ -65,6 +68,7 @@ describe("AL-2681 part C item 49: a link on the public site never names a fund t
         /Global Resilience/.test(text)
       );
     });
+
     expect(offenders).toEqual([]);
   });
 });

@@ -10,8 +10,11 @@ import type { WorkItem } from "./factory";
 
 export const MIN_SAMPLE = 5;
 const OUTCOMES = ["PR_READY", "MERGED"] as const;
+
 type Outcome = (typeof OUTCOMES)[number];
+
 const REWORK_ROUTES = new Set(["repair", "oracle", "review"]);
+
 const REVIEWERS = [
   ["micaiah", "Micaiah"],
   ["luke", "Luke"],
@@ -80,6 +83,7 @@ export type PerformanceView = {
 
 function time(value: string | null | undefined) {
   const parsed = value ? Date.parse(value) : Number.NaN;
+
   return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -88,6 +92,7 @@ function quantile(sorted: readonly number[], fraction: number) {
   const position = (sorted.length - 1) * fraction;
   const lower = Math.floor(position);
   const upper = Math.ceil(position);
+
   return sorted[lower] + (sorted[upper] - sorted[lower]) * (position - lower);
 }
 
@@ -96,6 +101,7 @@ export function statistic(
   minSample = MIN_SAMPLE,
 ): Statistic {
   const values = sample.map((entry) => entry.value).sort((a, b) => a - b);
+
   const latest = sample.reduce<string | null>(
     (current, entry) =>
       entry.at && (!current || (time(entry.at) ?? 0) > (time(current) ?? 0))
@@ -103,7 +109,9 @@ export function statistic(
         : current,
     null,
   );
+
   const enough = values.length >= minSample;
+
   return {
     n: values.length,
     enough,
@@ -121,31 +129,45 @@ export function statistic(
  */
 export function unverifiedReason(item: WorkItem): string | null {
   const pr = item.pr;
+
   if (!pr) return "No pull request is recorded";
   const published = pr.head ?? item.head ?? null;
+
   if (!published) return "The published head is not recorded";
   const final = item.final;
+
   if (!final) return "No final acceptance is recorded";
+
   if (final.decision !== "PASS")
     return `Final acceptance is ${final.decision}, not PASS`;
+
   if (final.candidate !== published)
     return "Final acceptance is for a different candidate than the published head";
   const revision = item.acceptance?.revision ?? null;
+
   if (!revision) return "No acceptance record is stored";
+
   if (final.acceptanceRevision !== revision)
     return "Final acceptance is for an earlier acceptance revision";
+
   for (const [key, name] of REVIEWERS) {
     const review = item.reviews?.[key];
+
     if (!review) return `${name}'s review is not recorded`;
+
     if (review.decision !== "CLEAR")
       return `${name}'s review is ${review.decision}, not CLEAR`;
+
     if (review.candidate !== published)
       return `${name}'s review is for a different candidate than the published head`;
+
     if (review.acceptance && review.acceptance !== revision)
       return `${name}'s review is for an earlier acceptance revision`;
   }
+
   if (item.status === "MERGED" && !(pr.mergedAt && pr.mergeCommit))
     return "The merge is not recorded with its time and merge commit";
+
   return null;
 }
 
@@ -165,12 +187,15 @@ function finishedRecord(item: WorkItem) {
 function waitOf(item: WorkItem, start: number, end: number): number | null {
   if (!item.history.length || item.history.length < item.round) return null;
   const spans: Span[] = [];
+
   for (const entry of item.history) {
     const from = time(entry.startedAt);
     const to = time(entry.at);
+
     if (from === null || to === null) return null;
     spans.push({ start: Math.max(start, from), end: Math.min(end, to) });
   }
+
   return Math.max(0, end - start - measure(spans));
 }
 
@@ -185,6 +210,7 @@ export function delivery(
   const end = time(at);
   const cycle = start !== null && end !== null && end >= start;
   const reason = unverifiedReason(item);
+
   return {
     issue: item.issue,
     owner: item.assignment.owner,
@@ -225,15 +251,19 @@ export function performanceView(
         (time(right.at) ?? 0) - (time(left.at) ?? 0) ||
         left.issue - right.issue,
     );
+
   const verified = deliveries.filter((entry) => entry.verified);
+
   const sample = (
     rows: readonly Delivery[],
     pick: (row: Delivery) => number | null,
   ) =>
     rows.flatMap((row) => {
       const value = pick(row);
+
       return value === null ? [] : [{ value, at: row.at }];
     });
+
   const cycle = Object.fromEntries(
     OUTCOMES.map((outcome) => [
       outcome,
@@ -246,11 +276,14 @@ export function performanceView(
       ),
     ]),
   ) as Record<Outcome, Statistic>;
+
   const waits = sample(verified, (row) => row.waitMs);
   const reworked = verified.filter((row) => row.repairRounds > 0).length;
   const owners = new Map<string, Delivery[]>();
+
   for (const row of deliveries)
     owners.set(row.owner, [...(owners.get(row.owner) ?? []), row]);
+
   return {
     observedAt,
     minSample,
@@ -274,6 +307,7 @@ export function performanceView(
     owners: [...owners.entries()]
       .map(([owner, rows]) => {
         const good = rows.filter((row) => row.verified);
+
         return {
           owner,
           verified: good.length,

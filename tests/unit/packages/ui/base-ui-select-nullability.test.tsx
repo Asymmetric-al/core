@@ -37,6 +37,7 @@ const { emitChanges, setReportState } = vi.hoisted(() => ({
 // its boundary; this does not claim invalid URLs or empty task defaults exist.
 vi.mock("@asym/ui/components/shadcn/select", async (importOriginal) => {
   const actual = await importOriginal<typeof SelectModule>();
+
   return {
     ...actual,
     Select: (props: ComponentProps<typeof SelectModule.Select>) => {
@@ -51,12 +52,14 @@ vi.mock("@asym/ui/components/shadcn/select", async (importOriginal) => {
           trigger: undefined,
         }),
       );
+
       return <actual.Select {...props} />;
     },
   };
 });
 
 vi.mock("@asym/lib/hooks", () => ({ useAuth: () => ({ profile: null }) }));
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -64,6 +67,7 @@ vi.mock(
     useSupportTeams: () => ({ data: [] }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({
@@ -72,10 +76,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-labels",
   () => ({ useSupportLabels: () => ({ data: [] }) }),
 );
+
 vi.mock("../../../../apps/admin/features/support-hub/lib/report-state", () => ({
   useSupportReportRouteState: () => ({
     state: {
@@ -90,18 +96,22 @@ vi.mock("../../../../apps/admin/features/support-hub/lib/report-state", () => ({
     resetState: vi.fn(),
   }),
 }));
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-macros",
   () => ({ useSupportMacros: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-canned-responses",
   () => ({ useSupportCannedResponses: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-conversations",
   () => ({ useSupportConversations: () => ({ data: [] }) }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -111,6 +121,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/mission-control/locations/hooks/use-locations",
   () => ({
@@ -132,6 +143,7 @@ beforeEach(() => {
   );
   Element.prototype.scrollIntoView ??= () => {};
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -208,6 +220,7 @@ describe("required Select consumers", () => {
 
 const rows = Array.from({ length: 11 }, (_, index) => ({ id: String(index) }));
 const columns = [{ accessorKey: "id" }];
+
 function PaginationHarness() {
   const table = useTable({
     features: dataTableFeatures,
@@ -215,6 +228,7 @@ function PaginationHarness() {
     columns,
     initialState: { pagination: { pageIndex: 0, pageSize: 5 } },
   });
+
   return (
     <>
       <DataTablePagination table={table} />

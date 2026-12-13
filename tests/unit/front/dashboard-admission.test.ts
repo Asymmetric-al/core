@@ -48,6 +48,7 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string) => {
       if (fn !== "resolve_verified_host") throw new Error(fn);
+
       return {
         abortSignal: async () => ({
           data: [
@@ -205,12 +206,15 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       adminKey,
       Date.now() - 61_000,
     );
+
     const wrongPrefix = await signFrontStamp(
       FRONT_ORIGIN,
       "/missionary",
       adminKey,
     );
+
     const valid = await signFrontStamp(FRONT_ORIGIN, "/admin", adminKey);
+
     const wrongKey = await signFrontStamp(
       FRONT_ORIGIN,
       "/admin",
@@ -263,6 +267,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
 
   it("admits a stamped request, sets host/x-forwarded-host, strips the front's origin, stamp and bypass headers, and rebases Location", async () => {
     const valid = await signFrontStamp(FRONT_ORIGIN, "/admin", adminKey);
+
     const res = await adminModule.proxy(
       adminRequest("/donors", {
         headers: {
@@ -291,6 +296,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         },
       }),
     );
+
     expect(apiRes.headers.get("x-middleware-next")).toBe("1");
     expect(apiRes.headers.get("x-middleware-request-host")).toBe(
       "one.asymmetric.al",
@@ -323,6 +329,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       Date.now(),
       "198.51.100.7",
     );
+
     const admitted = await adminModule.proxy(
       adminRequest("/api/admin/funds", {
         headers: {
@@ -332,6 +339,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         },
       }),
     );
+
     expect(admitted.headers.get("x-middleware-next")).toBe("1");
     expect(
       admitted.headers.get("x-middleware-request-x-asym-front-visitor"),
@@ -346,12 +354,14 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         },
       }),
     );
+
     expect(changed.status).toBe(403);
   });
 
   it("the missionary proxy, as the staff proxy, passes downstream only the visitor's address its stamp signed, and refuses a stamp whose visitor was changed (fix round R8)", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
     vi.stubEnv("FRONT_STAMP_KEY", missionaryKey);
+
     const valid = await signFrontStamp(
       FRONT_ORIGIN,
       "/missionary",
@@ -359,6 +369,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       Date.now(),
       "198.51.100.7",
     );
+
     const admitted = await missionaryModule.proxy(
       missionaryRequest("/api/missionary/tasks", {
         headers: {
@@ -368,6 +379,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         },
       }),
     );
+
     expect(admitted.headers.get("x-middleware-next")).toBe("1");
     expect(
       admitted.headers.get("x-middleware-request-x-asym-front-visitor"),
@@ -382,6 +394,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         },
       }),
     );
+
     expect(changed.status).toBe(403);
   });
 
@@ -408,6 +421,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       },
     ];
     const valid = await signFrontStamp(FRONT_ORIGIN, "/admin", adminKey);
+
     const res = await adminModule.proxy(
       adminRequest(`/${TA}~finance/care/directory`, {
         headers: {
@@ -475,6 +489,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       },
     ];
     const valid = await signFrontStamp(FRONT_ORIGIN, "/admin", adminKey);
+
     const stamped = {
       [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
       [FRONT_STAMP_HEADER]: valid,
@@ -483,6 +498,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     const page = await adminModule.proxy(
       adminRequest(`/${TA}~finance/care/directory`, { headers: stamped }),
     );
+
     expect(page.headers.get("x-middleware-rewrite")).toBe(
       `${ADMIN_HOST}/admin/care/directory`,
     );
@@ -491,6 +507,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     const api = await adminModule.proxy(
       adminRequest("/api/admin/funds", { headers: stamped }),
     );
+
     expect(api.headers.get("x-middleware-next")).toBe("1");
     expectOnlyTheStampedHostDownstream(api, "staff API");
   });
@@ -510,11 +527,13 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         updated_at: "2026-11-24T00:00:00.000000+00:00",
       },
     ];
+
     const valid = await signFrontStamp(
       FRONT_ORIGIN,
       "/missionary",
       missionaryKey,
     );
+
     const stamped = {
       [FRONT_ORIGIN_HEADER]: FRONT_ORIGIN,
       [FRONT_STAMP_HEADER]: valid,
@@ -523,6 +542,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     const page = await missionaryModule.proxy(
       missionaryRequest(`/${TA}`, { headers: stamped }),
     );
+
     expect(page.headers.get("x-middleware-rewrite")).toBe(
       `${MISSIONARY_HOST}/missionary`,
     );
@@ -531,6 +551,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     const api = await missionaryModule.proxy(
       missionaryRequest("/api/missionary/tasks", { headers: stamped }),
     );
+
     expect(api.headers.get("x-middleware-next")).toBe("1");
     expectOnlyTheStampedHostDownstream(api, "missionary API");
   });
@@ -560,6 +581,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
           ...(method === "POST" ? { body: "{}" } : {}),
         }),
       );
+
       expect(res.status, `${method} ${path}`).toBe(200);
       expect(res.headers.get("x-middleware-next"), `${method} ${path}`).toBe(
         "1",
@@ -593,6 +615,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
       ["POST", "/eve/v1/githubx"],
       ["GET", "/%E0%A4%A"],
     ];
+
     for (const [method, path] of staffRefused) {
       const res = await adminModule.proxy(
         adminRequest(path, {
@@ -602,6 +625,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
             : {}),
         }),
       );
+
       expect(res.status, `${method} ${path}`).toBe(403);
       expect(res.headers.get("cache-control"), `${method} ${path}`).toBe(
         "no-store",
@@ -618,6 +642,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         headers: new Headers(),
         nextUrl: { pathname: unnormalized },
       } as unknown as NextRequest;
+
       await expect(
         admitFromFront(rawReq, {
           prefix: "/admin",
@@ -646,6 +671,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
           ...(method === "POST" ? { body: "{}" } : {}),
         }),
       );
+
       expect(res.status, `${method} ${path}`).toBe(200);
       expect(res.headers.get("x-middleware-next")).toBe("1");
       expect(
@@ -673,6 +699,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
             : {}),
         }),
       );
+
       expect(res.status, `${method} ${path}`).toBe(403);
       expect(res.headers.get("cache-control")).toBe("no-store");
     }
@@ -689,11 +716,13 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         updated_at: "2026-11-24T00:00:00.000000+00:00",
       },
     ];
+
     const valid = await signFrontStamp(
       FRONT_ORIGIN,
       "/missionary",
       missionaryKey,
     );
+
     const stampedRes = await missionaryModule.proxy(
       missionaryRequest(`/${TA}`, {
         headers: {
@@ -702,6 +731,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         },
       }),
     );
+
     expect(stampedRes.status).toBe(200);
     expect(stampedRes.headers.get("location")).toBeNull();
     expect(
@@ -711,6 +741,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
 
   it("enforces same-origin API writes and refuses foreign Origin with 403 when stamped", async () => {
     const valid = await signFrontStamp(FRONT_ORIGIN, "/admin", adminKey);
+
     const sameOrigin = await adminModule.proxy(
       adminRequest("/api/profile", {
         method: "POST",
@@ -723,6 +754,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         body: "{}",
       }),
     );
+
     expect(sameOrigin.status).toBe(200);
     expect(sameOrigin.headers.get("x-middleware-next")).toBe("1");
 
@@ -738,6 +770,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         body: "{}",
       }),
     );
+
     expect(foreignOrigin.status).toBe(403);
     expect(await foreignOrigin.json()).toEqual({
       error: "Mutation origin not accepted.",
@@ -755,6 +788,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
         body: "{}",
       }),
     );
+
     expect(studioForeign.status).toBe(403);
     expect(await studioForeign.json()).toEqual({
       errors: [
@@ -770,6 +804,7 @@ describe("dashboard admission when switch is ON (N5 part 2: the stamp names Core
     const errorSpy = vi
       .spyOn(console, "error")
       .mockImplementation(() => undefined);
+
     const shortSecret = `short-${randomBytes(6).toString("hex")}`;
     vi.stubEnv("FRONT_STAMP_KEY", shortSecret);
 
@@ -801,6 +836,7 @@ describe("dashboard admission when switch is OFF", () => {
         },
       }),
     );
+
     expect(adminRes.status).toBe(200);
     expect(adminRes.headers.get("x-middleware-next")).toBe("1");
     expect(
@@ -821,6 +857,7 @@ describe("dashboard admission when switch is OFF", () => {
         },
       }),
     );
+
     expect(missionaryRes.status).toBe(200);
     expect(missionaryRes.headers.get("x-middleware-next")).toBe("1");
     expect(

@@ -94,6 +94,7 @@ describe("the launch purpose catalog", () => {
   it("declares every required manifest field on every entry with no implicit defaults", () => {
     for (const purposeId of DOCUMENT_PURPOSE_IDS) {
       const contract = getDocumentPurposeContract(purposeId);
+
       for (const field of REQUIRED_MANIFEST_FIELDS) {
         expect(
           contract[field],
@@ -122,6 +123,7 @@ describe("the launch purpose catalog", () => {
       expect(launch(usOfficial).gates).toContain("us_legal_finance_review");
       expect(launch(usOfficial).gates).toContain("core_d3_renderer_qualified");
     }
+
     expect(launch("us.contribution_acknowledgment.annual@1").gates).toContain(
       "phase19_statement_seam",
     );
@@ -165,6 +167,7 @@ describe("the launch purpose catalog", () => {
     const contract = getDocumentPurposeContract(
       "giving.summary.informational@1",
     );
+
     const fields = contract.approved_data_view.fields;
 
     expect(contract.source_owner).toBe(
@@ -192,6 +195,7 @@ describe("the launch purpose catalog", () => {
   it("assigns official policies exactly: archive output, protected review, identity policy", () => {
     for (const purposeId of DOCUMENT_PURPOSE_IDS) {
       const contract = getDocumentPurposeContract(purposeId);
+
       if (contract.lane === "official_tax") {
         expect(contract.output_policy).toBe("accessible-archive-v1");
         expect(contract.review_floor).toBe("protected");
@@ -224,9 +228,11 @@ describe("the launch purpose catalog", () => {
   it("references only known cases and blocks", () => {
     for (const purposeId of DOCUMENT_PURPOSE_IDS) {
       const contract = getDocumentPurposeContract(purposeId);
+
       for (const caseId of contract.case_registry) {
         expect(DOCUMENT_CASE_IDS).toContain(caseId);
       }
+
       for (const block of [
         ...contract.required_blocks,
         ...contract.optional_blocks,
@@ -243,22 +249,26 @@ describe("catalog validation fail-closed behavior", () => {
       string,
       DocumentPurposeContract
     >;
+
     const duplicate = cloneContract("giving.summary.informational@1");
     catalog["giving.summary.duplicate@1"] = duplicate;
 
     const codes = validateDocumentPurposeCatalog(catalog).map(
       (item) => item.code,
     );
+
     expect(codes).toContain("duplicate_identity");
     expect(codes).toContain("unknown_purpose");
   });
 
   it("rejects a mutated key/version identity", () => {
     const contract = cloneContract("pledge.statement@1");
+
     const issues = validateDocumentPurposeContractShape(
       "pledge.statement@2",
       contract,
     );
+
     expect(issues.map((item) => item.code)).toContain("mutable_identity");
   });
 
@@ -274,6 +284,7 @@ describe("catalog validation fail-closed behavior", () => {
       "us.contribution_acknowledgment.single@1",
       contract,
     ).map((item) => item.code);
+
     expect(codes).toContain("unknown_reference");
     expect(
       codes.filter((code) => code === "unknown_reference").length,
@@ -283,10 +294,12 @@ describe("catalog validation fail-closed behavior", () => {
   it("rejects a required/optional block collision and protected-block exposure", () => {
     const collided = cloneContract("us.contribution_acknowledgment.single@1");
     (collided.optional_blocks as string[]).push("official_block@1");
+
     const collidedCodes = validateDocumentPurposeContractShape(
       "us.contribution_acknowledgment.single@1",
       collided,
     ).map((item) => item.code);
+
     expect(collidedCodes).toContain("required_block_conflict");
     expect(collidedCodes).toContain("protected_block_exposed");
 
@@ -324,6 +337,7 @@ describe("catalog validation fail-closed behavior", () => {
       "giving.summary.informational@1",
       contract,
     ).map((item) => item.code);
+
     expect(codes).toContain("missing_fixture");
     expect(codes).toContain("missing_release_evidence");
   });
@@ -364,6 +378,7 @@ describe("catalog validation fail-closed behavior", () => {
       string,
       unknown
     >;
+
     contract.tenant_id = "tenant-1";
     expect(
       validateDocumentPurposeContractShape(
@@ -396,10 +411,12 @@ describe("purpose lookup and the assertion seam", () => {
     const canonical = getDocumentPurposeContract(
       "ca.official_receipt.individual_cash@1",
     );
+
     expect(() => assertDocumentPurposeContract(canonical)).not.toThrow();
 
     const tampered = cloneContract("ca.official_receipt.individual_cash@1");
     tampered.forbidden_facts = { deny_set_version: 1, facts: [] };
+
     try {
       assertDocumentPurposeContract(tampered);
       expect.unreachable("tampered official contract must throw");
@@ -428,6 +445,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
       string,
       unknown
     >;
+
     nullNested.identity_policy = null;
     expect(
       validateDocumentPurposeContractShape(
@@ -440,6 +458,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
       string,
       unknown
     >;
+
     gatelessLaunch.launch = { state: "supported_after_gates" };
     expect(
       validateDocumentPurposeContractShape(
@@ -452,6 +471,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
       string,
       unknown
     >;
+
     stringRegistry.case_registry = "not-an-array";
     expect(
       validateDocumentPurposeContractShape(
@@ -466,6 +486,7 @@ describe("malformed contracts fail closed with issues, never a crash", () => {
       string,
       unknown
     >;
+
     broken.identity_policy = null;
     broken.locale_policy = { fallback: "fail_closed" };
 

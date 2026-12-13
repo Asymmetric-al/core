@@ -80,6 +80,7 @@ export function makeMobileContribution(
     isAnonymous: false,
     ...overrides,
   };
+
   return {
     ...contribution,
     shared: {

@@ -102,6 +102,7 @@ function AdminSection({
   items: AdminDestination[];
 }) {
   const headingId = useId();
+
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2 id={headingId} className="text-sm font-medium text-muted-foreground">
@@ -134,6 +135,7 @@ function AdminSection({
 
 export default function AdminPage() {
   const { role, capabilities } = useMC();
+
   const sections = SECTIONS.map((section) => ({
     ...section,
     items: section.items.filter(
@@ -143,6 +145,7 @@ export default function AdminPage() {
           capabilities.includes(item.requiredCapability)),
     ),
   })).filter((section) => section.items.length > 0);
+
   return (
     <PageShell
       title="Administration"

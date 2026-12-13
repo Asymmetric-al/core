@@ -40,6 +40,7 @@ const grant = (
   },
 ) => {
   const rpc = vi.fn().mockResolvedValue(answer);
+
   return {
     rpc,
     run: grantEveLaunchPermission({
@@ -95,6 +96,7 @@ describe("Eve launch steps of the platform (WP2c, then AL-2681 C)", () => {
       },
       error: null,
     });
+
     await reviewEveLaunchManifest({
       auth: auth("admin"),
       decision: "approved",

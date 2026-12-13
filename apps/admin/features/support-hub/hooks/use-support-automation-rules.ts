@@ -33,6 +33,7 @@ export function useSupportAutomationRules(): UseSupportAutomationRulesReturn {
       ).automationRules,
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data ?? [],
     isLoading: query.isLoading,

@@ -167,6 +167,7 @@ async function fetchMemberCareDetail(
       requirements: [],
     };
   }
+
   return parseJsonResponse<MemberCareDetailResponse>(response);
 }
 
@@ -313,8 +314,11 @@ function careView<Q extends CareQuery<unknown>, D>(
 
 function careResult<T, D>(query: CareQuery<T>, data: () => D) {
   if (query.status === "pending") return careView(query, data);
+
   if (query.status === "success") return careView(query, data);
+
   if (query.isLoadingError) return careView(query, data);
+
   return careView(query, data);
 }
 
@@ -414,21 +418,28 @@ function directoryView<Q extends CareQuery<MemberCareDashboardResponse>>(
 
 function directoryResult(query: CareQuery<MemberCareDashboardResponse>) {
   if (query.status === "pending") return directoryView(query);
+
   if (query.status === "success") return directoryView(query);
+
   if (query.isLoadingError) return directoryView(query);
+
   return directoryView(query);
 }
 
 function activitiesFor(personnelId: string | undefined) {
   const none: MemberCareActivity[] = [];
   const filtered = new WeakMap<MemberCareActivity[], MemberCareActivity[]>();
+
   return (activities: MemberCareActivity[] | undefined) => {
     if (!activities) return none;
+
     if (!personnelId) return activities;
     const known = filtered.get(activities);
+
     if (known) return known;
     const own = activities.filter((entry) => entry.personnelId === personnelId);
     filtered.set(activities, own);
+
     return own;
   };
 }

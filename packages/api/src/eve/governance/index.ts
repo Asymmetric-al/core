@@ -1,6 +1,9 @@
 export { evaluateEveGovernance, runGovernedEveAction } from "./kernel";
+
 export { eveKillSwitchMutationSchema, setEveKillSwitch } from "./control";
+
 export { createClearedEveKillSwitchState } from "./types";
+
 export {
   createEveGovernanceStore,
   createSessionEveGovernanceStore,
@@ -10,6 +13,7 @@ export {
   loadEveGovernanceSnapshot,
   recordEveGovernanceDecision,
 } from "./store";
+
 export type {
   EveAutonomousDomain,
   EveGovernanceAdminView,

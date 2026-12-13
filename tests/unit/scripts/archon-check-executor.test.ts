@@ -24,18 +24,22 @@ import type { spawn as nodeSpawn } from "node:child_process";
 const roots: string[] = [];
 const containerId = "a".repeat(64);
 const image = `sha256:${"b".repeat(64)}`;
+
 afterEach(() => {
   for (const root of roots.splice(0))
     rmSync(root, { recursive: true, force: true });
 });
+
 function fixture() {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-")),
   );
+
   roots.push(root);
   const workspaceDirectory = path.join(root, "candidate space,$(touch nope)");
   mkdirSync(workspaceDirectory);
   writeFileSync(path.join(workspaceDirectory, "unfinished.txt"), "preserve");
+
   return {
     dockerExecutable: path.resolve(root, "docker"),
     image,
@@ -45,6 +49,7 @@ function fixture() {
     limits: { timeoutMs: 1000, controlTimeoutMs: 100, outputBytes: 1024 },
   };
 }
+
 type Settings = {
   hang?: boolean;
   uncertain?: boolean;
@@ -67,33 +72,40 @@ type Settings = {
   onInspect?: (count: number) => void;
   onStart?: () => void;
 };
+
 function dockerFake(settings: Settings = {}) {
   let running = false;
   let killed = false;
   let labels: Record<string, string> = {};
   let workspace = "";
   let inspectCount = 0;
+
   const calls: {
     executable: string;
     args: string[];
     options: Record<string, unknown>;
   }[] = [];
+
   const spawn = vi.fn(
     (executable: string, args: string[], options: Record<string, unknown>) => {
       calls.push({ executable, args, options });
+
       const child = Object.assign(new EventEmitter(), {
         stdout: new PassThrough(),
         stderr: new PassThrough(),
         kill: vi.fn(() => {
           if (!settings.clientHangs)
             queueMicrotask(() => child.emit("close", null, "SIGKILL"));
+
           return true;
         }),
       });
+
       queueMicrotask(() => {
         const operation = args[4];
         let stdout = "";
         let code = 0;
+
         if (operation === "create") {
           settings.onCreate?.();
           workspace = args[args.indexOf("--mount") + 1].slice(
@@ -106,14 +118,19 @@ function dockerFake(settings: Settings = {}) {
             ),
           );
           stdout = containerId;
+
           if (settings.createFails) code = 1;
         } else if (operation === "inspect") {
           settings.onInspect?.(++inspectCount);
+
           if (settings.inspectHangs) return;
+
           if (settings.inspectError) {
             child.emit("error", new Error("daemon unavailable"));
+
             return;
           }
+
           if (
             settings.uncertain ||
             (settings.inspectFailsAfterStart && running)
@@ -159,8 +176,11 @@ function dockerFake(settings: Settings = {}) {
         } else if (operation === "start") {
           running = true;
           settings.onStart?.();
+
           if (settings.overflow) child.stdout.write("x".repeat(3000));
+
           if (settings.hang || settings.overflow) return;
+
           if (!settings.wrapperOnly) running = false;
           stdout = "check output";
           code = settings.exitCode ?? 0;
@@ -173,29 +193,35 @@ function dockerFake(settings: Settings = {}) {
         } else if (operation === "rm") {
           stdout = containerId;
           expect(running).toBe(false);
+
           if (settings.removeFails) code = 1;
         } else throw new Error(`Unexpected Docker operation: ${operation}`);
         child.stdout.end(stdout);
         child.emit("close", code, null);
       });
+
       return child;
     },
   );
+
   return { spawn: spawn as unknown as typeof nodeSpawn, calls };
 }
 
 it("reports the final daemon exit code after cancellation cleanup", async () => {
   const input = fixture();
   const controller = new AbortController();
+
   const fake = dockerFake({
     hang: true,
     killedExitCode: 137,
     onStart: () => controller.abort(),
   });
+
   const result = await executeCandidateCheck(
     { ...input, signal: controller.signal },
     { spawn: fake.spawn },
   );
+
   expect(result).toMatchObject({
     status: "cancelled",
     exitCode: 137,
@@ -222,6 +248,7 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
     env: {},
     stdio: ["ignore", "pipe", "pipe"],
   });
+
   for (const call of fake.calls) expect(call.options.env).toEqual({});
   expect(create.args[create.args.indexOf("--pull") + 1]).toBe("never");
   expect(create.args.slice(0, 4)).toEqual([
@@ -230,6 +257,7 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
     "--host",
     "unix:///var/run/docker.sock",
   ]);
+
   for (const pair of [
     ["--network", "none"],
     ["--cpus", "2"],
@@ -246,6 +274,7 @@ it("runs only a bounded pinned candidate with argument arrays and no inherited c
     expect(index).toBeGreaterThan(-1);
     expect(create.args[index + 1]).toBe(pair[1]);
   }
+
   expect(create.args).toContain("--read-only");
   expect(create.args.filter((arg) => arg === "--mount")).toHaveLength(1);
   expect(create.args).toContain(
@@ -284,10 +313,12 @@ it.each(["timeout", "cancel"])(
   async (reason) => {
     const input = fixture();
     const controller = new AbortController();
+
     const fake = dockerFake({
       hang: true,
       onStart: reason === "cancel" ? () => controller.abort() : undefined,
     });
+
     const result = await executeCandidateCheck(
       {
         ...input,
@@ -296,6 +327,7 @@ it.each(["timeout", "cancel"])(
       },
       { spawn: fake.spawn },
     );
+
     expect(result).toMatchObject({
       status: reason === "timeout" ? "timed_out" : "cancelled",
       cleanupConfirmed: true,
@@ -338,6 +370,7 @@ it.each([
       name: "CheckCleanupError",
       receipt: { cleanupConfirmed: false, reusable: false },
     });
+
     if (!settings.removeFails)
       expect(fake.calls.some((call) => call.args[4] === "rm")).toBe(false);
   },
@@ -380,6 +413,7 @@ it("reports failed candidate exit separately from cleanup", async () => {
   const result = await executeCandidateCheck(fixture(), {
     spawn: dockerFake({ exitCode: 17 }).spawn,
   });
+
   expect(result).toMatchObject({
     status: "failed",
     exitCode: 17,
@@ -391,10 +425,12 @@ it("does not create anything for a pre-aborted request", async () => {
   const controller = new AbortController();
   controller.abort();
   const fake = dockerFake();
+
   const result = await executeCandidateCheck(
     { ...fixture(), signal: controller.signal },
     { spawn: fake.spawn },
   );
+
   expect(result).toMatchObject({
     status: "cancelled",
     containerId: null,
@@ -425,6 +461,7 @@ it.each([
 it("rejects roots, traversal, quotes, and paths outside the dedicated root", async () => {
   const input = fixture();
   const fake = dockerFake();
+
   for (const workspaceDirectory of [
     input.workspaceRoot,
     path.dirname(input.workspaceRoot),
@@ -438,6 +475,7 @@ it("rejects roots, traversal, quotes, and paths outside the dedicated root", asy
       ),
     ).rejects.toThrow();
   }
+
   expect(fake.spawn).not.toHaveBeenCalled();
 });
 
@@ -468,10 +506,12 @@ it("disables inherited image healthchecks", async () => {
 it("reconciles cancellation during create without starting candidate code", async () => {
   const controller = new AbortController();
   const fake = dockerFake({ onCreate: () => controller.abort() });
+
   const result = await executeCandidateCheck(
     { ...fixture(), signal: controller.signal },
     { spawn: fake.spawn },
   );
+
   expect(result).toMatchObject({
     status: "cancelled",
     containerId,
@@ -482,11 +522,13 @@ it("reconciles cancellation during create without starting candidate code", asyn
 
 it("keeps capacity blocked when cancellation cannot inspect the running workload", async () => {
   const controller = new AbortController();
+
   const fake = dockerFake({
     hang: true,
     inspectFailsAfterStart: true,
     onStart: () => controller.abort(),
   });
+
   await expect(
     executeCandidateCheck(
       { ...fixture(), signal: controller.signal },
@@ -500,15 +542,18 @@ it("keeps capacity blocked when cancellation cannot inspect the running workload
 
 it("retains cancellation arriving during final daemon readback", async () => {
   const controller = new AbortController();
+
   const fake = dockerFake({
     onInspect: (count) => {
       if (count === 2) controller.abort();
     },
   });
+
   const result = await executeCandidateCheck(
     { ...fixture(), signal: controller.signal },
     { spawn: fake.spawn },
   );
+
   expect(result).toMatchObject({ status: "cancelled", cleanupConfirmed: true });
 });
 
@@ -549,6 +594,7 @@ const ATTEMPT = "0f1e2d3c-4b5a-4987-8765-43210fedcba9";
 
 it("labels every container with the caller's run, issue and attempt", async () => {
   const fake = dockerFake();
+
   const result = await executeCandidateCheck(
     {
       ...fixture(),
@@ -558,10 +604,13 @@ it("labels every container with the caller's run, issue and attempt", async () =
     },
     { spawn: fake.spawn },
   );
+
   const create = fake.calls.find((call) => call.args[4] === "create")!;
+
   const labels = create.args.flatMap((arg, index) =>
     arg === "--label" ? [create.args[index + 1]] : [],
   );
+
   expect({ labels, name: result.containerName, status: result.status }).toEqual(
     {
       labels: [
@@ -623,6 +672,7 @@ function scratchInput(target: string) {
   const modules = path.join(input.workspaceRoot, "clone", "node_modules");
   mkdirSync(path.join(modules, ".vite-temp"), { recursive: true });
   mkdirSync(path.join(modules, "react"));
+
   return {
     ...input,
     mounts: [
@@ -639,9 +689,11 @@ it("mounts a private scratch over a cache directory inside a read-only dependenc
     { spawn: fake.spawn },
   );
   const create = fake.calls.find((call) => call.args[4] === "create")!;
+
   const at = create.args.indexOf(
     "/candidate/node_modules/.vite-temp:rw,exec,nosuid,nodev,size=256m,mode=1777",
   );
+
   expect(at).toBeGreaterThan(-1);
   expect(create.args[at - 1]).toBe("--tmpfs");
 });
@@ -663,17 +715,21 @@ it.each([
 
 function listingFake(listings: string[][], { failList = false } = {}) {
   const calls: string[][] = [];
+
   const spawn = vi.fn((_executable: string, args: string[]) => {
     calls.push(args);
+
     const child = Object.assign(new EventEmitter(), {
       stdout: new PassThrough(),
       stderr: new PassThrough(),
       kill: vi.fn(() => true),
     });
+
     queueMicrotask(() => {
       const operation = args[4];
       let stdout = "";
       let code = 0;
+
       if (operation === "ps") {
         if (failList) code = 1;
         stdout = (listings.shift() ?? []).join("\n");
@@ -681,8 +737,10 @@ function listingFake(listings: string[][], { failList = false } = {}) {
       child.stdout.end(stdout);
       child.emit("close", code, null);
     });
+
     return child;
   });
+
   return { spawn: spawn as unknown as typeof nodeSpawn, calls };
 }
 
@@ -690,9 +748,11 @@ it("removes every container carrying the given labels and confirms none remain",
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-")),
   );
+
   roots.push(root);
   const other = "e".repeat(64);
   const fake = listingFake([[containerId, other], []]);
+
   const result = await removeLabeledContainers(
     {
       dockerExecutable: path.resolve(root, "docker"),
@@ -701,6 +761,7 @@ it("removes every container carrying the given labels and confirms none remain",
     },
     { spawn: fake.spawn },
   );
+
   expect({
     result,
     operations: fake.calls.map((args) => args.slice(4)),
@@ -733,8 +794,10 @@ it("reports containers that survive removal", async () => {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-")),
   );
+
   roots.push(root);
   const fake = listingFake([[containerId], [containerId]]);
+
   const result = await removeLabeledContainers(
     {
       dockerExecutable: path.resolve(root, "docker"),
@@ -743,6 +806,7 @@ it("reports containers that survive removal", async () => {
     },
     { spawn: fake.spawn },
   );
+
   expect(result).toEqual({
     ok: false,
     found: [containerId],
@@ -754,8 +818,10 @@ it("never reports success when Docker cannot list containers", async () => {
   const root = realpathSync(
     mkdtempSync(path.join(os.tmpdir(), "archon-check-")),
   );
+
   roots.push(root);
   const fake = listingFake([], { failList: true });
+
   const result = await removeLabeledContainers(
     {
       dockerExecutable: path.resolve(root, "docker"),
@@ -764,6 +830,7 @@ it("never reports success when Docker cannot list containers", async () => {
     },
     { spawn: fake.spawn },
   );
+
   expect(result).toMatchObject({ ok: false, remaining: null });
 });
 

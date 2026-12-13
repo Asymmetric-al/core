@@ -27,16 +27,19 @@ export function StatsStrip({ inboxId = null }: StatsStripProps) {
   const loading = conversations.isLoading || stats.isLoading;
   const unavailable = conversations.isError || stats.isError;
   const state = unavailable ? "unavailable" : loading ? "loading" : "ready";
+
   const metricState = {
     state,
     unavailableReason: "Couldn't load the inbox totals.",
   } as const;
+
   const rows = inboxId
     ? conversations.data.filter((row) => row.inboxId === inboxId)
     : conversations.data;
 
   const openCount =
     stats.data.buckets.find((bucket) => bucket.status === "open")?.count ?? 0;
+
   const unassignedCount = selectUnassigned(rows).length;
 
   return (

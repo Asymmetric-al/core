@@ -10,14 +10,19 @@ import {
 
 const T =
   "(tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id))";
+
 const STAFF =
   "( SELECT authz.assignment_is('staff'::authz.membership_role) AS assignment_is)";
+
 const HELPER = "( SELECT authz.staff_read() AS staff_read)";
 const SUPER = "( SELECT authz.is_super_admin() AS is_super_admin)";
+
 const CARE =
   "( SELECT authz.assignment_is('staff'::authz.membership_role, ARRAY['member_care'::authz.staff_role]) AS assignment_is)";
+
 const ADMIN =
   "( SELECT authz.assignment_is_tenant_admin() AS assignment_is_tenant_admin)";
+
 const DONOR_OWN =
   "(( SELECT authz.assignment_is('donor'::authz.membership_role) AS assignment_is) AND (donor_id IN ( SELECT d.id FROM donors d WHERE (d.tenant_id = ( SELECT authz.current_tenant_id() AS current_tenant_id)))))";
 
@@ -26,6 +31,7 @@ const table = (name: string, over: Record<string, unknown> = {}) => ({
   ...{ owner: "postgres", owner_bypass: true },
   ...over,
 });
+
 const TABLES = [
   table("donors"),
   table("donations"),
@@ -51,6 +57,7 @@ type Policy = {
   permissive: boolean;
   writable: boolean;
 };
+
 const policy = (
   tableName: string,
   using: string | null,
@@ -61,6 +68,7 @@ const policy = (
   ...{ permissive: true, writable: true },
   ...over,
 });
+
 const everyRow = (
   p: Policy,
   schema = "public",
@@ -86,6 +94,7 @@ const HELPERS = [
   search_path: '""',
   root: true,
 }));
+
 const UID = {
   function: "auth.uid()",
   body: "SELECT COALESCE( NULLIF(current_setting('request.jwt.claim.sub', true), ''), (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub') )::uuid",
@@ -124,6 +133,7 @@ function run(
     every_policy: [...policies.map((p) => everyRow(p)), ...(more.every ?? [])],
     policy_functions: more.functions ?? [],
   };
+
   const args: unknown[] = [
     snapshot,
     { entries: [] },
@@ -132,18 +142,22 @@ function run(
     [],
     { entries: [] },
   ];
+
   if ("keptReads" in more) {
     args.push(more.keptReads);
   } else {
     args.push([]);
   }
+
   args.push({ entries: [], reviewed: {} }, more.sessionClaimReview);
+
   return (
     evaluateTenantRlsCatalog as (
       ...a: unknown[]
     ) => ReturnType<typeof evaluateTenantRlsCatalog>
   )(...args);
 }
+
 const codes = (r: ReturnType<typeof run>) =>
   r.failures
     .map((f: { code: string; table?: string; function?: string }) =>
@@ -168,15 +182,18 @@ describe("evaluateTenantRlsCatalog: no super-admin branch (AL-2675, WP2c rest B)
   it("fails the role name tested in a policy of any schema, of any command, in either expression, whatever its case", () => {
     const named =
       "(EXISTS ( SELECT 1 FROM profiles p WHERE ((p.user_id = ( SELECT auth.uid() AS uid)) AND (p.role = 'SUPER_ADMIN'::text))))";
+
     const own = policy("memberships", named, { policy: "acc own" });
     expect(codes(run([], { every: [everyRow(own, "authz")] }))).toEqual([
       "POLICY_SUPER_ADMIN_BRANCH authz.memberships",
     ]);
+
     const write = policy("objects", null, {
       policy: "acc upload",
       cmd: "INSERT",
       check: `(bucket_id = 'x'::text) OR ${named}`,
     });
+
     expect(codes(run([], { every: [everyRow(write, "storage")] }))).toEqual([
       "POLICY_SUPER_ADMIN_BRANCH storage.objects",
     ]);
@@ -187,10 +204,12 @@ describe("evaluateTenantRlsCatalog: no super-admin branch (AL-2675, WP2c rest B)
       "donors",
       `(${T} AND ( SELECT authz.platform_admin() AS platform_admin))`,
     );
+
     const tests = {
       function: "authz.platform_admin()",
       body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id = auth.uid() AND p.role = 'super_admin')",
     };
+
     expect(
       codes(
         run([], {
@@ -199,10 +218,12 @@ describe("evaluateTenantRlsCatalog: no super-admin branch (AL-2675, WP2c rest B)
         }),
       ),
     ).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
+
     const commented = {
       ...tests,
       body: "-- replaced the super_admin test of WP2b\nSELECT false",
     };
+
     expect(
       run([], {
         every: [everyRow(via, "public", [tests.function])],
@@ -216,14 +237,17 @@ describe("evaluateTenantRlsCatalog: no super-admin branch (AL-2675, WP2c rest B)
       "donors",
       `(${T} AND ( SELECT public.can_read() AS can_read))`,
     );
+
     const outer = {
       function: "public.can_read()",
       body: "SELECT private.role_test()",
     };
+
     const inner = {
       function: "private.role_test()",
       body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id = auth.uid() AND p.role = 'super_admin')",
     };
+
     expect(
       codes(
         run([], {
@@ -274,6 +298,7 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
 
   it("fails a write policy that calls the helper, for every command that writes", () => {
     const bound = `(${T} AND ${HELPER})`;
+
     for (const [cmd, using, check] of [
       ["INSERT", null, bound],
       ["UPDATE", bound, bound],
@@ -298,6 +323,7 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
   it("keeps the nine named reads on the bare staff check or the sub-role check, and fails one of them on the helper", () => {
     const views = `((${T} AND ${STAFF}) AND ((scope <> 'personal'::text) OR ${ADMIN}))`;
     const notes = `((${T} AND ${STAFF}) AND ((visibility <> 'restricted'::text) OR ${ADMIN}))`;
+
     const named = [
       policy("support_saved_views", views, {
         policy: "support hub staff select",
@@ -307,6 +333,7 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
         policy: "member care goals select",
       }),
     ];
+
     expect(run(named).failures).toEqual([]);
     expect(
       codes(
@@ -337,10 +364,12 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
       cmd: "INSERT",
       check: `(${T} AND ( SELECT public.can_write() AS can_write))`,
     });
+
     const writeFn = {
       function: "public.can_write()",
       body: "SELECT authz.staff_read()",
     };
+
     expect(
       codes(
         run([], {
@@ -349,15 +378,18 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
         }),
       ),
     ).toEqual(["STAFF_READ_HELPER_IN_WRITE donors"]);
+
     const narrowedPol = policy(
       "crm_notes",
       `(${T} AND ( SELECT public.can_read_notes() AS can_read_notes))`,
       { policy: "crm_notes_tenant_select" },
     );
+
     const narrowedFn = {
       function: "public.can_read_notes()",
       body: "SELECT authz.staff_read()",
     };
+
     expect(
       codes(
         run([narrowedPol], {
@@ -374,24 +406,30 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
       `(${T} AND (${DONOR_OWN} OR ${HELPER}))`,
       { policy: "donor_feed_preferences_own_select" },
     );
+
     expect(codes(run([feedOwn]))).toEqual([
       "STAFF_READ_HELPER_ON_NARROWED_READ donor_feed_preferences",
     ]);
+
     const misOwn = policy(
       "missionaries",
       `(${T} AND (${DONOR_OWN} OR ${HELPER}))`,
       { policy: "missionaries own row key read" },
     );
+
     expect(codes(run([misOwn]))).toEqual([
       "STAFF_READ_HELPER_ON_NARROWED_READ missionaries",
     ]);
+
     const allButMissionaries = [
       ...STAFF_NARROWED_READS,
       "donor_feed_preferences|donor_feed_preferences_own_select",
     ].map((key) => {
       const [t, name] = key.split("|");
+
       return policy(t!, `(${T} AND ${CARE})`, { policy: name! });
     });
+
     expect(codes(run(allButMissionaries, { keptReads: undefined }))).toEqual([
       "KEPT_READ_STALE missionaries",
     ]);
@@ -401,17 +439,20 @@ describe("evaluateTenantRlsCatalog: the staff-read helper (AL-2675, WP2c rest B;
 describe("evaluateTenantRlsCatalog: blind spots (b), (c) and (e) (record D-82, D-109, section 9 'WP2c part 3')", () => {
   it("(b) fails a function a request-tenant helper reaches that sets a search path that is not empty, and passes auth.uid(), which sets none", () => {
     expect(run([]).failures).toEqual([]);
+
     const reached = (search_path: string | null) => ({
       function: "private.tenant_lookup()",
       body: "SELECT NULL::uuid",
       search_path,
       root: false,
     });
+
     for (const path of ["public", "private, public", '"$user", public'])
       expect(
         codes(run([], { helpers: [...HELPERS, UID, reached(path)] })),
         path,
       ).toEqual(["TENANT_HELPER_SEARCH_PATH private.tenant_lookup()"]);
+
     for (const path of [null, '""'])
       expect(
         run([], { helpers: [...HELPERS, UID, reached(path)] }).failures,
@@ -431,6 +472,7 @@ describe("evaluateTenantRlsCatalog: blind spots (b), (c) and (e) (record D-82, D
         search_path: '""',
         root: false,
       };
+
       expect(
         codes(run([], { helpers: [...HELPERS, UID, reached] })),
         body,
@@ -440,12 +482,14 @@ describe("evaluateTenantRlsCatalog: blind spots (b), (c) and (e) (record D-82, D
 
   it("(c) reads tenant_guard.request_claims() as a read of the claims, in a policy and in a helper", () => {
     const viaGuard = `(${T} AND ((tenant_guard.request_claims() ->> 'role'::text) = 'staff'::text))`;
+
     const upperSub = {
       function: "private.upper_sub()",
       body: "SELECT (current_setting('request.jwt.claims', true)::jsonb ->> 'SUB')::uuid",
       search_path: '""',
       root: false,
     };
+
     expect(codes(run([], { helpers: [...HELPERS, UID, upperSub] }))).toEqual([
       "TENANT_HELPER_READS_CLAIM private.upper_sub()",
     ]);
@@ -482,15 +526,20 @@ describe("evaluateTenantRlsCatalog: blind spots (b), (c) and (e) (record D-82, D
 
 describe("reviewed staff session claim reader", () => {
   const signature = "private.staff_request_session_id()";
+
   const claim =
     "NULLIF(pg_catalog.current_setting('request.jwt.claims', true), '')::jsonb ->> 'session_id'";
+
   const source = "SELECT " + claim;
+
   const caller = {
     function: "authz.request_assignment()",
     body: "select private.staff_request_session_id() is not null",
   };
+
   const digest = (body: string) =>
     createHash("sha256").update(body).digest("hex");
+
   const entry = {
     callers: [{ signature: caller.function, bodySha256: digest(caller.body) }],
     signature,
@@ -499,6 +548,7 @@ describe("reviewed staff session claim reader", () => {
     pullRequest: 1,
     bodySha256: createHash("sha256").update(source).digest("hex"),
   };
+
   const reader = {
     function: signature,
     owner: "postgres",
@@ -508,6 +558,7 @@ describe("reviewed staff session claim reader", () => {
     search_path: '""',
     root: false,
   };
+
   function evaluate(helpers: object[], review: unknown = { entries: [entry] }) {
     return codes(
       run([], {
@@ -525,6 +576,7 @@ describe("reviewed staff session claim reader", () => {
       ...HELPERS[1],
       body: "select tenant_id from private.staff_session_proofs where session_id = private.staff_request_session_id() limit 1",
     };
+
     expect(evaluate([reader, root])).toContain(
       "SESSION_CLAIM_CALLER_UNREVIEWED " + root.function,
     );
@@ -535,9 +587,11 @@ describe("reviewed staff session claim reader", () => {
       ...entry,
       callers: [{ signature: caller.function, bodySha256: digest("changed") }],
     };
+
     expect(evaluate([reader], { entries: [changed] })).toContain(
       "SESSION_CLAIM_CALLER_CHANGED " + caller.function,
     );
+
     const stale = {
       ...entry,
       callers: [
@@ -545,6 +599,7 @@ describe("reviewed staff session claim reader", () => {
         { signature: "private.retired()", bodySha256: digest("retired") },
       ],
     };
+
     expect(evaluate([reader], { entries: [stale] })).toContain(
       "SESSION_CLAIM_CALLER_STALE private.retired()",
     );
@@ -579,6 +634,7 @@ describe("reviewed staff session claim reader", () => {
         ", jsonb_extract_path_text(current_setting('request.jwt.claims')::jsonb, '" +
         key +
         "')";
+
       expect(evaluate([{ ...reader, body }])).toContain(
         "TENANT_HELPER_READS_CLAIM " + signature,
       );
@@ -627,16 +683,19 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       "donors",
       `(${T} AND ( SELECT public.can_read_sp() AS can_read_sp))`,
     );
+
     const outer = {
       function: "public.can_read_sp()",
       search_path: "private, pg_catalog",
       body: "SELECT hidden_role_test()",
     };
+
     const inner = {
       function: "private.hidden_role_test()",
       search_path: '""',
       body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id = auth.uid() AND p.role = 'super_admin')",
     };
+
     expect(
       codes(
         run([], {
@@ -651,16 +710,19 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       cmd: "INSERT",
       check: `(${T} AND ( SELECT public.write_sp() AS write_sp))`,
     });
+
     const writeOuter = {
       function: "public.write_sp()",
       search_path: "authz",
       body: "SELECT staff_read()",
     };
+
     const staffFn = {
       function: "authz.staff_read()",
       search_path: '""',
       body: "SELECT authz.assignment_is('staff'::authz.membership_role)",
     };
+
     expect(
       codes(
         run([], {
@@ -676,11 +738,13 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       "donors",
       `(${T} AND ( SELECT public.unset_wrapper() AS unset_wrapper))`,
     );
+
     const unsetFn = {
       function: "public.unset_wrapper()",
       search_path: null,
       body: "SELECT unresolvable_helper()",
     };
+
     expect(
       codes(
         run([], {
@@ -695,11 +759,13 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: '""',
       body: "SELECT true",
     };
+
     const staticSpFn = {
       function: "public.user_sp_wrapper()",
       search_path: "private",
       body: "SELECT hidden_role_test()",
     };
+
     expect(
       run([], {
         every: [everyRow(via, "public", [staticSpFn.function])],
@@ -711,6 +777,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       ...staticSpFn,
       search_path: '"$user", private',
     };
+
     expect(
       codes(
         run([], {
@@ -725,6 +792,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: "private",
       body: "SELECT never_loaded_helper()",
     };
+
     expect(
       codes(
         run([], {
@@ -739,6 +807,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: '""',
       body: "SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub', true), ''), '') <> ''",
     };
+
     expect(
       run([], {
         every: [everyRow(via, "public", [emptySpFn.function])],
@@ -751,6 +820,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: null,
       body: "SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.sub', true), ''), (NULLIF(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid",
     };
+
     expect(
       run([], {
         every: [everyRow(via, "public", [authUidFn.function])],
@@ -764,6 +834,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       "donors",
       `(${T} AND ( SELECT public_sp_wrapper() AS public_sp_wrapper))`,
     );
+
     const outer = {
       function: "public_sp_wrapper()",
       signature: "public.public_sp_wrapper()",
@@ -772,6 +843,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: "public",
       body: "SELECT public_hidden_role_test()",
     };
+
     const inner = {
       function: "public_hidden_role_test()",
       signature: "public.public_hidden_role_test()",
@@ -780,10 +852,12 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: '""',
       body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.user_id = auth.uid() AND p.role = 'super_admin')",
     };
+
     const verdict = run([], {
       every: [everyRow(via, "public", [outer.function])],
       functions: [outer, inner],
     });
+
     expect(codes(verdict)).toEqual(["POLICY_SUPER_ADMIN_BRANCH donors"]);
     expect(verdict.failures[0]?.detail).toContain(
       "public.public_hidden_role_test()",
@@ -795,6 +869,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       "donors",
       `(${T} AND ( SELECT public.dollar_msg_ok() AS dollar_msg_ok))`,
     );
+
     const dollarSafe = {
       function: "public.dollar_msg_ok()",
       schema: "public",
@@ -802,6 +877,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: "private",
       body: "SELECT $msg$reviewed()$msg$ <> ''",
     };
+
     expect(
       run([], {
         every: [everyRow(via, "public", [dollarSafe.function])],
@@ -816,6 +892,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: "private",
       body: "SELECT $msg$reviewed()$msg$ <> '' AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.role = 'super_admin')",
     };
+
     expect(
       codes(
         run([], {
@@ -831,6 +908,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       "donors",
       `(${T} AND ( SELECT public.alias_cols_ok() AS alias_cols_ok))`,
     );
+
     const aliasCols = {
       function: "public.alias_cols_ok()",
       schema: "public",
@@ -838,6 +916,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: "private",
       body: "SELECT ok FROM (VALUES (true)) AS v(ok) UNION ALL SELECT ok FROM (VALUES (true)) w(ok)",
     };
+
     expect(
       run([], {
         every: [everyRow(via, "public", [aliasCols.function])],
@@ -852,6 +931,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: "private",
       body: "SELECT helper() AS ok",
     };
+
     expect(
       codes(
         run([], {
@@ -868,6 +948,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: '""',
       body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.role = 'super_admin')",
     };
+
     expect(
       codes(
         run([], {
@@ -883,6 +964,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       "donors",
       `(${T} AND ( SELECT public.comma_sp_wrapper() AS comma_sp_wrapper))`,
     );
+
     const outer = {
       function: "public.comma_sp_wrapper()",
       schema: "public",
@@ -890,6 +972,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: '"policy,helpers", pg_catalog',
       body: "SELECT comma_hidden_role()",
     };
+
     const inner = {
       function: '"policy,helpers".comma_hidden_role()',
       signature: '"policy,helpers".comma_hidden_role()',
@@ -898,6 +981,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
       search_path: '""',
       body: "SELECT EXISTS (SELECT 1 FROM public.profiles p WHERE p.role = 'super_admin')",
     };
+
     expect(
       codes(
         run([], {
@@ -912,6 +996,7 @@ describe("evaluateTenantRlsCatalog: unqualified calls in policy-reached function
 describe("evaluateTenantRlsCatalog: a guard or isolation policy's predicate is never constant true (AL-2671 lane A3, B1-S4)", () => {
   const GUARD =
     "(tenant_id = ( SELECT tenant_guard.current_tenant_id() AS current_tenant_id))";
+
   const guardRow = (
     tableName: string,
     using: string | null,

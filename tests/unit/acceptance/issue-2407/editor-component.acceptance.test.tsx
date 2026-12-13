@@ -25,16 +25,20 @@ import {
 
 const URL = "/api/media/44444444-4444-4444-8444-444444444444";
 const fileInput = (c: HTMLElement) => c.querySelector('input[type="file"]');
+
 function mount(extra: Record<string, unknown>) {
   const onChange = vi.fn();
+
   const props = {
     "aria-label": "Editor",
     value: "",
     onChange,
     ...extra,
   } as LegacyRichTextEditorProps;
+
   return { onChange, ...render(<LegacyRichTextEditor {...props} />) };
 }
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -48,18 +52,23 @@ describe("#2407a criterion 15 [A] editor component", () => {
         headers: { "content-type": "application/json" },
       }),
     );
+
     const { container, onChange } = mount({ imagePurpose: "care-thread" });
     const input = fileInput(container);
     expect(input, "upload button with imagePurpose").not.toBeNull();
+
     const file = new File([new Uint8Array([0x89, 0x50])], "photo.png", {
       type: "image/png",
     });
+
     fireEvent.change(input!, { target: { files: [file] } });
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+
     const [url, init] = fetch.mock.calls[0]! as [
       string | URL | Request,
       RequestInit,
     ];
+
     expect(String(url instanceof Request ? url.url : url)).toMatch(
       /(^|\/)api\/upload\/editor-image$/,
     );
@@ -75,9 +84,11 @@ describe("#2407a criterion 15 [A] editor component", () => {
   it("refuses an empty update image before starting an upload", async () => {
     const { uploadUpdateImage } =
       await import("../../../../packages/ui/components/shadcn/rich-text-editor/update-image-upload");
+
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(new Response(null, { status: 400 }));
+
     await expect(
       uploadUpdateImage(new File([], "empty.png", { type: "image/png" })),
     ).rejects.toThrow(/empty/i);
@@ -86,33 +97,43 @@ describe("#2407a criterion 15 [A] editor component", () => {
 
   it("WP7 2a: the feed purpose uploads through media custody (start, signed PUT, finalize) and inserts the custody address; it never posts to /api/upload/editor-image", async () => {
     const ASSET = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
+
     const SIGNED =
       "http://127.0.0.1:54321/storage/v1/upload/sign/cms-media/tmp";
+
     const fetch = vi
       .spyOn(globalThis, "fetch")
       .mockImplementation(async (input, init) => {
         const url = String(input instanceof Request ? input.url : input);
+
         if (url.endsWith("/api/updates/media/start"))
           return Response.json(
             { assetId: ASSET, signedUrl: SIGNED },
             { status: 201 },
           );
+
         if (url === SIGNED) return new Response(null, { status: 200 });
+
         if (url.endsWith("/api/updates/media/finalize"))
           return Response.json({ assetId: ASSET });
         throw new Error(`unexpected ${init?.method ?? "GET"} ${url}`);
       });
+
     const { container, onChange } = mount({ imagePurpose: "feed" });
+
     const file = new File([new Uint8Array([0x89, 0x50])], "photo.png", {
       type: "image/png",
     });
+
     fireEvent.change(fileInput(container)!, { target: { files: [file] } });
     await waitFor(() =>
       expect(onChange.mock.calls.at(-1)?.[0]).toContain(`/api/media/${ASSET}`),
     );
+
     const urls = fetch.mock.calls.map(([input]) =>
       String(input instanceof Request ? input.url : input),
     );
+
     expect(urls.some((url) => url.endsWith("/api/upload/editor-image"))).toBe(
       false,
     );
@@ -128,8 +149,10 @@ describe("#2407a criterion 15 [A] editor component", () => {
   });
   it("WP7 2a: the editor shows an update's custody image at the app's own address and keeps its canonical address in the text", async () => {
     vi.stubEnv("CORE_APP_BASE_PATH", "/missionary");
+
     try {
       const ASSET = "0b9f8a52-3c1e-4d7a-9e21-5f6a7b8c9d0e";
+
       const value = JSON.stringify({
         type: "doc",
         content: [
@@ -137,6 +160,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
           { type: "image", attrs: { src: `/api/media/${ASSET}` } },
         ],
       });
+
       const { container } = mount({ imagePurpose: "feed", value });
       await waitFor(() =>
         expect(container.querySelector("img")?.getAttribute("src")).toBe(
@@ -190,6 +214,7 @@ describe("#2407a criterion 15 [A] editor component", () => {
       "apps/admin/app/(app)/feed/org-updates/page-client.tsx",
       "utf8",
     );
+
     expect(source).not.toContain("<RichTextEditor");
     expect(source).not.toContain("onSubmit");
     expect(source).toContain(

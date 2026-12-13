@@ -136,10 +136,12 @@ export interface ChildRun {
 
 const VITEST_CLI = path.join(REPO_ROOT, "node_modules/vitest/vitest.mjs");
 const ROOT_CONFIG = path.join(REPO_ROOT, "vitest.config.mts");
+
 const PROBE_CONFIG = path.join(
   REPO_ROOT,
   "tests/unit/acceptance/issue-2206/probe/vitest.locale.config.mts",
 );
+
 const PROBE_FILE =
   "tests/unit/acceptance/issue-2206/probe/locale-probe.probe.ts";
 
@@ -153,10 +155,12 @@ function localeEnv(
   extra: Record<string, string>,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
+
   for (const [key, value] of Object.entries(process.env)) {
     if (/^(VITEST|TINYPOOL|LC_|LANG)/.test(key)) continue;
     env[key] = value;
   }
+
   return {
     ...env,
     ...extra,
@@ -175,6 +179,7 @@ function runVitest(args: string[], env: NodeJS.ProcessEnv): Promise<ChildRun> {
       [VITEST_CLI, "run", "--no-fsModuleCache", ...args],
       { cwd: REPO_ROOT, env },
     );
+
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -189,17 +194,21 @@ export async function probeLocale(
 ): Promise<{ run: ChildRun; report: LocaleProbeReport | null }> {
   const scratch = mkdtempSync(path.join(tmpdir(), "acc-2206-"));
   const outFile = path.join(scratch, "report.json");
+
   try {
     const run = await runVitest(
       ["--config", PROBE_CONFIG, PROBE_FILE],
       localeEnv(lang, { ACC_2206_PROBE_OUT: outFile }),
     );
+
     let report: LocaleProbeReport | null = null;
+
     try {
       report = JSON.parse(readFileSync(outFile, "utf8")) as LocaleProbeReport;
     } catch {
       report = null;
     }
+
     return { run, report };
   } finally {
     rmSync(scratch, { recursive: true, force: true });

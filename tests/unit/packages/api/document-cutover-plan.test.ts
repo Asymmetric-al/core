@@ -28,6 +28,7 @@ describe("the Phase 18 destructive cutover plan contract", () => {
     const digest = await digestDestructiveCutoverPlan(
       PHASE_18_DESTRUCTIVE_CUTOVER_PLAN,
     );
+
     expect(digest).toBe(
       await digestDestructiveCutoverPlan(
         structuredClone(PHASE_18_DESTRUCTIVE_CUTOVER_PLAN),
@@ -37,6 +38,7 @@ describe("the Phase 18 destructive cutover plan contract", () => {
     const edited: DestructiveCutoverPlan = structuredClone(
       PHASE_18_DESTRUCTIVE_CUTOVER_PLAN,
     );
+
     edited.surfaces = edited.surfaces.slice(1);
     expect(await digestDestructiveCutoverPlan(edited)).not.toBe(digest);
   });
@@ -45,6 +47,7 @@ describe("the Phase 18 destructive cutover plan contract", () => {
     const duplicated: DestructiveCutoverPlan = structuredClone(
       PHASE_18_DESTRUCTIVE_CUTOVER_PLAN,
     );
+
     duplicated.surfaces.push({ ...duplicated.surfaces[0] });
     expect(
       validateDestructiveCutoverPlan(duplicated).map((reason) => reason.code),
@@ -56,6 +59,7 @@ describe("the Phase 18 destructive cutover plan contract", () => {
       planVersion: "1",
       surfaces: [],
     };
+
     expect(
       validateDestructiveCutoverPlan(empty).map((reason) => reason.code),
     ).toContain("plan_invalid");
@@ -75,9 +79,11 @@ describe("detector completeness contract", () => {
 
   it("fails when the plan adds a surface without a corresponding detector", () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const extended: DestructiveCutoverPlan = structuredClone(
       PHASE_18_DESTRUCTIVE_CUTOVER_PLAN,
     );
+
     extended.surfaces.push({
       surfaceKind: "database_table",
       surfaceId: "newly_added_prototype_table",
@@ -89,6 +95,7 @@ describe("detector completeness contract", () => {
       extended,
       buildFixtureDetectors(fixture),
     );
+
     expect(reasons.map((reason) => reason.code)).toContain(
       "plan_surface_without_detector",
     );

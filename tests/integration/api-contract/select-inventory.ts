@@ -45,6 +45,7 @@ type SourceModule = {
 
 function unwrap(node: ts.Expression): ts.Expression {
   let current = node;
+
   while (
     ts.isParenthesizedExpression(current) ||
     ts.isAsExpression(current) ||
@@ -53,6 +54,7 @@ function unwrap(node: ts.Expression): ts.Expression {
     ts.isNonNullExpression(current)
   )
     current = current.expression;
+
   return current;
 }
 
@@ -64,8 +66,10 @@ function parseModule(file: string, text: string): SourceModule {
     true,
     file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
   );
+
   const constants = new Map<string, ts.Expression | null>();
   const imports = new Map<string, { specifier: string; name: string }>();
+
   const visit = (node: ts.Node): void => {
     if (ts.isVariableDeclarationList(node) && node.flags & ts.NodeFlags.Const) {
       for (const declaration of node.declarations) {
@@ -78,6 +82,7 @@ function parseModule(file: string, text: string): SourceModule {
         );
       }
     }
+
     if (
       ts.isImportDeclaration(node) &&
       ts.isStringLiteral(node.moduleSpecifier) &&
@@ -93,9 +98,12 @@ function parseModule(file: string, text: string): SourceModule {
         });
       }
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(sourceFile);
+
   return { file, sourceFile, constants, imports };
 }
 
@@ -110,28 +118,36 @@ function resolveString(
   seen = new Set<string>(),
 ): string | null {
   const expression = unwrap(node);
+
   if (
     ts.isStringLiteral(expression) ||
     ts.isNoSubstitutionTemplateLiteral(expression)
   )
     return expression.text;
+
   if (ts.isTemplateExpression(expression)) {
     let text = expression.head.text;
+
     for (const span of expression.templateSpans) {
       const part = resolveString(span.expression, module, load, seen);
+
       if (part === null) return null;
       text += part + span.literal.text;
     }
+
     return text;
   }
+
   if (
     ts.isBinaryExpression(expression) &&
     expression.operatorToken.kind === ts.SyntaxKind.PlusToken
   ) {
     const left = resolveString(expression.left, module, load, seen);
     const right = resolveString(expression.right, module, load, seen);
+
     return left === null || right === null ? null : left + right;
   }
+
   if (
     ts.isCallExpression(expression) &&
     ts.isPropertyAccessExpression(expression.expression) &&
@@ -142,32 +158,45 @@ function resolveString(
     const array = unwrap(
       expression.expression.expression,
     ) as ts.ArrayLiteralExpression;
+
     const separator = expression.arguments[0]
       ? resolveString(expression.arguments[0], module, load, seen)
       : ",";
+
     if (separator === null) return null;
     const parts: string[] = [];
+
     for (const element of array.elements) {
       const part = resolveString(element, module, load, seen);
+
       if (part === null) return null;
       parts.push(part);
     }
+
     return parts.join(separator);
   }
+
   if (ts.isIdentifier(expression)) {
     const key = `${module.file}#${expression.text}`;
+
     if (seen.has(key)) return null;
     seen.add(key);
     const initializer = module.constants.get(expression.text);
+
     if (initializer) return resolveString(initializer, module, load, seen);
+
     if (initializer === null) return null;
     const imported = module.imports.get(expression.text);
+
     if (!imported) return null;
     const target = load(module.file, imported.specifier);
+
     if (!target) return null;
     const exported = target.constants.get(imported.name);
+
     return exported ? resolveString(exported, target, load, seen) : null;
   }
+
   return null;
 }
 
@@ -188,27 +217,35 @@ function readChain(receiver: ts.Expression): Chain {
     rpc: false,
     returning: false,
   };
+
   let current: ts.Expression = unwrap(receiver);
+
   while (
     ts.isCallExpression(current) &&
     ts.isPropertyAccessExpression(current.expression)
   ) {
     const method = current.expression.name.text;
+
     if (method === "rpc") chain.rpc = true;
+
     if (WRITE_METHODS.has(method) && !chain.hasFrom) chain.returning = true;
+
     if (method === "from" && !chain.hasFrom) {
       chain.hasFrom = true;
       chain.table = current.arguments[0] ?? null;
     }
+
     if (method === "schema" && chain.hasFrom)
       chain.schema = current.arguments[0] ?? null;
     current = unwrap(current.expression.expression);
   }
+
   return chain;
 }
 
 function sitesOfModule(module: SourceModule, load: ModuleLoader): SelectSite[] {
   const sites: SelectSite[] = [];
+
   const visit = (node: ts.Node): void => {
     if (
       ts.isCallExpression(node) &&
@@ -216,31 +253,40 @@ function sitesOfModule(module: SourceModule, load: ModuleLoader): SelectSite[] {
       node.expression.name.text === "select"
     ) {
       const chain = readChain(node.expression.expression);
+
       const receiverIsCall = ts.isCallExpression(
         unwrap(node.expression.expression),
       );
+
       const looksLikeQuery =
         chain.hasFrom || (!receiverIsCall && node.arguments.length > 0);
+
       if (!chain.rpc && looksLikeQuery) {
         const line =
           module.sourceFile.getLineAndCharacterOfPosition(
             node.expression.name.getStart(module.sourceFile),
           ).line + 1;
+
         const table = chain.table
           ? resolveString(chain.table, module, load)
           : null;
+
         const schema = chain.schema
           ? resolveString(chain.schema, module, load)
           : null;
+
         const argument = node.arguments[0];
         const select = argument ? resolveString(argument, module, load) : "*";
         const reasons: string[] = [];
+
         if (!chain.hasFrom)
           reasons.push("receiver is not a .from(...) chain in this expression");
         else if (table === null)
           reasons.push("table name is not a static string");
+
         if (chain.schema && schema === null)
           reasons.push("schema name is not a static string");
+
         if (select === null) reasons.push("select string is not static");
         sites.push({
           file: module.file,
@@ -253,9 +299,12 @@ function sitesOfModule(module: SourceModule, load: ModuleLoader): SelectSite[] {
         });
       }
     }
+
     ts.forEachChild(node, visit);
   };
+
   visit(module.sourceFile);
+
   return sites;
 }
 
@@ -272,14 +321,17 @@ const SKIPPED_FILE = /\.(test|spec)\.[cm]?tsx?$|\.d\.[cm]?ts$/;
 
 function listSources(directory: string): string[] {
   const files: string[] = [];
+
   for (const entry of readdirSync(directory, { withFileTypes: true })) {
     const full = path.join(directory, entry.name);
+
     if (entry.isDirectory()) {
       if (entry.name === "node_modules" || entry.name === "__tests__") continue;
       files.push(...listSources(full));
     } else if (SOURCE_FILE.test(entry.name) && !SKIPPED_FILE.test(entry.name))
       files.push(full);
   }
+
   return files;
 }
 
@@ -289,8 +341,10 @@ export function inventorySelects(input: {
   roots: readonly string[];
 }): SelectSite[] {
   const cache = new Map<string, SourceModule | null>();
+
   const relative = (absolute: string) =>
     path.relative(input.repoRoot, absolute).split(path.sep).join("/");
+
   const loadAbsolute = (absolute: string): SourceModule | null => {
     if (!cache.has(absolute)) {
       cache.set(
@@ -300,31 +354,40 @@ export function inventorySelects(input: {
           : null,
       );
     }
+
     return cache.get(absolute) ?? null;
   };
+
   const load: ModuleLoader = (fromFile, specifier) => {
     const base = path.resolve(
       input.repoRoot,
       path.dirname(fromFile),
       specifier,
     );
+
     const candidates = [
       base,
       ...[".ts", ".tsx", ".mts"].map((extension) => base + extension),
       ...["index.ts", "index.tsx"].map((name) => path.join(base, name)),
     ];
+
     for (const candidate of candidates) {
       if (existsSync(candidate) && statSync(candidate).isFile())
         return loadAbsolute(candidate);
     }
+
     return null;
   };
+
   const sites: SelectSite[] = [];
+
   for (const root of input.roots) {
     for (const file of listSources(path.resolve(input.repoRoot, root)).sort()) {
       const module = loadAbsolute(file);
+
       if (module) sites.push(...sitesOfModule(module, load));
     }
   }
+
   return sites;
 }

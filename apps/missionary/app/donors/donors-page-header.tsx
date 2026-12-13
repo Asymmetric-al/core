@@ -40,6 +40,7 @@ function OpenAddPartnerFromLink({
       scroll: false,
     });
   }, [wantsAdd, onOpen, pathname, paused, router, searchParams]);
+
   return null;
 }
 
@@ -56,6 +57,7 @@ export function DonorsPageHeader() {
   const exportLabel = hasMore
     ? `Export the ${filtered.length} loaded`
     : "Export CSV";
+
   const addPartnerTrigger = (
     <Button size="sm" disabled={!profile?.id}>
       <Plus data-icon="inline-start" aria-hidden />

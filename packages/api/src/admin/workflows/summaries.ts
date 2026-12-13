@@ -55,7 +55,9 @@ async function loadSummaries(
   client: RequestSessionClient,
 ): Promise<WorkflowRunSummary[]> {
   const { data, error } = await client.rpc("admin_workflow_run_summaries");
+
   if (error) throw new Error("workflow_summaries_failed: run summaries");
+
   return z
     .array(summaryRowSchema)
     .parse(data ?? [])

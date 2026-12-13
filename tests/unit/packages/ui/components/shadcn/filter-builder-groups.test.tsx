@@ -57,6 +57,7 @@ describe("filterGroupsOf", () => {
       conditions: [A, B],
       groups: [],
     });
+
     expect(groups.map((group) => group.conditions)).toEqual([[A, B]]);
   });
 
@@ -66,6 +67,7 @@ describe("filterGroupsOf", () => {
       conditions: [A, C],
       groups: [],
     });
+
     expect(groups.map((group) => group.conditions)).toEqual([[A], [C]]);
   });
 
@@ -129,6 +131,7 @@ describe("FilterBuilder with groups", () => {
         variant="inline"
       />,
     );
+
     return onChange;
   }
 
@@ -157,6 +160,7 @@ describe("FilterBuilder with groups", () => {
 
   it("adds a condition to the group it was asked from", () => {
     const onChange = renderBuilder(COMPOUND);
+
     const second = screen.getAllByRole("group", {
       name: /^Condition group/,
     })[1]!;
@@ -189,6 +193,7 @@ describe("FilterBuilder with groups", () => {
 
   it("drops a group when its last condition is removed", () => {
     const onChange = renderBuilder(COMPOUND);
+
     const second = screen.getAllByRole("group", {
       name: /^Condition group/,
     })[1]!;
@@ -232,11 +237,13 @@ describe("FilterBuilder with groups", () => {
     expect(
       within(groups[0]!).queryByRole("button", { name: "Add OR group" }),
     ).toBeNull();
+
     // One OR button follows the groups (it adds a group, so it sits outside
     // them), in the same style as each group's add button.
     const last = within(groups[1]!).getByRole("button", {
       name: "Add condition to group 2",
     });
+
     const or = screen.getByRole("button", { name: "Add OR group" });
     expect(groups[1]!.contains(or)).toBe(false);
     expect(last.getAttribute("data-variant")).toBe(

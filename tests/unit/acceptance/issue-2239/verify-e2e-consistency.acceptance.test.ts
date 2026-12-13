@@ -40,6 +40,7 @@ const passed = () => [attempt("passed")];
  */
 function passingSuites(): JSONReportSuite[] {
   const skipped = { expectedStatus: "skipped" } as const;
+
   return [
     suite(A, A, {
       specs: [
@@ -112,12 +113,14 @@ function passingSuites(): JSONReportSuite[] {
     }),
   ];
 }
+
 const PASSING_STATS: Counters = {
   expected: 4,
   unexpected: 0,
   flaky: 2,
   skipped: 2,
 };
+
 const passing = (stats: Counters = PASSING_STATS) =>
   report(passingSuites(), stats);
 
@@ -141,7 +144,9 @@ const failingSuite = () =>
       }),
     ],
   });
+
 const FAILING_STATS: Counters = { ...PASSING_STATS, unexpected: 1 };
+
 const failing = (stats: Counters = FAILING_STATS) =>
   report([...passingSuites(), failingSuite()], stats);
 
@@ -154,6 +159,7 @@ function expectReportFailure(r: Run) {
   expect([r.status, s.ok], r.stdout).toEqual([1, false]);
   const entries = reportEntries(s);
   expect(entries, JSON.stringify(s.failed)).not.toEqual([]);
+
   return entries.map((e) => e.message);
 }
 
@@ -227,6 +233,7 @@ describe("#2239 positive controls: consistent reports behave exactly as before",
         flaky: 0,
         skipped,
       });
+
       const r = wrapper(rep, 0);
       const s = summary(r);
       expect([r.status, s.ok]).toEqual([1, false]);
@@ -250,6 +257,7 @@ describe("#2239 item 1: listed cases are reconciled with stats", () => {
       flaky: 0,
       skipped: 0,
     });
+
     const messages = expectReportFailure(wrapper(rep, 0));
     expect(
       messages.some((m) => m.startsWith(INCOMPLETE)),
@@ -313,6 +321,7 @@ describe("#2239 item 2: impossible values are rejected", () => {
     "C3: a listed case with aggregate status %s (stats otherwise consistent), exit 0 → ok:false, exit 1, playwright-report entry",
     (status, attemptStatus) => {
       const odd = tcase("expected", [attempt(attemptStatus)]);
+
       if (status === "(missing)") delete (odd as { status?: unknown }).status;
       else set(odd, "status", status);
       const suites = passingSuites();
@@ -351,6 +360,7 @@ describe("#2239 item 3: a non-array nested specs/suites/tests/results fails clea
       (r) => set(r.suites[0]!.specs[0]!.tests[0]!, "results", {}),
     ],
   ];
+
   it.each(cases)(
     "C6: %s, exit 0 → one JSON line, ok:false, exit 1, Invalid Playwright JSON report naming %s",
     (_l, key, mutate) => {
@@ -367,11 +377,13 @@ describe("#2239 item 3: a non-array nested specs/suites/tests/results fails clea
 describe("#2239 constraint: the wrapper stays dependency-free Node ESM", () => {
   it("C7: scripts/verify-e2e.mjs imports only node: builtins", () => {
     const src = readFileSync(WRAPPER, "utf8");
+
     const specifiers = [
       ...src.matchAll(/\bfrom\s+["']([^"']+)["']/g),
       ...src.matchAll(/\bimport\s*\(\s*["']([^"']+)["']/g),
       ...src.matchAll(/\brequire\s*\(\s*["']([^"']+)["']/g),
     ].map((m) => m[1]);
+
     expect(specifiers.length).toBeGreaterThan(0);
     expect(specifiers.filter((s) => !s!.startsWith("node:"))).toEqual([]);
   });

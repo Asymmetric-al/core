@@ -36,6 +36,7 @@ export function automationConditionIssue(
       return null;
     default: {
       const _exhaustive: never = condition;
+
       return null;
     }
   }
@@ -62,6 +63,7 @@ export function automationActionIssue(
       return null;
     default: {
       const _exhaustive: never = action;
+
       return null;
     }
   }
@@ -76,6 +78,7 @@ export function incompleteRowNumbers(
 
 function joinWithAnd(items: readonly string[]): string {
   if (items.length < 2) return items.join("");
+
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1) ?? ""}`;
 }
 
@@ -96,8 +99,10 @@ export function describeIncompleteRows(
     .filter((group) => group.numbers.length > 0)
     .map((group) => {
       const noun = group.numbers.length === 1 ? group.noun : `${group.noun}s`;
+
       return `${noun} ${joinWithAnd(group.numbers.map(String))}`;
     });
+
   return parts.length > 0
     ? `Finish ${joinWithAnd(parts)} before saving.`
     : null;

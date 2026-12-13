@@ -85,6 +85,7 @@ function buildChipOptions(
   if (definition.kind === "flag") {
     return [{ label: definition.label, value: definition.id }];
   }
+
   return Object.entries(enumValueLabels(definition.id)).map(
     ([value, label]) => ({ label, value }),
   );
@@ -131,6 +132,7 @@ export function getHubSharedFilterFacetValue(
   filterId: SharedContributionFilterId,
 ): string | null {
   const shared = contribution.shared;
+
   switch (filterId) {
     case "receipt_affected":
     case "pending_correction":
@@ -159,6 +161,7 @@ function toSelectedValues(filterValue: unknown): string[] {
       (value): value is string => typeof value === "string",
     );
   }
+
   return typeof filterValue === "string" ? [filterValue] : [];
 }
 
@@ -209,14 +212,18 @@ export function matchesHubSharedFilterSelection(
   filterValue: unknown,
 ): boolean {
   const selectedValues = toSelectedValues(filterValue);
+
   if (selectedValues.length === 0) {
     return true;
   }
+
   return selectedValues.some((value) => {
     const filter = toSharedContributionFilter(filterId, value);
+
     if (!filter) {
       return false;
     }
+
     return matchesSharedContributionFilter(
       { shared: contribution.shared },
       filter,
@@ -238,6 +245,7 @@ function hubOnlyGridStatus(contribution: Contribution): string | null {
   ) {
     return null;
   }
+
   return contribution.status;
 }
 
@@ -257,10 +265,13 @@ export function matchesHubPaymentStatusSelection(
   filterValue: unknown,
 ): boolean {
   const selectedValues = toSelectedValues(filterValue);
+
   if (selectedValues.length === 0) {
     return true;
   }
+
   const hubOnlyStatus = hubOnlyGridStatus(contribution);
+
   return selectedValues.some((value) => {
     if (isKeyOf(SHARED_PAYMENT_STATUS_LABELS, value)) {
       return (
@@ -271,6 +282,7 @@ export function matchesHubPaymentStatusSelection(
         )
       );
     }
+
     return hubOnlyStatus === value;
   });
 }

@@ -20,6 +20,7 @@ describe("github-expression parser/evaluator", () => {
   it("&& / || return operands (ternary idiom)", () => {
     const expr =
       "${{ github.event_name == 'pull_request' && 'ubuntu-latest' || fromJSON('[\"a\",\"b\"]') }}";
+
     expect(evalIn(expr, { event_name: "pull_request" })).toBe("ubuntu-latest");
     expect(evalIn(expr, { event_name: "push" })).toEqual(["a", "b"]);
   });
@@ -204,6 +205,7 @@ describe("github-expression parser/evaluator", () => {
         event: { a: { b: 1 } },
         labels: ["x"],
       };
+
       expect(() => evalIn(expr, github)).toThrow(
         /non-leaf context value .*is not modelled/,
       );

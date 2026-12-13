@@ -37,12 +37,16 @@ vi.mock("@asym/database/own-api", async (importOriginal) => ({
 
 type ContributionsPageComponent =
   typeof import("../../../../../apps/admin/app/(app)/contributions/page-client").default;
+
 type InvalidateContributionOperationQueries =
   typeof import("../../../../../apps/admin/app/(app)/contributions/contribution-detail-query").invalidateContributionOperationQueries;
+
 type ContributionsDataModule =
   typeof import("../../../../../apps/admin/app/(app)/contributions/data");
+
 type UseAdminContributionsModule =
   typeof import("../../../../../apps/admin/app/(app)/contributions/use-admin-contributions");
+
 type DatabaseHooksModule = typeof import("@asym/database/hooks");
 
 const repoRoot = new NodeURL("../../../../../", import.meta.url);
@@ -51,17 +55,20 @@ const useAdminContributionsMock = vi.fn();
 const useMissionControlNeedsAttentionMock = vi.fn();
 const useOrganizationFundGiftsMock = vi.fn();
 const ADMIN_CONTRIBUTIONS_QUERY_KEY_VALUE = ["admin", "contributions"] as const;
+
 const MISSION_CONTROL_NEEDS_ATTENTION_QUERY_KEY_VALUE = [
   "admin",
   "mission-control",
   "needs-attention",
 ] as const;
+
 const ADMIN_CRM_RECORD_DETAIL_QUERY_KEY_VALUE = [
   "admin",
   "crm",
   "records",
   "detail",
 ] as const;
+
 const ADMIN_CRM_RECORDS_QUERY_KEY_VALUE = ["admin", "crm", "records"] as const;
 
 vi.mock("@asym/database/hooks", () => ({
@@ -80,6 +87,7 @@ const routeListeners = new Set<() => void>();
 
 vi.mock("next/navigation", async () => {
   const { useSyncExternalStore } = await import("react");
+
   return {
     usePathname: () => "/contributions",
     useRouter: () => ({
@@ -90,10 +98,12 @@ vi.mock("next/navigation", async () => {
       const search = useSyncExternalStore(
         (listener) => {
           routeListeners.add(listener);
+
           return () => routeListeners.delete(listener);
         },
         () => mockSearch,
       );
+
       return new URLSearchParams(search);
     },
   };
@@ -129,11 +139,13 @@ vi.mock("sonner", () => ({
  */
 vi.mock("@asym/api/admin/contribution-operations", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
+
   const fallbackIsFailedProviderOutcomeStatus = (status: string) =>
     status === "failed" ||
     status === "local_update_failed" ||
     status === "canceled" ||
     status === "requires_action";
+
   return {
     ...actual,
     isFailedProviderOutcomeStatus:
@@ -279,6 +291,7 @@ function makeDetailPayload(donationId: string, donorName: string) {
 
 function makeReceiptActionablePayload(donationId: string, donorName: string) {
   const base = makeDetailPayload(donationId, donorName);
+
   return {
     requestId: base.requestId,
     contribution: {
@@ -312,6 +325,7 @@ function makeHubContribution(input: {
   shared?: Partial<Contribution["shared"]>;
 }): Contribution {
   const status = input.status ?? "completed";
+
   return {
     shared: {
       donationId: input.id,
@@ -393,19 +407,25 @@ function getFilterChipTrigger(label: string): HTMLElement {
   const toolbar = document.querySelector<HTMLElement>(
     '[data-slot="data-grid-panel-toolbar"]',
   );
+
   if (!toolbar) {
     throw new Error("Contributions grid toolbar was not rendered");
   }
+
   const body = within(toolbar);
   const trigger = body.queryByRole("button", { name: label, exact: true });
+
   if (trigger) {
     return trigger;
   }
+
   // Shared CRM/Hub chips live behind the toolbar's "More filters" toggle.
   const moreFilters = body.getByRole("button", { name: /more filters/i });
+
   if (moreFilters.getAttribute("aria-expanded") !== "true") {
     fireEvent.click(moreFilters);
   }
+
   return body.getByRole("button", { name: label, exact: true });
 }
 
@@ -416,9 +436,11 @@ function getFilterChipTrigger(label: string): HTMLElement {
  */
 async function openFilterChip(label: string): Promise<HTMLElement> {
   const trigger = getFilterChipTrigger(label);
+
   if (trigger.getAttribute("aria-expanded") !== "true") {
     fireEvent.click(trigger);
   }
+
   return within(document.body).findByRole("dialog", {
     name: `Filter by ${label}`,
   });
@@ -428,6 +450,7 @@ async function toggleChipOption(popup: HTMLElement, optionName: RegExp) {
   const option = await within(popup).findByRole("button", {
     name: optionName,
   });
+
   fireEvent.click(option);
 }
 
@@ -470,8 +493,10 @@ function installDom() {
   globalThis.Element.prototype.getAnimations ??= function getAnimations() {
     return [];
   };
+
   // cmdk (filter chip command lists) scrolls the selected item into view.
   globalThis.Element.prototype.scrollIntoView ??= function scrollIntoView() {};
+
   globalThis.requestAnimationFrame = (callback) =>
     window.setTimeout(callback, 0);
   globalThis.cancelAnimationFrame = (id) => window.clearTimeout(id);
@@ -506,9 +531,12 @@ async function loadEnvSensitiveModules() {
 
   const useAdminContributionsModule =
     await import("../../../../../apps/admin/app/(app)/contributions/use-admin-contributions");
+
   const databaseHooksModule = await import("@asym/database/hooks");
+
   const dataModule =
     await import("../../../../../apps/admin/app/(app)/contributions/data");
+
   const pageClientModule =
     await import("../../../../../apps/admin/app/(app)/contributions/page-client");
 
@@ -530,11 +558,13 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+
     if (fetchDescriptor) {
       Object.defineProperty(globalThis, "fetch", fetchDescriptor);
     } else {
       Reflect.deleteProperty(globalThis, "fetch");
     }
+
     if (typeof window !== "undefined") {
       if (windowConfirmDescriptor) {
         Object.defineProperty(window, "confirm", windowConfirmDescriptor);
@@ -547,10 +577,13 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   beforeEach(async () => {
     delete process.env.NEXT_PUBLIC_ADMIN_CONTRIBUTIONS_USE_MOCK;
     mockSearch = "";
+
     const navigate = (url: string) => {
       mockSearch = url.split("?")[1] ?? "";
+
       for (const listener of routeListeners) listener();
     };
+
     routerPushMock.mockImplementation(navigate);
     routerReplaceMock.mockImplementation(navigate);
     fetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, "fetch");
@@ -615,6 +648,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const note = await view.findByText(
       "Couldn't check Needs attention; open issues may be missing.",
     );
+
     const alert = note.closest('[role="alert"]') as HTMLElement;
     expect(alert).toBeTruthy();
     fireEvent.click(within(alert).getByRole("button", { name: "Retry" }));
@@ -760,9 +794,11 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     expect(
       view.queryByRole("heading", { name: "Couldn't load contributions" }),
     ).toBeNull();
+
     const alert = view
       .getByText(/couldn.t load older gifts/i)
       .closest('[role="alert"]') as HTMLElement;
+
     fireEvent.click(within(alert).getByRole("button", { name: /retry/i }));
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
@@ -828,6 +864,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         fileURLToPath(new NodeURL(path, repoRoot)),
         "utf8",
       );
+
       expect(source).not.toContain("crm_post_failed");
       expect(source).not.toContain("retired-attention");
     }
@@ -923,6 +960,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         isPending: false,
       }),
     );
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -1038,6 +1076,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         },
       }),
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1062,6 +1101,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
   it("opens the shared detail overlay from a ?gift= deep link without any row click", async () => {
     mockSearch = "gift=00000000-0000-4000-8000-000000000124";
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -1166,6 +1206,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         },
       }),
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1184,6 +1225,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const donationId = "00000000-0000-4000-8000-00000000012a";
     mockSearch = `gift=${donationId}`;
     const detailPayload = makeDetailPayload(donationId, "Refund Donor");
+
     const refundableDetail = {
       requestId: "req-page",
       contribution: {
@@ -1200,10 +1242,12 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         ],
       },
     };
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => refundableDetail,
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1215,6 +1259,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const refundButton = await view.findByRole("button", {
       name: /refund gift/i,
     });
+
     expect(refundButton).toHaveProperty("disabled", false);
     fireEvent.click(refundButton);
 
@@ -1232,10 +1277,13 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
 
   it("shows the approver what a pending correction changes, from the request itself", async () => {
     const donationId = "00000000-0000-4000-8000-00000000012e";
+
     const summary =
       "Amount correction $100.00 → $150.00 awaiting approval (requested by Joel Ramirez).";
+
     mockSearch = `gift=${donationId}`;
     const detailPayload = makeDetailPayload(donationId, "Correction Donor");
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => ({
@@ -1260,6 +1308,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         },
       }),
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1310,6 +1359,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const donationId = "00000000-0000-4000-8000-00000000012b";
     mockSearch = `gift=${donationId}`;
     const detailPayload = makeDetailPayload(donationId, "Blocked Refund Donor");
+
     const blockedDetail = {
       requestId: "req-page",
       contribution: {
@@ -1328,10 +1378,12 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         ],
       },
     };
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => blockedDetail,
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1342,6 +1394,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const refundButton = await view.findByRole("button", {
       name: /refund gift/i,
     });
+
     expect(refundButton).toHaveProperty("disabled", true);
     expect(
       view.getByText(/no payment provider charge to refund against/i),
@@ -1360,6 +1413,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       ok: true,
       json: async () => detailPayload,
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1375,6 +1429,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const donationId = "00000000-0000-4000-8000-000000000131";
     mockSearch = `gift=${donationId}`;
     const baseDetail = makeDetailPayload(donationId, "Scoped Retry Donor");
+
     const detailPayload = {
       requestId: "req-page",
       contribution: {
@@ -1409,6 +1464,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         },
       },
     };
+
     const fetchMock = vi
       .fn()
       .mockImplementation(async (url: string, init?: RequestInit) => {
@@ -1426,11 +1482,13 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
             }),
           };
         }
+
         return {
           ok: true,
           json: async () => detailPayload,
         };
       });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1473,10 +1531,12 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   it("opens seeded gift links whose ids fall outside the RFC version range", async () => {
     const donationId = "80000000-0000-0000-0000-000000000001";
     mockSearch = `gift=${donationId}`;
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => makeDetailPayload(donationId, "Seeded Donor"),
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1494,10 +1554,12 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   it("smart close removes only the gift selection from route state", async () => {
     const donationId = "00000000-0000-4000-8000-000000000125";
     mockSearch = `status=completed&search=sarah&gift=${donationId}`;
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => makeDetailPayload(donationId, "Smart Close Donor"),
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1557,10 +1619,12 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         isPending: false,
       }),
     );
+
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true,
       json: async () => makeDetailPayload(donationId, "Focus Donor"),
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1585,16 +1649,19 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   it("shows the freshness indicator after an overlay operation succeeds and auto-hides it", async () => {
     const donationId = "00000000-0000-4000-8000-00000000012c";
     mockSearch = `gift=${donationId}`;
+
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (String(url).includes("/actions")) {
         return { ok: true, json: async () => actionAnswer() };
       }
+
       return {
         ok: true,
         json: async () =>
           makeReceiptActionablePayload(donationId, "Freshness Donor"),
       };
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1613,6 +1680,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const freshnessTimerCall = setTimeoutSpy.mock.calls.find(
       ([, delay]) => delay === 8000,
     );
+
     expect(freshnessTimerCall).toBeTruthy();
     act(() => {
       (freshnessTimerCall![0] as () => void)();
@@ -1624,16 +1692,19 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   it("sends the loaded detail revision with direct overlay staged-gift actions", async () => {
     const donationId = "00000000-0000-4000-8000-00000000012d";
     mockSearch = `gift=${donationId}`;
+
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (String(url).includes("/actions")) {
         return { ok: true, json: async () => actionAnswer() };
       }
+
       return {
         ok: true,
         json: async () =>
           makeReceiptActionablePayload(donationId, "Revision Donor"),
       };
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1649,9 +1720,11 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
         fetchMock.mock.calls.some(([url]) => String(url).includes("/actions")),
       ).toBe(true);
     });
+
     const actionCall = fetchMock.mock.calls.find(([url]) =>
       String(url).includes("/actions"),
     );
+
     const body = JSON.parse((actionCall![1] as RequestInit).body as string);
     // Stale-save protection (ADR-CD-022): direct Send receipt / Approve /
     // Retry must pin the revision the staffer reviewed so the server can
@@ -1663,16 +1736,19 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   it("keeps the detail sheet open after a receipt send succeeds", async () => {
     const donationId = "00000000-0000-4000-8000-00000000012e";
     mockSearch = `gift=${donationId}`;
+
     const fetchMock = vi.fn().mockImplementation(async (url: string) => {
       if (String(url).includes("/actions")) {
         return { ok: true, json: async () => actionAnswer() };
       }
+
       return {
         ok: true,
         json: async () =>
           makeReceiptActionablePayload(donationId, "Stay Open Donor"),
       };
     });
+
     Object.defineProperty(globalThis, "fetch", {
       configurable: true,
       value: fetchMock,
@@ -1735,6 +1811,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     });
 
     expect(queryClient.invalidateQueries).toHaveBeenCalledTimes(5);
+
     for (const call of queryClient.invalidateQueries.mock.calls) {
       expect(call[1]).toEqual({ throwOnError: true });
     }
@@ -1765,6 +1842,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
   it("loadMockAdminContributions returns shallow-cloned rows from mockContributions", () => {
     const data = loadMockAdminContributions();
     expect(data).toEqual(mockContributions);
+
     for (let i = 0; i < data.length; i++) {
       expect(data[i]).not.toBe(mockContributions[i]);
     }
@@ -1793,6 +1871,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       ]) {
         expect(getFilterChipTrigger(label)).toBeTruthy();
       }
+
       // Deferred: grid rows carry no designation issues, so the chip could
       // never match and must not render.
       expect(view.queryByText("Designation issue")).toBeNull();
@@ -1829,6 +1908,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           shared: { recurringLinkState: "provider_only" },
         }),
       ];
+
       useAdminContributionsMock.mockReturnValue(mockQuery({ data: rows }));
 
       const view = renderContributionsPage();
@@ -1914,6 +1994,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
           shared: { paymentStatus: "pending" },
         }),
       ];
+
       useAdminContributionsMock.mockReturnValue(mockQuery({ data: rows }));
 
       const view = renderContributionsPage();
@@ -1996,11 +2077,13 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
     const GINA = "00000000-0000-4000-8000-0000000000f1";
     const PAUL = "00000000-0000-4000-8000-0000000000f2";
     const MINA = "00000000-0000-4000-8000-0000000000f3";
+
     const hubRows = () => [
       makeHubContribution({ id: GINA, donorName: "Gina General" }),
       makeHubContribution({ id: PAUL, donorName: "Paul Posted" }),
       makeHubContribution({ id: MINA, donorName: "Mina Missionary" }),
     ];
+
     const generalGifts = {
       fund: {
         id: FUND,
@@ -2039,6 +2122,7 @@ describe("apps/admin/app/(app)/contributions/page-client", () => {
       const view = renderContributionsPage({
         canChooseOrganizationFunds: true,
       });
+
       await waitFor(() => {
         expect(view.getByText("Mina Missionary")).toBeTruthy();
       });

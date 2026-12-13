@@ -22,12 +22,15 @@ type Listener = { port: number; connections: () => number; close: () => void };
 async function listen(): Promise<Listener> {
   let connections = 0;
   const sockets = new Set<net.Socket>();
+
   const server = net.createServer((socket) => {
     connections += 1;
     sockets.add(socket);
     socket.on("close", () => sockets.delete(socket));
   });
+
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+
   return {
     port: (server.address() as net.AddressInfo).port,
     connections: () => connections,
@@ -39,6 +42,7 @@ async function listen(): Promise<Listener> {
 }
 
 let listener: Listener | undefined;
+
 afterEach(() => {
   listener?.close();
   listener = undefined;
@@ -54,9 +58,12 @@ async function loadRoutes(env: Record<string, string>) {
   vi.stubEnv("PAYLOAD_MIGRATION_DATABASE_URI", undefined);
   vi.stubEnv("PAYLOAD_SECRET", "route-guard-test-secret");
   vi.stubEnv("VERCEL_ENV", "production");
+
   for (const [key, value] of Object.entries(env)) vi.stubEnv(key, value);
+
   const rest =
     await import("../../../apps/admin/app/(payload)/web-studio/api/[...slug]/route");
+
   return { rest };
 }
 
@@ -90,6 +97,7 @@ describe("Payload's REST route refuses a database configuration a protected depl
         new Request("http://admin.test/web-studio/api/pages?limit=1"),
         { params: Promise.resolve({ slug: ["pages"] }) },
       );
+
       expect(response.status).toBe(500);
       expect(await response.json()).toEqual({
         message: "There was an error initializing Payload",

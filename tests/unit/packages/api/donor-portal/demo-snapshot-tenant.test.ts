@@ -21,6 +21,7 @@ vi.mock(
   async (importOriginal) => {
     const actual = await importOriginal();
     buildSpy.mockImplementation(actual.buildDonorPortalSnapshot);
+
     return { ...actual, buildDonorPortalSnapshot: buildSpy };
   },
 );

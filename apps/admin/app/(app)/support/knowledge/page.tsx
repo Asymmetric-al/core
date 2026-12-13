@@ -8,6 +8,7 @@ import {
   EmptyDescription,
   EmptyContent,
 } from "@asym/ui/components/shadcn/empty";
+
 export default function SupportKnowledgePage() {
   return (
     <PageShell

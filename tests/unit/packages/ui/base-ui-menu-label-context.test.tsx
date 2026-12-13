@@ -67,11 +67,13 @@ describe.each(menus)(
           <Item>Edit</Item>
         </>
       );
+
       const content = (
         <Root defaultOpen>
           <Content>{grouped ? <Group>{section}</Group> : section}</Content>
         </Root>
       );
+
       return name === "menubar" ? <Menubar>{content}</Menubar> : content;
     }
 

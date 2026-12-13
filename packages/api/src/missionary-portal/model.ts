@@ -122,10 +122,13 @@ export type MissionaryPortalPostRow = {
 
 function postImageUrl(post: MissionaryPortalPostRow): string | null {
   if (!Array.isArray(post.media)) return null;
+
   for (const item of post.media) {
     const path = item?.type === "image" ? custodyImagePath(item.url) : null;
+
     if (path) return path;
   }
+
   return null;
 }
 
@@ -239,6 +242,7 @@ function displayNameFromParts(row: {
   last_name?: string | null;
 }) {
   const direct = row.display_name || row.full_name;
+
   if (direct?.trim()) return direct.trim();
 
   const parts = [row.first_name, row.last_name]
@@ -260,15 +264,19 @@ function giftType(
   row: MissionaryPortalDonationRow,
 ): MissionaryPortalGift["type"] {
   const donationType = row.donation_type?.toLowerCase() ?? "";
+
   if (row.is_recurring || donationType.includes("recurring")) {
     return "Recurring";
   }
+
   return "One-Time";
 }
 
 function excerpt(value: string | null | undefined): string {
   const normalized = value?.replace(/\s+/g, " ").trim();
+
   if (!normalized) return "Ministry update";
+
   return normalized.length > 140
     ? `${normalized.slice(0, 137).trimEnd()}...`
     : normalized;
@@ -284,11 +292,13 @@ const TASK_STATUSES = new Set([
   "completed",
   "deferred",
 ]);
+
 const LEGACY_TASK_STATUSES: Record<string, string> = {
   pending: "not_started",
   cancelled: "deferred",
   canceled: "deferred",
 };
+
 const TASK_TYPES = new Set([
   "call",
   "email",
@@ -297,22 +307,28 @@ const TASK_TYPES = new Set([
   "thank_you",
   "meeting",
 ]);
+
 const TASK_PRIORITIES = new Set(["none", "low", "medium", "high"]);
 
 function normalizeTaskStatus(status: string | null): string {
   const value = status?.trim().toLowerCase() ?? "";
+
   if (TASK_STATUSES.has(value)) return value;
+
   return LEGACY_TASK_STATUSES[value] ?? "not_started";
 }
 
 function normalizeTaskType(taskType: string | null): string {
   const value = taskType?.trim().toLowerCase() ?? "";
+
   return TASK_TYPES.has(value) ? value : "to_do";
 }
 
 function normalizeTaskPriority(priority: string | null): string {
   const value = priority?.trim().toLowerCase() ?? "";
+
   if (TASK_PRIORITIES.has(value)) return value;
+
   return value === "urgent" ? "high" : "none";
 }
 
@@ -380,13 +396,17 @@ const PERIODS_PER_YEAR: Record<string, number> = {
  */
 function committedPledges(pledges: readonly MissionaryPortalPledgeRow[]) {
   const byDonor = new Map<string, MissionaryPortalPledgeRow>();
+
   for (const pledge of pledges) {
     if (pledge.status?.toLowerCase() !== "active") continue;
+
     if (byDonor.has(pledge.donor_id)) continue;
     const periods = PERIODS_PER_YEAR[pledge.frequency?.toLowerCase() ?? ""];
+
     if (!periods) continue;
     byDonor.set(pledge.donor_id, pledge);
   }
+
   return byDonor;
 }
 
@@ -394,15 +414,20 @@ export function monthlyCommittedCents(
   pledges: readonly MissionaryPortalPledgeRow[],
 ): number | null {
   const committed = [...committedPledges(pledges).values()];
+
   if (!commonMoneyCurrency(committed)) return null;
+
   // Keep one common denominator until the final rounding. Floating-point
   // division per pledge can put an exact half-unit just below its boundary.
   const annualTotal = committed.reduce((sum, pledge) => {
     const periods =
       PERIODS_PER_YEAR[pledge.frequency?.toLowerCase() ?? ""] ?? 12;
+
     return sum + BigInt(pledge.amount ?? 0) * BigInt(periods);
   }, 0n);
+
   const total = (annualTotal + 6n) / 12n;
+
   return total <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(total) : null;
 }
 
@@ -452,6 +477,7 @@ export function buildMissionaryPortalSnapshot(input: {
           .map((pledge) => pledge.donor_id),
       )
     : null;
+
   const donorRelationships = input.donors.map((donor) =>
     redactDonorRelationshipForMissionary(
       {
@@ -481,12 +507,14 @@ export function buildMissionaryPortalSnapshot(input: {
   );
 
   const recurringMonthlyCents = monthlyCommittedCents(input.pledges ?? []);
+
   const recurringCurrency =
     recurringMonthlyCents === null
       ? null
       : commonMoneyCurrency([
           ...committedPledges(input.pledges ?? []).values(),
         ]);
+
   const displayName =
     displayNameFromParts(input.profile) || input.profile.email || "Missionary";
 

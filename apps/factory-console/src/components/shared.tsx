@@ -42,7 +42,9 @@ export const ConsoleContext = createContext<ConsoleContextValue | null>(null);
 
 export function useConsole() {
   const value = useContext(ConsoleContext);
+
   if (!value) throw new Error("ConsoleContext is missing");
+
   return value;
 }
 
@@ -64,6 +66,7 @@ export function Panel({
   const generated = useId();
   const headingId = id ?? `panel-${generated}`;
   const Heading = level === 2 ? "h2" : "h3";
+
   return (
     <section aria-labelledby={headingId} className="min-w-0">
       <Card className="h-full">
@@ -95,7 +98,9 @@ export function When({
 }) {
   if (!value) return <>{fallback}</>;
   const parsed = Date.parse(value);
+
   if (!Number.isFinite(parsed)) return <>{value}</>;
+
   return (
     <time
       dateTime={new Date(parsed).toISOString()}
@@ -109,10 +114,13 @@ export function When({
 /** "3m ago" relative to the shared clock, with the absolute time as a tooltip. */
 export function Ago({ value }: { value: string | null | undefined }) {
   const { now } = useConsole();
+
   if (!value) return <>never</>;
   const parsed = Date.parse(value);
+
   if (!Number.isFinite(parsed) || !now) return <When value={value} />;
   const seconds = Math.max(0, Math.round((now - parsed) / 1000));
+
   const text =
     seconds < 60
       ? `${seconds}s ago`
@@ -121,6 +129,7 @@ export function Ago({ value }: { value: string | null | undefined }) {
         : seconds < 86_400
           ? `${Math.floor(seconds / 3600)}h ago`
           : `${Math.floor(seconds / 86_400)}d ago`;
+
   return (
     <time
       dateTime={new Date(parsed).toISOString()}
@@ -298,6 +307,7 @@ export function Section<T>({
     ) : (
       <Unavailable>No {label} has been read yet.</Unavailable>
     );
+
   if (value.state === "unavailable")
     return (
       <Unavailable
@@ -310,6 +320,7 @@ export function Section<T>({
         </p>
       </Unavailable>
     );
+
   return <>{children(value.data, value.observedAt)}</>;
 }
 
@@ -352,6 +363,7 @@ export function IssueButton({
   children?: React.ReactNode;
 }) {
   const { openIssue } = useConsole();
+
   return (
     <Button
       variant="link"
@@ -372,6 +384,7 @@ export function RunButton({
   children?: React.ReactNode;
 }) {
   const { openRun } = useConsole();
+
   return (
     <Button
       variant="link"
@@ -395,7 +408,9 @@ export function ExternalLink({
   hosts?: readonly string[];
 }) {
   const safe = safeHref(href, hosts);
+
   if (!safe) return <span className="break-words">{children}</span>;
+
   return (
     <a
       href={safe}
@@ -418,6 +433,7 @@ export function TextList({
   empty?: string;
 }) {
   if (!items?.length) return <EmptyNote>{empty}</EmptyNote>;
+
   return (
     <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
       {items.map((item, index) => (

@@ -12,8 +12,11 @@ import { Button } from "./button";
 import { mergeBaseUIClassName } from "../../lib/base-ui";
 
 type CarouselApi = UseEmblaCarouselType[1];
+
 type UseCarouselParameters = Parameters<typeof useEmblaCarousel>;
+
 type CarouselOptions = UseCarouselParameters[0];
+
 type CarouselPlugin = UseCarouselParameters[1];
 
 type CarouselProps = {
@@ -60,6 +63,7 @@ function Carousel({
     },
     plugins,
   );
+
   const scrollPrev = React.useCallback(() => {
     api?.scrollPrev();
   }, [api]);

@@ -68,6 +68,7 @@ function RegionCard({
   children: React.ReactNode;
 }) {
   const titleId = React.useId();
+
   return (
     <Card role="region" aria-labelledby={titleId} className={className}>
       <CardHeader>
@@ -135,6 +136,7 @@ export function SupportCard({
     goalCents,
     goalCurrency,
   );
+
   const hasGoal = progress !== null;
   const covered = progress?.covered ?? 0;
   const percent = progress?.percent ?? 0;
@@ -142,6 +144,7 @@ export function SupportCard({
   // No commitments have no currency to show a zero in.
   const noCommitments = monthlyPartners === 0;
   const totalsRetryButton = React.useRef<HTMLButtonElement>(null);
+
   const { failureView, ...totalsRetry } = useLoadRetry({
     retryRef: totalsRetryButton,
     error: metricsFailed && !metricsLoading,
@@ -263,6 +266,7 @@ export function NeedsYouCard({ items }: { items: NeedsYouItem[] }) {
   const listId = React.useId();
   const hidden = Math.max(0, items.length - NEEDS_YOU_VISIBLE);
   const shown = expanded ? items : items.slice(0, NEEDS_YOU_VISIBLE);
+
   return (
     <RegionCard
       title="Needs you"
@@ -282,6 +286,7 @@ export function NeedsYouCard({ items }: { items: NeedsYouItem[] }) {
         <ul id={listId} className="flex flex-col divide-y divide-border">
           {shown.map((item) => {
             const Icon = NEEDS_YOU_ICONS[item.kind];
+
             return (
               <li
                 key={item.id}
@@ -408,6 +413,7 @@ export function LatestUpdatesCard({
   const published = updates
     .filter((update) => update.status === "published")
     .slice(0, 3);
+
   return (
     <RegionCard
       title="Your latest updates"
@@ -429,6 +435,7 @@ export function LatestUpdatesCard({
         <ul className="grid gap-6 md:grid-cols-3 md:gap-4">
           {published.map((update) => {
             const image = custodyImageSource(update.imageUrl);
+
             return (
               <li key={update.id} className="flex min-w-0 flex-col gap-3">
                 <div className="relative aspect-video overflow-hidden rounded-lg bg-muted">

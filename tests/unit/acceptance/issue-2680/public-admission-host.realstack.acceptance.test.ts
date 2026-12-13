@@ -40,6 +40,7 @@ describe.skipIf(!ADMIN_URL)(
       await db.connect();
       await db.query("begin");
       seeded = await seedAdmission(db, id);
+
       const frenchRelease = await insertRelease(db, id, {
         tenant: id.TA,
         site: id.sites.a,
@@ -47,16 +48,21 @@ describe.skipIf(!ADMIN_URL)(
         kind: "page",
         locale: "fr",
       });
+
       const heads = await db.query(
         "select locale, status from public.site_release_heads where release_id = $1",
         [frenchRelease],
       );
+
       expect(heads.rows).toEqual([{ locale: "fr", status: "live" }]);
+
       const names = await db.query<{ host: string; generation: string }>(
         "select host, generation from public.site_domains where host = any($1::text[])",
         [[id.hosts.a, id.hosts.a3]],
       );
+
       expect(names.rows).toHaveLength(2);
+
       for (const row of names.rows) generations.set(row.host, row.generation);
       await db.query(
         "insert into public.donor_portal_hosts (tenant_id, primary_domain) values ($1, $2)",
@@ -71,8 +77,10 @@ describe.skipIf(!ADMIN_URL)(
 
     async function asAnon(sql: string, params: unknown[]): Promise<unknown[]> {
       await db.query("savepoint read");
+
       try {
         await db.query("set local role anon");
+
         return (await db.query(sql, params)).rows;
       } finally {
         await db.query("rollback to savepoint read");
@@ -81,6 +89,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function answers(host: string | null): Promise<Answers> {
       const release = seeded.releases[PATH]!;
+
       return {
         verified: await asAnon(
           "select tenant_id, site_id from public.resolve_verified_host($1)",
@@ -103,6 +112,7 @@ describe.skipIf(!ADMIN_URL)(
 
     it("keeps the legacy and expanded admission functions under the same execution grants", async () => {
       const functions = ["admit_public_request", "admit_public_request_v2"];
+
       const { rows } = await db.query(
         `select p.proname, p.proowner::regrole::text as owner, p.provolatile, p.proparallel,
                 p.prosecdef, p.proconfig,
@@ -113,6 +123,7 @@ describe.skipIf(!ADMIN_URL)(
           order by p.proname`,
         [functions.map((name) => `public.${name}(text,text)`)],
       );
+
       expect(rows).toEqual(
         functions.map((proname) => ({
           proname,
@@ -145,6 +156,7 @@ describe.skipIf(!ADMIN_URL)(
       "one anonymous read agrees with both legacy answers for %s %s",
       async (name, path, listed) => {
         const host = id.hosts[name];
+
         const standing =
           name === "a" || name === "a3"
             ? [
@@ -157,18 +169,22 @@ describe.skipIf(!ADMIN_URL)(
                 },
               ]
             : [];
+
         const page =
           path === null
             ? standing
             : listed === null
               ? []
               : [{ ...standing[0], release_id: seeded.releases[path], listed }];
+
         const legacy = "select * from public.admit_public_request($1, $2)";
         expect(await asAnon(legacy, [host, null])).toEqual(standing);
         expect(await asAnon(legacy, [host, path])).toEqual(page);
+
         const expected = page.length
           ? page
           : standing.map((row) => ({ ...row, tenant_id: null }));
+
         expect(
           await asAnon("select * from public.admit_public_request_v2($1, $2)", [
             host,

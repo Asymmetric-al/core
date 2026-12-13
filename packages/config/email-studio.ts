@@ -70,11 +70,13 @@ function getAllowedDomains(): string[] {
   domains.push("127.0.0.1");
 
   const customDomains = clientEnv.NEXT_PUBLIC_UNLAYER_ALLOWED_DOMAINS;
+
   if (customDomains) {
     domains.push(...customDomains.split(",").map((d: string) => d.trim()));
   }
 
   const siteUrl = clientEnv.NEXT_PUBLIC_SITE_URL;
+
   if (siteUrl) {
     try {
       const url = new URL(siteUrl);
@@ -88,6 +90,7 @@ function getAllowedDomains(): string[] {
 export function getUnlayerAccountConfig(): UnlayerAccountConfig {
   const projectIdStr = clientEnv.NEXT_PUBLIC_UNLAYER_PROJECT_ID;
   const projectId = projectIdStr ? parseInt(projectIdStr, 10) : null;
+
   const isValidProjectId =
     projectId !== null && !isNaN(projectId) && projectId > 0;
 

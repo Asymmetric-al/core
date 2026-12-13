@@ -13,6 +13,7 @@ vi.mock(import("@asym/auth/context"), async (importOriginal) => ({
   ...(await importOriginal()),
   getAuthContext: h.getAuthContext,
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: h.getAdminClient,
 }));
@@ -50,6 +51,7 @@ const DONOR_A: Person = {
   donorId: "00000000-0000-4000-8000-0000000000a3",
   roleClass: "donor",
 };
+
 const DONOR_B: Person = {
   key: "b",
   tenantId: TENANT_A,
@@ -58,6 +60,7 @@ const DONOR_B: Person = {
   donorId: "00000000-0000-4000-8000-0000000000b3",
   roleClass: "donor",
 };
+
 const OTHER_ORG_DONOR: Person = {
   key: "c",
   tenantId: TENANT_B,
@@ -66,6 +69,7 @@ const OTHER_ORG_DONOR: Person = {
   donorId: "00000000-0000-4000-8000-0000000000c3",
   roleClass: "donor",
 };
+
 const NO_DONOR_RECORD: Person = {
   key: "d",
   tenantId: TENANT_A,
@@ -74,6 +78,7 @@ const NO_DONOR_RECORD: Person = {
   donorId: null,
   roleClass: "donor",
 };
+
 const STAFF: Person = {
   key: "e",
   tenantId: TENANT_A,
@@ -82,6 +87,7 @@ const STAFF: Person = {
   donorId: null,
   roleClass: "staff",
 };
+
 const WORKER: Person = {
   key: "f",
   tenantId: TENANT_A,
@@ -90,6 +96,7 @@ const WORKER: Person = {
   donorId: null,
   roleClass: "missionary",
 };
+
 const PEOPLE = [
   DONOR_A,
   DONOR_B,
@@ -157,6 +164,7 @@ function fileRow(input: {
 }): Row {
   const tenantId = input.tenantId ?? TENANT_A;
   const ready = input.status === "ready";
+
   return {
     id: input.id,
     tenant_id: tenantId,
@@ -208,6 +216,7 @@ function reassigned() {
       fileRow({ id: FILE_V2, factsId: FACTS_V2, status: "ready", sha: SHA_V2 }),
     ],
   });
+
   return tables;
 }
 
@@ -227,6 +236,7 @@ function fakeClient(input: {
   const reads: Array<{ table: string; filters: Record<string, unknown> }> = [];
   const downloads: string[] = [];
   const calls: string[] = [];
+
   return {
     reads,
     downloads,
@@ -240,16 +250,19 @@ function fakeClient(input: {
       reads.push({ table, filters });
       let rows = [...(input.tables[table] ?? [])];
       const many = () => ({ data: rows, error: null });
+
       const builder = {
         select: () => builder,
         eq: (column: string, value: unknown) => {
           filters[column] = value;
           rows = rows.filter((row) => row[column] === value);
+
           return builder;
         },
         in: (column: string, values: readonly string[]) => {
           rows = rows.filter((row) => values.includes(String(row[column])));
           filters[column] = values;
+
           return builder;
         },
         order: (column: string, options?: { ascending?: boolean }) => {
@@ -257,10 +270,12 @@ function fakeClient(input: {
           rows.sort(
             (a, b) => direction * (Number(a[column]) - Number(b[column])),
           );
+
           return builder;
         },
         limit: (count: number) => {
           rows = rows.slice(0, count);
+
           return builder;
         },
         single: async () =>
@@ -293,6 +308,7 @@ function fakeClient(input: {
           throw new Error("no write");
         },
       };
+
       return builder;
     },
     storage: {
@@ -307,6 +323,7 @@ function fakeClient(input: {
               asStream: async () => {
                 downloads.push(`${bucket}/${key}`);
                 const bytes = input.objects?.[`${bucket}/${key}`];
+
                 return bytes
                   ? { data: new Blob([bytes]).stream(), error: null }
                   : {
@@ -360,6 +377,7 @@ async function download(input: {
     objects: objects(),
     receiptProjection: input.receiptProjection,
   });
+
   h.getAdminClient.mockReturnValue({ client, error: null });
   h.getAuthContext.mockResolvedValue(
     input.auth ??
@@ -376,6 +394,7 @@ async function download(input: {
           }),
   );
   const { GET_DONOR_RECEIPT_FILE } = await route();
+
   const response = await GET_DONOR_RECEIPT_FILE(
     new NextRequest(
       input.url ??
@@ -383,6 +402,7 @@ async function download(input: {
     ),
     { params: Promise.resolve({ postedGiftId: input.giftId }) },
   );
+
   return { response, client };
 }
 
@@ -417,6 +437,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       },
     ];
     tables.parties = [{ tenant_id: TENANT_A, id: party, do_not_publish: true }];
+
     const { response, client } = await download({
       person: DONOR_A,
       giftId: GIFT,
@@ -425,6 +446,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         .update(JSON.stringify([[1, "Old alias"]]))
         .digest("hex"),
     });
+
     expect(response.status).toBe(409);
     expect(client.reads.slice(-3)).toEqual([
       { table: "funds", filters: { tenant_id: TENANT_A, id: [fund] } },
@@ -440,6 +462,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       giftId: GIFT,
       tables: world(),
     });
+
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
@@ -453,6 +476,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     expect(response.headers.get("location")).toBe(null);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(PDF_BYTES);
     expect(client.downloads).toEqual([keyOf(FILE_V1)]);
+
     for (const read of client.reads.filter(
       (entry) => entry.table !== "profiles",
     )) {
@@ -466,6 +490,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       giftId: GIFT,
       tables: reassigned(),
     });
+
     expect(asA.response.status).toBe(404);
     expect(readTables(asA.client)).not.toContain("gift_receipt_files");
     expect(asA.client.downloads).toEqual([]);
@@ -475,6 +500,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       giftId: GIFT,
       tables: reassigned(),
     });
+
     expect(asB.response.status).toBe(200);
     expect(asB.response.headers.get("content-disposition")).toBe(
       'attachment; filename="receipt-1042-v2.pdf"',
@@ -492,6 +518,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         files: [fileRow({ id: FILE_V2, factsId: FACTS_V2, status: "pending" })],
       }),
     });
+
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({
       code: "receipt_file_not_ready",
@@ -509,6 +536,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         giftId,
         tables: world(),
       });
+
       expect(response.status).toBe(404);
       expect(readTables(client)).not.toContain("gift_receipt_files");
       expect(client.downloads).toEqual([]);
@@ -526,6 +554,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     noProfile.profiles = noProfile.profiles!.filter(
       (row) => row.id !== DONOR_A.profileId,
     );
+
     for (const [person, tables] of [
       [NO_DONOR_RECORD, world()],
       [DONOR_A, twoDonors],
@@ -536,6 +565,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         giftId: GIFT,
         tables,
       });
+
       expect(response.status).toBe(404);
       expect(readTables(client)).not.toContain("gift_receipt_facts");
       expect(readTables(client)).not.toContain("gift_receipt_files");
@@ -550,6 +580,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         giftId: GIFT,
         tables: world(),
       });
+
       expect(response.status).toBe(404);
       expect(client.reads).toEqual([]);
       expect(client.downloads).toEqual([]);
@@ -559,6 +590,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       ...STAFF,
       donorId: "00000000-0000-4000-8000-0000000000e3",
     };
+
     const auth = authOf(staffWhoGives);
     auth.memberships.push({
       tenantId: TENANT_A,
@@ -567,6 +599,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       isActive: true,
       isTenantAdmin: false,
     });
+
     const { response, client } = await download({
       person: staffWhoGives,
       giftId: GIFT,
@@ -579,6 +612,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       },
       auth,
     });
+
     expect(response.status).toBe(404);
     expect(readTables(client)).not.toContain("gift_receipt_files");
     expect(client.downloads).toEqual([]);
@@ -594,17 +628,21 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       { person: STAFF, giftId: GIFT },
       { person: WORKER, giftId: GIFT },
     ];
+
     const bodies = new Set<string>();
+
     for (const entry of cases) {
       const { response } = await download({ ...entry, tables: world() });
       expect(response.status, JSON.stringify(entry.giftId)).toBe(404);
       bodies.add(JSON.stringify(await response.json()));
     }
+
     const asA = await download({
       person: DONOR_A,
       giftId: GIFT,
       tables: reassigned(),
     });
+
     bodies.add(JSON.stringify(await asA.response.json()));
     expect([...bodies]).toEqual([
       JSON.stringify({ error: "Receipt file not found." }),
@@ -617,6 +655,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       giftId: "1 or 1=1",
       tables: world(),
     });
+
     expect(response.status).toBe(404);
     expect(client.reads).toEqual([]);
   });
@@ -635,16 +674,19 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       tables.gift_receipt_files = tables.gift_receipt_files!.filter(
         (row) => row.id !== FILE_V1,
       );
+
       if (status !== "none") {
         tables.gift_receipt_files.push(
           fileRow({ id: FILE_V1, factsId: FACTS_V1, status, reason }),
         );
       }
+
       const { response, client } = await download({
         person: DONOR_A,
         giftId: GIFT,
         tables,
       });
+
       expect(response.status).toBe(409);
       expect(await response.json()).toEqual({
         error: "The receipt file is not ready yet.",
@@ -659,12 +701,14 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     h.getAdminClient.mockReturnValue({ client, error: null });
     h.getAuthContext.mockResolvedValue(authOf(DONOR_A));
     const { GET_DONOR_RECEIPT_FILE } = await route();
+
     const response = await GET_DONOR_RECEIPT_FILE(
       new NextRequest(
         `https://donor.example.test/api/donor/receipt-files/${GIFT}`,
       ),
       { params: Promise.resolve({ postedGiftId: GIFT }) },
     );
+
     expect(response.status).toBe(500);
     expect(client.downloads).toEqual([keyOf(FILE_V1)]);
   });
@@ -675,18 +719,21 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       giftId: GIFT,
       tables: world(),
     });
+
     expect(anonymous.response.status).toBe(401);
     expect(anonymous.client.reads).toEqual([]);
 
     h.getAdminClient.mockReturnValue({ client: null, error: "not set" });
     h.getAuthContext.mockResolvedValue(authOf(DONOR_A));
     const { GET_DONOR_RECEIPT_FILE } = await route();
+
     const response = await GET_DONOR_RECEIPT_FILE(
       new NextRequest(
         `https://donor.example.test/api/donor/receipt-files/${GIFT}`,
       ),
       { params: Promise.resolve({ postedGiftId: GIFT }) },
     );
+
     expect(response.status).toBe(503);
   });
 
@@ -697,7 +744,9 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       tables: world(),
       url: `https://donor.example.test/api/donor/receipt-files/${GIFT}?tenantId=${TENANT_B}&donorId=${DONOR_B.donorId}`,
     });
+
     expect(response.status).toBe(200);
+
     for (const read of client.reads.filter(
       (entry) => entry.table !== "profiles",
     )) {
@@ -711,6 +760,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       giftId: GIFT,
       tables: world(),
     });
+
     expect(response.status).toBe(200);
     expect([...new Set(readTables(client))].sort()).toEqual([
       "account_links",
@@ -721,6 +771,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
     ]);
     expect(client.downloads).toEqual([keyOf(FILE_V1)]);
     expect(client.calls).toEqual([]);
+
     const source = readFileSync(
       new URL(
         "../../../../../packages/api/src/receipt-files/donor-route.ts",
@@ -728,6 +779,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       ),
       "utf8",
     );
+
     expect(source).not.toMatch(/\.(insert|update|upsert|delete|upload)\(/);
     expect(source).not.toMatch(/\.rpc\(/);
   });
@@ -751,6 +803,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       fileRow({ id: FILE_V1, factsId: FACTS_V1, status: "rendering" }),
     );
     const who = ["profiles", "account_links", "donors"];
+
     const cases: Array<{
       name: string;
       person: Person | null;
@@ -830,12 +883,14 @@ describe("AL-2681 P4b donor receipt-file route", () => {
         reads: [...who, "gift_receipt_facts", "gift_receipt_files"],
       },
     ];
+
     for (const entry of cases) {
       const { response, client } = await download({
         person: entry.person,
         giftId: entry.giftId ?? GIFT,
         tables: entry.tables ?? world(),
       });
+
       expect(response.status, entry.name).toBe(entry.status);
       expect(readTables(client), entry.name).toEqual(entry.reads);
       expect(client.calls, entry.name).toEqual([]);
@@ -853,6 +908,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       ),
       "utf8",
     );
+
     expect(source).toMatch(/resolveDonorPortalContext\(/);
     expect(source.match(/auth\.tenantId/g)).toHaveLength(1);
     expect(source).toMatch(/donor\.tenant_id/);
@@ -870,6 +926,7 @@ describe("AL-2681 P4b donor receipt-file route", () => {
       ),
       "utf8",
     );
+
     expect(source.trim()).toBe(
       'export { GET_DONOR_RECEIPT_FILE as GET } from "@asym/api/receipt-files/donor-route";',
     );

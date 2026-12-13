@@ -25,13 +25,17 @@ function formatAddress(email: string, name?: string, legacy = false): string {
   const shown = legacy
     ? name
     : name?.replace(DISPLAY_NAME_DROPPED_CHARS, "").trim();
+
   if (!shown) {
     return email;
   }
+
   if (!DISPLAY_NAME_SPECIAL_CHARS.test(shown)) {
     return `${shown} <${email}>`;
   }
+
   const escaped = shown.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+
   return `"${escaped}" <${email}>`;
 }
 
@@ -67,6 +71,7 @@ function buildTags(
     for (const tag of tags) {
       const name = sanitizeTagToken(tag.name);
       const value = sanitizeTagToken(tag.value);
+
       if (name.length > 0 && value.length > 0) {
         normalized.push({ name, value });
       }
@@ -77,6 +82,7 @@ function buildTags(
     for (const [rawName, rawValue] of Object.entries(customArgs)) {
       const name = sanitizeTagToken(rawName);
       const value = sanitizeTagToken(String(rawValue));
+
       if (name.length > 0 && value.length > 0) {
         normalized.push({ name, value });
       }
@@ -95,19 +101,25 @@ const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 
 function attachmentProblem(options: SendEmailOptions): string | null {
   const attachments = options.attachments ?? [];
+
   if (attachments.length > MAX_ATTACHMENTS) {
     return `At most ${MAX_ATTACHMENTS} attachments are allowed.`;
   }
+
   if (attachments.some((a) => a.contentType !== "application/pdf")) {
     return "Only PDF attachments are allowed.";
   }
+
   if (attachments.some((a) => a.filename.trim().length === 0)) {
     return "Every attachment needs a file name.";
   }
+
   const total = attachments.reduce((sum, a) => sum + a.content.byteLength, 0);
+
   if (total > MAX_ATTACHMENT_BYTES) {
     return "Attachments may hold at most 10 MB in all.";
   }
+
   return null;
 }
 
@@ -139,6 +151,7 @@ function collectDisplayNames(
   options: SendEmailOptions,
 ): Array<string | undefined> {
   const recipients = Array.isArray(options.to) ? options.to : [options.to];
+
   return [
     options.from.name,
     options.replyTo?.name,
@@ -209,6 +222,7 @@ export function validateSendEmailOptions(
   }
 
   const problem = attachmentProblem(options);
+
   if (problem) {
     return {
       idempotencyKey,
@@ -227,6 +241,7 @@ function sendFailure(
   details: ResendErrorDetails,
 ): EmailSendResult {
   const errorCode = mapResendErrorCode(details.name, details.statusCode);
+
   return {
     success: false,
     correlationId,
@@ -254,11 +269,13 @@ export async function sendEmail(
   const correlationId = crypto.randomUUID();
   const resend = createResendClientInstance(apiKey);
   const recipients = Array.isArray(options.to) ? options.to : [options.to];
+
   const { error: validationError, idempotencyKey } = validateSendEmailOptions(
     options,
     recipients.length,
     correlationId,
   );
+
   if (validationError) {
     return validationError;
   }
@@ -301,6 +318,7 @@ export async function sendEmail(
 
   for (let attempt = 0; attempt <= RETRY_CONFIG.maxRetries; attempt++) {
     const abortSignal = AbortSignal.timeout(RESEND_LIMITS.requestTimeoutMs);
+
     const sendOptions = {
       idempotencyKey,
       signal: abortSignal,
@@ -355,6 +373,7 @@ export async function sendEmail(
       ) {
         unansweredAttempts += 1;
       }
+
       await sleep(calculateResendRetryDelayMs(attempt, lastError.retryAfter));
       continue;
     }

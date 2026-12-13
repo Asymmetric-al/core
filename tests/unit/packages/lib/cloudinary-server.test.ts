@@ -37,8 +37,10 @@ describe("generateCloudinarySignature", () => {
 
     const stringToSign =
       "eager=w_400,h_300,c_pad|w_260,h_200,c_crop&public_id=sample_image&timestamp=1315060510abcd";
+
     // Official published SHA-1 of that string-to-sign (locks canonical input).
     const officialPublishedSha1 = "bfd09f95f331f558cbd1320e67aa8d488770583e";
+
     // Independently pinned SHA-256 of the same official string-to-sign.
     const expectedSha256 =
       "cc927e1290f9e3ae4c1a741eda21a4630b4ce80f9ce0bc0296337d25cf40f91e";
@@ -63,6 +65,7 @@ describe("generateCloudinarySignature", () => {
       signature: "should-not-sign",
       signature_algorithm: "sha256",
     });
+
     const signedCanonical = generateCloudinarySignature({
       public_id: "sample_image",
     });

@@ -16,6 +16,7 @@ vi.mock("../../../../../../packages/api/src/shared/with-operation", () => ({
     options: unknown,
   ) {
     gate.push(options);
+
     return (request: Request) =>
       handler({ request, requestId: "review", sessionClient: { rpc } });
   },
@@ -41,10 +42,12 @@ describe("staff reconciliation POST", () => {
     expect(gate).toEqual([{ capability: "admin.gifts.manage" }]);
     const page = { status: "succeeded", nextCursor: null, findings: [] };
     rpc.mockResolvedValue({ data: page, error: null });
+
     for (const cursor of [null, "10000000-0000-4000-8000-000000000001"]) {
       const response = await run(
         cursor ? "?after=" + cursor + "&tenantId=ignored" : "",
       );
+
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
         reconciliation: page,

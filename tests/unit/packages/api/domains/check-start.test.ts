@@ -18,6 +18,7 @@ function clientAnswering(answer: {
   error: { code?: string; message?: string } | null;
 }) {
   const rpc = vi.fn(async () => answer);
+
   return { rpc, client: { rpc } satisfies DomainWorkerRpcClient };
 }
 
@@ -48,6 +49,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       data: null,
       error: { code: "PGRST202", message: "function not found" },
     });
+
     await expect(issueDomainCheckStart(client)).rejects.toBeInstanceOf(
       DomainWorkerCommandError,
     );
@@ -125,6 +127,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       { proofStep: "refusals" as const, passed: true, evidence: {} },
     ],
   };
+
   const TENANT = "00000000-0000-4000-8000-0000000000a1";
 
   it.each([
@@ -139,9 +142,11 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
     "a record answer that cannot be read throws with no SQLSTATE, so the check answers unconfirmed: %s",
     async (_label, data) => {
       const { client } = clientAnswering({ data, error: null });
+
       const thrown = await recordDomainCheck(RECORD, client).catch(
         (error: unknown) => error,
       );
+
       expect(thrown).toBeInstanceOf(DomainWorkerCommandError);
       expect((thrown as DomainWorkerCommandError).code).toBeNull();
     },
@@ -153,6 +158,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       tenant_id: TENANT,
       domain: { host: "hope-missions.org", state: "ready" },
     };
+
     await expect(
       recordDomainCheck(
         RECORD,
@@ -173,6 +179,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       data: "2026-02-30T10:00:00Z",
       error: null,
     });
+
     const ports = {
       dns: { resolveTxt: vi.fn(), resolveAddress: vi.fn() },
       projectReadback: {
@@ -181,6 +188,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       probeTransport: { fetchSignedProbe: vi.fn(), probeRefusal: vi.fn() },
       authMail: { isTenantMailReady: vi.fn() },
     } satisfies DomainOnboardingPorts;
+
     const domain = domainRecordSchema.parse({
       host: "hope-missions.org",
       generation: 40,
@@ -199,6 +207,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       claim_challenge_record_name: null,
       claim_challenge_sha256: null,
     });
+
     const outcome = await verifyAndRecordLiveProofs({
       domain,
       actor: {
@@ -210,6 +219,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
       env: { FRONT_STAMP_KEY: randomBytes(32).toString("hex").slice(0, 32) },
       workerClient: client,
     });
+
     expect(outcome).toMatchObject({
       ok: false,
       status: 503,
@@ -217,6 +227,7 @@ describe("the start of a domain check is issued by the database (AL-2671 N5 part
     });
     expect(rpc).toHaveBeenCalledTimes(1);
     expect(rpc).toHaveBeenCalledWith("issue_domain_check_start");
+
     for (const request of [
       ports.projectReadback.readAttachment,
       ports.dns.resolveTxt,

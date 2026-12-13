@@ -67,6 +67,7 @@ async function fetchSupportHubRows<T>(
     ...SUPPORT_HUB_FETCH_INIT,
     signal: AbortSignal.timeout(SUPPORT_HUB_REQUEST_TIMEOUT_MS),
   });
+
   const payload = await parseJsonResponse(response);
   const rows = payload[key];
 
@@ -75,16 +76,20 @@ async function fetchSupportHubRows<T>(
   }
 
   const kept: T[] = [];
+
   const invalidRows: Array<{
     rowId: string | null;
     issues: z.ZodError["issues"];
   }> = [];
+
   for (const row of rows) {
     const parsed = schema.safeParse(row);
+
     if (parsed.success) {
       kept.push(parsed.data);
       continue;
     }
+
     const rowId =
       typeof row === "object" &&
       row !== null &&
@@ -92,8 +97,10 @@ async function fetchSupportHubRows<T>(
       typeof row.id === "string"
         ? row.id
         : null;
+
     invalidRows.push({ rowId, issues: parsed.error.issues });
   }
+
   if (invalidRows.length > 0) {
     console.warn("Support Hub dropped invalid collection rows", {
       path,
@@ -102,6 +109,7 @@ async function fetchSupportHubRows<T>(
       invalidRows,
     });
   }
+
   return kept;
 }
 

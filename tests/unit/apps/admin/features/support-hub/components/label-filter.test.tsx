@@ -30,6 +30,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../../../../apps/admin/features/support-hub/components/labels/LabelManagerDialog",
   () => ({
@@ -42,6 +43,7 @@ import { LabelFilter } from "../../../../../../../apps/admin/features/support-hu
 
 function Harness() {
   const [value, onValueChange] = useState(["urgent"]);
+
   return (
     <>
       <LabelFilter value={value} onValueChange={onValueChange} />
@@ -54,6 +56,7 @@ const scrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(
   Element.prototype,
   "scrollIntoView",
 );
+
 beforeAll(() => {
   vi.stubGlobal(
     "ResizeObserver",
@@ -68,9 +71,12 @@ beforeAll(() => {
     value: vi.fn(),
   });
 });
+
 afterEach(cleanup);
+
 afterAll(() => {
   vi.unstubAllGlobals();
+
   if (scrollIntoViewDescriptor)
     Object.defineProperty(
       Element.prototype,
@@ -121,9 +127,11 @@ describe("support label filter", () => {
   it("returns focus to search when clearing removes the focused button", async () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole("combobox", { name: /^Labels/ }));
+
     const search = await screen.findByRole("combobox", {
       name: "Search labels",
     });
+
     const clear = screen.getByRole("button", { name: "Clear filters" });
     act(() => clear.focus());
     expect(document.activeElement).toBe(clear);

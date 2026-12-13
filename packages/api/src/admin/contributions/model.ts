@@ -188,6 +188,7 @@ export function normalizeContributionGridStatus(
   if (canonicalizeSharedPaymentStatusInput(status) === "processing") {
     return "processing";
   }
+
   return normalizeSharedPaymentStatus(status);
 }
 
@@ -198,12 +199,15 @@ function normalizeType(
   if (isRecurring || donationType === "recurring") {
     return "Recurring";
   }
+
   if (donationType === "pledge_payment" || donationType === "pledge") {
     return "Pledge";
   }
+
   if (donationType === "in_kind") {
     return "In-kind";
   }
+
   return "One-time";
 }
 
@@ -294,9 +298,11 @@ function normalizeReconciliationStatus(
   if (crmPostStatus === "posted") {
     return "reconciled" as const;
   }
+
   if (crmPostStatus === "failed" || crmPostStatus === "blocked") {
     return "review" as const;
   }
+
   return "unreconciled" as const;
 }
 
@@ -335,6 +341,7 @@ export function buildContributionGridRow({
     refundBasis,
     amountNetOfRefunds,
   });
+
   const donorEmail = donor?.email?.trim() || profile?.email?.trim() || "";
   const receiptStatus = shared.receiptStatus;
   const receiptSent = receiptStatus === "sent";

@@ -91,6 +91,7 @@ describe("native PDF Studio routes", () => {
 
   it("returns browser preview feedback without requiring DocRaptor credentials", async () => {
     const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
+
     const response = await POST_NATIVE_PREVIEW(
       jsonRequest("/api/pdf-templates/native/preview", {
         dataContext: fixture.sampleData,
@@ -98,6 +99,7 @@ describe("native PDF Studio routes", () => {
         template: fixture.template,
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -109,6 +111,7 @@ describe("native PDF Studio routes", () => {
 
   it("reports official render unavailability without leaking provider secrets", async () => {
     const fixture = starterPdfTemplateFixtureByCategory.donation_receipt;
+
     const response = await POST_NATIVE_RENDER(
       jsonRequest("/api/pdf-templates/native/render", {
         dataContext: fixture.sampleData,
@@ -116,6 +119,7 @@ describe("native PDF Studio routes", () => {
         template: fixture.template,
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);
@@ -148,6 +152,7 @@ describe("native PDF Studio routes", () => {
         ],
       }),
     );
+
     const body = await response.json();
 
     expect(response.status).toBe(200);

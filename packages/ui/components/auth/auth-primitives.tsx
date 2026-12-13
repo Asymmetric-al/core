@@ -54,6 +54,7 @@ export const AuthButton = React.forwardRef<
     // second call via submissionInFlight; native disabled is the HTML lock.
     const focusableWhenDisabled = loading && type !== "submit";
     const buttonVariant = AUTH_BUTTON_VARIANT[variant ?? "primary"];
+
     return (
       <Button
         ref={ref}
@@ -77,6 +78,7 @@ export const AuthButton = React.forwardRef<
     );
   },
 );
+
 AuthButton.displayName = "AuthButton";
 
 /** Full-screen centred frame shared by every sign-in and access screen. */
@@ -175,12 +177,14 @@ export const AuthInput = React.forwardRef<
   HTMLInputElement,
   React.InputHTMLAttributes<HTMLInputElement>
 >((props, ref) => <Input ref={ref} {...props} />);
+
 AuthInput.displayName = "AuthInput";
 
 export const AuthLabel = React.forwardRef<
   HTMLLabelElement,
   React.LabelHTMLAttributes<HTMLLabelElement>
 >((props, ref) => <Label ref={ref} {...props} />);
+
 AuthLabel.displayName = "AuthLabel";
 
 export function AuthSeparator({ className }: { className?: string }) {

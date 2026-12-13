@@ -51,12 +51,14 @@ const STATE_WORD: Record<StepState, string> = {
 
 function laneTitle(lane: Lane) {
   const route = lane.issue.run?.route ?? lane.issue.route;
+
   return `#${lane.issue.issue} · round ${lane.issue.round} · ${route ?? "no"} route`;
 }
 
 /** Why a lane with a run has no node states, or null when it has them. */
 function missingDetail(lane: Lane, engineReason: string | null) {
   if (!lane.runId || lane.detail) return null;
+
   return (
     lane.detailError ??
     engineReason ??
@@ -66,7 +68,9 @@ function missingDetail(lane: Lane, engineReason: string | null) {
 
 function modelText(role: StepRole) {
   const model = role.timing?.model;
+
   if (!model) return "model not reported";
+
   return role.timing?.effort
     ? `model ${model} · effort ${role.timing.effort}`
     : `model ${model}`;
@@ -77,6 +81,7 @@ function ReadAgain() {
   const { scope } = useConsole();
   const client = useQueryClient();
   const fetching = useIsFetching({ queryKey: [scope, "snapshot"] }) > 0;
+
   return (
     <div>
       <Button
@@ -100,6 +105,7 @@ function ReadAgain() {
 export function WorkMap({ loading }: { loading: boolean }) {
   const { snapshot } = useConsole();
   const [view, setView] = useState<View>("lanes");
+
   return (
     <Panel
       title="Live work map"
@@ -113,6 +119,7 @@ export function WorkMap({ loading }: { loading: boolean }) {
           value={[view]}
           onValueChange={(next) => {
             const chosen = next[0];
+
             if (chosen === "lanes" || chosen === "list") setView(chosen);
           }}
         >
@@ -188,13 +195,16 @@ function MapBody({
   view: View;
 }) {
   const data = engine?.state === "available" ? engine.data : null;
+
   const engineReason =
     engine?.state === "unavailable"
       ? engine.reason
       : engine
         ? null
         : "The engine has not been read yet.";
+
   const [everyLane, setEveryLane] = useState(false);
+
   // Live rounds first; the map stays focused on active work and shows at
   // most LANE_LIMIT lanes until the operator asks for the rest.
   const { shown, total } = focusLanes(
@@ -202,6 +212,7 @@ function MapBody({
     LANE_LIMIT,
     everyLane,
   );
+
   if (!total)
     return (
       <EmptyNote>
@@ -209,6 +220,7 @@ function MapBody({
         their round is claimed or queued.
       </EmptyNote>
     );
+
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {shown.map((lane) => (
@@ -252,6 +264,7 @@ function LaneSection({
 }) {
   const headingId = useId();
   const missing = missingDetail(lane, engineReason);
+
   return (
     <section
       aria-labelledby={headingId}
@@ -311,6 +324,7 @@ function LaneSection({
 function LaneHeader({ lane, headingId }: { lane: Lane; headingId: string }) {
   const { openIssue } = useConsole();
   const { issue, detail } = lane;
+
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-col items-start gap-3 sm:flex-row">
@@ -393,8 +407,11 @@ function Returned({ value }: { value: NonNullable<Lane["returnedFrom"]> }) {
 
 function stepTone(step: RoundStep) {
   if (step.state === "running") return "border-info";
+
   if (step.state === "failed") return "border-destructive";
+
   if (!step.planned) return "border-dashed text-muted-foreground";
+
   return "";
 }
 
@@ -458,6 +475,7 @@ function StepCard({ step }: { step: RoundStep }) {
 
 function StepTimes({ step }: { step: RoundStep }) {
   if (!step.startedAt && !step.endedAt) return null;
+
   return (
     <p className="text-xs text-muted-foreground">
       {step.startedAt ? (
@@ -478,10 +496,12 @@ function StepTimes({ step }: { step: RoundStep }) {
 function RoleLine({ role }: { role: StepRole }) {
   const { now } = useConsole();
   const timing = role.timing;
+
   const running =
     role.state === "running" && timing?.startedAt && now
       ? elapsed(timing.startedAt, null, now)
       : null;
+
   return (
     <li className="flex min-w-0 flex-col gap-1 rounded-md border p-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -521,6 +541,7 @@ function StepSentence({ step }: { step: RoundStep }) {
     step.parallel ? "in parallel" : null,
     step.conditional ? "only on genuine disputes" : null,
   ].filter(Boolean);
+
   return (
     <>
       <span className="font-medium">
@@ -562,6 +583,7 @@ function RoleSentence({
   stepState: StepState;
 }) {
   const timing = role.timing;
+
   return (
     <>
       {` ${role.name}, node ${role.node}`}

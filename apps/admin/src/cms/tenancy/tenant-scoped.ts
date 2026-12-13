@@ -59,6 +59,7 @@ export function tenantField(): Field {
 
 export const tenantScopedAccess: Access = ({ req }) => {
   const actor = readEditingActor(req);
+
   return actor ? { tenant: { equals: actor.tenantId } } : false;
 };
 
@@ -71,6 +72,7 @@ export function discardSuppliedId(
   return ({ args, operation, req }) => {
     if (operation !== "create") return args;
     const data = (args as { data?: Record<string, unknown> }).data;
+
     if (
       data &&
       "id" in data &&
@@ -78,6 +80,7 @@ export function discardSuppliedId(
     ) {
       delete data.id;
     }
+
     return args;
   };
 }
@@ -92,6 +95,7 @@ export const keepTenant: CollectionBeforeValidateHook = ({
   if (!data) return data;
   const actor = readEditingActor(req);
   const service = isServicePortRequest(req);
+
   if (operation === "create") {
     if (actor) {
       if (data.tenant !== undefined && data.tenant !== actor.tenantId) {
@@ -99,21 +103,27 @@ export const keepTenant: CollectionBeforeValidateHook = ({
           { path: "tenant", message: FOREIGN_TENANT },
         ]);
       }
+
       return { ...data, tenant: actor.tenantId };
     }
+
     if (!service) {
       refuse(req, collection.slug, [{ path: "tenant", message: NO_ACTOR }]);
     }
+
     if (typeof data.tenant !== "string" || !CANONICAL_UUID.test(data.tenant)) {
       refuse(req, collection.slug, [
         { path: "tenant", message: "The organization ID is not valid." },
       ]);
     }
+
     return data;
   }
+
   if (data.tenant !== undefined && data.tenant !== originalDoc?.tenant) {
     refuse(req, collection.slug, [{ path: "tenant", message: FOREIGN_TENANT }]);
   }
+
   return data;
 };
 
@@ -123,23 +133,30 @@ export function guardReferences(
   return async ({ collection, data, operation, originalDoc, req }) => {
     const actor = readEditingActor(req);
     const service = isServicePortRequest(req);
+
     if (!actor && !service) {
       refuse(req, collection.slug, [{ path: "tenant", message: NO_ACTOR }]);
     }
+
     const original = originalDoc as Record<string, unknown> | undefined;
     const incoming = data as Record<string, unknown>;
     const merged = { ...(original ?? {}), ...incoming };
+
     const tenantValue =
       operation === "create" ? incoming.tenant : original?.tenant;
+
     if (typeof tenantValue !== "string") {
       refuse(req, collection.slug, [{ path: "tenant", message: NO_ACTOR }]);
     }
+
     const tenant = tenantValue;
+
     const { references, refusals } = collectReferences(
       collection.fields,
       merged,
       (req.payload.config.blocks ?? []) as never,
     );
+
     refusals.push(
       ...(await checkReferences(req, references, {
         tenant,
@@ -147,6 +164,7 @@ export function guardReferences(
         asActor: actor !== null,
       })),
     );
+
     for (const rule of rules) {
       refusals.push(
         ...(await rule({
@@ -160,18 +178,22 @@ export function guardReferences(
         })),
       );
     }
+
     if (refusals.length > 0) {
       refuse(req, collection.slug, firstRefusalPerPath(refusals));
     }
+
     return data;
   };
 }
 
 function firstRefusalPerPath(refusals: FieldRefusal[]): FieldRefusal[] {
   const seen = new Set<string>();
+
   return refusals.filter((refusal) => {
     if (seen.has(refusal.path)) return false;
     seen.add(refusal.path);
+
     return true;
   });
 }
@@ -182,29 +204,36 @@ async function assertDeleteAllowed(
   req: PayloadRequest,
 ): Promise<void> {
   if (isServicePortRequest(req)) return;
+
   if (!readEditingActor(req)) {
     throw new APIError(NO_ACTOR, 403);
   }
+
   const session = await openCoreSession(req);
+
   if (!session) {
     throw new APIError(
       "Web Studio needs your signed-in session to check whether this document is published.",
       403,
     );
   }
+
   const state = await hasLiveSiteHead(session, docKind, String(id));
+
   if (state === "live") {
     throw new APIError(
       "Withdraw the live published version before deleting this document.",
       409,
     );
   }
+
   if (state === "publishing") {
     throw new APIError(
       "A publish is in progress for this document. Wait for it to finish before deleting.",
       409,
     );
   }
+
   if (state === "unreadable") {
     throw new APIError(
       "Could not verify whether this document is published. Try again.",
@@ -231,6 +260,7 @@ const clearLiveHeadDeleteAbort: CollectionBeforeOperationHook = ({
   if (operation === "delete") {
     liveHeadDeleteAborts.delete(req);
   }
+
   return args;
 };
 
@@ -244,6 +274,7 @@ function guardLiveSiteHeadAfterDelete(
       liveHeadDeleteAborts.set(req, error);
       throw error;
     }
+
     return doc;
   };
 }
@@ -258,6 +289,7 @@ const guardLiveSiteHeadAfterDeleteOperation: CollectionAfterOperationHook = ({
     liveHeadDeleteAborts.delete(req);
     throw error;
   }
+
   return result;
 };
 
@@ -271,14 +303,17 @@ export function tenantScoped(
       : config.slug === "navigation"
         ? [guardLiveSiteHeadDelete("navigation")]
         : [];
+
   const hasLiveHeadGuard =
     config.slug === "pages" || config.slug === "navigation";
+
   const liveHeadAfterGuard =
     config.slug === "pages"
       ? [guardLiveSiteHeadAfterDelete("page")]
       : config.slug === "navigation"
         ? [guardLiveSiteHeadAfterDelete("navigation")]
         : [];
+
   return {
     ...config,
     access: {

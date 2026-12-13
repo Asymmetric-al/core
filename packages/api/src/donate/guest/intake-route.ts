@@ -19,7 +19,9 @@ import {
 
 export function serviceGivingRpc(): GuestIntakeRpc | null {
   const { client, error } = getAdminClient();
+
   if (error || !client) return null;
+
   return async (fn, args) => {
     const { data, error: rpcError } = await (
       client as unknown as {
@@ -32,16 +34,19 @@ export function serviceGivingRpc(): GuestIntakeRpc | null {
         }>;
       }
     ).rpc(fn, args);
+
     return { data, error: rpcError };
   };
 }
 
 export async function sessionGiver(): Promise<GuestActor | null> {
   const supabase = await createClient(null);
+
   const {
     data: { user },
     error,
   } = await supabase.auth.getUser();
+
   if (
     error &&
     error.name !== "AuthSessionMissingError" &&
@@ -49,7 +54,9 @@ export async function sessionGiver(): Promise<GuestActor | null> {
   ) {
     throw new Error("Session unavailable");
   }
+
   if (error || !user) return null;
+
   return {
     user_id: user.id,
     email: user.email ?? null,

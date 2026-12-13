@@ -36,15 +36,19 @@ const VIEWPORTS = [
   { label: "1280", width: 1280, height: 900, phone: false },
   { label: "375", width: 375, height: 812, phone: true },
 ] as const;
+
 type Viewport = (typeof VIEWPORTS)[number];
 
 type PortalRole = "donor" | "missionary";
+
 type PortalApp = { title: string; baseURL: string; role: PortalRole };
+
 const DONOR_APP: PortalApp = {
   title: "donor portal",
   baseURL: donorBaseURL,
   role: "donor",
 };
+
 const MISSIONARY_APP: PortalApp = {
   title: "missionary workspace",
   baseURL: missionaryBaseURL,
@@ -58,6 +62,7 @@ const AXE_TAGS = ["wcag2a", "wcag2aa", "wcag21aa"];
 // Console and hydration
 
 type Collected = { hydration: string[]; errors: string[] };
+
 const consoleOf = new WeakMap<Page, Collected>();
 
 function collectConsole(page: Page) {
@@ -65,11 +70,13 @@ function collectConsole(page: Page) {
   consoleOf.set(page, collected);
   page.on("console", (message) => {
     const text = `${message.type()}: ${message.text()}`;
+
     if (HYDRATION.test(message.text())) collected.hydration.push(text);
     else if (message.type() === "error") collected.errors.push(text);
   });
   page.on("pageerror", (error) => {
     const text = `pageerror: ${error.message}`;
+
     if (HYDRATION.test(error.message)) collected.hydration.push(text);
     else collected.errors.push(text);
   });
@@ -103,13 +110,16 @@ async function requireApp(
   app: PortalApp,
 ) {
   const request = await playwright.request.newContext();
+
   try {
     const availability = new URL("/api/auth/demo-account", app.baseURL);
+
     const response = await request
       .get(availability.toString(), { timeout: 120_000 })
       .catch((error: unknown) =>
         error instanceof Error ? error : new Error(String(error)),
       );
+
     if (response instanceof Error) {
       // No server listening skips the block; a server that hangs or errors fails it.
       if (!/ECONNREFUSED/.test(response.message)) throw response;
@@ -117,8 +127,10 @@ async function requireApp(
         true,
         `The ${app.title} server at ${app.baseURL} did not answer: ${response.message}`,
       );
+
       return;
     }
+
     // A working server answers 200, with each role's availability inside.
     expect(
       response.status(),
@@ -144,18 +156,21 @@ async function installClientIdentity(page: Page, app: PortalApp) {
   const origin = new URL(app.baseURL).origin;
   const userId = `e2e-${app.role}-user`;
   const user = { id: userId, email: `hermetic-${app.role}@example.test` };
+
   const headers = {
     "access-control-allow-origin": origin,
     "access-control-allow-credentials": "true",
     "access-control-allow-headers": "*",
     "access-control-allow-methods": "GET,POST,PATCH,DELETE,OPTIONS",
   };
+
   // Registered first, so the specific routes below take precedence.
   await page.route(`${SUPABASE_URL}/**`, (route) =>
     route.request().method() === "OPTIONS"
       ? route.fulfill({ status: 204, headers })
       : route.fulfill({ json: [], headers }),
   );
+
   const profile = {
     id: DEMO_PROFILE_ID,
     user_id: userId,
@@ -165,6 +180,7 @@ async function installClientIdentity(page: Page, app: PortalApp) {
     display_name: null,
     avatar_url: null,
   };
+
   await page.route(
     (url) => url.origin === origin && url.pathname === "/api/auth/session",
     (route) =>
@@ -182,11 +198,13 @@ async function signIn(page: Page, app: PortalApp, viewport: Viewport) {
     width: viewport.width,
     height: viewport.height,
   });
+
   const session = await installDemoSessionInBrowser(
     page,
     app.role,
     app.baseURL,
   );
+
   expect(
     session.ok,
     `The ${app.role} demo sign-in answered ${session.status}`,
@@ -238,6 +256,7 @@ async function tabTo(
     if (await hasFocus(target)) return;
     await page.keyboard.press(backwards ? "Shift+Tab" : "Tab");
   }
+
   await expect(target).toBeFocused();
 }
 
@@ -269,9 +288,11 @@ const focusIsInside = (container: Locator) =>
 const effectiveOpacity = (element: Locator) =>
   element.evaluate((node) => {
     let opacity = 1;
+
     for (let at: Element | null = node; at; at = at.parentElement) {
       opacity *= Number(getComputedStyle(at).opacity);
     }
+
     return opacity;
   });
 
@@ -291,11 +312,13 @@ async function axeViolations(
     .include(include)
     .withTags(AXE_TAGS)
     .analyze();
+
   const summary = results.violations.map((violation) => ({
     id: violation.id,
     impact: violation.impact ?? null,
     nodes: violation.nodes.map((node) => node.target.join(" ")),
   }));
+
   await attachJson(
     testInfo,
     `axe-${name}`,
@@ -309,6 +332,7 @@ async function axeViolations(
       })),
     })),
   );
+
   return summary;
 }
 
@@ -323,6 +347,7 @@ function json(route: Route, body: unknown, status = 200) {
 
 function requestBody(route: Route): unknown {
   const raw = route.request().postData();
+
   return raw ? (JSON.parse(raw) as unknown) : null;
 }
 
@@ -348,12 +373,14 @@ function apiPost(fixture: {
   const created = new Date(
     Date.now() - fixture.daysAgo * 86_400_000,
   ).toISOString();
+
   const counts = fixture.counts ?? {
     likes: 0,
     prayers: 0,
     fires: 0,
     comments: 0,
   };
+
   return {
     id: fixture.id,
     tenant_id: DEMO_TENANT_ID,
@@ -408,6 +435,7 @@ function feedPost(
 
 const JORDAN = { id: "missionary-jordan", first: "Jordan", last: "Hale" };
 const GRACE = { id: "missionary-grace", first: "Grace", last: "Okafor" };
+
 const DONOR_FEED = [
   feedPost("feed-1", "Story", "A new well in Kibera", JORDAN, 1),
   feedPost("feed-2", "Prayer Request", "Pray for the clinic team", JORDAN, 2),
@@ -658,10 +686,12 @@ function partner(
   },
 ) {
   const recurring = fixture.recurring_donations ?? [];
+
   const [joined] = [
     fixture.joined_date,
     ...recurring.map((gift) => gift.start_date),
   ].sort();
+
   return {
     id,
     type: fixture.type,
@@ -736,6 +766,7 @@ const PARTNERS = [
 
 // The signed-in missionary's own updates.
 const SAM = { id: DEMO_PROFILE_ID, first: "Sam", last: "Carter" };
+
 const PUBLISHED_UPDATE = apiPost({
   id: "post-clinic",
   postType: "Story",
@@ -770,9 +801,11 @@ const DRAFT_UPDATES = [
 /** A route answer the test releases when it is ready to see the result. */
 function deferred() {
   let release: () => void = () => {};
+
   const released = new Promise<void>((resolve) => {
     release = resolve;
   });
+
   return { released, release };
 }
 
@@ -780,6 +813,7 @@ function deferred() {
 // The suites
 
 test.use({ reducedMotion: "reduce" });
+
 // The dev-only Next.js overlay covers bottom-left controls; see the helper.
 test.beforeEach(async ({ context }) => {
   await hideNextDevOverlay(context);
@@ -799,6 +833,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
 
   test.afterEach(async ({ page }, testInfo) => {
     const collected = consoleOf.get(page);
+
     if (!collected) return;
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
@@ -823,13 +858,17 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
 
         try {
           await open(page, DONOR_APP, "/donor-dashboard/pledges");
+
           const loading = page.getByRole("status", {
             name: "Loading recurring gifts",
           });
+
           await hydrated(page, loading);
           await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
           const top = () =>
             loading.evaluate((node) => node.getBoundingClientRect().y);
+
           const before = await top();
           wallet.release();
           await expect(
@@ -855,6 +894,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         (route) => {
           if (route.request().method() !== "GET") return route.continue();
           feedRequests.push(route.request().url());
+
           return json(route, { posts: DONOR_FEED });
         },
       );
@@ -862,8 +902,10 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
 
       const group = page.getByRole("group", { name: "Type of update" });
       const chips = group.getByRole("button");
+
       const chip = (name: string) =>
         group.getByRole("button", { name, exact: true });
+
       const articles = page.getByRole("main").getByRole("article");
       const result = page.locator('p[role="status"][aria-atomic="true"]');
 
@@ -966,6 +1008,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       const search = page.getByRole("textbox", {
         name: "Search giving history",
       });
+
       const typeTrigger = page.getByRole("button", { name: /^Type: / });
       const statusTrigger = page.getByRole("button", { name: /^Status: / });
       const result = page.locator('p[role="status"][aria-atomic="true"]');
@@ -983,9 +1026,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       await expect(menu).toBeVisible();
       await expect(menu.getByRole("group", { name: "Type" })).toBeVisible();
       const allTypes = menu.getByRole("menuitemradio", { name: "All types" });
+
       const monthly = menu.getByRole("menuitemradio", {
         name: "Monthly gift",
       });
+
       await expect(allTypes).toHaveAttribute("aria-checked", "true");
       await expect(monthly).toHaveAttribute("aria-checked", "false");
       await expect(allTypes).toBeFocused();
@@ -1026,9 +1071,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       // Reopened, the menu starts on its first item, with the choice still
       // checked; choosing "All statuses" clears that filter.
       await page.keyboard.press("Enter");
+
       const allStatuses = menu.getByRole("menuitemradio", {
         name: "All statuses",
       });
+
       await expect(allStatuses).toBeFocused();
       await expect(paid).toHaveAttribute("aria-checked", "true");
       await page.keyboard.press("Enter");
@@ -1053,19 +1100,25 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         (url) => url.pathname === "/api/donor/portal",
         async (route) => {
           const request = route.request();
+
           if (request.method() === "GET") {
             return json(route, { portal: portalSnapshot(profile) });
           }
+
           if (request.method() !== "PATCH") return route.continue();
           const body = requestBody(route);
           patches.push({ method: "PATCH", url: request.url(), body });
+
           if (refuse) {
             return json(route, { error: "Forbidden" }, 403);
           }
+
           if (!body || typeof body !== "object" || Array.isArray(body)) {
             return json(route, { error: "Expected a profile patch" }, 400);
           }
+
           profile = { ...profile, ...body };
+
           return json(route, { portal: portalSnapshot(profile) });
         },
       );
@@ -1133,9 +1186,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         url: new URL("/api/donor/portal", DONOR_APP.baseURL).toString(),
         body: { firstName: "Avery Jane" },
       });
+
       for (const field of [firstName, lastName, phone]) {
         await expect(field).toHaveAttribute("readonly", "");
       }
+
       await expect(save).toBeDisabled();
       // A read-only field still takes focus but keeps its value.
       await firstName.click();
@@ -1192,7 +1247,9 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
           if (route.request().method() !== "GET") return route.continue();
           feedRequests.push(route.request().url());
           const loads = feedLoads;
+
           if (hold) await hold.released;
+
           return loads
             ? json(route, { posts: DONOR_FEED })
             : json(route, { error: "Service unavailable" }, 503);
@@ -1204,12 +1261,15 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         level: 1,
         name: /^Welcome back/,
       });
+
       const latest = page.getByRole("region", { name: "Latest update" });
       const more = page.getByRole("region", { name: "More updates" });
       const alert = latest.getByRole("alert");
+
       const retry = latest.getByRole("button", {
         name: /^(Try again|Trying again…)$/,
       });
+
       await hydrated(page, heading);
       await expect(heading).toHaveText("Welcome back, Avery");
       // The query retries a failed load three times before it gives up.
@@ -1262,11 +1322,13 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
         fetch("/api/donor/portal").then(() => undefined),
       );
       expect(feedRequests).toHaveLength(failedLoads + 1);
+
       for (const url of feedRequests) {
         expect(new URL(url).searchParams.toString()).toBe(
           "status=published&limit=5",
         );
       }
+
       await snap(page, testInfo, `donor-overview-updates-${viewport.label}`);
       expect(await axeViolations(page, testInfo, "donor-overview")).toEqual([]);
     });
@@ -1327,6 +1389,7 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
       rows.evaluateAll((nodes) =>
         nodes.map((node) => node.getAttribute("tabindex")),
       );
+
     expect(await rowStops()).toEqual(["0", "-1", "-1", "-1"]);
     await tabTo(page, rows.first());
     await page.keyboard.press("ArrowDown");
@@ -1372,9 +1435,11 @@ test.describe("Donor portal keyboard and forms in the running app", () => {
     await expect(cards).toHaveCount(4);
     // No grid and so no row model on a phone.
     await expect(page.getByRole("grid")).toHaveCount(0);
+
     const monthlyLink = cards
       .nth(1)
       .getByRole("link", { name: "Monthly gift" });
+
     await search.click();
     await tabTo(page, monthlyLink);
     await snap(page, testInfo, "donor-history-card-link-375");
@@ -1396,6 +1461,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
   test.afterEach(async ({ page }, testInfo) => {
     const collected = consoleOf.get(page);
+
     if (!collected) return;
     await attachJson(testInfo, "console-errors", collected.errors);
     expect(collected.hydration, "hydration errors").toEqual([]);
@@ -1407,9 +1473,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       (url) => url.pathname === "/api/missionary/tasks",
       (route) => {
         if (route.request().method() !== "GET") return route.continue();
+
         const donorId = new URL(route.request().url()).searchParams.get(
           "donorId",
         );
+
         return json(route, {
           tasks: donorId
             ? TASKS.filter((item) => item.donor_id === donorId)
@@ -1421,14 +1489,17 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       (url) => url.pathname.startsWith("/api/missionary/tasks/"),
       (route) => {
         const request = route.request();
+
         if (request.method() !== "PATCH") return route.continue();
         const id = new URL(request.url()).pathname.split("/").at(-1);
         const body = requestBody(route) as Record<string, unknown>;
         patches.push({ method: "PATCH", url: request.url(), body });
         const current = TASKS.find((item) => item.id === id);
+
         return json(route, { task: { ...current, ...body } });
       },
     );
+
     return patches;
   }
 
@@ -1445,6 +1516,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const board = viewGroup.getByRole("button", { name: "Board view" });
       const list = viewGroup.getByRole("button", { name: "List view" });
       await hydrated(page, board);
+
       const checkbox = (title: string) =>
         page.getByRole("checkbox", { name: `Mark ${title} complete` });
 
@@ -1470,6 +1542,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         views,
         viewport.phone ? "Board view" : "List view",
       );
+
       if (viewport.phone) {
         // Back to the list, where tasks are completed.
         await page.keyboard.press("ArrowRight");
@@ -1477,6 +1550,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         await page.keyboard.press("Space");
         await expect(list).toHaveAttribute("aria-pressed", "true");
       }
+
       await expect(list).toBeFocused();
       await expect(
         page.getByRole("tablist", { name: "Show tasks" }),
@@ -1577,16 +1651,21 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         try {
           await open(page, MISSIONARY_APP, "/donors");
           const heading = page.getByRole("heading", { name: /^All partners/ });
+
           const header = page.locator('[data-slot="card-header"]').filter({
             has: heading,
           });
+
           const search = page.getByRole("textbox", { name: "Search partners" });
+
           const emptyDetail = page.getByText("Choose a partner", {
             exact: true,
           });
+
           const geometry = () =>
             header.evaluate((element) => {
               const { top, bottom, left } = element.getBoundingClientRect();
+
               return {
                 top: top + window.scrollY,
                 bottom: bottom + window.scrollY,
@@ -1596,6 +1675,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
                 ),
               };
             });
+
           await hydrated(page, search);
           await page.evaluate(async () => {
             await document.fonts.ready;
@@ -1607,6 +1687,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
           const emptyBefore = viewport.phone
             ? null
             : await emptyDetail.boundingBox();
+
           if (!viewport.phone) expect(emptyBefore).not.toBeNull();
           profile.release();
           await expect(
@@ -1614,6 +1695,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
               .getByRole("button", { name: "Add partner", exact: true })
               .first(),
           ).toBeVisible({ timeout: 30_000 });
+
           if (!viewport.phone) {
             expect((await emptyDetail.boundingBox())?.y).toBe(emptyBefore?.y);
           }
@@ -1636,10 +1718,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
 
           const ready = await geometry();
           await search.fill("Avery");
+
           const clear = page.getByRole("button", {
             name: "Clear all",
             exact: true,
           });
+
           await expect(clear).toBeVisible();
           await expect(heading).toHaveAccessibleName("All partners (1)");
           expect.soft(await geometry()).toEqual(ready);
@@ -1678,8 +1762,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const sort = page.getByRole("button", { name: "Sort partners" });
       const filter = page.getByRole("button", { name: "Filter partners" });
       const search = page.getByRole("textbox", { name: "Search partners" });
+
       const partnerButton = (name: string) =>
         page.getByRole("button", { name: new RegExp(`^${name}`) });
+
       const order = () =>
         page
           .getByRole("button", {
@@ -1693,6 +1779,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
                 ) ?? "",
             ),
           );
+
       await hydrated(page, sort);
       await expect(partnerButton("Avery Brooks")).toBeVisible();
       // Newest gift first.
@@ -1734,10 +1821,12 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(
         menu.getByRole("group", { name: "Monthly giving" }),
       ).toBeVisible();
+
       const active = menu.getByRole("menuitemradio", {
         name: "Active",
         exact: true,
       });
+
       await expect(
         menu.getByRole("menuitemradio", { name: "All" }).first(),
       ).toBeFocused();
@@ -1745,14 +1834,17 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(active).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(active).toHaveAttribute("aria-checked", "true");
+
       // Down to "Gives monthly" in the next group.
       const givesMonthly = menu.getByRole("menuitemradio", {
         name: "Gives monthly",
       });
+
       for (let step = 0; step < 8; step += 1) {
         if (await hasFocus(givesMonthly)) break;
         await page.keyboard.press("ArrowDown");
       }
+
       await expect(givesMonthly).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(givesMonthly).toHaveAttribute("aria-checked", "true");
@@ -1770,9 +1862,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const clearStatus = page.getByRole("button", {
         name: "Clear Active status filter",
       });
+
       const clearMonthly = page.getByRole("button", {
         name: "Clear recurring filter",
       });
+
       await search.click();
       await page.keyboard.press("Tab");
       await expect(clearStatus).toBeFocused();
@@ -1792,12 +1886,14 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await page.keyboard.press("Enter");
       const tabs = page.getByRole("tablist", { name: "Avery Brooks details" });
       await expect(tabs).toBeVisible();
+
       if (viewport.phone) {
         // The roster steps aside on a phone; focus moves into the detail.
         await expect(
           page.getByRole("button", { name: "Back to partner list" }),
         ).toBeFocused();
       }
+
       const tab = (name: string) => tabs.getByRole("tab", { name });
       await expect(tab("Overview")).toHaveAttribute("aria-selected", "true");
       await expectOneTabStop(tabs.getByRole("tab"), "Overview");
@@ -1852,20 +1948,25 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         (url) => url.pathname === "/api/posts",
         (route) => {
           const request = route.request();
+
           if (request.method() === "GET") {
             const status = new URL(request.url()).searchParams.get("status");
+
             return json(route, {
               posts: status === "published" ? [PUBLISHED_UPDATE] : [],
             });
           }
+
           if (request.method() === "POST") {
             posts.push({
               method: "POST",
               url: request.url(),
               body: requestBody(route),
             });
+
             return json(route, { error: "Forbidden" }, 403);
           }
+
           return route.continue();
         },
       );
@@ -1881,12 +1982,16 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const composer = page.getByRole("region", { name: "Share an update" });
       const group = page.getByRole("group", { name: "Type of update" });
       const chips = group.getByRole("button");
+
       const chip = (name: string) =>
         group.getByRole("button", { name, exact: true });
+
       const title = page.getByRole("textbox", { name: "Title" });
+
       const editor = page.getByRole("textbox", {
         name: "Ministry post content",
       });
+
       await hydrated(page, chip("Update"));
       await expect(composer).toBeVisible();
       await expect(chips).toHaveText([
@@ -1919,6 +2024,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const actions = page.getByRole("button", {
         name: `Update actions for ${PUBLISHED_UPDATE.title}`,
       });
+
       await actions.click();
       const menu = page.getByRole("menu");
       await expect(menu).toBeVisible();
@@ -1945,18 +2051,23 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       // While writable, the editor's bottom row holds its formatting
       // controls and the composer's actions.
       const editorRoot = composer.locator('[data-slot="rich-text-editor"]');
+
       const formatting = editorRoot.getByRole("toolbar", {
         name: "Text formatting",
       });
+
       const publish = editorRoot.getByRole("button", { name: "Publish" });
       const saveDraft = editorRoot.getByRole("button", { name: "Save draft" });
+
       const audience = editorRoot.getByRole("button", {
         name: "Who can see this: Public",
       });
+
       await expect(formatting).toBeVisible();
       await expect(
         editorRoot.getByText("0 words", { exact: true }),
       ).toBeVisible();
+
       for (const action of [audience, saveDraft, publish]) {
         await expect(action).toBeVisible();
       }
@@ -1971,9 +2082,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(publish).toBeEnabled();
       await publish.click();
       const content = composer.locator('[data-slot="card-content"]');
+
       const notice = content.getByRole("status").filter({
         hasText: "Your updates are read-only.",
       });
+
       await expect(notice).toBeVisible();
       expect(posts).toHaveLength(1);
       expect(posts[0]?.body).toMatchObject({
@@ -1986,8 +2099,10 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       expect(JSON.stringify(posts[0]?.body)).toContain(
         "All twelve wells are pumping.",
       );
+
       const reason =
         "Your updates are read-only. Your readable draft is kept, but cannot be submitted.";
+
       await expect(notice).toHaveText(reason);
       // The notice opens the card's content, above the type of update; the
       // card's header keeps only its title and description.
@@ -2034,9 +2149,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(title).toHaveValue("Water project finished");
       await expect(title).toHaveAccessibleDescription(reason);
       await expect(group).toHaveAccessibleDescription(reason);
+
       for (const name of ["Update", "Story", "Prayer request", "Milestone"]) {
         await expect(chip(name)).toBeDisabled();
       }
+
       await expect(chip("Milestone")).toHaveAttribute("aria-pressed", "true");
 
       // The actions stay in the editor and reachable, so the reason is
@@ -2047,6 +2164,7 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         await expect(action).toHaveAttribute("aria-disabled", "true");
         await expect(action).toHaveAccessibleDescription(reason);
       }
+
       await page.keyboard.press("Enter");
       await expect(publish).toBeFocused();
       await page.keyboard.press("Shift+Tab");
@@ -2094,14 +2212,19 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
         (url) => url.pathname === "/api/posts",
         async (route) => {
           const request = route.request();
+
           if (request.method() !== "GET") return route.continue();
           const status = new URL(request.url()).searchParams.get("status");
+
           if (status !== "draft") {
             return json(route, { posts: [PUBLISHED_UPDATE] });
           }
+
           draftRequests.push(request.url());
           const loads = draftsLoad;
+
           if (hold) await hold.released;
+
           return loads
             ? json(route, { posts: DRAFT_UPDATES })
             : json(route, { error: "Unable to load posts" }, 500);
@@ -2121,9 +2244,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       const draftsTab = tabs.getByRole("tab", { name: /^Drafts/ });
       const draftsPanel = page.getByRole("tabpanel", { name: /^Drafts/ });
       const alert = draftsPanel.getByRole("alert");
+
       const retry = draftsPanel.getByRole("button", {
         name: /^(Try again|Trying again…)$/,
       });
+
       await hydrated(page, publishedTab);
       await expect(
         page.getByRole("heading", { name: PUBLISHED_UPDATE.title }),
@@ -2188,9 +2313,11 @@ test.describe("Missionary workspace keyboard and focus in the running app", () =
       await expect(retry).toHaveCount(0);
       await expect(draftsPanel).toBeFocused();
       expect(draftRequests).toHaveLength(initialLoads + 2);
+
       for (const url of draftRequests) {
         expect(new URL(url).searchParams.toString()).toBe("status=draft");
       }
+
       await attachJson(testInfo, "draft-requests", draftRequests);
       await snap(page, testInfo, `missionary-drafts-loaded-${viewport.label}`);
       expect(

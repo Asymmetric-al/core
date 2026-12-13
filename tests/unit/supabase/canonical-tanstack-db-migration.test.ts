@@ -9,6 +9,7 @@ const migrationPath = fileURLToPath(
     import.meta.url,
   ),
 );
+
 const realtimeCleanupMigrationPath = fileURLToPath(
   new URL(
     "../../../supabase/migrations/20260716235900_remove_sensitive_realtime_publications.sql",
@@ -18,6 +19,7 @@ const realtimeCleanupMigrationPath = fileURLToPath(
 
 describe("canonical TanStack DB Supabase migration", () => {
   const migrationSql = readFileSync(migrationPath, "utf8");
+
   const realtimeCleanupMigrationSql = readFileSync(
     realtimeCleanupMigrationPath,
     "utf8",

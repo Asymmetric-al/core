@@ -9,9 +9,11 @@ import { expect, test } from "@playwright/test";
 const root = process.cwd();
 const require = createRequire(path.join(root, "package.json"));
 const tailwind = require("@tailwindcss/postcss");
+
 const postcss = createRequire(require.resolve("@tailwindcss/postcss"))(
   "postcss",
 );
+
 let directory: string;
 let javascript: string;
 let css: string;
@@ -65,14 +67,17 @@ for (const theme of ["light", "dark"]) {
         await expect(
           page.getByRole("button", { name: "Manage payment methods" }),
         ).toBeVisible();
+
         const methods = page
           .getByRole("list", { name: "Saved payment methods" })
           .locator(":scope > li");
+
         await expect(methods).toHaveCount(3);
 
         const visa = page.getByRole("listitem", {
           name: "Visa ending in 4242",
         });
+
         await expect(visa.getByText("Default", { exact: true })).toBeVisible();
         await expect(visa.getByText("Nairobi Water Wells")).toBeVisible();
         await expect(visa.getByText("$120.00 a quarter")).toBeVisible();
@@ -86,9 +91,11 @@ for (const theme of ["light", "dark"]) {
         for (const item of await methods.all()) {
           const fits = await item.evaluate((element) => {
             const card = element.getBoundingClientRect();
+
             return [...element.querySelectorAll("p, span")].every((node) => {
               const range = document.createRange();
               range.selectNodeContents(node);
+
               return [...range.getClientRects()].every(
                 (rect) =>
                   rect.left >= card.left - 0.5 &&
@@ -96,8 +103,10 @@ for (const theme of ["light", "dark"]) {
               );
             });
           });
+
           expect(fits).toBe(true);
         }
+
         expect(
           await page.evaluate(() => document.documentElement.scrollWidth),
         ).toBeLessThanOrEqual(width);

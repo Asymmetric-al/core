@@ -27,35 +27,44 @@ const transport = vi.hoisted(() => ({
 vi.mock("@asym/database/own-api", () => ({
   ownApiFetch: async (_input: unknown, init?: RequestInit) => {
     const method = init?.method ?? "GET";
+
     if (method === "PATCH") {
       transport.patchBodies.push(
         JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>,
       );
+
       return new Response(JSON.stringify(transport.patchResponse), {
         status: 200,
       });
     }
+
     transport.getCalls += 1;
+
     return new Response(JSON.stringify(transport.getBody), {
       status: transport.getStatus,
     });
   },
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => false,
 }));
+
 vi.mock("@asym/lib/hooks/use-mobile", () => ({
   useMediaQuery: () => false,
   useIsDesktop: () => false,
 }));
+
 vi.mock("@asym/ui/components/primitives/image-upload", () => ({
   ImageUpload: () => null,
 }));
 
 const { getQueryClient } =
   await import("../../../../packages/database/providers/query-client");
+
 const { QueryProvider } =
   await import("../../../../packages/database/providers/query-provider");
+
 const { default: DonorSettingsPage } =
   await import("../../../../apps/donor/app/(dashboard)/donor-dashboard/settings/page-client");
 
@@ -112,6 +121,7 @@ function makeSnapshot(): DonorPortalSnapshot {
 
 function renderSettings() {
   const queryClient = getQueryClient();
+
   return {
     queryClient,
     ...renderWithDrafts(
@@ -154,9 +164,11 @@ describe("donor settings committed save when portal refresh fails", () => {
     const firstName = await screen.findByRole<HTMLInputElement>("textbox", {
       name: "First name",
     });
+
     const lastName = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Last name",
     });
+
     expect(firstName.value).toBe("Jane");
     expect(lastName.value).toBe("Doe");
 
@@ -201,6 +213,7 @@ describe("donor settings committed save when portal refresh fails", () => {
     const phone = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Phone",
     });
+
     fireEvent.change(phone, { target: { value: "555-0199" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
@@ -221,12 +234,15 @@ describe("donor settings committed save when portal refresh fails", () => {
     const panel = await screen.findByRole("tabpanel", {
       name: "Email & privacy",
     });
+
     const news = within(panel).getByRole("switch", {
       name: "News and appeals",
     });
+
     const showName = within(panel).getByRole("switch", {
       name: "Show my name to the missionaries I support",
     });
+
     expect(news.getAttribute("aria-checked")).toBe("true");
     expect(showName.getAttribute("aria-checked")).toBe("false");
 
@@ -289,6 +305,7 @@ describe("donor settings committed save when portal refresh fails", () => {
     const firstName = await screen.findByRole<HTMLInputElement>("textbox", {
       name: "First name",
     });
+
     const lastName = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Last name",
     });
@@ -356,6 +373,7 @@ describe("donor settings committed save when portal refresh fails", () => {
     const panel = await screen.findByRole("tabpanel", {
       name: "Email & privacy",
     });
+
     const news = within(panel).getByRole("switch", {
       name: "News and appeals",
     });

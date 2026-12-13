@@ -10,12 +10,14 @@ const SERVER_MAX_ROWS = 1000;
 function jsonAt(row: Row, column: string): unknown {
   const [head, ...path] = column.split(/->>?/);
   let value: unknown = row[head!];
+
   for (const key of path) {
     value =
       value && typeof value === "object"
         ? (value as Record<string, unknown>)[key]
         : undefined;
   }
+
   return value;
 }
 
@@ -26,6 +28,7 @@ function containsAll(haystack: unknown, needle: unknown): boolean {
       needle.every((want) => haystack.some((have) => containsAll(have, want)))
     );
   }
+
   if (needle && typeof needle === "object") {
     return (
       !!haystack &&
@@ -35,6 +38,7 @@ function containsAll(haystack: unknown, needle: unknown): boolean {
       )
     );
   }
+
   return haystack === needle;
 }
 
@@ -42,44 +46,54 @@ function containsAll(haystack: unknown, needle: unknown): boolean {
 function donationsTable(rows: Row[], failAtFrom?: number) {
   const calls: Array<{ from: number; to: number }> = [];
   const selected: string[] = [];
+
   const reader = {
     from() {
       const filters: Array<(row: Row) => boolean> = [];
       const orders: string[] = [];
       let window: { from: number; to: number } | null = null;
+
       const query = {
         select(columns: string) {
           selected.push(columns);
+
           return query;
         },
         eq(column: string, value: unknown) {
           filters.push((row) => jsonAt(row, column) === value);
+
           return query;
         },
         contains(column: string, value: unknown) {
           const needle = typeof value === "string" ? JSON.parse(value) : value;
           filters.push((row) => containsAll(jsonAt(row, column), needle));
+
           return query;
         },
         neq(column: string, value: unknown) {
           filters.push((row) => row[column] !== value);
+
           return query;
         },
         gte(column: string, value: string) {
           filters.push((row) => String(row[column]) >= value);
+
           return query;
         },
         in(column: string, values: unknown[]) {
           filters.push((row) => values.includes(row[column]));
+
           return query;
         },
         order(column: string) {
           orders.push(column);
+
           return query;
         },
         range(from: number, to: number) {
           window = { from, to };
           calls.push(window);
+
           return query;
         },
         then(resolve: (value: unknown) => unknown) {
@@ -89,26 +103,33 @@ function donationsTable(rows: Row[], failAtFrom?: number) {
               error: { message: "page failed" },
             }).then(resolve);
           }
+
           let result = rows.filter((row) => filters.every((f) => f(row)));
           result = [...result].sort((left, right) => {
             for (const column of orders) {
               const compared = String(left[column]).localeCompare(
                 String(right[column]),
               );
+
               if (compared !== 0) return compared;
             }
+
             return 0;
           });
+
           if (window) result = result.slice(window.from, window.to + 1);
+
           return Promise.resolve({
             data: result.slice(0, SERVER_MAX_ROWS),
             error: null,
           }).then(resolve);
         },
       };
+
       return query;
     },
   };
+
   return { reader: reader as never, calls, selected };
 }
 

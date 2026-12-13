@@ -44,8 +44,10 @@ const MIME_TYPE = "application/x-support-conversation";
  */
 export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
   const [draggingId, setDraggingId] = React.useState<string | null>(null);
+
   const [hoverColumn, setHoverColumn] =
     React.useState<SupportConversationStatus | null>(null);
+
   const dragDataRef = React.useRef<BoardDragData | null>(null);
   const hoverDepthRef = React.useRef(0);
 
@@ -64,6 +66,7 @@ export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
       onDragStart: (event) => {
         dragDataRef.current = data;
         setDraggingId(data.conversationId);
+
         try {
           event.dataTransfer.setData(MIME_TYPE, JSON.stringify(data));
           event.dataTransfer.effectAllowed = "move";
@@ -83,8 +86,10 @@ export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
     (event: React.DragEvent<HTMLElement>): BoardDragData | null => {
       try {
         const raw = event.dataTransfer.getData(MIME_TYPE);
+
         if (raw) {
           const parsed = JSON.parse(raw) as BoardDragData;
+
           if (
             typeof parsed.conversationId === "string" &&
             typeof parsed.fromStatus === "string"
@@ -95,6 +100,7 @@ export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
       } catch {
         // Fall through to the ref so DnD still works in test environments.
       }
+
       return dragDataRef.current;
     },
     [],
@@ -115,6 +121,7 @@ export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
       },
       onDragLeave: () => {
         hoverDepthRef.current = Math.max(0, hoverDepthRef.current - 1);
+
         if (hoverDepthRef.current === 0) {
           setHoverColumn(null);
         }
@@ -123,7 +130,9 @@ export function useBoardDnd({ onDrop }: UseBoardDndOptions): UseBoardDndReturn {
         event.preventDefault();
         const data = readDragData(event);
         reset();
+
         if (!data) return;
+
         if (data.fromStatus === status) return;
         onDrop(data, status);
       },

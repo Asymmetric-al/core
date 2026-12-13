@@ -62,6 +62,7 @@ describe("Archon trusted eligibility", () => {
     const result = evaluateEligibility(
       input([item("core#3"), item("core#2"), item("core#1")]),
     );
+
     expect(result.eligible.map((work) => work.id)).toEqual([
       "core#1",
       "core#2",
@@ -73,11 +74,13 @@ describe("Archon trusted eligibility", () => {
     "requires actual %s evidence rather than lifecycle labels",
     (kind) => {
       const work = item("core#1");
+
       const prerequisite = {
         ...item("core#9"),
         state: "closed",
         deliveryState: "PR_READY",
       };
+
       const dependencies = {
         implementation: {
           kind: "implementation",
@@ -102,6 +105,7 @@ describe("Archon trusted eligibility", () => {
           gatesAdmission: true,
         },
       } as const;
+
       work.dependencies = [dependencies[kind]];
       const snapshot = input([work, prerequisite, item("core#2")]);
       expect(
@@ -125,6 +129,7 @@ describe("Archon trusted eligibility", () => {
       { kind: "implementation", targetId: "core#9", requires: "integrated" },
     ];
     const snapshot = input([work, item("core#2")]);
+
     for (const status of ["missing", "unavailable"] as const) {
       snapshot.items["core#9"] = { status };
       expect(evaluateEligibility(snapshot).blocked[0]?.reasons).toContainEqual({
@@ -133,6 +138,7 @@ describe("Archon trusted eligibility", () => {
         code: status === "missing" ? "missing-issue" : "api-unavailable",
       });
     }
+
     delete snapshot.items["core#9"];
     expect(evaluateEligibility(snapshot).blocked[0]?.reasons[0]?.code).toBe(
       "api-unavailable",
@@ -193,6 +199,7 @@ describe("Archon trusted eligibility", () => {
           requires: "integrated",
         },
       ];
+
       if (shape === "cycle")
         other.dependencies = [
           {
@@ -201,6 +208,7 @@ describe("Archon trusted eligibility", () => {
             requires: "integrated",
           },
         ];
+
       if (shape === "malformed")
         other.dependencies = [{ kind: "unknown" } as never];
       const result = evaluateEligibility(input([first, other, item("core#2")]));
@@ -349,6 +357,7 @@ describe("deep dependency inventories", () => {
     const inventory = Array.from({ length: 6000 }, (_, index) =>
       item(`deep#${index}`),
     );
+
     for (const [index, work] of inventory.entries()) {
       work.evidence = [
         {
@@ -366,6 +375,7 @@ describe("deep dependency inventories", () => {
         },
       ];
     }
+
     const snapshot = input([...inventory, item("core#2")]);
     snapshot.scope.approvedIssueIds = ["deep#0", "core#2"];
     expect(
@@ -381,6 +391,7 @@ describe("Samson selection validation", () => {
       selection(),
       policy,
     );
+
     expect(result).toMatchObject({
       ok: true,
       issueId: "core#1",
@@ -486,6 +497,7 @@ describe("Samson selection validation", () => {
         "#2422": { status: "found", value: { ...item("core#2"), id: "#2422" } },
       },
     } as EligibilityInput;
+
     const proposal = selection();
     proposal.issueIds = [" 2526 "];
     proposal.ranking.tieBreakKey = "2526";
@@ -514,6 +526,7 @@ describe("Samson selection validation", () => {
     expect(
       validateSamsonSelection(input([item("core#1")]), proposal, policy),
     ).toEqual({ ok: false, code: "invalid-tie-break" });
+
     for (const invalid of [
       null,
       {},

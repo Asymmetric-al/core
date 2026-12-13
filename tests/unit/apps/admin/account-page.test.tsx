@@ -6,6 +6,7 @@ describe("Mission Control's account page (AL-2671 N4)", () => {
   it("offers every staff person their own password change, by the current password, outside the administration pages", async () => {
     const { default: AccountPage, metadata } =
       await import("../../../../apps/admin/app/(app)/account/page");
+
     const html = renderToStaticMarkup(<AccountPage />);
     expect(metadata).toMatchObject({ title: "Your account" });
     expect(html).toContain("Your account");
@@ -23,9 +24,11 @@ describe("Mission Control's account page and the change of sign-in e-mail (AL-26
     "offers the change of sign-in e-mail with the switch %s",
     async (_mode, value) => {
       vi.stubEnv("CORE_SERVE_UNDER_PATHS", value);
+
       try {
         const { default: AccountPage } =
           await import("../../../../apps/admin/app/(app)/account/page");
+
         const html = renderToStaticMarkup(<AccountPage />);
         expect(html).toContain("Sign-in e-mail");
         expect(html).toContain('aria-label="Change sign-in e-mail"');

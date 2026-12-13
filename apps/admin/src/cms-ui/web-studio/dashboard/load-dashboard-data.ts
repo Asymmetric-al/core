@@ -61,6 +61,7 @@ function hasDrafts(
   slug: WebStudioCollectionSlug,
 ): boolean {
   const versions = payload.collections[slug]?.config?.versions;
+
   return Boolean(versions && typeof versions === "object" && versions.drafts);
 }
 
@@ -84,6 +85,7 @@ async function countOrNull(
     return (await run()).totalDocs;
   } catch (error) {
     reportFailure(payload, read, error);
+
     return null;
   }
 }
@@ -103,6 +105,7 @@ async function publishedParentIds({
   draftIds: Array<string | number>;
 }): Promise<Set<string> | null> {
   if (draftIds.length === 0) return new Set();
+
   try {
     const versions = await payload.findVersions({
       collection: slug,
@@ -119,20 +122,25 @@ async function publishedParentIds({
         ],
       },
     });
+
     return new Set(
       versions.docs.flatMap((version) => {
         const parent = (version as { parent?: unknown }).parent;
+
         if (typeof parent === "string" || typeof parent === "number") {
           return [String(parent)];
         }
+
         if (parent && typeof parent === "object" && "id" in parent) {
           return [String((parent as { id: unknown }).id)];
         }
+
         return [];
       }),
     );
   } catch (error) {
     reportFailure(payload, `${slug} version-status read`, error);
+
     return null;
   }
 }
@@ -143,14 +151,18 @@ function documentStatus(
 ): WebStudioDocumentStatus | null {
   if (doc._status === "draft") {
     if (changedIds === null) return "unknown";
+
     return changedIds.has(String(doc.id)) ? "changed" : "draft";
   }
+
   return doc._status === "published" ? "published" : null;
 }
 
 function documentTitle(doc: Record<string, unknown>, field: string): string {
   const value = doc[field];
+
   if (typeof value === "string" && value.trim().length > 0) return value;
+
   return `Untitled (${String(doc.id)})`;
 }
 
@@ -166,8 +178,10 @@ async function loadRecent({
       const titleField = String(
         payload.collections[collection.slug]?.config?.admin?.useAsTitle ?? "id",
       );
+
       try {
         const drafted = hasDrafts(payload, collection.slug);
+
         const result = await payload.find({
           collection: collection.slug,
           depth: 0,
@@ -178,7 +192,9 @@ async function loadRecent({
           req,
           sort: "-updatedAt",
         });
+
         const docs = result.docs as unknown as Array<Record<string, unknown>>;
+
         const changedIds = drafted
           ? await publishedParentIds({
               payload,
@@ -189,9 +205,11 @@ async function loadRecent({
                 .map((doc) => doc.id as string | number),
             })
           : new Set<string>();
+
         return docs.flatMap((doc) => {
           if (typeof doc.updatedAt !== "string") return [];
           const id = String(doc.id);
+
           return [
             {
               id,
@@ -206,6 +224,7 @@ async function loadRecent({
         });
       } catch (error) {
         reportFailure(payload, `${collection.slug} recent read`, error);
+
         return null;
       }
     }),
@@ -237,6 +256,7 @@ export async function loadWebStudioDashboardData({
         collections: await Promise.all(
           group.collections.map(async (collection) => {
             const drafted = hasDrafts(payload, collection.slug);
+
             const [total, drafts] = await Promise.all([
               countOrNull(payload, `${collection.slug} count`, () =>
                 payload.count({
@@ -256,6 +276,7 @@ export async function loadWebStudioDashboardData({
                   )
                 : Promise.resolve(null),
             ]);
+
             return {
               slug: collection.slug,
               title: collection.titlePlural,

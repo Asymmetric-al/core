@@ -17,6 +17,7 @@ const fake = vi.hoisted(() => ({
   rows: [] as unknown[],
   row: null as unknown,
 }));
+
 const tenant = "00000000-0000-4000-8000-0000000000a1";
 const caller = "00000000-0000-4000-8000-0000000000a2";
 const assignment = "00000000-0000-4000-8000-0000000000a3";
@@ -30,6 +31,7 @@ function chain(result: () => { data: unknown; error: null }) {
     maybeSingle: async () => result(),
     then: (resolve: (value: unknown) => unknown) => resolve(result()),
   };
+
   return query;
 }
 
@@ -51,6 +53,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock("@asym/auth/context", async (importOriginal) => ({
   ...(await importOriginal<typeof AuthModule>()),
   getAuthContext: async () => ({
@@ -71,6 +74,7 @@ vi.mock("@asym/auth/context", async (importOriginal) => ({
 
 const ROOK = "donor-rook";
 const SAGE = "donor-sage";
+
 const FORBIDDEN = [
   "Donor Rook",
   "rook@example.test",
@@ -90,8 +94,10 @@ const FORBIDDEN = [
   "tag-rook",
   "Call Rook",
 ];
+
 const notShown = (value: unknown) => {
   const body = JSON.stringify(value).toLowerCase();
+
   for (const text of FORBIDDEN) expect(body).not.toContain(text.toLowerCase());
 };
 
@@ -132,6 +138,7 @@ const rookDonor = {
   named_to_worker: true,
   donor_is_restricted_party: true as unknown,
 };
+
 const sageDonor = {
   ...rookDonor,
   id: SAGE,
@@ -154,8 +161,10 @@ const sageDonor = {
   tags: ["tag-sage"],
   donor_is_restricted_party: false as unknown,
 };
+
 const { donor_is_restricted_party: _missingFact, ...rookWithoutFact } =
   rookDonor;
+
 const activities = [
   {
     id: "act-rook",
@@ -176,6 +185,7 @@ const activities = [
     note: "Note Sage",
   },
 ];
+
 const pledges = [
   {
     id: "pledge-rook",
@@ -266,6 +276,7 @@ const profile = {
   phone: null,
   avatar_url: null,
 };
+
 const missionary = {
   id: "assignment-cole",
   tenant_id: tenant,
@@ -282,6 +293,7 @@ const missionary = {
   cover_url: null,
   social_links: null,
 };
+
 const gift = (id: string, donorId: string | null, amount: number) => ({
   id,
   donor_id: donorId,
@@ -293,6 +305,7 @@ const gift = (id: string, donorId: string | null, amount: number) => ({
   gift_date: "2026-11-03",
   created_at: "2026-11-03",
 });
+
 const taskFor = (id: string, donor: Record<string, unknown> | null) => ({
   id,
   missionary_id: caller,
@@ -309,6 +322,7 @@ const taskFor = (id: string, donor: Record<string, unknown> | null) => ({
   updated_at: "2026-11-03",
   donor: donor as never,
 });
+
 const namedByReader = (donor: {
   giving_preferences?: unknown;
   donor_is_restricted_party?: unknown;
@@ -316,6 +330,7 @@ const namedByReader = (donor: {
   donor.donor_is_restricted_party === false &&
   (donor.giving_preferences as { defaultAnonymousToRecipient?: unknown })
     ?.defaultAnonymousToRecipient === false;
+
 const embedOf = (donor: typeof rookDonor | typeof sageDonor) => ({
   id: donor.id,
   name: donor.name,
@@ -420,6 +435,7 @@ describe("AL-2678 WP5 part 2-r2s, D3 and D4: the portal snapshot and the tasks",
     "mapMissionaryTask hides a donor whose reader flag is %s (AL-2671 lane A4b: the task reader decides restriction and anonymity in SQL)",
     (_label, flag) => {
       const donor: Record<string, unknown> = embedOf(sageDonor);
+
       if (flag === undefined) delete donor.named_to_worker;
       else donor.named_to_worker = flag;
       expect(mapMissionaryTask(taskFor("task-sage", donor)).donor).toEqual({
@@ -438,6 +454,7 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
       { id: "g1", donor_id: ROOK, amount: 1111 },
       { id: "g2", donor_id: SAGE, amount: 3333 },
     ];
+
     const donors = [
       {
         id: ROOK,
@@ -450,6 +467,7 @@ describe("AL-2678 WP5 part 2-r2s, D7: a metrics gift keeps its donor id only for
         donor_is_restricted_party: false,
       },
     ];
+
     expect(redactAnonymousGiftDonors(gifts, donors as never)).toEqual([
       { id: "g1", donor_id: null, amount: 1111 },
       { id: "g2", donor_id: SAGE, amount: 3333 },
@@ -478,6 +496,7 @@ const followerEmbed = (donor: typeof rookDonor | typeof sageDonor) => ({
   giving_preferences: donor.giving_preferences,
   donor_is_restricted_party: donor.donor_is_restricted_party,
 });
+
 const followerRow = (
   id: string,
   donor: typeof rookDonor | typeof sageDonor,
@@ -491,6 +510,7 @@ const followerRow = (
   updated_at: "2026-11-04",
   ...joinedDonor(followerEmbed(donor), wrap),
 });
+
 function joinedDonor(embed: Record<string, unknown>, _wrap: boolean) {
   return {
     donor_name: embed.name,
@@ -499,12 +519,14 @@ function joinedDonor(embed: Record<string, unknown>, _wrap: boolean) {
     donor_named_to_worker: namedByReader(embed),
   };
 }
+
 const get = () =>
   followers.GET(
     new NextRequest("https://app.test/api/follower-requests?status=pending", {
       headers: { authorization: "Bearer test-token" },
     }),
   );
+
 const approve = () =>
   follower.PATCH(
     new NextRequest("https://app.test/api/follower-requests/" + requestId, {
@@ -535,9 +557,11 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
         followerRow("req-sage", sageDonor, wrap),
       ];
       const response = await get();
+
       const body = (await response.json()) as {
         requests: Record<string, unknown>[];
       };
+
       expect(response.status).toBe(200);
       expect(body.requests.find((r) => r.id === "req-rook")).toEqual({
         id: "req-rook",
@@ -561,14 +585,18 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
 
   it("GET hides a donor whose row lacks the reader's flag (AL-2671 lane A4b: the follower reader decides restriction and anonymity in SQL)", async () => {
     const row = followerRow("req-sage", sageDonor, false);
+
     const { donor_named_to_worker: _gone, ...joined } = row as Record<
       string,
       unknown
     >;
+
     fake.rows = [joined];
+
     const body = (await (await get()).json()) as {
       requests: Record<string, unknown>[];
     };
+
     expect(body.requests[0]).toMatchObject({
       donor_id: null,
       name: "Anonymous partner",
@@ -588,9 +616,11 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
         status: "approved",
       };
       const response = await approve();
+
       const body = (await response.json()) as {
         request: Record<string, unknown>;
       };
+
       expect(response.status).toBe(200);
       expect(body.request).toEqual({
         id: "req-rook",
@@ -612,9 +642,11 @@ describe("AL-2678 WP5 part 2-r2s, D5: follower requests", () => {
       ...followerRow("req-sage", sageDonor, true),
       status: "approved",
     };
+
     const body = (await (await approve()).json()) as {
       request: Record<string, unknown>;
     };
+
     expect(body.request).toEqual({
       id: "req-sage",
       donor_id: SAGE,

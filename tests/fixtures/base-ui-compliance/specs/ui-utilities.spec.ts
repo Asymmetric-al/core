@@ -37,10 +37,12 @@ test("the real map renders worker-parsed GeoJSON and retains keyboard controls a
   await expect
     .poll(async () => JSON.parse((await observation.textContent())!).zoom)
     .toBeGreaterThan(zoom);
+
   const expectedColors: Record<string, string> = {
     "Core offline light": "#2563eb",
     "Core offline dark": "#f97316",
   };
+
   const style = JSON.parse((await observation.textContent())!).style;
   await expect
     .poll(
@@ -71,6 +73,7 @@ test("shared panels preserve keyboard resizing, bounds and focus", async ({
     name: "Resize workspace",
     exact: true,
   });
+
   const primary = page.locator("#partner-list");
   const before = (await primary.boundingBox())!.width;
   await separator.focus();
@@ -117,10 +120,12 @@ test("rapid partner filters settle in the URL and survive history navigation", a
   page,
 }) => {
   await page.goto("/ui-utilities.html?retained=1");
+
   const search = page.getByRole("textbox", {
     name: "Search partners",
     exact: true,
   });
+
   await search.fill("Partner A");
   await search.fill("Partner B");
   await page.getByRole("button", { name: "Next page", exact: true }).click();
@@ -169,9 +174,11 @@ test("shared transitions settle under reduced motion and semantic gradients surv
   await page
     .getByRole("button", { name: "Toggle content", exact: true })
     .click();
+
   const content = page.getByText("Preserved transition content", {
     exact: true,
   });
+
   await expect(content).toBeVisible();
   await expect(content).toHaveCSS("opacity", "1", {
     timeout:
@@ -193,8 +200,10 @@ test("upgraded shared controls meet accessibility rules", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Sample ministry", exact: true }),
   ).toBeVisible();
+
   const report = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
     .analyze();
+
   expect(report.violations).toEqual([]);
 });

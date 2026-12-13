@@ -22,6 +22,7 @@ export function requireDisposableAdmin(
       "This suite changes the password of a role, which belongs to the whole cluster (D-34), so it runs only on a loopback database address; TENANT_GUARD_IT_ADMIN_DATABASE_URL names another.",
     );
   }
+
   requireDisposable({
     databaseUrl: adminUrl,
     action: "change a cluster-wide role's password from",

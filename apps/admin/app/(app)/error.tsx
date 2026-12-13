@@ -22,6 +22,7 @@ export default function RouteError({
   useEffect(() => {
     Sentry.captureException(error);
   }, [error]);
+
   const digest =
     error instanceof Error &&
     "digest" in error &&

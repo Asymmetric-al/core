@@ -16,6 +16,7 @@ import { supportApiGet } from "../../../../apps/admin/features/support-hub/lib/a
 
 function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
   const queryBuilder: Record<string, unknown> = {};
+
   const methods = [
     "select",
     "eq",
@@ -32,6 +33,7 @@ function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
     "delete",
     "filter",
   ];
+
   for (const name of methods) {
     queryBuilder[name] = vi.fn().mockReturnValue(queryBuilder);
   }
@@ -40,6 +42,7 @@ function createQueryMock(resolveWith: { data: unknown; error: null | object }) {
     resolve: (v: unknown) => void,
   ) => {
     resolve(resolveWith);
+
     return Promise.resolve(resolveWith);
   };
 
@@ -128,6 +131,7 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         created_at: "2026-01-01T00:00:00.000Z",
         updated_at: "2026-01-01T00:00:00.000Z",
       }));
+
       const secondPage = [
         {
           ...firstPage[0],
@@ -140,9 +144,11 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       qbMessages.range.mockImplementation(() => {
         page += 1;
         const data = page === 1 ? firstPage : secondPage;
+
         return Object.assign(qbMessages, {
           then: (resolve: (v: unknown) => void) => {
             resolve({ data, error: null });
+
             return Promise.resolve({ data, error: null });
           },
         });
@@ -150,11 +156,14 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
 
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_messages") return qbMessages;
+
         if (table === "support_message_attachments") {
           return createQueryMock({ data: [], error: null });
         }
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       const messages = await runWithSupportHubTenant(TENANT, () =>
@@ -196,12 +205,17 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       const qbAttachments = createQueryMock({ data: [], error: null });
 
       let callCount = 0;
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         callCount++;
+
         if (table === "support_messages") return qbMessages;
+
         if (table === "support_message_attachments") return qbAttachments;
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       await runWithSupportHubTenant(TENANT, () =>
@@ -226,6 +240,7 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         if (table === "support_conversations") {
           return createQueryMock({ data: conversationRows, error: null });
         }
+
         // Labels, agents, teams, conversation_labels — return empty.
         return createQueryMock({ data: [], error: null });
       });
@@ -233,13 +248,17 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
 
     it("applies eq('status', ...) when status is not 'all'", async () => {
       let convQb: ReturnType<typeof createQueryMock> | null = null;
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_conversations") {
           convQb = createQueryMock({ data: [], error: null });
+
           return convQb;
         }
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       await runWithSupportHubTenant(TENANT, () =>
@@ -252,13 +271,17 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
 
     it("does NOT add a status eq filter when status is 'all'", async () => {
       let convQb: ReturnType<typeof createQueryMock> | null = null;
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_conversations") {
           convQb = createQueryMock({ data: [], error: null });
+
           return convQb;
         }
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       await runWithSupportHubTenant(TENANT, () =>
@@ -266,22 +289,28 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
 
       expect(convQb).not.toBeNull();
+
       // eq should have been called for tenant_id but NOT for status.
       const eqStatusCalls = convQb!.eq.mock.calls.filter(
         (c: unknown[]) => c[0] === "status",
       );
+
       expect(eqStatusCalls).toHaveLength(0);
     });
 
     it("applies eq('inbox_id', ...) when inboxId is provided", async () => {
       let convQb: ReturnType<typeof createQueryMock> | null = null;
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_conversations") {
           convQb = createQueryMock({ data: [], error: null });
+
           return convQb;
         }
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       await runWithSupportHubTenant(TENANT, () =>
@@ -297,13 +326,17 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
 
     it("applies is('assignee_agent_id', null) when assigneeAgentId is null", async () => {
       let convQb: ReturnType<typeof createQueryMock> | null = null;
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_conversations") {
           convQb = createQueryMock({ data: [], error: null });
+
           return convQb;
         }
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       await runWithSupportHubTenant(TENANT, () =>
@@ -319,13 +352,17 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
 
     it("applies eq('assignee_agent_id', id) when assigneeAgentId is a string", async () => {
       let convQb: ReturnType<typeof createQueryMock> | null = null;
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_conversations") {
           convQb = createQueryMock({ data: [], error: null });
+
           return convQb;
         }
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       await runWithSupportHubTenant(TENANT, () =>
@@ -341,13 +378,17 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
 
     it("does NOT add assignee filter when assigneeAgentId is undefined", async () => {
       let convQb: ReturnType<typeof createQueryMock> | null = null;
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_conversations") {
           convQb = createQueryMock({ data: [], error: null });
+
           return convQb;
         }
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       await runWithSupportHubTenant(TENANT, () =>
@@ -355,12 +396,15 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
       );
 
       expect(convQb).not.toBeNull();
+
       const isAssigneeCalls = convQb!.is.mock.calls.filter(
         (c: unknown[]) => c[0] === "assignee_agent_id",
       );
+
       const eqAssigneeCalls = convQb!.eq.mock.calls.filter(
         (c: unknown[]) => c[0] === "assignee_agent_id",
       );
+
       expect(isAssigneeCalls).toHaveLength(0);
       expect(eqAssigneeCalls).toHaveLength(0);
     });
@@ -396,10 +440,12 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         created_at: "2026-01-01T00:00:00.000Z",
         updated_at: "2026-01-01T00:00:00.000Z",
       };
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_conversations") {
           return createQueryMock({ data: [conversationRow], error: null });
         }
+
         if (table === "support_agents")
           return createQueryMock({
             data: [
@@ -413,8 +459,10 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
             ],
             error: null,
           });
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       const conversations = await runWithSupportHubTenant(TENANT, () =>
@@ -443,10 +491,12 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
             }),
         ),
       );
+
       const livePayload = await supportApiGet(
         "/api/admin/support/conversations",
         supportConversationsAnswer,
       );
+
       expect(livePayload.conversations[0]?.assignee?.email).toBe("a@b");
       await expect(fetchSupportConversations()).resolves.toEqual(
         livePayload.conversations,
@@ -484,12 +534,15 @@ describe("supabaseSupportHubAdapter — SQL filters", () => {
         created_at: "2026-01-01T00:00:00.000Z",
         updated_at: "2026-01-01T00:00:00.000Z",
       };
+
       const fromSpy = vi.fn().mockImplementation((table: string) => {
         if (table === "support_conversations") {
           return createQueryMock({ data: [conversationRow], error: null });
         }
+
         return createQueryMock({ data: [], error: null });
       });
+
       setClient(fromSpy);
 
       const conversations = await runWithSupportHubTenant(TENANT, () =>

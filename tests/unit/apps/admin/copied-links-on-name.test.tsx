@@ -19,9 +19,11 @@ import type { DataGridColumnDef } from "@asym/ui/components/data-grid-panel";
 import type { ReactNode } from "react";
 
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+
 vi.mock("sonner", () => ({ toast: toasts }));
 
 const hooks = vi.hoisted(() => ({ views: [] as unknown[] }));
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-saved-views",
   () => ({
@@ -35,6 +37,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -44,6 +47,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({
@@ -56,6 +60,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/workspace/confirm-provider",
   () => ({ useConfirm: () => vi.fn().mockResolvedValue(false) }),
@@ -63,11 +68,13 @@ vi.mock(
 
 async function load() {
   vi.resetModules();
+
   const [{ DocumentScopeProvider }, columns, savedViews] = await Promise.all([
     import("../../../../packages/database/document-scope"),
     import("../../../../apps/admin/app/(app)/contributions/columns"),
     import("../../../../apps/admin/features/support-hub/components/settings/saved-views/SavedViewsList"),
   ]);
+
   return {
     DocumentScopeProvider,
     getContributionColumns: columns.getContributionColumns,
@@ -76,6 +83,7 @@ async function load() {
 }
 
 const TA = "00000000-0000-0000-0000-000000000001";
+
 const scope = (addressPrefix: string) => ({
   userId: "00000000-0000-4000-8000-0000000000a1",
   tenantId: TA,
@@ -168,10 +176,12 @@ function ActionCell({
     data: [record],
     columns,
   });
+
   const cell = table
     .getRowModel()
     .rows[0]?.getAllCells()
     .find((candidate) => candidate.column.id === "actions");
+
   return cell
     ? flexRender(cell.column.columnDef.cell, cell.getContext())
     : null;
@@ -231,6 +241,7 @@ async function copyContribution() {
   );
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+
   return writeText.mock.calls[0]![0] as string;
 }
 
@@ -238,6 +249,7 @@ async function copySavedView() {
   fireEvent.click(screen.getByRole("button", { name: "Actions for My open" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Copy link" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+
   return writeText.mock.calls[0]![0] as string;
 }
 
@@ -278,6 +290,7 @@ describe("off: copied links keep the document's prefix (guard)", () => {
     vi.stubEnv("CORE_SERVE_UNDER_PATHS", "0");
     vi.stubEnv("CORE_APP_BASE_PATH", "");
     const mod = await load();
+
     const view = render(
       inDocument(
         mod,
@@ -288,6 +301,7 @@ describe("off: copied links keep the document's prefix (guard)", () => {
         />,
       ),
     );
+
     expect(await copyContribution()).toBe(
       `${window.location.origin}/${TA}~finance/contributions/donation-1`,
     );

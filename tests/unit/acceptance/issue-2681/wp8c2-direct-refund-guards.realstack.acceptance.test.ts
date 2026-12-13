@@ -38,10 +38,13 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 
 const REQUEST_REFUND =
   "SELECT public.request_gift_refund($1,$2,$3,$4,$5,true) AS r";
+
 const APPLY_ITEM =
   "SELECT public.apply_posted_gift_item($1,$2,'refund',$3::jsonb,$4,$5,true) AS r";
+
 const SET_POLICY =
   "SELECT public.set_contribution_approval_policy($1,'{}','{}',$2,true) AS r";
+
 const READ_PAGE =
   "SELECT public.run_local_giving_reconciliation($1::uuid) AS page";
 
@@ -61,36 +64,46 @@ describe.skipIf(!ADMIN_URL)(
         "UPDATE public.legal_entities SET tax_id='99-0011223' WHERE id=$1",
         [A.entity],
       );
+
       const intake = await giftIntake(db, A, {
         lines: [{ amount: 6000 }, { amount: 4000 }],
       });
+
       const { pi } = await pay(db, intake);
       const stage = (await giftOf(db, intake.donationId))!;
+
       const revision = (
         await db.query(
           "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
           [stage.id],
         )
       ).rows[0].rev as string;
+
       const approved = await asCaller(
         db,
         admin,
         "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS r",
         [A.tenant, stage.id, revision, randomUUID(), "Post the refund fixture"],
       );
+
       expect(approved.ok, approved.message).toBe(true);
+
       const gift = (approved.rows[0]!.r as { posted_gift_id: string })
         .posted_gift_id;
+
       await db.query(
         "INSERT INTO private.staff_refund_activation(tenant_id) VALUES ($1)",
         [A.tenant],
       );
+
       return { A, admin, finance, intake, pi, gift };
     }
+
     type Posted = Awaited<ReturnType<typeof posted>>;
 
     async function capabilities(who: Staff) {
       await role(db, null);
+
       return (
         await db.query("SELECT authz.assignment_capabilities($1) AS caps", [
           who.assignment,
@@ -100,6 +113,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function refundWrites(f: Posted) {
       await role(db, null);
+
       return (
         await db.query(
           `SELECT
@@ -132,13 +146,16 @@ describe.skipIf(!ADMIN_URL)(
 
     async function applyRefundItem(who: Staff, f: Posted, cents: number) {
       await role(db, null);
+
       const revision = (
         await db.query(
           "SELECT revision FROM private.posted_gift_revision_state WHERE tenant_id=$1 AND posted_gift_id=$2",
           [f.A.tenant, f.gift],
         )
       ).rows[0]?.revision as number;
+
       expect(revision).toEqual(expect.any(Number));
+
       return asCaller(db, who, APPLY_ITEM, [
         f.gift,
         randomUUID(),
@@ -155,6 +172,7 @@ describe.skipIf(!ADMIN_URL)(
       const result = await attempt(db, sql, args);
       await role(db, null);
       expect(result.ok, result.message).toBe(true);
+
       return result.rows[0]!.r as Record<string, unknown>;
     }
 
@@ -176,15 +194,18 @@ describe.skipIf(!ADMIN_URL)(
           },
         }),
       });
+
       const claimed = await claimEvent(db, e.id);
       await machine("SELECT public.defer_payment_event($1,$2) AS r", [
         e.id,
         claimed.attempt,
       ]);
+
       const job = await machine(
         "SELECT public.claim_deferred_dispute($1) AS r",
         [e.id],
       );
+
       return machine("SELECT public.reduce_deferred_dispute($1,$2) AS r", [
         e.id,
         job.attempt,
@@ -193,6 +214,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function openDisputes(f: Posted) {
       await role(db, null);
+
       return (
         await db.query(
           "SELECT count(*)::int AS n FROM public.gift_disputes WHERE tenant_id=$1 AND donation_id=$2 AND status='open'",
@@ -252,6 +274,7 @@ describe.skipIf(!ADMIN_URL)(
           expect(await capabilities(f.admin)).toContain(
             "contributions.run_refunds",
           );
+
           if (mode) expect((await setPolicy(f.admin, mode)).ok).toBe(true);
           await role(db, null);
           expect(
@@ -319,6 +342,7 @@ describe.skipIf(!ADMIN_URL)(
     let fx: Fixture;
     let finance: Staff;
     let admin: Staff;
+
     const ids = {} as Record<
       "planted" | "afterAbandon" | "staged" | "posted",
       string
@@ -344,6 +368,7 @@ describe.skipIf(!ADMIN_URL)(
         ]),
       );
       const digest: Record<string, string> = {};
+
       for (const table of [...tables, "public.tenants"]) {
         const row = (
           await db.query(
@@ -353,9 +378,12 @@ describe.skipIf(!ADMIN_URL)(
             [tenant],
           )
         ).rows[0];
+
         digest[table] = `${row.n}:${row.d}`;
       }
+
       expect(digest["public.posted_gifts"]).toMatch(/^1:/);
+
       return digest;
     }
 
@@ -384,12 +412,14 @@ describe.skipIf(!ADMIN_URL)(
       await db.query(
         "SELECT set_config('request.jwt.claims', '', true), set_config('request.headers', '', true), set_config('app.current_tenant_id', '', true)",
       );
+
       return page;
     }
 
     beforeAll(async () => {
       await db.connect();
       await db.query("BEGIN");
+
       try {
         fx = await seedTwoTenants(db);
         const A: Side = fx.A;
@@ -402,10 +432,13 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         const planted = await giftIntake(db, A);
+
         const plantedEvent = await storeEvent(db, A, {
           amount: planted.amount,
         });
+
         await recordReference(db, planted.donationId, plantedEvent.pi);
+
         const observed = await db.query(
           `INSERT INTO public.payment_observations
              (tenant_id, donation_id, event_id, provider_account_ref, livemode, payment_object_id,
@@ -420,6 +453,7 @@ describe.skipIf(!ADMIN_URL)(
             planted.amount,
           ],
         );
+
         expect(observed.rowCount).toBe(1);
         ids.planted = planted.donationId;
 
@@ -431,10 +465,12 @@ describe.skipIf(!ADMIN_URL)(
           "UPDATE public.donations SET status='abandoned', abandoned_by='staff' WHERE id=$1",
           [late.donationId],
         );
+
         const lateEvent = await storeEvent(db, A, {
           pi: latePi,
           amount: late.amount,
         });
+
         expect(await work(db, lateEvent.id)).toMatchObject({
           outcome: "case_opened",
           kind: "paid_after_abandon",
@@ -447,18 +483,21 @@ describe.skipIf(!ADMIN_URL)(
         const postedIntake = await giftIntake(db, A);
         await pay(db, postedIntake);
         const stage = (await giftOf(db, postedIntake.donationId))!;
+
         const revision = (
           await db.query(
             "SELECT updated_at::text AS rev FROM public.staged_gifts WHERE id=$1",
             [stage.id],
           )
         ).rows[0].rev as string;
+
         const approved = await asCaller(
           db,
           admin,
           "SELECT public.approve_and_post_staged_gift($1,$2,$3,$4,$5) AS r",
           [A.tenant, stage.id, revision, randomUUID(), "Post the fixture gift"],
         );
+
         expect(approved.ok, approved.message).toBe(true);
         ids.posted = postedIntake.donationId;
         await db.query("COMMIT");
@@ -475,6 +514,7 @@ describe.skipIf(!ADMIN_URL)(
             tenants: [fx.A.tenant, fx.B.tenant],
             users: [finance, admin].filter(Boolean).map((s) => s.user),
           };
+
           await removeTenantsAndLogins(db, made);
           expect(await leftovers(db, made)).toEqual({});
         }
@@ -490,6 +530,7 @@ describe.skipIf(!ADMIN_URL)(
           finance.user,
           fx.A.tenant,
         );
+
         const before = await moneyDigest(fx.A.tenant);
         const page = await readPageSignedIn(finance, session);
         expect(page.ok, page.message).toBe(true);

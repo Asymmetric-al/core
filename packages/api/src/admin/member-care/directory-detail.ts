@@ -8,6 +8,7 @@ export const GET = withOperation<{ params: Promise<{ id: string }> }>(
   async ({ auth, sessionClient }, context) => {
     const resolved = context ? await context.params : undefined;
     const id = resolved?.id;
+
     if (!id) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }

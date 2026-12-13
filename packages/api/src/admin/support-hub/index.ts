@@ -5,7 +5,9 @@ export {
   readJsonBody,
   toApiErrorResponse,
 } from "./route-helpers";
+
 export type { SupportHubContext } from "./route-helpers";
+
 export {
   SupportHubForbiddenError,
   createSupportOwnershipService,
@@ -14,6 +16,7 @@ export {
 } from "./ownership";
 
 export { supportHubAdapter, __resetInMemorySupportHubStore } from "./adapter";
+
 export type {
   SupportHubAdapter,
   AddPrivateNoteInput,
@@ -40,10 +43,13 @@ export type {
 } from "./adapter";
 
 export * from "./reads/conversations";
+
 export * from "./reads/registry";
 
 export * from "./mutations/conversations";
+
 export * from "./mutations/registry";
+
 export * from "./mutations/run-macro";
 
 export {

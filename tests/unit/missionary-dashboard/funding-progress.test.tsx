@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FundingProgress } from "../../../packages/missionary/components/funding-progress";
 
 afterEach(cleanup);
+
 describe("funding progress presentation", () => {
   it("formats checked minor units and compares matching known currencies", () => {
     render(
@@ -19,9 +20,11 @@ describe("funding progress presentation", () => {
     expect(screen.getByText("$7,500.00", { exact: true })).toBeTruthy();
     expect(screen.getByText("of $5,000.00", { exact: true })).toBeTruthy();
     expect(screen.getByText("$0.00", { exact: true })).toBeTruthy();
+
     const progress = screen.getByRole("progressbar", {
       name: "Monthly support funded",
     });
+
     expect(progress.getAttribute("aria-valuenow")).toBe("100");
     expect(screen.queryByText("+12%")).toBeNull();
   });

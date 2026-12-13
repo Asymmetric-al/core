@@ -47,6 +47,7 @@ function shouldRequireReasonFromSettings(input: {
   userPreferences?: ContributionOperationUserPreferences;
 }) {
   const { riskLevel, organizationSettings, userPreferences } = input;
+
   if (riskLevel === "high") {
     return true;
   }
@@ -69,6 +70,7 @@ export function getContributionActionPolicy(input: {
 }): ContributionActionPolicy {
   const riskLevel = getContributionActionRiskLevel(input.actionType);
   const nonSuppressibleReason = riskLevel === "high";
+
   const requiresReason = shouldRequireReasonFromSettings({
     riskLevel,
     organizationSettings: input.organizationSettings,

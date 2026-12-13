@@ -45,6 +45,7 @@ async function readCredentials(
   request: Request,
 ): Promise<{ email: string; password: string } | ApiHttpError> {
   let body: unknown;
+
   try {
     body = await ensureJsonBody(request);
   } catch (error) {
@@ -52,11 +53,14 @@ async function readCredentials(
       ? error
       : new ApiHttpError(400, "Invalid JSON body");
   }
+
   const fields = (body ?? {}) as { email?: unknown; password?: unknown };
   const email = readEmail(fields.email);
   const password = readPassword(fields.password);
+
   if (!email || !password)
     return new ApiHttpError(400, "Enter your email and password.");
+
   return { email, password };
 }
 
@@ -73,8 +77,10 @@ async function settle(
 
 export async function POST(request: Request) {
   const refusal = refuseUnlessCoreName(request);
+
   if (refusal) return refusal;
   const credentials = await readCredentials(request);
+
   if (credentials instanceof ApiHttpError)
     return noStoreJson(
       { ok: false, code: "SIGN_IN_INVALID", error: credentials.message },
@@ -84,38 +90,49 @@ export async function POST(request: Request) {
   if (!ASCII_ADDRESS.test(credentials.email)) return refused();
 
   const address = signInClientAddress(request);
+
   if (!address) return unavailable();
   const key = { account: signInAccountKey(credentials.email), address };
 
   let reservation: SignInReservation | null;
+
   try {
     reservation = await takeSignInAttempt(key);
   } catch {
     console.error("[auth] Core's sign-in limits are unavailable.");
+
     return unavailable();
   }
+
   if (!reservation) return refused();
 
   let error: { status?: number; name?: string } | null;
+
   try {
     const supabase = await createClient(null, {
       fetch: visitorForwardingFetch(visitorAddress(request)),
     });
+
     ({ error } = await supabase.auth.signInWithPassword(credentials));
   } catch {
     await settle(reservation, "provider_failed");
+
     return unavailable();
   }
 
   if (error) {
     if (!providerUnavailable(error)) {
       await settle(reservation, "refused");
+
       return refused();
     }
+
     await settle(reservation, "provider_failed");
+
     return unavailable();
   }
 
   await settle(reservation, "accepted");
+
   return markSharedOriginSessionChange(noStoreJson({ ok: true }));
 }

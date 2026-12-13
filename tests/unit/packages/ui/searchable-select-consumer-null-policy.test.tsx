@@ -43,6 +43,7 @@ vi.mock(
   "@asym/ui/components/shadcn/searchable-select",
   async (importOriginal) => {
     const actual = await importOriginal<typeof SearchableModule>();
+
     return {
       ...actual,
       SearchableSelect: (
@@ -59,6 +60,7 @@ vi.mock(
             trigger: undefined,
           }),
         );
+
         return <actual.SearchableSelect {...props} />;
       },
     };
@@ -69,7 +71,9 @@ const agents = [
   { id: "agent-1", name: "Ada" },
   { id: "agent-2", name: "Grace" },
 ];
+
 const timestamp = "2026-09-23T00:00:00Z";
+
 const preferences: SupportNotificationPreferences[] = agents.map((agent) => ({
   id: `preferences-${agent.id}`,
   tenantId: "tenant-1",
@@ -83,6 +87,7 @@ const preferences: SupportNotificationPreferences[] = agents.map((agent) => ({
   createdAt: timestamp,
   updatedAt: timestamp,
 }));
+
 const settings: SupportInboxSettings = {
   id: "settings-1",
   tenantId: "tenant-1",
@@ -96,6 +101,7 @@ const settings: SupportInboxSettings = {
   createdAt: timestamp,
   updatedAt: timestamp,
 };
+
 const signature: SupportSignature = {
   id: "signature-1",
   tenantId: "tenant-1",
@@ -107,6 +113,7 @@ const signature: SupportSignature = {
   createdAt: timestamp,
   updatedAt: timestamp,
 };
+
 const policy: SupportSlaPolicy = {
   id: "policy-1",
   tenantId: "tenant-1",
@@ -120,16 +127,19 @@ const policy: SupportSlaPolicy = {
   createdAt: timestamp,
   updatedAt: timestamp,
 };
+
 const hours = [{ id: "hours-1", name: "Weekdays" }];
 
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-agents",
   () => ({ useSupportAgents: () => ({ data: agentRows.current }) }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/lib/current-agent",
   () => ({ useCurrentSupportAgentId: () => "agent-2" }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-notification-preferences",
   () => ({
@@ -144,6 +154,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-inbox-settings",
   () => ({
@@ -153,10 +164,12 @@ vi.mock(
     useSupportBusinessHours: () => ({ data: hours }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-signatures",
   () => ({ useSupportSignatures: () => ({ data: [signature] }) }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -178,6 +191,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/mission-control/locations/hooks/use-locations",
   () => ({
@@ -194,10 +208,12 @@ vi.mock(
 beforeEach(() => {
   emitNull.clear();
   agentRows.current = agents;
+
   for (const save of Object.values(saves)) {
     save.mockReset();
     save.mockResolvedValue(undefined);
   }
+
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -208,21 +224,25 @@ beforeEach(() => {
   );
   Element.prototype.scrollIntoView ??= () => {};
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
+
 function emitImplicitNull(label: string) {
   const emit = emitNull.get(label);
   expect(emit).toBeDefined();
   act(() => emit?.());
 }
+
 async function choose(label: string, option: string) {
   fireEvent.click(screen.getByRole("combobox", { name: label, exact: true }));
   fireEvent.click(
     await screen.findByRole("option", { name: option, exact: true }),
   );
 }
+
 function saveChanges() {
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 }

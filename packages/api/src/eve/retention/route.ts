@@ -49,7 +49,9 @@ export const POST = withOperation(
       const mutation = mutateEveRetentionSchema.parse(
         await ensureJsonBody(request),
       );
+
       let result: unknown;
+
       switch (mutation.action) {
         case "store_artifact": {
           result = await storeEveReplayArtifact({
@@ -67,6 +69,7 @@ export const POST = withOperation(
           });
           break;
         }
+
         case "download_artifact":
           result = await createEveReplayDownload({
             auth,
@@ -88,17 +91,20 @@ export const POST = withOperation(
           };
           break;
         }
+
         case "clear_hold": {
           await clearEveRetentionHold({
             holdId: mutation.holdId,
             reason: mutation.reason,
             sessionClient,
           });
+
           return NextResponse.json({
             result: { cleared: true },
             requestId,
           } satisfies EveRetentionClearAnswer);
         }
+
         case "run_expiry": {
           const run = await runEveRetentionExpiry({
             auth,
@@ -111,6 +117,7 @@ export const POST = withOperation(
               }),
             ...mutation,
           });
+
           if (run.failedSteps.length > 0)
             return NextResponse.json(
               {
@@ -120,12 +127,14 @@ export const POST = withOperation(
               } satisfies EveRetentionIncompleteRunAnswer,
               { status: 500 },
             );
+
           return NextResponse.json({
             result: run,
             requestId,
           } satisfies EveRetentionExpiryAnswer);
         }
       }
+
       return NextResponse.json({ result, requestId });
     } catch (error) {
       return toErrorResponse(

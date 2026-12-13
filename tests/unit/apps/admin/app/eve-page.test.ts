@@ -155,6 +155,7 @@ describe("Eve operations page gate", () => {
       const actual = await vi.importActual<typeof OperatorMfaModule>(
         "@asym/auth/operator-mfa",
       );
+
       mocks.confirmOperatorSession.mockImplementation(
         actual.confirmOperatorSession,
       );
@@ -181,6 +182,7 @@ describe("Eve operations page gate", () => {
     const actual = await vi.importActual<typeof OperatorMfaModule>(
       "@asym/auth/operator-mfa",
     );
+
     mocks.confirmOperatorSession.mockImplementation(
       actual.confirmOperatorSession,
     );
@@ -208,6 +210,7 @@ describe("Eve operations page gate", () => {
     const actual = await vi.importActual<typeof OperatorMfaModule>(
       "@asym/auth/operator-mfa",
     );
+
     mocks.confirmOperatorSession.mockImplementation(
       actual.confirmOperatorSession,
     );
@@ -230,6 +233,7 @@ describe("Eve operations page gate", () => {
     const actual = await vi.importActual<typeof OperatorMfaModule>(
       "@asym/auth/operator-mfa",
     );
+
     mocks.confirmOperatorSession.mockImplementation(
       actual.confirmOperatorSession,
     );

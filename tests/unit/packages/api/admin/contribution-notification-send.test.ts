@@ -22,7 +22,9 @@ function mailGateway(consent: Record<string, unknown> = allowedConsent) {
     logs: [] as Record<string, unknown>[],
     gift: () => undefined,
   };
+
   const evaluateConsent = vi.fn().mockResolvedValue(consent);
+
   return {
     world,
     evaluateConsent,
@@ -31,8 +33,10 @@ function mailGateway(consent: Record<string, unknown> = allowedConsent) {
         rpc: async (name: string, args: Record<string, unknown>) => {
           if (name === "record_mail_suppression_audit") {
             suppressionAuditMock(args);
+
             return { data: "audit-1", error: null };
           }
+
           return (
             (await mailRpc(world, name, args)) ?? {
               data: null,
@@ -96,12 +100,15 @@ describe("sendContributionCorrectionNotification", () => {
     "blocks a forged %s before delivery",
     async (key) => {
       const gateway = mailGateway();
+
       const sendEmail = vi
         .fn()
         .mockResolvedValue({ success: true, messageId: "recording" });
+
       const logNotificationEvent = vi
         .fn()
         .mockResolvedValue({ eventId: "event_1" });
+
       const result = await sendContributionCorrectionNotification({
         ...baseInput,
         template: activeRefundTemplate,
@@ -112,6 +119,7 @@ describe("sendContributionCorrectionNotification", () => {
         },
         dependencies: { sendEmail, logNotificationEvent, mail: gateway.mail },
       });
+
       expect(result.decision).toBe("blocked");
       expect(sendEmail).not.toHaveBeenCalled();
       expect(gateway.world.logs).toHaveLength(0);
@@ -127,12 +135,14 @@ describe("sendContributionCorrectionNotification", () => {
     const sendEmail = vi.fn();
     const createFollowUpTask = vi.fn().mockResolvedValue(["task_1"]);
     const gateway = mailGateway();
+
     const result = await sendContributionCorrectionNotification({
       ...baseInput,
       template: activeRefundTemplate,
       settings: connectedSettings,
       dependencies: { sendEmail, createFollowUpTask, mail: gateway.mail },
     });
+
     expect(result).toMatchObject({
       decision: "blocked",
       taskIds: ["task_1"],
@@ -149,9 +159,11 @@ describe("sendContributionCorrectionNotification", () => {
       correlationId: "corr_1",
       retryCount: 0,
     });
+
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
+
     const gateway = mailGateway();
 
     const result = await sendContributionCorrectionNotification({
@@ -230,9 +242,11 @@ describe("sendContributionCorrectionNotification", () => {
 
   it("blocks invalid templates, audits the failure, and creates follow-up task intent", async () => {
     const sendEmail = vi.fn();
+
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
+
     const createFollowUpTask = vi.fn().mockResolvedValue(["task_1", "task_2"]);
     const recordNotificationTaskIds = vi.fn();
 
@@ -288,6 +302,7 @@ describe("sendContributionCorrectionNotification", () => {
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1", taskIds: ["task_existing"] });
+
     const createFollowUpTask = vi.fn();
 
     const result = await sendContributionCorrectionNotification({
@@ -313,6 +328,7 @@ describe("sendContributionCorrectionNotification", () => {
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
+
     const createFollowUpTask = vi.fn().mockResolvedValue(["task_1"]);
 
     const result = await sendContributionCorrectionNotification({
@@ -351,9 +367,11 @@ describe("sendContributionCorrectionNotification", () => {
 
   it("audits provider exceptions and creates a follow-up task", async () => {
     const sendEmail = vi.fn().mockRejectedValue(new Error("resend timeout"));
+
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
+
     const createFollowUpTask = vi.fn().mockResolvedValue(["task_1"]);
     const gateway = mailGateway();
 
@@ -402,6 +420,7 @@ describe("sendContributionCorrectionNotification", () => {
 
   it("AL-2681 P3: without the mail gateway a notice is blocked and nothing is sent", async () => {
     const sendEmail = vi.fn();
+
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
@@ -425,9 +444,11 @@ describe("sendContributionCorrectionNotification", () => {
 
   it("AL-2681 P3: a notice that names no donor is blocked and nothing is sent", async () => {
     const sendEmail = vi.fn();
+
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
+
     const gateway = mailGateway();
 
     const result = await sendContributionCorrectionNotification({
@@ -464,6 +485,7 @@ describe("sendContributionCorrectionNotification", () => {
 
   it("does not auto-send always-ask notifications without a staff decision", async () => {
     const sendEmail = vi.fn();
+
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
@@ -510,10 +532,13 @@ describe("sendContributionCorrectionNotification", () => {
 
   it("suppresses the notice, audits it, and raises a follow-up task when consent forbids", async () => {
     const sendEmail = vi.fn();
+
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
+
     const createFollowUpTask = vi.fn().mockResolvedValue(["task_1"]);
+
     const gateway = mailGateway({
       ...allowedConsent,
       allowed: false,
@@ -580,9 +605,11 @@ describe("sendContributionCorrectionNotification", () => {
       correlationId: "corr_1",
       retryCount: 0,
     });
+
     const logNotificationEvent = vi
       .fn()
       .mockResolvedValue({ eventId: "event_1" });
+
     const gateway = mailGateway();
 
     const result = await sendContributionCorrectionNotification({

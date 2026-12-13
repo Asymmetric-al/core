@@ -89,6 +89,7 @@ function categoryLabel(category: string) {
 
 function PostPhoto({ src, alt }: { src: string; alt: string }) {
   const [failed, setFailed] = useState(false);
+
   return (
     <div className="relative aspect-video overflow-hidden rounded-xl border border-border bg-muted">
       {failed ? (
@@ -111,9 +112,12 @@ function PostPhoto({ src, alt }: { src: string; alt: string }) {
 /** Every photo in an update: one stands alone, several become a carousel. */
 function PostPhotos({ post }: { post: Post }) {
   const photos = post.images ?? [];
+
   if (photos.length === 0) return null;
   const alt = post.title?.trim() || "Photo from this update";
+
   if (photos.length === 1) return <PostPhoto src={photos[0]!} alt={alt} />;
+
   return (
     <Carousel
       aria-label={`Photos from ${post.title?.trim() || post.workerName}`}
@@ -150,6 +154,7 @@ function PostCard({ post }: { post: Post }) {
   const titleId = useId();
   const authorId = useId();
   const metaId = useId();
+
   return (
     <motion.article
       id={updateAnchor(post.id)}
@@ -258,13 +263,17 @@ const CHIP_REVEAL_INSET = 24;
  */
 function revealFocusedChip(event: React.FocusEvent<HTMLElement>) {
   const chip = event.target;
+
   const rail = event.currentTarget.querySelector<HTMLElement>(
     '[data-slot="scroll-area-viewport"]',
   );
+
   if (!rail || !(chip instanceof HTMLElement) || chip === rail) return;
+
   if (!chip.matches(":focus-visible")) return;
   const railBounds = rail.getBoundingClientRect();
   const chipBounds = chip.getBoundingClientRect();
+
   if (chipBounds.right > railBounds.right - CHIP_REVEAL_INSET) {
     rail.scrollLeft += chipBounds.right - railBounds.right + CHIP_REVEAL_INSET;
   } else if (chipBounds.left < railBounds.left + CHIP_REVEAL_INSET) {
@@ -291,6 +300,7 @@ function FeedFilters({
   onAuthorChange: (value: string) => void;
 }) {
   if (categories.length < 2 && authors.length < 2) return null;
+
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
       {categories.length >= 2 ? (
@@ -310,6 +320,7 @@ function FeedFilters({
             // Pressing the chosen type sends an empty list; one type stays on.
             onValueChange={(next) => {
               const value = next[0];
+
               if (value) onCategoryChange(value);
             }}
             className="flex w-max gap-2 p-1"
@@ -366,17 +377,20 @@ function FeedFilters({
 
 export default function DonorFeedPage() {
   const [category, setCategory] = useState(ALL);
+
   // The chosen missionary keeps their name, for when a refresh takes their
   // updates out of the loaded pages.
   const [author, setAuthor] = useState<{ id: string; name: string } | null>(
     null,
   );
+
   const feedQuery = useDonorFeedPostPages();
 
   const posts = useMemo<Post[]>(
     () => (feedQuery.data ?? []).map(toFeedPost),
     [feedQuery.data],
   );
+
   // Filters come from the updates themselves, so only a choice that a
   // refresh has emptied can match nothing.
   // The chosen type stays on offer, so its chip stays pressed after a
@@ -391,11 +405,15 @@ export default function DonorFeedPage() {
       ].sort() as string[],
     [posts, category],
   );
+
   const authors = useMemo(() => {
     const byId = new Map<string, string>();
+
     for (const post of posts) byId.set(post.workerId, post.workerName);
+
     // The chosen missionary stays on offer, so the filter still names them.
     if (author && !byId.has(author.id)) byId.set(author.id, author.name);
+
     return [...byId.entries()]
       .map(([id, name]) => ({ id, name }))
       .sort((a, b) => a.name.localeCompare(b.name));
@@ -410,12 +428,14 @@ export default function DonorFeedPage() {
       ),
     [posts, category, author],
   );
+
   const filtered = category !== ALL || author !== null;
   // Where focus lands once Load more, Try again or Show all updates is
   // answered; the recovery hook decides which.
   const pageRef = useRef<HTMLDivElement>(null);
   const loadButtonRef = useRef<HTMLButtonElement>(null);
   const showAllRef = useRef<HTMLButtonElement>(null);
+
   const {
     loading,
     loadFailed,
@@ -434,7 +454,9 @@ export default function DonorFeedPage() {
     { feedQuery, posts, filteredPosts },
     { page: pageRef, loadButton: loadButtonRef, showAll: showAllRef },
   );
+
   const matchCount = filteredPosts.length;
+
   // Naming the filters and the loaded total changes the text whenever either
   // does, so the region speaks for two filters with equal counts and for a
   // loaded page that brought no new match.
@@ -444,10 +466,12 @@ export default function DonorFeedPage() {
   ]
     .filter(Boolean)
     .join(", ");
+
   const matchText =
     matchCount === 0
       ? "No updates match"
       : `${matchCount} ${matchCount === 1 ? "update matches" : "updates match"}`;
+
   const filterAnnouncement =
     !filtered || loading || loadFailed
       ? ""
@@ -458,8 +482,10 @@ export default function DonorFeedPage() {
   useEffect(() => {
     if (openedLinkedUpdate.current || posts.length === 0) return;
     const id = window.location.hash.slice(1);
+
     if (!id.startsWith(updateAnchor(""))) return;
     const target = document.getElementById(id);
+
     if (!target) return;
     openedLinkedUpdate.current = true;
     target.scrollIntoView({ block: "start" });

@@ -87,6 +87,7 @@ describe.skipIf(!ADMIN_URL)(
               ($2::uuid, 'WP6 Tenant B', 'wp6-b-' || $2::uuid::text, 'active')`,
         [id.TA, id.TB],
       );
+
       const users = [
         id.UStaffA,
         id.UStaffB,
@@ -97,6 +98,7 @@ describe.skipIf(!ADMIN_URL)(
         id.UDonorA,
         id.UMissionaryA,
       ];
+
       await db.query(
         `insert into auth.users (id)
        select unnest($1::uuid[])`,
@@ -144,6 +146,7 @@ describe.skipIf(!ADMIN_URL)(
           id.UMissionaryA,
         ],
       );
+
       const variantsA = JSON.stringify({
         w320: {
           key: `${id.TA}/${sampleHashA}-w320`,
@@ -153,6 +156,7 @@ describe.skipIf(!ADMIN_URL)(
           mime_type: "image/jpeg",
         },
       });
+
       const variantsB = JSON.stringify({
         w320: {
           key: `${id.TB}/${sampleHashB}-w320`,
@@ -162,6 +166,7 @@ describe.skipIf(!ADMIN_URL)(
           mime_type: "image/jpeg",
         },
       });
+
       await db.query(
         `insert into public.media_assets (
          id, tenant_id, status, declared_byte_size, declared_mime_type,
@@ -195,6 +200,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function inTx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await seedFixture();
         await fn();
@@ -212,12 +218,15 @@ describe.skipIf(!ADMIN_URL)(
     ): Promise<QueryOutcome> {
       await db.query("savepoint wp6_sp");
       let succeeded = false;
+
       try {
         const sessionId = await fixtureSessionId(db, role, caller.sub);
         await db.query(`set local role ${role}`);
+
         const claims = caller.sub
           ? JSON.stringify({ session_id: sessionId, sub: caller.sub, role })
           : "";
+
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
                 set_config('request.jwt.claim.sub', '', true),
@@ -226,6 +235,7 @@ describe.skipIf(!ADMIN_URL)(
         );
         const res = await db.query(sql, params);
         succeeded = true;
+
         return {
           rows: res.rows as Record<string, unknown>[],
           code: null,
@@ -233,6 +243,7 @@ describe.skipIf(!ADMIN_URL)(
         };
       } catch (error) {
         const err = error as { code?: string; message?: string };
+
         return {
           rows: [],
           code: err.code ?? "?",
@@ -260,6 +271,7 @@ describe.skipIf(!ADMIN_URL)(
          join pg_namespace n on n.oid = c.relnamespace
         where n.nspname = 'public' and c.relname = 'media_assets'`,
       );
+
       expect(tableInfo.rows).toEqual([
         {
           relrowsecurity: true,
@@ -274,6 +286,7 @@ describe.skipIf(!ADMIN_URL)(
          to_regprocedure('public.claim_media_content_purge(uuid,uuid,text,uuid,integer)') as claim_fn,
          to_regprocedure('public.release_media_content_purge(uuid,text,uuid)') as release_fn`,
       );
+
       expect(removedPurgeObjects.rows[0]).toEqual({
         claims_table: "media_purge_claims",
         claim_fn: null,
@@ -290,11 +303,13 @@ describe.skipIf(!ADMIN_URL)(
           and con.contype = 'f'
           and con.confrelid = 'public.tenants'::regclass`,
       );
+
       expect(fkInfo.rows).toEqual([{ confdeltype: "r" }]);
 
       const indexDefs = await db.query(
         `select indexname, indexdef from pg_indexes where schemaname = 'public' and tablename = 'media_assets'`,
       );
+
       const defs = indexDefs.rows.map((r) => String(r.indexdef));
       const indexNames = indexDefs.rows.map((r) => String(r.indexname));
       expect(defs.some((d) => /UNIQUE INDEX.*\(tenant_id, id\)/.test(d))).toBe(
@@ -324,6 +339,7 @@ describe.skipIf(!ADMIN_URL)(
          has_table_privilege('service_role', 'public.media_assets', 'UPDATE') as svc_upd,
          has_table_privilege('service_role', 'public.media_assets', 'DELETE') as svc_del`,
       );
+
       expect(grants.rows[0]).toEqual({
         auth_sel: true,
         auth_ins: false,
@@ -350,6 +366,7 @@ describe.skipIf(!ADMIN_URL)(
         "height",
         "updated_at",
       ];
+
       const forbiddenServiceUpdateColumns = [
         "id",
         "tenant_id",
@@ -360,20 +377,24 @@ describe.skipIf(!ADMIN_URL)(
         "deleted_at",
         "purge_after",
       ];
+
       for (const column of allowedServiceUpdateColumns) {
         const colPriv = await db.query(
           `select has_column_privilege('service_role', 'public.media_assets', $1, 'UPDATE') as upd`,
           [column],
         );
+
         expect(colPriv.rows[0], `service_role UPDATE on ${column}`).toEqual({
           upd: true,
         });
       }
+
       for (const column of forbiddenServiceUpdateColumns) {
         const colPriv = await db.query(
           `select has_column_privilege('service_role', 'public.media_assets', $1, 'UPDATE') as upd`,
           [column],
         );
+
         expect(colPriv.rows[0], `service_role UPDATE on ${column}`).toEqual({
           upd: false,
         });
@@ -388,6 +409,7 @@ describe.skipIf(!ADMIN_URL)(
         "height",
         "mime_type",
       ];
+
       for (const column of forbiddenGuardColumns) {
         const colPriv = await db.query(
           `select
@@ -395,6 +417,7 @@ describe.skipIf(!ADMIN_URL)(
            has_column_privilege('tenant_guard', 'public.media_assets', $1, 'UPDATE') as upd`,
           [column],
         );
+
         expect(colPriv.rows[0], `tenant_guard write on ${column}`).toEqual({
           ins: false,
           upd: false,
@@ -402,9 +425,11 @@ describe.skipIf(!ADMIN_URL)(
       }
 
       const manifest = loadManifest();
+
       const mediaColumns = Object.keys(
         manifest.record_types.media_assets ?? {},
       );
+
       expect(mediaColumns).toHaveLength(25);
       expect(mediaColumns).toContain("care_purpose");
       expect(manifest.record_types.media_purge_claims).toBeDefined();
@@ -415,12 +440,15 @@ describe.skipIf(!ADMIN_URL)(
         where record_type = 'media_assets' and tenant_id is null
         order by field_key, surface`,
       );
+
       expect(policyRows.rows).toHaveLength(mediaColumns.length * 5);
 
       const careRows = policyRows.rows.filter(
         (row) => row.field_key === "care_purpose",
       );
+
       expect(careRows).toHaveLength(5);
+
       for (const row of careRows)
         expect(row).toMatchObject({
           sensitivity_category: "care",
@@ -428,10 +456,13 @@ describe.skipIf(!ADMIN_URL)(
           editable: false,
           exportable: false,
         });
+
       const statusRows = policyRows.rows.filter(
         (r) => r.field_key === "status",
       );
+
       expect(statusRows).toHaveLength(5);
+
       for (const row of statusRows) {
         expect(row.sensitivity_category).toBe("care");
         expect(row.visible).toBe(row.surface === "mission_control");
@@ -444,6 +475,7 @@ describe.skipIf(!ADMIN_URL)(
          from public.field_policies
         where record_type = 'media_purge_claims' and tenant_id is null`,
       );
+
       expect(claimPolicyRows.rows).toHaveLength(
         Object.keys(manifest.record_types.media_purge_claims ?? {}).length * 5,
       );
@@ -458,12 +490,14 @@ describe.skipIf(!ADMIN_URL)(
           [id.assetUploadingA, id.TA],
           { keepWrite: true },
         );
+
         expect(
           allowConfirmUploading.code,
           allowConfirmUploading.message,
         ).toBeNull();
 
         const hashC = "c".repeat(64);
+
         const allowDeclare = await queryAs(
           "service_role",
           {},
@@ -485,6 +519,7 @@ describe.skipIf(!ADMIN_URL)(
           ],
           { keepWrite: true },
         );
+
         expect(allowDeclare.code, allowDeclare.message).toBeNull();
         expect((allowDeclare.rows[0]!.res as { outcome: string }).outcome).toBe(
           "declared",
@@ -497,6 +532,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.assetUploadingA, hashC],
           { keepWrite: true },
         );
+
         expect(allowPublish.code, allowPublish.message).toBeNull();
         expect((allowPublish.rows[0]!.res as { outcome: string }).outcome).toBe(
           "published",
@@ -544,6 +580,7 @@ describe.skipIf(!ADMIN_URL)(
             [id.assetReadyA],
           ],
         ];
+
         for (const [col, sql, params] of forbiddenStatements) {
           const denied = await queryAs("service_role", {}, sql, params);
           expect(denied.code, `service_role UPDATE ${col}`).toBe("42501");
@@ -557,6 +594,7 @@ describe.skipIf(!ADMIN_URL)(
          from storage.buckets
         where id = 'cms-media'`,
       );
+
       expect(bucket.rows).toHaveLength(1);
       expect(bucket.rows[0]).toMatchObject({
         id: "cms-media",
@@ -575,6 +613,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
         "utf8",
       );
+
       const doBlockMatch = /DO \$\$[\s\S]*?END \$\$;/m.exec(migrationSql);
       expect(doBlockMatch).not.toBeNull();
       const postAssertBlock = doBlockMatch![0];
@@ -611,6 +650,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           )`,
       );
+
       expect(effectivePolicies.rows).toEqual([]);
 
       for (const [label, policySql] of [
@@ -624,14 +664,17 @@ describe.skipIf(!ADMIN_URL)(
         ],
       ] as const) {
         await db.query("begin");
+
         try {
           await db.query(policySql);
           let caught: unknown = null;
+
           try {
             await db.query(postAssertBlock);
           } catch (error) {
             caught = error;
           }
+
           expect(caught, label).not.toBeNull();
           expect(String((caught as Error).message), label).toMatch(
             /cms-media|storage\.objects/i,
@@ -648,10 +691,12 @@ describe.skipIf(!ADMIN_URL)(
           sub: id.UStaffA,
           headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
         };
+
         const staffB = {
           sub: id.UStaffB,
           headers: { "x-asym-tenant": id.TB, "x-asym-assignment": id.mStaffB },
         };
+
         const donorA = {
           sub: id.UDonorA,
           headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mDonorA },
@@ -662,6 +707,7 @@ describe.skipIf(!ADMIN_URL)(
           staffA,
           `select id from public.media_assets order by id`,
         );
+
         expect(readA.code, readA.message).toBeNull();
         expect(readA.rows.map((r) => r.id).sort()).toEqual(
           [
@@ -677,6 +723,7 @@ describe.skipIf(!ADMIN_URL)(
           staffB,
           `select id from public.media_assets`,
         );
+
         expect(readB.code, readB.message).toBeNull();
         expect(readB.rows.map((r) => r.id)).toEqual([id.assetReadyB]);
 
@@ -685,6 +732,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: id.UStaffA },
           `select id from public.media_assets`,
         );
+
         expect(readWithoutScope.code, readWithoutScope.message).toBeNull();
         expect(readWithoutScope.rows).toEqual([]);
 
@@ -693,6 +741,7 @@ describe.skipIf(!ADMIN_URL)(
           donorA,
           `select id from public.media_assets`,
         );
+
         expect(readDonor.code, readDonor.message).toBeNull();
         expect(readDonor.rows).toEqual([]);
 
@@ -702,6 +751,7 @@ describe.skipIf(!ADMIN_URL)(
           `update public.media_assets set status = 'ready', master_key = 'forged' where id = $1`,
           [id.assetUploadingA],
         );
+
         expect(forgedUpdate.code).toBe("42501");
 
         const forgedInsert = await queryAs(
@@ -711,6 +761,7 @@ describe.skipIf(!ADMIN_URL)(
          values ($1, 'uploading', 100, 'image/jpeg')`,
           [id.TA],
         );
+
         expect(forgedInsert.code).toBe("42501");
 
         const forgedDelete = await queryAs(
@@ -719,6 +770,7 @@ describe.skipIf(!ADMIN_URL)(
           `delete from public.media_assets where id = $1`,
           [id.assetReadyA],
         );
+
         expect(forgedDelete.code).toBe("42501");
 
         const anonRead = await queryAs(
@@ -726,6 +778,7 @@ describe.skipIf(!ADMIN_URL)(
           {},
           `select id from public.media_assets`,
         );
+
         expect(anonRead.code).toBe("42501");
       });
     });
@@ -744,6 +797,7 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, 1024, "image/webp"],
           { keepWrite: true },
         );
+
         expect(ok.code, ok.message).toBeNull();
         const payload = ok.rows[0]!.res as Record<string, unknown>;
         expect(payload.tenant_id).toBe(id.TA);
@@ -758,6 +812,7 @@ describe.skipIf(!ADMIN_URL)(
           where id = $1`,
           [payload.asset_id],
         );
+
         expect(stored.rows[0]).toEqual({
           status: "uploading",
           created_by: id.UStaffA,
@@ -791,6 +846,7 @@ describe.skipIf(!ADMIN_URL)(
             `select public.start_media_upload($1, $2, $3)`,
             [id.TA, bytes, mime],
           );
+
           expect(bad.code, `bytes=${bytes} mime=${mime}`).toBe("22023");
         }
 
@@ -800,6 +856,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.start_media_upload($1, $2, $3)`,
           [id.TB, 1024, "image/jpeg"],
         );
+
         expect(crossTenant.code).toBe("42501");
 
         const donorAttempt = await queryAs(
@@ -814,6 +871,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.start_media_upload($1, $2, $3)`,
           [id.TA, 1024, "image/jpeg"],
         );
+
         expect(donorAttempt.code).toBe("42501");
 
         const noSession = await queryAs(
@@ -822,6 +880,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.start_media_upload($1, $2, $3)`,
           [id.TA, 1024, "image/jpeg"],
         );
+
         expect(noSession.code).toBe("42501");
 
         const anonCall = await queryAs(
@@ -830,6 +889,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.start_media_upload($1, $2, $3)`,
           [id.TA, 1024, "image/jpeg"],
         );
+
         expect(anonCall.code).toBe("42501");
 
         const svcCall = await queryAs(
@@ -838,6 +898,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.start_media_upload($1, $2, $3)`,
           [id.TA, 1024, "image/jpeg"],
         );
+
         expect(svcCall.code).toBe("42501");
 
         const countAfter = Number(
@@ -848,6 +909,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0]!.c,
         );
+
         expect(countAfter).toBe(countBefore);
 
         for (const tenantStatus of ["suspended", "closed"] as const) {
@@ -855,12 +917,14 @@ describe.skipIf(!ADMIN_URL)(
             `update public.tenants set status = $1 where id = $2`,
             [tenantStatus, id.TA],
           );
+
           const refused = await queryAs(
             "authenticated",
             staffA,
             `select public.start_media_upload($1, $2, $3)`,
             [id.TA, 1024, "image/jpeg"],
           );
+
           expect(refused.code, `tenant status ${tenantStatus}`).toBe("42501");
         }
       });
@@ -879,6 +943,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.delete_media_asset($1, $2)`,
           [id.TA, id.assetReadyB],
         );
+
         expect(crossId.code).toBe("P0002");
 
         const crossTenant = await queryAs(
@@ -887,12 +952,14 @@ describe.skipIf(!ADMIN_URL)(
           `select public.delete_media_asset($1, $2)`,
           [id.TB, id.assetReadyB],
         );
+
         expect(crossTenant.code).toBe("42501");
 
         const stillReadyB = await db.query(
           `select status, deleted_at from public.media_assets where id = $1`,
           [id.assetReadyB],
         );
+
         expect(stillReadyB.rows[0]).toEqual({
           status: "ready",
           deleted_at: null,
@@ -905,11 +972,14 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA, id.assetReadyA],
           { keepWrite: true },
         );
+
         expect(firstDelete.code, firstDelete.message).toBeNull();
+
         const firstPayload = firstDelete.rows[0]!.res as Record<
           string,
           unknown
         >;
+
         expect(firstPayload.status).toBe("deleted");
         expect(firstPayload.already_deleted).toBe(false);
         expect("staging_queued" in firstPayload).toBe(false);
@@ -921,6 +991,7 @@ describe.skipIf(!ADMIN_URL)(
           where id = $1`,
           [id.assetReadyA],
         );
+
         expect(deletedRow.rows[0]!.status).toBe("deleted");
         expect(Number(deletedRow.rows[0]!.delay_seconds)).toBe(
           EXPECTED_PURGE_DELAY_SECONDS,
@@ -935,11 +1006,14 @@ describe.skipIf(!ADMIN_URL)(
           `select public.delete_media_asset($1, $2) as res`,
           [id.TA, id.assetReadyA],
         );
+
         expect(secondDelete.code, secondDelete.message).toBeNull();
+
         const secondPayload = secondDelete.rows[0]!.res as Record<
           string,
           unknown
         >;
+
         expect(secondPayload.already_deleted).toBe(true);
         expect(secondPayload.deleted_at).toBe(firstPayload.deleted_at);
         expect(secondPayload.purge_after).toBe(firstPayload.purge_after);
@@ -951,11 +1025,14 @@ describe.skipIf(!ADMIN_URL)(
           `select public.delete_media_asset($1, $2) as res`,
           [id.TA, id.assetUploadingA],
         );
+
         expect(uploadDelete.code, uploadDelete.message).toBeNull();
+
         const uploadPayload = uploadDelete.rows[0]!.res as Record<
           string,
           unknown
         >;
+
         expect(uploadPayload.status).toBe("deleted");
         expect(uploadPayload.already_deleted).toBe(false);
         expect("staging_queued" in uploadPayload).toBe(false);
@@ -972,6 +1049,7 @@ describe.skipIf(!ADMIN_URL)(
           `select public.delete_media_asset($1, $2)`,
           [id.TA, id.assetReadyA],
         );
+
         expect(donorDelete.code).toBe("42501");
 
         for (const tenantStatus of ["suspended", "closed"] as const) {
@@ -979,12 +1057,14 @@ describe.skipIf(!ADMIN_URL)(
             `update public.tenants set status = $1 where id = $2`,
             [tenantStatus, id.TA],
           );
+
           const refusedDelete = await queryAs(
             "authenticated",
             staffA,
             `select public.delete_media_asset($1, $2)`,
             [id.TA, id.assetReadyA],
           );
+
           expect(refusedDelete.code, `delete tenant ${tenantStatus}`).toBe(
             "42501",
           );
@@ -998,6 +1078,7 @@ describe.skipIf(!ADMIN_URL)(
           sub: id.UStaffA,
           headers: { "x-asym-tenant": id.TA, "x-asym-assignment": id.mStaffA },
         };
+
         const refusal = async (assetId: string) => {
           const result = await queryAs(
             "authenticated",
@@ -1005,8 +1086,10 @@ describe.skipIf(!ADMIN_URL)(
             `select public.delete_media_asset($1, $2)`,
             [id.TA, assetId],
           );
+
           return { code: result.code, message: result.message };
         };
+
         const foreign = await refusal(id.assetReadyB);
         expect(foreign).toEqual(await refusal(randomUUID()));
         expect(foreign.code).toBe("P0002");
@@ -1029,6 +1112,7 @@ describe.skipIf(!ADMIN_URL)(
       const aCap = randomUUID();
       const aSusp = randomUUID();
       const lockHash = "e".repeat(64);
+
       const lockVariants = JSON.stringify({
         w320: {
           key: `${tMain}/${lockHash}-w320`,
@@ -1050,6 +1134,7 @@ describe.skipIf(!ADMIN_URL)(
         );
 
         await db.query("begin");
+
         try {
           await db.query(
             `insert into public.tenants (id, name, slug, status)
@@ -1128,15 +1213,18 @@ describe.skipIf(!ADMIN_URL)(
         }) => {
           await blocker.query("begin");
           let blockerOpen = true;
+
           try {
             await blocker.query(params.blockerSql, params.blockerArgs);
 
             await caller.query("begin");
+
             const sessionId = await fixtureSessionId(
               caller,
               "authenticated",
               params.userId,
             );
+
             await caller.query("set local role authenticated");
             await caller.query(
               `select set_config('request.jwt.claims', $1, true),
@@ -1156,15 +1244,18 @@ describe.skipIf(!ADMIN_URL)(
             );
 
             let settled = false;
+
             const commandPromise = caller
               .query(params.commandSql, params.commandArgs)
               .then(
                 () => {
                   settled = true;
+
                   return { code: null as string | null, message: "" };
                 },
                 (err: { code?: string; message?: string }) => {
                   settled = true;
+
                   return {
                     code: err.code ?? "?",
                     message: err.message ?? String(err),
@@ -1174,15 +1265,18 @@ describe.skipIf(!ADMIN_URL)(
 
             let waitedOnLock = false;
             const deadline = Date.now() + 1500;
+
             while (!settled && Date.now() < deadline) {
               const waitRes = await db.query(
                 `select wait_event_type from pg_stat_activity where pid = $1`,
                 [callerPid],
               );
+
               if (waitRes.rows[0]?.wait_event_type === "Lock") {
                 waitedOnLock = true;
                 break;
               }
+
               await new Promise((resolve) => setTimeout(resolve, 25));
             }
 
@@ -1190,11 +1284,13 @@ describe.skipIf(!ADMIN_URL)(
             blockerOpen = false;
 
             const outcome = await commandPromise;
+
             if (outcome.code === null) {
               await caller.query("commit");
             } else {
               await caller.query("rollback");
             }
+
             return { waitedOnLock, ...outcome };
           } finally {
             if (blockerOpen) {
@@ -1213,12 +1309,15 @@ describe.skipIf(!ADMIN_URL)(
           commandSql: `select public.delete_media_asset($1, $2)`,
           commandArgs: [tMain, aRevoke],
         });
+
         expect(revokeRace.waitedOnLock, "revoke waited on lock").toBe(true);
         expect(revokeRace.code, revokeRace.message).toBe("42501");
+
         const revokeRow = await db.query(
           `select status, deleted_at from public.media_assets where id = $1`,
           [aRevoke],
         );
+
         expect(revokeRow.rows[0]).toEqual({
           status: "ready",
           deleted_at: null,
@@ -1234,14 +1333,17 @@ describe.skipIf(!ADMIN_URL)(
           commandSql: `select public.delete_media_asset($1, $2)`,
           commandArgs: [tMain, aCap],
         });
+
         expect(capLossRace.waitedOnLock, "capability loss waited on lock").toBe(
           true,
         );
         expect(capLossRace.code, capLossRace.message).toBe("42501");
+
         const capRow = await db.query(
           `select status, deleted_at from public.media_assets where id = $1`,
           [aCap],
         );
+
         expect(capRow.rows[0]).toEqual({ status: "ready", deleted_at: null });
 
         const suspendDeleteRace = await runRacedCommand({
@@ -1254,15 +1356,18 @@ describe.skipIf(!ADMIN_URL)(
           commandSql: `select public.delete_media_asset($1, $2)`,
           commandArgs: [tSusp, aSusp],
         });
+
         expect(
           suspendDeleteRace.waitedOnLock,
           "suspend delete waited on lock",
         ).toBe(true);
         expect(suspendDeleteRace.code, suspendDeleteRace.message).toBe("42501");
+
         const suspRow = await db.query(
           `select status, deleted_at from public.media_assets where id = $1`,
           [aSusp],
         );
+
         expect(suspRow.rows[0]).toEqual({ status: "ready", deleted_at: null });
 
         const suspendStartRace = await runRacedCommand({
@@ -1275,15 +1380,18 @@ describe.skipIf(!ADMIN_URL)(
           commandSql: `select public.start_media_upload($1, $2, $3)`,
           commandArgs: [tStartSusp, 1024, "image/jpeg"],
         });
+
         expect(
           suspendStartRace.waitedOnLock,
           "suspend start waited on lock",
         ).toBe(true);
         expect(suspendStartRace.code, suspendStartRace.message).toBe("42501");
+
         const startCount = await db.query(
           `select count(*)::int as c from public.media_assets where tenant_id = $1`,
           [tStartSusp],
         );
+
         expect(startCount.rows[0]!.c).toBe(0);
       } finally {
         await caller.end().catch(() => undefined);
@@ -1314,6 +1422,7 @@ describe.skipIf(!ADMIN_URL)(
           `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
           [id.assetReadyA],
         );
+
         expect(multiA.code, multiA.message).toBeNull();
         expect(multiA.rows).toEqual([
           { tenant_id: id.TA, assignment_id: id.mMultiA },
@@ -1325,6 +1434,7 @@ describe.skipIf(!ADMIN_URL)(
           `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
           [id.assetReadyB],
         );
+
         expect(multiB.code, multiB.message).toBeNull();
         expect(multiB.rows).toEqual([
           { tenant_id: id.TB, assignment_id: id.mMultiB },
@@ -1336,6 +1446,7 @@ describe.skipIf(!ADMIN_URL)(
           `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
           [id.assetReadyA],
         );
+
         expect(twoSubroles.code, twoSubroles.message).toBeNull();
         expect(twoSubroles.rows).toEqual([
           { tenant_id: id.TA, assignment_id: lowerSubId },
@@ -1347,6 +1458,7 @@ describe.skipIf(!ADMIN_URL)(
           `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
           [id.assetReadyA],
         );
+
         expect(inactivePlusLive.code, inactivePlusLive.message).toBeNull();
         expect(inactivePlusLive.rows).toEqual([
           { tenant_id: id.TA, assignment_id: id.mLive },
@@ -1358,6 +1470,7 @@ describe.skipIf(!ADMIN_URL)(
           `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
           [id.assetReadyA],
         );
+
         expect(foreignStaff.code).toBeNull();
         expect(foreignStaff.rows).toEqual([]);
 
@@ -1367,6 +1480,7 @@ describe.skipIf(!ADMIN_URL)(
           `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
           [randomUUID()],
         );
+
         expect(unknownAsset.code).toBeNull();
         expect(unknownAsset.rows).toEqual([]);
 
@@ -1375,6 +1489,7 @@ describe.skipIf(!ADMIN_URL)(
           { sub: id.UStaffA },
           `select tenant_id, assignment_id from public.resolve_staff_media_access(null::uuid)`,
         );
+
         expect(nullAsset.code).toBeNull();
         expect(nullAsset.rows).toEqual([]);
 
@@ -1389,6 +1504,7 @@ describe.skipIf(!ADMIN_URL)(
             `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
             [nonReadyId],
           );
+
           expect(res.code).toBeNull();
           expect(res.rows).toEqual([]);
         }
@@ -1405,6 +1521,7 @@ describe.skipIf(!ADMIN_URL)(
             `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
             [id.assetReadyA],
           );
+
           expect(res.code).toBeNull();
           expect(res.rows).toEqual([]);
         }
@@ -1414,15 +1531,18 @@ describe.skipIf(!ADMIN_URL)(
             `update public.tenants set status = $1 where id = $2`,
             [tenantStatus, id.TA],
           );
+
           const res = await queryAs(
             "authenticated",
             { sub: id.UStaffA },
             `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
             [id.assetReadyA],
           );
+
           expect(res.code).toBeNull();
           expect(res.rows).toEqual([]);
         }
+
         await db.query(
           `update public.tenants set status = 'active' where id = $1`,
           [id.TA],
@@ -1431,6 +1551,7 @@ describe.skipIf(!ADMIN_URL)(
         const fnDef = await db.query(
           `select pg_get_functiondef('public.resolve_staff_media_access(uuid)'::regprocedure) as def`,
         );
+
         expect(String(fnDef.rows[0]!.def)).toMatch(
           /'web_studio\.edit'\s*=\s*ANY\s*\(\s*authz\.assignment_capabilities\(m\.id\)\s*\)/i,
         );
@@ -1441,6 +1562,7 @@ describe.skipIf(!ADMIN_URL)(
           `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
           [id.assetReadyA],
         );
+
         expect(anonExec.code).toBe("42501");
 
         const svcExec = await queryAs(
@@ -1449,6 +1571,7 @@ describe.skipIf(!ADMIN_URL)(
           `select tenant_id, assignment_id from public.resolve_staff_media_access($1)`,
           [id.assetReadyA],
         );
+
         expect(svcExec.code).toBe("42501");
       });
     });
@@ -1461,17 +1584,22 @@ describe.skipIf(!ADMIN_URL)(
         where has_function_privilege('authenticated', p.oid, 'EXECUTE')
           and p.prosrc ilike '%media_assets%'`,
       );
+
       const writers = fns.rows.filter((row) => {
         const src = String(row.prosrc);
+
         const mutatesTable =
           /\b(insert\s+into|update)\s+public\.media_assets\b/i.test(src);
+
         if (!mutatesTable) return false;
+
         return (
           /\b(content_hash|master_key|variants|byte_size|width|height)\b/i.test(
             src,
           ) || /\bset\b[\s\S]*?\bstatus\s*=\s*'ready'/i.test(src)
         );
       });
+
       expect(fns.rows.map((r) => String(r.fn_name)).sort()).toEqual([
         "authz.approved_profile_photo_uses",
         "authz.media_asset_candidates",

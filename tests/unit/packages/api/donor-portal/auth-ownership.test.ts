@@ -152,6 +152,7 @@ describe("donor portal auth and ownership", () => {
 
     try {
       const response = await getDonorPortal(request());
+
       const payload = (await response.json()) as {
         portal?: {
           profile?: { id: string; displayName: string };
@@ -177,20 +178,26 @@ describe("donor portal auth and ownership", () => {
       data: { id: "profile-1", user_id: "user-1", tenant_id: "tenant-1" },
       error: null,
     });
+
     const linkLookup = createQueryMock({
       data: { party_id: "party-1" },
       error: null,
     });
+
     const donorLookup = createQueryMock({
       data: [{ id: "donor-1", tenant_id: "tenant-1" }],
       error: null,
     });
+
     const profileQueries = [profileLookup];
     const donorQueries = [donorLookup];
+
     const supabase = {
       from: vi.fn((table: string) => {
         if (table === "profiles") return profileQueries.shift();
+
         if (table === "account_links") return linkLookup;
+
         if (table === "donors") return donorQueries.shift();
         throw new Error(`Unexpected table ${table}`);
       }),
@@ -203,9 +210,11 @@ describe("donor portal auth and ownership", () => {
             },
           };
         }
+
         throw new Error(`Unexpected rpc ${fn}`);
       }),
     };
+
     createRequestSessionClientMock.mockResolvedValue(supabase);
 
     const response = await patchDonorPortal(

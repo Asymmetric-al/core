@@ -68,6 +68,7 @@ describe("issue #2066 — DC5 tenant safety: caller-supplied identity cannot ove
       expect(result.stdout).toContain("environment_identity_mismatch");
       expect(result.stdout).toContain(`db=${resolved.databaseProjectId}`);
       expect(result.stdout).not.toContain(`db=${OPERATOR_PROJECT}`);
+
       for (const proof of await store.list()) {
         expect(proof.outcome).toBe("stop_the_line");
         expect(proof.environment?.databaseProjectId).toBe(
@@ -99,6 +100,7 @@ describe("issue #2066 — DC5 tenant safety: caller-supplied identity cannot ove
     expect(assessment.environment).toEqual(CLEAN_ENVIRONMENT);
 
     const store = new InMemoryDocumentCutoverProofStore();
+
     const proof = await recordDocumentCutoverApproval({
       assessment,
       owner: ACCEPTANCE_OWNER,

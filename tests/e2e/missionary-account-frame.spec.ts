@@ -59,6 +59,7 @@ async function capture(page: Page, testInfo: TestInfo, name: string) {
 const WORKSPACE_READY_MS = 90_000;
 const LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS = 2 * WORKSPACE_READY_MS;
 const DEMO_ACCESS_SHOWN_MS = 45_000;
+
 test.describe.configure({ timeout: LOGIN_AND_WORKSPACE_FIRST_COMPILES_MS });
 
 async function timePhase(phase: string, run: () => Promise<unknown>) {
@@ -66,9 +67,11 @@ async function timePhase(phase: string, run: () => Promise<unknown>) {
     type: "timing",
     description: `${phase} started, not finished`,
   };
+
   test.info().annotations.push(timing);
   const startedAt = Date.now();
   let verb = "stopped after";
+
   try {
     await run();
     verb = "took";
@@ -151,6 +154,7 @@ function watchHydrationErrors(page: Page) {
     if (/hydration|did not match/i.test(error.message))
       errors.push(error.message);
   });
+
   return errors;
 }
 
@@ -176,9 +180,11 @@ for (const viewport of [
     ).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByLabel("Password", { exact: true })).toBeFocused();
+
     const accessibility = await new AxeBuilder({ page })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
       .analyze();
+
     expect(accessibility.violations).toEqual([]);
     expect(hydrationErrors).toEqual([]);
     await capture(page, testInfo, `login-${viewport.name}`);
@@ -213,6 +219,7 @@ test("account links preserve invitation-only registration and reach password res
   page,
 }) => {
   const rigActive = process.env.INSTANT_NAV_RIG === "1";
+
   if (rigActive) {
     // A static destination alone could pass with the testing API disabled.
     // Login's request-time content must stay deferred until lock release.
@@ -233,7 +240,9 @@ test("account links preserve invitation-only registration and reach password res
   } else {
     await page.goto("/login");
   }
+
   await expect(page.getByRole("heading", { name: "Sign In" })).toBeVisible();
+
   const openPasswordHelp = async () => {
     await page.getByRole("link", { name: "Forgot password?" }).click();
     await expect(
@@ -241,6 +250,7 @@ test("account links preserve invitation-only registration and reach password res
     ).toBeVisible();
     await expectStandaloneAccountFrame(page);
   };
+
   if (rigActive) await instant(page, openPasswordHelp);
   else await openPasswordHelp();
   await expect(page).toHaveURL(/\/forgot-password$/);
@@ -369,9 +379,11 @@ test("no-access preserves the session until a successful explicit switch and exp
   expect(signOutRequests).toEqual([]);
 
   let releaseFailure!: () => void;
+
   const pendingFailure = new Promise<void>((resolve) => {
     releaseFailure = resolve;
   });
+
   await page.route("**/api/auth/signout", async (route) => {
     await pendingFailure;
     await route.fulfill({
@@ -379,6 +391,7 @@ test("no-access preserves the session until a successful explicit switch and exp
       json: { error: "Unable to sign out. Please try again." },
     });
   });
+
   try {
     await page.getByRole("button", { name: "Switch account" }).click();
     await expect(
@@ -393,23 +406,27 @@ test("no-access preserves the session until a successful explicit switch and exp
       page.getByRole("button", { name: "Switch account" }),
     ).toBeEnabled();
     await expect(page).toHaveURL(/\/no-access$/);
+
     // The failed operation must not invalidate the authorized fixture session.
     const protectedResponse = await page.request.get(
       demoTenantPath("/settings"),
       { maxRedirects: 0 },
     );
+
     expect(protectedResponse.status()).toBe(200);
     await capture(page, testInfo, "no-access-signout-failure");
   } finally {
     releaseFailure();
     await page.unroute("**/api/auth/signout");
   }
+
   // Exercise the application's real sign-out handler on retry.
   const signOutResponse = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === "/api/auth/signout" &&
       response.request().method() === "POST",
   );
+
   await page.getByRole("button", { name: "Switch account" }).click();
   expect((await signOutResponse).status()).toBe(200);
   await expect(page).toHaveURL(/\/login$/);

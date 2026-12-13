@@ -74,27 +74,34 @@ function toRecentDocLinks(
     Array.isArray((result as { items?: unknown }).items)
       ? (result as { items: unknown[] }).items
       : [];
+
   const listPaths = new Map<string, string>(
     enabledCollections.map((collection) => [
       collection.slug,
       collection.listPath,
     ]),
   );
+
   return items.flatMap((item) => {
     if (!item || typeof item !== "object") return [];
+
     const { collectionSlug, id, title } = item as {
       collectionSlug?: unknown;
       id?: unknown;
       title?: unknown;
     };
+
     const listPath =
       typeof collectionSlug === "string"
         ? listPaths.get(collectionSlug)
         : undefined;
+
     if (!listPath || (typeof id !== "string" && typeof id !== "number")) {
       return [];
     }
+
     const docId = String(id);
+
     return [
       {
         id: docId,
@@ -124,7 +131,9 @@ function useStudioNavRailState() {
         const pref = await getPreference<{ collapsed?: boolean }>(
           WEB_STUDIO_PREF_KEYS.navCollapsed,
         );
+
         if (cancelled) return;
+
         if (pref && typeof pref.collapsed === "boolean") {
           setCollapsed(pref.collapsed);
         }
@@ -136,6 +145,7 @@ function useStudioNavRailState() {
         }
       }
     })();
+
     return () => {
       cancelled = true;
     };
@@ -143,6 +153,7 @@ function useStudioNavRailState() {
 
   const persistCollapsed = async (next: boolean) => {
     setCollapsed(next);
+
     try {
       await setPreference(WEB_STUDIO_PREF_KEYS.navCollapsed, {
         collapsed: next,
@@ -180,6 +191,7 @@ function useStudioNavRailState() {
     const enabledSlugs = new Set<string>(
       enabledCollections.map((collection) => collection.slug),
     );
+
     return configuredSlugsKey
       .split("\0")
       .filter((slug) => slug.length > 0 && !enabledSlugs.has(slug))
@@ -192,6 +204,7 @@ function useStudioNavRailState() {
     if (typeof serverFunction !== "function") {
       return;
     }
+
     let cancelled = false;
 
     void (async () => {
@@ -207,6 +220,7 @@ function useStudioNavRailState() {
               : [],
           },
         });
+
         if (!cancelled) {
           setRecentDocs(toRecentDocLinks(result, enabledCollections));
         }
@@ -338,6 +352,7 @@ function StudioNavRailRecentDocs({
   onNavigate?: () => void;
 }) {
   const labelId = useId();
+
   return (
     <div className="flex flex-col gap-1">
       <p
@@ -370,6 +385,7 @@ function StudioNavRailRecentDocs({
 export function StudioNavRail({ className }: { className?: string }) {
   const pathname = usePathname() ?? "";
   const [mobileOpen, setMobileOpen] = useState(false);
+
   const {
     collapsed,
     groupedCollections,
@@ -377,6 +393,7 @@ export function StudioNavRail({ className }: { className?: string }) {
     persistCollapsed,
     recentDocs,
   } = useStudioNavRailState();
+
   const groups = buildNavRailGroups(groupedCollections, pathname);
 
   return (
@@ -463,6 +480,7 @@ function StudioNavRailSections({
   onNavigate?: () => void;
 }) {
   const idPrefix = useId();
+
   return (
     <nav aria-label="Studio sections" className="flex flex-col gap-4">
       {groups.map((group) => (

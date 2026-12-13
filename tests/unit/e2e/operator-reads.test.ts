@@ -29,6 +29,7 @@ function failedRequest(overrides: Partial<Shape> = {}): Request {
     failure: "net::ERR_ABORTED",
     ...overrides,
   };
+
   return {
     response: async () => ({ status: () => 200 }),
     method: () => shape.method,
@@ -51,18 +52,21 @@ function replayAnswering(status: number, body = "0:route data") {
     headers: () => ({ "content-type": "text/x-component" }),
     body: async () => Buffer.from(body),
   }));
+
   return { api: { get } as unknown as APIRequestContext, get };
 }
 
 describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", () => {
   it("reads again a route-data fetch the router aborted, with its address and headers, and takes its 200 answer", async () => {
     const { api, get } = replayAnswering(200);
+
     const read = await readFailedRequest(
       api,
       failedRequest(),
       "GET /operator",
       true,
     );
+
     expect(read).toMatchObject({ named: true, readAgain: true, reason: "" });
     expect(read.text).toContain("0:route data");
     expect(get).toHaveBeenCalledWith(ROUTE_DATA, {
@@ -86,12 +90,14 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
     "never reads again %s: it stays unreadable and fails with its path",
     async (_label, overrides) => {
       const { api, get } = replayAnswering(200);
+
       const read = await readFailedRequest(
         api,
         failedRequest(overrides),
         "GET /operator",
         true,
       );
+
       expect(read.text).toBeNull();
       expect(read.where).toBe("GET /operator");
       expect(get).not.toHaveBeenCalled();
@@ -104,16 +110,19 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
       resourceType: "document",
       headers: {},
     });
+
     const { api, get } = replayAnswering(200);
     const empty = Object.assign(request, { response: async () => null });
     expect(
       await readFailedRequest(api, empty, "GET /operator", true),
     ).toMatchObject({ named: true, text: null, noBrowserResponse: true });
+
     const withHeaders = failedRequest({
       navigation: true,
       resourceType: "document",
       headers: {},
     });
+
     expect(
       await readFailedRequest(api, withHeaders, "GET /operator", true),
     ).not.toHaveProperty("noBrowserResponse");
@@ -124,12 +133,14 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
     "counts a re-read answering %i as unreadable, failing with its path",
     async (status) => {
       const { api } = replayAnswering(status, "");
+
       const read = await readFailedRequest(
         api,
         failedRequest(),
         "GET /operator",
         true,
       );
+
       expect(read.text).toBeNull();
       expect(read.where).toBe("GET /operator");
       expect(read.reason).toContain(String(status));
@@ -138,12 +149,14 @@ describe("AL-2675 WP2c part 2a, F9: an /operator request the browser dropped", (
 
   it("reads nothing again for a request outside the area", async () => {
     const { api, get } = replayAnswering(200);
+
     const read = await readFailedRequest(
       api,
       failedRequest({ url: "http://localhost:3130/login?_rsc=x" }),
       "GET /login",
       false,
     );
+
     expect(read).toMatchObject({ named: false, text: null });
     expect(get).not.toHaveBeenCalled();
   });
@@ -160,6 +173,7 @@ describe("operator document coverage", () => {
     navigation,
     documentStatus: navigation === "delisting" ? 404 : 200,
   }));
+
   const canceled: Read = {
     where: "GET /operator",
     named: true,
@@ -168,6 +182,7 @@ describe("operator document coverage", () => {
     noBrowserResponse: true,
     navigation: "challenge",
   };
+
   it("permits one canceled document only alongside all three delivered documents", () => {
     expect(operatorDocumentProblems([...replies, canceled])).toEqual([]);
     expect(
@@ -180,6 +195,7 @@ describe("operator document coverage", () => {
       navigation: undefined,
       readAgain: true,
     };
+
     expect(
       operatorDocumentProblems([
         replies[0]!,

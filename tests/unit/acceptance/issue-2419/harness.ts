@@ -59,6 +59,7 @@ export type RunResult = {
 };
 
 const tempDirs: string[] = [];
+
 export const removeTempDirs = () => {
   for (const dir of tempDirs.splice(0))
     rmSync(dir, { recursive: true, force: true });
@@ -77,6 +78,7 @@ type RunOptions = {
 
 export async function runScript(opts: RunOptions): Promise<RunResult> {
   const requests: Recorded[] = [];
+
   const server = createServer((req: IncomingMessage, res) => {
     const url = new URL(req.url ?? "/", "http://stub.invalid");
     const table = url.pathname.replace(/^\/rest\/v1\//, "");
@@ -87,6 +89,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
       authorization: req.headers.authorization,
     });
     const fx: Fixture = opts.fixtures?.[table] ?? { status: 200, rows: [] };
+
     if ("rows" in fx) {
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify(fx.rows));
@@ -95,6 +98,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
       res.end(fx.body);
     }
   });
+
   await new Promise<void>((resolve) =>
     server.listen(0, "127.0.0.1", () => resolve()),
   );
@@ -102,6 +106,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
 
   const cwd = mkdtempSync(path.join(tmpdir(), "issue-2419-"));
   tempDirs.push(cwd);
+
   for (const [name, content] of Object.entries(opts.files ?? {}))
     writeFileSync(path.join(cwd, name), content);
 
@@ -109,8 +114,11 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
     PATH: process.env.PATH ?? "",
     HOME: cwd,
   };
+
   if (process.env.TMPDIR) env.TMPDIR = process.env.TMPDIR;
+
   if (opts.withUrl !== false) env[URL_VAR] = `http://127.0.0.1:${port}`;
+
   for (const [k, v] of Object.entries(opts.env))
     if (v === undefined) delete env[k];
     else env[k] = v;
@@ -123,6 +131,7 @@ export async function runScript(opts: RunOptions): Promise<RunResult> {
         shell: false,
         stdio: ["ignore", "pipe", "pipe"],
       });
+
       let stdout = "";
       let stderr = "";
       child.stdout.on("data", (d: Buffer) => (stdout += d.toString("utf8")));

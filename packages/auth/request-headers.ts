@@ -16,11 +16,13 @@ export function requestOrigin(request: Request): string | null {
   const { headers } = request;
   const nextUrl = new URL(request.url);
   const authority = headers.get("host") ?? nextUrl.host;
+
   if (
     !["http:", "https:"].includes(nextUrl.protocol) ||
     !/^(?:[a-z\d.-]+|\[[a-f\d:.]+\])(?::\d+)?$/i.test(authority)
   )
     return null;
+
   try {
     return new URL(`${nextUrl.protocol}//${authority}`).origin;
   } catch {
@@ -36,12 +38,16 @@ export const UNSUPPORTED_MUTATION_TYPE = "Unsupported mutation content type.";
 function originEvidence(request: Request): boolean | null {
   const { headers } = request;
   const expected = requestOrigin(request);
+
   if (!expected) return false;
   const origin = headers.get("origin");
+
   if (origin !== null) return origin === expected;
   const site = headers.get("sec-fetch-site");
+
   if (site !== null && site !== "same-origin") return false;
   const referer = headers.get("referer");
+
   if (referer !== null) {
     try {
       return new URL(referer).origin === expected;
@@ -49,6 +55,7 @@ function originEvidence(request: Request): boolean | null {
       return false;
     }
   }
+
   return site === "same-origin" ? true : null;
 }
 
@@ -57,7 +64,9 @@ export function trustedMutationSource(
   signed = false,
 ): boolean {
   const evidence = originEvidence(request);
+
   if (evidence !== null) return evidence;
+
   return (
     !request.headers.has("cookie") &&
     (signed || getBearerToken(request) !== null)
@@ -66,12 +75,14 @@ export function trustedMutationSource(
 
 export function sameOriginReport(request: Request): boolean {
   const { headers } = request;
+
   if (headers.get("origin") === "null") {
     return (
       headers.get("sec-fetch-site") === "same-origin" &&
       requestOrigin(request) !== null
     );
   }
+
   return originEvidence(request) === true;
 }
 
@@ -85,8 +96,10 @@ export function mutationMediaType(request: Request): string | undefined {
 
 export function isSameOriginDownload(request: Request): boolean {
   const site = request.headers.get("sec-fetch-site");
+
   if (site !== null) return site === "same-origin";
   const referer = request.headers.get("referer");
+
   try {
     return (
       referer !== null && new URL(referer).origin === requestOrigin(request)
@@ -99,6 +112,7 @@ export function isSameOriginDownload(request: Request): boolean {
 export const ROLE_CLASS_HEADER = "x-asym-role-class";
 
 export const PATHNAME_HEADER = "x-asym-pathname";
+
 export {
   ASSIGNMENT_HEADER,
   SCOPE_GENERATION_HEADER,
@@ -145,6 +159,7 @@ export function stripTrustedProxyHeaders(
   options: { keepApiScopeClaims?: boolean } = {},
 ): void {
   const keepApi = options.keepApiScopeClaims === true;
+
   for (const header of PAGE_SCOPE_HEADERS) {
     if (keepApi && API_SCOPE_CLAIM_HEADERS.includes(header)) continue;
     headers.delete(header);
@@ -177,11 +192,15 @@ export function setVerifiedNameHeaders(
   }: VerifiedNameFacts,
 ): void {
   if (releaseId) headers.set(RELEASE_ID_HEADER, releaseId);
+
   if (siteId) headers.set(SITE_ID_HEADER, siteId);
+
   if (nameGeneration !== undefined) {
     headers.set(NAME_GENERATION_HEADER, String(nameGeneration));
   }
+
   if (siteChromeStamp) headers.set(SITE_CHROME_STAMP_HEADER, siteChromeStamp);
+
   if (!nameTenantId) return;
   headers.set(NAME_TENANT_HEADER, nameTenantId);
 }
@@ -200,8 +219,11 @@ export function readNameTenantState(headers: {
 }): NameTenantState {
   if (!isServeUnderPathsEnabled()) return { kind: "off" };
   const value = headers.get(NAME_TENANT_HEADER);
+
   if (value === null) return { kind: "absent" };
+
   if (value === CORE_NAME_TENANT) return { kind: "off" };
+
   return NAME_TENANT_ID.test(value)
     ? { kind: "valid", tenantId: value }
     : { kind: "invalid" };
@@ -228,9 +250,12 @@ export function readNameGeneration(headers: {
 }): NameGenerationState {
   if (!isServeUnderPathsEnabled()) return { kind: "off" };
   const value = headers.get(NAME_GENERATION_HEADER);
+
   if (value === null) return { kind: "absent" };
+
   if (!NAME_GENERATION.test(value)) return { kind: "invalid" };
   const generation = Number(value);
+
   return Number.isSafeInteger(generation)
     ? { kind: "valid", generation }
     : { kind: "invalid" };
@@ -241,6 +266,7 @@ export function isNameGenerationRefused(
   generation: NameGenerationState,
 ): boolean {
   if (name.kind !== "valid") return false;
+
   return (
     generation.kind === "invalid" ||
     (generation.kind === "absent" && appBasePath() !== "")
@@ -251,5 +277,6 @@ const ROLE_CLASSES: readonly RoleClass[] = ["donor", "missionary", "staff"];
 
 export function parseRoleClass(value: string | null | undefined) {
   const normalized = value?.trim().toLowerCase();
+
   return ROLE_CLASSES.find((roleClass) => roleClass === normalized) ?? null;
 }

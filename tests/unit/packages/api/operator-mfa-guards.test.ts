@@ -37,6 +37,7 @@ vi.mock("@asym/database/supabase/server", () => ({
         listFactors: async () => {
           await Promise.resolve();
           const stale = h.staleReads.shift();
+
           return { data: { all: stale ?? [...h.factors] }, error: null };
         },
         getAuthenticatorAssuranceLevel: async () => ({
@@ -54,14 +55,17 @@ vi.mock("@asym/database/supabase/server", () => ({
         : { data: null, error: { code: "42883" } },
   }),
 }));
+
 vi.mock("../../../../packages/api/src/identity/protected-links", () => ({
   takeLinkIssuanceLease: h.take,
   releaseLinkIssuanceLease: h.release,
 }));
+
 vi.mock("../../../../packages/api/src/identity/sign-in-limits", () => ({
   takeSignInAttempt: vi.fn(),
   settleSignInAttempt: vi.fn(),
 }));
+
 vi.mock("../../../../packages/api/src/auth/auth-links", () => ({
   visitorForwardingFetch: () => undefined,
 }));
@@ -85,6 +89,7 @@ function post(path: string, body: unknown) {
 
 const remove = (factorId: string) =>
   removePOST(post("/api/operator/mfa/remove", { factorId }));
+
 const enrol = () => enrolPOST(post("/api/operator/mfa/enrol", {}));
 
 afterEach(() => {
@@ -108,14 +113,17 @@ beforeEach(() => {
   h.unenroll.mockReset().mockImplementation(async ({ factorId }) => {
     await Promise.resolve();
     h.factors = h.factors.filter((one) => one.id !== factorId);
+
     return { error: null };
   });
   h.refreshSession.mockReset().mockResolvedValue({ error: null });
   h.take.mockReset().mockImplementation(async () => {
     await Promise.resolve();
+
     if (h.lease) return null;
     h.leases += 1;
     h.lease = `00000000-0000-4000-8000-00000000000${h.leases}`;
+
     return h.lease;
   });
   h.release.mockReset().mockImplementation(async (_account, token) => {

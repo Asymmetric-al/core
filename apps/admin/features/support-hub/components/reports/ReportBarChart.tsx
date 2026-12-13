@@ -53,10 +53,12 @@ const BarChartContent = dynamic(
           </div>
         );
       }
+
       const data = series.buckets.map((bucket) => ({
         label: bucket.label,
         value: bucket.value,
       }));
+
       return (
         <div className="h-70 w-full">
           <ChartContainer

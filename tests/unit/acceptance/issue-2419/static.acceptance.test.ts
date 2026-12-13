@@ -16,6 +16,7 @@ const ALLOWLIST = path.join(
   ROOT,
   "docs/security/service-role-client-allowlist.json",
 );
+
 const source = () => readFileSync(SCRIPT, "utf8");
 
 /**
@@ -31,14 +32,18 @@ const keySiteLines = (text: string) =>
   ].map((m) => text.slice(0, m.index).split("\n").length);
 
 type Entry = { file: string; kind: string; count: number; lines: number[] };
+
 const entry = () => {
   const doc = JSON.parse(readFileSync(ALLOWLIST, "utf8")) as {
     entries: Entry[];
   };
+
   const matches = doc.entries.filter(
     (e) => e.file === SCRIPT_REL && e.kind === "service_role_key",
   );
+
   expect(matches, "exactly one verify-money-units entry").toHaveLength(1);
+
   return matches[0]!;
 };
 
@@ -59,6 +64,7 @@ describe("#2419 static contract", () => {
       "// MY_SUPABASE_SERVICE_ROLE_KEY_X is not a site",
       '"Set SUPABASE_SERVICE_ROLE_KEY (preferred)", SERVICE_ROLE_KEY',
     ].join("\n");
+
     expect(keySiteLines(base)).toEqual([2, 4, 4]);
   });
   it("C6: allowlist count is between 1 and the frozen ceiling 3", () => {
@@ -77,6 +83,7 @@ describe("#2419 static contract", () => {
       ["scripts/verify/service-role-client-gate.mjs"],
       { cwd: ROOT, encoding: "utf8", timeout: 120_000 },
     );
+
     expect(r.error).toBeUndefined();
     expect(r.status, `${r.stdout}\n${r.stderr}`.slice(-2000)).toBe(0);
   });

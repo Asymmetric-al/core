@@ -9,16 +9,19 @@ describe("local Supabase SDK qualification checks", () => {
   afterEach(() => vi.useRealTimers());
   it("attempts later cleanup and census after earlier cleanup fails", async () => {
     const attempted: string[] = [];
+
     const failures = await runFixtureCleanup(
       ["channels", "user", "tenant", "census"].map((label) => ({
         label,
         run: async () => {
           attempted.push(label);
+
           if (label === "channels" || label === "user")
             throw new Error("Synthetic provider detail must stay private");
         },
       })),
     );
+
     expect(attempted).toEqual(["channels", "user", "tenant", "census"]);
     expect(failures).toEqual([
       { label: "channels", reason: "failed" },
@@ -38,6 +41,7 @@ describe("local Supabase SDK qualification checks", () => {
   it("bounds a stalled cleanup and still attempts the remaining operations", async () => {
     vi.useFakeTimers();
     const next = vi.fn();
+
     const cleanup = runFixtureCleanup(
       [
         { label: "channels", run: () => new Promise(() => {}) },
@@ -45,6 +49,7 @@ describe("local Supabase SDK qualification checks", () => {
       ],
       { timeoutMs: 20 },
     );
+
     await vi.advanceTimersByTimeAsync(20);
     await expect(cleanup).resolves.toEqual([
       { label: "channels", reason: "timeout" },

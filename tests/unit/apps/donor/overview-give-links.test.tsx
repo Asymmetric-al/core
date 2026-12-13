@@ -46,9 +46,11 @@ vi.mock("@asym/database/hooks", () => ({
   postImages: () => [],
   postTitle: () => "",
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,

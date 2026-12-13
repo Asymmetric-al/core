@@ -26,6 +26,7 @@ function App() {
   const [statusChanges, setStatusChanges] = useState(0);
   const [edits, setEdits] = useState(0);
   const [deletions, setDeletions] = useState(0);
+
   return (
     <main className="p-4">
       <h1>Modernization control contracts</h1>

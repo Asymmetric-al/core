@@ -39,6 +39,7 @@ const Bar = dynamic(
     ssr: false,
   },
 );
+
 const BarChart = dynamic(
   () =>
     import("recharts").then(
@@ -48,6 +49,7 @@ const BarChart = dynamic(
     ssr: false,
   },
 );
+
 const Label = dynamic(
   () =>
     import("recharts").then((mod) => mod.Label as unknown as RechartsComponent),
@@ -55,6 +57,7 @@ const Label = dynamic(
     ssr: false,
   },
 );
+
 const Pie = dynamic(
   () =>
     import("recharts").then((mod) => mod.Pie as unknown as RechartsComponent),
@@ -62,6 +65,7 @@ const Pie = dynamic(
     ssr: false,
   },
 );
+
 const PieChart = dynamic(
   () =>
     import("recharts").then(

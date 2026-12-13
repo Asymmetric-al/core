@@ -14,6 +14,7 @@ it.skipIf(!ADMIN_URL)(
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     await db.connect();
+
     try {
       const policies = await db.query<{
         policyname: string;
@@ -22,13 +23,16 @@ it.skipIf(!ADMIN_URL)(
       }>(
         "select policyname, qual, with_check from pg_policies where schemaname = 'public' and tablename = 'crm_notes'",
       );
+
       for (const row of policies.rows) {
         expect(`${row.qual} ${row.with_check}`).not.toMatch(
           /profiles\.role|authz\.is_super_admin\(/i,
         );
       }
+
       const restricted =
         /visibility <> 'restricted'::text\) OR \( SELECT authz\.assignment_is_tenant_admin\(\)/i;
+
       expect(
         policies.rows.find(
           (row) => row.policyname === "crm_notes_tenant_select",
@@ -58,12 +62,14 @@ it.skipIf(!ADMIN_URL)(
   async () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id: Record<string, string> = {};
+
     for (const k of ["TA", "TB", "U", "aFin", "aAdm", "bAdm"])
       id[k] = randomUUID();
     const q = (k: string) => `'${id[k]}'`;
     const as = asRole(db, id);
     await db.connect();
     await db.query("begin");
+
     try {
       await db.query(
         `insert into public.tenants (id, name, slug) values
@@ -81,13 +87,16 @@ it.skipIf(!ADMIN_URL)(
            (${q("TB")}, 'B restricted', 'b', 'restricted'),
            (${q("TB")}, 'B standard', 'b', 'standard');`,
       );
+
       const profile = (
         await db.query<{ id: string }>(
           "select id from public.profiles where user_id = $1",
           [id.U],
         )
       ).rows[0]?.id;
+
       expect(profile).toBeTruthy();
+
       const under = (row: string, tenant: string) => ({
         sub: "U",
         headers: {
@@ -95,15 +104,19 @@ it.skipIf(!ADMIN_URL)(
           "x-asym-assignment": id[row]!,
         },
       });
+
       const read = async (row: string, tenant: string) => {
         const r = await as(
           "authenticated",
           under(row, tenant),
           "select title from public.crm_notes order by title",
         );
+
         expect(r.code, r.message).toBeNull();
+
         return r.rows.map((x) => x.title);
       };
+
       const write = async (
         row: string,
         tenant: string,

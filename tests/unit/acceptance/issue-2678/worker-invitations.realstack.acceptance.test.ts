@@ -12,6 +12,7 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
 
 const BLOCKED =
   "select $2::int = any(pg_catalog.pg_blocking_pids($1::int)) as blocked";
+
 const LEGAL = "Legal Name Of The Invited Worker";
 
 async function blockedOrSettled(
@@ -27,10 +28,13 @@ async function blockedOrSettled(
     () => (settled = true),
   );
   const end = Date.now() + ms;
+
   for (;;) {
     if (settled) return false;
     const r = await observer.query(BLOCKED, [waiter, holder]);
+
     if (r.rows[0].blocked) return true;
+
     if (Date.now() > end)
       throw new Error(`backend ${waiter} neither finished nor waited`);
     await new Promise((resolve) => setTimeout(resolve, 25));
@@ -74,6 +78,7 @@ describe.skipIf(!ADMIN_URL)(
         user,
       ]);
       users.push(user);
+
       return { user, mail };
     }
 
@@ -83,6 +88,7 @@ describe.skipIf(!ADMIN_URL)(
         "insert into authz.memberships (user_id, tenant_id, role, staff_role, is_tenant_admin) values ($1, $2, 'staff', 'development', $3)",
         [user, tenant, admin_],
       );
+
       return user;
     }
 
@@ -97,17 +103,20 @@ describe.skipIf(!ADMIN_URL)(
 
     async function worker(profile: string | null = null) {
       const p = await party();
+
       const id = (
         await admin.query(
           "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1) returning id",
           [tenant, p],
         )
       ).rows[0].id as string;
+
       if (profile)
         await admin.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'profile_backfill')",
           [tenant, profile, p],
         );
+
       return { party: p, worker: id };
     }
 
@@ -117,23 +126,27 @@ describe.skipIf(!ADMIN_URL)(
     ) {
       const c = new pg.Client({ connectionString: ADMIN_URL });
       await c.connect();
+
       try {
         const open = Object.assign(c, { pid: await backendPid(c) });
         opened.add(open);
         await c.query(`begin isolation level ${isolation}`);
         await c.query("set local lock_timeout = '20s'");
+
         const sessionId = await fixtureSessionId(
           c,
           "authenticated",
           user,
           tenant,
         );
+
         await c.query(
           `set local role authenticated;
            select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: user, role: "authenticated" })}', true),
                   set_config('request.jwt.claim.sub', '', true),
                   set_config('request.headers', '${JSON.stringify({ "x-asym-tenant": tenant })}', true);`,
         );
+
         return open;
       } catch (error) {
         await c.end().catch(() => undefined);
@@ -152,9 +165,12 @@ describe.skipIf(!ADMIN_URL)(
       run: (c: pg.Client) => Promise<Outcome>,
     ) {
       const c = await session(user);
+
       try {
         const answer = await run(c);
+
         if (answer.ok) await c.query("commit");
+
         return answer;
       } finally {
         await finish(c);
@@ -202,10 +218,13 @@ describe.skipIf(!ADMIN_URL)(
 
     async function issued(email: string, partyId: string) {
       const by = await staff();
+
       const answer = await committed(by, (c) =>
         inviteExisting(c, email, partyId),
       );
+
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
+
       return (answer as { r: Record<string, unknown> }).r;
     }
 
@@ -271,10 +290,12 @@ describe.skipIf(!ADMIN_URL)(
             .catch(() => undefined);
           await c.end().catch(() => undefined);
         }
+
         await admin.query(
           "delete from private.party_restricted where tenant_id = $1",
           [tenant],
         );
+
         for (const table of [
           "audit_logs",
           "posts",
@@ -323,10 +344,12 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(typeof r.selector).toBe("string");
       expect(typeof r.verifier).toBe("string");
+
       const [made] = await q(
         "select p.id, p.security_level, p.security_level_source, m.id worker, m.profile_id from public.parties p join public.missionaries m on m.party_id = p.id and m.tenant_id = p.tenant_id where p.tenant_id = $1 and p.id = $2",
         [tenant, r.party_id],
       );
+
       expect(made).toMatchObject({
         security_level: "standard",
         security_level_source: "unreviewed_default",
@@ -378,6 +401,7 @@ describe.skipIf(!ADMIN_URL)(
       const bare = await party("Not a worker");
       const plainWorker = await worker();
       const before = await counts();
+
       const cases: [string, string, (c: pg.Client) => Promise<Outcome>][] = [
         ["no capability", "42501", (c) => inviteNew(c, mail)],
         ["blank display", "22023", (c) => inviteNew(c, mail, { display: " " })],
@@ -396,13 +420,16 @@ describe.skipIf(!ADMIN_URL)(
         ["linked login", "55006", (c) => inviteExisting(c, mail, linked.party)],
         ["no worker", "P0002", (c) => inviteExisting(c, mail, bare)],
       ];
+
       for (const [name, code, run] of cases) {
         const answer = await committed(
           name === "no capability" ? plain : by,
           run,
         );
+
         expect([name, answer.ok ? "ok" : answer.code]).toEqual([name, code]);
       }
+
       expect(await counts()).toEqual(before);
     });
 
@@ -425,6 +452,7 @@ describe.skipIf(!ADMIN_URL)(
       });
       expect(await statusOf(link.invitation_id)).toBe("accepted");
       await admin.query("begin");
+
       try {
         await admin.query(
           "select set_config('app.current_tenant_id', $1, true)",
@@ -504,6 +532,7 @@ describe.skipIf(!ADMIN_URL)(
           },
         ],
       ];
+
       for (const [name, code, arrange, otherAddress] of cases) {
         const invited = await login();
         const caller = otherAddress ? await login() : invited;
@@ -524,21 +553,26 @@ describe.skipIf(!ADMIN_URL)(
     it("two people invited to one worker accept at once: the second waits for the first, then is refused 55006 and writes nothing; the first holds the one membership, link and login (red: both are let in) (D-18, AL-2678 WP5-Expand: the login is that account link)", async () => {
       const w = await worker();
       const [one, two] = [await login(), await login()];
+
       const [linkOne, linkTwo] = [
         await issued(one.mail, w.party),
         await issued(two.mail, w.party),
       ];
+
       const first = await session(one.user);
       const second = await session(two.user);
+
       try {
         expect((await accept(first, linkOne)).ok).toBe(true);
         const pending = accept(second, linkTwo);
+
         const waited = await blockedOrSettled(
           admin,
           pending,
           second.pid,
           first.pid,
         );
+
         await first.query("commit");
         const late = await pending;
         await second.query("rollback");
@@ -548,6 +582,7 @@ describe.skipIf(!ADMIN_URL)(
         await finish(first);
         await finish(second);
       }
+
       expect(await written(one.user)).toEqual({
         memberships: [{ role: "missionary" }],
         links: [{ party_id: w.party, linked_via: "invitation" }],
@@ -563,12 +598,15 @@ describe.skipIf(!ADMIN_URL)(
       const link = await issued(mail, w.party);
       const c = await session(user, "repeatable read");
       let answer: Outcome;
+
       try {
         answer = await accept(c, link);
+
         if (answer.ok) await c.query("commit");
       } finally {
         await finish(c);
       }
+
       expect(answer).toMatchObject({ ok: false, code: "25001" });
       expect(await written(user)).toEqual(nothing);
     });
@@ -582,22 +620,26 @@ describe.skipIf(!ADMIN_URL)(
       await giver.connect();
       const giverPid = await backendPid(giver);
       const parties = (await counts()).parties;
+
       try {
         expect((await accept(accepting, link)).ok).toBe(true);
         await giver.query("begin");
         await giver.query("set local lock_timeout = '20s'");
+
         const gift = giver.query(
           `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
            values ($1, public.donor_party_for_insert($1, $2, null, null), $2, '{}'::jsonb, 0)
            returning id as donor_id`,
           [tenant, user],
         );
+
         const waited = await blockedOrSettled(
           admin,
           gift,
           giverPid,
           accepting.pid,
         );
+
         const locks = await admin.query(
           `select waiting.classid, waiting.objid
              from pg_catalog.pg_locks as waiting
@@ -613,6 +655,7 @@ describe.skipIf(!ADMIN_URL)(
               and not waiting.granted`,
           [giverPid, accepting.pid],
         );
+
         expect(locks.rows).toHaveLength(1);
         await accepting.query("commit");
         const made = (await gift).rows[0] as { donor_id: string };
@@ -634,6 +677,7 @@ describe.skipIf(!ADMIN_URL)(
     it("an invitation that names no Party is accepted as before: a missionary membership, no link and no worker's login (guard)", async () => {
       const by = await staff();
       const { user, mail } = await login();
+
       const issuedPlain = await committed(by, (c) =>
         outcome(
           c.query(
@@ -642,10 +686,13 @@ describe.skipIf(!ADMIN_URL)(
           ),
         ),
       );
+
       expect(issuedPlain.ok, JSON.stringify(issuedPlain)).toBe(true);
+
       const answer = await committed(user, (c) =>
         accept(c, (issuedPlain as { r: Record<string, unknown> }).r),
       );
+
       expect(answer.ok, JSON.stringify(answer)).toBe(true);
       expect(Object.keys((answer as { r: object }).r).sort()).toEqual(
         [
@@ -679,6 +726,7 @@ describe.skipIf(!ADMIN_URL)(
           order by 1`,
         [],
       );
+
       expect(rows).toEqual([
         {
           fn: "private.accept_worker_invitation(uuid,uuid,uuid)",
@@ -707,17 +755,20 @@ describe.skipIf(!ADMIN_URL)(
       await c.connect();
       let answer: Outcome;
       let where = "";
+
       try {
         await c.query("begin");
         await c.query(
           "create or replace function authz.assignment_capabilities(p_assignment_id uuid) returns text[] language sql stable set search_path = '' as $$ select array['people.manage_members']::text[] $$",
         );
+
         const sessionId = await fixtureSessionId(
           c,
           "authenticated",
           by,
           tenant,
         );
+
         await c.query(
           `set local role authenticated;
            select set_config('request.jwt.claims', '${JSON.stringify({ session_id: sessionId, sub: by, role: "authenticated" })}', true),
@@ -740,6 +791,7 @@ describe.skipIf(!ADMIN_URL)(
         await c.query("rollback").catch(() => undefined);
         await c.end();
       }
+
       expect(answer).toMatchObject({ ok: false, code: "42501" });
       expect(where.split("\n")[0]).toMatch(
         /^PL\/pgSQL function tenant_guard\.invite_worker\(/,
@@ -761,16 +813,19 @@ describe.skipIf(!ADMIN_URL)(
         "update public.parties set security_level = 'restricted', security_level_source = 'manual', public_alias = 'Alder' where id = $1",
         [w.party],
       );
+
       const post = (
         await admin.query(
           "insert into public.posts (tenant_id, missionary_id, content, visibility, status) values ($1, $2, 'wp5rest2b written before', 'public', 'published') returning id",
           [tenant, user],
         )
       ).rows[0].id as string;
+
       await admin.query(
         "update public.posts set review_state = 'approved' where id = $1",
         [post],
       );
+
       const read = async () =>
         (
           await admin.query(
@@ -778,6 +833,7 @@ describe.skipIf(!ADMIN_URL)(
             [post],
           )
         ).rows[0];
+
       expect(await read()).toEqual({
         key: null,
         worker_withheld: false,

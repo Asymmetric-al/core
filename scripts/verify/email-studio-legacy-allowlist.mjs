@@ -4,8 +4,10 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..", "..");
+
 const mode =
   process.env.EMAIL_STUDIO_UNLAYER_MODE === "zero" ? "zero" : "legacy";
+
 const searchPattern =
   "Unlayer|unlayer|react-email-editor|NEXT_PUBLIC_UNLAYER|UNLAYER_API_KEY|UnlayerDesignJSON|UnlayerExportHTML|unlayer-editor-wrapper";
 
@@ -50,8 +52,10 @@ function normalizePath(filePath) {
 
 function parseRgLine(line) {
   const first = line.indexOf(":");
+
   if (first === -1) return null;
   const second = line.indexOf(":", first + 1);
+
   if (second === -1) return null;
 
   return {

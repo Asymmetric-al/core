@@ -15,6 +15,7 @@ const GIVING = [
   { label: "General Fund", amount: 48_250 },
   { label: "Clean Water Initiative", amount: 19_600 },
 ];
+
 const DONORS = [
   { label: "General Fund", donors: 141 },
   { label: "Clean Water Initiative", donors: 74 },
@@ -66,9 +67,11 @@ describe("Reports charts layout", () => {
     await renderAt(1440);
     const figures = screen.getAllByRole("figure");
     expect(figures).toHaveLength(2);
+
     const summary = document.getElementById(
       figures[0]!.getAttribute("aria-describedby")!.split(" ")[0]!,
     );
+
     expect(summary?.textContent).toContain("General Fund: $48,250.00");
     expect(summary?.textContent).toContain(
       "Clean Water Initiative: $19,600.00",
@@ -79,6 +82,7 @@ describe("Reports charts layout", () => {
 
   it("uses the shared loading and retry states without showing a chart", () => {
     const onRetry = vi.fn();
+
     const view = render(
       <ReportsCharts
         giving={GIVING}
@@ -90,6 +94,7 @@ describe("Reports charts layout", () => {
         onRetry={onRetry}
       />,
     );
+
     expect(screen.getAllByRole("status").length).toBeGreaterThan(0);
     expect(screen.queryByRole("figure")).toBeNull();
     view.rerender(

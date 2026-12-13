@@ -25,6 +25,7 @@ describe.skipIf(!ADMIN_URL)(
   "AL-2671 N4 2c: an invitation's link reads its own invitation, a lease and a link judge expiry after their lock, a confirmed registration ends its link, and a login's address changes only through both links of one request (real stack)",
   () => {
     const f = protectedLinkFixtures(ADMIN_URL, "n4-2c");
+
     const {
       admin,
       tenantA,
@@ -56,6 +57,7 @@ describe.skipIf(!ADMIN_URL)(
     afterAll(() => f.teardown());
 
     const refused: Answer = { status: "refused" };
+
     const sleep = (ms: number) =>
       new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -63,12 +65,14 @@ describe.skipIf(!ADMIN_URL)(
       const c = new pg.Client({ connectionString: ADMIN_URL });
       opened.push(c);
       await c.connect();
+
       return c;
     }
 
     async function session(): Promise<pg.Client> {
       const c = await rawSession();
       await c.query("set role service_role");
+
       return c;
     }
 
@@ -84,9 +88,11 @@ describe.skipIf(!ADMIN_URL)(
           "select $2::int = any(pg_blocking_pids($1::int)) as blocked",
           [waiter, holder],
         );
+
         if (rows[0]?.blocked) return true;
         await sleep(100);
       }
+
       return false;
     }
 
@@ -198,6 +204,7 @@ describe.skipIf(!ADMIN_URL)(
       expect(
         await press(link, mine, { generation, sealed: randomBytes(70) }),
       ).toMatchObject({ status: "redeemed" });
+
       return mine;
     }
 
@@ -206,6 +213,7 @@ describe.skipIf(!ADMIN_URL)(
     async function change(who: Login, to = newAddress()) {
       const request = await f.issueAddressChange(who, to);
       expect(request.answer, "issued").toMatchObject({ issued: true });
+
       return { ...request, to };
     }
 
@@ -215,6 +223,7 @@ describe.skipIf(!ADMIN_URL)(
         const a = await f.invitation(who.email, "staff");
         const link = await f.issueInvitation(who, a);
         expect(link.answer).toMatchObject({ issued: true });
+
         const bound = await admin.query(
           `select l.invitation_id = i.id as same
              from public.protected_action_links l
@@ -222,6 +231,7 @@ describe.skipIf(!ADMIN_URL)(
             where l.selector = $1`,
           [link.selector, a],
         );
+
         expect(bound.rows).toEqual([{ same: true }]);
         await revoke(a);
         await f.invitation(who.email, "staff");
@@ -272,13 +282,16 @@ describe.skipIf(!ADMIN_URL)(
 
       it("caps an invitation link's expiry by its own invitation and issues only for that organization's invitation of that address and role (item 42)", async () => {
         const who = await login({ confirmed: false });
+
         const soon = await f.invitation(who.email, "staff", {
           expiresIn: "1 day",
         });
+
         await f.invitation(who.email, "staff", { expiresIn: "6 days" });
         const day = 24 * 60 * 60;
         const link = await f.issueInvitation(who, soon, { lifetime: 3 * day });
         expect(link.answer).toMatchObject({ issued: true });
+
         const capped = await admin.query(
           `select l.expires_at = i.expires_at as same
              from public.protected_action_links l
@@ -286,11 +299,13 @@ describe.skipIf(!ADMIN_URL)(
             where l.selector = $1`,
           [link.selector],
         );
+
         expect(capped.rows).toEqual([{ same: true }]);
 
         const elsewhere = await f.invitation(who.email, "staff", {
           tenant: tenantB,
         });
+
         const someoneElse = await login({ confirmed: false });
         const theirs = await f.invitation(someoneElse.email, "staff");
         const missionary = await f.invitation(who.email, "missionary");
@@ -299,11 +314,14 @@ describe.skipIf(!ADMIN_URL)(
           inItsOwn.answer,
           "another organization's invitation anchors the link to that organization (N5 part 2)",
         ).toMatchObject({ issued: true });
+
         const owner = await admin.query(
           "select tenant_id from public.protected_action_links where selector = $1",
           [inItsOwn.selector],
         );
+
         expect(owner.rows).toEqual([{ tenant_id: tenantB }]);
+
         for (const [selector, why] of [
           [theirs, "another address's invitation"],
           [missionary, "another role's invitation"],
@@ -328,6 +346,7 @@ describe.skipIf(!ADMIN_URL)(
             "update auth.users set email_confirmed_at = now() where id = $1",
             [who.user],
           );
+
         const registration = (who: Login) =>
           issue(who, { kind: "registration", surface: "donor_account" });
 
@@ -433,6 +452,7 @@ describe.skipIf(!ADMIN_URL)(
       it("extends an issuance lease only while it is held when its row lock is had: a second session waits across its expiry and is refused (items 43, 47)", async () => {
         const account = `n4-2c-lease-${randomUUID()}@example.test`;
         f.trackLeaseAccount(account);
+
         const token = await f.asService(
           async (c) =>
             (
@@ -441,15 +461,19 @@ describe.skipIf(!ADMIN_URL)(
               ])
             ).rows[0].r as string,
         );
+
         const where =
           "account_digest = encode(sha256(convert_to($1, 'UTF8')), 'hex')";
+
         const holder = await rawSession();
         const waiter = await session();
+
         try {
           const [holderPid, waiterPid] = [
             await pidOf(holder),
             await pidOf(waiter),
           ];
+
           await admin.query(
             `update private.link_issuance_leases set expires_at = clock_timestamp() + interval '1500 milliseconds' where ${where}`,
             [account],
@@ -459,16 +483,19 @@ describe.skipIf(!ADMIN_URL)(
             `select 1 from private.link_issuance_leases where ${where} for update`,
             [account],
           );
+
           const before = (
             await holder.query<{ expires_at: Date }>(
               `select expires_at from private.link_issuance_leases where ${where}`,
               [account],
             )
           ).rows[0]?.expires_at;
+
           const extended = waiter.query(
             "select public.extend_link_issuance_lease($1, $2, 300) as r",
             [account, token],
           );
+
           expect(await waitsFor(waiterPid, holderPid)).toBe(true);
           expect(
             (
@@ -482,12 +509,14 @@ describe.skipIf(!ADMIN_URL)(
           await sleep(2000);
           await holder.query("commit");
           expect((await extended).rows[0].r).toBe(false);
+
           const after = (
             await admin.query<{ expires_at: Date }>(
               `select expires_at from private.link_issuance_leases where ${where}`,
               [account],
             )
           ).rows[0]?.expires_at;
+
           expect(after?.getTime()).toBe(before?.getTime());
         } finally {
           await holder.end().catch(() => undefined);
@@ -504,12 +533,14 @@ describe.skipIf(!ADMIN_URL)(
         const holder = await rawSession();
         const pressing = await session();
         const confirming = await session();
+
         try {
           const [holderPid, pressingPid, confirmingPid] = [
             await pidOf(holder),
             await pidOf(pressing),
             await pidOf(confirming),
           ];
+
           await admin.query(
             "update public.protected_action_links set expires_at = clock_timestamp() + interval '2500 milliseconds' where selector = $1",
             [link.selector],
@@ -523,6 +554,7 @@ describe.skipIf(!ADMIN_URL)(
             "select 1 from public.protected_action_links where selector = any($1::text[]) for update",
             [[link.selector, landed.selector]],
           );
+
           const pressAnswer = pressing.query(
             "select public.press_protected_link($1, 'staff', $2, $3, null, $4, $5) as r",
             [
@@ -533,10 +565,12 @@ describe.skipIf(!ADMIN_URL)(
               randomBytes(70),
             ],
           );
+
           const confirmAnswer = confirming.query(
             "select public.confirm_protected_landing($1, 'staff', $2, $3, 'recovery', $4) as r",
             [landed.selector, mine, CORE, lander.user],
           );
+
           expect(await waitsFor(pressingPid, holderPid)).toBe(true);
           expect(await waitsFor(confirmingPid, holderPid)).toBe(true);
           expect(
@@ -589,13 +623,16 @@ describe.skipIf(!ADMIN_URL)(
               and p.proname in ('issue_invitation_link', 'issue_address_change', 'record_address_change', 'finish_address_change', 'login_link_epoch')
             order by 1`,
         );
+
         expect(calls.rows).toHaveLength(9);
+
         for (const row of calls.rows)
           expect(row, row.signature).toMatchObject({
             anon: false,
             authenticated: false,
             service_role: true,
           });
+
         const helpers = await admin.query(
           `select p.oid::regprocedure::text as signature,
                   has_function_privilege('service_role', p.oid, 'EXECUTE') as service,
@@ -605,18 +642,22 @@ describe.skipIf(!ADMIN_URL)(
               and p.proname in ('bound_invitation_admits_link', 'open_address_change', 'record_address_change_side', 'finish_address_change_request', 'address_change_admits')
             order by 1`,
         );
+
         expect(helpers.rows).toHaveLength(5);
+
         for (const row of helpers.rows)
           expect(row, row.signature).toMatchObject({
             service: false,
             guard: true,
           });
+
         const table = await admin.query(
           `select c.relrowsecurity as enabled, c.relforcerowsecurity as forced,
                   has_table_privilege('service_role', c.oid, 'SELECT') as service,
                   has_table_privilege('tenant_guard', c.oid, 'SELECT') as guard
              from pg_class c where c.oid = 'private.login_address_changes'::regclass`,
         );
+
         expect(table.rows).toEqual([
           { enabled: true, forced: true, service: false, guard: false },
         ]);
@@ -629,12 +670,14 @@ describe.skipIf(!ADMIN_URL)(
         const request = await change(who);
         expect(request.answer).toMatchObject({ issued: true });
         expect(await epochOf(who)).toBe(before + 1);
+
         const links = await admin.query(
           `select kind, surface, name_generation::int as generation, recipient_user_id::text as recipient,
                   recipient_email_normalized as email, status
              from public.protected_action_links where selector = any($1::text[]) order by kind`,
           [[request.current.selector, request.fresh.selector]],
         );
+
         expect(links.rows).toEqual([
           {
             kind: "address_change_current",
@@ -666,12 +709,15 @@ describe.skipIf(!ADMIN_URL)(
         const current = await pressed(request.current);
         const fresh = await pressed(request.fresh);
         const moved = `n4-2c-moved-${randomUUID().slice(0, 8)}.example.test`;
+
         const move = (host: string) =>
           admin.query(
             "update private.core_surface_hosts set host = $1 where surface = 'staff'",
             [host],
           );
+
         await move(moved);
+
         try {
           expect(
             await recordChange(
@@ -684,6 +730,7 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await move(f.core.staff);
         }
+
         expect(await requestOf(request.current)).toMatchObject({
           status: "pending",
         });
@@ -693,16 +740,19 @@ describe.skipIf(!ADMIN_URL)(
           "address_change_current",
           who,
         );
+
         const ready = await recordChange(
           request.fresh,
           fresh,
           "address_change_new",
           who,
         );
+
         expect(ready).toMatchObject({ status: "ready", new_email: request.to });
         const before = await epochOf(who);
         await move(moved);
         let finished: unknown;
+
         try {
           finished = await finishChange(
             request.fresh,
@@ -715,6 +765,7 @@ describe.skipIf(!ADMIN_URL)(
         } finally {
           await move(f.core.staff);
         }
+
         expect(finished).toEqual({ status: "applied" });
         expect(await requestOf(request.fresh)).toMatchObject({
           status: "applied",
@@ -729,8 +780,10 @@ describe.skipIf(!ADMIN_URL)(
         ] as const) {
           const who = await staff();
           const request = await change(who);
+
           const linkOf = (side: Side) =>
             side === "address_change_current" ? request.current : request.fresh;
+
           const [first, second] = order;
           const firstLanding = await pressed(linkOf(first));
           expect(
@@ -744,12 +797,14 @@ describe.skipIf(!ADMIN_URL)(
             status: "landed",
           });
           const secondLanding = await pressed(linkOf(second));
+
           const ready = await recordChange(
             linkOf(second),
             secondLanding,
             second,
             who,
           );
+
           expect(ready).toMatchObject({
             status: "ready",
             new_email: request.to,
@@ -908,10 +963,12 @@ describe.skipIf(!ADMIN_URL)(
         const epoch = await epochRead(who);
         const completing = await session();
         const issuing = await session();
+
         const [completingPid, issuingPid] = [
           await pidOf(completing),
           await pidOf(issuing),
         ];
+
         await completing.query("begin");
         await complete(completing);
         const issued = settled(issueIn(issuing, who, newAddress(), epoch));
@@ -920,14 +977,17 @@ describe.skipIf(!ADMIN_URL)(
           "the issue waits for the epoch lock",
         ).toBe(true);
         await completing.query("commit");
+
         return { epoch, issued: await issued };
       }
 
       it("issues nothing once a password change has completed since the request read the login's epoch, even one the issue waited for: no link, no request, no advance, and a link issued after the change stays live (rule 3, T5)", async () => {
         const who = await staff();
+
         const { epoch, issued } = await issuedOnceEnded(who, (c) =>
           c.query("select public.advance_login_link_epoch($1)", [who.user]),
         );
+
         expect(issued).toEqual({ answer: { issued: false } });
         expect(await changeRowsOf(who)).toEqual({ links: 0, requests: 0 });
         expect(await epochOf(who)).toBe(epoch + 1);
@@ -962,6 +1022,7 @@ describe.skipIf(!ADMIN_URL)(
             who.user,
           ]),
         ).toEqual({ status: "opened" });
+
         const { epoch, issued } = await issuedOnceEnded(who, async (c) =>
           expect(
             (
@@ -978,6 +1039,7 @@ describe.skipIf(!ADMIN_URL)(
             ).rows[0].r,
           ).toEqual({ status: "landed" }),
         );
+
         expect(issued).toEqual({ answer: { issued: false } });
         expect(await changeRowsOf(who)).toEqual({ links: 0, requests: 0 });
         expect(await epochOf(who)).toBe(epoch + 1);
@@ -1028,26 +1090,32 @@ describe.skipIf(!ADMIN_URL)(
           who,
         );
         const fresh = await pressed(request.fresh);
+
         const ready = await recordChange(
           request.fresh,
           fresh,
           "address_change_new",
           who,
         );
+
         expect(ready).toMatchObject({ status: "ready", new_email: request.to });
+
         const again = await recordChange(
           request.fresh,
           fresh,
           "address_change_new",
           who,
         );
+
         expect(again).toEqual(ready);
+
         const fromOtherSide = await recordChange(
           request.current,
           current,
           "address_change_current",
           who,
         );
+
         expect(fromOtherSide).toEqual(ready);
         expect(await read(request.fresh, fresh, CORE)).toMatchObject({
           status: "live",
@@ -1093,12 +1161,15 @@ describe.skipIf(!ADMIN_URL)(
         const fresh = await pressed(request.fresh);
         const first = await session();
         const second = await session();
+
         try {
           const [firstPid, secondPid] = [
             await pidOf(first),
             await pidOf(second),
           ];
+
           await first.query("begin");
+
           const firstAnswer = (
             await recordIn(
               first,
@@ -1108,9 +1179,11 @@ describe.skipIf(!ADMIN_URL)(
               who,
             )
           ).rows[0].r;
+
           const secondAnswer = settled(
             recordIn(second, request.fresh, fresh, "address_change_new", who),
           );
+
           expect(await waitsFor(secondPid, firstPid)).toBe(true);
           await first.query("commit");
           expect(firstAnswer).toEqual({ status: "waiting" });
@@ -1134,13 +1207,16 @@ describe.skipIf(!ADMIN_URL)(
             who,
           );
           const fresh = await pressed(request.fresh);
+
           const ready = await recordChange(
             request.fresh,
             fresh,
             "address_change_new",
             who,
           );
+
           expect(ready).toMatchObject({ status: "ready" });
+
           return { ...request, fresh: request.fresh, landingNew: fresh, ready };
         }
 
@@ -1149,12 +1225,15 @@ describe.skipIf(!ADMIN_URL)(
         const epoch = await epochRead(who);
         const pressing = await session();
         const issuing = await session();
+
         try {
           const [pressingPid, issuingPid] = [
             await pidOf(pressing),
             await pidOf(issuing),
           ];
+
           await pressing.query("begin");
+
           const pressedAgain = (
             await recordIn(
               pressing,
@@ -1164,6 +1243,7 @@ describe.skipIf(!ADMIN_URL)(
               who,
             )
           ).rows[0].r;
+
           const newer = settled(issueIn(issuing, who, newAddress(), epoch));
           expect(await waitsFor(issuingPid, pressingPid)).toBe(true);
           await pressing.query("commit");
@@ -1177,6 +1257,7 @@ describe.skipIf(!ADMIN_URL)(
           await pressing.end().catch(() => undefined);
           await issuing.end().catch(() => undefined);
         }
+
         expect(await requestOf(first.fresh)).toMatchObject({ status: "ended" });
 
         const late = await staff();
@@ -1273,12 +1354,15 @@ describe.skipIf(!ADMIN_URL)(
         const before = await change(holder, wanted);
         expect(await stored(before.fresh)).toMatchObject({ status: "issued" });
         const moved = `n4-2c-moved-${randomUUID().slice(0, 8)}.example.test`;
+
         const move = (host: string) =>
           admin.query(
             "update private.core_surface_hosts set host = $1 where surface = 'staff'",
             [host],
           );
+
         await move(moved);
+
         try {
           const after = await f.issueAddressChange(next, wanted);
           expect(after.answer).toMatchObject({
@@ -1315,10 +1399,12 @@ describe.skipIf(!ADMIN_URL)(
           shared,
         ]);
         await member(owner);
+
         const next = await f.issueAddressChange(
           { user: owner.user, email: shared },
           newAddress(),
         );
+
         expect(next.answer).toMatchObject({ issued: true });
         expect(await stored(next.current)).toMatchObject({ status: "issued" });
         expect(await stored(leftover.current)).toMatchObject({
@@ -1333,11 +1419,13 @@ describe.skipIf(!ADMIN_URL)(
         const epoch = await epochRead(who);
         const pressing = await rawSession();
         const issuing = await session();
+
         try {
           const [pressingPid, issuingPid] = [
             await pidOf(pressing),
             await pidOf(issuing),
           ];
+
           await pressing.query("begin");
           await pressing.query(
             "select 1 from public.protected_action_links where selector = $1 for update",
@@ -1349,6 +1437,7 @@ describe.skipIf(!ADMIN_URL)(
             "the newer request waits for the press's row",
           ).toBe(true);
           await pressing.query("set local role service_role");
+
           const recorded = await settled(
             recordIn(
               pressing,
@@ -1358,6 +1447,7 @@ describe.skipIf(!ADMIN_URL)(
               who,
             ),
           );
+
           await pressing.query("failed" in recorded ? "rollback" : "commit");
           expect(recorded, "the press records its side").toEqual({
             answer: { status: "waiting" },
@@ -1367,6 +1457,7 @@ describe.skipIf(!ADMIN_URL)(
           await pressing.end().catch(() => undefined);
           await issuing.end().catch(() => undefined);
         }
+
         expect(await requestOf(older.current)).toMatchObject({
           status: "ended",
         });
@@ -1379,14 +1470,18 @@ describe.skipIf(!ADMIN_URL)(
         const epoch = await epochRead(who);
         const issuing = await session();
         const pressing = await session();
+
         try {
           const [issuingPid, pressingPid] = [
             await pidOf(issuing),
             await pidOf(pressing),
           ];
+
           await issuing.query("begin");
+
           const issued = (await issueIn(issuing, who, newAddress(), epoch))
             .rows[0].r;
+
           const recorded = settled(
             recordIn(
               pressing,
@@ -1396,6 +1491,7 @@ describe.skipIf(!ADMIN_URL)(
               who,
             ),
           );
+
           expect(await waitsFor(pressingPid, issuingPid)).toBe(true);
           await issuing.query("commit");
           expect(issued).toMatchObject({ issued: true });
@@ -1404,6 +1500,7 @@ describe.skipIf(!ADMIN_URL)(
           await issuing.end().catch(() => undefined);
           await pressing.end().catch(() => undefined);
         }
+
         expect(await requestOf(older.current)).toMatchObject({
           status: "ended",
         });
@@ -1415,15 +1512,19 @@ describe.skipIf(!ADMIN_URL)(
         const holder = await staff();
         const held = await change(holder, wanted);
         const rival = await staff();
+
         const toHeld = await f.issueAddressChange(rival, wanted, {
           deliverNew: true,
         });
+
         const suppressed = await staff();
+
         const toSuppressed = await f.issueAddressChange(
           suppressed,
           newAddress(),
           { deliverNew: false },
         );
+
         for (const [label, request] of [
           ["held by another member's live request", toHeld],
           ["not to be mailed", toSuppressed],
@@ -1446,6 +1547,7 @@ describe.skipIf(!ADMIN_URL)(
           });
           expect(await press(request.fresh, landing()), label).toEqual(refused);
         }
+
         expect(free.answer).toMatchObject({ deliver_new: true });
         expect(await stored(held.fresh)).toMatchObject({ status: "issued" });
         const mine = await pressed(toHeld.current);
@@ -1497,11 +1599,13 @@ describe.skipIf(!ADMIN_URL)(
 
       it("asks and confirms a change only on a surface the person may sign in to: a member without that surface's role is refused at the issue, the admission, the press, the read and the record (R9)", async () => {
         const donor = await member(await login(), tenantA, true, "donor");
+
         const admits = (surface: string, email: string) =>
           call(
             "select public.admit_site_link_recipient($1, $2, 'address_change_current', $3) as r",
             [sites[tenantA], surface, email],
           );
+
         expect(await admits("staff", donor.email)).toBe(false);
         expect(await admits("donor_account", donor.email)).toBe(true);
         expect(
@@ -1540,16 +1644,19 @@ describe.skipIf(!ADMIN_URL)(
       it("admits no change of e-mail in a suspended organization, as its surfaces admit no one there (addendum A3, confirmation M-2)", async () => {
         const who = await staff(tenantB);
         const assignment = await f.assignmentOf(who, tenantB);
+
         const admits = () =>
           call(
             "select public.admit_membership_link_recipient($1, 'staff', 'address_change_current', $2) as r",
             [assignment, who.email],
           );
+
         expect(await admits()).toBe(true);
         await admin.query(
           "update public.tenants set status = 'suspended' where id = $1",
           [tenantB],
         );
+
         try {
           expect(await admits()).toBe(false);
           expect(

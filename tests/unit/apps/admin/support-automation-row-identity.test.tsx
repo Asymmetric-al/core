@@ -2,9 +2,11 @@
 import { cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AutomationRuleForm } from "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationRuleForm";
+
 vi.mock("@asym/database/hooks", () => ({
   SUPPORT_AUTOMATION_TRIGGERS: ["conversation_created"],
 }));
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/hooks/use-support-mutations",
   () => ({
@@ -14,10 +16,12 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationDryRunPreview",
   () => ({ AutomationDryRunPreview: () => null }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationConditionRow",
   () => ({
@@ -31,6 +35,7 @@ vi.mock(
     ),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/features/support-hub/components/settings/automations/AutomationActionRow",
   () => ({
@@ -44,7 +49,9 @@ vi.mock(
     ),
   }),
 );
+
 afterEach(cleanup);
+
 const rule = {
   id: "rule",
   tenantId: "tenant",
@@ -63,6 +70,7 @@ const rule = {
   createdAt: "2026-01-01",
   updatedAt: "2026-01-01",
 };
+
 describe("editable automation row identity", () => {
   for (const [retained, removed] of [
     ["Beta", "Alpha"],
@@ -76,6 +84,7 @@ describe("editable automation row identity", () => {
           onCancel={() => {}}
         />,
       );
+
       const input = view.getByRole("textbox", { name: retained });
       input.focus();
       fireEvent.click(view.getByRole("button", { name: `Remove ${removed}` }));

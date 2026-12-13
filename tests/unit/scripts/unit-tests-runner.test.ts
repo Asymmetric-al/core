@@ -125,6 +125,7 @@ describe("unit runner argument forwarding", () => {
           status: 0,
         }),
       );
+
       expect(
         runUnitTests(platform, spawn, [
           "tests/unit/scripts/setup-verify.test.ts",
@@ -190,6 +191,7 @@ describe("acceptance tests run once", () => {
       const spawn = vi.fn((_command: string, _args: string[]) => ({
         status: 0,
       }));
+
       runUnitTests(platform, spawn, []);
       const args = spawn.mock.calls.at(-1)?.[1] ?? [];
       const index = args.indexOf(ACCEPTANCE_EXCLUDE);
@@ -205,6 +207,7 @@ describe("acceptance tests run once", () => {
   // bring the directory back (review round 6, c1.5: `-t acceptance` did).
   describe("as Vitest selects files", () => {
     const FILE = `${ACCEPTANCE_DIR}/issue-2153/ci-workflow.acceptance.test.ts`;
+
     const NAMES_ACCEPTANCE: [string, string[]][] = [
       ["a root-relative file", [FILE]],
       ["a file and line", [`${FILE}:20`]],
@@ -218,6 +221,7 @@ describe("acceptance tests run once", () => {
       ["a directory name", ["issue-2153"]],
       ["a bare file name", ["ci-workflow.acceptance.test.ts"]],
     ];
+
     const KEEPS_IT_OUT: [string, string[]][] = [
       ["no arguments", []],
       ["a test-name pattern", ["-t", "acceptance"]],
@@ -232,8 +236,10 @@ describe("acceptance tests run once", () => {
         ["tests/unit/scripts/acceptance-tests.test.ts"],
       ],
     ];
+
     const inAcceptance = (file: string) =>
       file.startsWith(`${ACCEPTANCE_DIR}/`);
+
     let selected = new Map<string, { runner: string[]; vitest?: string[] }>();
 
     beforeAll(async () => {
@@ -244,6 +250,7 @@ describe("acceptance tests run once", () => {
         ]),
         ...KEEPS_IT_OUT.map(([, args]) => unitRunnerVitestArgs(args)),
       ];
+
       const files = await filesVitestRuns(lists);
       selected = new Map([
         ...NAMES_ACCEPTANCE.map(([label], index) => [
@@ -289,6 +296,7 @@ describe("every unit test runs on every event", () => {
     CI_BASE_SHA: "06a7c85e69eabe8dce624c71aa8c670c69de686d",
     CI_HEAD_SHA: "31cceeacd9cbd2354822ec8a1afe5e0a47e2ec21",
   };
+
   const exclusionsOf = (args: string[]) =>
     args.flatMap((argument, index) =>
       argument === "--exclude" ? [args[index + 1]] : [],
@@ -315,15 +323,19 @@ describe("every unit test runs on every event", () => {
       vi.stubEnv("GITHUB_BASE_REF", baseRef);
       vi.stubEnv("CI_BASE_SHA", DOCS_ONLY.CI_BASE_SHA);
       vi.stubEnv("CI_HEAD_SHA", DOCS_ONLY.CI_HEAD_SHA);
+
       const spawn = vi.fn((_command: string, _args: string[]) => ({
         status: 0,
       }));
+
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
+
       try {
         runUnitTests("linux", spawn, []);
       } finally {
         log.mockRestore();
       }
+
       expect(exclusionsOf(spawn.mock.calls.at(-1)?.[1] ?? [])).toEqual([
         ACCEPTANCE_EXCLUDE,
       ]);
@@ -358,10 +370,12 @@ describe("installed Vitest dispatch", () => {
       const directory = mkdtempSync(
         path.join(os.tmpdir(), "unit-runner-options-"),
       );
+
       try {
         const vitest = pathToFileURL(
           path.resolve("node_modules/vitest/dist/index.js"),
         ).href;
+
         writeFileSync(
           path.join(directory, "selected.test.mjs"),
           `import { it, expect } from ${JSON.stringify(vitest)};\nit("selected", () => expect(1).toBe(1));\n`,
@@ -375,16 +389,21 @@ describe("installed Vitest dispatch", () => {
           })};\n`,
         );
         const results: ReturnType<typeof spawnSync>[] = [];
+
         const spawn = (command: string, args: string[]) => {
           if (args[0]?.endsWith("bun-version.mjs")) return { status: 0 };
+
           const result = spawnSync(command, args, {
             encoding: "utf8",
             shell: false,
             timeout: 20_000,
           });
+
           results.push(result);
+
           return result;
         };
+
         const status = runUnitTests(platform, spawn, [
           "--config",
           config,
@@ -394,6 +413,7 @@ describe("installed Vitest dispatch", () => {
           "--hookTimeout=10000",
           "--file-parallelism",
         ]);
+
         expect(results).toHaveLength(1);
         expect(results[0]?.error).toBeUndefined();
         expect(String(results[0]?.stderr ?? "")).not.toContain(

@@ -22,6 +22,7 @@ const NBSP = "\u00a0";
 
 async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
   await db.query("begin");
+
   try {
     return await fn();
   } finally {
@@ -31,12 +32,15 @@ async function tx<T>(db: pg.Client, fn: () => Promise<T>) {
 
 async function failure(db: pg.Client, sql: string, args: unknown[] = []) {
   await db.query("savepoint failure");
+
   try {
     await db.query(sql, args);
     await db.query("release savepoint failure");
+
     return null;
   } catch (e) {
     await db.query("rollback to savepoint failure");
+
     return (e as { code?: string }).code ?? "?";
   }
 }
@@ -45,8 +49,10 @@ function catchUp() {
   const text = readFileSync(migration("_wp5_rest_party_writer"), "utf8");
   const start = text.indexOf("-- catch-up: begin\n");
   const end = text.indexOf("-- catch-up: end\n");
+
   if (start < 0 || end < start)
     throw new Error("the migration has no catch-up between its markers");
+
   return text.slice(start, end);
 }
 
@@ -61,11 +67,13 @@ function donorInsertColumns(body: string) {
 it("the external-identifier checks carry private.normalize_safety_text's removal and whitespace classes exactly, as 20261126010000 writes them (red: no migration)", () => {
   const classes = (file: string) => {
     const text = readFileSync(migration(file), "utf8");
+
     return {
       removal: [...text.matchAll(/\$re\$\[(.*?)\]\$re\$/gs)].map((m) => m[1]),
       space: [...text.matchAll(/\$ws\$\[(.*?)\]\+\$ws\$/gs)].map((m) => m[1]),
     };
   };
+
   const r1 = classes("_wp5_2r1_worker_names");
   const mine = classes("_wp5_rest_party_writer");
   expect(r1.removal).toHaveLength(2);
@@ -95,8 +103,10 @@ describe.skipIf(!ADMIN_URL)(
         "update public.profiles set display_name = $2, full_name = $3 where id = $1",
         [user, display, full],
       );
+
       return user;
     };
+
     const count = async (table: string, tenant: string) =>
       Number(
         (
@@ -106,6 +116,7 @@ describe.skipIf(!ADMIN_URL)(
           )
         ).rows[0].n,
       );
+
     const gift = (tenant: string, profile: string) =>
       db.query(
         `insert into public.donors (tenant_id, party_id, profile_id, giving_preferences, total_given)
@@ -113,10 +124,12 @@ describe.skipIf(!ADMIN_URL)(
           where not exists (select 1 from public.donors where tenant_id = $1 and profile_id = $2)`,
         [tenant, profile],
       );
+
     const legacyWriters = [
       "begin_donation_saga",
       "atomic_create_donation_with_audit",
     ] as const;
+
     const legacyCall = (
       writer: (typeof legacyWriters)[number],
       tenant: string,
@@ -133,20 +146,24 @@ describe.skipIf(!ADMIN_URL)(
             "select public.atomic_create_donation_with_audit(p_tenant_id => $1, p_donor_profile_id => $2, p_actor_user_id => $2, p_missionary_id => null, p_amount => 500)",
             [tenant, profile],
           );
+
     const written = async (tenant: string) => ({
       donors: await count("donors", tenant),
       parties: await count("parties", tenant),
       links: await count("account_links", tenant),
       donations: await count("donations", tenant),
     });
+
     const droppedFor = async (tenant: string, profile: string | null) => {
       const before = await written(tenant);
       const codes: string[] = [];
+
       for (const writer of legacyWriters)
         codes.push(`${writer} ${await legacyCall(writer, tenant, profile)}`);
       expect(codes).toEqual(legacyWriters.map((w) => `${w} 42883`));
       expect(await written(tenant)).toEqual(before);
     };
+
     const donorParty = async (tenant: string, profile: string) =>
       (
         await db.query(
@@ -159,6 +176,7 @@ describe.skipIf(!ADMIN_URL)(
       tx(db, async () => {
         await db.query(fixtureSql(id));
         await expectSecondDonorRefused(db, id.TA, id.pDA);
+
         const key = await db.query(
           `SELECT pg_get_constraintdef(oid) AS definition,
                   to_regclass('public.donors_tenant_party_idx') AS old_index
@@ -166,6 +184,7 @@ describe.skipIf(!ADMIN_URL)(
             WHERE conrelid = 'public.donors'::regclass
               AND conname = 'donors_tenant_id_party_id_key'`,
         );
+
         expect(key.rows).toEqual([
           { definition: "UNIQUE (tenant_id, party_id)", old_index: null },
         ]);
@@ -179,6 +198,7 @@ describe.skipIf(!ADMIN_URL)(
            from pg_proc p where p.oid = $1::regprocedure`,
         [WRITER],
       );
+
       expect(r.rows).toHaveLength(1);
       const [w] = r.rows;
       expect(w.prosecdef).toBe(true);
@@ -193,6 +213,7 @@ describe.skipIf(!ADMIN_URL)(
         `select p.oid::regprocedure::text fn, p.prosrc from pg_proc p join pg_namespace n on n.oid = p.pronamespace
           where n.nspname not in ('pg_catalog', 'information_schema') and p.prosrc ~* 'insert\\s+into\\s+(public\\s*\\.\\s*)?donors'`,
       );
+
       const writers = r.rows.map((row) => row.fn as string).sort();
       expect(
         writers.filter((w) =>
@@ -200,6 +221,7 @@ describe.skipIf(!ADMIN_URL)(
         ),
       ).toEqual([]);
       expect(writers.length).toBeGreaterThan(0);
+
       const omitting = r.rows
         .filter((row) =>
           donorInsertColumns(row.prosrc as string).some(
@@ -207,6 +229,7 @@ describe.skipIf(!ADMIN_URL)(
           ),
         )
         .map((row) => row.fn);
+
       expect(omitting).toEqual([]);
     });
 
@@ -255,9 +278,11 @@ describe.skipIf(!ADMIN_URL)(
     it("both legacy gift writers are gone (D-18, AL-2681 WP8b; at the base each named the Party at insert without the dropped fill trigger)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
+
         const grants = await db.query(
           "select p.oid::regprocedure::text fn from pg_proc p where p.proname in ('begin_donation_saga', 'atomic_create_donation_with_audit')",
         );
+
         expect(grants.rows).toEqual([]);
         await droppedFor(id.TA, await newPerson("Atomic Giver", null));
         await droppedFor(id.TA, id.UM2);
@@ -266,11 +291,13 @@ describe.skipIf(!ADMIN_URL)(
     it("a guest call (no profile) gets its own new Party each time, joined to no login, worker or other donor; a name blank after the safety normalizer falls through, no-break spaces included (red: 42883)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
+
         const call = async (name: string | null, email: string | null) => {
           const made = await db.query(
             "select public.donor_party_for_insert($1, null, $2, $3) id",
             [id.TA, name, email],
           );
+
           return (
             await db.query(
               "select id, display_name from public.parties where id = $1",
@@ -278,6 +305,7 @@ describe.skipIf(!ADMIN_URL)(
             )
           ).rows[0];
         };
+
         const first = await call("  Jo   Guest ", "jo@example.test");
         const second = await call("Jo Guest", "jo@example.test");
         expect(first.display_name).toBe("Jo Guest");
@@ -289,6 +317,7 @@ describe.skipIf(!ADMIN_URL)(
         expect((await call(`${NBSP}\t`, `\u3000`)).display_name).toBe(
           "Unnamed supporter",
         );
+
         const joined = await db.query(
           `select count(*) n from public.parties p where p.id in ($1, $2) and (
              exists (select 1 from public.account_links al where al.party_id = p.id)
@@ -296,6 +325,7 @@ describe.skipIf(!ADMIN_URL)(
              or exists (select 1 from public.donors d where d.party_id = p.id))`,
           [first.id, second.id],
         );
+
         expect(joined.rows).toEqual([{ n: "0" }]);
       }));
 
@@ -340,24 +370,29 @@ describe.skipIf(!ADMIN_URL)(
     it("external_identifiers refuses a source or external id that the safety normalizer leaves empty, the checks validated, and the service key still writes a real one (red: a no-break-space source is accepted)", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
+
         const insert = (source: string, external: string) =>
           failure(
             db,
             "insert into public.external_identifiers (tenant_id, source, external_id, target_type, target_id, party_id) values ($1, $2, $3, 'party', $4, $4)",
             [id.TA, source, external, id.pDA],
           );
+
         for (const blank of [NBSP, `${NBSP} ${NBSP}`, "\u200b", "\u3000\t", ""])
           expect([blank, await insert(blank, "x-1")]).toEqual([blank, "23514"]);
+
         for (const blank of [NBSP, "\u2028", "\ufeff"])
           expect([blank, await insert("crm", blank)]).toEqual([blank, "23514"]);
         await db.query("set local role service_role");
         expect(await insert(" legacy crm ", " A-1 ")).toBeNull();
         await db.query("reset role");
+
         const checks = await db.query(
           `select conname, convalidated from pg_constraint
             where conrelid = 'public.external_identifiers'::regclass
               and conname in ('external_identifiers_source_check', 'external_identifiers_external_id_check') order by 1`,
         );
+
         expect(checks.rows).toEqual([
           {
             conname: "external_identifiers_external_id_check",
@@ -403,6 +438,7 @@ describe.skipIf(!ADMIN_URL)(
               [id.TA, user],
             )
           ).rows;
+
         expect(await linkOf(giver)).toEqual([
           { party_id: giverParty, linked_via: "profile_backfill" },
         ]);

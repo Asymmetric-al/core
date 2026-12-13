@@ -48,6 +48,7 @@ function requireRuntimeConfig() {
   const tenantId = process.env.EVE_GITHUB_TENANT_ID?.trim();
   const installation = process.env.EVE_GITHUB_INSTALLATION_ID?.trim();
   const installationId = Number(installation);
+
   if (
     !tenantId ||
     !UUID_PATTERN.test(tenantId) ||
@@ -58,6 +59,7 @@ function requireRuntimeConfig() {
       "Eve engineering monitor runtime configuration is unavailable.",
     );
   }
+
   return { installationId, tenantId };
 }
 
@@ -76,8 +78,11 @@ export async function auditMonitor(input: {
   const target = `${input.config.repoOwner}/${input.config.repoName}:${input.config.type}`;
   const blocked = input.result === "blocked" || input.result === "skipped";
   let status: "completed" | "failed" | "skipped" | "started" = "skipped";
+
   if (input.result === "started") status = "started";
+
   if (input.result === "succeeded") status = "completed";
+
   if (input.result === "failed") status = "failed";
   await createWorkerEveGovernanceStore(input.supabaseAdmin).recordDecision({
     id: input.runId,
@@ -132,12 +137,14 @@ async function runClaimedMonitor(input: {
 }) {
   const runId = crypto.randomUUID();
   const sessionId = `schedule:${runId}`;
+
   const identity = createServiceEveSessionIdentity({
     initiatorId: input.config.id,
     initiatorType: "schedule",
     serviceId: "eve-monitor-scheduler",
     tenantId: input.config.tenantId,
   });
+
   await claimEveSessionOwnership({
     identity,
     sessionId,
@@ -151,16 +158,20 @@ async function runClaimedMonitor(input: {
     supabaseAdmin: input.supabaseAdmin,
   });
   let findingCount = 0;
+
   try {
     const governance = await loadEveGovernanceSnapshot({
       supabaseAdmin: input.supabaseAdmin,
       workerMode: true,
     });
+
     if (!governance) throw new Error("Eve governance state is unavailable.");
+
     const gate = evaluateEveEngineeringMonitorGate({
       config: input.config,
       governance,
     });
+
     if (!gate.allowed) {
       await finishEveEngineeringMonitorRunForWorker({
         completedAt: new Date().toISOString(),
@@ -178,8 +189,10 @@ async function runClaimedMonitor(input: {
         runId,
         supabaseAdmin: input.supabaseAdmin,
       });
+
       return;
     }
+
     const consult = (actionId: EvePolicyActionId, targetKey: string) =>
       executeEveRuntimePolicyConsult({
         actionId,
@@ -188,10 +201,12 @@ async function runClaimedMonitor(input: {
         supabaseAdmin: input.supabaseAdmin,
         targetKey,
       });
+
     const collectionPolicy = await consult(
       "engineering.monitor.collect",
       `engineering_monitor:${input.config.id}:${runId}`,
     );
+
     if (collectionPolicy.decision !== "allow") {
       await finishEveEngineeringMonitorRunForWorker({
         completedAt: new Date().toISOString(),
@@ -201,8 +216,10 @@ async function runClaimedMonitor(input: {
         status: "blocked",
         supabaseAdmin: input.supabaseAdmin,
       });
+
       return;
     }
+
     await auditMonitor({
       action: "engineering_monitor.collection_started",
       config: input.config,
@@ -211,21 +228,25 @@ async function runClaimedMonitor(input: {
       runId,
       supabaseAdmin: input.supabaseAdmin,
     });
+
     const evidence = await collectEveEngineeringMonitorEvidence({
       config: input.config,
       github: createEveMonitorGithubReader(input.installationId),
       now: input.now,
     });
+
     for (const item of evidence) {
       const dedupeKey = createEveEngineeringFindingDedupeKey({
         evidence: item,
         monitorId: input.config.id,
       });
+
       const existing = await loadEveEngineeringFindingByDedupe({
         dedupeKey,
         supabaseAdmin: input.supabaseAdmin,
         tenantId: input.config.tenantId,
       });
+
       const finding = await upsertEveEngineeringFinding({
         finding: prepareEveEngineeringFinding({
           config: input.config,
@@ -236,7 +257,9 @@ async function runClaimedMonitor(input: {
         }),
         supabaseAdmin: input.supabaseAdmin,
       });
+
       findingCount += 1;
+
       const outcome = await runEveEngineeringMonitorFollowup({
         auditStore: createEveAuditStore(input.supabaseAdmin),
         config: input.config,
@@ -245,6 +268,7 @@ async function runClaimedMonitor(input: {
         installationId: input.installationId,
         policyConsult: (actionId, targetKey) => consult(actionId, targetKey),
       });
+
       await recordEveEngineeringFindingDownstreamOutcomeForWorker({
         findingId: finding.id,
         outcome: { ...outcome },
@@ -255,6 +279,7 @@ async function runClaimedMonitor(input: {
         supabaseAdmin: input.supabaseAdmin,
       });
     }
+
     await finishEveEngineeringMonitorRunForWorker({
       completedAt: new Date().toISOString(),
       findingCount,
@@ -273,6 +298,7 @@ async function runClaimedMonitor(input: {
   } catch (error) {
     const reason =
       error instanceof Error ? error.message.slice(0, 500) : "Monitor failed.";
+
     await finishEveEngineeringMonitorRunForWorker({
       completedAt: new Date().toISOString(),
       findingCount,
@@ -297,12 +323,15 @@ export async function runEveEngineeringMonitorSweep(now = new Date()) {
   const runtime = requireRuntimeConfig();
   const { getAdminClient } = await import("@asym/database/supabase/admin");
   const admin = getAdminClient();
+
   if (!admin.client)
     throw new Error("Eve engineering monitor store is unavailable.");
+
   const governance = await loadEveGovernanceSnapshot({
     supabaseAdmin: admin.client,
     workerMode: true,
   });
+
   if (!governance) throw new Error("Eve governance state is unavailable.");
   await ensureEveEngineeringMonitorConfigs({
     configs: createEveEngineeringMonitorDefaults({
@@ -312,12 +341,15 @@ export async function runEveEngineeringMonitorSweep(now = new Date()) {
     }),
     supabaseAdmin: admin.client,
   });
+
   const dueAnchors = await listDueEveEngineeringMonitorsForWorker({
     limit: 6,
     now: now.toISOString(),
     supabaseAdmin: admin.client,
   });
+
   const configs: EveEngineeringMonitorConfig[] = [];
+
   for (const anchor of dueAnchors) {
     const claimed = await claimEveEngineeringMonitorForWorker({
       expectedTenantId: anchor.tenantId,
@@ -326,8 +358,10 @@ export async function runEveEngineeringMonitorSweep(now = new Date()) {
       now: now.toISOString(),
       supabaseAdmin: admin.client,
     });
+
     if (claimed) configs.push(claimed);
   }
+
   for (const config of configs) {
     try {
       await runClaimedMonitor({
@@ -347,6 +381,7 @@ export async function runEveEngineeringMonitorSweep(now = new Date()) {
         error instanceof Error
           ? error.message.slice(0, 500)
           : "Monitor failed.";
+
       await releaseEveEngineeringMonitorLeaseForWorker({
         config,
         errorSummary,
@@ -355,5 +390,6 @@ export async function runEveEngineeringMonitorSweep(now = new Date()) {
       });
     }
   }
+
   return { claimed: configs.length };
 }

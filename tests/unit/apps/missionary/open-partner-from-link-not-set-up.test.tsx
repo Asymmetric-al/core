@@ -15,13 +15,16 @@ const fixture = vi.hoisted(() => ({
 }));
 
 vi.mock("sonner", () => ({ toast: fixture.toast }));
+
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams("partner=gone-partner"),
 }));
+
 vi.mock("@asym/auth/tenant-navigation", () => ({
   useRoutePathname: () => "/donors",
   useTenantRouter: () => ({ replace: fixture.replace }),
 }));
+
 vi.mock("../../../../apps/missionary/app/donors/use-donors-page-view", () => ({
   useDonorsPageViewFields: () => ({
     donors: {
@@ -42,6 +45,7 @@ beforeEach(() => {
   fixture.replace.mockReset();
   fixture.loadMore.mockReset();
 });
+
 afterEach(cleanup);
 
 it("2884 F5: while the notice replaces Partners, a link to a partner raises no toast and starts nothing (red: “That partner isn’t in your list any more.” under the notice)", async () => {

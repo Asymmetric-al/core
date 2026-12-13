@@ -29,6 +29,7 @@ export async function fetchEmailTemplates(): Promise<EmailTemplateListEntry[]> {
       unread: unreadAnswer("Email templates"),
     },
   );
+
   return answer.templates;
 }
 
@@ -67,6 +68,7 @@ export async function persistEmailTemplate(
     emailTemplateSavedAnswerSchema,
     { refused: "Failed to save template", unknown: UNKNOWN_TEMPLATE_SAVE },
   );
+
   return { id: template.id, name: template.name };
 }
 
@@ -78,6 +80,7 @@ export async function sendTemplateTestEmail(
   const testSendPath = metadata.id
     ? `/api/email/templates/${metadata.id}/test-send`
     : "/api/email/templates/test-send";
+
   const answer = await writeTestSend(() =>
     ownApiFetch(testSendPath, {
       method: "POST",
@@ -94,5 +97,6 @@ export async function sendTemplateTestEmail(
       }),
     }),
   );
+
   return { messageId: answer.messageId };
 }

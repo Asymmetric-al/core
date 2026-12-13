@@ -20,6 +20,7 @@ const MERGE = "fedcba9876543210fedcba9876543210fedcba98";
 const { jobs: reportJobs = {} } = loadWorkflowDocument(
   ".github/workflows/shadscan.yml",
 );
+
 const scanJob = reportJobs.report!;
 const publishJob = reportJobs.publish!;
 
@@ -33,6 +34,7 @@ function stepWith(
 ): WorkflowStep {
   const found = steps(job).filter(predicate);
   expect(found).toHaveLength(1);
+
   return found[0]!;
 }
 
@@ -80,6 +82,7 @@ function evaluate(source: string, outcomes: Record<string, string>) {
 }
 
 const stepName = (step: WorkflowStep) => text(step.name) || uses(step);
+
 const matches = (step: WorkflowStep, key: string) =>
   step.id === key || stepName(step) === key;
 
@@ -88,6 +91,7 @@ const matches = (step: WorkflowStep, key: string) =>
 function stepCondition(step: WorkflowStep): string {
   if (step.if === undefined) return "success()";
   const source = unwrapExpression(String(step.if));
+
   return usesStatusFunction(parseExpression(source))
     ? source
     : `success() && (${source})`;
@@ -109,9 +113,11 @@ function simulate(
   const ran: string[] = [];
   let failed = false;
   let cancelled = false;
+
   for (const step of steps(job)) {
     const name = stepName(step);
     const condition = stepCondition(step);
+
     const shouldRun = truthy(
       evaluateExpression(parseExpression(condition), {
         ...context(outcomes, true, scan),
@@ -122,21 +128,29 @@ function simulate(
         },
       }),
     );
+
     const id = typeof step.id === "string" ? step.id : null;
+
     if (!shouldRun) {
       if (id) outcomes[id] = "skipped";
       continue;
     }
+
     ran.push(name);
+
     if (cancelledDuring !== undefined && matches(step, cancelledDuring)) {
       if (id) outcomes[id] = "cancelled";
       cancelled = true;
       continue;
     }
+
     const fails = failing.some((key) => matches(step, key));
+
     if (id) outcomes[id] = fails ? "failure" : "success";
+
     if (fails) failed = true;
   }
+
   return { ran, failed, cancelled, outcomes };
 }
 
@@ -144,6 +158,7 @@ const publishScores = (step: WorkflowStep) =>
   /node scripts\/shadscan-publish\.mjs "\$RUNNER_TEMP\/shadscan"/.test(
     run(step),
   );
+
 const publishUnavailable = (step: WorkflowStep) =>
   /node scripts\/shadscan-publish\.mjs --unavailable/.test(run(step));
 
@@ -172,6 +187,7 @@ describe("Shadscan reporting workflow", () => {
     expect(step.env?.BASE_SHA).toBeUndefined();
     const shell = run(step);
     expect(shell).not.toMatch(/merge-base|--depth=32|BASE_SHA/);
+
     const checks = [
       /BASE_REF[^\n]*!= develop/,
       /git [^\n]*fetch [^\n]*--depth=2\s+origin "\$MERGE_SHA"/,
@@ -180,7 +196,9 @@ describe("Shadscan reporting workflow", () => {
       /git show "\$first:scripts\/ci\/review-class.mjs"/,
       /--base "\$first" --head "\$MERGE_SHA"/,
     ];
+
     let previous = -1;
+
     for (const check of checks) {
       const index = shell.search(check);
       expect(index, String(check)).toBeGreaterThan(previous);
@@ -192,12 +210,15 @@ describe("Shadscan reporting workflow", () => {
     const { jobs = {} } = loadWorkflowDocument(
       ".github/workflows/shadscan.yml",
     );
+
     const scan = Object.values(jobs).find((job) =>
       job.steps?.some((step) => step.id === "install"),
     );
+
     const publisher = Object.values(jobs).find((job) =>
       job.steps?.some(publishScores),
     );
+
     expect(scan?.permissions).toEqual({ contents: "read" });
     expect(publisher).not.toBe(scan);
     expect(publisher?.needs).toBe("report");
@@ -210,6 +231,7 @@ describe("Shadscan reporting workflow", () => {
     const checkouts = steps().filter((step) =>
       uses(step).startsWith("actions/checkout@"),
     );
+
     expect(checkouts).toHaveLength(1);
     const checkout = checkouts[0]!;
     const options = checkout.with as Record<string, unknown>;
@@ -246,6 +268,7 @@ describe("Shadscan reporting workflow", () => {
     const upload = stepWith((step) =>
       uses(step).startsWith("actions/upload-artifact@"),
     );
+
     const options = upload.with as Record<string, unknown>;
     expect(options.name).toBe("shadscan-audit");
     expect(String(options.path).trim().split("\n")).toEqual([
@@ -280,15 +303,18 @@ describe("Shadscan reporting workflow", () => {
               stepWith((step) => uses(step).startsWith("oven-sh/setup-bun@")),
             )
           : failing;
+
       const scan = simulate(scanJob, [failedStep]);
       expect(scan.failed).toBe(true);
       expect(scan.outcomes.unavailable).toBe("success");
+
       if (failing === "oven-sh/setup-bun") {
         expect(scan.outcomes).toMatchObject({
           install: "skipped",
           audit: "skipped",
         });
       }
+
       const condition = unwrapExpression(String(publishJob.if));
       expect(usesStatusFunction(parseExpression(condition))).toBe(true);
       expect(
@@ -321,9 +347,11 @@ describe("Shadscan reporting workflow", () => {
       const scan = simulate(scanJob, [], cancelledDuring);
       expect(scan.cancelled).toBe(true);
       expect(scan.outcomes.unavailable).toBe("skipped");
+
       const condition = parseExpression(
         unwrapExpression(String(publishJob.if)),
       );
+
       expect(
         evaluateExpression(condition, context({}, true, "cancelled")),
       ).toBe(false);
@@ -366,6 +394,7 @@ describe("Shadscan reporting workflow", () => {
         {},
       ),
     ).toBe(HEAD);
+
     for (const step of [
       stepWith(publishScores, publishJob),
       stepWith(publishUnavailable, publishJob),
@@ -384,16 +413,19 @@ describe("Shadscan reporting workflow", () => {
     const reason = String(
       stepWith((step) => step.id === "unavailable").env?.UNAVAILABLE_REASON,
     );
+
     expect(evaluate(reason, { install: "failure", audit: "skipped" })).toMatch(
       /installation/i,
     );
     expect(evaluate(reason, { install: "success", audit: "failure" })).toMatch(
       /audit/i,
     );
+
     // A failed setup step skips installation; it did not fail.
     const skipped = String(
       evaluate(reason, { install: "skipped", audit: "skipped" }),
     );
+
     expect(skipped).toMatch(/setup/i);
     expect(skipped).not.toMatch(/installation failed/i);
     expect(
@@ -423,6 +455,7 @@ describe("CI keeps Shadscan off the required path", () => {
   it("runs no Shadscan step in integrity", () => {
     const integrity = (jobs.integrity?.steps ?? []) as WorkflowStep[];
     expect(integrity.length).toBeGreaterThan(0);
+
     for (const step of integrity)
       expect(JSON.stringify(step)).not.toMatch(/shadscan/i);
   });

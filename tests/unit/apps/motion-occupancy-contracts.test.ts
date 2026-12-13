@@ -24,14 +24,18 @@ function matchPair(
   close: string,
 ): number {
   let depth = 0;
+
   for (let index = openIndex; index < source.length; index += 1) {
     const char = source[index];
+
     if (char === open) depth += 1;
     else if (char === close) {
       depth -= 1;
+
       if (depth === 0) return index;
     }
   }
+
   throw new Error(`unbalanced ${open}${close}`);
 }
 
@@ -42,6 +46,7 @@ function extractFunction(source: string, name: string): string {
   expect(start, `missing function ${name}`).toBeGreaterThan(-1);
 
   let bodyStart: number;
+
   if (fnStart >= 0) {
     const parenStart = source.indexOf("(", start);
     const parenEnd = matchPair(source, parenStart, "(", ")");
@@ -52,6 +57,7 @@ function extractFunction(source: string, name: string): string {
   }
 
   const bodyEnd = matchPair(source, bodyStart, "{", "}");
+
   return source.slice(start, bodyEnd + 1);
 }
 
@@ -94,11 +100,13 @@ describe("reserved form-error line", () => {
     "profile",
     "profile-primitives.tsx",
   );
+
   const field = extractFunction(source, "FormField");
 
   it("keeps a reserved error line and adds no extra error motion", () => {
     expect(field).toContain("<LabeledField");
     expect(field).toContain("error={error}");
+
     const sharedField = readRepo(
       "packages",
       "ui",
@@ -106,6 +114,7 @@ describe("reserved form-error line", () => {
       "primitives",
       "labeled-field.tsx",
     );
+
     expect(sharedField).toMatch(/\bmin-h-4\b/);
     const errorBranch = sharedField.slice(sharedField.indexOf("{error"));
     expect(errorBranch).not.toMatch(/\by:\s*-4\b/);

@@ -30,8 +30,10 @@ describe.skipIf(!ADMIN_URL)(
 
     const submit = (tenant: string) =>
       `select public.submit_ministry_update('${tenant}', null, 'Placed?', '<p>Words</p>', null, 'public', null, false, null, false) r`;
+
     const withdraw = (tenant: string, post: string) =>
       `select public.withdraw_own_ministry_update('${tenant}', '${post}') r`;
+
     const rows = async (tenant: string) =>
       (
         await db.query(
@@ -54,11 +56,13 @@ describe.skipIf(!ADMIN_URL)(
         expect({ code: added.code, hint: added.hint }).toEqual(NOT_SET_UP);
         const update = await h.attempt(id, who, submit(id.TA!));
         expect({ code: update.code, hint: update.hint }).toEqual(NOT_SET_UP);
+
         const withdrawn = await h.attempt(
           id,
           who,
           withdraw(id.TA!, randomUUID()),
         );
+
         expect({ code: withdrawn.code, hint: withdrawn.hint }).toEqual(
           NOT_SET_UP,
         );
@@ -74,6 +78,7 @@ describe.skipIf(!ADMIN_URL)(
           [second, id.TA],
         );
         await db.query("savepoint second_link");
+
         const link = await db
           .query(
             "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'invitation')",
@@ -86,12 +91,14 @@ describe.skipIf(!ADMIN_URL)(
               constraint: e.constraint ?? null,
             }),
           );
+
         await db.query("rollback to savepoint second_link");
         expect(link).toEqual({
           code: "23505",
           constraint: "account_links_tenant_user_key",
         });
         await db.query("savepoint second_worker");
+
         const worker = await db
           .query(
             "insert into public.missionaries (tenant_id, party_id, legal_entity_id) values ($1, $2, $1)",
@@ -104,6 +111,7 @@ describe.skipIf(!ADMIN_URL)(
               constraint: e.constraint ?? null,
             }),
           );
+
         await db.query("rollback to savepoint second_worker");
         expect(worker).toEqual({
           code: "23505",
@@ -116,17 +124,21 @@ describe.skipIf(!ADMIN_URL)(
         const who = h.caller(id, "UM", "mM", "TA");
         const added = await h.attempt(id, who, h.partner(id.TA!, randomUUID()));
         expect(added.code).toBeNull();
+
         const donor = await db.query(
           "select ministry_assignment_id as key from public.donors where id = $1",
           [added.r!.donorId],
         );
+
         expect(donor.rows[0].key).toBe(id.mA);
         const update = await h.attempt(id, who, submit(id.TA!));
         expect(update.code).toBeNull();
+
         const post = await db.query(
           "select ministry_assignment_id as key from public.posts where id = $1",
           [update.r],
         );
+
         expect(post.rows[0].key).toBe(id.mA);
       });
     });
@@ -146,11 +158,13 @@ describe.skipIf(!ADMIN_URL)(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",
           [id.TA, id.UM2, id.pD2],
         );
+
         const linked = await h.attempt(
           id,
           who,
           h.partner(id.TA!, randomUUID()),
         );
+
         expect({ code: linked.code, hint: linked.hint }).toEqual(NOT_SET_UP);
       });
     });
@@ -160,22 +174,27 @@ describe.skipIf(!ADMIN_URL)(
         const who = h.caller(id, "UM", "mM", "TA");
         const added = await h.attempt(id, who, h.partner(id.TA!, randomUUID()));
         expect(added.code).toBeNull();
+
         const donor = await db.query(
           "select ministry_assignment_id as key from public.donors where id = $1",
           [added.r!.donorId],
         );
+
         expect(donor.rows[0].key).toBe(id.mA);
         const update = await h.attempt(id, who, submit(id.TA!));
         expect(update.code).toBeNull();
+
         const post = await db.query(
           "select ministry_assignment_id as key from public.posts where id = $1",
           [update.r],
         );
+
         expect(post.rows[0].key).toBe(id.mA);
       });
     });
 
     type Relink = (c: pg.Client, id: Record<string, string>) => Promise<void>;
+
     const RELINKS: Record<string, Relink> = {
       "staff unlink the caller's worker": async (c, id) => {
         await c.query(
@@ -208,6 +227,7 @@ describe.skipIf(!ADMIN_URL)(
         );
       },
     };
+
     const COMMANDS = {
       "Add Partner": {
         sql: (id: Record<string, string>) => h.partner(id.TA!, randomUUID()),
@@ -221,6 +241,7 @@ describe.skipIf(!ADMIN_URL)(
           "select count(*)::int n from public.posts where tenant_id = $1 and title = 'Raced'",
       },
     } as const;
+
     const CASES = Object.keys(COMMANDS).flatMap((command) =>
       Object.keys(RELINKS).map(
         (relink) => [command, relink] as [keyof typeof COMMANDS, string],
@@ -259,8 +280,10 @@ describe.skipIf(!ADMIN_URL)(
         const holder = new pg.Client({ connectionString: ADMIN_URL });
         const callerClient = new pg.Client({ connectionString: ADMIN_URL });
         await db.query(fixtureSql(id as never));
+
         let outcome: Promise<{ code: string; hint: string | null }> | null =
           null;
+
         try {
           await holder.connect();
           await callerClient.connect();
@@ -291,18 +314,22 @@ describe.skipIf(!ADMIN_URL)(
           await waitsOrSettles(db, outcome, callerPid, holderPid);
           await holder.query("commit");
           const got = await outcome;
+
           if (got.code !== "answered")
             await callerClient.query("rollback to savepoint raced");
           await callerClient.query("reset role");
+
           const written = await callerClient.query(COMMANDS[command].written, [
             id.TA,
           ]);
+
           expect({ outcome: got, written: written.rows[0].n }).toEqual({
             outcome: NOT_SET_UP,
             written: 0,
           });
         } finally {
           await holder.query("rollback").catch(() => undefined);
+
           if (outcome) await outcome;
           await callerClient.query("rollback").catch(() => undefined);
           await holder.end().catch(() => undefined);

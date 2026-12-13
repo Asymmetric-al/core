@@ -19,15 +19,18 @@ vi.mock("@asym/database/hooks", () => ({
   useMissionaryPortalSnapshot: mocks.query,
   usePendingFollowRequestCount: () => ({ data: 0 }),
 }));
+
 vi.mock("@asym/lib/hooks", async () => {
   const { useLocaleFormat } =
     await import("../../../packages/lib/hooks/use-locale-format");
+
   return {
     useAuth: mocks.auth,
     useDonationMetrics: mocks.metrics,
     useLocaleFormat,
   };
 });
+
 vi.mock("@asym/env", () => ({
   clientEnv: { NEXT_PUBLIC_VIEW_TRANSITIONS_ENABLED: false },
 }));
@@ -44,6 +47,7 @@ beforeAll(() => {
       removeEventListener() {},
     }),
   });
+
   return () => {
     if (descriptor) {
       Object.defineProperty(window, "matchMedia", descriptor);
@@ -126,12 +130,16 @@ function readUpdateDates(container: HTMLElement) {
 
 function visitorDates() {
   const { locale, timeZone } = Intl.DateTimeFormat().resolvedOptions();
+
   // Exact expectations for the independent UTC/LA/Bangkok process checks.
   if (locale === "en-US") {
     if (timeZone === "UTC") return ["Jan 6", "Jan 6"];
+
     if (timeZone === "America/Los_Angeles") return ["Jan 5", "Jan 6"];
+
     if (timeZone === "Asia/Bangkok") return ["Jan 6", "Jan 7"];
   }
+
   // Preserve the same visitor-default contract on other developer hosts.
   return creationUpdates.map((entry) =>
     new Date(entry.createdAt!).toLocaleDateString(undefined, {
@@ -157,18 +165,22 @@ describe("dashboard ministry update creation timestamps", () => {
     setup();
     const container = document.createElement("div");
     let initialCommitDates: ReturnType<typeof readUpdateDates> | undefined;
+
     function HydrationProbe() {
       useLayoutEffect(() => {
         initialCommitDates = readUpdateDates(container);
       }, []);
+
       return dashboard();
     }
+
     const element = <HydrationProbe />;
     container.innerHTML = renderToString(element);
     document.body.appendChild(container);
 
     const recoverableErrors: string[] = [];
     let root: Root | undefined;
+
     try {
       expect(readUpdateDates(container)).toEqual(["Jan 6", "Jan 6"]);
       await act(async () => {
@@ -181,6 +193,7 @@ describe("dashboard ministry update creation timestamps", () => {
       expect(initialCommitDates).toEqual(["Jan 6", "Jan 6"]);
       await waitFor(() => {
         const expectedDates = visitorDates();
+
         for (const date of new Set(expectedDates)) {
           expect(
             within(container).getAllByText(date, { exact: true }),
@@ -213,6 +226,7 @@ describe("dashboard ministry update creation timestamps", () => {
 
     const recoverableErrors: string[] = [];
     let root: Root | undefined;
+
     try {
       expect(within(container).queryByText("An unfinished draft")).toBeNull();
       expect(

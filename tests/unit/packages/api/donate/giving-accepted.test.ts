@@ -20,6 +20,7 @@ const WORKER = "33333333-3333-4333-8333-333333333333";
 const ROW = { connected_account_id: "acct_alpha1", way_back_host: null };
 
 type Args = Parameters<GivingConfigRpc>[1];
+
 type Answer = Awaited<ReturnType<GivingConfigRpc>>;
 
 const fundId = (index: number) =>
@@ -35,6 +36,7 @@ function deps(
 ) {
   const rpc = vi.fn<GivingConfigRpc>(async (_fn, args) => answer(args));
   const built = vi.fn<GivingConfigDeps["rpc"]>(() => rpc);
+
   return {
     rpc,
     built,
@@ -93,6 +95,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
           : [],
       error: null,
     }));
+
     await expect(
       acceptedGivingTargets(
         HOST,
@@ -112,9 +115,11 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
       data: args.p_targets.length === 1 ? [ROW] : [],
       error: null,
     }));
+
     const targets = Array.from({ length: 30 }, (_, index) => ({
       fund_id: fundId(index),
     }));
+
     const accepted = await acceptedGivingTargets(HOST, targets, s.deps);
     expect([...accepted]).toEqual(targets.slice(0, 12).map((t) => t.fund_id));
     expect(s.rpc).toHaveBeenCalledTimes(13);
@@ -127,6 +132,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
     const s = deps();
     s.rpc.mockImplementation((_fn, _args, signal) => {
       if (signal) signals.push(signal);
+
       return new Promise<never>(() => undefined);
     });
     const outcome = acceptedGivingTargets(HOST, [{ fund_id: FUND_A }], s.deps);
@@ -144,11 +150,13 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
         ? new Promise<never>(() => undefined)
         : { data: [ROW], error: null },
     );
+
     const outcome = acceptedGivingTargets(
       HOST,
       [{ fund_id: FUND_A }, { fund_id: FUND_B }],
       s.deps,
     );
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toEqual(new Set());
     expect(s.rpc).toHaveBeenCalledTimes(1);
@@ -250,6 +258,7 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
       deps(() => ({ data: null, error: { message: "down" } })),
       deps(() => ({ data: [ROW, ROW], error: null })),
     ];
+
     for (const s of cases) {
       const response = await createGivingConfigHandler(s.deps)(
         new Request(`https://${HOST}/api/checkout/config`, {
@@ -258,11 +267,13 @@ describe("AL-2680 WP7 4e: Give is offered only where checkout would take the gif
           body: JSON.stringify({ targets: [{ fundId: FUND_A }] }),
         }),
       );
+
       const accepted = await acceptedGivingTargets(
         HOST,
         [{ fund_id: FUND_A }],
         s.deps,
       );
+
       expect(accepted.has(FUND_A)).toBe(response.status === 200);
     }
   });
@@ -273,6 +284,7 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
     const rpc = vi.fn<PublicOrganizationFundsRpc>(async () =>
       typeof rows === "function" ? rows() : { data: rows, error: null },
     );
+
     return { rpc, get: () => rpc };
   }
 
@@ -300,11 +312,14 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
           : [],
       error: null,
     }));
+
     const list = funds(Array.from({ length: 40 }, (_, index) => row(index)));
+
     const shown = await givableOrganizationFunds(HOST, {
       giving: giving.deps,
       funds: list.get,
     });
+
     expect(shown.map((fund) => fund.id)).toEqual(
       Array.from({ length: 12 }, (_, index) => fundId(index)).filter(
         (id) => id !== fundId(3),
@@ -323,10 +338,12 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
         : { data: [ROW], error: null },
     );
     const list = funds([row(1), row(2), row(3)]);
+
     const outcome = givableOrganizationFunds(HOST, {
       giving: giving.deps,
       funds: list.get,
     });
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toEqual([]);
     expect(giving.rpc).toHaveBeenCalledTimes(1);
@@ -336,10 +353,12 @@ describe("AL-2680 WP7 4e: the home page's fund list makes a bounded number of re
     vi.useFakeTimers();
     const giving = deps();
     const list = funds(() => new Promise<never>(() => undefined));
+
     const outcome = givableOrganizationFunds(HOST, {
       giving: giving.deps,
       funds: list.get,
     });
+
     await vi.advanceTimersByTimeAsync(VERIFIED_NAME_TIMEOUT_MS);
     await expect(outcome).resolves.toEqual([]);
     expect(giving.rpc).not.toHaveBeenCalled();

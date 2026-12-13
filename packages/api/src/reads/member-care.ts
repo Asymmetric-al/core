@@ -6,6 +6,7 @@ type QueryError = { message?: string; code?: string } | null;
 
 export const MEMBER_CARE_THREAD_POST_TITLE = "Care thread update";
 export const MEMBER_CARE_DIRECTORY_LIMIT = 250;
+
 export type MemberCareSignal = number | null;
 
 export type MemberCarePriority =
@@ -203,9 +204,11 @@ function toQueryError(
   const err = new Error(error?.message || fallback) as Error & {
     code?: string;
   };
+
   if (typeof error?.code === "string") {
     err.code = error.code;
   }
+
   return err;
 }
 
@@ -224,6 +227,7 @@ function toPriority(value: string | null | undefined): MemberCarePriority {
 
 function initialsFor(name: string): string {
   const parts = name.split(" ").filter(Boolean);
+
   return `${parts[0]?.[0] ?? "?"}${parts[1]?.[0] ?? ""}`.toUpperCase();
 }
 
@@ -370,8 +374,10 @@ async function readDirectoryRows(
   }
 
   const rows = z.array(directoryRpcRowSchema).parse(data ?? []);
+
   const total =
     rows.length === 0 ? 0 : Math.max(rows[0]!.total_count, rows.length);
+
   return { rows, total };
 }
 
@@ -394,6 +400,7 @@ async function readDirectoryRowById(
   }
 
   const rows = z.array(directoryRpcRowSchema).parse(data ?? []);
+
   return rows[0] ?? null;
 }
 
@@ -447,11 +454,13 @@ async function readGoalRows(
   }
 
   const rows = (data ?? []) as GoalRow[];
+
   if (rows.length === 1000) {
     console.warn(
       "member-care: member_care_goals query hit its row limit; results may be truncated.",
     );
   }
+
   return rows;
 }
 
@@ -478,11 +487,13 @@ async function readRequirementRows(
   }
 
   const rows = (data ?? []) as RequirementRow[];
+
   if (rows.length === 1000) {
     console.warn(
       "member-care: member_care_requirements query hit its row limit; results may be truncated.",
     );
   }
+
   return rows;
 }
 
@@ -513,11 +524,13 @@ async function readPrivateNoteRows(
   }
 
   const rows = (data ?? []) as PrivateNoteRow[];
+
   if (rows.length === 500) {
     console.warn(
       "member-care: member_care_private_notes query hit its row limit; results may be truncated.",
     );
   }
+
   return rows;
 }
 
@@ -544,6 +557,7 @@ function applyGoalsAndRequirements(
   return personnel.map((person) => {
     const personGoals = goalMap.get(person.id) ?? [];
     const personRequirements = requirementMap.get(person.id) ?? [];
+
     const derivedGaps = [
       ...personGoals
         .filter((goal) => goal.status !== "completed")
@@ -596,6 +610,7 @@ export async function readMemberCareActivities(
   missionaryId?: string,
 ): Promise<MemberCareActivity[]> {
   const rows = await readActivityRows(sessionClient, tenantId, missionaryId);
+
   return rows.map(toActivity);
 }
 
@@ -609,6 +624,7 @@ async function readLastContacts(
       (type) => `${type}:member_care_activities(occurred_at)`,
     ),
   ].join(", ");
+
   let query = sessionClient
     .from("missionaries")
     .select(select)
@@ -616,6 +632,7 @@ async function readLastContacts(
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
     .limit(MEMBER_CARE_DIRECTORY_LIMIT);
+
   for (const type of ACTIVITY_DB_TYPES) {
     query = query
       .eq(`${type}.type`, type)
@@ -623,19 +640,23 @@ async function readLastContacts(
       .order("occurred_at", { referencedTable: type, ascending: false })
       .limit(1, { referencedTable: type });
   }
+
   const { data, error } = await query.or(
     `title.is.null,title.neq.${MEMBER_CARE_THREAD_POST_TITLE}`,
     { referencedTable: "pastoral_note" },
   );
+
   if (error) {
     throw toQueryError(error, "Failed to read member care last contacts.");
   }
+
   return Object.fromEntries(
     ((data ?? []) as unknown as LastContactRow[]).map((row) => [
       row.id,
       Object.fromEntries(
         ACTIVITY_DB_TYPES.flatMap((type) => {
           const latest = row[type]?.[0]?.occurred_at;
+
           return latest ? [[toActivityType(type), latest]] : [];
         }),
       ),
@@ -695,6 +716,7 @@ export async function readMemberCarePersonDetail(
 
   const goals = goalRows.map(toGoal);
   const requirements = requirementRows.map(toRequirement);
+
   const personnel = personnelRow
     ? (applyGoalsAndRequirements(
         [toPersonnel(personnelRow)],

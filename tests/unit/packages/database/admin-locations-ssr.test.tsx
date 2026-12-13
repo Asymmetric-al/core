@@ -36,15 +36,20 @@ let container: HTMLDivElement | undefined;
 // The collection is process-wide, so each test loads a fresh module graph.
 async function loadLocations() {
   vi.resetModules();
+
   const hooks =
     await import("../../../../packages/database/hooks/admin-locations");
+
   const collections =
     await import("../../../../packages/database/collections/admin-locations");
 
   function LocationsProbe() {
     const { data, isLoading, isError } = hooks.useLocations();
+
     if (isLoading) return <p role="status">Loading locations</p>;
+
     if (isError) return <p role="alert">Locations could not load</p>;
+
     return (
       <ul>
         {data?.map((location) => (

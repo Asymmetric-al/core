@@ -25,8 +25,10 @@ import { giftIntake, pay, storeEvent } from "../issue-2681/wp8a-rest1-harness";
 
 const NO_CALLER = "platform: a platform command needs a signed-in caller";
 const NOT_OPERATOR = "platform: the caller is not a platform operator";
+
 const NO_SECOND_FACTOR =
   "platform: a platform command needs a session verified with a second factor";
+
 const DENIED = "permission denied for function set_tenant_status";
 const SIGNATURE = "(uuid,text,text)";
 const FUNCTIONS = ["public.set_tenant_status", "platform.set_tenant_status"];
@@ -44,16 +46,20 @@ function downSqlFromMigration(file: string) {
     0,
   );
   const sqlLines: string[] = [];
+
   for (let i = start + 1; i < lines.length; i += 1) {
     const line = lines[i]!;
+
     if (!line.startsWith("--")) break;
     sqlLines.push(line.replace(/^--\s?/, ""));
   }
+
   const body = sqlLines.join("\n").trim();
   expect(
     body.length,
     `${file} -- Down block must not be empty`,
   ).toBeGreaterThan(0);
+
   return body;
 }
 
@@ -67,6 +73,7 @@ describe.skipIf(!ADMIN_URL)(
   () => {
     const db = new pg.Client({ connectionString: ADMIN_URL });
     const id = fixtureIds();
+
     for (const key of [
       "UOP",
       "UMIS",
@@ -86,6 +93,7 @@ describe.skipIf(!ADMIN_URL)(
     ]) {
       id[key] = randomUUID();
     }
+
     const OPERATOR: Who = { sub: "UOP", aal: "aal2" };
 
     beforeAll(() => db.connect());
@@ -93,6 +101,7 @@ describe.skipIf(!ADMIN_URL)(
 
     function fixture() {
       const q = (k: string) => `'${id[k]}'`;
+
       return `${fixtureSql(id)}
         insert into auth.users (id) values (${q("UOP")}), (${q("UMIS")});
         delete from authz.memberships where user_id in (${q("UOP")}, ${q("UMIS")});
@@ -135,6 +144,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function tx(fn: () => Promise<void>) {
       await db.query("begin");
+
       try {
         await db.query(fixture());
         await fn();
@@ -150,6 +160,7 @@ describe.skipIf(!ADMIN_URL)(
       params: unknown[] = [],
     ): Promise<Outcome> {
       await db.query("savepoint acc2676s");
+
       try {
         const sessionId = await fixtureSessionId(
           db,
@@ -157,13 +168,16 @@ describe.skipIf(!ADMIN_URL)(
           who.sub ? id[who.sub] : null,
           who.headers?.["x-asym-tenant"],
         );
+
         await db.query(`set local role ${role}`);
+
         const claims = JSON.stringify({
           session_id: sessionId,
           role,
           ...(who.sub ? { sub: id[who.sub] } : {}),
           ...(who.aal ? { aal: who.aal } : {}),
         });
+
         await db.query(
           `select set_config('request.jwt.claims', $1, true),
                   set_config('request.jwt.claim.sub', '', true),
@@ -173,6 +187,7 @@ describe.skipIf(!ADMIN_URL)(
         const result = await db.query(sql, params);
         await db.query("reset role");
         await db.query("release savepoint acc2676s");
+
         return {
           rows: result.rows as Record<string, unknown>[],
           code: null,
@@ -181,6 +196,7 @@ describe.skipIf(!ADMIN_URL)(
       } catch (error) {
         await db.query("rollback to savepoint acc2676s");
         const err = error as { code?: string; message?: string };
+
         return {
           rows: [],
           code: err.code ?? "?",
@@ -292,6 +308,7 @@ describe.skipIf(!ADMIN_URL)(
           [{ sub: "UOP", aal: "aal1" }, NO_SECOND_FACTOR],
           [{ sub: "UOP" }, NO_SECOND_FACTOR],
         ];
+
         for (const fn of FUNCTIONS) {
           for (const [who, expectedMessage] of refusals) {
             for (const args of [
@@ -309,6 +326,7 @@ describe.skipIf(!ADMIN_URL)(
             }
           }
         }
+
         for (const role of ["anon", "service_role"]) {
           const out = await callStatus(
             OPERATOR,
@@ -318,12 +336,14 @@ describe.skipIf(!ADMIN_URL)(
             "public.set_tenant_status",
             role,
           );
+
           expect([role, out.code, out.message]).toEqual([
             role,
             "42501",
             DENIED,
           ]);
         }
+
         expect((await tenantState(id.TA!)).status).toBe("active");
         expect(await statusAuditRows(id.TA!)).toEqual([]);
       }));
@@ -341,18 +361,21 @@ describe.skipIf(!ADMIN_URL)(
           [id.TA!, "suspended", " \t\n\u00A0 "],
           [id.TA!, "suspended", "r".repeat(501)],
         ];
+
         for (const [tenantId, status, reason] of invalidCases) {
           const out = await callStatus(OPERATOR, tenantId, status, reason);
           expect(out.code, `${tenantId}/${status}/${reason?.length}`).toBe(
             "22023",
           );
         }
+
         const missing = await callStatus(
           OPERATOR,
           randomUUID(),
           "suspended",
           "Unknown tenant",
         );
+
         expect(missing.code).toBe("P0002");
         expect((await tenantState(id.TA!)).status).toBe("active");
         expect(await statusAuditRows(id.TA!)).toEqual([]);
@@ -364,18 +387,22 @@ describe.skipIf(!ADMIN_URL)(
           sub: "UADM",
           headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mAdm! },
         };
+
         const donorA: Who = {
           sub: "UDON",
           headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mDonA! },
         };
+
         const missionaryA: Who = {
           sub: "UMIS",
           headers: { "x-asym-tenant": id.TA!, "x-asym-assignment": id.mMisA! },
         };
+
         const staffB: Who = {
           sub: "UB",
           headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mB! },
         };
+
         const donorB: Who = {
           sub: "UDON",
           headers: { "x-asym-tenant": id.TB!, "x-asym-assignment": id.mDonB! },
@@ -387,14 +414,17 @@ describe.skipIf(!ADMIN_URL)(
             caller,
             "select authz.current_tenant_id() as tid",
           );
+
           expect(current.code).toBeNull();
           expect(current.rows).toEqual([{ tid: id.TA }]);
+
           const gifts = await act(
             "authenticated",
             caller,
             "select id from public.donations where tenant_id = $1",
             [id.TA],
           );
+
           expect(gifts.code).toBeNull();
           expect(gifts.rows).toEqual([{ id: id.donA }]);
         }
@@ -405,6 +435,7 @@ describe.skipIf(!ADMIN_URL)(
           "suspended",
           "  Compliance review hold \t",
         );
+
         expect(suspend.code, suspend.message).toBeNull();
         expect(suspend.rows[0]!.r).toEqual({
           tenantId: id.TA,
@@ -420,12 +451,14 @@ describe.skipIf(!ADMIN_URL)(
           "update public.tenants set updated_at = '2001-02-03T04:05:06Z' where id = $1",
           [id.TA],
         );
+
         const noopSuspend = await callStatus(
           OPERATOR,
           id.TA!,
           "suspended",
           "Repeated suspend call",
         );
+
         expect(noopSuspend.code, noopSuspend.message).toBeNull();
         expect(
           noopSuspend.rows[0]!.r,
@@ -463,14 +496,17 @@ describe.skipIf(!ADMIN_URL)(
             caller,
             "select authz.current_tenant_id() as tid",
           );
+
           expect(current.code).toBeNull();
           expect(current.rows).toEqual([{ tid: null }]);
+
           const gifts = await act(
             "authenticated",
             caller,
             "select id from public.donations where tenant_id = $1",
             [id.TA],
           );
+
           expect(gifts.code).toBeNull();
           expect(gifts.rows).toEqual([]);
         }
@@ -480,6 +516,7 @@ describe.skipIf(!ADMIN_URL)(
           staffA,
           `select (tenant_guard.begin_human_command('${id.TA}', 'people.manage_members')).assignment_id`,
         );
+
         expect(guardSuspended.code).toBe("42501");
 
         for (const caller of [staffB, donorB]) {
@@ -488,14 +525,17 @@ describe.skipIf(!ADMIN_URL)(
             caller,
             "select authz.current_tenant_id() as tid",
           );
+
           expect(current.code).toBeNull();
           expect(current.rows).toEqual([{ tid: id.TB }]);
+
           const gifts = await act(
             "authenticated",
             caller,
             "select id from public.donations where tenant_id = $1",
             [id.TB],
           );
+
           expect(gifts.code).toBeNull();
           expect(gifts.rows).toEqual([{ id: id.donB }]);
         }
@@ -506,6 +546,7 @@ describe.skipIf(!ADMIN_URL)(
           "active",
           "Compliance review cleared",
         );
+
         expect(reactivate.code, reactivate.message).toBeNull();
         expect(reactivate.rows[0]!.r).toEqual({
           tenantId: id.TA,
@@ -521,6 +562,7 @@ describe.skipIf(!ADMIN_URL)(
           staffA,
           `select (tenant_guard.begin_human_command('${id.TA}', 'people.manage_members')).assignment_id`,
         );
+
         expect(guardReactivated.code, guardReactivated.message).toBeNull();
 
         for (const caller of [staffA, donorA, missionaryA]) {
@@ -529,17 +571,21 @@ describe.skipIf(!ADMIN_URL)(
             caller,
             "select authz.current_tenant_id() as tid",
           );
+
           expect(current.code).toBeNull();
           expect(current.rows).toEqual([{ tid: id.TA }]);
+
           const gifts = await act(
             "authenticated",
             caller,
             "select id from public.donations where tenant_id = $1",
             [id.TA],
           );
+
           expect(gifts.code).toBeNull();
           expect(gifts.rows).toEqual([{ id: id.donA }]);
         }
+
         expect(await statusAuditRows(id.TA!)).toHaveLength(2);
       }));
 
@@ -558,12 +604,14 @@ describe.skipIf(!ADMIN_URL)(
              values ($1, $2, 2500, $3)`,
             [id.TA, id.donorA, pledgeStatus],
           );
+
           const out = await callStatus(
             OPERATOR,
             id.TA!,
             "closed",
             "Offboarding tenant",
           );
+
           expect([pledgeStatus, out.code, out.message]).toEqual([
             pledgeStatus,
             "40001",
@@ -590,12 +638,14 @@ describe.skipIf(!ADMIN_URL)(
              values ($1, $2, $3, 1500, 'usd', $4)`,
             [id.TA, donId, id.donorA, stagedStatus],
           );
+
           const out = await callStatus(
             OPERATOR,
             id.TA!,
             "closed",
             "Offboarding tenant",
           );
+
           expect([stagedStatus, out.code, out.message]).toEqual([
             stagedStatus,
             "40001",
@@ -612,12 +662,14 @@ describe.skipIf(!ADMIN_URL)(
            ) values ($1, $2, 'fund_correction', 'Reassign gift', 'contribution_hub', 'pending')`,
           [id.TA, id.donA],
         );
+
         const blockedByCorrection = await callStatus(
           OPERATOR,
           id.TA!,
           "closed",
           "Offboarding tenant",
         );
+
         expect([blockedByCorrection.code, blockedByCorrection.message]).toEqual(
           ["40001", "tenant_has_active_obligations"],
         );
@@ -630,12 +682,14 @@ describe.skipIf(!ADMIN_URL)(
            ) values ($1, $2, $3, 1000, 'claimed')`,
           [id.TA, id.donA, `ref-${randomUUID()}`],
         );
+
         const blockedByClaimedRefund = await callStatus(
           OPERATOR,
           id.TA!,
           "closed",
           "Offboarding tenant",
         );
+
         expect([
           blockedByClaimedRefund.code,
           blockedByClaimedRefund.message,
@@ -649,12 +703,14 @@ describe.skipIf(!ADMIN_URL)(
            ) values ($1, $2, $3, 1000, 'finalized', '{"status":"pending"}'::jsonb, now())`,
           [id.TA, id.donA, `ref-${randomUUID()}`],
         );
+
         const blockedByPendingRefund = await callStatus(
           OPERATOR,
           id.TA!,
           "closed",
           "Offboarding tenant",
         );
+
         expect([
           blockedByPendingRefund.code,
           blockedByPendingRefund.message,
@@ -668,12 +724,14 @@ describe.skipIf(!ADMIN_URL)(
            ) values ($1, $2, 'acct_test123', false, 're_pending123', 1000, 'usd', 'pending')`,
           [id.TA, id.donA],
         );
+
         const blockedByConnectedRefund = await callStatus(
           OPERATOR,
           id.TA!,
           "closed",
           "Offboarding tenant",
         );
+
         expect([
           blockedByConnectedRefund.code,
           blockedByConnectedRefund.message,
@@ -681,12 +739,14 @@ describe.skipIf(!ADMIN_URL)(
         await db.query("rollback to savepoint connected_refund_case");
 
         await db.query("savepoint direct_close_case");
+
         const directClosed = await callStatus(
           OPERATOR,
           id.TA!,
           "closed",
           "Direct close from active",
         );
+
         expect(directClosed.code, directClosed.message).toBeNull();
         expect(directClosed.rows[0]!.r).toMatchObject({
           tenantId: id.TA,
@@ -720,6 +780,7 @@ describe.skipIf(!ADMIN_URL)(
           "suspended",
           "Preparing offboarding",
         );
+
         expect(suspended.code, suspended.message).toBeNull();
 
         const closed = await callStatus(
@@ -728,6 +789,7 @@ describe.skipIf(!ADMIN_URL)(
           "closed",
           "Offboarding completed",
         );
+
         expect(closed.code, closed.message).toBeNull();
         expect(closed.rows[0]!.r).toEqual({
           tenantId: id.TA,
@@ -744,6 +806,7 @@ describe.skipIf(!ADMIN_URL)(
           "closed",
           "Idempotent retry",
         );
+
         expect(noopClose.code, noopClose.message).toBeNull();
         expect(noopClose.rows[0]!.r).toMatchObject({
           tenantId: id.TA,
@@ -759,24 +822,28 @@ describe.skipIf(!ADMIN_URL)(
             target,
             "Attempt to reopen closed tenant",
           );
+
           expect([target, refused.code, refused.message]).toEqual([
             target,
             "40001",
             "tenant_closed_is_terminal",
           ]);
         }
+
         expect((await tenantState(id.TA!)).status).toBe("closed");
         expect(await statusAuditRows(id.TA!)).toHaveLength(2);
       }));
 
     async function expectClosure(tenant: string, allowed: boolean) {
       await db.query("savepoint close_attempt");
+
       const out = await callStatus(
         OPERATOR,
         tenant,
         "closed",
         "End operations",
       );
+
       if (allowed) {
         expect(out.code, out.message).toBeNull();
         expect(out.rows[0]?.r).toMatchObject({
@@ -790,6 +857,7 @@ describe.skipIf(!ADMIN_URL)(
           "tenant_has_active_obligations",
         ]);
       }
+
       await db.query("rollback to savepoint close_attempt");
     }
 
@@ -857,6 +925,7 @@ describe.skipIf(!ADMIN_URL)(
               )
             ).rowCount,
           ).toBe(1);
+
           if (status !== "queued") {
             expect(await claim(db, intake.operationId)).toMatchObject({
               outcome: "claimed",
@@ -875,6 +944,7 @@ describe.skipIf(!ADMIN_URL)(
               ),
             ).toEqual([{ status }]);
           }
+
           await expectClosure(id.TA!, true);
           await expectClosure(
             A.tenant,
@@ -962,11 +1032,13 @@ describe.skipIf(!ADMIN_URL)(
           "update public.donations set stripe_payment_intent_id=$2 where id=$1",
           [intake.donationId, event.pi],
         );
+
         const loss = await db.query(
           `insert into public.gift_disputes(tenant_id,donation_id,provider_account_ref,livemode,payment_intent_id,dispute_id,amount_cents,currency,status,last_event_id,observed_at)
         values ($1,$2,$3,false,$4,'dp_loss',100,'usd','lost',$5,now()) returning id`,
           [A.tenant, intake.donationId, A.account, event.pi, event.id],
         );
+
         await expectClosure(A.tenant, false);
         expect(
           (
@@ -988,12 +1060,14 @@ describe.skipIf(!ADMIN_URL)(
         values ($1,$2,'refund',1000,'finalized','re_expected','{"status":"local_update_failed"}',now())`,
           [A.tenant, donationId],
         );
+
         const recordRefund = (reference: string) =>
           db.query(
             `insert into private.gift_refunds(tenant_id,donation_id,account,livemode,refund_id,amount,currency,state,posted)
            values ($1,$2,$3,false,$4,1000,'usd','confirmed',true)`,
             [A.tenant, donationId, A.account, reference],
           );
+
         expect((await recordRefund("re_other")).rowCount).toBe(1);
         await expectClosure(A.tenant, false);
         expect((await recordRefund("re_expected")).rowCount).toBe(1);
@@ -1035,6 +1109,7 @@ describe.skipIf(!ADMIN_URL)(
         const intake = await giftIntake(db, A);
         const { pi } = await pay(db, intake);
         const event = await storeEvent(db, A, { type: "refund.updated", pi });
+
         const refund = {
           id: "re_beforeposting",
           object: "refund",
@@ -1043,6 +1118,7 @@ describe.skipIf(!ADMIN_URL)(
           status: "succeeded",
           payment_intent: pi,
         };
+
         await db.query("select set_config('app.current_tenant_id',$1,true)", [
           A.tenant,
         ]);
@@ -1112,7 +1188,9 @@ describe.skipIf(!ADMIN_URL)(
         const downSql = downSqlFromMigration(
           migration("wp3a2b_set_tenant_status"),
         );
+
         await db.query("savepoint down_check");
+
         try {
           await db.query(downSql);
           expect(

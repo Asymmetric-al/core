@@ -17,6 +17,7 @@ export default async function MissionControlDashboard() {
   const auth = await getAuthContext(undefined, { roleClass: "staff" });
 
   let stats: Awaited<ReturnType<typeof loadDashboardStats>>;
+
   try {
     stats = await loadDashboardStats(auth);
   } catch (error) {
@@ -25,8 +26,10 @@ export default async function MissionControlDashboard() {
         auth,
         `/login?next=${encodeURIComponent("/")}`,
       );
+
       return redirectInTenant(refused ?? "/no-access");
     }
+
     throw error;
   }
 

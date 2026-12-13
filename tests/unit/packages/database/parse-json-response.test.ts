@@ -13,14 +13,17 @@ function jsonResponse(status: number, body: unknown): Response {
 describe("packages/database parseJsonResponse", () => {
   it("checks response.ok before reading the body", async () => {
     const events: string[] = [];
+
     const response = {
       get ok() {
         events.push("ok");
+
         return false;
       },
       status: 403,
       async json() {
         events.push("json");
+
         return { error: "Nope" };
       },
     } as Response;

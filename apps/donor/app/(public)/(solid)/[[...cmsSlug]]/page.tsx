@@ -36,11 +36,13 @@ type PageProps = {
 
 const CANONICAL_ID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
 const POSITIVE_INTEGER = /^[1-9][0-9]*$/;
 
 function parsePositiveInteger(value: string | null): number | null {
   if (value === null || !POSITIVE_INTEGER.test(value)) return null;
   const parsed = Number(value);
+
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
@@ -51,6 +53,7 @@ const releaseSurface: PublicBlockSurface = {
     renderReleaseImage(releaseImage, slot),
   renderAction: ({ label, href, emphasis, openInNewTab }) => {
     const ActionLink = href.startsWith("/") ? TenantLink : "a";
+
     return (
       <ActionLink
         href={href}
@@ -80,15 +83,19 @@ async function requestedRelease(
   if (!isPublicReleaseAdmissionOn()) return null;
   const { cmsSlug } = await params;
   const path = publicPagePath(cmsSlug);
+
   if (path === null) return null;
+
   if (path !== "/" && isReservedPublicPageSlug(path.slice(1))) return null;
   const requestHeaders = await headers();
   const host = publicRequestHost(requestHeaders);
   const releaseId = requestHeaders.get(RELEASE_ID_HEADER);
   const siteId = requestHeaders.get(SITE_ID_HEADER);
+
   const generation = parsePositiveInteger(
     requestHeaders.get(NAME_GENERATION_HEADER),
   );
+
   if (
     !host ||
     !releaseId ||
@@ -99,6 +106,7 @@ async function requestedRelease(
   ) {
     return null;
   }
+
   const page = await readPublicRelease(
     host,
     path,
@@ -106,19 +114,25 @@ async function requestedRelease(
     siteId,
     generation,
   );
+
   return page ? { page, host, path, releaseId } : null;
 }
 
 function normalizedPublicAuthority(rawHost: string): string | null {
   const trimmed = rawHost.trim().toLowerCase();
+
   if (!trimmed || trimmed.includes("@") || trimmed.includes("/")) return null;
   const match = /^([a-z0-9.-]+?)\.?(:([0-9]{1,5}))?$/.exec(trimmed);
+
   if (!match) return null;
   const hostname = match[1];
   const port = match[3];
+
   if (!hostname || hostname.endsWith(".")) return null;
+
   const isLocalDev =
     hostname === "localhost" || hostname.endsWith(".localhost");
+
   return isLocalDev && port && port !== "443"
     ? `${hostname}:${port}`
     : hostname;
@@ -126,7 +140,9 @@ function normalizedPublicAuthority(rawHost: string): string | null {
 
 function pageAddress(host: string, path: string): string | null {
   const authority = normalizedPublicAuthority(host);
+
   if (!authority) return null;
+
   try {
     return new URL(path, `https://${authority}`).href;
   } catch {
@@ -138,14 +154,18 @@ export async function generateMetadata({
   params,
 }: PageProps): Promise<Metadata> {
   const requested = await requestedRelease(params);
+
   if (!requested) return { title: "Page not found" };
   const { page, host, path } = requested;
   const served = await servedSite();
+
   const siteName =
     served.kind === "organization" ? (served.site?.name ?? null) : null;
+
   const title = siteName ? `${page.title} | ${siteName}` : page.title;
   const description = page.description ?? undefined;
   const url = pageAddress(host, path);
+
   return {
     title: { absolute: title },
     ...(siteName ? { applicationName: siteName } : {}),
@@ -164,6 +184,7 @@ export async function generateMetadata({
 
 export default async function PublicReleasePageView({ params }: PageProps) {
   const requested = await requestedRelease(params);
+
   if (!requested) notFound();
   const { page, host, path, releaseId } = requested;
 
@@ -171,8 +192,10 @@ export default async function PublicReleasePageView({ params }: PageProps) {
     keyPrefix: "release",
     surface: releaseSurface,
   });
+
   const content = renderPublicCmsPageContent(page.content, "release-content");
   const frameProps = { host, path, releaseId, pageTitle: page.title };
+
   const Frame =
     page.family === "missionary"
       ? WorkerFrame

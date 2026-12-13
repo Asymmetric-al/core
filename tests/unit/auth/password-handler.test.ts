@@ -32,6 +32,7 @@ vi.mock(
   "../../../packages/api/src/identity/sign-in-limits",
   async (importActual) => {
     const actual = await importActual<Record<string, unknown>>();
+
     return {
       ...actual,
       takeSignInAttempt: fixture.take,
@@ -52,6 +53,7 @@ import { SignInLimitsUnavailableError } from "../../../packages/api/src/identity
 const CURRENT = "current account phrase";
 const NEXT = "next account phrase";
 const EMAIL = "Known@Example.test";
+
 const USER = {
   id: "0f8fa7b5-2d8a-4c9e-9a51-2a4b7d0e8c11",
   aud: "authenticated",
@@ -72,6 +74,7 @@ function jwt(
 ) {
   const part = (value: unknown) =>
     Buffer.from(JSON.stringify(value)).toString("base64url");
+
   return [
     part({ alg: "HS256", typ: "JWT" }),
     part({
@@ -95,6 +98,7 @@ function withSession(
   const accessToken = jwt([{ method, timestamp: nowSeconds() - ageSeconds }], {
     signature,
   });
+
   const session = {
     access_token: accessToken,
     token_type: "bearer",
@@ -103,10 +107,12 @@ function withSession(
     refresh_token: "fixture-refresh-token",
     user: USER,
   };
+
   fixture.cookies.set(
     "sb-password-fixture-auth-token",
     `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`,
   );
+
   return accessToken;
 }
 
@@ -114,7 +120,9 @@ type Call = { method: string; url: string; auth: string | null; body: string };
 
 function sessionInJar(): { access_token: string } | null {
   const value = fixture.cookies.get("sb-password-fixture-auth-token");
+
   if (!value?.startsWith("base64-")) return null;
+
   return JSON.parse(Buffer.from(value.slice(7), "base64url").toString());
 }
 
@@ -145,18 +153,23 @@ function fakeProvider(
   let logoutsFailed = 0;
   const ended = new Set<string | null>();
   let userReads = 0;
+
   const fetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : input.toString();
     const headers = new Headers(init?.headers);
+
     const call = {
       method: init?.method ?? "GET",
       url,
       auth: headers.get("authorization"),
       body: String(init?.body ?? ""),
     };
+
     calls.push(call);
+
     if (url.includes("/auth/v1/token?grant_type=password")) {
       const body = JSON.parse(call.body) as { email: string; password: string };
+
       if (options.checkRefusal)
         return Response.json(
           {
@@ -170,6 +183,7 @@ function fakeProvider(
           { status: 400 },
         );
       const fresh = stored !== CURRENT;
+
       if (
         body.email.toLowerCase() === USER.email &&
         body.password === stored &&
@@ -178,7 +192,9 @@ function fakeProvider(
         const token = jwt([{ method: "password", timestamp: nowSeconds() }], {
           sessionId: `session-${issued.length + 2}`,
         });
+
         issued.push(token);
+
         return Response.json({
           access_token: token,
           token_type: "bearer",
@@ -195,6 +211,7 @@ function fakeProvider(
               }),
         });
       }
+
       return Response.json(
         {
           code: 400,
@@ -204,6 +221,7 @@ function fakeProvider(
         { status: 400 },
       );
     }
+
     if (url.includes("/auth/v1/logout")) {
       if (ended.has(call.auth))
         return Response.json(
@@ -214,26 +232,34 @@ function fakeProvider(
           },
           { status: 403 },
         );
+
       if (options.logoutEndsUnconfirmed) {
         ended.add(call.auth);
+
         if (options.logoutEndsUnconfirmed === "dropped")
           throw new TypeError("fetch failed");
+
         return Response.json(
           { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
           { status: 503 },
         );
       }
+
       if (logoutsFailed < (options.failedLogouts ?? 0)) {
         logoutsFailed += 1;
+
         if (options.logoutFailure === "dropped")
           throw new TypeError("fetch failed");
+
         return Response.json(
           { code: 503, error_code: "unexpected_failure", msg: "unavailable" },
           { status: 503 },
         );
       }
+
       return new Response(null, { status: 204 });
     }
+
     if (
       url.endsWith("/auth/v1/user") &&
       call.method === "GET" &&
@@ -244,6 +270,7 @@ function fakeProvider(
         { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
         { status: 403 },
       );
+
     if (url.endsWith("/auth/v1/user") && call.method === "PUT") {
       if (options.updateRefusal)
         return Response.json(
@@ -257,6 +284,7 @@ function fakeProvider(
           },
           { status: 422 },
         );
+
       if (options.saveAnswer === "session not found")
         return Response.json(
           {
@@ -266,6 +294,7 @@ function fakeProvider(
           },
           { status: 403 },
         );
+
       if (options.saveAnswer === "429")
         return Response.json(
           {
@@ -276,37 +305,49 @@ function fakeProvider(
           { status: 429 },
         );
       stored = (JSON.parse(call.body) as { password: string }).password;
+
       if (options.saveAnswer === "502 after saving")
         return new Response("Bad Gateway", { status: 502 });
+
       if (options.saveAnswer === "500 after saving")
         return Response.json(
           { code: 500, error_code: "unexpected_failure", msg: "failure" },
           { status: 500 },
         );
+
       if (options.saveAnswer === "dropped after saving")
         throw new TypeError("fetch failed");
+
       if (options.saveAnswer === "unreadable after saving")
         return new Response("<html>", { status: 200 });
+
       if (options.saveAnswer === "no user after saving")
         return Response.json({});
+
       return Response.json(USER);
     }
+
     if (url.endsWith("/auth/v1/user")) {
       userReads += 1;
+
       if (
         options.userReadsAnswered !== undefined &&
         userReads > options.userReadsAnswered
       )
         return new Response("Service Unavailable", { status: 503 });
+
       if (!call.auth?.endsWith(`.${SIGNATURE}`))
         return Response.json(
           { code: 403, error_code: "bad_jwt", msg: "invalid JWT" },
           { status: 403 },
         );
+
       return Response.json(USER);
     }
+
     throw new Error(`Unexpected request from Core's password route: ${url}`);
   });
+
   return { fetch, calls, issued };
 }
 
@@ -327,10 +368,12 @@ const WINDOW = "2026-11-28T12:00:00+00:00";
 
 let provider: ReturnType<typeof fakeProvider>;
 const logged: unknown[][] = [];
+
 const updates = () =>
   provider.calls.filter(
     (call) => call.method === "PUT" && call.url.endsWith("/auth/v1/user"),
   );
+
 const verifications = () =>
   provider.calls.filter((call) => call.url.includes("grant_type=password"));
 
@@ -354,6 +397,7 @@ beforeEach(() => {
   provider = fakeProvider();
   vi.stubGlobal("fetch", provider.fetch);
   logged.length = 0;
+
   for (const level of ["log", "info", "warn", "error", "debug"] as const)
     vi.spyOn(console, level).mockImplementation((...args: unknown[]) => {
       logged.push(args);
@@ -371,16 +415,19 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       currentPassword: CURRENT,
       newPassword: NEXT,
     });
+
     expect(response.status).toBe(401);
     expect(provider.calls).toEqual([]);
   });
 
   it("refuses a wrong current password, changes nothing, and counts it against the account and the address", async () => {
     withSession("password");
+
     const response = await change({
       currentPassword: "not the current phrase",
       newPassword: NEXT,
     });
+
     const body = await response.text();
     expect(response.status).toBe(403);
     expect(JSON.parse(body)).toMatchObject({
@@ -401,10 +448,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
 
   it("with the right current password, ends the check's own session before changing the password on the person's session", async () => {
     const personToken = withSession("password");
+
     const response = await change({
       currentPassword: CURRENT,
       newPassword: NEXT,
     });
+
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     expect(response.headers.get("cache-control")).toContain("no-store");
@@ -418,6 +467,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
             ? `update ${call.auth}`
             : null,
     );
+
     expect(order.filter(Boolean)).toEqual([
       "verify",
       `logout Bearer ${provider.issued[0]}`,
@@ -432,11 +482,13 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
 
   it("gives the check's reservation back to the window it was taken in (N4 closing round, J3)", async () => {
     withSession("password");
+
     const reservation = {
       account: USER.email,
       address: "198.51.100.9",
       window: "2026-11-28T12:00:00+00:00",
     };
+
     fixture.take.mockResolvedValueOnce(reservation);
     await change({ currentPassword: CURRENT, newPassword: NEXT });
     expect(fixture.settle).toHaveBeenCalledWith(reservation, "accepted");
@@ -445,10 +497,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
   it("a limited check never reaches the provider and changes nothing", async () => {
     withSession("password");
     fixture.take.mockResolvedValueOnce(null);
+
     const response = await change({
       currentPassword: CURRENT,
       newPassword: NEXT,
     });
+
     expect(response.status).toBe(429);
     expect(verifications()).toEqual([]);
     expect(updates()).toEqual([]);
@@ -492,10 +546,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
 
     provider = fakeProvider({ updateRefusal: "weak_password" });
     vi.stubGlobal("fetch", provider.fetch);
+
     const refused = await change({
       currentPassword: CURRENT,
       newPassword: NEXT,
     });
+
     const body = await refused.text();
     expect(refused.status).toBe(422);
     expect(body).not.toMatch(/at least one character/i);
@@ -572,10 +628,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       async (failure) => {
         failingLogouts(1, failure);
         withSession("password");
+
         const response = await change({
           currentPassword: CURRENT,
           newPassword: NEXT,
         });
+
         expect(response.status).toBe(200);
         const check = `Bearer ${provider.issued[0]}`;
         expect(logouts()).toEqual([check, check]);
@@ -605,10 +663,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         provider = fakeProvider({ logoutEndsUnconfirmed: failure });
         vi.stubGlobal("fetch", provider.fetch);
         withSession("password");
+
         const response = await change({
           currentPassword: CURRENT,
           newPassword: NEXT,
         });
+
         expect(response.status).toBe(200);
         const check = `Bearer ${provider.issued[0]}`;
         expect(logouts()).toEqual([check, check]);
@@ -658,14 +718,17 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
   describe("the provider calls carry the visitor address (N4 2a, invariant 9)", () => {
     it("forwards the visitor address on the current-password check when the key is set, and nothing without it", async () => {
       vi.stubEnv("SUPABASE_SECRET_KEY", "sb_secret_fixture");
+
       try {
         withSession("password");
         await change({ currentPassword: CURRENT, newPassword: NEXT });
+
         const grant = provider.fetch.mock.calls.find(([input]) =>
           String(input instanceof Request ? input.url : input).includes(
             "grant_type=password",
           ),
         )!;
+
         const headers = new Headers(grant[1]?.headers);
         expect(headers.get("sb-forwarded-for")).toBe("198.51.100.9");
         expect(headers.get("apikey")).toBe("sb_secret_fixture");
@@ -677,11 +740,13 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
           currentPassword: NEXT,
           newPassword: "a third account phrase",
         });
+
         const plain = provider.fetch.mock.calls.filter(([input]) =>
           String(input instanceof Request ? input.url : input).includes(
             "grant_type=password",
           ),
         );
+
         expect(plain).toHaveLength(1);
         const plainHeaders = new Headers(plain[0]![1]?.headers);
         expect(plainHeaders.get("sb-forwarded-for")).toBeNull();
@@ -718,10 +783,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
         .mockRejectedValueOnce(new Error("down"))
         .mockResolvedValue(undefined);
       withSession("password");
+
       const response = await change({
         currentPassword: CURRENT,
         newPassword: NEXT,
       });
+
       expect(response.status).toBe(200);
       expect(fixture.advanceEpoch).toHaveBeenCalledTimes(2);
     });
@@ -729,10 +796,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     it("never reports a save as done while the login's earlier links may still work: an epoch that cannot be advanced reads as unconfirmed (issue 2877 item 20)", async () => {
       fixture.advanceEpoch.mockRejectedValue(new Error("down"));
       withSession("password");
+
       const response = await change({
         currentPassword: CURRENT,
         newPassword: NEXT,
       });
+
       expect(response.status).toBe(502);
       expect(await response.json()).toMatchObject({
         ok: false,
@@ -762,10 +831,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
 
     it("ends the login's earlier links when a password is saved with the current one", async () => {
       withSession("password");
+
       const response = await change({
         currentPassword: CURRENT,
         newPassword: NEXT,
       });
+
       expect(response.status).toBe(200);
       expect(fixture.advanceEpoch).toHaveBeenCalledWith(USER.id);
     });
@@ -790,10 +861,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       async (checkRefusal) => {
         answering({ checkRefusal });
         withSession("password");
+
         const response = await change({
           currentPassword: CURRENT,
           newPassword: NEXT,
         });
+
         expect(response.status).toBe(403);
         expect(await response.json()).toEqual({
           ok: false,
@@ -813,10 +886,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       async (_who, checkUser) => {
         answering({ checkUser });
         withSession("password");
+
         const response = await change({
           currentPassword: CURRENT,
           newPassword: NEXT,
         });
+
         expect(response.status).toBe(403);
         expect(await response.json()).toMatchObject({
           code: "PASSWORD_CHECK_REFUSED",
@@ -851,10 +926,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
 
     it("a wrong current password is still named as wrong (guard)", async () => {
       withSession("password");
+
       const response = await change({
         currentPassword: "not the current phrase",
         newPassword: NEXT,
       });
+
       expect(await response.json()).toMatchObject({
         code: "CURRENT_PASSWORD_REFUSED",
       });
@@ -863,10 +940,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     it("a save the provider refuses because the session is gone says to sign in again, never that the password can't be used", async () => {
       answering({ saveAnswer: "session not found" });
       withSession("password");
+
       const response = await change({
         currentPassword: CURRENT,
         newPassword: NEXT,
       });
+
       expect(response.status).toBe(401);
       expect(await response.json()).toMatchObject({
         code: "PASSWORD_SIGNED_OUT",
@@ -876,10 +955,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     it("a save the provider answers 200 naming no user is unconfirmed, never a success", async () => {
       answering({ saveAnswer: "no user after saving" });
       withSession("password");
+
       const response = await change({
         currentPassword: CURRENT,
         newPassword: NEXT,
       });
+
       expect(response.status).toBe(502);
       expect(await response.json()).toMatchObject({
         code: "PASSWORD_UNCONFIRMED",
@@ -890,6 +971,7 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
   describe("the words after a save was sent (N4 closing round, J5)", () => {
     const CHANGE_UNCONFIRMED =
       "We couldn’t confirm whether your password changed. Sign in with your new password; if that doesn’t work, use your old one.";
+
     const RESET_UNCONFIRMED =
       "We couldn’t confirm whether your new password was saved. Sign in with it; if that doesn’t work, ask for a new link.";
 
@@ -908,10 +990,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
       async (saveAnswer) => {
         answering({ saveAnswer });
         withSession("password");
+
         const response = await change({
           currentPassword: CURRENT,
           newPassword: NEXT,
         });
+
         expect(response.status).toBe(502);
         expect(await response.json()).toEqual({
           ok: false,
@@ -937,10 +1021,12 @@ describe("Core's password route (AL-2671 N4 PR 1)", () => {
     it("a save the provider refused in its own words is a known failure (twin)", async () => {
       answering({ saveAnswer: "429" });
       withSession("password");
+
       const response = await change({
         currentPassword: CURRENT,
         newPassword: NEXT,
       });
+
       expect(response.status).toBe(503);
       expect(await response.json()).toMatchObject({
         code: "PASSWORD_UNAVAILABLE",

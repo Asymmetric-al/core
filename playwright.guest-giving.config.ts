@@ -8,6 +8,7 @@ import {
 } from "./tests/e2e/helpers/guest-giving";
 
 const LEVEL_2 = process.env.GIVING_STRIPE_TEST_PROOF === "1";
+
 const BUILD_AND_START_TIMEOUT_MS = Number(
   process.env.PLAYWRIGHT_WEB_SERVER_TIMEOUT_MS || 1_200_000,
 );

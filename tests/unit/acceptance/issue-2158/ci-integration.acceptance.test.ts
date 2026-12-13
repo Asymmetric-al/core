@@ -86,6 +86,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
         expect(job).toBeDefined();
 
         const runsOn = jobRunsOn(job);
+
         switch (expected) {
           case "ubuntu-latest":
             expect(isHostedUbuntuLatest(runsOn)).toBe(true);
@@ -123,6 +124,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
         ).toThrow(/must be 50/);
       },
     );
+
     for (const jobId of MOVED_JOBS) {
       it(`${jobId} has timeout-minutes per moved-job rules`, () => {
         expect(() =>
@@ -141,6 +143,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
       it(`${jobId} checkouts set persist-credentials: false`, () => {
         const checkouts = checkoutSteps(jobs[jobId]);
         expect(checkouts.length).toBeGreaterThan(0);
+
         for (const step of checkouts) {
           expect(step.with?.["persist-credentials"]).toBe(false);
         }
@@ -167,6 +170,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
     it("smoke keeps needs: migrate (fork path fails closed instead of G skip)", () => {
       expect(needsList(jobs.smoke)).toContain("migrate");
       const expr = ifExpression(jobs.smoke);
+
       if (expr.length > 0) {
         expect(containsSameRepoGuard(expr)).toBe(false);
       }
@@ -174,6 +178,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
 
     it("migrate does not skip fork PRs via G (required checks fail closed instead)", () => {
       const expr = ifExpression(jobs.migrate);
+
       if (expr.length > 0) {
         expect(containsSameRepoGuard(expr)).toBe(false);
       }
@@ -231,6 +236,7 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
 
     it("discovery finds no self-hosted jobs; all five former local jobs are present and literal hosted", () => {
       expect(selfHosted).toEqual([]);
+
       for (const jobId of MOVED_JOBS) {
         expect(jobs[jobId]).toBeDefined();
         expect(jobRunsOn(jobs[jobId])).toBe("ubuntu-latest");
@@ -241,12 +247,14 @@ describe("issue #2158 PR B — ci-integration.yml acceptance", () => {
       const forkReachable = FORK_REJECT_REQUIRED.includes(
         jobId as (typeof FORK_REJECT_REQUIRED)[number],
       );
+
       it(`${jobId}: fork events ${forkReachable ? "run on hosted ubuntu-* and fail closed at step 0" : "skip it"}; same-repo events use hosted Ubuntu`, () => {
         const report = analyzeSelfHostedForkSafety(jobs[jobId]);
         expect(report.problems).toEqual([]);
         expect(report.runsForSomeSameRepo).toBe(true);
         expect(report.forkReachable).toBe(forkReachable);
         expect(report.runsForEveryFork).toBe(forkReachable);
+
         if (forkReachable) {
           expect(forkRejectStepIndex(jobs[jobId])).toBe(0);
         }

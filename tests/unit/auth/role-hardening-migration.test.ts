@@ -13,6 +13,7 @@ function extractHandleNewUser(sql: string) {
   const match = sql.match(
     /CREATE OR REPLACE FUNCTION public\.handle_new_user\(\)[\s\S]*?\$function\$;/,
   );
+
   return match?.[0] ?? "";
 }
 
@@ -41,6 +42,7 @@ describe("auth role hardening migration artifacts", () => {
     const initSql = await read(
       path.join("supabase", "migrations", "20250101000000_init_schema.sql"),
     );
+
     const handleNewUser = extractHandleNewUser(initSql);
 
     expect(handleNewUser).toContain("'donor'");

@@ -68,6 +68,7 @@ describe("Eve admin cookie authentication", () => {
       ) {
         throw new Error("cookies was called outside a request scope");
       }
+
       return verifiedAdmin;
     });
 
@@ -143,9 +144,11 @@ it.each([" ", "  "])(
   async (space) => {
     getAuthContextMock.mockResolvedValue(verifiedAdmin);
     checkBearer.mockResolvedValue({ state: "expired" });
+
     const req = new Request("https://eve.test/eve/v1/session", {
       headers: { authorization: "Bearer" + space + "direct-token" },
     });
+
     expect(await resolveAdminEveSessionIdentity(req)).toEqual({
       ok: false,
       reason: "unauthenticated",

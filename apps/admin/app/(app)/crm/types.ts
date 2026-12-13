@@ -1,4 +1,5 @@
 import type { CrmDonorDetailResponse, CrmGridRow } from "@asym/database/types";
+
 export type { CrmGridRow } from "@asym/database/types";
 
 export type ActivityType =

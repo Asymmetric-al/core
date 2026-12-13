@@ -82,6 +82,7 @@ describe("canDecideCorrectionRequest", () => {
 
   it("stays in parity with assertCanDecideCorrectionRequest", () => {
     const separationPolicy = resolveCorrectionApprovalPolicy(null);
+
     const oneApproverPolicy = resolveCorrectionApprovalPolicy({
       ownership_mode: "one_approver",
     });
@@ -127,6 +128,7 @@ describe("canDecideCorrectionRequest", () => {
 
     for (const input of cases) {
       let assertionAllows = true;
+
       try {
         assertCanDecideCorrectionRequest(input);
       } catch {

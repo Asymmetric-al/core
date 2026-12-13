@@ -39,9 +39,11 @@ vi.mock("@asym/database/supabase/server", async (importOriginal) => ({
 vi.mock("@asym/database/supabase/config", async (importOriginal) => {
   const original =
     await importOriginal<typeof import("@asym/database/supabase/config")>();
+
   mocks.getSupabasePublicConfig.mockImplementation(
     original.getSupabasePublicConfig,
   );
+
   return {
     ...original,
     getSupabasePublicConfig: mocks.getSupabasePublicConfig,
@@ -57,6 +59,7 @@ vi.mock("@asym/lib/audit/logger", () => ({
 
 vi.mock("@asym/auth/context", async (importOriginal) => {
   const original = await importOriginal<typeof import("@asym/auth/context")>();
+
   return {
     ...original,
     getAuthContext: mocks.getAuthContext,
@@ -72,6 +75,7 @@ vi.mock(
       await importOriginal<
         typeof import("../../../../../packages/api/src/shared/request-session-client")
       >();
+
     return {
       ...original,
       createRequestSessionClient: mocks.createRequestSessionClient,
@@ -99,6 +103,7 @@ function makeStaffAuth(
 ): AuthenticatedContext {
   const userId = randomUUID();
   assignmentCapabilities.set(assignmentId, capabilities);
+
   return {
     userId,
     email: "staff@example.test",
@@ -143,6 +148,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
         const caps = ctx.assignment
           ? (assignmentCapabilities.get(ctx.assignment.assignmentId) ?? [])
           : [];
+
         if (!caps.includes(capability)) {
           throw new Error(`Forbidden: missing capability ${capability}`);
         }
@@ -201,6 +207,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
     });
     mocks.getAuthContext.mockResolvedValue(authA);
     const bytes = Buffer.from([1, 2, 3, 4]);
+
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         controller.enqueue(new Uint8Array(bytes.subarray(0, 2)));
@@ -208,6 +215,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
         controller.close();
       },
     });
+
     mocks.readMediaVariant.mockResolvedValue({
       notModified: false,
       stream,
@@ -225,6 +233,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
         },
       },
     );
+
     const response = await mediaGet(req, {
       params: Promise.resolve({ assetId }),
     });
@@ -237,8 +246,10 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
     });
     expect(mocks.createRequestSessionClient).toHaveBeenCalledTimes(1);
     expect(mocks.createRequestSessionClient).toHaveBeenCalledWith(req, null);
+
     const routeClient =
       await mocks.createRequestSessionClient.mock.results[0]!.value;
+
     expect(mocks.readMediaVariant).toHaveBeenCalledWith(authA, {
       assetId,
       variant: "w960",
@@ -280,6 +291,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       }),
       { params: Promise.resolve({ assetId }) },
     );
+
     expect(cachedRes.status).toBe(304);
     expect(cachedRes.headers.get("etag")).toBe('"abc123-w1600"');
     expect(cachedRes.headers.get("cache-control")).toBe("private, no-cache");
@@ -291,6 +303,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       ),
       { params: Promise.resolve({ assetId }) },
     );
+
     expect(badVariantRes.status).toBe(404);
     expect(await badVariantRes.arrayBuffer()).toHaveProperty("byteLength", 0);
   });
@@ -299,6 +312,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
     const authNoCap = makeStaffAuth(tenantA, assignmentA, [
       "admin.dashboard.access",
     ]);
+
     mocks.sessionGetUser.mockResolvedValue({
       data: { user: { id: authNoCap.userId } },
       error: null,
@@ -313,6 +327,7 @@ describe("signed-in media GET route (/api/media/[assetId])", () => {
       new NextRequest(`http://localhost:3000/api/media/${assetId}`),
       { params: Promise.resolve({ assetId }) },
     );
+
     expect(response.status).toBe(404);
     expect(mocks.readMediaVariant).not.toHaveBeenCalled();
   });
@@ -340,6 +355,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         const caps = ctx.assignment
           ? (assignmentCapabilities.get(ctx.assignment.assignmentId) ?? [])
           : [];
+
         if (!caps.includes(capability)) {
           throw new Error(`Forbidden: missing capability ${capability}`);
         }
@@ -407,6 +423,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         body: "--x--",
       }),
     );
+
     expect(nonJson.status).toBe(415);
 
     const forgedTenant = await startMediaPost(
@@ -423,6 +440,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         }),
       }),
     );
+
     expect(forgedTenant.status).toBe(400);
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
   });
@@ -458,6 +476,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         body: JSON.stringify({ assetId }),
       }),
     );
+
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.asset.id).toBe(assetId);
@@ -470,6 +489,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
     mocks.finalizeMediaUpload.mockRejectedValueOnce(
       new ApiHttpError(404, "Media asset not found"),
     );
+
     const notFound = await finalizeMediaPost(
       new NextRequest("http://localhost:3001/api/cms/media/finalize", {
         method: "POST",
@@ -480,9 +500,11 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         body: JSON.stringify({ assetId }),
       }),
     );
+
     expect(notFound.status).toBe(404);
 
     mocks.finalizeMediaUpload.mockClear();
+
     const nonJson = await finalizeMediaPost(
       new NextRequest("http://localhost:3001/api/cms/media/finalize", {
         method: "POST",
@@ -493,6 +515,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         body: JSON.stringify({ assetId }),
       }),
     );
+
     expect(nonJson.status).toBe(415);
     expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
   });
@@ -522,6 +545,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         body: JSON.stringify({ assetId }),
       }),
     );
+
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       assetId,
@@ -539,6 +563,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
       data: null,
       error: { code: "P0002", message: "media_delete: media asset not found" },
     });
+
     const missing = await deleteMediaPost(
       new NextRequest("http://localhost:3001/api/cms/media/delete", {
         method: "POST",
@@ -549,12 +574,14 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         body: JSON.stringify({ assetId }),
       }),
     );
+
     expect(missing.status).toBe(404);
 
     mocks.sessionRpc.mockResolvedValueOnce({
       data: null,
       error: { code: "55P03", message: "media_asset_purge_in_progress" },
     });
+
     const cleaning = await deleteMediaPost(
       new NextRequest("http://localhost:3001/api/cms/media/delete", {
         method: "POST",
@@ -565,6 +592,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
         body: JSON.stringify({ assetId }),
       }),
     );
+
     expect(cleaning.status).toBe(409);
     expect(await cleaning.json()).toMatchObject({
       error: expect.stringMatching(/cleaned up|try again/i),
@@ -584,6 +612,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
           body: JSON.stringify(body),
         }),
       );
+
       expect(res.status).toBe(401);
     }
   });
@@ -611,6 +640,7 @@ describe("JSON media command routes (/api/cms/media/{start,finalize,delete})", (
           body: JSON.stringify(body),
         }),
       );
+
       expect(res.status).toBe(401);
     }
   });
@@ -621,16 +651,21 @@ function applyProxyForwardedHeaders(
   proxyResponse: Response,
 ): NextRequest {
   const forwarded = new Headers(originalRequest.headers);
+
   const overrideList = proxyResponse.headers.get(
     "x-middleware-override-headers",
   );
+
   if (overrideList) {
     for (const name of overrideList.split(",")) {
       const trimmed = name.trim();
+
       if (!trimmed) continue;
+
       const value = proxyResponse.headers.get(
         `x-middleware-request-${trimmed}`,
       );
+
       if (value === null) {
         forwarded.delete(trimmed);
       } else {
@@ -638,6 +673,7 @@ function applyProxyForwardedHeaders(
       }
     }
   }
+
   return new NextRequest(originalRequest.url, {
     method: originalRequest.method,
     headers: forwarded,
@@ -660,6 +696,7 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
         const caps = ctx.assignment
           ? (assignmentCapabilities.get(ctx.assignment.assignmentId) ?? [])
           : [];
+
         if (!caps.includes(capability)) {
           throw new Error(`Forbidden: missing capability ${capability}`);
         }
@@ -713,9 +750,11 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
         data: { user: null },
         error: null,
       });
+
       const anonIncoming = new NextRequest(
         `${surface.origin}/api/media/${assetId}`,
       );
+
       const anonProxyRes = await surface.proxy(anonIncoming);
       expect(anonProxyRes.headers.get("x-middleware-next"), surface.name).toBe(
         "1",
@@ -724,10 +763,12 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
         anonProxyRes.headers.get("x-middleware-request-x-asym-role-class"),
         surface.name,
       ).toBe(surface.expectedRoleHeader);
+
       const anonMountRes = await surface.mount(
         applyProxyForwardedHeaders(anonIncoming, anonProxyRes),
         { params: Promise.resolve({ assetId }) },
       );
+
       expect(anonMountRes.status, `${surface.name}:anon`).toBe(401);
       expect(await anonMountRes.arrayBuffer()).toHaveProperty("byteLength", 0);
 
@@ -738,15 +779,19 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
       mocks.sessionRpc
         .mockResolvedValueOnce({ data: [], error: null })
         .mockResolvedValueOnce({ data: [], error: null });
+
       const nonStaffIncoming = new NextRequest(
         `${surface.origin}/api/media/${assetId}`,
         { headers: { authorization: "Bearer non-staff-jwt" } },
       );
+
       const nonStaffProxyRes = await surface.proxy(nonStaffIncoming);
+
       const nonStaffMountRes = await surface.mount(
         applyProxyForwardedHeaders(nonStaffIncoming, nonStaffProxyRes),
         { params: Promise.resolve({ assetId }) },
       );
+
       expect(nonStaffMountRes.status, `${surface.name}:non-staff`).toBe(404);
       expect(await nonStaffMountRes.arrayBuffer()).toHaveProperty(
         "byteLength",
@@ -777,22 +822,28 @@ describe("surface proxy + /api/media/[assetId] route mount end-to-end", () => {
         mimeType: "image/jpeg",
         variant: "w960",
       });
+
       const staffIncoming = new NextRequest(
         `${surface.origin}/api/media/${assetId}`,
         { headers: { authorization: "Bearer staff-jwt" } },
       );
+
       const staffProxyRes = await surface.proxy(staffIncoming);
+
       const forwardedStaffReq = applyProxyForwardedHeaders(
         staffIncoming,
         staffProxyRes,
       );
+
       expect(
         forwardedStaffReq.headers.get("x-asym-role-class"),
         surface.name,
       ).toBe(surface.expectedRoleHeader);
+
       const staffMountRes = await surface.mount(forwardedStaffReq, {
         params: Promise.resolve({ assetId }),
       });
+
       expect(staffMountRes.status, `${surface.name}:staff`).toBe(200);
       expect(Buffer.from(await staffMountRes.arrayBuffer())).toEqual(payload);
     }
@@ -854,6 +905,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
         data: { user: { id: randomUUID() } },
         error: null,
       });
+
       if (caller === "signed-in")
         mocks.sessionRpc.mockResolvedValueOnce({ data: [], error: null });
       mocks.sessionRpc.mockResolvedValueOnce({
@@ -922,6 +974,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
       });
       const response = await get();
       expect(response.status).toBe(expected);
+
       if (expected === 503) {
         expect(
           response.headers.get("cache-control")?.split(/\s*,\s*/),
@@ -930,6 +983,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
           code: "SESSION_UNAVAILABLE",
         });
       }
+
       expect(mocks.getAuthContext).not.toHaveBeenCalled();
       expect(mocks.sessionRpc).not.toHaveBeenCalled();
       expect(mocks.readMediaVariant).not.toHaveBeenCalled();
@@ -970,6 +1024,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
   it("finalize and delete accept a hex id that is not RFC 4122, in either case, as the same lower-case asset", async () => {
     const lower = fixtureId.toLowerCase();
     mocks.finalizeMediaUpload.mockResolvedValue({ id: lower, status: "ready" });
+
     const finalized = await finalizeMediaPost(
       new NextRequest("http://localhost:3001/api/cms/media/finalize", {
         method: "POST",
@@ -980,6 +1035,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
         body: JSON.stringify({ assetId: fixtureId }),
       }),
     );
+
     expect(finalized.status).toBe(200);
     expect(mocks.finalizeMediaUpload).toHaveBeenCalledWith(
       expect.objectContaining({ tenantId: tenantA }),
@@ -995,6 +1051,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
       },
       error: null,
     });
+
     const deleted = await deleteMediaPost(
       new NextRequest("http://localhost:3001/api/cms/media/delete", {
         method: "POST",
@@ -1005,6 +1062,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
         body: JSON.stringify({ assetId: fixtureId }),
       }),
     );
+
     expect(deleted.status).toBe(200);
     expect(mocks.sessionRpc).toHaveBeenCalledWith("delete_media_asset", {
       p_tenant_id: tenantA,
@@ -1022,6 +1080,7 @@ describe("#2773 and ruling 2b-uuid (WP6 rest, pull request 2): the media routes'
           body: JSON.stringify({ assetId: bad }),
         }),
       );
+
       expect(refused.status, bad).toBe(400);
     }
   });
@@ -1033,6 +1092,7 @@ function makeMemberAuth(
   membershipRole: "donor" | "missionary",
 ): AuthenticatedContext {
   const userId = randomUUID();
+
   return {
     userId,
     email: `${membershipRole}@example.test`,
@@ -1124,12 +1184,14 @@ describe("WP7 2a: /api/media/[assetId] serves a ministry image to whoever may re
         : { isAuthenticated: false, assignmentDenial: "ambiguous" },
     );
     scopedRpc.mockResolvedValue({ data: true, error: null });
+
     const response = await mediaGet(
       new NextRequest(`http://localhost/admin/api/media/${assetId}`, {
         headers: { cookie: "session=fixture", "x-asym-role-class": "staff" },
       }),
       { params: Promise.resolve({ assetId }) },
     );
+
     expect(response.status).toBe(200);
   });
 
@@ -1240,8 +1302,10 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
       import("../../../../../apps/missionary/app/api/updates/media/start/route"),
       import("../../../../../apps/missionary/app/api/updates/media/finalize/route"),
     ]);
+
     return { start: start.POST, finalize: finalize.POST };
   };
+
   const post = async (
     which: "start" | "finalize",
     body: unknown,
@@ -1256,8 +1320,10 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
         body: JSON.stringify(body),
       }),
     );
+
   const start = (body: unknown = { byteSize: 4096, mimeType: "image/png" }) =>
     post("start", body);
+
   const finalize = (body: unknown = { assetId }) => post("finalize", body);
 
   it("start asks start_own_media_upload with the request's organization and nothing else, then signs the upload", async () => {
@@ -1300,8 +1366,10 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
         mimeType: "image/png",
         [extra]: randomUUID(),
       });
+
       expect(response.status, extra).toBe(400);
     }
+
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
   });
 
@@ -1326,8 +1394,10 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
       mocks.sessionRpc.mockResolvedValueOnce({ data: null, error: refusal });
       const response = await start();
       expect(response.status).toBe(status);
+
       if (code) expect((await response.json()).code).toBe(code);
     }
+
     expect(mocks.issueSignedUpload).not.toHaveBeenCalled();
   });
 
@@ -1374,6 +1444,7 @@ describe("WP7 2a: the missionary's own upload routes (/api/updates/media/{start,
       expect((await start()).status).toBe(403);
       expect((await finalize()).status).toBe(403);
     }
+
     expect(mocks.sessionRpc).not.toHaveBeenCalled();
     expect(mocks.finalizeMediaUpload).not.toHaveBeenCalled();
   });
@@ -1569,6 +1640,7 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     await expectRefusal(noClient, "no-store");
 
     vi.useFakeTimers();
+
     try {
       mocks.anonymousAbort.mockReturnValueOnce(new Promise(() => undefined));
       const pending = get(orgRequest());
@@ -1588,6 +1660,7 @@ describe("AL-2680 WP7 4f part 1: /api/media/[assetId] on an organization's name 
     "answers the empty 503 no-store after %s fails",
     async (stage) => {
       const failure = new Error(stage);
+
       if (stage === "rejected admission")
         mocks.anonymousAbort.mockRejectedValueOnce(failure);
       else
@@ -1700,13 +1773,17 @@ describe.each([
       vi.stubEnv("VERCEL_TARGET_ENV", "");
       vi.stubEnv("FRONT_ADMIN_ORIGIN", "https://a.example.test");
       vi.stubEnv("FRONT_MISSIONARY_ORIGIN", "https://m.example.test");
+
       const { pathToRegexp } =
         await import("next/dist/compiled/path-to-regexp");
+
       const config = (await import("../../../../../apps/donor/next.config"))
         .default;
+
       const kept = ((await config.headers?.()) ?? []).filter(
         letsACacheKeepACopy,
       );
+
       const queryHolds = (condition: HeaderCondition, address: URL) =>
         condition.key !== undefined &&
         address.searchParams.has(condition.key) &&
@@ -1714,6 +1791,7 @@ describe.each([
           new RegExp(`^(?:${condition.value})$`).test(
             address.searchParams.get(condition.key) ?? "",
           ));
+
       const mayMatch = (
         rule: {
           source: string;
@@ -1731,9 +1809,11 @@ describe.each([
           (condition) =>
             condition.type !== "query" || !queryHolds(condition, address),
         );
+
       const variant = new URL(
         `http://localhost/api/media/${randomUUID()}?variant=w960`,
       );
+
       expect(
         kept.filter((rule) => mayMatch(rule, variant)).map((r) => r.source),
       ).toEqual([]);

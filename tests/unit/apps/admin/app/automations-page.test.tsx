@@ -16,13 +16,18 @@ vi.mock("@asym/database/hooks", () => ({
 }));
 
 const repoRoot = process.cwd();
+
 type AutomationsPageComponent =
   typeof import("../../../../../apps/admin/app/(app)/automations/page-client").default;
+
 type AutomationsPageViewComponent =
   typeof import("../../../../../apps/admin/app/(app)/automations/page-client").AutomationsPageView;
+
 type FilterAutomationRules =
   typeof import("../../../../../apps/admin/app/(app)/automations/automation-rules").filterAutomationRules;
+
 type AutomationRuleFixture = Parameters<FilterAutomationRules>[0][number];
+
 let AutomationsPage: AutomationsPageComponent;
 let AutomationsPageView: AutomationsPageViewComponent;
 let filterAutomationRules: FilterAutomationRules;
@@ -78,6 +83,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={emptySummary}
       />,
     );
+
     expect(
       view.queryByRole("link", { name: "Open automation settings" }),
     ).toBeNull();
@@ -121,8 +127,10 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     if (!AutomationsPage || !AutomationsPageView || !filterAutomationRules) {
       const pageClient =
         await import("../../../../../apps/admin/app/(app)/automations/page-client");
+
       const automationRules =
         await import("../../../../../apps/admin/app/(app)/automations/automation-rules");
+
       AutomationsPage = pageClient.default;
       AutomationsPageView = pageClient.AutomationsPageView;
       filterAutomationRules = automationRules.filterAutomationRules;
@@ -203,6 +211,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     const filterInput = view.getByRole("searchbox", {
       name: "Filter automation rules",
     });
+
     expect(filterInput.getAttribute("placeholder")).toBe("Filter rules…");
   });
 
@@ -238,10 +247,12 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     );
 
     const table = view.getByRole("table");
+
     const headers = view
       .getAllByRole("columnheader")
       .map((header) => header.textContent?.trim())
       .filter(Boolean);
+
     expect(headers).toEqual([
       "Rule",
       "Trigger",
@@ -280,6 +291,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         activationStatus: "draft",
       }),
     ];
+
     const view = render(
       <AutomationsPageView
         automationRules={automationRules}
@@ -367,6 +379,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         activationStatus: "paused",
       }),
     ];
+
     const view = render(
       <AutomationsPageView
         automationRules={automationRules}
@@ -432,6 +445,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
   it("titles code-style rule keys in words and keeps the key for reference", async () => {
     const { automationRuleTitle } =
       await import("../../../../../apps/admin/app/(app)/automations/automation-rules");
+
     expect(automationRuleTitle("giving.thank-you-email")).toBe(
       "Giving: thank you email",
     );
@@ -447,8 +461,10 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     );
     // Names staff wrote stay as written.
     expect(automationRuleTitle("Receipt follow-up")).toBe("Receipt follow-up");
+
     const { filterAutomationRules } =
       await import("../../../../../apps/admin/app/(app)/automations/automation-rules");
+
     const rules = [createAutomationRule({ name: "giving.thank-you-email" })];
     // Searching the words on screen finds the rule.
     expect(filterAutomationRules(rules, "thank you")).toHaveLength(1);
@@ -488,6 +504,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
   it("says what is wrong with each rule needing repair and what to do next", async () => {
     const { automationRepairNote } =
       await import("../../../../../apps/admin/app/(app)/automations/automation-rules");
+
     const switchedOff = createAutomationRule({
       id: "rule_off",
       name: "Switched-off rule",
@@ -495,6 +512,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       activationStatus: "active",
       actions: [{ kind: "send_email" }],
     });
+
     const noActions = createAutomationRule({
       id: "rule_empty",
       name: "Empty rule",
@@ -502,6 +520,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       activationStatus: "active",
       actions: [],
     });
+
     const healthy = createAutomationRule({
       enabled: true,
       activationStatus: "active",
@@ -523,6 +542,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       nextStep:
         "Rules can't be edited in Mission Control; they are saved through the automations API. Whoever set this rule up there needs to add an action to it.",
     });
+
     for (const note of [switchedOff, noActions].map(automationRepairNote)) {
       expect(note?.nextStep).not.toMatch(/^(Switch|Pause|Add)/);
       // Neither a path the save refuses nor one nothing ships.
@@ -530,6 +550,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         /turn it back on|test run|administrator/i,
       );
     }
+
     // A rule with no actions cannot be saved as paused.
     expect(automationRepairNote(noActions)?.nextStep).not.toMatch(/paused/);
 
@@ -541,6 +562,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, totalRules: 2, invalidRules: 2 }}
       />,
     );
+
     expect(
       view.getByText("Marked active but switched off, so it does not run."),
     ).toBeTruthy();
@@ -599,6 +621,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, failedRuns24h: 2, invalidRules: 0 }}
       />,
     );
+
     expect(view.getByText("Rule runs")).toBeTruthy();
     expect(view.getByText("Failed rule runs")).toBeTruthy();
     expect(
@@ -644,8 +667,10 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     );
 
     const rows = view.getAllByRole("row");
+
     const rowFor = (name: string) =>
       rows.find((row) => row.textContent?.includes(name))!;
+
     expect(rowFor("Failing rule").textContent).toContain("2 of 3 runs failed");
     expect(rowFor("Failing rule").textContent).toMatch(/Last failed Nov 10,/);
     expect(rowFor("Clean rule").textContent).toContain("4 runs, none failed");
@@ -679,9 +704,11 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
 
     // The old dead end is gone.
     expect(view.queryByText(/doesn't show which rule failed/)).toBeNull();
+
     const cardControl = view.getByRole("button", {
       name: "Show the failing rule",
     });
+
     // The label says what a press does, so it is not also a toggle: a
     // pressed "Show all rules" would read as the opposite of the state.
     expect(cardControl.hasAttribute("aria-pressed")).toBe(false);
@@ -697,9 +724,11 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
     // Both the card and the list can put every rule back.
     const showAll = view.getAllByRole("button", { name: "Show all rules" });
     expect(showAll).toHaveLength(2);
+
     for (const button of showAll) {
       expect(button.hasAttribute("aria-pressed")).toBe(false);
     }
+
     fireEvent.click(showAll[1]!);
     expect(view.getByText("Clean rule")).toBeTruthy();
     expect(view.getByText("2 rules")).toBeTruthy();
@@ -726,12 +755,15 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, executions24h: 4, failedRuns24h: 1 }}
       />,
     );
+
     fireEvent.click(
       view.getByRole("button", { name: "Show the failing rule" }),
     );
+
     const toolbarShowAll = view.getAllByRole("button", {
       name: "Show all rules",
     })[1]!;
+
     act(() => toolbarShowAll.focus());
     fireEvent.click(toolbarShowAll);
 
@@ -743,6 +775,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
 
   it("moves focus to the rules heading once Retry loads the automations", () => {
     const onRetry = vi.fn();
+
     const props = {
       automationRules: [],
       errorMessage: "Unable to reach automations",
@@ -750,6 +783,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       isLoading: false,
       onRetry,
     };
+
     const view = render(<AutomationsPageView {...props} isError />);
     const retry = view.getByRole("button", { name: "Retry" });
     act(() => retry.focus());
@@ -781,6 +815,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       isLoading: false,
       onRetry: vi.fn().mockResolvedValue({ isError: true }),
     };
+
     const view = render(<AutomationsPageView {...props} isError />);
     const retry = view.getByRole("button", { name: "Retry" });
     act(() => retry.focus());
@@ -806,12 +841,14 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
       isLoading: false,
       onRetry: vi.fn(),
     };
+
     const view = render(
       <>
         <button type="button">Elsewhere</button>
         <AutomationsPageView {...props} isError />
       </>,
     );
+
     fireEvent.click(view.getByRole("button", { name: "Retry" }));
     const elsewhere = view.getByRole("button", { name: "Elsewhere" });
     act(() => elsewhere.focus());
@@ -841,9 +878,12 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, executions24h: 148, failedRuns24h: 3 }}
       />,
     );
+
     const rows = view.getAllByRole("row");
+
     const rowFor = (name: string) =>
       rows.find((row) => row.textContent?.includes(name))!;
+
     expect(rowFor("Rule A").textContent).toContain("Not reported");
     expect(rowFor("Rule A").textContent).not.toContain("No runs");
     expect(rowFor("Rule B").textContent).toContain("Not reported");
@@ -881,6 +921,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         }}
       />,
     );
+
     expect(
       view.getByRole("button", { name: "Show the failing rule" }),
     ).toBeTruthy();
@@ -914,6 +955,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, executions24h: 6, failedRuns24h: 3 }}
       />,
     );
+
     expect(
       view.getByRole("button", { name: "Show the 2 failing rules" }),
     ).toBeTruthy();
@@ -946,6 +988,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         }}
       />,
     );
+
     expect(
       view.getByText(
         /2 aren't tied to a rule, usually because the rule was deleted\./,
@@ -975,6 +1018,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         }}
       />,
     );
+
     expect(
       view.getByText(
         "Last 24 hours. 2 aren't tied to a rule, usually because the rule was deleted.",
@@ -992,6 +1036,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, executions24h: 4 }}
       />,
     );
+
     expect(
       clean.getAllByText("Last 24 hours, from the automation activity log"),
     ).toHaveLength(2);
@@ -1010,21 +1055,27 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, totalRules: 2 }}
       />,
     );
+
     const ruleNames = () =>
       view
         .getAllByRole("row")
         .slice(1)
         .map((row) => (row.textContent?.includes("Alpha") ? "Alpha" : "Bravo"));
+
     expect(ruleNames()).toEqual(["Bravo", "Alpha"]);
+
     for (const title of ["Rule", "Runs", "Status", "Last 24 hours"]) {
       const header = view
         .getAllByRole("columnheader")
         .find((cell) => cell.textContent?.trim() === title)!;
+
       expect(header.querySelector("button")).toBeTruthy();
     }
+
     const ruleHeader = view
       .getAllByRole("columnheader")
       .find((cell) => cell.textContent?.trim() === "Rule")!;
+
     fireEvent.click(ruleHeader.querySelector("button")!);
     expect(ruleNames()).toEqual(["Alpha", "Bravo"]);
   });
@@ -1060,6 +1111,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, totalRules: 3, failedRuns24h: 1 }}
       />,
     );
+
     const names = view
       .getAllByRole("row")
       .slice(1)
@@ -1068,11 +1120,13 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
           row.textContent?.includes(name),
         ),
       );
+
     expect(names).toEqual(["Failing rule", "Busy rule", "Quiet rule"]);
   });
 
   it("offers a sort control on phones, where cards have no column headers", () => {
     vi.stubGlobal("innerWidth", 390);
+
     try {
       const view = render(
         <AutomationsPageView
@@ -1085,9 +1139,11 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
           summary={{ ...emptySummary, totalRules: 2 }}
         />,
       );
+
       const sort = view.getByRole("combobox", {
         name: "Sort automation rules",
       });
+
       expect(sort.textContent).toContain("Most failures first");
     } finally {
       vi.unstubAllGlobals();
@@ -1103,6 +1159,7 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={{ ...emptySummary, totalRules: 1 }}
       />,
     );
+
     expect(
       view.queryByRole("combobox", { name: "Sort automation rules" }),
     ).toBeNull();
@@ -1117,17 +1174,20 @@ describe("apps/admin/app/(app)/automations/page-client", () => {
         summary={emptySummary}
       />,
     );
+
     const labels = Array.from(
       view.container.querySelectorAll(
         '[data-slot="metric-card"] [data-slot="card-description"]',
       ),
     ).map((node) => node.textContent ?? "");
+
     expect(labels).toEqual([
       "Active rules",
       "Rule runs",
       "Failed rule runs",
       "Rules needing repair",
     ]);
+
     for (const label of labels) expect(label.length).toBeLessThanOrEqual(20);
   });
 

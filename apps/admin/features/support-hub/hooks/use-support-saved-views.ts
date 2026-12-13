@@ -28,6 +28,7 @@ export function useSupportSavedViews(): {
       supportApiGet("/api/admin/support/saved-views", supportSavedViewsAnswer),
     ...supportApiQueryDefaults,
   });
+
   return {
     data: query.data?.savedViews ?? [],
     access: query.data?.access ?? NO_SUPPORT_SETTINGS_ACCESS,

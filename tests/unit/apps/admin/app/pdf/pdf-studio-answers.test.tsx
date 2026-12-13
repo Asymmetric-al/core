@@ -28,24 +28,30 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??= "test-anon-key";
   process.env.SKIP_ENV_VALIDATION ??= "1";
 });
+
 vi.mock("@asym/ui/components/studio/legacy/UnlayerDocumentEditor", () => ({
   LegacyUnlayerDocumentEditor: () => null,
 }));
+
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 type StudioModule =
   typeof import("../../../../../../apps/admin/app/(app)/pdf/page-client");
+
 let studio: StudioModule;
+
 beforeAll(async () => {
   studio =
     await import("../../../../../../apps/admin/app/(app)/pdf/page-client");
 }, 60_000);
+
 beforeEach(() => {
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.error).mockReset();
 });
+
 afterEach(() => {
   cleanup();
   forgetUnconfirmedWrites();
@@ -54,6 +60,7 @@ afterEach(() => {
 
 const UNKNOWN_SAVE =
   "The template may have been saved, but its answer couldn’t be read. The saved templates are being read again: check them before you save again.";
+
 const UNKNOWN_ARCHIVE =
   "The template may have been archived, but its answer couldn’t be read. The saved templates are being read again: check them before you try again.";
 
@@ -89,11 +96,14 @@ function templateRow(fields: Record<string, unknown> = {}) {
 
 function answering(...answers: Array<Response | Error>) {
   const fetchMock = vi.fn();
+
   for (const answer of answers) {
     if (answer instanceof Error) fetchMock.mockRejectedValueOnce(answer);
     else fetchMock.mockResolvedValueOnce(answer);
   }
+
   vi.stubGlobal("fetch", fetchMock);
+
   return fetchMock;
 }
 
@@ -111,6 +121,7 @@ function mountController() {
       showPreview: vi.fn(),
     },
   });
+
   return hook;
 }
 
@@ -179,6 +190,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       Response.json({ error: "Internal server error" }, { status: 500 }),
       readFailed(),
     );
+
     const first = mountController();
     await act(() => first.result.current.handleConfirmSave());
     expect(first.result.current.isWriteHeld).toBe(true);
@@ -199,12 +211,14 @@ describe("The PDF studio reads each answer through its route's schema, and an un
   it("holds only the template whose save is unknown: another template can still be saved and archived while the read fails (note 8)", async () => {
     const first = "6f7a1c2e-0000-4000-8000-00000000000a";
     const second = "6f7a1c2e-0000-4000-8000-00000000000b";
+
     const fetchMock = answering(
       Response.json({ error: "Internal server error" }, { status: 500 }),
       readFailed(),
       Response.json({ success: true, template: templateRow({ id: second }) }),
       new Response(null, { status: 204 }),
     );
+
     const { result } = mountController();
     act(() =>
       result.current.setMetadata((previous) => ({ ...previous, id: first })),
@@ -231,11 +245,13 @@ describe("The PDF studio reads each answer through its route's schema, and an un
   it("holds only the template whose archive is unknown: another template can still be archived (note 8)", async () => {
     const first = "6f7a1c2e-0000-4000-8000-00000000000a";
     const second = "6f7a1c2e-0000-4000-8000-00000000000b";
+
     const fetchMock = answering(
       Response.json({ error: "Internal server error" }, { status: 500 }),
       readFailed(),
       new Response(null, { status: 204 }),
     );
+
     const { result } = mountController();
     act(() =>
       result.current.setMetadata((previous) => ({ ...previous, id: first })),
@@ -259,6 +275,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       name: "Untitled document",
       category: "custom",
     });
+
     answering(
       Response.json({ error: "Internal server error" }, { status: 500 }),
       Response.json({ success: true, templates: [templateRow(), stored] }),
@@ -338,6 +355,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
         Response.json({ error: "Internal server error" }, { status: 500 }),
         readFailed(),
       );
+
       const controller = mountController();
       await write(controller);
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
@@ -366,6 +384,7 @@ describe("The PDF studio reads each answer through its route's schema, and an un
       Response.json({ error: "Template name is required" }, { status: 400 }),
       Response.json({ error: "Template name is required" }, { status: 400 }),
     );
+
     const { result } = mountController();
     await act(() => result.current.handleConfirmSave());
     expect(toast.error).toHaveBeenCalledWith(

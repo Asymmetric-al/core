@@ -23,6 +23,7 @@ export function LinkBubbleMenu() {
   const [isEditing, setIsEditing] = React.useState(false);
   const [url, setUrl] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
+
   const bubbleMenuState =
     useEditorState({
       editor,
@@ -48,9 +49,11 @@ export function LinkBubbleMenu() {
 
   const handleSave = () => {
     const parsed = getUrlFromString(url);
+
     if (!parsed) {
       toast.error("Enter a web address, like https://example.org");
       inputRef.current?.focus();
+
       return;
     }
 
@@ -85,6 +88,7 @@ export function LinkBubbleMenu() {
         const isChildOfMenu =
           element instanceof HTMLElement &&
           element.contains(document.activeElement);
+
         const hasEditorFocus = view.hasFocus() || isChildOfMenu;
 
         return ed.isEditable && hasEditorFocus && ed.isActive("link");

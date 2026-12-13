@@ -40,6 +40,7 @@ describe("admin CRM TanStack cache stability contracts", () => {
     const hookSource = readRepoFile(
       "packages/database/hooks/admin-crm-detail.ts",
     );
+
     const drawerSource = readRepoFile(
       "apps/admin/app/(app)/crm/detail-drawer.tsx",
     );
@@ -57,10 +58,13 @@ describe("admin CRM TanStack cache stability contracts", () => {
     const detailInvalidations = hookSource.match(
       /queryKey: CRM_DETAIL_QUERY_KEY/g,
     );
+
     expect(detailInvalidations?.length ?? 0).toBeGreaterThanOrEqual(1);
+
     const listInvalidations = hookSource.match(
       /queryKey: CRM_RECORDS_QUERY_KEY/g,
     );
+
     expect(listInvalidations?.length ?? 0).toBeGreaterThanOrEqual(1);
   });
 });

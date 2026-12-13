@@ -106,6 +106,7 @@ describe("exact qualified context and scope", () => {
 
 it("unrelated hats, roles, mutable defaults and dormant overrides cannot widen the chosen assignment", () => {
   const x = fixture();
+
   const added = poison(x, {
     auth: {
       ...x.auth,
@@ -115,11 +116,13 @@ it("unrelated hats, roles, mutable defaults and dormant overrides cannot widen t
       tenantDefaultEntity: "entity-b",
     },
   });
+
   expect(resolveProjection(added)).toEqual({
     kind: "allowed",
     projection: { display_name: "Ada", amount: 1250 },
   });
 });
+
 it("supports an explicit current two-entity set but still checks exact row entity", () => {
   const x = fixture();
   expect(
@@ -147,6 +150,7 @@ it("supports an explicit current two-entity set but still checks exact row entit
     projection: { display_name: "Ada", amount: 1250 },
   });
 });
+
 it.each([
   "contextRef",
   "principalId",
@@ -170,6 +174,7 @@ it.each([
     ),
   ).toEqual({ kind: "refused" });
 });
+
 it("a stale Legal Entity revision refuses even when record ID and entity match", () => {
   const x = fixture();
   expect(

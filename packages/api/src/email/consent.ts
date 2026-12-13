@@ -122,11 +122,13 @@ function rowsOrThrow(result: {
       `Failed to load donor consent flags: ${withoutAddress(result.error.message)}`,
     );
   }
+
   if (!Array.isArray(result.data)) {
     throw new Error(
       "Failed to load donor consent flags: the read answered no list.",
     );
   }
+
   return result.data.filter(isRecord);
 }
 
@@ -139,11 +141,13 @@ async function addressKey(
   const { data, error } = await input.supabaseAdmin.rpc("normalize_email", {
     raw: typed,
   });
+
   if (error) {
     throw new Error(
       `Failed to load donor consent flags: ${withoutAddress(error.message)}`,
     );
   }
+
   return typeof data === "string" && data !== "" ? data : null;
 }
 
@@ -156,11 +160,13 @@ async function ownDonorOf(
     { userId: loginId, tenantId: input.tenantId },
     DONOR_FLAGS,
   );
+
   if (own.status === "multiple") {
     throw new Error(
       "Failed to load donor consent flags: a login names more than one donor.",
     );
   }
+
   return own.status === "found" ? [own.donor] : [];
 }
 
@@ -172,16 +178,19 @@ async function loginIdsAt(
     "login_ids_at_address",
     { p_email: key },
   );
+
   if (error) {
     throw new Error(
       `Failed to load donor consent flags: ${withoutAddress(error.message)}`,
     );
   }
+
   if (!Array.isArray(data)) {
     throw new Error(
       "Failed to load donor consent flags: the logins at the address are unreadable.",
     );
   }
+
   return data.map(asString).filter((id): id is string => Boolean(id));
 }
 
@@ -190,19 +199,25 @@ async function loadEveryDonorAtAddress(
   typed: string,
 ): Promise<DonorConsentFlags | null> {
   const key = await addressKey(input, typed);
+
   if (!key) return null;
   const loginIds = await loginIdsAt(input, key);
+
   const donorsOfTenant = () =>
     input.supabaseAdmin
       .from("donors")
       .select(DONOR_FLAGS)
       .eq("tenant_id", input.tenantId);
+
   const reads = await Promise.all([
     donorsOfTenant().eq("email_normalized", key).then(rowsOrThrow),
     ...loginIds.map((loginId) => ownDonorOf(input, loginId)),
   ]);
+
   const rows = reads.flat();
+
   if (rows.length === 0) return null;
+
   return {
     doNotEmail: rows.some((row) => asBooleanFlag(row.do_not_email)),
     doNotContact: rows.some((row) => asBooleanFlag(row.do_not_contact)),
@@ -216,6 +231,7 @@ async function loadDonorConsentFlags(
   if (!input.donorId && input.everyDonorAtAddress === true) {
     return loadEveryDonorAtAddress(input, normalizedEmail);
   }
+
   const baseQuery = input.supabaseAdmin
     .from("donors")
     .select("do_not_email, do_not_contact");
@@ -251,16 +267,19 @@ export async function suppressionKey(
   const { data, error } = await supabaseAdmin.rpc("mail_suppression_key", {
     raw: email,
   });
+
   if (error) {
     throw new Error(
       `Failed to load email suppression: ${withoutAddress(error.message)}`,
     );
   }
+
   if (typeof data !== "string" || data === "") {
     throw new Error(
       "Failed to load email suppression: the address has no key.",
     );
   }
+
   return data;
 }
 
@@ -277,6 +296,7 @@ async function loadSuppressions(input: {
   email: string;
 }): Promise<Array<{ id: string | null; type: string }>> {
   const key = await suppressionKey(input.supabaseAdmin, input.email);
+
   const { data, error } = await input.supabaseAdmin
     .from("email_suppressions")
     .select("id, suppression_type")
@@ -343,6 +363,7 @@ export async function evaluateEmailConsentRecord(
   input: EvaluateEmailConsentInput,
 ): Promise<EmailConsentRecord> {
   const normalizedEmail = input.email.trim();
+
   if (!normalizedEmail) {
     throw new Error(
       "Cannot evaluate email consent without a recipient address.",
@@ -353,6 +374,7 @@ export async function evaluateEmailConsentRecord(
   const isMarketing = input.messageType !== "transactional";
 
   const hardOnly = input.hardSuppressionsOnly === true;
+
   const [donorConsent, suppressions] = await Promise.all([
     hardOnly ? null : loadDonorConsentFlags(input, normalizedEmail),
     loadSuppressions({
@@ -361,6 +383,7 @@ export async function evaluateEmailConsentRecord(
       email: input.email,
     }),
   ]);
+
   const record = (
     reason: EmailConsentBlockReason | null,
     suppressionType: string | null = null,
@@ -390,6 +413,7 @@ export async function evaluateEmailConsentRecord(
   const hardSuppression = suppressions.find((s) =>
     isHardSuppressionType(s.type),
   );
+
   if (hardSuppression) {
     return record("suppressed", hardSuppression.type);
   }
@@ -401,6 +425,7 @@ export async function evaluateEmailConsentRecord(
     }
 
     const [firstSuppression] = suppressions;
+
     if (firstSuppression) {
       return record("suppressed", firstSuppression.type);
     }
@@ -415,6 +440,7 @@ export function consentDecisionOf(
   if (record.allowed || record.reason === null) {
     return { allowed: true };
   }
+
   return record.reason === "suppressed"
     ? {
         allowed: false,

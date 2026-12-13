@@ -21,6 +21,7 @@ vi.mock("@supabase/ssr", () => ({
     auth: { getUser: async () => ({ data: { user: null } }) },
     rpc: async () => {
       state.rpcCalls += 1;
+
       return { data: [], error: null };
     },
   }),
@@ -42,6 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   if (original.bypass === undefined) delete process.env.E2E_AUTH_BYPASS;
   else process.env.E2E_AUTH_BYPASS = original.bypass;
+
   if (original.secret === undefined) delete process.env.E2E_AUTH_SECRET;
   else process.env.E2E_AUTH_SECRET = original.secret;
 });
@@ -55,7 +57,9 @@ async function answer(cookieValue: string) {
       },
     }),
   );
+
   const location = response.headers.get("location");
+
   return {
     status: response.status,
     location: location
@@ -75,6 +79,7 @@ describe("AL-2676: the tenant-addressed missionary proxy lands a bypass cookie n
         memberships: [],
       }),
     );
+
     const noTenant = await answer(
       await createE2EAuthCookieValue({
         userId: "e2e-missionary-user",

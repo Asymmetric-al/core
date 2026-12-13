@@ -49,8 +49,10 @@ export function isWebStudioRefusal(value: unknown): value is WebStudioRefusal {
  * (`web-studio-server-function.ts`).
  */
 export const WEB_STUDIO_CLAIM_TENANT_HEADER = "x-asym-web-studio-tenant";
+
 export const WEB_STUDIO_CLAIM_ASSIGNMENT_HEADER =
   "x-asym-web-studio-assignment";
+
 export const WEB_STUDIO_CLAIM_GENERATION_HEADER =
   "x-asym-web-studio-generation";
 
@@ -75,22 +77,30 @@ export function readWebStudioRefusalDigest(
 ): WebStudioRefusal | null {
   for (const line of body.split(/\r?\n/)) {
     const match = FLIGHT_ERROR_LINE.exec(line);
+
     if (!match) continue;
     let parsed: unknown;
+
     try {
       parsed = JSON.parse(match[1]!);
     } catch {
       continue;
     }
+
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
       continue;
     }
+
     const digest = (parsed as { digest?: unknown }).digest;
+
     if (typeof digest !== "string") continue;
+
     if (!digest.startsWith(REFUSAL_DIGEST_PREFIX)) continue;
     const named = digest.slice(REFUSAL_DIGEST_PREFIX.length);
+
     if (isWebStudioRefusal(named)) return named;
   }
+
   return null;
 }
 
@@ -112,6 +122,7 @@ export function readWebStudioRefusal(
   req: RequestWithContext | null | undefined,
 ): WebStudioRefusal | null {
   const value = req?.context?.[CONTEXT_KEY];
+
   return isWebStudioRefusal(value) ? value : null;
 }
 
@@ -131,6 +142,7 @@ const STATUS: Record<WebStudioRefusal, number> = {
 
 export function webStudioRefusalResponse(refusal: WebStudioRefusal): Response {
   const message = WEB_STUDIO_REFUSAL_MESSAGES[refusal];
+
   return Response.json(
     { message, errors: [{ message }], docs: [] },
     {
@@ -148,12 +160,14 @@ const REFUSAL_ERROR_NAMES = new Set(["Forbidden", "UnauthorizedError"]);
 /** Payload `hooks.afterError`: the refusal's status and message for an anonymous `Forbidden`. */
 export const webStudioRefusalAfterError: AfterErrorHook = ({ error, req }) => {
   const refusal = readWebStudioRefusal(req);
+
   if (!refusal || !REFUSAL_ERROR_NAMES.has(error.name)) return;
   // Payload merges the request's response headers into its error response.
   const request = req as RequestWithContext;
   request.responseHeaders ??= new Headers();
   request.responseHeaders.set(WEB_STUDIO_REFUSAL_HEADER, refusal);
   const message = WEB_STUDIO_REFUSAL_MESSAGES[refusal];
+
   return {
     status: STATUS[refusal],
     // `docs` lets Payload's bulk actions show the message (council r2 CR5).

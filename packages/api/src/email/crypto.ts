@@ -31,21 +31,26 @@ function heldKey(rawSecret: string): HeldKey {
 
 function heldKeys(): HeldKey[] {
   const current = process.env.RESEND_ENCRYPTION_KEY;
+
   if (!current) {
     throw new ApiHttpError(
       503,
       "RESEND_ENCRYPTION_KEY is required for tenant API key persistence.",
     );
   }
+
   const keys = [heldKey(current)];
   const previous = process.env.RESEND_ENCRYPTION_KEY_PREVIOUS;
+
   if (previous && previous !== current) keys.push(heldKey(previous));
+
   return keys;
 }
 
 export function encryptResendApiKey(plainApiKey: string): string {
   const [current] = heldKeys();
   const iv = randomBytes(IV_BYTES);
+
   const cipher = createCipheriv(ENCRYPTION_ALGORITHM, current!.key, iv, {
     authTagLength: AUTH_TAG_BYTES,
   });
@@ -54,6 +59,7 @@ export function encryptResendApiKey(plainApiKey: string): string {
     cipher.update(plainApiKey, "utf8"),
     cipher.final(),
   ]);
+
   const authTag = cipher.getAuthTag();
 
   return [
@@ -88,21 +94,27 @@ function checkedParts(
     authTag: Buffer.from(authTag, "base64url"),
     payload: Buffer.from(payload, "base64url"),
   };
+
   if (parts.iv.length !== IV_BYTES || parts.authTag.length !== AUTH_TAG_BYTES)
     throw formatInvalid();
+
   return parts;
 }
 
 function storedParts(encryptedApiKey: string): StoredParts {
   const parts = encryptedApiKey.split(":");
+
   if (parts.some((part) => !part || /[^A-Za-z0-9_-]/.test(part)))
     throw formatInvalid();
+
   if (parts[0] === "v1" && parts.length === 4) {
     return checkedParts(null, parts[1]!, parts[2]!, parts[3]!);
   }
+
   if (parts[0] === "v2" && parts.length === 5) {
     return checkedParts(parts[1]!, parts[2]!, parts[3]!, parts[4]!);
   }
+
   throw formatInvalid();
 }
 
@@ -110,7 +122,9 @@ function decryptWith(key: Buffer, parts: StoredParts): string | null {
   const decipher = createDecipheriv(ENCRYPTION_ALGORITHM, key, parts.iv, {
     authTagLength: AUTH_TAG_BYTES,
   });
+
   decipher.setAuthTag(parts.authTag);
+
   try {
     return Buffer.concat([
       decipher.update(parts.payload),
@@ -124,25 +138,31 @@ function decryptWith(key: Buffer, parts: StoredParts): string | null {
 export function decryptResendApiKey(encryptedApiKey: string): string {
   const parts = storedParts(encryptedApiKey);
   const keys = heldKeys();
+
   const candidates =
     parts.keyId === null
       ? keys
       : keys.filter((held) => held.id === parts.keyId);
+
   if (candidates.length === 0) {
     throw new ApiHttpError(
       500,
       "Stored tenant API key was encrypted with a key this deployment does not hold.",
     );
   }
+
   for (const held of candidates) {
     const plain = decryptWith(held.key, parts);
+
     if (plain !== null) return plain;
   }
+
   throw new ApiHttpError(500, "Stored tenant API key decryption failed.");
 }
 
 export function isUnderCurrentResendKey(encryptedApiKey: string): boolean {
   const [current] = heldKeys();
   const parts = encryptedApiKey.split(":");
+
   return parts[0] === "v2" && parts.length === 5 && parts[1] === current!.id;
 }

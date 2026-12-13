@@ -23,12 +23,16 @@ afterEach(() => {
 
 it("preserves the expiry action and blocks duplicate activation while pending", async () => {
   let completeExpiry: ((response: Response) => void) | undefined;
+
   const pendingExpiry = new Promise<Response>((resolve) => {
     completeExpiry = resolve;
   });
+
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
     expect(input).toBe("/api/admin/eve/retention");
+
     if (init?.method === "POST") return pendingExpiry;
+
     return Promise.resolve(
       new Response(
         JSON.stringify({
@@ -42,6 +46,7 @@ it("preserves the expiry action and blocks duplicate activation while pending", 
       ),
     );
   });
+
   vi.stubGlobal("fetch", fetchMock);
   const queryClient = getQueryClient();
 
@@ -51,6 +56,7 @@ it("preserves the expiry action and blocks duplicate activation while pending", 
         <EveRetentionPanel />
       </QueryProvider>,
     );
+
     await waitFor(() =>
       expect(view.getByText("No replay artifacts.")).toBeTruthy(),
     );
@@ -67,8 +73,10 @@ it("preserves the expiry action and blocks duplicate activation while pending", 
     expect(
       fetchMock.mock.calls.filter(([, init]) => init?.method === "POST"),
     ).toHaveLength(1);
+
     const [, request] =
       fetchMock.mock.calls.find(([, init]) => init?.method === "POST") ?? [];
+
     expect(request?.credentials).toBe("same-origin");
     expect(JSON.parse(String(request?.body))).toEqual({
       action: "run_expiry",
@@ -94,6 +102,7 @@ it("keeps the existing permission-error response visible without inventing succe
     "fetch",
     vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
       expect(input).toBe("/api/admin/eve/retention");
+
       const payload =
         init?.method === "POST"
           ? { error: "Forbidden" }
@@ -104,6 +113,7 @@ it("keeps the existing permission-error response visible without inventing succe
               lifecycle: [],
               requestId: "fixture-request",
             };
+
       return Promise.resolve(
         new Response(JSON.stringify(payload), {
           status: init?.method === "POST" ? 403 : 200,
@@ -112,12 +122,14 @@ it("keeps the existing permission-error response visible without inventing succe
     }),
   );
   const queryClient = getQueryClient();
+
   try {
     const view = render(
       <QueryProvider>
         <EveRetentionPanel />
       </QueryProvider>,
     );
+
     await waitFor(() =>
       expect(view.getByText("No replay artifacts.")).toBeTruthy(),
     );

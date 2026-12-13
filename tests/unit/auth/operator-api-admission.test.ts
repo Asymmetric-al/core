@@ -40,6 +40,7 @@ function request(
   } = {},
 ) {
   const host = init.host ?? OPS;
+
   return new NextRequest(`https://${host}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
@@ -77,13 +78,16 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
         }),
         ENV,
       );
+
       expect(response).not.toBeNull();
       expect(response!.headers.get("x-middleware-next")).toBe("1");
       expect(response!.headers.get("cache-control")).toContain("no-store");
       expect(response!.headers.get("referrer-policy")).toBe("no-referrer");
+
       const forwarded = [...response!.headers.keys()].filter((name) =>
         name.startsWith("x-middleware-request-x-asym-"),
       );
+
       expect(forwarded).toEqual([]);
     },
   );
@@ -95,6 +99,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
       }),
       ENV,
     );
+
     expect(response?.status).toBe(404);
   });
 
@@ -103,6 +108,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
       request("/api/operator/mfa", { host: "admin.ministry.org" }),
       ENV,
     );
+
     expect(response?.status).toBe(404);
   });
 
@@ -111,6 +117,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
       request("/11111111-1111-4111-8111-111111111111/api/operator/mfa"),
       ENV,
     );
+
     expect(response?.status).toBe(404);
   });
 
@@ -139,6 +146,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
       }),
       ENV,
     );
+
     expect(response?.status).toBe(403);
   });
 
@@ -151,6 +159,7 @@ describe("AL-2671 N6 PR 1, invariant 4: /api/operator/* is admitted like /operat
         }),
         ENV,
       );
+
       expect(response?.status, method).toBe(404);
     }
   });

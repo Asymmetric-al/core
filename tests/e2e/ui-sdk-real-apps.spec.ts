@@ -46,7 +46,9 @@ const VIEWPORTS = [
   { label: "1280", width: 1280, height: 900, phone: false },
   { label: "375", width: 375, height: 812, phone: true },
 ] as const;
+
 type Viewport = (typeof VIEWPORTS)[number];
+
 const DESKTOP = VIEWPORTS[0];
 
 type RealApp = {
@@ -166,7 +168,9 @@ type KeyRecord = {
   shiftKey: boolean;
   defaultPrevented: boolean;
 };
+
 type AgentTool = { name: string; execute: (input: unknown) => unknown };
+
 type SpecWindow = Window & {
   __keyLog?: KeyRecord[];
   __tools?: Map<string, AgentTool>;
@@ -177,6 +181,7 @@ type SpecWindow = Window & {
 // Console and hydration
 
 type Collected = { hydration: string[]; errors: string[] };
+
 const consoleOf = new WeakMap<Page, Collected>();
 
 /** Collects console output and page errors from navigation on. */
@@ -185,11 +190,13 @@ function collectConsole(page: Page) {
   consoleOf.set(page, collected);
   page.on("console", (message) => {
     const text = `${message.type()}: ${message.text()}`;
+
     if (HYDRATION.test(message.text())) collected.hydration.push(text);
     else if (message.type() === "error") collected.errors.push(text);
   });
   page.on("pageerror", (error) => {
     const text = `pageerror: ${error.message}`;
+
     if (HYDRATION.test(error.message)) collected.hydration.push(text);
     else collected.errors.push(text);
   });
@@ -207,20 +214,25 @@ async function requireApp(
   app: RealApp,
 ) {
   const request = await playwright.request.newContext();
+
   try {
     const availability = new URL("/api/auth/demo-account", app.baseURL);
+
     const response = await request
       .get(availability.toString(), { timeout: 120_000 })
       .catch((error: unknown) =>
         error instanceof Error ? error : new Error(String(error)),
       );
+
     if (response instanceof Error) {
       skipUnlessRequired(
         true,
         `The ${app.title} server at ${app.baseURL} did not answer: ${response.message}`,
       );
+
       return;
     }
+
     skipUnlessRequired(
       !response.ok(),
       `The ${app.title} demo availability endpoint answered ${response.status()}.`,
@@ -276,6 +288,7 @@ const leftToBrowser = (letter: string) => ({
   shiftKey: false,
   defaultPrevented: false,
 });
+
 /** The same keydown when a shortcut ran and took the key from the browser. */
 const takenFromBrowser = (letter: string) => ({
   ...leftToBrowser(letter),
@@ -291,11 +304,13 @@ async function openApp(page: Page, app: RealApp, viewport: Viewport) {
     width: viewport.width,
     height: viewport.height,
   });
+
   const session = await installDemoSessionInBrowser(
     page,
     app.role,
     app.baseURL,
   );
+
   expect(
     session.ok,
     `The ${app.role} demo sign-in answered ${session.status}`,
@@ -319,6 +334,7 @@ async function openApp(page: Page, app: RealApp, viewport: Viewport) {
     .toBe(true);
   await nextFrames(page);
   await recordKeys(page);
+
   return trigger;
 }
 
@@ -349,6 +365,7 @@ async function addProbeField(page: Page) {
   const field = page.getByRole("textbox", { name: "Probe note" });
   await field.click();
   await expect(field).toBeFocused();
+
   return field;
 }
 
@@ -394,8 +411,10 @@ function checkPatternScript() {
       ],
       { cwd: process.cwd(), stdio: "pipe", timeout: 120_000 },
     );
+
     return readFile(bundle, "utf8");
   })();
+
   return checkPatternBundle;
 }
 
@@ -409,9 +428,11 @@ async function checkPattern(page: Page, selector: string, pattern: string) {
   const installed = await page.evaluate(
     () => typeof (window as SpecWindow).__checkPattern === "function",
   );
+
   if (!installed) {
     await page.addScriptTag({ content: await checkPatternScript() });
   }
+
   return page.evaluate(
     ([root, name]) => (window as SpecWindow).__checkPattern!(root, name),
     [selector, pattern] as const,
@@ -420,10 +441,12 @@ async function checkPattern(page: Page, selector: string, pattern: string) {
 
 async function expectNoAxeViolations(page: Page, selector: string) {
   await waitForOverlayOpen(page.locator(selector));
+
   const results = await new AxeBuilder({ page })
     .include(selector)
     .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
     .analyze();
+
   expect(
     results.violations.map((violation) => ({
       id: violation.id,
@@ -447,9 +470,11 @@ function readCascadeLayers(page: Page) {
     const firstStatements: string[][] = [];
     const unreadable: string[] = [];
     const declared = new Map<string, Set<string>>();
+
     const name = (layer: string) => {
       if (layer && !order.includes(layer)) order.push(layer);
     };
+
     const declarations = (rules: CSSRuleList, into: Set<string>) => {
       for (const rule of Array.from(rules)) {
         if (rule instanceof CSSStyleRule) {
@@ -457,17 +482,20 @@ function readCascadeLayers(page: Page) {
             into.add(rule.style.item(index));
           }
         }
+
         if ("cssRules" in rule) {
           declarations((rule as CSSGroupingRule).cssRules, into);
         }
       }
     };
+
     const visit = (rules: CSSRuleList) => {
       for (const rule of Array.from(rules)) {
         if (rule instanceof CSSLayerStatementRule) {
           if (firstStatements.length === 0) {
             firstStatements.push([...rule.nameList]);
           }
+
           rule.nameList.forEach(name);
         } else if (rule instanceof CSSLayerBlockRule) {
           name(rule.name);
@@ -476,6 +504,7 @@ function readCascadeLayers(page: Page) {
           declarations(rule.cssRules, into);
         } else if (rule instanceof CSSImportRule) {
           if (rule.layerName) name(rule.layerName);
+
           if (rule.styleSheet) visit(rule.styleSheet.cssRules);
         } else if (
           rule instanceof CSSMediaRule ||
@@ -485,6 +514,7 @@ function readCascadeLayers(page: Page) {
         }
       }
     };
+
     for (const sheet of Array.from(document.styleSheets)) {
       try {
         visit(sheet.cssRules);
@@ -492,10 +522,13 @@ function readCascadeLayers(page: Page) {
         unreadable.push(sheet.href ?? "inline");
       }
     }
+
     const belowUiSdk = order.slice(0, Math.max(order.indexOf("ui-sdk"), 0));
+
     const declaredBelowUiSdk = belowUiSdk.flatMap((layer) =>
       [...(declared.get(layer) ?? [])].map((property) => ({ layer, property })),
     );
+
     return {
       order,
       firstStatement: firstStatements[0] ?? [],
@@ -520,6 +553,7 @@ async function readHelpRows(help: Locator) {
       const spoken = item.querySelector(".sr-only");
       const kbd = item.querySelector("kbd");
       const spokenBox = spoken?.getBoundingClientRect();
+
       return {
         description: item.firstElementChild?.textContent?.trim() ?? "",
         spoken: spoken?.textContent ?? "",
@@ -550,6 +584,7 @@ function installWebMcpStandIn() {
         options?.signal?.addEventListener("abort", () =>
           tools.delete(tool.name),
         );
+
         return Promise.resolve();
       },
     },
@@ -573,6 +608,7 @@ const bridgeGrants = (page: Page) =>
         { grants: Set<{ allow: unknown }> } | undefined
       >
     )[Symbol.for("asym.ui.agent-bridge")];
+
     return state ? [...state.grants].map((grant) => grant.allow) : null;
   });
 
@@ -580,7 +616,9 @@ function callTool(page: Page, name: string, input: unknown) {
   return page.evaluate(
     async ([toolName, toolInput]) => {
       const tool = (window as SpecWindow).__tools?.get(toolName);
+
       if (!tool) return { missing: toolName };
+
       try {
         return { result: await tool.execute(toolInput) };
       } catch (error) {
@@ -597,6 +635,7 @@ function callTool(page: Page, name: string, input: unknown) {
 // The suites
 
 test.use({ reducedMotion: "reduce" });
+
 // The dev-only Next.js overlay covers bottom-left controls; see the helper.
 test.beforeEach(async ({ context }) => {
   await hideNextDevOverlay(context);
@@ -620,6 +659,7 @@ for (const app of APPS) {
     // fails the test.
     test.afterEach(async ({ page }, testInfo) => {
       const collected = consoleOf.get(page);
+
       if (!collected) return;
       await attachJson(testInfo, "console-errors", collected.errors);
       expect(collected.hydration, "hydration errors").toEqual([]);
@@ -641,11 +681,13 @@ for (const app of APPS) {
         // layer it names.
         const first = cascade.firstStatement;
         expect(first).toContain("ui-sdk");
+
         for (const layer of TAILWIND_LAYERS.filter((name) =>
           first.includes(name),
         )) {
           expect(first.indexOf("ui-sdk")).toBeLessThan(first.indexOf(layer));
         }
+
         expect(cascade.order).toEqual(app.layers);
         // Tailwind hoists its `properties` layer above everything. It only
         // gives `--tw-*` custom properties their initial values, so ui-sdk is
@@ -661,12 +703,14 @@ for (const app of APPS) {
       }, testInfo) => {
         const trigger = await openApp(page, app, viewport);
         const dialog = page.getByRole("dialog", { name: app.palette.dialog });
+
         const search = page.getByRole("combobox", {
           name: app.palette.search,
         });
 
         await expect(trigger).toHaveAttribute("aria-keyshortcuts", "Control+K");
         const triggerHint = trigger.locator("kbd");
+
         if (viewport.phone) {
           // Phones have no room for the hint, by design.
           await expect(triggerHint).toBeHidden();
@@ -735,12 +779,15 @@ for (const app of APPS) {
             "aria-keyshortcuts",
             "Control+B",
           );
+
           const palette = page.getByRole("dialog", {
             name: app.palette.dialog,
           });
+
           const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
           const sidebar = page.locator('[data-slot="sidebar"][data-state]');
           const sheet = page.getByRole("dialog", { name: "Sidebar" });
+
           // What "Ctrl+B did nothing" looks like at this width.
           const sidebarUnchanged = () =>
             viewport.phone
@@ -839,6 +886,7 @@ for (const app of APPS) {
             await expect(page.getByRole("dialog")).toHaveCount(0);
             expect(page.url()).toBe(url);
           }
+
           await snap(page, testInfo, `${app.role}-ctrl-b-${viewport.label}`);
         });
       }
@@ -856,6 +904,7 @@ for (const app of APPS) {
         await expect(help).toBeVisible();
         const rows = await readHelpRows(help);
         await attachJson(testInfo, "shortcut-help-rows", rows);
+
         for (const row of rows) {
           expect(row.description, JSON.stringify(row)).not.toBe("");
           expect(row.spoken, JSON.stringify(row)).not.toBe("");
@@ -866,6 +915,7 @@ for (const app of APPS) {
             spokenVisuallyHidden: true,
           });
         }
+
         // Exactly the shortcuts that work here: the palette, the sidebar
         // where the app has one, and the list itself.
         expect(rows.map((row) => row.description).sort()).toEqual(
@@ -955,6 +1005,7 @@ for (const app of APPS) {
         await openApp(page, app, DESKTOP);
         const help = page.getByRole("dialog", { name: "Keyboard shortcuts" });
         const account = page.getByRole("button", { name: app.accountMenu });
+
         const descriptions = async () =>
           (await readHelpRows(help)).map((row) => row.description).sort();
 
@@ -1018,6 +1069,7 @@ for (const app of APPS) {
         const snapshot = await callTool(page, "snapshot", {});
         await attachJson(testInfo, "snapshot", snapshot);
         expect(snapshot).toEqual({ result: [] });
+
         for (const text of [app.palette.trigger, "CRM"]) {
           expect(await callTool(page, "query", { text }), text).toEqual({
             result: [],
@@ -1030,9 +1082,11 @@ for (const app of APPS) {
         // allowlist refusal cannot be shown here; the bridge's and the
         // shell's unit tests cover it.
         const url = page.url();
+
         const refused = await callTool(page, "act", {
           steps: [{ ref: app.palette.trigger, action: "press" }],
         });
+
         await attachJson(testInfo, "act", refused);
         expect(refused).toMatchObject({
           result: {

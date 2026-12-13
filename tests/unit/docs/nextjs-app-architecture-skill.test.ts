@@ -5,13 +5,16 @@ import { describe, expect, it } from "vitest";
 
 const repoRoot = process.cwd();
 const skillName = "nextjs-app-architecture";
+
 const runtimeRoots = [
   "docs/ai/skills",
   ".agents/skills",
   ".cursor/skills",
   ".claude/skills",
 ] as const;
+
 const ecosystemExtraFiles = [] as const;
+
 const sharedSkillFiles = [
   "LICENSE",
   "README.md",
@@ -36,8 +39,10 @@ function readRepoFile(relativePath: string) {
 
 function listFiles(root: string, relativeRoot = ""): string[] {
   const directory = path.join(root, relativeRoot);
+
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const relativePath = path.join(relativeRoot, entry.name);
+
     return entry.isDirectory()
       ? listFiles(root, relativePath)
       : [relativePath.replaceAll("\\", "/")];
@@ -56,6 +61,7 @@ function readInstructionItem(content: string, marker: string) {
   expect(start, `Missing instruction: ${marker}`).toBeGreaterThanOrEqual(0);
   const remaining = content.slice(start);
   const nextItem = remaining.search(/\n(?=\S)/);
+
   return nextItem === -1 ? remaining : remaining.slice(0, nextItem);
 }
 
@@ -84,6 +90,7 @@ describe("nextjs-app-architecture skill", () => {
 
   it("keeps the Core overlay, provenance, and data-access boundary", () => {
     const skill = readSkillFile("docs/ai/skills", "SKILL.md");
+
     const provenance = readSkillFile(
       "docs/ai/skills",
       "references/upstream.md",
@@ -118,36 +125,42 @@ describe("nextjs-app-architecture skill", () => {
       skill,
       "7. **Queries live in `<domain>-queries.ts`**",
     );
+
     expect(invariant7).toMatch(/CORE: skip file creation/);
 
     const step3 = readInstructionItem(
       skill,
       "3. **Write the query and, when a client cache shares its data",
     );
+
     expect(step3).toMatch(/CORE: skip file creation/);
 
     const step4 = readInstructionItem(
       skill,
       "4. **Write the action** (if there's a mutation)",
     );
+
     expect(step4).toMatch(/CORE: skip file creation/);
 
     const architectureTarget = readInstructionItem(
       skill,
       "Queries and actions live in the feature folder.",
     );
+
     expect(architectureTarget).toMatch(/CORE: skip file creation/);
 
     const verifyQueries = readInstructionItem(
       skill,
       "Every `*-queries.ts` starts with `import 'server-only'`",
     );
+
     expect(verifyQueries).toMatch(/CORE: skip file creation/);
 
     const queriesActions = readSkillFile(
       "docs/ai/skills",
       "references/queries-actions.md",
     );
+
     const featureFolders = readSkillFile(
       "docs/ai/skills",
       "references/feature-folders.md",
@@ -199,6 +212,7 @@ describe("nextjs-app-architecture skill", () => {
       "docs/ai/skills",
       "references/components.md",
     );
+
     const instruction = readInstructionItem(components, "- Client leaves");
 
     expect(instruction).toContain("approved hook/API route");
@@ -220,14 +234,18 @@ describe("nextjs-app-architecture skill", () => {
     ) as {
       exports: Record<string, unknown>;
     };
+
     const examples = readSkillFile(
       "docs/ai/skills",
       "references/queries-actions.md",
     );
+
     const apiImports = [
       ...examples.matchAll(/from ["'](@asym\/api(?:\/[^"']+)?)['"]/g),
     ];
+
     expect(apiImports.length).toBeGreaterThan(0);
+
     for (const [statement, moduleName] of apiImports) {
       const subpath = moduleName.replace("@asym/api", ".");
       expect(Object.hasOwn(apiPackage.exports, subpath), statement).toBe(true);
@@ -237,10 +255,13 @@ describe("nextjs-app-architecture skill", () => {
       "docs/ai/skills",
       "references/components.md",
     );
+
     const componentApiImports = [
       ...components.matchAll(/from ["'](@asym\/api(?:\/[^"']+)?)['"]/g),
     ];
+
     expect(componentApiImports.length).toBeGreaterThan(0);
+
     for (const [statement, moduleName] of componentApiImports) {
       const subpath = moduleName.replace("@asym/api", ".");
       expect(Object.hasOwn(apiPackage.exports, subpath), statement).toBe(true);
@@ -251,10 +272,13 @@ describe("nextjs-app-architecture skill", () => {
     ) as {
       exports: Record<string, unknown>;
     };
+
     const componentAuthImports = [
       ...components.matchAll(/from ["'](@asym\/auth(?:\/[^"']+)?)['"]/g),
     ];
+
     expect(componentAuthImports.length).toBeGreaterThan(0);
+
     for (const [statement, moduleName] of componentAuthImports) {
       const subpath = moduleName.replace("@asym/auth", ".");
       expect(Object.hasOwn(authPackage.exports, subpath), statement).toBe(true);
@@ -266,28 +290,34 @@ describe("nextjs-app-architecture skill", () => {
       "docs/ai/skills",
       "references/components.md",
     );
+
     const cacheComponents = readSkillFile(
       "docs/ai/skills",
       "references/cache-components.md",
     );
+
     const featureFolders = readSkillFile(
       "docs/ai/skills",
       "references/feature-folders.md",
     );
+
     const queriesActions = readSkillFile(
       "docs/ai/skills",
       "references/queries-actions.md",
     );
+
     const spa = readSkillFile(
       "docs/ai/skills",
       "references/single-page-applications.md",
     );
+
     const skill = readSkillFile("docs/ai/skills", "SKILL.md");
 
     const extractCoreCallout = (content: string) => {
       const match = content.match(
         /> \*\*Core:\*\*([\s\S]*?)(?=\n\n[^>]|\n\n$|$)/,
       );
+
       return match ? match[1] : "";
     };
 
@@ -316,6 +346,7 @@ describe("nextjs-app-architecture skill", () => {
     expect(components).toContain("requestScopeOf");
     expect(components).toContain("ADMIN_ALLOWED_ROLES");
     expect(components).toContain("createClient(scope)");
+
     const extractDashboardStatsCalls = (content: string) =>
       [...content.matchAll(/getDashboardStats\s*\(([^)]*)\)/g)].map((match) =>
         match[1]!.replace(/\s+/g, " ").trim(),
@@ -324,21 +355,26 @@ describe("nextjs-app-architecture skill", () => {
     expect(components).toContain("sessionClient");
     const componentDashboardStatsCalls = extractDashboardStatsCalls(components);
     expect(componentDashboardStatsCalls.length).toBeGreaterThanOrEqual(2);
+
     for (const args of componentDashboardStatsCalls) {
       expect(args).toMatch(
         /^sessionClient(?:\s+as\s+unknown\s+as\s+DashboardStatsClient)?,\s*(?:auth\.)?tenantId\s*,?$/,
       );
     }
+
     expect(components).not.toMatch(
       /getDashboardStats\s*\(\s*(?:auth\.)?tenantId\s*,?\s*\)/,
     );
 
     const queriesDashboardStatsCalls =
       extractDashboardStatsCalls(queriesActions);
+
     expect(queriesDashboardStatsCalls.length).toBeGreaterThanOrEqual(1);
+
     for (const args of queriesDashboardStatsCalls) {
       expect(args).toMatch(/^client\s*,\s*tenantId\s*,?$/);
     }
+
     expect(queriesActions).not.toMatch(
       /getDashboardStats\s*\(\s*(?:auth\.)?tenantId\s*,?\s*\)/,
     );
@@ -372,10 +408,12 @@ describe("nextjs-app-architecture skill", () => {
       skill,
       "3. **Write the query and, when a client cache shares its data",
     );
+
     const step4 = readInstructionItem(
       skill,
       "4. **Write the action** (if there's a mutation)",
     );
+
     expect(step3).not.toContain("4. **Write the action**");
     expect(step4).not.toContain("5. **Build the component");
   });

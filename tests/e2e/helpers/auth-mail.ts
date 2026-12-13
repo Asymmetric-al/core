@@ -32,18 +32,22 @@ export function readAuthMailEnv(
   env: NodeJS.ProcessEnv = process.env,
 ): AuthMailEnv | null {
   const supabaseUrl = env.NEXT_PUBLIC_SUPABASE_URL?.trim();
+
   const anonKey = (
     env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
     env.NEXT_PUBLIC_SUPABASE_ANON_KEY
   )?.trim();
+
   const serviceRoleKey = env.SUPABASE_SERVICE_ROLE_KEY?.trim();
   const mailUrl = env.E2E_AUTH_MAIL_URL?.trim();
   const dbUrl = env.E2E_AUTH_MAIL_DB_URL?.trim() || null;
+
   if (!supabaseUrl || !anonKey || !serviceRoleKey || !mailUrl) {
     return null;
   }
 
   for (const url of [supabaseUrl, mailUrl]) assertLocalHttp(url);
+
   if (dbUrl) assertLocalDatabase(dbUrl);
 
   return { supabaseUrl, anonKey, serviceRoleKey, mailUrl, dbUrl };
@@ -77,6 +81,7 @@ export function adminServerLogFile(env: NodeJS.ProcessEnv = process.env) {
 /** A unique address on a reserved domain, so no real mailbox is involved. */
 export function uniqueTestEmail(label: string): string {
   const nonce = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
   return `${label}-${nonce}@example.test`;
 }
 
@@ -88,6 +93,7 @@ export function uniqueTestEmail(label: string): string {
  */
 function serviceHeaders(env: AuthMailEnv) {
   assertLocalHttp(env.supabaseUrl);
+
   return {
     apikey: env.serviceRoleKey,
     Authorization: `Bearer ${env.serviceRoleKey}`,
@@ -130,18 +136,22 @@ export async function createConfirmedUser(
       user_metadata: { first_name: "Auth", last_name: "Mail" },
     }),
   });
+
   expect(created.status, await created.clone().text()).toBe(200);
   const { id } = (await created.json()) as { id: string };
 
   try {
     const { membership } = input;
+
     if (membership.role === "donor" && env.dbUrl) {
       await seedDonorPortalFixture(env.dbUrl, id, input.email);
     } else if (membership.role !== "donor") {
       await grantMembership(env, id, membership);
     }
+
     for (const more of input.moreMemberships ?? [])
       await grantMembership(env, id, more);
+
     return id;
   } catch (error) {
     await deleteUser(env, id);
@@ -181,6 +191,7 @@ async function donorFixtureTransaction(
   assertLocalDatabase(url);
   const db = new pg.Client({ connectionString: url });
   await db.connect();
+
   try {
     await db.query("begin");
     await work(db);
@@ -203,10 +214,12 @@ async function grantMembership(
       "A missionary or staff journey needs the stack's database: run it with `bun run test:e2e:auth-mail`.",
     );
   }
+
   // An AuthMailEnv can be built by hand, so the write checks again.
   assertLocalDatabase(env.dbUrl);
   const db = new pg.Client({ connectionString: env.dbUrl });
   await db.connect();
+
   try {
     const { rowCount } = await db.query(
       `insert into authz.memberships (user_id, tenant_id, role, staff_role)
@@ -218,6 +231,7 @@ async function grantMembership(
         membership.role === "staff" ? membership.staffRole : null,
       ],
     );
+
     expect(rowCount).toBe(1);
   } finally {
     await db.end();
@@ -240,8 +254,10 @@ export async function findUserIdByEmail(
     `${env.supabaseUrl}/rest/v1/profiles?select=user_id&email=eq.${encodeURIComponent(email)}`,
     { headers: serviceHeaders(env) },
   );
+
   expect(response.status, await response.clone().text()).toBe(200);
   const rows = (await response.json()) as Array<{ user_id: string }>;
+
   return rows[0]?.user_id ?? null;
 }
 
@@ -265,11 +281,13 @@ export async function warmUpRoutes(baseURL: string, paths: readonly string[]) {
   // The servers listen on 127.0.0.1; Node may resolve localhost to ::1.
   const origin = new URL(baseURL);
   origin.hostname = "127.0.0.1";
+
   for (const path of paths) {
     const response = await fetch(new URL(path, origin), {
       redirect: "manual",
       signal: AbortSignal.timeout(300_000),
     });
+
     expect(response.status, `warm-up ${path}`).toBeLessThan(500);
   }
 }
@@ -292,6 +310,7 @@ export async function removeDonorPortalFixture(dbUrl: string, userId: string) {
 
 export async function deleteUser(env: AuthMailEnv, userId: string) {
   if (env.dbUrl) await removeDonorPortalFixture(env.dbUrl, userId);
+
   const response = await fetch(
     `${env.supabaseUrl}/auth/v1/admin/users/${userId}`,
     {
@@ -299,6 +318,7 @@ export async function deleteUser(env: AuthMailEnv, userId: string) {
       headers: serviceHeaders(env),
     },
   );
+
   expect(response.ok, "delete the test login").toBe(true);
 }
 
@@ -316,6 +336,7 @@ export async function passwordSignInStatus(
       body: JSON.stringify({ email, password }),
     },
   );
+
   return response.status;
 }
 
@@ -327,11 +348,13 @@ export async function passwordSignInStatus(
  */
 export async function warmUpAuthMailer(env: AuthMailEnv) {
   const email = uniqueTestEmail("auth-mail-warm-up");
+
   const userId = await createConfirmedUser(env, {
     email,
     password: "warm up phrase",
     membership: { role: "donor" },
   });
+
   try {
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const response = await fetch(`${env.supabaseUrl}/auth/v1/recover`, {
@@ -339,8 +362,10 @@ export async function warmUpAuthMailer(env: AuthMailEnv) {
         headers: { apikey: env.anonKey, "Content-Type": "application/json" },
         body: JSON.stringify({ email }),
       });
+
       if (response.ok) return;
     }
+
     throw new Error("The local Auth mailer did not send a message.");
   } finally {
     await deleteUser(env, userId);
@@ -367,13 +392,17 @@ export async function waitForAuthEmailLink(
         const response = await fetch(
           `${env.mailUrl}/api/v1/search?query=${encodeURIComponent(`to:"${input.to}"`)}`,
         );
+
         if (!response.ok) return null;
+
         const { messages } = (await response.json()) as {
           messages: MailpitSummary[];
         };
+
         messageId =
           messages.find((message) => input.subject.test(message.Subject))?.ID ??
           null;
+
         return messageId;
       },
       {
@@ -384,13 +413,17 @@ export async function waitForAuthEmailLink(
     .not.toBeNull();
 
   const response = await fetch(`${env.mailUrl}/api/v1/message/${messageId}`);
+
   const { HTML, Text } = (await response.json()) as {
     HTML?: string;
     Text?: string;
   };
+
   const href = `${HTML ?? ""}\n${Text ?? ""}`.match(
     /https?:\/\/[^\s"'<>]+\/auth\/v1\/verify\?[^\s"'<>]+/,
   )?.[0];
+
   expect(href, "the email carries a Supabase Auth link").toBeTruthy();
+
   return new URL(href!.replaceAll("&amp;", "&"));
 }

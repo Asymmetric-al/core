@@ -86,6 +86,7 @@ function updateRecipient(input: {
 
 export function EveNotificationsPanel() {
   const queryClient = useQueryClient();
+
   const query = useQuery({
     queryKey: QUERY_KEY,
     queryFn: loadNotifications,
@@ -93,7 +94,9 @@ export function EveNotificationsPanel() {
     refetchInterval: 30_000,
     retry: false,
   });
+
   const reread = useRereadAfterUnknown(QUERY_KEY, query);
+
   const mutation = useMutation({
     mutationFn: (
       input:
@@ -112,6 +115,7 @@ export function EveNotificationsPanel() {
           : `recipient:${input.profileId}`,
       ),
   });
+
   const busy = mutation.isPending || reread.unavailable;
   const refused = reread.settledError(mutation.error);
 
@@ -155,6 +159,7 @@ export function EveNotificationsPanel() {
               const channelLabel = formatStatusLabel(channel.channel);
               const headingId = `eve-notification-channel-${channel.channel}`;
               const unconfirmed = reread.held(`channel:${channel.channel}`);
+
               return (
                 <section
                   key={channel.channel}
@@ -254,11 +259,13 @@ export function EveNotificationsPanel() {
               const unconfirmed = reread.held(
                 `recipient:${recipient.profileId}`,
               );
+
               const verb = unconfirmed
                 ? NOT_CONFIRMED
                 : recipient.enabled && !recipient.optedOut
                   ? "Remove recipient"
                   : "Enable recipient";
+
               return (
                 <li
                   key={recipient.profileId}

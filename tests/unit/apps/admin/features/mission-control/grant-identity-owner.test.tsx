@@ -26,12 +26,15 @@ const documentScope = vi.hoisted(() => ({
 
 vi.mock("@asym/database/document-scope", async (importOriginal) => {
   const { useSyncExternalStore } = await import("react");
+
   const subscribe = (listener: () => void) => {
     documentScope.listeners.add(listener);
+
     return () => {
       documentScope.listeners.delete(listener);
     };
   };
+
   return {
     ...(await importOriginal<Record<string, unknown>>()),
     getDocumentScope: () => documentScope.current,
@@ -230,10 +233,12 @@ describe("an unconfirmed grant kept in the browser belongs to the login and the 
   it("is removed when another tab signs out or another login replaces the session, and an entry the other login wrote stays", () => {
     render(<UnresolvedGrantsGuard />);
     pressGrant("model", SCOPE, asking("Outage cover", 5));
+
     const theirs = {
       body: asking("Their own cover", 2)(crypto.randomUUID()),
       retried: false,
     };
+
     window.localStorage.setItem(
       "asym.admin.unresolved-grants::user-b::tenant-a",
       JSON.stringify({ "model:role:agent": theirs }),

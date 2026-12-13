@@ -20,12 +20,14 @@ export function ClaimRequest() {
 
   async function ask() {
     setAsked("sending");
+
     try {
       const response = await ownApiFetch("/api/account/claim", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: "{}",
       });
+
       setAsked(response.ok ? "received" : "refused");
     } catch {
       setAsked("refused");

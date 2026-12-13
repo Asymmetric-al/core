@@ -67,10 +67,13 @@ import {
  */
 function LocationsMapLegend({ locations }: { locations: Location[] }) {
   const presentTypes = new Set(locations.map((location) => location.type));
+
   const types = (Object.keys(MARKER_LABELS) as Array<Location["type"]>).filter(
     (type) => presentTypes.has(type),
   );
+
   if (types.length === 0) return null;
+
   return (
     <ul
       aria-label="Marker types"
@@ -115,10 +118,13 @@ function toCoordinates(
 
 export default function LocationsPage() {
   const { data: locations, isLoading, isError, refetch } = useLocations();
+
   const { mutateAsync: deleteLocation, isPending: isDeleting } =
     useDeleteLocation();
+
   const [selectedLocation, setSelectedLocation] =
     useState<Partial<Location> | null>(null);
+
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isAdding, setIsAdding] = useState(false);
   const [view, setView] = useState("map");
@@ -166,9 +172,11 @@ export default function LocationsPage() {
   const confirmDelete = async () => {
     if (!pendingDeleteId || isDeleting) return;
     setDeleteError(null);
+
     try {
       await deleteLocation(pendingDeleteId);
       toast.success("Location deleted");
+
       if (selectedLocation?.id === pendingDeleteId) setIsEditorOpen(false);
       setPendingDeleteId(null);
     } catch (error) {
@@ -176,10 +184,12 @@ export default function LocationsPage() {
         error instanceof Error
           ? error.message
           : "Could not delete this location. Try again.";
+
       setDeleteError(message);
       toast.error(message);
     }
   };
+
   const pendingDelete = locations?.find(
     (location) => location.id === pendingDeleteId,
   );
@@ -218,6 +228,7 @@ export default function LocationsPage() {
         value={view}
         onValueChange={(next) => {
           setView(next);
+
           if (next === "table") setIsAdding(false);
         }}
         className="space-y-5"

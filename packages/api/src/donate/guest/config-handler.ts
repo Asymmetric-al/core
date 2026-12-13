@@ -109,6 +109,7 @@ export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
   let enabled: boolean;
   let publishableKey: string | undefined;
   let rpc: GivingConfigRpc | null;
+
   try {
     enabled = deps.enabled();
     publishableKey = enabled ? deps.publishableKey()?.trim() : undefined;
@@ -116,10 +117,14 @@ export function openGiving(deps: GivingConfigDeps): OpenGiving | null {
   } catch {
     return null;
   }
+
   if (!enabled) return null;
+
   if (!publishableKey || !/^pk_test_[A-Za-z0-9]+$/.test(publishableKey))
     return null;
+
   if (!rpc) return null;
+
   return { publishableKey, rpc };
 }
 
@@ -139,7 +144,9 @@ export async function askGivingConfig(
     p_surface: question.surface,
     p_source_site: question.sourceSiteId,
   };
+
   let answer: Awaited<ReturnType<GivingConfigRpc>>;
+
   try {
     answer = await (question.signal
       ? open.rpc("checkout_giving_config", args, question.signal)
@@ -147,32 +154,42 @@ export async function askGivingConfig(
   } catch {
     return null;
   }
+
   if (answer.error) return null;
   const rows = rowsSchema.safeParse(answer.data);
+
   if (!rows.success) return null;
+
   return configOf(open.publishableKey, rows.data[0]);
 }
 
 export function createGivingConfigHandler(deps: GivingConfigDeps) {
   return async function POST(request: Request): Promise<Response> {
     const open = openGiving(deps);
+
     if (!open) return unavailable();
     const host = request.headers.get("host")?.trim();
+
     if (!host) return unavailable();
 
     let raw: unknown;
+
     try {
       raw = await request.json();
     } catch {
       return unavailable();
     }
+
     const parsed = bodySchema.safeParse(raw);
+
     if (!parsed.success) return unavailable();
+
     const targets = parsed.data.targets.map((target): GivingTarget =>
       target.fundId
         ? { fund_id: target.fundId }
         : { missionary_id: target.missionaryId ?? "" },
     );
+
     const sourceSite =
       parsed.data.sourceSiteId && UUID.test(parsed.data.sourceSiteId)
         ? parsed.data.sourceSiteId
@@ -180,35 +197,43 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
 
     if (isOrganizationNameRequest(request)) {
       if (parsed.data.surface === "donor_account") return unavailable();
+
       const config = await askGivingConfig(open, {
         host,
         targets,
         surface: "website",
         sourceSiteId: sourceSite,
       });
+
       return config ? Response.json(config) : unavailable();
     }
 
     if (parsed.data.surface !== "donor_account") return unavailable();
 
     let actor: GuestActor | null;
+
     try {
       actor = (await deps.resolveActor?.(request)) ?? null;
     } catch {
       return unavailable();
     }
+
     if (!actor)
       return Response.json({ error: "sign_in_required" }, { status: 401 });
 
     const first = parsed.data.targets[0]!;
+
     const wrapper: GivingConfigCommand = first.fundId
       ? "signed_in_gift_for_fund"
       : "signed_in_gift_for_worker";
+
     const anchor = first.fundId
       ? { p_fund_id: first.fundId }
       : { p_missionary_id: first.missionaryId };
+
     const heldKey = heldKeyOf(parsed.data.key);
     const returnHost = returnHostOf(parsed.data.returnHost);
+
     const step = async (name: string) => {
       try {
         return await open.rpc(wrapper, {
@@ -229,14 +254,18 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
         return { data: null, error: { message: "rpc_failed" } };
       }
     };
+
     const answer = await step("config");
+
     if (
       answer.error?.code === "42501" &&
       answer.error.message === "donor_assignment_required"
     )
       return noDonorAccount(await step("guest_way"));
+
     if (answer.error) return unavailable();
     const row = configRowSchema.safeParse(answer.data);
+
     return row.success
       ? Response.json({
           ...configOf(open.publishableKey, row.data),

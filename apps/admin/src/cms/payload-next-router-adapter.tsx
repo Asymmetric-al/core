@@ -51,21 +51,27 @@ function isWebStudioSegmentPath(pathname: string): boolean {
 
 function stripStudioBasePath(href: string): string {
   const base = appBasePath();
+
   if (!base || !href) return href;
+
   if (href.startsWith("/") && !href.startsWith("//")) {
     const pathEnd = href.search(/[?#]/);
     const pathname = pathEnd === -1 ? href : href.slice(0, pathEnd);
+
     if (
       hasBasePrefix(pathname, base) &&
       isWebStudioSegmentPath(appPathname(pathname))
     ) {
       return `${appPathname(pathname)}${pathEnd === -1 ? "" : href.slice(pathEnd)}`;
     }
+
     return href;
   }
+
   if (typeof window !== "undefined") {
     try {
       const url = new URL(href);
+
       if (
         url.origin === window.location.origin &&
         hasBasePrefix(url.pathname, base) &&
@@ -77,42 +83,52 @@ function stripStudioBasePath(href: string): string {
       return href;
     }
   }
+
   return href;
 }
 
 function isPayloadRouterStudioTarget(href: string, current: string): boolean {
   if (isWebStudioPageAddress(href, current)) return true;
   const base = appBasePath();
+
   if (!base || !href.startsWith("/") || href.startsWith("//")) return false;
+
   return isWebStudioPageAddress(withAppBasePath(href), current);
 }
 
 function documentLoadHref(href: string): string {
   const base = appBasePath();
+
   if (!base || !href.startsWith("/") || href.startsWith("//")) return href;
   const pathEnd = href.search(/[?#]/);
   const pathname = pathEnd === -1 ? href : href.slice(0, pathEnd);
+
   if (
     hasBasePrefix(pathname, base) &&
     isWebStudioSegmentPath(appPathname(pathname))
   ) {
     return href;
   }
+
   return withAppBasePath(href);
 }
 
 export function isWebStudioPageAddress(href: string, current: string): boolean {
   let url: URL;
   let here: URL;
+
   try {
     here = new URL(current);
     url = new URL(href, here);
   } catch {
     return false;
   }
+
   if (url.origin !== here.origin) return false;
   const base = appBasePath();
+
   if (base && !hasBasePrefix(url.pathname, base)) return false;
+
   return isWebStudioPagePath(appPathname(url.pathname));
 }
 
@@ -123,6 +139,7 @@ export function isWebStudioPageAddress(href: string, current: string): boolean {
  */
 function isPlainClick(event: React.MouseEvent<HTMLAnchorElement>): boolean {
   const target = event.currentTarget.getAttribute("target");
+
   return (
     event.button === 0 &&
     !event.metaKey &&
@@ -160,9 +177,12 @@ const NextLinkAdapter: React.FC<LinkAdapterProps> = ({
       scroll={scroll}
       onClick={(event) => {
         onClick?.(event);
+
         if (event.defaultPrevented || !isPlainClick(event)) return;
         const url = new URL(event.currentTarget.href);
+
         if (url.origin !== window.location.origin) return;
+
         if (isWebStudioPageAddress(url.href, window.location.href)) return;
         event.preventDefault();
         loadDocument(`${url.pathname}${url.search}${url.hash}`, {
@@ -214,6 +234,7 @@ function NextRouterAdapterProvider({
     }),
     [nextRouter],
   );
+
   const params = React.useMemo(() => normalizeParams(nextParams), [nextParams]);
 
   const value = React.useMemo<RouterAdapterContextValue>(

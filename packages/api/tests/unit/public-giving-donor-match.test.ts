@@ -40,6 +40,7 @@ describe("resolveGuestDonorMatch", () => {
         displayName: "Ada L",
       }),
     ];
+
     const decision = resolveGuestDonorMatch(
       {
         tenantId: TENANT,
@@ -49,6 +50,7 @@ describe("resolveGuestDonorMatch", () => {
       },
       candidates,
     );
+
     expect(decision.action).toBe("attach");
     expect(decision.matchedEntityId).toBe("donor-9");
   });
@@ -61,6 +63,7 @@ describe("resolveGuestDonorMatch", () => {
         phones: ["+15551230000"],
       }),
     ];
+
     const decision = resolveGuestDonorMatch(
       {
         tenantId: TENANT,
@@ -71,6 +74,7 @@ describe("resolveGuestDonorMatch", () => {
       },
       candidates,
     );
+
     expect(decision.action).toBe("review");
     expect(decision.matchedEntityId).toBe("donor-3");
     expect(decision.score?.recommendation).toBe("merge_candidate");
@@ -83,10 +87,12 @@ describe("resolveGuestDonorMatch", () => {
         displayName: "Someone Else",
       }),
     ];
+
     const decision = resolveGuestDonorMatch(
       { tenantId: TENANT, email: "brand.new@example.com", firstName: "Brand" },
       candidates,
     );
+
     expect(decision.action).toBe("create");
     expect(decision.matchedEntityId).toBeNull();
   });
@@ -96,10 +102,12 @@ describe("resolveGuestDonorMatch", () => {
       donorCandidate("donor-a", { email: "dup@example.com", displayName: "A" }),
       donorCandidate("donor-b", { email: "dup@example.com", displayName: "B" }),
     ];
+
     const decision = resolveGuestDonorMatch(
       { tenantId: TENANT, email: "dup@example.com" },
       candidates,
     );
+
     expect(decision.action).toBe("review");
   });
 
@@ -108,6 +116,7 @@ describe("resolveGuestDonorMatch", () => {
       { tenantId: TENANT, email: "first@example.com" },
       [],
     );
+
     expect(decision.action).toBe("create");
   });
 
@@ -118,10 +127,12 @@ describe("resolveGuestDonorMatch", () => {
       entityId: "foreign-1",
       primaryEmail: "ada@example.com",
     });
+
     const decision = resolveGuestDonorMatch(
       { tenantId: TENANT, email: "ada@example.com" },
       [foreign],
     );
+
     expect(decision.action).toBe("create");
     expect(decision.matchedEntityId).toBeNull();
   });
@@ -131,6 +142,7 @@ describe("resolveGuestDonorMatch", () => {
       email: "local@example.com",
       displayName: "Local Donor",
     });
+
     const foreign = buildIdentityFingerprint({
       tenantId: "tenant-2",
       entityType: "donor_profile",

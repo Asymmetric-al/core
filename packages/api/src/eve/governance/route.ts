@@ -27,6 +27,7 @@ export const GET = withOperation(
           tenantId: auth.tenantId,
         }),
       ]);
+
       return NextResponse.json({
         ...governance,
         auditHistory,
@@ -50,6 +51,7 @@ export const POST = withOperation(
         sessionClient,
         tenantId: auth.tenantId,
       });
+
       const auditEvent = await traceEveControlDecision({
         sessionClient,
         identity: createAdminEveAuditIdentity(auth),
@@ -78,6 +80,7 @@ export const POST = withOperation(
           source: "admin_eve_audit_tracer_route",
         },
       });
+
       return NextResponse.json({ auditEvent, requestId }, { status: 201 });
     } catch (error) {
       return toErrorResponse(
@@ -103,6 +106,7 @@ export const PATCH = withOperation(
         }),
         ...eveKillSwitchMutationSchema.parse(await ensureJsonBody(request)),
       });
+
       // The switch is global; the history returned is the caller's own
       // tenant's, as on GET (review WC1).
       const operatorView = await loadEveGovernanceOperatorView({

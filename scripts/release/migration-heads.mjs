@@ -8,10 +8,12 @@ import { BUILD_MIGRATION_HEADS_ENV } from "../../packages/api/src/health/release
 
 // The same filter scripts/verify/supabase-migrations.mjs applies in CI.
 const SUPABASE_MIGRATION = /^(\d{14})_.+\.sql$/;
+
 // Payload writes `<YYYYMMDD_HHMMSS>_<slug>.ts` beside a `.json` snapshot.
 const PAYLOAD_MIGRATION = /^(\d{8}_\d{6}_[A-Za-z0-9_]+)\.ts$/;
 
 export const SUPABASE_MIGRATIONS_DIR = path.join("supabase", "migrations");
+
 export const PAYLOAD_MIGRATIONS_DIR = path.join(
   "apps",
   "admin",
@@ -24,12 +26,15 @@ function readNames(directory, pattern) {
     .map((file) => pattern.exec(file)?.[1])
     .filter(Boolean)
     .sort();
+
   const duplicate = names.find((name, index) => names[index - 1] === name);
+
   if (duplicate) {
     throw new Error(
       `Duplicate migration version ${duplicate} in ${directory}; each version must be unique.`,
     );
   }
+
   return names;
 }
 
@@ -50,6 +55,7 @@ export function listSourceMigrations({ root }) {
 /** The newest migration of each ledger, or null for an empty ledger. */
 export function readSourceMigrationHeads({ root }) {
   const { supabase, payload } = listSourceMigrations({ root });
+
   return { supabase: supabase.at(-1) ?? null, payload: payload.at(-1) ?? null };
 }
 
@@ -83,22 +89,28 @@ export function checkMigrationOrder({ ledger, source, applied }) {
   const databaseHead = [...applied].sort().at(-1) ?? null;
   const pending = source.filter((name) => !appliedSet.has(name)).sort();
   const extra = applied.filter((name) => !sourceSet.has(name)).sort();
+
   const outOfOrder =
     databaseHead === null ? [] : pending.filter((name) => name <= databaseHead);
+
   const unknown =
     sourceHead === null ? [] : extra.filter((name) => name <= sourceHead);
+
   const ahead = extra.filter((name) => !unknown.includes(name));
   const reasons = [];
+
   if (outOfOrder.length > 0) {
     reasons.push(
       `${outOfOrder.length} ${ledger} migration(s) out of order: ${outOfOrder.join(", ")} precede the database head ${databaseHead}`,
     );
   }
+
   if (unknown.length > 0) {
     reasons.push(
       `${unknown.length} ${ledger} migration(s) applied to the database are missing from source: ${unknown.join(", ")}`,
     );
   }
+
   return {
     ledger,
     ok: reasons.length === 0,

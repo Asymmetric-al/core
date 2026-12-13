@@ -18,6 +18,7 @@ export type NeedsYouItem = {
 
 /** Gifts newer than this count as "recent" and worth a thank-you. */
 const THANK_WINDOW_DAYS = 14;
+
 /** A monthly gift is late once a full cycle and a few days have passed. */
 const LATE_AFTER_DAYS = 35;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -27,6 +28,7 @@ const DAY = new Intl.DateTimeFormat("en-US", {
   month: "short",
   day: "numeric",
 });
+
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 /**
@@ -35,6 +37,7 @@ const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
  */
 function giftTime(value: string): number {
   const match = DATE_ONLY.exec(value);
+
   return match
     ? new Date(
         Number(match[1]),
@@ -88,6 +91,7 @@ export function buildNeedsYou({
   const overdue = buildMissionaryDashboardView(snapshot, now)
     .pendingTasks.filter((task) => task.overdue)
     .sort((a, b) => (a.dueDate ?? "").localeCompare(b.dueDate ?? ""));
+
   if (overdue.length > 0) {
     items.push({
       id: "overdue-tasks",
@@ -102,15 +106,18 @@ export function buildNeedsYou({
 
   const partners = snapshot.donorRelationships ?? [];
   const lateBefore = now.getTime() - LATE_AFTER_DAYS * DAY_MS;
+
   for (const partner of partners) {
     if (!partner.hasActivePledge || !BEHIND_STATUSES.has(partner.status)) {
       continue;
     }
+
     // A gift inside the last cycle means it did arrive, whatever the
     // stored status says.
     if (partner.lastGiftAt && giftTime(partner.lastGiftAt) >= lateBefore) {
       continue;
     }
+
     items.push({
       id: `behind-${partner.id}`,
       kind: "behind",
@@ -131,14 +138,18 @@ export function buildNeedsYou({
   const since = now.getTime() - THANK_WINDOW_DAYS * DAY_MS;
   const gifts = recentGifts(snapshot, Number.POSITIVE_INFINITY);
   const thanked = new Set<string>();
+
   for (const [index, gift] of gifts.entries()) {
     if (giftTime(gift.date) < since) break;
+
     if (!gift.partnerId || thanked.has(gift.partnerId)) continue;
+
     const firstMonthly =
       gift.recurring &&
       !gifts
         .slice(index + 1)
         .some((older) => older.partnerId === gift.partnerId && older.recurring);
+
     if (gift.recurring && !firstMonthly) continue;
     thanked.add(gift.partnerId);
     const amount = formatCents(gift.amountCents, gift.currency);
@@ -197,11 +208,13 @@ export function recentGifts(
       partner,
     ]),
   );
+
   return [...(snapshot?.recentGifts ?? [])]
     .sort((a, b) => b.date.localeCompare(a.date))
     .slice(0, limit)
     .map((gift) => {
       const partner = gift.donorId ? partners.get(gift.donorId) : undefined;
+
       return {
         id: gift.id,
         partnerId: partner ? partner.id : null,

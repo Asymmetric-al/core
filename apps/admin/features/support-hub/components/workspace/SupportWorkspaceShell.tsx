@@ -39,6 +39,7 @@ export function SupportWorkspaceShell({
 }: SupportWorkspaceShellProps) {
   const pathname = usePathname();
   const leafLabel = supportPageLabel(pathname) ?? title;
+
   return (
     <PageShell
       title={section === "settings" ? leafLabel : title}

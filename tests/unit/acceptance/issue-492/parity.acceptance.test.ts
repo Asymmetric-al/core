@@ -42,6 +42,7 @@ import { resolveContributionCapabilities } from "../../../../packages/api/src/ad
 import type { AuthenticatedContext } from "@asym/auth/context";
 
 type Membership = AuthenticatedContext["memberships"][number];
+
 const m = (role: string, staffRole: string | null = null) =>
   ({
     tenantId: T,
@@ -50,6 +51,7 @@ const m = (role: string, staffRole: string | null = null) =>
     isActive: true,
     isTenantAdmin: false,
   }) as Membership;
+
 const auth = (
   role: AuthenticatedContext["role"],
   ...memberships: Membership[]
@@ -103,9 +105,11 @@ describe("#492 criterion 4: contribution parity for single-hat fixtures", () => 
     async (_name, a, subject) => {
       expect(Object.hasOwn(INCUMBENT_TIER, subject)).toBe(true);
       const tier = sorted(CONTRIB.slice(0, INCUMBENT_TIER[subject]));
+
       const mine = (await resolveFor(subject)).filter((c) =>
         CONTRIB.includes(c),
       );
+
       expect(sorted(mine)).toEqual(tier);
       expect(sorted(resolveContributionCapabilities(a))).toEqual(tier);
     },
@@ -115,6 +119,7 @@ describe("#492 criterion 4: contribution parity for single-hat fixtures", () => 
     const { resolveEffectiveCapabilities: r } = await load(
       "effective-capabilities",
     );
+
     const out = r(ctx(assignment("staff", null)));
     expect(out).toEqual(sorted(BUNDLES.donor_care!));
     expect(out).toEqual(UNSPECIALIZED_STAFF);
@@ -126,9 +131,11 @@ describe("#492 criterion 4: contribution parity for single-hat fixtures", () => 
 describe("#492 criterion 5: staff_base parity with the incumbent staff set", () => {
   it.each(SUBROLES)("criterion 5: staff:%s", async (s) => {
     const { CAPABILITY_BUNDLES: B } = await load("bundles");
+
     const mine = (await resolveFor(`staff:${s}`)).filter((c) =>
       B.staff_base.includes(c),
     );
+
     expect(new Set(mine)).toEqual(new Set(STAFF));
   });
 });

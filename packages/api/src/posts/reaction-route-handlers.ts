@@ -58,17 +58,21 @@ function createReactionMutationHandler(
         if (error.code === "P0002") {
           throw new ApiHttpError(404, "Post not found");
         }
+
         if (error.code === "42501") {
           throw new ApiHttpError(403, "Forbidden");
         }
+
         if (error.code === "22023") {
           throw new ApiHttpError(400, error.message || "Invalid reaction");
         }
+
         throw new ApiResponseContractError(500, config.failureMessage);
       }
 
       const parsed = parseRpcObject<ReactionRpcPayload>(data);
       const applied = parsed?.applied === true;
+
       if (applied) {
         revalidateTags([CACHE_TAGS.post(postId)]);
       }

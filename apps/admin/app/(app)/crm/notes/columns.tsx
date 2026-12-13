@@ -34,6 +34,7 @@ export function crmNoteLinkedRecordHref(note: CrmNoteRow): string | null {
 export function CrmNoteLinkedRecord({ note }: { note: CrmNoteRow }) {
   if (!note.linkedRecordLabel) return <CrmEmptyValue />;
   const href = crmNoteLinkedRecordHref(note);
+
   return href ? (
     <Link
       href={href}
@@ -79,6 +80,7 @@ export function getCrmNoteColumns({
       header: ({ column }) => <DataGridColumnHeader column={column} />,
       cell: ({ row }) => {
         const note = row.original;
+
         return (
           <div className="flex min-w-0 flex-col gap-0.5 py-0.5">
             <div className="flex min-w-0 items-center gap-2">

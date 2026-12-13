@@ -23,6 +23,7 @@ const ciJobs = loadWorkflowJobs(".github/workflows/ci.yml");
 const job = (id: string): WorkflowJob => {
   const found = jobs[id];
   expect(found, id).toBeDefined();
+
   return found as WorkflowJob;
 };
 
@@ -35,7 +36,9 @@ const stepRunning = (id: string, command: string) => {
   const found = allSteps(job(id)).find((step) =>
     (step.run ?? "").includes(command),
   );
+
   expect(found, command).toBeDefined();
+
   return found ?? {};
 };
 
@@ -52,6 +55,7 @@ describe("the oracles workflow is the advisory tier", () => {
     expect(document.permissions).toEqual({ contents: "read" });
     expect(source).not.toMatch(/\bsecrets\./);
     expect(source).not.toMatch(/github\.token|GITHUB_TOKEN|GH_TOKEN/);
+
     for (const id of Object.keys(jobs))
       expect(job(id).permissions, id).toBeUndefined();
   });
@@ -80,6 +84,7 @@ describe("the gap job", () => {
     expect(step.run).toBe("bun run oracles:gaps");
     expect(step.if).toBeUndefined();
     expect(step["continue-on-error"]).toBeUndefined();
+
     for (const command of commands("gaps"))
       expect(command).not.toMatch(/oracle-gaps\/index\.mjs|\boracle-gaps\s+--/);
   });
@@ -94,6 +99,7 @@ describe("the gap job", () => {
     const upload = allSteps(job("gaps")).find((step) =>
       (step.uses ?? "").startsWith("actions/upload-artifact@"),
     );
+
     expect(upload?.if).toBe("always()");
     expect(upload?.with?.path).toBe("${{ runner.temp }}/oracle-gaps/");
     expect(commands("gaps").join("\n")).toContain(

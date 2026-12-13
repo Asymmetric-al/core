@@ -42,6 +42,7 @@ function reforgeManifest(charter: FrozenRendererQualificationCharter): void {
     manifest_digest: _oldManifestDigest,
     ...frozenFields
   } = charter;
+
   charter.manifest_digest = digestQualificationValue({
     schema_version,
     serializer_version,
@@ -54,14 +55,17 @@ describe("renderer qualification adapter contract", () => {
     const charter = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const expectedDigest = digestRendererAdapterContract(
       PHASE_18_RENDERER_ADAPTER_CONTRACT,
     );
+
     const princePacket = loadCandidateWorkPacket(
       charter,
       "P18-R-P",
       "operator-prince",
     );
+
     const typstPacket = loadCandidateWorkPacket(
       charter,
       "P18-R-T",
@@ -251,6 +255,7 @@ describe("renderer qualification adapter contract", () => {
     const frozen = freezeRendererQualificationCharter(
       buildFixtureContestInput(),
     );
+
     const malformed = structuredClone(frozen);
     delete (malformed as Partial<FrozenRendererQualificationCharter>)
       .adapter_contract;
@@ -262,11 +267,13 @@ describe("renderer qualification adapter contract", () => {
       "P18-R-P",
       "operator-prince",
     );
+
     const typstPacket = loadCandidateWorkPacket(
       frozen,
       "P18-R-T",
       "operator-typst",
     );
+
     (
       princePacket.adapter_contract.request.compiled_source as {
         media_type: string;

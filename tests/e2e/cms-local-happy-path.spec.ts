@@ -43,6 +43,7 @@ async function expectNoPayloadFailure(page: Page) {
     .locator("body")
     .innerText()
     .catch(() => "");
+
   expect(textMatchesPayloadDbFailure(bodyText)).toBe(false);
 }
 
@@ -87,6 +88,7 @@ async function expectRetiredPublicCms404(
         headers: tenantHeaders,
         maxRedirects: 0,
       });
+
       expect(response.status(), `${label} ${method} ${path}`).toBe(404);
       expect(
         response.headers()["location"],
@@ -96,12 +98,14 @@ async function expectRetiredPublicCms404(
         response.headers()["content-type"] ?? "",
         `${label} ${method} ${path} content-type`,
       ).not.toMatch(/\bapplication\/json\b/i);
+
       if (method === "GET") {
         const body = await response.text();
         expect(
           () => JSON.parse(body),
           `${label} ${method} ${path} not JSON`,
         ).toThrow();
+
         for (const forbidden of [
           "Local CMS Home",
           "Published local CMS home content.",
@@ -131,15 +135,18 @@ async function findPayloadDoc<T extends DocWithId>(
     draft: "true",
     limit: "1",
   });
+
   params.set(`where[${field}][equals]`, value);
 
   const response = await request.get(
     `${adminBaseURL}/web-studio/api/${collection}?${params.toString()}`,
   );
+
   expect(response.ok()).toBe(true);
 
   const body = (await response.json()) as PayloadListResponse<T>;
   expect(body.docs?.[0]).toBeTruthy();
+
   return body.docs![0];
 }
 
@@ -158,10 +165,12 @@ test.describe("@cms-local strict local CMS happy path", () => {
       "PLAYWRIGHT_MISSIONARY_BASE_URL: the missionary app on the same seeded local stack",
     ).toBeTruthy();
     await signInToStudio(page);
+
     const headers = await writeHeaders(
       page,
       `${new URL(adminBaseURL).origin}/`,
     );
+
     const studio = await page.request.post(
       `${adminBaseURL}/web-studio/api/pages?draft=true`,
       {
@@ -175,21 +184,26 @@ test.describe("@cms-local strict local CMS happy path", () => {
         },
       },
     );
+
     expect(studio.status()).toBe(201);
     const documentId = (await studio.json()).doc.id;
+
     const removedDraft = await page.evaluate(
       async ({ documentId, headers }) => {
         const response = await fetch(`/web-studio/api/pages/${documentId}`, {
           method: "DELETE",
           headers,
         });
+
         return response.status;
       },
       { documentId, headers },
     );
+
     expect(removedDraft).toBe(200);
 
     await page.goto(`${missionary}/api/health`);
+
     const post = await page.evaluate(async () => {
       const response = await fetch("/api/posts", {
         method: "POST",
@@ -199,7 +213,9 @@ test.describe("@cms-local strict local CMS happy path", () => {
           visibility: "public",
         }),
       });
+
       const { post } = await response.json();
+
       return {
         status: response.status,
         id: post?.id as string,
@@ -207,17 +223,22 @@ test.describe("@cms-local strict local CMS happy path", () => {
           typeof post?.review_state === "string" ? post.review_state : null,
       };
     });
+
     expect(post.status).toBe(201);
     expect(post.id).toBeTruthy();
+
     try {
       expect(
         ["submitted", "approved"],
         "a new update is either waiting for a second staff member or approved",
       ).toContain(post.reviewState);
+
       if (post.reviewState === "submitted") {
         const reviewer = await browser.newPage();
+
         try {
           await signInToStudio(reviewer, "/web-studio", localLogin("reviewer"));
+
           const approved = await reviewer.request.post(
             `${adminBaseURL}/api/admin/posts/${post.id}/review`,
             {
@@ -225,6 +246,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
               data: { decision: "approve", version: 1 },
             },
           );
+
           expect(
             approved.status(),
             "a second staff member approves the submitted update",
@@ -233,15 +255,19 @@ test.describe("@cms-local strict local CMS happy path", () => {
           await reviewer.close();
         }
       }
+
       await page.goto(`${donorBaseURL}/api/playwright-ready`);
+
       for (const method of ["POST", "DELETE"]) {
         const reaction = await page.evaluate(
           async ({ id, method }) => {
             const response = await fetch(`/api/posts/${id}/like`, { method });
+
             return { status: response.status, result: await response.json() };
           },
           { id: post.id, method },
         );
+
         expect(reaction).toEqual({
           status: 200,
           result: { success: true, applied: true },
@@ -249,11 +275,13 @@ test.describe("@cms-local strict local CMS happy path", () => {
       }
     } finally {
       await page.goto(`${missionary}/api/health`);
+
       const status = await page.evaluate(
         async (id) =>
           (await fetch(`/api/posts/${id}`, { method: "DELETE" })).status,
         post.id,
       );
+
       expect(status).toBe(200);
     }
   });
@@ -262,26 +290,34 @@ test.describe("@cms-local strict local CMS happy path", () => {
     page,
   }) => {
     await signInToStudio(page, "/web-studio/collections/pages");
+
     const doc = await findPayloadDoc<DocWithId>(
       page.request,
       "pages",
       "slug",
       "local-cms-home",
     );
+
     await page.goto(`${adminBaseURL}/web-studio/collections/pages/${doc.id}`);
+
     for (const [field, collection, search] of [
       ["#field-layout__0__backgroundImage", "media", "Local"],
     ] as const) {
       const combobox = page.locator(field).getByRole("combobox");
+
       if (collection === "media" && !(await combobox.isVisible())) {
         const toggle = page
           .locator('[id$="layout-row-0"] button[aria-expanded="false"]')
           .first();
+
         if (await toggle.isVisible()) await toggle.click();
       }
+
       await combobox.click();
+
       const result = page.waitForResponse((response) => {
         const request = response.request();
+
         return (
           new URL(response.url()).pathname ===
             `/web-studio/api/${collection}` &&
@@ -290,6 +326,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
           Boolean(request.postData()?.includes(search))
         );
       });
+
       await combobox.fill(search);
       const response = await result;
       expect(response.status()).toBe(200);
@@ -304,15 +341,18 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await signInToStudio(page);
     await page.goto(`${adminBaseURL}/reports`);
     await page.getByRole("button", { name: "Export CSV" }).click();
+
     const proof = page.getByRole("dialog").filter({
       has: page.getByRole("heading", { name: "Confirm your identity" }),
     });
+
     await proof.getByLabel("Current password").fill(localLogin().password);
     await proof.getByRole("button", { name: "Confirm identity" }).click();
     await page
       .getByRole("dialog")
       .getByRole("button", { name: "Done" })
       .click();
+
     const [response, download] = await Promise.all([
       page.waitForResponse(
         (result) =>
@@ -323,6 +363,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       page.waitForEvent("download"),
       page.getByRole("button", { name: "Export CSV" }).click(),
     ]);
+
     expect(new URL(response.url()).origin).toBe(new URL(adminBaseURL).origin);
     expect(response.status()).toBe(200);
     expect(response.headers()["content-type"]).toContain("text/csv");
@@ -375,18 +416,21 @@ test.describe("@cms-local strict local CMS happy path", () => {
       "slug",
       "local-cms-home",
     );
+
     const draftPage = await findPayloadDoc<{ id: string | number }>(
       page.request,
       "pages",
       "slug",
       "local-cms-draft-preview",
     );
+
     const navigation = await findPayloadDoc<{ id: string | number }>(
       page.request,
       "navigation",
       "label",
       "Main Navigation",
     );
+
     const media = await findPayloadDoc<{ id: string | number }>(
       page.request,
       "media",
@@ -429,6 +473,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
       await expect(
         page.getByTestId("web-studio-native-shell").filter({ visible: true }),
       ).toBeVisible();
+
       if (route.text) {
         await expect(
           page
@@ -441,6 +486,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
           page.getByRole("textbox", { name: route.textbox.name }),
         ).toHaveValue(route.textbox.value);
       }
+
       await expectNoPayloadFailure(page);
     }
 
@@ -468,8 +514,10 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const site = await siteOf(page, adminBaseURL);
     const uniqueSlug = `created-local-standard-page-${Date.now()}`;
     const createdIds: string[] = [];
+
     for (const suffix of ["first", "second"]) {
       const title = `Created Local Standard Page ${suffix}`;
+
       const createResponse = await page.request.post(
         `${adminBaseURL}/web-studio/api/web-studio/create-from-template`,
         {
@@ -482,11 +530,14 @@ test.describe("@cms-local strict local CMS happy path", () => {
           },
         },
       );
+
       expect(createResponse.ok(), await createResponse.text()).toBe(true);
+
       const created = (await createResponse.json()) as {
         collectionSlug: string;
         id: string;
       };
+
       expect(created.collectionSlug).toBe("pages");
       expect(createdIds).not.toContain(created.id);
       createdIds.push(created.id);
@@ -505,6 +556,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
   }) => {
     await signInToStudio(page, "/web-studio/collections/media");
     const stamp = `Uploaded ${Date.now()}`;
+
     const jpeg = await sharp({
       create: { width: 640, height: 480, channels: 3, background: "#2c70b8" },
     })
@@ -517,6 +569,7 @@ test.describe("@cms-local strict local CMS happy path", () => {
           "/web-studio/api/web-studio/media/register" &&
         response.request().method() === "POST",
     );
+
     await page.getByRole("button", { name: "Upload image" }).click();
     const dialog = page.getByRole("dialog", { name: "Upload image" });
     await dialog.getByLabel("Image file").setInputFiles({
@@ -534,23 +587,28 @@ test.describe("@cms-local strict local CMS happy path", () => {
 
     const thumbnail = page.locator(`img[src*="/api/media/${id}"]`).first();
     await expect(thumbnail).toBeVisible();
+
     const thumbnailRead = await page.request.get(
       `${adminBaseURL}/api/media/${id}?variant=w320`,
     );
+
     expect(thumbnailRead.status()).toBe(200);
     expect(thumbnailRead.headers()["content-type"]).toMatch(/^image\//);
 
     const anonymous = await browser.newContext();
+
     try {
       const refused = await anonymous.request.get(
         `${adminBaseURL}/api/media/${id}?variant=w320`,
       );
+
       expect(refused.status()).toBe(401);
     } finally {
       await anonymous.close();
     }
 
     const site = await siteOf(page, adminBaseURL);
+
     const draft = await page.request.post(
       `${adminBaseURL}/web-studio/api/pages?draft=true`,
       {
@@ -571,10 +629,13 @@ test.describe("@cms-local strict local CMS happy path", () => {
         },
       },
     );
+
     expect(draft.ok(), await draft.text()).toBe(true);
+
     const pageId = String(
       ((await draft.json()) as { doc: { id: string } }).doc.id,
     );
+
     await page.goto(`${adminBaseURL}/web-studio/preview/pages/${pageId}`);
     const previewImage = page.locator(`img[src*="/api/media/${id}"]`).first();
     await expect(previewImage).toBeVisible();
@@ -590,11 +651,13 @@ test.describe("@cms-local strict local CMS happy path", () => {
     const alt = page.getByRole("textbox", { name: /Alt/ });
     await expect(alt).toHaveValue(stamp);
     await alt.fill(`${stamp} edited`);
+
     const saved = page.waitForResponse(
       (response) =>
         new URL(response.url()).pathname === `/web-studio/api/media/${id}` &&
         response.request().method() === "PATCH",
     );
+
     await page.getByRole("button", { name: /^Save$/ }).click();
     expect((await saved).status()).toBe(200);
 
@@ -615,9 +678,11 @@ test.describe("@cms-local strict local CMS happy path", () => {
     await expect(
       page.getByRole("link", { name: `${stamp} edited` }),
     ).toHaveCount(0);
+
     const gone = await page.request.get(
       `${adminBaseURL}/api/media/${id}?variant=w320`,
     );
+
     expect(gone.status()).toBe(404);
   });
 });

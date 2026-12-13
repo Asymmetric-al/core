@@ -21,6 +21,7 @@ vi.mock("@playwright/test", () => {
       afterEach: () => {},
     },
   );
+
   return {
     test: register,
     expect: (actual: unknown) => ({
@@ -29,6 +30,7 @@ vi.mock("@playwright/test", () => {
       },
       toHaveURL: async (expected: RegExp | ((url: URL) => boolean)) => {
         const url = (actual as { url(): string }).url();
+
         if (typeof expected === "function") {
           expect(expected(new URL(url))).toBe(true);
         } else {
@@ -45,6 +47,7 @@ vi.mock("@playwright/test", () => {
         const value = (
           actual as { getAttribute(name: string): string | null }
         ).getAttribute(name);
+
         if (typeof expected === "string") expect(value).toBe(expected);
         else expect(value).toMatch(expected);
       },
@@ -117,6 +120,7 @@ function fixturePage(
   const tenantSurface = surface !== "donor";
   const marker = tenantSurface && hosted.scope !== false ? SCOPE_MARKER : "";
   const responses: Array<(response: unknown) => void> = [];
+
   const respond = () => {
     for (const listener of responses) {
       listener({
@@ -125,16 +129,20 @@ function fixturePage(
       });
     }
   };
+
   document.body.innerHTML = `${marker}${content}`;
   let pathname = surface === "donor" ? "/donor-dashboard" : TENANT_PREFIX;
   let title = surface === "admin" ? "Mission Control" : "Dashboard";
+
   const locator = (elements: Element[]) => ({
     count: () => elements.length,
     first: () => locator(elements.slice(0, 1)),
     getAttribute: (name: string) => elements[0]?.getAttribute(name) ?? null,
     click: async () => {
       const element = elements[0];
+
       if (!element) throw new Error("Cannot click a missing element");
+
       if (element instanceof HTMLAnchorElement) {
         await page.goto(element.getAttribute("href") ?? "/");
       } else {
@@ -142,6 +150,7 @@ function fixturePage(
       }
     },
   });
+
   const page = {
     url: () => "https://preview.example" + pathname,
     title: () => title,
@@ -159,6 +168,7 @@ function fixturePage(
       get: async (url: string) => {
         probes.push(new URL(url).pathname);
         const crossing = hosted.crossing ?? { status: 404 };
+
         return {
           status: () => crossing.status,
           headers: () =>
@@ -192,6 +202,7 @@ function fixturePage(
     },
     waitForLoadState: async () => {},
   } as unknown as Page;
+
   return page;
 }
 
@@ -201,7 +212,9 @@ const probes: string[] = [];
 function flowFor(surface: "donor" | "missionary" | "admin") {
   const prefix = surface === "admin" ? "profile dropdown" : surface;
   const match = [...smoke.flows].find(([title]) => title.startsWith(prefix));
+
   if (!match) throw new Error("Missing " + surface + " smoke flow");
+
   return match[1];
 }
 
@@ -221,7 +234,9 @@ describe("hosted smoke dashboard surface contracts", () => {
     const members = getNavItemsByRole("admin")
       .find((item) => item.id === "admin")
       ?.items?.find((item) => item.id === "admin-teams");
+
     expect(members?.title).toBe("Members");
+
     return fixturePage(
       "admin",
       `<button>Open profile menu</button><div role="menu" hidden><a role="menuitem" href="${adminHref}">Administration</a><a role="menuitem" href="${staffHref}">${members?.title}</a><a role="menuitem" href="/help/about">About</a><button role="menuitem">Sign out</button></div>`,
@@ -301,6 +316,7 @@ describe("hosted smoke dashboard surface contracts", () => {
       "donor",
       "<h1>Welcome back, Preview</h1><h2>Given in 2026</h2><h2>More updates</h2>",
     );
+
     await flowFor("donor")({ page });
   });
 
@@ -309,6 +325,7 @@ describe("hosted smoke dashboard surface contracts", () => {
       "donor",
       "<h1>Welcome back</h1><h2>More updates</h2>",
     );
+
     await expect(flowFor("donor")({ page })).rejects.toThrow();
   });
 
@@ -317,6 +334,7 @@ describe("hosted smoke dashboard surface contracts", () => {
       "missionary",
       "<h1>Welcome back</h1><h2>Monthly support</h2><h2>Giving by month</h2>",
     );
+
     await flowFor("missionary")({ page });
     expect(page.url()).toBe(`https://preview.example${TENANT_PREFIX}/donors`);
   });
@@ -326,6 +344,7 @@ describe("hosted smoke dashboard surface contracts", () => {
       "missionary",
       '<h1>Welcome back</h1><h2>Monthly support</h2><p role="alert">Could not load your portal</p>',
     );
+
     await expect(flowFor("missionary")({ page })).rejects.toThrow();
   });
 });

@@ -1,4 +1,5 @@
 "use client";
+
 "use no memo";
 
 import { custodyImageSource } from "@asym/database/media-address";
@@ -121,14 +122,17 @@ export function PostComposerActions({
   const audienceTriggerRef = useRef<HTMLButtonElement | null>(null);
   const draftPending = pendingAction === "draft";
   const publishPending = pendingAction === "published";
+
   const actionsDisabled =
     postActionDisabled || isSaving || pendingAction !== null;
+
   const { formatTime } = useLocaleFormat();
 
   const runPostAction = async (status: PostStatus) => {
     if (postActionDisabled || isSaving || pendingActionRef.current) return;
     pendingActionRef.current = status;
     setPendingAction(status);
+
     try {
       await onPost(status);
     } finally {
@@ -287,6 +291,7 @@ function PostComposerCard({
   const readOnlyNoticeId = vm.canWrite ? undefined : noticeId;
   const editing = vm.editingPostId !== null;
   const isComposerEmpty = isPostContentEmpty(vm.postContent);
+
   const postActionDisabled =
     vm.isSaving ||
     vm.isUploading ||
@@ -375,6 +380,7 @@ function PostComposerCard({
           // Pressing the chosen type sends an empty list; one type stays on.
           onValueChange={(next) => {
             const type = next[0];
+
             if (type) vm.setPostType(type);
           }}
           className="grid w-auto grid-cols-2 gap-2 sm:flex sm:flex-wrap"
@@ -451,6 +457,7 @@ function FeedPostsTabsSection({
   requestDelete: (status: PostStatus, list: Post[], index: number) => void;
 }) {
   const draftsRetryButton = useRef<HTMLButtonElement>(null);
+
   const { failureView, ...draftsRetry } = useLoadRetry({
     retryRef: draftsRetryButton,
     error: vm.draftsError && !vm.isLoadingDrafts,
@@ -577,20 +584,25 @@ function useDeleteFocusReturn(vm: ReturnType<typeof useWorkerFeedPageView>) {
 
   const finalFocus = () => {
     const origin = originRef.current;
+
     if (!origin) return composerHeadingRef.current;
     const list = origin.status === "draft" ? vm.drafts : vm.posts;
+
     const panel =
       origin.status === "draft"
         ? draftsPanelRef.current
         : publishedPanelRef.current;
+
     const at = origin.ids
       .map((id) => list.findIndex((post) => post.id === id))
       .find((found) => found >= 0);
+
     // Each card has one actions menu, in list order.
     const trigger =
       at === undefined
         ? undefined
         : panel?.querySelectorAll<HTMLElement>('[aria-haspopup="menu"]')[at];
+
     return trigger ?? composerHeadingRef.current;
   };
 
@@ -612,15 +624,19 @@ function DeleteUpdateDialog({
 }) {
   const pending = vm.pendingDelete;
   const name = pending?.title?.trim() || "this update";
+
   return (
     <AlertDialog
       open={pending !== null}
       onOpenChange={(open, details) => {
         if (open) return;
+
         if (vm.isDeleting) {
           details.cancel();
+
           return;
         }
+
         vm.cancelDeletePost();
       }}
     >
@@ -670,6 +686,7 @@ function DiscardWritingDialog({
   vm: ReturnType<typeof useWorkerFeedPageView>;
 }) {
   const target = vm.pendingEdit?.title?.trim() || "this update";
+
   return (
     <AlertDialog
       open={vm.pendingEdit !== null}
@@ -699,6 +716,7 @@ function DiscardWritingDialog({
 
 function WorkerFeedPageView() {
   const vm = useWorkerFeedPageView();
+
   const {
     composerHeadingRef,
     publishedPanelRef,
@@ -706,9 +724,11 @@ function WorkerFeedPageView() {
     requestDelete,
     finalFocus,
   } = useDeleteFocusReturn(vm);
+
   if (!vm.canRead) {
     return <p role="status">Your updates are unavailable in this account.</p>;
   }
+
   return (
     <div className="mx-auto flex max-w-6xl flex-col gap-6 pb-20">
       <WorkerRecordStatus

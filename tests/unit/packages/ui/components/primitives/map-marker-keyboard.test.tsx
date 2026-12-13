@@ -15,6 +15,7 @@ const mapMocks = vi.hoisted(() => {
       flyTo: vi.fn(),
     };
   });
+
   const Marker = vi.fn(function MarkerConstructor(options: {
     element: HTMLElement;
   }) {
@@ -22,12 +23,15 @@ const mapMocks = vi.hoisted(() => {
       setLngLat: () => marker,
       addTo: () => {
         document.body.appendChild(options.element);
+
         return marker;
       },
       remove: () => options.element.remove(),
     };
+
     return marker;
   });
+
   return {
     Map,
     Marker,
@@ -66,6 +70,7 @@ async function markerElement() {
     element = document.querySelector<HTMLElement>(".map-marker-container");
     expect(element).not.toBeNull();
   });
+
   return element as unknown as HTMLElement;
 }
 

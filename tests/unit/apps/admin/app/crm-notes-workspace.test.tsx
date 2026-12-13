@@ -33,6 +33,7 @@ const notesHook = vi.hoisted(() => vi.fn());
 vi.mock("@asym/database/hooks", () => ({
   useAdminCrmNotesGrid: notesHook,
 }));
+
 const toastMock = vi.hoisted(() => ({
   info: vi.fn(),
   error: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("sonner", () => ({ toast: toastMock }));
 
 function makeNote(index: number, overrides: Partial<CrmNoteRow> = {}) {
   const number = String(index + 1).padStart(2, "0");
+
   return {
     id: `note-${number}`,
     tenantId: "tenant-1",
@@ -103,6 +105,7 @@ describe("CRM notes workspace", () => {
     HTMLElement.prototype,
     "clientHeight",
   );
+
   beforeAll(() => {
     Object.defineProperty(HTMLElement.prototype, "clientHeight", {
       configurable: true,
@@ -164,9 +167,11 @@ describe("CRM notes workspace", () => {
       expect.arrayContaining(["opacity-0", "focus:opacity-100"]),
     );
     fireEvent.click(link);
+
     const first = document.querySelector<HTMLElement>(
       "[data-grid-row-primary]",
     );
+
     expect(first).toBeTruthy();
     expect(document.activeElement).toBe(first);
   });
@@ -212,9 +217,11 @@ describe("CRM notes workspace", () => {
         }),
       );
       render(<NotesPage />);
+
       const linked = screen.getByText("Margaret Okonkwo-Hale", {
         exact: false,
       });
+
       expect(linked.textContent).toBe("Linked to Margaret Okonkwo-Hale");
       expect(linked.className.split(" ")).not.toContain("truncate");
       // The author and date line no longer carries it.
@@ -255,9 +262,11 @@ describe("CRM notes workspace", () => {
     notesHook.mockReturnValue(notesState({ configured: false }));
     render(<NotesPage />);
     const notConfigured = screen.getByRole("region", { name: "CRM notes" });
+
     const sources = within(notConfigured).getByRole("group", {
       name: "Data sources",
     });
+
     expect(within(sources).getByText("Mission Control")).toBeTruthy();
     // The API's rollback contract ("/crm") is not a data source.
     expect(sources.textContent).not.toMatch(/rollback/i);
@@ -279,9 +288,11 @@ describe("CRM notes workspace", () => {
     fireEvent.click(
       screen.getByRole("button", { name: /^Year-end call plan/ }),
     );
+
     const dialog = await screen.findByRole("dialog", {
       name: "Year-end call plan",
     });
+
     expect(dialog.textContent).toContain(
       "She prefers mornings and wants the vision dinner recap first.",
     );
@@ -290,18 +301,22 @@ describe("CRM notes workspace", () => {
     // controls stay pinned however long the note is.
     expect(dialog.className).toContain("overflow-y-auto");
     expect(dialog.className).toMatch(/max-h-/);
+
     const header = dialog.querySelector<HTMLElement>(
       '[data-slot="crm-note-dialog-header"]',
     )!;
+
     const footer = dialog.querySelector<HTMLElement>(
       '[data-slot="crm-note-dialog-footer"]',
     )!;
+
     expect(header.className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "-top-6", "bg-background"]),
     );
     expect(footer.className.split(" ")).toEqual(
       expect.arrayContaining(["sticky", "-bottom-6", "bg-background"]),
     );
+
     for (const pinned of [
       within(dialog).getByRole("heading", { name: "Year-end call plan" }),
       within(dialog).getByText(/^Joel Ramirez · Updated/),
@@ -310,9 +325,11 @@ describe("CRM notes workspace", () => {
     ]) {
       expect(header.contains(pinned)).toBe(true);
     }
+
     const [closeIcon, closeButton] = within(dialog).getAllByRole("button", {
       name: "Close",
     });
+
     expect(header.contains(closeIcon!)).toBe(true);
     expect(footer.contains(closeButton!)).toBe(true);
     const body = within(dialog).getByText(/She prefers mornings/);
@@ -414,9 +431,11 @@ describe("CRM notes workspace", () => {
 
     const save = within(composer).getByRole("button", { name: "Save note" });
     expect(save.hasAttribute("disabled")).toBe(true);
+
     const hint = document.getElementById(
       save.getAttribute("aria-describedby") ?? "",
     );
+
     expect(hint?.textContent).toBe("Add a title and note to save.");
 
     fireEvent.change(title, { target: { value: "Gala follow-up" } });
@@ -502,6 +521,7 @@ describe("CRM notes workspace", () => {
       notes: [],
       tableError: new Error("Forbidden: staff CRM access required"),
     });
+
     notesHook.mockReturnValue(state);
     render(<NotesPage />);
     const alerts = screen.getAllByRole("alert");
@@ -519,6 +539,7 @@ describe("CRM notes workspace", () => {
       notes: [],
       tableError: new Error("Gateway timeout"),
     });
+
     notesHook.mockReturnValue(state);
     render(<NotesPage />);
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));

@@ -22,6 +22,7 @@ export const ONE_FILE_AT_A_TIME = "--no-file-parallelism";
 
 const runArguments = (words: readonly string[]): string[] => {
   const args = words.slice(VITEST_RUN.length);
+
   return args[0] === ONE_FILE_AT_A_TIME ? args.slice(1) : args;
 };
 
@@ -37,20 +38,25 @@ const GLOB_PATH = /^(?=[^*?[]*[*?[])[\w./*?[\]!-]+$/;
 /** One path segment of a glob as a RegExp, or undefined when malformed. */
 function globSegment(segment: string): RegExp | undefined {
   let source = "";
+
   for (let i = 0; i < segment.length; i += 1) {
     const c = segment[i]!;
+
     if (c === "*") source += "[^/]*";
     else if (c === "?") source += "[^/]";
     else if (c === "[") {
       const close = segment.indexOf("]", i + 2);
+
       if (close < 0) return undefined;
       const body = segment.slice(i + 1, close);
+
       if (!/^!?[\w.-]+$/.test(body)) return undefined;
       source += `[${body.replace(/^!/, "^")}]`;
       i = close;
     } else if (c === "]" || c === "!") return undefined;
     else source += c.replace(/[.\\^$+(){}|]/g, "\\$&");
   }
+
   // Bash's `*`, `?` and `[...]` do not match a leading dot.
   return new RegExp(`^${segment.startsWith(".") ? "" : "(?!\\.)"}${source}$`);
 }
@@ -63,21 +69,27 @@ function globSegment(segment: string): RegExp | undefined {
 export function expandGlob(word: string): string[] | undefined {
   if (!GLOB_PATH.test(word) || word.startsWith("/")) return undefined;
   let found = [""];
+
   for (const segment of word.split("/")) {
     if (!/[*?[]/.test(segment)) {
       found = found.map((dir) => (dir ? `${dir}/${segment}` : segment));
       continue;
     }
+
     const pattern = globSegment(segment);
+
     if (!pattern) return undefined;
     found = found.flatMap((dir) => {
       const at = dir || ".";
+
       if (!existsSync(at) || !statSync(at).isDirectory()) return [];
+
       return readdirSync(at)
         .filter((name) => pattern.test(name))
         .map((name) => (dir ? `${dir}/${name}` : name));
     });
   }
+
   return found.filter((f) => existsSync(f)).sort();
 }
 
@@ -91,9 +103,12 @@ const STEP_KEYS = new Set(["name", "env", "run", "if", "continue-on-error"]);
 
 export function migrationJobs(): WorkflowJob[] {
   const jobs = workflowJobs(loadWorkflowDocument(CII), CII);
+
   return MIGRATION_JOBS.map((id) => {
     const job = jobs[id];
+
     if (!job) throw new Error(`Missing database job ${id}`);
+
     return job;
   });
 }
@@ -120,9 +135,11 @@ export function runWords(step: WorkflowStep): string[] {
  */
 export function stepTestPaths(step: WorkflowStep): string[] {
   const words = runWords(step);
+
   if (words.slice(0, VITEST_RUN.length).join(" ") !== VITEST_RUN.join(" ")) {
     return [];
   }
+
   return runArguments(words).flatMap((word) =>
     TEST_PATH.test(word)
       ? [word]
@@ -144,13 +161,16 @@ export function realstackStepProblems(
   { oneFileAtATime = false }: { oneFileAtATime?: boolean } = {},
 ): string[] {
   const matches = steps.filter((s) => s.name === name);
+
   if (matches.length !== 1) {
     return [
       `expected exactly one '${name}' step in migrate, found ${matches.length}`,
     ];
   }
+
   const step = matches[0]!;
   const problems: string[] = [];
+
   for (const key of Object.keys(step)) {
     if (!STEP_KEYS.has(key)) {
       problems.push(
@@ -158,12 +178,15 @@ export function realstackStepProblems(
       );
     }
   }
+
   if (step["continue-on-error"] !== undefined) {
     problems.push(`${name}: sets continue-on-error, so it is not blocking`);
   }
+
   if (step.if === SEED_READY) {
     const seeds = steps.filter((s) => s.id === "seed");
     const seed = seeds[0];
+
     if (
       seeds.length !== 1 ||
       seed?.name !== "Apply demo seed" ||
@@ -182,18 +205,23 @@ export function realstackStepProblems(
   } else if (step.if !== undefined) {
     problems.push(`${name}: has an if, so it can be skipped`);
   }
+
   const migrated = steps.findIndex((s) => s.name === "Apply migrations");
+
   if (migrated < 0) problems.push("migrate has no 'Apply migrations' step");
   else {
     const migrateStep = steps[migrated]!;
+
     if (migrateStep["continue-on-error"] !== undefined) {
       problems.push(
         "Apply migrations: sets continue-on-error, so it is not blocking",
       );
     }
+
     if (migrateStep.if !== undefined) {
       problems.push("Apply migrations: has an if, so it can be skipped");
     }
+
     if (
       normalizeRunLine(migrateStep.run) !==
       "node scripts/verify/supabase-migrations.mjs"
@@ -202,10 +230,12 @@ export function realstackStepProblems(
         "Apply migrations: does not run 'node scripts/verify/supabase-migrations.mjs'",
       );
     }
+
     if (steps.indexOf(step) < migrated) {
       problems.push(`${name}: runs before Apply migrations`);
     }
   }
+
   // Bash runs each unescaped newline as its own command, so a path on a later
   // line without a backslash continuation is not a vitest argument.
   if (normalizeRunLine(step.run).includes("\n")) {
@@ -213,10 +243,13 @@ export function realstackStepProblems(
       `${name}: run spans several lines, so Bash runs more than one command`,
     );
   }
+
   const words = runWords(step);
+
   if (words.slice(0, VITEST_RUN.length).join(" ") !== VITEST_RUN.join(" ")) {
     problems.push(`${name}: run does not start with '${VITEST_RUN.join(" ")}'`);
   }
+
   // Everything after the command must be a plain test path or a glob of them.
   // That rejects any shell operator, comment, quote, variable, redirect or
   // other flag, so the step's exit status is vitest's own: nothing can
@@ -227,31 +260,39 @@ export function realstackStepProblems(
         `${name}: run does not start with '${[...VITEST_RUN, ONE_FILE_AT_A_TIME].join(" ")}', so its files run in parallel`,
       );
     }
+
     if (step.env && "VITEST_MAX_WORKERS" in step.env) {
       problems.push(
         `${name}: sets VITEST_MAX_WORKERS, which overrides ${ONE_FILE_AT_A_TIME}`,
       );
     }
   }
+
   const args = runArguments(words);
   const paths: string[] = [];
+
   if (args.length === 0) problems.push(`${name}: names no test file`);
+
   for (const word of args) {
     if (TEST_PATH.test(word)) {
       // vitest treats each path as a filter, so a missing one is skipped silently.
       if (!existsSync(path.resolve(word))) {
         problems.push(`${name}: runs ${word}, which does not exist`);
       }
+
       paths.push(word);
       continue;
     }
+
     const matches = expandGlob(word);
+
     if (matches === undefined) {
       problems.push(`${name}: run carries '${word}', not a plain test path`);
     } else if (matches.length === 0) {
       // Bash then passes the pattern to vitest as text, a filter.
       problems.push(`${name}: run carries '${word}', which matches no file`);
     }
+
     for (const match of matches ?? []) {
       if (TEST_PATH.test(match)) paths.push(match);
       else {
@@ -259,9 +300,11 @@ export function realstackStepProblems(
       }
     }
   }
+
   for (const file of files) {
     if (!paths.includes(file)) problems.push(`${name}: does not run ${file}`);
   }
+
   for (const [key, value] of Object.entries(env ?? {})) {
     if (step.env?.[key] !== value) {
       problems.push(
@@ -269,6 +312,7 @@ export function realstackStepProblems(
       );
     }
   }
+
   if (
     step.env &&
     "DATABASE_URL" in step.env &&
@@ -278,6 +322,7 @@ export function realstackStepProblems(
       `${name}: sets DATABASE_URL, which redirects tests that read the job's migrated database`,
     );
   }
+
   return problems;
 }
 
@@ -291,8 +336,10 @@ export function expectRealstackStep(
   const owners = migrationJobs().filter((job) =>
     job.steps?.some((s) => s.name === name),
   );
+
   expect(owners, `jobs containing '${name}'`).toHaveLength(1);
   const steps = owners[0]!.steps!;
   expect(realstackStepProblems(steps, name, files, env, options)).toEqual([]);
+
   return steps.find((s) => s.name === name)!;
 }

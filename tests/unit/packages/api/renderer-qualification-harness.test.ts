@@ -36,6 +36,7 @@ function recordRemediationCycle(input: TestRemediationCycleInput) {
         affected_case_ids: [...input.affected_case_ids].sort(),
       }),
     );
+
   return recordRemediationCycleApi({
     ...input,
     operation_key: operationKey,
@@ -53,6 +54,7 @@ async function sealInitialSubmission(
 ): Promise<void> {
   const actor =
     candidate_id === "P18-R-P" ? "operator-prince" : "operator-typst";
+
   await sealCandidateSubmission({
     charter,
     expected_manifest_digest: charter.manifest_digest,
@@ -77,6 +79,7 @@ describe("InMemoryRendererQualificationStore", () => {
 describe("loadCandidateWorkPacket", () => {
   it("discloses open fixtures and held-back schemas but never held-back expectations", () => {
     const charter = frozenCharter();
+
     const packet = loadCandidateWorkPacket(
       charter,
       "P18-R-T",
@@ -86,11 +89,13 @@ describe("loadCandidateWorkPacket", () => {
     expect(packet.candidate_id).toBe("P18-R-T");
     expect(packet.manifest_digest).toBe(charter.manifest_digest);
     expect(packet.open_cases).toHaveLength(18);
+
     for (const openCase of packet.open_cases) {
       expect(openCase.expected).toBeDefined();
     }
 
     expect(packet.held_back_case_schemas).toHaveLength(12);
+
     for (const heldBack of packet.held_back_case_schemas) {
       expect(Object.keys(heldBack).sort()).toEqual([
         "bounds",
@@ -102,6 +107,7 @@ describe("loadCandidateWorkPacket", () => {
     // Held-back titles encode each fixture's hidden variation, so the pre-seal
     // packet must not carry them in any form.
     const serializedPacket = JSON.stringify(packet);
+
     for (const heldBack of charter.held_back_corpus) {
       expect(serializedPacket).not.toContain(heldBack.title);
     }
@@ -406,6 +412,7 @@ describe("recordRemediationCycle", () => {
       const charter = frozenCharter();
       const store = new InMemoryRendererQualificationStore();
       await sealInitialSubmission(charter, store, "P18-R-P");
+
       const cycle = await recordRemediationCycle({
         charter,
         candidate_id: "P18-R-P",
@@ -417,6 +424,7 @@ describe("recordRemediationCycle", () => {
         generateId: () => "fixed-cycle-id",
         now: () => new Date(overrides.recordedAt ?? "2026-07-22T13:00:00.000Z"),
       });
+
       return cycle.evidence_digest;
     };
 
@@ -437,6 +445,7 @@ describe("recordRemediationCycle", () => {
       ["P18-R-T", "operator-typst"],
     ] as const) {
       await sealInitialSubmission(charter, store, candidateId);
+
       const first = await recordRemediationCycle({
         charter,
         candidate_id: candidateId,
@@ -446,6 +455,7 @@ describe("recordRemediationCycle", () => {
         affected_case_ids: ["O16"],
         store,
       });
+
       expect(first.ordinal).toBe(1);
 
       await sealCandidateSubmission({
@@ -468,6 +478,7 @@ describe("recordRemediationCycle", () => {
         affected_case_ids: ["O15"],
         store,
       });
+
       expect(second.ordinal).toBe(2);
 
       await expect(
@@ -634,6 +645,7 @@ describe("submission metering and integrity hardening", () => {
         }),
       ).rejects.toMatchObject({ code: "submission_invalid" });
     }
+
     expect(await store.listSubmissions()).toHaveLength(0);
   });
 
@@ -760,6 +772,7 @@ describe("submission metering and integrity hardening", () => {
       remediation_cycle_ordinal: 1,
       store,
     });
+
     expect(sealed.remediation_cycle_ordinal).toBe(1);
   });
 });
@@ -845,6 +858,7 @@ describe("remediation accounting hardening", () => {
       affected_case_ids: ["O15"],
       store,
     });
+
     expect(fresh.ordinal).toBe(1);
   });
 

@@ -21,13 +21,16 @@ export const GET = withOperation(
         { error: "Same-origin download required" },
         { status: 403 },
       );
+
     const actor = requireCrmAccess(auth, {
       action: "crm.report.export",
       resourceType: "report",
     });
+
     const query = new URL(request.url).searchParams;
     const scope = requestScopeOf(auth);
     const assignment = auth.assignment;
+
     if (
       !scope ||
       !assignment ||
@@ -40,7 +43,9 @@ export const GET = withOperation(
         { status: 403 },
       );
     }
+
     const params = parseAdminCrmReportParams(query);
+
     if (params.slice === "sync-failures")
       return NextResponse.json(
         { error: "Sync failures have no classified export reference." },
@@ -53,11 +58,13 @@ export const GET = withOperation(
         surface: "mission_control",
         recordType: reportRecordType,
       });
+
       const report = await buildAdminCrmExportGroups({
         params,
         sessionClient,
         tenantId: actor.tenantId,
       });
+
       const exportedAt = new Date().toISOString();
       const exported = serializeAdminCrmReportCsv(report, assignment, policies);
       await audit.logExport(
@@ -79,6 +86,7 @@ export const GET = withOperation(
       });
     } catch (error) {
       await reportOperationFailure("crm.report.export", error, requestId, 500);
+
       return NextResponse.json(
         { error: "Failed to export CRM report.", requestId },
         { status: 500 },

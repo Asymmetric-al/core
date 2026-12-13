@@ -177,6 +177,7 @@ function FilterBuilderContent({
   const addCondition = useCallback(() => {
     if (fields.length === 0) return;
     const firstField = fields[0];
+
     if (!firstField) return;
     const newCondition = createFilterCondition(firstField);
     onChange({
@@ -189,6 +190,7 @@ function FilterBuilderContent({
     (index: number, updates: Partial<FilterCondition>) => {
       const newConditions = [...value.conditions];
       const existing = newConditions[index];
+
       if (!existing) return;
       newConditions[index] = { ...existing, ...updates };
       onChange({ ...value, conditions: newConditions });
@@ -209,10 +211,12 @@ function FilterBuilderContent({
   const handleFieldChange = useCallback(
     (index: number, fieldId: string) => {
       const newField = fields.find((f) => f.id === fieldId);
+
       if (!newField) return;
 
       const operator =
         newField.defaultOperator ?? getDefaultOperator(newField.type);
+
       updateCondition(index, {
         field: fieldId,
         operator,
@@ -320,14 +324,19 @@ function FilterGroupsContent({
   onChange,
 }: FilterBuilderContentProps) {
   const groups = filterGroupsOf(value);
+
   const commit = (next: FilterConditionGroup[]) =>
     onChange(filterStateOfGroups(next));
+
   const newCondition = () => {
     const firstField = fields[0];
+
     return firstField ? createFilterCondition(firstField) : null;
   };
+
   const addToGroup = (groupId: string) => {
     const condition = newCondition();
+
     if (!condition) return;
     commit(
       groups.map((group) =>
@@ -337,14 +346,17 @@ function FilterGroupsContent({
       ),
     );
   };
+
   const addGroup = () => {
     const condition = newCondition();
+
     if (!condition) return;
     commit([
       ...groups,
       { id: `group-${condition.id}`, conditions: [condition] },
     ]);
   };
+
   const updateCondition = (
     conditionId: string,
     updates: Partial<FilterCondition>,
@@ -359,6 +371,7 @@ function FilterGroupsContent({
         ),
       })),
     );
+
   const removeCondition = (conditionId: string) =>
     commit(
       groups.map((group) => ({
@@ -368,8 +381,10 @@ function FilterGroupsContent({
         ),
       })),
     );
+
   const changeField = (conditionId: string, fieldId: string) => {
     const field = fields.find((candidate) => candidate.id === fieldId);
+
     if (!field) return;
     const operator = field.defaultOperator ?? getDefaultOperator(field.type);
     updateCondition(conditionId, {
@@ -386,6 +401,7 @@ function FilterGroupsContent({
   // One group reads as a plain list; frames and the rule only appear once
   // there is an OR between groups to explain.
   const framed = groups.length > 1;
+
   return (
     <div className="space-y-2">
       {framed ? (
@@ -494,6 +510,7 @@ export function ActiveFilters({
   className,
 }: ActiveFiltersProps) {
   const { formatDate } = useLocaleFormat();
+
   const removeCondition = useCallback(
     (conditionId: string) => {
       onChange({
@@ -516,6 +533,7 @@ export function ActiveFilters({
     <div className={cn("flex flex-wrap items-center gap-2", className)}>
       {value.conditions.map((condition, index) => {
         const field = fields.find((f) => f.id === condition.field);
+
         if (!field) return null;
 
         return (
@@ -576,6 +594,7 @@ function getOperatorLabel(operator: FilterOperator): string {
     is_true: "is true",
     is_false: "is false",
   };
+
   return labels[operator] ?? operator;
 }
 
@@ -588,15 +607,19 @@ function formatFilterValue(
 
   if (Array.isArray(value)) {
     if (value.length === 0) return "none";
+
     if (field.options) {
       const labels = value
         .map((v) => field.options?.find((o) => o.value === v)?.label ?? v)
         .slice(0, 2);
+
       if (value.length > 2) {
         return `${labels.join(", ")} +${value.length - 2}`;
       }
+
       return labels.join(", ");
     }
+
     return (
       value.slice(0, 2).join(", ") +
       (value.length > 2 ? ` +${value.length - 2}` : "")
@@ -607,11 +630,14 @@ function formatFilterValue(
     if ("from" in value && "to" in value) {
       const from = value.from ? formatDate(value.from) : "...";
       const to = value.to ? formatDate(value.to) : "...";
+
       return `${from} - ${to}`;
     }
+
     if ("min" in value && "max" in value) {
       const min = value.min !== null ? value.min : "...";
       const max = value.max !== null ? value.max : "...";
+
       return `${min} - ${max}`;
     }
   }
@@ -626,6 +652,7 @@ function formatFilterValue(
 
   if (field.type === "select" && field.options) {
     const option = field.options.find((o) => o.value === value);
+
     return option?.label ?? String(value);
   }
 

@@ -5,6 +5,7 @@ import { ReportExportMenu } from "../../../../../../../apps/admin/features/suppo
 import type { SupportReportSeries } from "../../../../../../../apps/admin/features/support-hub/types";
 
 const downloadMock = vi.hoisted(() => vi.fn(async () => undefined));
+
 vi.mock("@asym/database/own-api", () => ({
   ownApiDownload: downloadMock,
 }));
@@ -13,6 +14,7 @@ afterEach(() => {
   downloadMock.mockClear();
   cleanup();
 });
+
 const series: SupportReportSeries = {
   slice: "volume",
   generatedAt: "2026-11-11T00:00:00Z",
@@ -20,6 +22,7 @@ const series: SupportReportSeries = {
   total: 1,
   buckets: [{ key: "day", label: "Day", value: 1, secondaryValue: null }],
 };
+
 it("offers CSV and JSON for each visible series", async () => {
   render(
     <ReportExportMenu
@@ -35,16 +38,19 @@ it("offers CSV and JSON for each visible series", async () => {
   ).toBeTruthy();
   fireEvent.click(screen.getByRole("menuitem", { name: "Received (CSV)" }));
   const expectedTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
   const expectedParams = new URLSearchParams({
     slice: "volume",
     format: "csv",
     ...(expectedTz ? { tz: expectedTz } : {}),
   });
+
   expect(downloadMock).toHaveBeenCalledWith(
     `/api/admin/support/reports/export?${expectedParams.toString()}`,
     { fileName: "support-volume-2026-11-11.csv" },
   );
 });
+
 it.each(["The report is still loading.", "The report couldn’t load."])(
   "keeps blocked export focusable with a reason: %s",
   (reason) => {

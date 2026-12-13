@@ -46,6 +46,7 @@ const GivingBars = dynamic<{ data: ChartPoint[]; currencyCode: string }>(
       currencyCode: string;
     }) {
       const compact = compactCurrency(currencyCode);
+
       return (
         <ChartContainer config={givingConfig} layout="fill">
           {/* No keyboard layer: the chart is hidden from assistive
@@ -153,6 +154,7 @@ export function GivingByYearChart({
 }) {
   const headingId = useId();
   const yearKey = useCalendarNow("year");
+
   if (!detail || yearKey === null) {
     return isLoading ? (
       <div role="status" className="flex flex-col gap-2">
@@ -164,6 +166,7 @@ export function GivingByYearChart({
   }
 
   const giving = crmGivingByYear(detail, calendarStart(yearKey).getFullYear());
+
   if (giving.kind === "none") return null;
 
   const heading = (
@@ -186,6 +189,7 @@ export function GivingByYearChart({
 
   const { currencyCode, years } = giving;
   const firstYear = years[0]?.year;
+
   const notes = [
     "Settled gifts, after refunds.",
     giving.olderYearsLeftOut ? `Last ${years.length} years.` : null,

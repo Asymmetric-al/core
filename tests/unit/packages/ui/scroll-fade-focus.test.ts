@@ -11,10 +11,12 @@ it("keeps the ScrollArea viewport focus ring visible under the edge fade", () =>
     path.resolve(__dirname, "../../../../packages/ui/styles/globals.css"),
     "utf8",
   );
+
   const utility = css.slice(
     css.indexOf("@utility scroll-fade-x"),
     css.indexOf("/* Preserve the task board"),
   );
+
   expect(utility).toContain("mask-image: linear-gradient(");
   expect(utility).toMatch(/&:focus-visible\s*\{\s*mask-image:\s*none;\s*\}/);
 });

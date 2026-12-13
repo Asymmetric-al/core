@@ -25,6 +25,7 @@ function show(t: EngagementTransport, canComment: boolean) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
+
   return render(
     <QueryClientProvider client={client}>
       <CommentsDialog

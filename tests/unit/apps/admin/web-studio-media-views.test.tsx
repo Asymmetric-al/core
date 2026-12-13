@@ -24,6 +24,7 @@ vi.mock(
     }),
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/list-workspace/NativeCollectionListView",
   () => ({
@@ -34,6 +35,7 @@ vi.mock(
     }) => <div>{studioActions}</div>,
   }),
 );
+
 vi.mock(
   "../../../../apps/admin/src/cms-ui/web-studio/collections/shared/document-workspace/NativeCollectionEditView",
   () => ({
@@ -44,6 +46,7 @@ vi.mock(
     }) => <div>{documentActions}</div>,
   }),
 );
+
 vi.mock("../../../../apps/admin/src/cms-ui/web-studio/routing", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));

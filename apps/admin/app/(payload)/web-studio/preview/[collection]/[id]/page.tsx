@@ -53,6 +53,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
   if (!isWebStudioPreviewCollection(collection)) {
     notFound();
   }
+
   // Every render asks the gate, a client navigation included: the layout
   // does not render again then. Rendered for another organization than the
   // open document's, the preview shows nothing and reloads (AL-2675, council
@@ -78,6 +79,7 @@ export default async function WebStudioAuthenticatedPreviewPage({
     req: { headers: headerStore },
     user: auth.user,
   });
+
   const doc = await payload.findByID({
     collection,
     depth: 2,
@@ -94,18 +96,23 @@ export default async function WebStudioAuthenticatedPreviewPage({
   }
 
   const preview = buildWebStudioPreviewModel({ collection, doc });
+
   const renderedContent = renderPublicCmsPageContent(
     preview.content,
     preview.id,
   );
+
   const renderedBlocks = renderPublicBlocks(preview.layout, {
     keyPrefix: preview.id,
     surface: previewSurface,
   });
+
   const renderedLayout = renderedBlocks.length ? (
     <div className="space-y-4">{renderedBlocks}</div>
   ) : null;
+
   const label = getWebStudioPreviewCollectionLabel(collection);
+
   const status =
     doc._status === "published"
       ? "Published"
@@ -206,6 +213,7 @@ const previewSurface: PublicBlockSurface = {
   ),
   renderMedia: ({ media, slot }) => {
     const image = readPreviewMedia(media);
+
     if (!image) {
       return null;
     }
@@ -242,6 +250,7 @@ function readPreviewMedia(value: unknown) {
   }
 
   const media = value as Record<string, unknown>;
+
   const url =
     readOptionalString(media.cardURL) ??
     readOptionalString(media.thumbnailURL) ??

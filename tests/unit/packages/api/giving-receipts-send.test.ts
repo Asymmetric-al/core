@@ -16,12 +16,15 @@ const {
 }));
 
 vi.mock("@asym/email", () => ({ sendEmail: sendEmailMock }));
+
 vi.mock("../../../../packages/api/src/giving/staged-gifts", () => ({
   loadStagedGiftById: loadStagedGiftByIdMock,
 }));
+
 vi.mock("../../../../packages/api/src/email/sender-secrets", () => ({
   readSystemTenantSender: readTenantEmailSettingsMock,
 }));
+
 vi.mock("../../../../packages/api/src/email/crypto", () => ({
   decryptResendApiKey: decryptResendApiKeyMock,
 }));
@@ -86,6 +89,7 @@ function buildAdmin(options?: {
 
   const settle = (result: unknown) => {
     const settled = Promise.resolve(result);
+
     return {
       maybeSingle: vi.fn(() => settled),
       then: settled.then.bind(settled),
@@ -95,12 +99,14 @@ function buildAdmin(options?: {
   };
 
   const logs: Array<Record<string, unknown>> = [];
+
   const giftRow: Record<string, unknown> = {
     tenant_id: "tenant-1",
     id: "staged-gift-1",
     receipt_status: "pending",
     receipt_send_log_id: null,
   };
+
   const world = {
     logs,
     gift: (tenantId: unknown, giftId: unknown) =>
@@ -108,16 +114,21 @@ function buildAdmin(options?: {
         ? giftRow
         : undefined,
   };
+
   const rpc = vi.fn(async (name: string, args: Record<string, unknown>) => {
     if (name === "record_mail_suppression_audit") {
       suppressionAuditMock(args);
+
       return { data: "audit-1", error: null };
     }
+
     const answer = await mailRpc(world, name, args);
+
     return answer ?? { data: null, error: { code: "42883", message: name } };
   });
 
   const { tables: receiptTables, storage } = readyMailFile(gift, logs);
+
   const from = vi.fn((table: string) => {
     if (table === "donors") {
       const chain: Record<string, unknown> = {};
@@ -125,6 +136,7 @@ function buildAdmin(options?: {
       const filters = new Map<string, string>();
       chain.eq = vi.fn((column: string, value: string) => {
         filters.set(column, value);
+
         return chain;
       });
       chain.single = vi.fn(() =>
@@ -139,30 +151,37 @@ function buildAdmin(options?: {
         }),
       );
       chain.limit = vi.fn(() => settle({ data: donor, error: null }));
+
       return chain;
     }
+
     if (table === "email_suppressions") {
       const chain: Record<string, unknown> = {};
       chain.select = vi.fn(() => chain);
       chain.eq = vi.fn(() => chain);
       chain.ilike = vi.fn(() => chain);
       chain.limit = vi.fn(() => settle({ data: suppressions, error: null }));
+
       return chain;
     }
+
     if (table === "contribution_adjustments") {
       if (options?.corrections !== undefined) {
         return strictTableClient({
           contribution_adjustments: options.corrections,
         }).from(table);
       }
+
       const chain: Record<string, unknown> = {};
       chain.select = vi.fn(() => chain);
       chain.eq = vi.fn(() => chain);
       chain.order = vi.fn(() =>
         settle({ data: options?.adjustments ?? [], error: null }),
       );
+
       return chain;
     }
+
     if (
       table === "gift_receipt_facts" &&
       options?.giftReceiptFacts !== undefined
@@ -171,6 +190,7 @@ function buildAdmin(options?: {
         gift_receipt_facts: options.giftReceiptFacts,
       }).from(table);
     }
+
     return receiptTables.from(table);
   });
 
@@ -207,6 +227,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
   it("skips a do_not_contact donor as a transactional message and records an audit event", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+
     const admin = buildAdmin({
       donor: { ...cleanDonor, do_not_contact: true },
     });
@@ -257,6 +278,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
   it("skips the send for a suppressed address and records the suppression type", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
     readTenantEmailSettingsMock.mockResolvedValue(connectedSettings);
+
     const admin = buildAdmin({
       suppressions: [{ suppression_type: "bounce" }],
     });
@@ -290,16 +312,20 @@ describe("sendStagedGiftReceipt consent gate", () => {
       recipientCount: 1,
     });
     const admin = buildAdmin();
+
     const send = () =>
       sendStagedGiftReceipt({
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
     expect((await send()).status).toBe("sent");
+
     const storage = vi.spyOn(admin.storage, "from").mockImplementation(() => {
       throw new Error("Storage unavailable");
     });
+
     expect((await send()).status).toBe("already_sent");
     expect(storage).not.toHaveBeenCalled();
     expect(sendEmailMock).toHaveBeenCalledTimes(1);
@@ -319,11 +345,13 @@ describe("sendStagedGiftReceipt consent gate", () => {
           error: { statusCode: String(status) },
         }),
       } as never);
+
       const send = sendStagedGiftReceipt({
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
       if (status === 404)
         await expect(send).rejects.toMatchObject({
           status: 409,
@@ -377,12 +405,14 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
   it("uses the greater correction id for tied receipt amounts", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
+
     const row = {
       tenant_id: gift.tenantId,
       donation_id: gift.donationId,
       status: "applied",
       created_at: "2020-06-01T00:00:00.000001Z",
     };
+
     const admin = buildAdmin({
       corrections: [
         { ...row, id: "b", effective_values: { amountCents: 4200 } },
@@ -409,11 +439,13 @@ describe("sendStagedGiftReceipt consent gate", () => {
 
   it("uses the later correction for the receipt amount when its id sorts first", async () => {
     loadStagedGiftByIdMock.mockResolvedValue(gift);
+
     const row = {
       tenant_id: gift.tenantId,
       donation_id: gift.donationId,
       status: "applied",
     };
+
     const admin = buildAdmin({
       corrections: [
         {
@@ -452,6 +484,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
     "a receipt rebuilt for the instant it was requested reads %s when a correction to 42.00 was recorded %s that instant",
     async (amount, _when, createdAt) => {
       loadStagedGiftByIdMock.mockResolvedValue(gift);
+
       const admin = buildAdmin({
         corrections: [
           {
@@ -495,11 +528,13 @@ describe("sendStagedGiftReceipt consent gate", () => {
     });
     const donor = { ...cleanDonor };
     const admin = buildAdmin({ donor });
+
     const input = {
       supabaseAdmin: admin.client,
       tenantId: "tenant-1",
       stagedGiftId: "staged-gift-1",
     };
+
     await expect(sendStagedGiftReceipt(input)).resolves.toEqual({
       sendLogId: "mail-1",
       status: "in_progress",
@@ -564,12 +599,14 @@ describe("sendStagedGiftReceipt consent gate", () => {
       });
     const adjustments: Record<string, unknown>[] = [];
     const admin = buildAdmin({ adjustments });
+
     const send = () =>
       sendStagedGiftReceipt({
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
     expect((await send()).status).toBe("in_progress");
     const row = admin.logs[0]!;
     row.claimed_at = new Date(Date.now() - 11 * 60_000).toISOString();
@@ -600,6 +637,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
       correlationId: "recorded",
       recipientCount: 1,
     });
+
     const admin = buildAdmin({
       adjustments: [
         {
@@ -614,6 +652,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
         },
       ],
     });
+
     await expect(
       sendStagedGiftReceipt({
         supabaseAdmin: admin.client,
@@ -642,20 +681,24 @@ describe("sendStagedGiftReceipt consent gate", () => {
       tenantId: legacyGift.tenantId,
       stagedGiftId: legacyGift.id,
     });
+
     expect(beforeCorrection.withheld).toBeNull();
     const pendingSubmission = beforeCorrection.submission!;
     const requestedAt = new Date(Date.now() - 12 * 60_000).toISOString();
     const correctedAt = new Date(Date.now() - 11 * 60_000).toISOString();
+
     const sender = {
       apiKey: "re_decrypted",
       fromEmail: connectedSettings.default_from_email,
       fromName: connectedSettings.default_from_name,
       replyToEmail: connectedSettings.reply_to_email,
     };
+
     const originalContent = pendingSubmission.content(
       new Date(requestedAt),
       requestedAt,
     );
+
     expect(originalContent.text).toContain("$250.00");
 
     admin.logs.push({
@@ -694,6 +737,7 @@ describe("sendStagedGiftReceipt consent gate", () => {
       tenantId: legacyGift.tenantId,
       stagedGiftId: legacyGift.id,
     });
+
     expect(rebuiltAfter.withheld).toBeNull();
 
     for (const activeStatus of ["pending", "submitting"] as const) {
@@ -735,14 +779,17 @@ describe("sendStagedGiftReceipt consent gate", () => {
         code: "corrected_receipt_file_unavailable",
       });
     }
+
     expect(sendEmailMock).not.toHaveBeenCalled();
 
     admin.logs[0]!.status = "sent";
+
     const replayed = await sendStagedGiftReceipt({
       supabaseAdmin: admin.client,
       tenantId: legacyGift.tenantId,
       stagedGiftId: legacyGift.id,
     });
+
     expect(replayed).toEqual({
       sendLogId: "mail-pending-legacy",
       status: "already_sent",
@@ -789,11 +836,13 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
       intakeFormat: "line_based",
       status: "posted",
     });
+
     const sent = await sendStagedGiftReceipt({
       supabaseAdmin: admin.client,
       tenantId: "tenant-1",
       stagedGiftId: "staged-gift-1",
     });
+
     expect(sent.status).toBe("sent");
     expect(sendEmailMock).toHaveBeenCalledOnce();
   });
@@ -806,6 +855,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
       intakeFormat: "line_based",
       status: "posted",
     });
+
     const admin = buildAdmin({
       donor: { ...cleanDonor, name: "Live Edited Donor Name" },
       giftReceiptFacts: [
@@ -839,17 +889,21 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         },
       ],
     });
+
     const sent = await sendStagedGiftReceipt({
       supabaseAdmin: admin.client,
       tenantId: gift.tenantId,
       stagedGiftId: gift.id,
     });
+
     expect(sent.status).toBe("sent");
+
     const sentOptions = sendEmailMock.mock.calls[0]?.[1] as {
       subject: string;
       text: string;
       html: string;
     };
+
     expect(sentOptions.subject).toBe("Your donation receipt for $42.00");
     expect(sentOptions.text).toContain("Ada Posted Legal Name");
     expect(sentOptions.text).not.toContain("Live Edited Donor Name");
@@ -871,6 +925,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         intakeFormat: "line_based",
         status: "posted",
       });
+
       const admin = buildAdmin({
         giftReceiptFacts: [
           {
@@ -889,17 +944,21 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           },
         ],
       });
+
       const sent = await sendStagedGiftReceipt({
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
       expect(sent.status).toBe("sent");
+
       const sentOptions = sendEmailMock.mock.calls[0]?.[1] as {
         subject: string;
         text: string;
         html: string;
       };
+
       expect(sentOptions.subject).toBe(`Your donation receipt for ${expected}`);
       expect(sentOptions.html).toContain(`<strong>${expected}</strong>`);
       expect(sentOptions.text).toContain(`your gift of ${expected} on`);
@@ -909,6 +968,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
   it("replays a pre-cutover opened ordinary receipt with its exact pre-cutover keyed bytes unchanged", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-01T12:01:00.000Z"));
+
     try {
       loadStagedGiftByIdMock.mockResolvedValue({
         ...gift,
@@ -921,20 +981,25 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
       const requestedAt = "2026-05-01T12:00:00.000Z";
       const idempotencyKey = `donation-receipt/${gift.tenantId}/${gift.donationId}/${gift.id}`;
       const expectedSubject = "Your donation receipt for $25.00";
+
       const expectedHtml = [
         "<p>Hello Ada Lovelace,</p>",
         "<p>Thank you for your gift of <strong>$25.00</strong> on May 1, 2026.</p>",
         `<p>Donation ID: <code>${gift.donationId}</code></p>`,
       ].join("\n");
+
       const expectedText = [
         "Hello Ada Lovelace,",
         "Thank you for your gift of $25.00 on May 1, 2026.",
         `Donation ID: ${gift.donationId}`,
       ].join("\n\n");
+
       const storedPdf = await admin.storage
         .from("gift-files")
         .download(gift.tenantId + "/file.pdf");
+
       const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
+
       const legacyDigest = requestDigest(
         {
           tenantId: gift.tenantId,
@@ -976,6 +1041,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           ],
         },
       );
+
       admin.logs.push({
         id: "pre-cutover-1",
         tenant_id: gift.tenantId,
@@ -991,11 +1057,13 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         request_digest: legacyDigest,
         metadata: { receipt_attachment_version: 1, address_format: 2 },
       });
+
       const replayed = await sendStagedGiftReceipt({
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
       expect(replayed).toEqual({ sendLogId: "pre-cutover-1", status: "sent" });
       expect(sendEmailMock).toHaveBeenCalledOnce();
       expect(sendEmailMock.mock.calls[0]?.[1]).toMatchObject({
@@ -1012,6 +1080,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
   it("replays a pre-cutover worker_restricted reissue whose posted amount differs from the staged gift amount", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-05-01T12:01:00.000Z"));
+
     try {
       loadStagedGiftByIdMock.mockResolvedValue({
         ...gift,
@@ -1020,6 +1089,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         intakeFormat: "line_based",
         status: "posted",
       });
+
       const admin = buildAdmin({
         giftReceiptFacts: [
           {
@@ -1038,23 +1108,29 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           },
         ],
       });
+
       const requestedAt = "2026-05-01T12:00:00.000Z";
       const reissueKey = "receipt-reissue/facts-reissue";
       const expectedSubject = "Your donation receipt for $120.00";
+
       const expectedHtml = [
         "<p>Hello Ada Lovelace,</p>",
         "<p>Thank you for your gift of <strong>$120.00</strong> on May 1, 2026.</p>",
         `<p>Donation ID: <code>${gift.donationId}</code></p>`,
       ].join("\n");
+
       const expectedText = [
         "Hello Ada Lovelace,",
         "Thank you for your gift of $120.00 on May 1, 2026.",
         `Donation ID: ${gift.donationId}`,
       ].join("\n\n");
+
       const storedPdf = await admin.storage
         .from("gift-files")
         .download(gift.tenantId + "/file.pdf");
+
       const pdfBytes = new Uint8Array(await storedPdf.data!.arrayBuffer());
+
       const legacyDigest = requestDigest(
         {
           tenantId: gift.tenantId,
@@ -1096,6 +1172,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           ],
         },
       );
+
       admin.logs.push({
         id: "pre-cutover-reissue-1",
         tenant_id: gift.tenantId,
@@ -1115,11 +1192,13 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
           restriction_reissue: "facts-reissue",
         },
       });
+
       const submission = await prepareStagedGiftReceipt({
         supabaseAdmin: admin.client,
         tenantId: gift.tenantId,
         stagedGiftId: gift.id,
       });
+
       const outcome = await deliverMail(
         mailClient(admin.client),
         {
@@ -1133,6 +1212,7 @@ describe("AL-2681 WP8b PR 2b Addendum 1 A6: sendStagedGiftReceipt refuses unpost
         },
         defaultMailDependencies(admin.client),
       );
+
       expect(outcome).toMatchObject({
         recordId: "pre-cutover-reissue-1",
         status: "sent",

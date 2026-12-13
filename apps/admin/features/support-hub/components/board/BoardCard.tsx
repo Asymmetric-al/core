@@ -61,13 +61,16 @@ function priorityBadgeLabel(
   priority: SupportConversation["priority"],
 ): "Urgent" | "High" | null {
   if (priority === "urgent") return "Urgent";
+
   if (priority === "high") return "High";
+
   return null;
 }
 
 /** "A", "A and B", "A, B and C": keeps the list apart from what follows. */
 function joinWithAnd(items: string[]): string {
   if (items.length <= 1) return items.join("");
+
   return `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 }
 
@@ -88,9 +91,11 @@ function boardCardAriaLabel({
   isEscalated: boolean;
 }) {
   const priority = priorityBadgeLabel(conversation.priority);
+
   const labels = labelsWithoutName(conversation.labels, priority).map(
     (label) => label.name,
   );
+
   return [
     isUnread ? "Unread" : null,
     conversation.subject,
@@ -190,6 +195,7 @@ function BoardCardFooter({
   const priorityBadge = priorityBadgeLabel(conversation.priority);
   // A label named like the priority badge ("Urgent") would repeat it.
   const labels = labelsWithoutName(conversation.labels, priorityBadge);
+
   return (
     <footer className="mt-1 flex items-end justify-between gap-2">
       {/* One line in any lane width: the priority keeps its size and a long

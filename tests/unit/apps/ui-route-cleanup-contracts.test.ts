@@ -80,6 +80,7 @@ describe("UI route cleanup contracts", () => {
       expect(wrapperSource, route.name).toMatch(
         /<PageClient(?: \w+=\{\w+\})* \/>/,
       );
+
       if ("serverRendered" in route) {
         expect(clientSource, route.name).not.toMatch(/^["']use client["'];/m);
       } else {
@@ -227,11 +228,13 @@ describe("admin table routes stream behind a Suspense boundary", () => {
       // fallback inside PageShell; follow that import so delegation cannot
       // conceal a missing skeleton or a new client-only loading boundary.
       let skeletonSource = loadingSource;
+
       if (loadingSource.includes("<ContributionsBoneyardFallback />")) {
         expect(loadingSource, route).toMatch(/from "\.\/boneyard-fallback"/);
         skeletonSource = readRepoFile(`${route}/boneyard-fallback.tsx`);
         expect(skeletonSource, route).not.toMatch(/^["']use client["'];/m);
       }
+
       expect(skeletonSource, route).toMatch(/TablePageFallback|Skeleton/);
     }
   });
@@ -242,6 +245,7 @@ describe("support tickets keeps a server-rendered table loading contract", () =>
     const pageSource = readRepoFile(
       "apps/admin/app/(app)/support/tickets/page.tsx",
     );
+
     const loadingSource = readRepoFile(
       "apps/admin/app/(app)/support/tickets/loading.tsx",
     );

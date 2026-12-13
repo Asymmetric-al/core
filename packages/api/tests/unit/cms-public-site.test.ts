@@ -24,12 +24,15 @@ vi.mock("@supabase/supabase-js", () => ({
   createClient: () => ({
     rpc: (fn: string, args: Record<string, unknown>) => {
       state.calls.push({ fn, args });
+
       const answer = state.stalled
         ? new Promise<never>(() => undefined)
         : Promise.resolve(state.answer);
+
       return Object.assign(answer, {
         abortSignal: (signal: AbortSignal) => {
           state.signals.push(signal);
+
           return answer;
         },
       });

@@ -78,6 +78,7 @@ export function toContributionCents(
   }
 
   const numberValue = typeof value === "number" ? value : Number(value);
+
   return Number.isFinite(numberValue) ? Math.round(numberValue) : 0;
 }
 
@@ -99,6 +100,7 @@ export function assembleSharedContributionEffectiveState(input: {
   postedRowsByDonationId?: Map<string, StaffPostedContributionRow>;
 }): SharedContributionEffectiveState {
   const correctionsByDonationId = new Map<string, Array<{ status: string }>>();
+
   for (const correction of [
     ...input.corrections,
     ...input.correctionRequests,
@@ -107,6 +109,7 @@ export function assembleSharedContributionEffectiveState(input: {
     existing.push({ status: correction.status });
     correctionsByDonationId.set(correction.donation_id, existing);
   }
+
   if (input.postedRowsByDonationId) {
     for (const [donationId, postedRow] of input.postedRowsByDonationId) {
       if (postedRow.correctionState !== "none") {
@@ -121,9 +124,11 @@ export function assembleSharedContributionEffectiveState(input: {
     string,
     ReturnType<typeof mapContributionAdjustmentRow>[]
   >();
+
   for (const row of input.adjustments) {
     const donationId =
       typeof row.donation_id === "string" ? row.donation_id : "";
+
     const existing = adjustmentsByDonationId.get(donationId) ?? [];
     existing.push(mapContributionAdjustmentRow(row));
     adjustmentsByDonationId.set(donationId, existing);
@@ -212,8 +217,10 @@ export function buildSharedContributionDesignationSets(input: {
   );
 
   const sets = new Map<string, ContributionDesignationSet>();
+
   for (const donation of input.donations) {
     const effectiveResult = input.effectiveByDonationId.get(donation.id);
+
     const effective = effectiveResult?.effective ?? {
       amountCents: toContributionCents(donation.amount),
       fundId: donation.fund_id,
@@ -222,6 +229,7 @@ export function buildSharedContributionDesignationSets(input: {
     };
 
     const stagedGiftId = stagedGiftIdByDonationId.get(donation.id);
+
     const allocations = effectiveResult?.effectiveDesignationLines
       ? effectiveResult.effectiveDesignationLines.map((line) => ({
           id: line.id,
@@ -247,16 +255,20 @@ export function buildSharedContributionDesignationSets(input: {
       funds: input.funds,
       missionaries: input.missionaries,
     });
+
     const postedRow = input.postedRowsByDonationId?.get(donation.id);
+
     if (postedRow) {
       for (const [index, posted] of postedRow.lines.entries()) {
         const line = designationSet.lines[index];
+
         if (line) {
           line.fundName = posted.fund_name ?? line.fundName;
           line.missionaryName = posted.worker_public_name;
         }
       }
     }
+
     sets.set(donation.id, designationSet);
   }
 
@@ -275,6 +287,7 @@ export function applyEffectiveContributionToDonation<
   effectiveByDonationId: Map<string, EffectiveContributionResult>,
 ): T {
   const effectiveResult = effectiveByDonationId.get(donation.id);
+
   if (!effectiveResult) {
     return donation;
   }
@@ -286,6 +299,7 @@ export function applyEffectiveContributionToDonation<
     missionary_id: effectiveResult.effective.missionaryId,
     status: effectiveResult.effective.paymentStatus,
   };
+
   return withEffectiveValues as T;
 }
 
@@ -357,6 +371,7 @@ async function loadContributionMissionaryLabels(
           missionaryLookupIds,
         )
       : { data: [], error: null };
+
   assertNoRowInputError(
     missionariesResult.error,
     "Failed to load missionary labels.",
@@ -391,11 +406,13 @@ export async function loadSharedContributionRowInputs(
   const donationIds = mergeUniqueIds(
     input.donations.map((donation) => donation.id),
   );
+
   const lineBasedDonationIds = mergeUniqueIds(
     input.donations
       .filter((donation) => donation.intake_format === "line_based")
       .map((donation) => donation.id),
   );
+
   const stagedGiftIds = mergeUniqueIds(
     input.stagedGifts.map((gift) => gift.id),
   );
@@ -446,6 +463,7 @@ export async function loadSharedContributionRowInputs(
           .in("donation_id", lineBasedDonationIds)
       : Promise.resolve({ data: [], error: null }),
   ]);
+
   assertNoRowInputError(
     correctionsResult.error,
     "Failed to load gift corrections.",
@@ -474,7 +492,9 @@ export async function loadSharedContributionRowInputs(
       )
       .filter((id): id is string => Boolean(id)),
   );
+
   const lineBasedDonationIdSet = new Set(lineBasedDonationIds);
+
   for (const staged of input.stagedGifts) {
     if (
       staged.status === "posted" &&
@@ -487,15 +507,18 @@ export async function loadSharedContributionRowInputs(
       );
     }
   }
+
   const postedDonationIdList = lineBasedDonationIds.filter((id) =>
     postedHeaderDonationIds.has(id),
   );
+
   const fallbackPostedClient =
     "rpc" in client && typeof client.rpc === "function"
       ? asPostedContributionRowsClient(
           client as unknown as PostedContributionRowsSourceClient,
         )
       : undefined;
+
   const postedRowsByDonationId =
     postedDonationIdList.length > 0
       ? await loadStaffPostedContributionRows(
@@ -554,6 +577,7 @@ export async function loadSharedContributionRowInputs(
           .eq("tenant_id", input.tenantId)
           .in("id", fundIds)
       : { data: [], error: null };
+
   assertNoRowInputError(fundsResult.error, "Failed to load fund metadata.");
 
   const fundsById = new Map<string, DesignationFundInput>(
@@ -574,6 +598,7 @@ export async function loadSharedContributionRowInputs(
       },
     ]),
   );
+
   const fundNamesById = new Map<string, string | null>(
     Array.from(fundsById.values()).map((fund) => [
       fund.id,
@@ -590,6 +615,7 @@ export async function loadSharedContributionRowInputs(
     ...missionaryIds,
     ...Array.from(fundsById.values()).map((fund) => fund.missionary_id),
   ]);
+
   const missionaryLabelsById = input.readMissionaryLabels
     ? await input.readMissionaryLabels(missionaryLookupIds)
     : await loadContributionMissionaryLabels(
@@ -602,9 +628,11 @@ export async function loadSharedContributionRowInputs(
     string,
     DesignationAllocationInput[]
   >();
+
   for (const allocation of allocations) {
     const existing =
       allocationsByStagedGiftId.get(allocation.staged_gift_id) ?? [];
+
     existing.push({
       id: allocation.id,
       amount: allocation.amount,

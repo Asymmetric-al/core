@@ -29,6 +29,7 @@ vi.mock("@asym/database/supabase/config", () => ({
     keyType: "anon",
   }),
 }));
+
 vi.mock("@supabase/ssr", () => ({
   createServerClient: () => ({
     auth: {
@@ -38,12 +39,14 @@ vi.mock("@supabase/ssr", () => ({
     },
     rpc: async (fn: string) => {
       if (fn !== "current_user_assignments") throw new Error(fn);
+
       return { data: state.rows, error: null };
     },
   }),
 }));
 
 const { proxy: adminProxy } = await import("../../../apps/admin/proxy");
+
 const { proxy: missionaryProxy } =
   await import("../../../apps/missionary/proxy");
 
@@ -87,13 +90,17 @@ describe.each([
       const response = await proxy(request);
 
       const rewrite = response.headers.get("x-middleware-rewrite");
+
       if (rewrite !== null) {
         expect(new URL(rewrite, ORIGIN).origin, rewrite).toBe(ORIGIN);
       }
+
       const location = response.headers.get("location");
+
       if (location !== null) {
         expect(new URL(location, ORIGIN).origin, location).toBe(ORIGIN);
       }
+
       // A response that forwards the caller's cookies does so only to a
       // rewrite on this origin.
       if (response.headers.get("x-middleware-request-cookie") !== null) {

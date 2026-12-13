@@ -33,8 +33,10 @@ vi.mock("next/navigation", async (importOriginal) => ({
 
 const { ProfilePageClient } =
   await import("../../../../../../apps/missionary/app/profile/profile-page-client");
+
 const { getQueryClient } =
   await import("../../../../../../packages/database/providers/query-client");
+
 const { QueryProvider } =
   await import("../../../../../../packages/database/providers/query-provider");
 
@@ -92,6 +94,7 @@ async function renderPage() {
       </QueryProvider>
     </DraftTestProvider>,
   );
+
   return screen.findByRole<HTMLInputElement>("textbox", { name: "Phone" });
 }
 
@@ -105,10 +108,12 @@ function patchCount() {
 function pressEnterIn(field: HTMLInputElement) {
   field.focus();
   fireEvent.keyDown(field, { key: "Enter" });
+
   const defaultButton = Array.from(field.form?.elements ?? []).find(
     (element): element is HTMLButtonElement =>
       element instanceof HTMLButtonElement && element.type === "submit",
   );
+
   if (defaultButton && !defaultButton.disabled) defaultButton.click();
 }
 
@@ -118,14 +123,18 @@ it("saves once when Enter is pressed in a field", async () => {
 
   const form = phone.form;
   expect(form).not.toBeNull();
+
   const saves = screen.getAllByRole<HTMLButtonElement>("button", {
     name: "Save changes",
   });
+
   expect(saves).toHaveLength(2);
+
   for (const save of saves) {
     expect(save.type).toBe("submit");
     expect(save.form).toBe(form);
   }
+
   // Only the Save buttons submit; every other button in the form is inert.
   for (const button of form!.querySelectorAll("button")) {
     expect(button.type).toBe("button");
@@ -136,9 +145,11 @@ it("saves once when Enter is pressed in a field", async () => {
     expect(toast.success).toHaveBeenCalledWith("Profile saved"),
   );
   expect(patchCount()).toBe(1);
+
   const [, init] = fetchMock.mock.calls.find(
     ([, request]) => request?.method === "PATCH",
   )!;
+
   expect(JSON.parse(String(init!.body))).toMatchObject({
     phone: "+1 555 0100",
   });
@@ -180,6 +191,7 @@ it("does not start a second save while one is in flight", async () => {
         finishPatch = resolve;
       });
     }
+
     return new Response(JSON.stringify(apiProfile), {
       status: 200,
       headers: { "Content-Type": "application/json" },
@@ -192,6 +204,7 @@ it("does not start a second save while one is in flight", async () => {
   const pending = await screen.findAllByRole("button", { name: "Saving…" });
 
   pressEnterIn(phone);
+
   for (const save of pending) fireEvent.click(save);
 
   await act(async () => {
@@ -211,11 +224,13 @@ function holdPatch() {
         finish = resolve;
       });
     }
+
     return new Response(JSON.stringify(apiProfile), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });
   });
+
   return (response: Response) => finish(response);
 }
 
@@ -261,6 +276,7 @@ it("leaves focus on the page when a save from the bar succeeds", async () => {
   const barSave = screen
     .getAllByRole("button", { name: "Save changes" })
     .at(-1)!;
+
   barSave.focus();
   fireEvent.click(barSave);
   await screen.findAllByRole("button", { name: "Saving…" });
@@ -278,9 +294,11 @@ it("leaves focus on the page when a save from the bar succeeds", async () => {
     expect(toast.success).toHaveBeenCalledWith("Profile saved"),
   );
   expect(barSave.isConnected).toBe(false);
+
   const header = screen
     .getByRole("heading", { name: "Giving page" })
     .closest('[tabindex="-1"]');
+
   await waitFor(() =>
     expect([phone.form, header]).toContain(document.activeElement),
   );

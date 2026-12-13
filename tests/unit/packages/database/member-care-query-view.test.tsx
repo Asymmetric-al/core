@@ -193,15 +193,19 @@ function heldAnswers(url: string) {
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
       const requested = input instanceof Request ? input.url : String(input);
+
       if (requested !== url) return new Response(null, { status: 404 });
+
       return await new Promise<Response>((resolve) => {
         answers.push(resolve);
       });
     }),
   );
+
   return {
     answer: (response: Response) => {
       const next = answers.shift();
+
       if (!next) throw new Error(`No request to ${url} is waiting`);
       next(response);
     },
@@ -222,6 +226,7 @@ function startRefetch(key: readonly unknown[]) {
   act(() => {
     refetched = getQueryClient().refetchQueries({ queryKey: key });
   });
+
   return refetched;
 }
 
@@ -245,10 +250,12 @@ afterEach(() => {
 describe.each(CASES)("$name", (hook) => {
   it("forwards every query field through each result variant, in the query's order", async () => {
     const server = heldAnswers(hook.url);
+
     const { result } = renderHook(
       () => ({ view: hook.useView(), raw: hook.useRaw() }),
       { wrapper: Wrapper },
     );
+
     const same = () =>
       expect(fieldsOf(result.current.view)).toEqual(
         fieldsOf(result.current.raw),
@@ -331,10 +338,12 @@ describe.each(CASES)("$name", (hook) => {
     getQueryClient().setQueryData(hook.key, hook.seed, {
       updatedAt: Date.now() - 120_000,
     });
+
     const { result } = renderHook(
       () => ({ view: hook.useView(), raw: hook.useRaw() }),
       { wrapper: Wrapper },
     );
+
     await waitFor(() =>
       expect(result.current.raw).toMatchObject({
         isFetched: true,
@@ -353,13 +362,16 @@ describe.each(CASES)("$name", (hook) => {
     const server = heldAnswers(hook.url);
     getQueryClient().setQueryData(hook.key, hook.seed);
     let renders = 0;
+
     const { result } = renderHook(
       () => {
         renders += 1;
+
         return hook.useView().isFetching;
       },
       { wrapper: Wrapper },
     );
+
     const mounted = renders;
     expect(result.current).toBe(false);
 
@@ -382,13 +394,16 @@ describe.each(CASES)("$name", (hook) => {
     const server = heldAnswers(hook.url);
     getQueryClient().setQueryData(hook.key, hook.seed);
     let renders = 0;
+
     const { result } = renderHook(
       () => {
         renders += 1;
+
         return JSON.stringify(hook.useView().data);
       },
       { wrapper: Wrapper },
     );
+
     const mounted = renders;
     const before = result.current;
 
@@ -419,10 +434,12 @@ describe.each(CASES)("$name", (hook) => {
 
 it("keeps useCareActivity's filtered list the same array across renders while the activities are unchanged", async () => {
   getQueryClient().setQueryData(DASHBOARD_KEY, DASHBOARD);
+
   const { result, rerender } = renderHook(
     ({ id }: { id?: string }) => useCareActivity(id).data,
     { wrapper: Wrapper, initialProps: { id: PERSON_ID } },
   );
+
   const first = result.current;
   expect(first.map((entry) => entry.id)).toEqual(["a-1"]);
 

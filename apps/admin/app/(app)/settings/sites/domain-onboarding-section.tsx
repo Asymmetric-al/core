@@ -58,6 +58,7 @@ function surfaceLabel(surface: DomainSurface): string {
 function isAttemptExpired(attempt: AttemptView): boolean {
   if (attempt.attempt_status === "expired") return true;
   const expiresMs = Date.parse(attempt.expires_at);
+
   return !Number.isNaN(expiresMs) && expiresMs <= Date.now();
 }
 
@@ -68,6 +69,7 @@ function CopyableCode({ label, value }: { label: string; value: string }) {
     if (typeof navigator === "undefined" || !navigator.clipboard?.writeText) {
       return;
     }
+
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
@@ -110,27 +112,32 @@ const proofTimeFormat = new Intl.DateTimeFormat(undefined, {
 
 function signInProof(domain: DomainView): ProofItem {
   const check = domain.refusals_check;
+
   if (check?.result === "failed") {
     return {
       label: "Sign-in refusal check failed",
       failedAt: check.observed_at,
     };
   }
+
   if (check?.result === "passed") {
     return {
       label: "Sign-in refused",
       done: Boolean(domain.sign_in_ready_at),
     };
   }
+
   if (domain.sign_in_ready_at) {
     return { label: "Earlier readiness check", done: true };
   }
+
   return { label: "Sign-in refused", done: false };
 }
 
 function ProofBadge({ item }: { item: ProofItem }) {
   if ("failedAt" in item) {
     const when = proofTimeFormat.format(new Date(item.failedAt));
+
     return (
       <Badge variant="destructive-subtle">
         <span aria-hidden="true">
@@ -142,6 +149,7 @@ function ProofBadge({ item }: { item: ProofItem }) {
       </Badge>
     );
   }
+
   return (
     <Badge variant={item.done ? "secondary" : "outline"}>
       <span aria-hidden="true">{item.label}</span>
@@ -161,6 +169,7 @@ function ProofChecklist({ domain }: { domain: DomainView }) {
     signInProof(domain),
     { label: "Active", done: Boolean(domain.activation_proved_at) },
   ];
+
   return (
     <div className="flex flex-wrap gap-1.5">
       {items.map((item) => (
@@ -189,6 +198,7 @@ export function DomainOnboardingSection({
   const [siteId, setSiteId] = useState(defaultSiteId);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
   const [hostingPrompt, setHostingPrompt] =
     useState<HostingProviderVerification | null>(null);
 
@@ -207,10 +217,12 @@ export function DomainOnboardingSection({
 
   async function handleAdd(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (busyKey) return;
     setBusyKey("add");
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       await addDomainVerification({
         host: host.trim(),
@@ -235,21 +247,25 @@ export function DomainOnboardingSection({
     setBusyKey(`attempt:${attempt.id}`);
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       const answer = await checkDomainVerification({
         attemptId: attempt.id,
         host: attempt.host,
       });
+
       if (answer.ok) {
         toast.success(`Verified control of ${attempt.host}.`);
       } else {
         setFeedback(
           answer.message ?? "Domain control TXT record was not found yet.",
         );
+
         if (answer.hostingProviderVerification) {
           setHostingPrompt(answer.hostingProviderVerification);
         }
       }
+
       await refreshAll();
     } catch (error) {
       setFeedback(
@@ -266,6 +282,7 @@ export function DomainOnboardingSection({
     if (busyKey) return;
     setBusyKey(`cancel:${attempt.id}`);
     setFeedback(null);
+
     try {
       await cancelDomainVerification(attempt.id);
       toast.success(`Cancelled verification for ${attempt.host}.`);
@@ -286,23 +303,28 @@ export function DomainOnboardingSection({
     setBusyKey(`check:${domain.host}`);
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       const answer = await checkDomainVerification({
         host: domain.host,
         generation: domain.generation,
       });
+
       if (answer.ok) {
         toast.success(`${domain.host} passed all readiness checks.`);
       } else {
         setFeedback(answer.message ?? "Some domain proofs are still pending.");
+
         if (answer.hostingProviderVerification) {
           setHostingPrompt(answer.hostingProviderVerification);
         }
       }
+
       await refreshAll();
     } catch (error) {
       if (error instanceof DomainOnboardingError) {
         setFeedback(error.message);
+
         if (error.hostingProviderVerification) {
           setHostingPrompt(error.hostingProviderVerification);
         }
@@ -319,6 +341,7 @@ export function DomainOnboardingSection({
     setBusyKey(`activate:${domain.host}`);
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       await activateDomain(domain.host);
       toast.success(`${domain.host} is now active.`);
@@ -326,6 +349,7 @@ export function DomainOnboardingSection({
     } catch (error) {
       if (error instanceof DomainOnboardingError) {
         setFeedback(error.message);
+
         if (error.hostingProviderVerification) {
           setHostingPrompt(error.hostingProviderVerification);
         }
@@ -342,6 +366,7 @@ export function DomainOnboardingSection({
     setBusyKey(`restart:${attempt.id}`);
     setFeedback(null);
     setHostingPrompt(null);
+
     try {
       await addDomainVerification({
         host: attempt.host,
@@ -364,10 +389,12 @@ export function DomainOnboardingSection({
   }
 
   const data = query.data;
+
   const pendingAttempts =
     data?.attempts.filter(
       (item) => item.attempt_status === "pending" && !isAttemptExpired(item),
     ) ?? [];
+
   const expiredAttempts =
     data?.attempts.filter(
       (item) =>
@@ -555,6 +582,7 @@ export function DomainOnboardingSection({
             <CardContent className="flex flex-col gap-4">
               {pendingAttempts.map((attempt) => {
                 const supported = isWebsiteName(attempt);
+
                 return (
                   <div
                     key={attempt.id}

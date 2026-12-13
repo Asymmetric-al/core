@@ -9,11 +9,13 @@ export function answerReadsAsSent(error: unknown): boolean {
   if (error === null || error === undefined) {
     return true;
   }
+
   if (typeof error !== "object") {
     return false;
   }
 
   const { status, code } = error as { status?: unknown; code?: unknown };
+
   return (
     status === 429 ||
     (typeof code === "string" && KNOWN_ADDRESS_CODES.has(code))

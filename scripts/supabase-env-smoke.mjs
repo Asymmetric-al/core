@@ -15,12 +15,16 @@ import { resolve } from "node:path";
 config({ path: resolve(process.cwd(), ".env.local") });
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/+$/, "");
+
 const anon =
   process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
   process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+
 const service = process.env.SUPABASE_SERVICE_ROLE_KEY;
+
 const smokeEmail =
   process.env.AUTH_SMOKE_EMAIL || process.env.DEMO_ADMIN_EMAIL || "";
+
 const smokePassword =
   process.env.AUTH_SMOKE_PASSWORD || process.env.DEMO_PASSWORD || "";
 
@@ -30,6 +34,7 @@ function fail(msg) {
 }
 
 if (!url) fail("NEXT_PUBLIC_SUPABASE_URL is missing in .env.local");
+
 if (!anon) {
   fail(
     "Missing NEXT_PUBLIC_SUPABASE_ANON_KEY (or NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY) in .env.local",
@@ -45,14 +50,17 @@ if (service) {
   const admin = createClient(url, service, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
+
   const { error, count } = await admin
     .from("campaigns")
     .select("id", { count: "exact", head: true });
+
   if (error) {
     fail(
       `PostgREST / service role DB check failed: ${error.message} (code ${error.code ?? "n/a"})`,
     );
   }
+
   console.log(
     `OK: database (PostgREST) — campaigns head count=${count ?? "unknown"}`,
   );
@@ -62,8 +70,10 @@ if (service) {
     .from("campaigns")
     .select("id")
     .limit(1);
+
   const denied =
     error?.code === "42501" || /permission denied/i.test(error?.message ?? "");
+
   if (!denied) {
     fail(
       error
@@ -73,6 +83,7 @@ if (service) {
           : "anon can query campaigns (0 rows) instead of 42501 permission denied; apply #2312's migration",
     );
   }
+
   console.log(
     "OK: database (PostgREST) — anon is denied campaigns (expected after #2312)",
   );
@@ -85,11 +96,14 @@ const healthRes = await fetch(`${url}/auth/v1/health`, {
     Authorization: `Bearer ${anon}`,
   },
 });
+
 if (!healthRes.ok) {
   const body = await healthRes.text();
   fail(`Auth health check HTTP ${healthRes.status}: ${body.slice(0, 200)}`);
 }
+
 const healthJson = await healthRes.json().catch(() => ({}));
+
 console.log(
   `OK: Supabase Auth (GoTrue) — health name=${healthJson.name ?? "unknown"} version=${healthJson.version ?? "n/a"}`,
 );
@@ -100,6 +114,7 @@ if (smokeEmail && smokePassword) {
     email: smokeEmail,
     password: smokePassword,
   });
+
   if (error) {
     console.warn(
       `WARN: password sign-in failed for ${smokeEmail}: ${error.message}. ` +

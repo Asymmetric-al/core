@@ -40,6 +40,7 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
   React.useEffect(() => {
     const layer = layerRef.current;
     const canvas = canvasRef.current;
+
     if (!layer || !canvas) return;
     const motionQuery = window.matchMedia(REDUCED_MOTION_QUERY);
     const ultrawideQuery = window.matchMedia(ULTRAWIDE_QUERY);
@@ -69,11 +70,14 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
       import("./sign-in-shader")
         .then(({ createShader, resolveCssColorHex }) => {
           owner.signal.throwIfAborted();
+
           const background = resolveCssColorHex(
             getComputedStyle(layerElement).backgroundColor,
           );
+
           if (!background)
             throw new Error("The backdrop colour is unreadable.");
+
           return createShader(canvasElement, {
             theme: document.documentElement.classList.contains("dark")
               ? "dark"
@@ -98,6 +102,7 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
 
     function holdStill() {
       const owner = controller;
+
       if (!owner) return;
       controller = null;
       owner.abort();
@@ -107,14 +112,17 @@ export function SignInBackdrop({ stills, children }: SignInBackdropProps) {
     function onUltrawideChange() {
       if (!ultrawideQuery.matches) {
         if (layer && canvas) start(layer, canvas);
+
         return;
       }
+
       holdStill();
     }
 
     start(layer, canvas);
     motionQuery.addEventListener("change", onMotionPreferenceChange);
     ultrawideQuery.addEventListener("change", onUltrawideChange);
+
     return () => {
       motionQuery.removeEventListener("change", onMotionPreferenceChange);
       ultrawideQuery.removeEventListener("change", onUltrawideChange);

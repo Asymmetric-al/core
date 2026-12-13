@@ -37,10 +37,12 @@ vi.mock("@asym/database/hooks", () => ({
   }),
   useMissionaryPortalSnapshot: () => ({ data: undefined }),
 }));
+
 vi.mock("@asym/lib/hooks", () => ({
   useAuth: () => ({ profile: { id: "retry-missionary" }, loading: false }),
   useMediaQuery: (query: string) => window.matchMedia(query).matches,
 }));
+
 vi.mock("@asym/database/query-keys", () => ({
   invalidateSupabaseTableQuery: fixture.invalidate,
 }));
@@ -86,12 +88,14 @@ beforeEach(() => {
     dispatchEvent: () => false,
   }));
 });
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
 const client = new QueryClient();
+
 const page = () => (
   <QueryClientProvider client={client}>
     <DonorsPageViewProvider>
@@ -113,6 +117,7 @@ function startRetry() {
   expect(document.activeElement).toBe(button);
   expect(button.getAttribute("aria-disabled")).toBe("true");
   expect(screen.queryByLabelText("Loading partners")).toBeNull();
+
   return { view, button };
 }
 

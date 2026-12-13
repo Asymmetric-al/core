@@ -18,6 +18,7 @@ vi.mock("@asym/database/supabase/server", () => ({
   createAnonymousClient: () => ({
     rpc: async (fn: string, args: { p_host: string }) => {
       request.lookups.push(`${fn}:${args.p_host}`);
+
       return { data: request.rows, error: null };
     },
   }),
@@ -37,6 +38,7 @@ async function markup(
   component: () => Promise<React.ReactElement | null>,
 ): Promise<string> {
   const element = await component();
+
   return element ? renderToStaticMarkup(element) : "";
 }
 

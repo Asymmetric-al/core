@@ -40,8 +40,11 @@ interface TaxIdSessionClient {
 
 function mapStatus(code: string | undefined): number {
   if (code === "42501") return 403;
+
   if (code === "P0002") return 404;
+
   if (code === "22023" || code === "22P02") return 400;
+
   if (
     code === "40001" ||
     code === "23505" ||
@@ -49,6 +52,7 @@ function mapStatus(code: string | undefined): number {
     code === "55000"
   )
     return 409;
+
   return 500;
 }
 
@@ -57,6 +61,7 @@ export const PATCH = withOperation(
     try {
       const rawBody = await ensureJsonBody(request);
       const parsed = taxIdBodySchema.safeParse(rawBody);
+
       if (!parsed.success) {
         return NextResponse.json(
           {
@@ -68,6 +73,7 @@ export const PATCH = withOperation(
       }
 
       const session = sessionClient as unknown as TaxIdSessionClient;
+
       const { data, error } = await session.rpc("set_legal_entity_tax_id", {
         p_tenant_id: auth.tenantId,
         p_legal_entity_id: parsed.data.legalEntityId,
@@ -77,8 +83,10 @@ export const PATCH = withOperation(
 
       if (error) {
         const staffRefusal = databaseStaffRefusal(error);
+
         if (staffRefusal) return staffRefusal;
         const status = mapStatus(error.code);
+
         return NextResponse.json(
           {
             error:

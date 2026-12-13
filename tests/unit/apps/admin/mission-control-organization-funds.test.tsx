@@ -167,12 +167,15 @@ describe("AL-2681 WP8d PR 2: Mod+K organization funds", () => {
         onNavigate={navigate}
       />,
     );
+
     fireEvent.click(
       view.getAllByRole("button", { name: "Open Mission Control search" })[0]!,
     );
+
     const input = await view.findByRole("combobox", {
       name: "Search Mission Control pages",
     });
+
     return { view, input, navigate };
   }
 

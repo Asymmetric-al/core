@@ -45,9 +45,11 @@ vi.mock("@asym/database/hooks", () => ({
   postImages: () => [],
   postTitle: () => "",
 }));
+
 vi.mock("@asym/lib/view-transitions", () => ({
   useWithinViewTransitionRouteLayer: () => true,
 }));
+
 vi.mock("next/link", () => ({
   default: ({
     children,
@@ -96,6 +98,7 @@ it("tightens the page's vertical gaps on phones only", () => {
   const page = screen
     .getByRole("heading", { level: 1 })
     .closest(".flex-col.gap-4");
+
   expect(page).not.toBeNull();
   expect(page!.classList.contains("sm:gap-6")).toBe(true);
 });

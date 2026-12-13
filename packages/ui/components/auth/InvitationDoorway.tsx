@@ -86,6 +86,7 @@ export function InvitationDoorway({
     fragments.read,
     fragments.read,
   );
+
   const checkedHash = fragment !== null;
   const verifier = fragment?.verifier;
 
@@ -118,12 +119,15 @@ export function InvitationDoorway({
           setErrorMessage(
             "Sign in with the invited email address, then reopen your full invitation link to accept.",
           );
+
           return;
         }
+
         setErrorMessage(
           payload.error?.trim() ||
             "Invitation is invalid or no longer available.",
         );
+
         return;
       }
 
@@ -132,6 +136,7 @@ export function InvitationDoorway({
         (!isServeUnderPathsEnabled() && payload.tenant_id
           ? `/${payload.tenant_id}`
           : "/");
+
       if (onNavigate) {
         onNavigate(destination);
       } else {

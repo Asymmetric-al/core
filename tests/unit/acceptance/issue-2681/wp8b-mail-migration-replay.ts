@@ -13,37 +13,50 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
   if (!isLoopbackDatabaseUrl(adminUrl))
     throw new Error("A local database is required for mail migration replay");
   const directory = path.resolve("supabase/migrations");
+
   const files = readdirSync(directory)
     .filter((file) => /^\d{14}_.+\.sql$/.test(file))
     .sort();
+
   const foundation = files.indexOf("20260214090000_foundation_1_schema.sql");
+
   const stop =
     stopBefore === undefined ? files.length : files.indexOf(stopBefore);
+
   if (foundation < 0 || stop <= foundation)
     throw new Error("Missing mail migration replay boundary");
   const url = new URL(adminUrl);
+
   const prefix = url.pathname
     .slice(1)
     .replace(/[^a-zA-Z0-9-]/g, "")
     .slice(0, 16);
+
   const name = `${prefix}-mail-${randomUUID()}`;
   url.pathname = "/" + name;
   const { connection, env } = psqlConnection(url.href);
+
   const run = (...args: string[]) => {
     const result = spawnSync(
       process.env.PSQL_BIN || "psql",
       [connection, "-Xq", "-v", "ON_ERROR_STOP=1", ...args],
       { encoding: "utf8", env },
     );
+
     if (result.error) throw result.error;
+
     if (result.status !== 0) throw new Error(result.stderr);
+
     return result.stderr;
   };
+
   const argsFor = (names: string[]) =>
     names.flatMap((file) => ["-f", path.join(directory, file)]);
+
   const admin = new pg.Client({ connectionString: adminUrl });
   await admin.connect();
   let created = false;
+
   const close = async () => {
     try {
       if (created) await admin.query(`DROP DATABASE "${name}"`);
@@ -51,6 +64,7 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
       await admin.end();
     }
   };
+
   try {
     await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
     created = true;
@@ -67,6 +81,7 @@ export async function openMailReplay(adminUrl: string, stopBefore?: string) {
       ...argsFor(files.slice(foundation, foundation + 1)),
     );
     run(...options, ...argsFor(files.slice(foundation + 1, stop)));
+
     return {
       url: url.href,
       apply: (file: string) => run(...argsFor([file])),

@@ -122,12 +122,15 @@ describe("Base UI overlay and display contracts", () => {
         <p>Growing conversation</p>
       </ScrollArea>,
     );
+
     const viewport = container.querySelector(
       '[data-slot="scroll-area-viewport"]',
     );
+
     const content = viewport?.querySelector(
       '[data-slot="scroll-area-content"]',
     );
+
     expect(content?.contains(screen.getByText("Growing conversation"))).toBe(
       true,
     );
@@ -177,6 +180,7 @@ describe("Base UI overlay and display contracts", () => {
         </Avatar>
       </>,
     );
+
     expect(
       container
         .querySelector('img[src="/decorative.png"]')

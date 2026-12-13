@@ -28,22 +28,28 @@ export const PAGE_FAMILY_OPTIONS = [
 
 function documentTenant(data: unknown, req: PayloadRequest) {
   const tenant = (data as { tenant?: unknown } | undefined)?.tenant;
+
   if (typeof tenant === "string" && tenant.length > 0) return tenant;
+
   return readEditingActor(req)?.tenantId ?? null;
 }
 
 export const sameTenantOptions: FilterOptions = ({ data, req }) => {
   const tenant = documentTenant(data, req);
+
   return tenant ? { tenant: { equals: tenant } } : false;
 };
 
 export const sameSitePageOptions: FilterOptions = ({ data, req }) => {
   const tenant = documentTenant(data, req);
   const site = idOf((data as { site?: unknown } | undefined)?.site);
+
   if (!tenant || !site) return false;
+
   const where: Where = {
     and: [{ tenant: { equals: tenant } }, { site: { equals: site } }],
   };
+
   return where;
 };
 

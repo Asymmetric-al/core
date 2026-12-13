@@ -28,6 +28,7 @@ export type {
 } from "../collections/admin-locations";
 
 export type LocationType = "missionary" | "project" | "custom" | "partner";
+
 export type LocationStatus = "draft" | "published";
 
 type LocationMutationPayload = {
@@ -60,9 +61,11 @@ export function useLocations() {
     () => true,
     () => false,
   );
+
   const query = useLiveQuery(() =>
     isHydrated ? adminLocationsCollection : null,
   );
+
   return {
     ...query,
     isLoading: query.isLoading || !query.isEnabled,

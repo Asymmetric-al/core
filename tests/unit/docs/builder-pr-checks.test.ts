@@ -5,28 +5,37 @@ import { describe, expect, it } from "vitest";
 
 const builderSurface =
   /(?:^|\/)(?:AGENTS|CLAUDE|GEMINI)\.md$|^(?:CONTRIBUTING\.md|README\.md|contribution-workflow\.md|cursor\.md|docs\/(?:ci\.md|ai\/(?:rules|skills|repo-groundtruth\.md)|guides\/|ops\/)|\.(?:agents|claude|cursor|codex|github)\/|scripts\/archon-factory\/pack\/|apps\/factory-console\/)/;
+
 const historical =
   /^docs\/ops\/(?:phase-(?:evidence|assessments|handoffs)|deployment-reports)\//;
+
 const chosenFiles = String.raw`\s+(?:--\s+)?(?!-)(?:<[^>\s]+>|[\w.@-]*\/\S*|\S+\.(?:test|spec)\.[cm]?[jt]sx?)`;
 const wholeSuiteRun = String.raw`\bbun run (?:test:unit:feedback|test:acceptance|check|(?:test:unit|test:e2e(?::strict)?)(?!${chosenFiles}))(?![\w:-])|(?<![\w./@-])(?:bunx )?vitest(?:\s+run)?(?!\s+run\b)(?![\w.:/-])(?!${chosenFiles})`;
 const fastOrOneStage = String.raw`(?:\s+--(?:full)?)*\s+--(?:fast(?![\w-])|only\s+\w)`;
 const fullPreflight = String.raw`\bbun\s+(?:run\s+)?ci:preflight(?![\w:-])(?!${fastOrOneStage})`;
 const wholeSuite = new RegExp(wholeSuiteRun);
 const wholeRunCommand = new RegExp(`${fullPreflight}|${wholeSuiteRun}`);
+
 const whole = new RegExp(
   String.raw`${fullPreflight}|${wholeSuiteRun}|\b(?:[Ff]ull (?:local )?(?:profile|preflight)|[Ww]hole (?:unit |acceptance )?suite)\b`,
 );
+
 const beforePrPhrase =
   /(before|prior to) (opening |submitting |marking )?((the|a|your|each|every) )?(PR|pull request|handback)|pre-PR|PR[- ]read(y|iness)|pull.request readiness|for (a |each )?pull request/;
+
 const beforePr = new RegExp(String.raw`\b(${beforePrPhrase.source})\b`, "i");
+
 const beforePrPrefilter = beforePrPhrase.source.replace(
   "pull.request",
   "pull.{1,4}request",
 );
+
 const leftToCiOrAnUnsharedMachine =
   /required CI|CI (?:runs|job)|(?:cutover|release|QA) operator|dedicated (?:release|QA) machine|machine you do not\s+share|\b(?:do not|never) (?:run|use)\b/i;
+
 const fullProfileDirective =
   /\brun (?:full typecheck|`bun run ci:preflight -- --full`)|\buse `bun run ci:preflight -- --full` for full QA/i;
+
 const localItem = /^[-*+] _(?:Debug locally|Coverage note):_/;
 const markdownBlockStart = /^(?:(?:[-*+]|\d+[.)]|#{1,6})(?:\s|$)|\|)/;
 
@@ -36,9 +45,11 @@ function unscopedWholeSuiteRuns(contents: string) {
   let fenced = "";
   let introduction = "";
   let comment = "";
+
   for (const [index, line] of lines.entries()) {
     const prior = lines[index - 1] ?? "";
     const marker = /^(?:`{3,}|~{3,})/.exec(line)?.[0] ?? "";
+
     if (
       marker &&
       (!fenced ||
@@ -47,12 +58,14 @@ function unscopedWholeSuiteRuns(contents: string) {
           marker.length >= fenced.length))
     ) {
       fenced = fenced ? "" : marker;
+
       if (!fenced) introduction = "";
       comment = "";
     } else if (fenced && (!line || line.startsWith("#"))) {
       comment = line && `${comment} ${line}`;
     } else if (fenced || /^`[^`]+`$/.test(line)) {
       const context = `${introduction} ${comment} ${line}`;
+
       if (
         wholeRunCommand.test(line) &&
         !leftToCiOrAnUnsharedMachine.test(context)
@@ -63,16 +76,20 @@ function unscopedWholeSuiteRuns(contents: string) {
       introduction = line;
       const next = lines[index + 1] ?? "";
       const nearby = `${markdownBlockStart.test(line) ? "" : prior} ${line} ${markdownBlockStart.test(next) ? "" : next}`;
+
       const directed = [...line.matchAll(/`([^`]+)`/g)].some((span) => {
         const before =
           line.slice(0, span.index).replace(/`[^`]*`/g, "") || prior;
+
         const toolName = /^(?:bunx )?vitest$/.test(span[1] ?? "");
+
         return (
           wholeSuite.test(span[1] ?? "") &&
           (localItem.test(line) ||
             (toolName ? /\brun\b/i : /\b(?:run|use)\b/i).test(before))
         );
       });
+
       if (
         (directed || fullProfileDirective.test(line)) &&
         !leftToCiOrAnUnsharedMachine.test(nearby)
@@ -80,6 +97,7 @@ function unscopedWholeSuiteRuns(contents: string) {
         hits.push(index + 1);
     }
   }
+
   return hits;
 }
 
@@ -87,21 +105,27 @@ function violations(contents: string) {
   let heading = "";
   let preceding = "";
   const hits: number[] = [];
+
   for (const [index, line] of contents.split("\n").entries()) {
     if (/^#{1,6} /.test(line)) {
       heading = line;
       preceding = "";
     }
+
     if (!line.trim() || /^\s*```/.test(line)) continue;
+
     const directs =
       beforePr.test(line) || beforePr.test(heading) || beforePr.test(preceding);
+
     const exempt =
       /\b(?:no whole suite|none a whole suite|not a local full profile|a test runs it|never|do not|not a step|not required|only (?:on|for)|CI runs|runs in CI|production push|factory publish)\b/i.test(
         line,
       );
+
     if (directs && whole.test(line) && !exempt) hits.push(index + 1);
     preceding = line;
   }
+
   return hits;
 }
 
@@ -130,7 +154,9 @@ describe("local checks before a pull request", () => {
       ["grep", "-lziEw", "--untracked", "-e", beforePrPrefilter],
       { encoding: "utf8" },
     );
+
     expect([0, 1], grep.stderr).toContain(grep.status);
+
     const failures = grep.stdout
       .split("\0")
       .filter(
@@ -142,6 +168,7 @@ describe("local checks before a pull request", () => {
       .flatMap((file) =>
         violations(readFileSync(file, "utf8")).map((line) => `${file}:${line}`),
       );
+
     expect(failures).toEqual([]);
   });
 
@@ -208,11 +235,13 @@ describe("local checks before a pull request", () => {
       "docs/ai/skills/vitest/SKILL.md",
       "docs/ci.md",
     ];
+
     const failures = files.flatMap((file) =>
       unscopedWholeSuiteRuns(readFileSync(file, "utf8")).map(
         (line) => `${file}:${line}`,
       ),
     );
+
     expect(failures).toEqual([]);
   });
 
@@ -221,6 +250,7 @@ describe("local checks before a pull request", () => {
       ".cursor/commands/5-ship-working-tree.md",
       "utf8",
     );
+
     expect(ship).not.toMatch(
       /the selected preflight|Proceed anyway|Draft by default|git rebase origin/i,
     );
@@ -232,6 +262,7 @@ describe("local checks before a pull request", () => {
     expect(readFileSync(".codex/agents/bezalel.toml", "utf8")).toContain(
       "docs/ci.md",
     );
+
     for (const file of [
       "docs/ci.md",
       "docs/guides/development/contributing.md",
@@ -240,14 +271,17 @@ describe("local checks before a pull request", () => {
         "tests/e2e/support-hub.smoke.spec.ts --project=chromium --workers=1",
       );
     }
+
     const active =
       "openspec/changes/size-local-checks-and-reviews-by-risk/specs/change-verification-workflow/spec.md";
+
     const spec = readFileSync(
       existsSync(active)
         ? active
         : "openspec/specs/change-verification-workflow/spec.md",
       "utf8",
     );
+
     expect(spec).not.toContain("the only file changed is");
   });
 

@@ -53,6 +53,7 @@ const DELIVERY_TONES: Partial<
 function emailMessageChrome(message: SupportMessage) {
   const isOutbound = message.direction === "outbound";
   const isDraft = message.deliveryState === "draft";
+
   const isStoredOnly =
     isOutbound &&
     (message.deliveryState === "stored" || message.deliveryState === "queued");
@@ -245,11 +246,14 @@ function InboundAttachmentState({
   onRetryRequested: () => void;
 }) {
   const retryLabelId = useId();
+
   const [retryState, setRetryState] = useState<
     "idle" | "requesting" | "requested" | "error"
   >("idle");
+
   const status =
     message.inboundAttachmentStatus as keyof typeof INBOUND_ATTACHMENT_TONES;
+
   const config = INBOUND_ATTACHMENT_TONES[status];
 
   if (!config) return null;
@@ -257,6 +261,7 @@ function InboundAttachmentState({
   const requestRetry = async (event: MouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget;
     setRetryState("requesting");
+
     try {
       const response = await ownApiFetch(
         "/api/admin/support-hub/inbound/retry",
@@ -269,6 +274,7 @@ function InboundAttachmentState({
           }),
         },
       );
+
       // A successful request removes Retry, so focus moves off it first.
       if (response.ok && document.activeElement === button) onRetryRequested();
       setRetryState(response.ok ? "requested" : "error");
@@ -309,8 +315,11 @@ function InboundAttachmentState({
 
 function renderableBody(message: SupportMessage): string {
   const html = message.body.html?.trim();
+
   if (html) return html;
   const text = message.body.text?.trim();
+
   if (text) return text;
+
   return "";
 }

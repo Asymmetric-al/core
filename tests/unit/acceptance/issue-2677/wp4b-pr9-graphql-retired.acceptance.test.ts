@@ -13,6 +13,7 @@ import {
 const Allowlist = z.object({
   entries: z.array(z.object({ file: z.string() })),
 });
+
 const Manifest = z.object({
   name: z.string().optional(),
   dependencies: z.record(z.string(), z.string()).optional(),
@@ -20,6 +21,7 @@ const Manifest = z.object({
   peerDependencies: z.record(z.string(), z.string()).optional(),
   optionalDependencies: z.record(z.string(), z.string()).optional(),
 });
+
 const ApiManifest = z.object({ exports: z.record(z.string(), z.unknown()) });
 
 const readJson = <T>(file: string, schema: z.ZodType<T>): T =>
@@ -30,6 +32,7 @@ const PACKAGE_NAME = "@asym/graphql";
 const HANDLER = "packages/graphql/handler.ts";
 const NAMES_PACKAGE = /packages\/graphql\b|@asym\/graphql\b/;
 const NAMES_ROUTE = /(?<!web-studio)\/api\/graphql\b/;
+
 const SAYS_RETIRED =
   /\b(?:retired|retires|retire|deleted|deletes|removed|removes)\b/i;
 
@@ -60,7 +63,9 @@ function tracked(...specs: string[]): string[] {
     encoding: "utf8",
     maxBuffer: 256 * 1024 * 1024,
   });
+
   expect(result.status, result.stderr).toBe(0);
+
   return result.stdout.split("\0").filter(Boolean);
 }
 
@@ -72,12 +77,15 @@ function grepLines(...specs: string[]): { file: string; line: string }[] {
     ["grep", "-n", "-I", "-P", "-e", NAMES_EITHER, "--", ...specs],
     { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
   );
+
   expect([0, 1], result.stderr).toContain(result.status);
+
   return result.stdout
     .split("\n")
     .filter(Boolean)
     .map((row) => {
       const [file, number, ...rest] = row.split(":");
+
       return { file: `${file}:${number}`, line: rest.join(":") };
     });
 }
@@ -86,20 +94,25 @@ function routePath(file: string): string | null {
   const match = /^apps\/[^/]+\/(?:src\/)?app\/(.+)\/route\.[cm]?[jt]sx?$/.exec(
     file,
   );
+
   if (!match) return null;
   const segments = match[1]!.split("/");
+
   if (segments.some((segment) => segment.startsWith("_"))) return null;
+
   return segments
     .filter((segment) => !/^\(.*\)$/.test(segment) && !segment.startsWith("@"))
     .join("/");
 }
 
 const AT_OR_UNDER_GRAPHQL = /^api\/graphql(?:\/|$)/i;
+
 const PAGES_API_AT_OR_UNDER_GRAPHQL =
   /^apps\/[^/]+\/(?:src\/)?pages\/api\/graphql(?:\/.+)?\.[cm]?[jt]sx?$/i;
 
 function answersGraphql(file: string): boolean {
   const route = routePath(file);
+
   return route === null
     ? PAGES_API_AT_OR_UNDER_GRAPHQL.test(file)
     : AT_OR_UNDER_GRAPHQL.test(route);
@@ -125,6 +138,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       "apps/donor/pages/api/graphql/[...x].ts",
       "apps/donor/src/pages/api/graphql/v2/index.mjs",
     ];
+
     const elsewhere = [
       "apps/donor/app/api/[...slug]/route.ts",
       "apps/admin/app/api/web-studio/graphql/route.ts",
@@ -133,6 +147,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       "apps/donor/app/api/graphql/schema.ts",
       "apps/donor/pages/api/graphql-schema.ts",
     ];
+
     expect(answering.filter((file) => !answersGraphql(file))).toEqual([]);
     expect(elsewhere.filter(answersGraphql)).toEqual([]);
   });
@@ -140,9 +155,11 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
   it("the donor app's /api catch-all, where /api/graphql now falls, answers not found for every method", async () => {
     const route: Record<string, unknown> =
       await import("../../../../apps/donor/app/api/[...slug]/route");
+
     expect(Object.keys(route).sort()).toEqual(
       ["DELETE", "GET", "HEAD", "OPTIONS", "PATCH", "POST", "PUT"].sort(),
     );
+
     for (const [method, handler] of Object.entries(route))
       expect(handler, method).toBe(frontNotFound);
   });
@@ -155,7 +172,9 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       "apps/*/proxy.ts",
       "apps/*/middleware.ts",
     );
+
     expect(configs.length).toBeGreaterThan(2);
+
     for (const file of configs)
       expect(readFileSync(file, "utf8"), file).not.toMatch(NAMES_ROUTE);
   });
@@ -177,16 +196,20 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
 
   it("the workspace package is gone and no workspace manifest, nor the lockfile, names it", () => {
     expect(tracked(PACKAGE_DIR)).toEqual([]);
+
     const manifests = tracked(
       "package.json",
       "apps/*/package.json",
       "packages/*/package.json",
       "tooling/*/package.json",
     );
+
     expect(manifests.length).toBeGreaterThan(10);
+
     for (const file of manifests) {
       const manifest = readJson(file, Manifest);
       expect(manifest.name, file).not.toBe(PACKAGE_NAME);
+
       for (const field of [
         "dependencies",
         "devDependencies",
@@ -199,6 +222,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
         ).not.toContain(PACKAGE_NAME);
       }
     }
+
     const lock = readFileSync("bun.lock", "utf8");
     expect(lock).not.toContain(`"${PACKAGE_NAME}"`);
     expect(lock).not.toContain(`"${PACKAGE_DIR}"`);
@@ -208,6 +232,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     expect(
       tracked("apps", "packages", "scripts", "tooling", ".github").length,
     ).toBeGreaterThan(1000);
+
     const naming = grepLines(
       "apps",
       "packages",
@@ -228,6 +253,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       ":!**/README*",
       ":!supabase/migrations/**",
     ).map(({ file }) => file);
+
     expect(naming).toEqual([]);
   });
 
@@ -235,7 +261,9 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
     const docs = tracked("*.md", "*.mdx").filter(
       (file) => !DATED_RECORDS.some((pattern) => pattern.test(file)),
     );
+
     expect(docs.length).toBeGreaterThan(500);
+
     const live = grepLines("*.md", "*.mdx")
       .filter(
         ({ file }) =>
@@ -247,6 +275,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
           !SAYS_RETIRED.test(line),
       )
       .map(({ file }) => file);
+
     expect(live).toEqual([]);
   });
 
@@ -255,6 +284,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       "docs/adr/0120-graphql-gift-engagement-command-adapters.md",
       "utf8",
     );
+
     expect(adr).toContain("**Status:** Accepted");
     expect(adr).toMatch(/## Amendment[^\n]*\n[\s\S]*retired[\s\S]*D-07/i);
     expect(adr).toMatch(/AL-2677/);
@@ -282,9 +312,12 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
         ["grep", "-n", "-I", "-P", "-e", pattern, "--", ...specs],
         { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 },
       );
+
       expect([0, 1], result.stderr).toContain(result.status);
+
       return result.stdout.split("\n").filter(Boolean);
     };
+
     expect(
       grep(
         String.raw`\b(?:applyMinistryUpdateReaction|addMinistryUpdateComment|DONATION_WITH_PARTIES_SELECT|SUPPORTER_DONATION_SELECT)\b|posts/ministry-update-(?:reaction|comment)\b`,
@@ -304,6 +337,7 @@ describe("AL-2677 WP4b PR 9: the donor GraphQL endpoint is retired on D-07's def
       "docs/adr/0120-graphql-gift-engagement-command-adapters.md",
       "utf8",
     );
+
     const amendment = adr.slice(adr.indexOf("## Amendments"));
     expect(amendment).toMatch(/engagement command modules are deleted/i);
     expect(amendment).not.toMatch(/stay, uncalled|left to a follow-up/i);

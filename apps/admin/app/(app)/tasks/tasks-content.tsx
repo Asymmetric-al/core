@@ -19,6 +19,7 @@ import { FollowUpsGrid } from "./follow-ups-grid";
 export function TasksPageContent() {
   const query = useMissionControlNeedsAttention();
   const items = query.data?.items ?? [];
+
   return (
     <PageShell
       title="Tasks"

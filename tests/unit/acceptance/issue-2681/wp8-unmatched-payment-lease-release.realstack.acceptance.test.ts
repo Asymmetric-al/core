@@ -32,6 +32,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function fullEventRow(eventId: string) {
       await role(db, null);
+
       return (
         await db.query<{
           processing_status: string;
@@ -71,6 +72,7 @@ describe.skipIf(!ADMIN_URL)(
 
     async function accountLease(side: Side) {
       await role(db, null);
+
       return (
         await db.query<{
           sync_lease_event_id: string | null;
@@ -88,18 +90,22 @@ describe.skipIf(!ADMIN_URL)(
 
     async function duePaymentEventIds(limit = 100) {
       await role(db, "service_role");
+
       const rows = (
         await db.query<{ kind: string; id: string }>(
           "SELECT kind, id FROM public.money_due_work($1) WHERE kind = 'payment_event'",
           [limit],
         )
       ).rows;
+
       await role(db, null);
+
       return rows.map((r) => r.id);
     }
 
     async function paymentEventCases(tenantId: string) {
       await role(db, null);
+
       return (
         await db.query<{
           id: string;
@@ -144,6 +150,7 @@ describe.skipIf(!ADMIN_URL)(
           amount: 4200,
           metadata: {},
         });
+
         await role(db, null);
         await db.query(
           "UPDATE public.stripe_connect_events SET max_attempts = 2 WHERE id = $1",
@@ -161,6 +168,7 @@ describe.skipIf(!ADMIN_URL)(
           amount: 5500,
           metadata: {},
         });
+
         expect(await claimEvent(db, evtOtherTenant.id)).toMatchObject({
           claimed: true,
           outcome: "claimed",
@@ -239,11 +247,13 @@ describe.skipIf(!ADMIN_URL)(
     it("remains re-claimable through money_due_work after next_attempt_at elapses and parks into payment_event_cases and mission_control_tasks at max_attempts", () =>
       inTx(db, async () => {
         const fx = await seedTwoTenants(db);
+
         const evtUnmatched = await storeEvent(db, fx.A, {
           pi: paymentIntent(),
           amount: 4200,
           metadata: {},
         });
+
         await role(db, null);
         await db.query(
           "UPDATE public.stripe_connect_events SET max_attempts = 2 WHERE id = $1",
@@ -316,6 +326,7 @@ describe.skipIf(!ADMIN_URL)(
         const fx = await seedTwoTenants(db);
         const intake = await lineIntake(db, fx.A);
         const pi = paymentIntent();
+
         const evtEarly = await storeEvent(db, fx.A, {
           pi,
           amount: intake.amount,

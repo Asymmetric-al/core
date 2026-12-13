@@ -40,6 +40,7 @@ const POLICY =
 
 function report(body: unknown, type = "application/csp-report") {
   const text = typeof body === "string" ? body : JSON.stringify(body);
+
   return new Request("https://give.example.org/api/csp-report", {
     method: "POST",
     headers: { "content-type": type },
@@ -111,6 +112,7 @@ describe("the policy report route answers with no body and writes one bounded li
     expect(lines()).toEqual([
       "[csp-report] donor img-src https://cdn.example.com:8443",
     ]);
+
     for (const leak of [
       "secret",
       "ann",
@@ -125,6 +127,7 @@ describe("the policy report route answers with no body and writes one bounded li
     ]) {
       expect(lines()[0], leak).not.toContain(leak);
     }
+
     expect(log).not.toHaveBeenCalled();
     expect(error).not.toHaveBeenCalled();
   });
@@ -156,9 +159,11 @@ describe("the policy report route answers with no body and writes one bounded li
 
   it("names an unknown directive or value by a fixed word, so a hostile report cannot grow the line", async () => {
     const huge = `https://${"a".repeat(60)}.${"b".repeat(60)}.example.com/x`;
+
     const entries = Array.from({ length: 40 }, (_, index) =>
       violation(`evil-${index}<script>${"x".repeat(200)}`, huge),
     );
+
     await expectNoBody(
       await createPolicyReportHandler("missionary")(
         report(entries, "application/reports+json"),
@@ -175,6 +180,7 @@ describe("the policy report route answers with no body and writes one bounded li
       ),
     );
     expect(lines()[1]).toBe("[csp-report] missionary frame-src unknown");
+
     const longest = [
       "script-src-elem",
       "style-src-attr",
@@ -187,6 +193,7 @@ describe("the policy report route answers with no body and writes one bounded li
         `https://${String(index).repeat(63)}.${"c".repeat(16)}.example.com/`,
       ),
     );
+
     await createPolicyReportHandler("missionary")(
       report(longest, "application/reports+json"),
     );
@@ -196,12 +203,14 @@ describe("the policy report route answers with no body and writes one bounded li
   it("refuses a body over the fixed size without reading it, and one that streams past it", async () => {
     expect(POLICY_REPORT_MAX_BYTES).toBe(64 * 1024);
     let pulled = 0;
+
     const unread = new ReadableStream<Uint8Array>({
       pull(controller) {
         pulled += 1;
         controller.enqueue(new Uint8Array(1024));
       },
     });
+
     const declared = new Request("https://give.example.org/api/csp-report", {
       method: "POST",
       headers: {
@@ -211,10 +220,12 @@ describe("the policy report route answers with no body and writes one bounded li
       body: unread,
       duplex: "half",
     } as RequestInit);
+
     await expectNoBody(await createPolicyReportHandler("donor")(declared), 413);
     expect(pulled).toBeLessThanOrEqual(1);
 
     let cancelled = false;
+
     const endless = new ReadableStream<Uint8Array>({
       pull(controller) {
         controller.enqueue(new TextEncoder().encode(" ".repeat(4096)));
@@ -223,22 +234,26 @@ describe("the policy report route answers with no body and writes one bounded li
         cancelled = true;
       },
     });
+
     const streamed = new Request("https://give.example.org/api/csp-report", {
       method: "POST",
       headers: { "content-type": "application/csp-report" },
       body: endless,
       duplex: "half",
     } as RequestInit);
+
     await expectNoBody(await createPolicyReportHandler("donor")(streamed), 413);
     expect(cancelled).toBe(true);
 
     const full = JSON.stringify(
       legacy({ "effective-directive": "img-src", "blocked-uri": "data" }),
     );
+
     const padded = full.replace(
       '"referrer":',
       `"padding":"${"p".repeat(POLICY_REPORT_MAX_BYTES - full.length - 13)}","referrer":`,
     );
+
     expect(new TextEncoder().encode(padded).byteLength).toBe(
       POLICY_REPORT_MAX_BYTES,
     );
@@ -254,6 +269,7 @@ describe("the policy report route answers with no body and writes one bounded li
       "effective-directive": "img-src",
       "blocked-uri": "https://cdn.example.com/x.png",
     });
+
     for (const type of [
       "application/json",
       "text/plain",
@@ -265,6 +281,7 @@ describe("the policy report route answers with no body and writes one bounded li
         415,
       );
     }
+
     await expectNoBody(
       await createPolicyReportHandler("donor")(
         report(body, "Application/CSP-Report; charset=utf-8"),
@@ -290,6 +307,7 @@ describe("the policy report route answers with no body and writes one bounded li
         400,
       );
     }
+
     await expectNoBody(
       await createPolicyReportHandler("donor")(
         report(
@@ -307,9 +325,11 @@ describe("the policy report route answers with no body and writes one bounded li
       path.join(ROOT, "packages/api/src/security/policy-report.ts"),
       "utf8",
     );
+
     const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map(
       (match) => match[1],
     );
+
     expect(imports.sort()).toEqual([
       "@asym/auth/policy-report",
       "@asym/auth/request-headers",

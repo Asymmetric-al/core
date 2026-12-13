@@ -31,10 +31,12 @@ function mockForeverTruncatedDomainListing(
 ) {
   fetchSpy.mockImplementation(async (input) => {
     const url = String(input);
+
     if (url.includes("/domains?") && !url.includes("/domains/d_")) {
       const afterMatch = /[?&]after=d_(\d+)/.exec(url);
       const page = afterMatch ? Number(afterMatch[1]) + 1 : 0;
       const seeded = seededPages[page];
+
       return jsonResponse({
         object: "list",
         data: [
@@ -47,10 +49,12 @@ function mockForeverTruncatedDomainListing(
         has_more: true,
       });
     }
+
     if (/\/domains\/d_\d+$/.test(url)) {
       const id = url.split("/").at(-1) ?? "d_0";
       const page = Number(id.slice(2));
       const seeded = seededPages[page];
+
       return jsonResponse({
         id,
         name: seeded?.name ?? "page.com",
@@ -58,9 +62,11 @@ function mockForeverTruncatedDomainListing(
         records: [],
       });
     }
+
     if (url.includes("/api-keys")) {
       return jsonResponse({ data: [] });
     }
+
     throw new Error(`Unexpected fetch ${url}`);
   });
 }
@@ -96,9 +102,11 @@ describe("@asym/email resend service", () => {
     expect(result.success).toBe(true);
     expect(result.messageId).toBe("msg_123");
     const fetchOptions = fetchSpy.mock.calls[0]?.[1];
+
     const headers = new Headers(
       (fetchOptions as RequestInit | undefined)?.headers,
     );
+
     expect(
       headers.get("idempotency-key") ?? headers.get("Idempotency-Key"),
     ).toBe("tenant-1/test-1");
@@ -236,6 +244,7 @@ describe("@asym/email resend service", () => {
     });
 
     expect(result.success).toBe(true);
+
     const requestBody = JSON.parse(
       String((fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined)?.body),
     ) as Record<string, unknown>;
@@ -280,6 +289,7 @@ describe("@asym/email resend service", () => {
     const requestBody = JSON.parse(String(fetchOptions?.body)) as {
       tags?: Array<{ name: string; value: string }>;
     };
+
     expect(requestBody.tags).toEqual([
       { name: "email_type", value: "connection_test" },
       { name: "source", value: "admin_integration" },
@@ -591,6 +601,7 @@ describe("@asym/email resend service", () => {
       );
 
     const email = await getReceivedEmail("re_test_key", "email_1");
+
     const attachments = await listReceivedEmailAttachments(
       "re_test_key",
       "email_1",
@@ -708,6 +719,7 @@ describe("@asym/email resend service", () => {
     const requestBody = JSON.parse(
       String((fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined)?.body),
     ) as { from?: string; to?: string[]; reply_to?: string | string[] };
+
     const groups = (value: unknown) => String(value).match(/<[^<>]*>/g) ?? [];
 
     expect(requestBody.to).toEqual([
@@ -791,9 +803,11 @@ describe("@asym/email resend service", () => {
     });
 
     expect(trimmed.success).toBe(true);
+
     const headers = new Headers(
       (fetchSpy.mock.calls[0]?.[1] as RequestInit | undefined)?.headers,
     );
+
     expect(
       headers.get("idempotency-key") ?? headers.get("Idempotency-Key"),
     ).toBe("tenant-1/test-1");
@@ -805,6 +819,7 @@ describe("@asym/email resend service", () => {
       html: "<p>Hello</p>",
       idempotencyKey: "   ",
     });
+
     expect(emptyAfterTrim.success).toBe(false);
     expect(emptyAfterTrim.errors?.[0]?.message).toContain(
       "idempotencyKey is required",
@@ -817,6 +832,7 @@ describe("@asym/email resend service", () => {
       html: "<p>Hello</p>",
       idempotencyKey: `  ${"a".repeat(257)}  `,
     });
+
     expect(oversized.success).toBe(false);
     expect(oversized.errors?.[0]?.message).toContain("256 characters or fewer");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
@@ -851,17 +867,20 @@ describe("@asym/email resend service", () => {
     vi.spyOn(AbortSignal, "timeout").mockImplementation(() => {
       const controller = new AbortController();
       controller.abort();
+
       return controller.signal;
     });
 
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     fetchSpy.mockImplementation(async (_input, init) => {
       const signal = (init as RequestInit | undefined)?.signal;
+
       if (signal?.aborted) {
         const error = new Error("The operation was aborted.");
         error.name = "AbortError";
         throw error;
       }
+
       return new Response(JSON.stringify({ id: "msg_unexpected" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -875,6 +894,7 @@ describe("@asym/email resend service", () => {
       html: "<p>Hello</p>",
       idempotencyKey: "tenant-1/timeout",
     });
+
     const result = await Promise.all([pending, vi.runAllTimersAsync()]).then(
       ([value]) => value,
     );
@@ -888,6 +908,7 @@ describe("@asym/email resend service", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     fetchSpy.mockImplementation(async (input) => {
       const url = String(input);
+
       if (url.includes("/domains?")) {
         return new Response(
           JSON.stringify({
@@ -897,12 +918,14 @@ describe("@asym/email resend service", () => {
           { status: 403, headers: { "Content-Type": "application/json" } },
         );
       }
+
       if (url.includes("/api-keys")) {
         return new Response(JSON.stringify({ data: [] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
       }
+
       throw new Error(`Unexpected fetch ${url}`);
     });
 
@@ -913,6 +936,7 @@ describe("@asym/email resend service", () => {
     const restricted = result.warnings?.find(
       (warning) => warning.code === "RESTRICTED_API_KEY",
     );
+
     expect(restricted?.message).toContain(
       "Replies are not routed to this organization until the domain is checked with a key that can list domains.",
     );
@@ -923,6 +947,7 @@ describe("@asym/email resend service", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     fetchSpy.mockImplementation(async (input) => {
       const url = String(input);
+
       if (url.includes("/domains?")) {
         return new Response(
           JSON.stringify({
@@ -935,12 +960,14 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.includes("/api-keys")) {
         return new Response(JSON.stringify({ data: [] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
       }
+
       throw new Error(`Unexpected fetch ${url}`);
     });
 
@@ -1004,6 +1031,7 @@ describe("@asym/email resend service", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     fetchSpy.mockImplementation(async (input) => {
       const url = String(input);
+
       if (url.endsWith("/domains?limit=100")) {
         return new Response(
           JSON.stringify({
@@ -1017,6 +1045,7 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.includes("/domains?limit=100&after=d_1")) {
         return new Response(
           JSON.stringify({
@@ -1030,9 +1059,11 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.endsWith("/domains/d_1") || url.endsWith("/domains/d_2")) {
         const id = url.endsWith("/domains/d_1") ? "d_1" : "d_2";
         const name = id === "d_1" ? "one.com" : "two.com";
+
         return new Response(
           JSON.stringify({
             id,
@@ -1046,12 +1077,14 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.includes("/api-keys")) {
         return new Response(JSON.stringify({ data: [] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
       }
+
       throw new Error(`Unexpected fetch ${url}`);
     });
 
@@ -1072,6 +1105,7 @@ describe("@asym/email resend service", () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     fetchSpy.mockImplementation(async (input) => {
       const url = String(input);
+
       if (url.endsWith("/domains?limit=100")) {
         return new Response(
           JSON.stringify({
@@ -1085,6 +1119,7 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.includes("/domains?limit=100&after=1")) {
         return new Response(
           JSON.stringify({
@@ -1098,8 +1133,10 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.endsWith("/domains/1") || url.endsWith("/domains/2")) {
         const id = url.endsWith("/domains/1") ? "1" : "2";
+
         return new Response(
           JSON.stringify({
             id,
@@ -1113,12 +1150,14 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.includes("/api-keys")) {
         return new Response(JSON.stringify({ data: [] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
       }
+
       throw new Error(`Unexpected fetch ${url}`);
     });
 
@@ -1146,6 +1185,7 @@ describe("@asym/email resend service", () => {
     const domainListCalls = fetchSpy.mock.calls.filter(([url]) =>
       /\/domains\?/.test(String(url)),
     );
+
     expect(domainListCalls).toHaveLength(RESEND_LIMITS.maxDomainListPages);
     expect(result.valid).toBe(true);
     expect(result.warnings).toEqual(
@@ -1237,6 +1277,7 @@ describe("@asym/email resend service", () => {
     let d1Gets = 0;
     fetchSpy.mockImplementation(async (input) => {
       const url = String(input);
+
       if (url.includes("/domains?") && !url.includes("/domains/d_")) {
         return new Response(
           JSON.stringify({
@@ -1251,8 +1292,10 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.endsWith("/domains/d_ok")) {
         d1Gets += 1;
+
         if (d1Gets === 1) {
           return new Response(
             JSON.stringify({
@@ -1268,6 +1311,7 @@ describe("@asym/email resend service", () => {
             },
           );
         }
+
         return new Response(
           JSON.stringify({
             id: "d_ok",
@@ -1281,6 +1325,7 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.endsWith("/domains/d_fail")) {
         return new Response(
           JSON.stringify({
@@ -1293,12 +1338,14 @@ describe("@asym/email resend service", () => {
           },
         );
       }
+
       if (url.includes("/api-keys")) {
         return new Response(JSON.stringify({ data: [] }), {
           status: 200,
           headers: { "Content-Type": "application/json" },
         });
       }
+
       throw new Error(`Unexpected fetch ${url}`);
     });
 

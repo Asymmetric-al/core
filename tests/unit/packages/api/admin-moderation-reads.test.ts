@@ -16,9 +16,11 @@ const mocks = vi.hoisted(() => ({
   role: vi.fn(),
   session: vi.fn(),
 }));
+
 vi.mock("@asym/database/supabase/admin", () => ({
   getAdminClient: mocks.admin,
 }));
+
 vi.mock("@asym/auth/context", () => ({
   getAuthContext: mocks.auth,
   requireRole: mocks.role,
@@ -32,6 +34,7 @@ vi.mock("@asym/auth/context", () => ({
     assignmentId: "assignment-a",
   }),
 }));
+
 vi.mock("../../../../packages/api/src/shared/request-session-client", () => ({
   createRequestSessionClient: mocks.session,
   requestCarriesSupabaseSession: () => true,
@@ -46,15 +49,20 @@ function query(result: object) {
     range: vi.fn(),
     then: Promise.resolve(result).then.bind(Promise.resolve(result)),
   };
+
   for (const fn of [q.select, q.eq, q.in, q.order, q.range])
     fn.mockReturnValue(q);
+
   return q;
 }
+
 beforeEach(() => {
   mocks.auth.mockResolvedValue({ tenantId: "tenant-a", role: "admin" });
 });
+
 const authorsOf = (...rows: Array<Record<string, unknown>>) =>
   vi.fn(async () => ({ data: rows, error: null }));
+
 it.each([
   ["/api/posts", feed],
   ["/api/admin/posts", posts],
@@ -69,6 +77,7 @@ it.each([
       ministry_assignment_id: "worker-1",
       created_at: "2026-01-02",
     };
+
     mocks.session.mockResolvedValue({
       ...strictTableClient({
         posts: [
@@ -85,22 +94,28 @@ it.each([
       }),
       rpc: authorsOf(),
     });
+
     const list = async (search: string) => {
       const response = await read(
         new NextRequest(`https://core.test${path}${search}`),
       );
+
       expect(response.status).toBe(200);
+
       return (await response.json()).posts;
     };
+
     const all = await list("");
     expect(all).toMatchObject([
       { id: "first", ministry_assignment_id: "worker-1" },
       { id: "second", ministry_assignment_id: "worker-2" },
     ]);
     expect(await list("?missionaryId=login-1")).toEqual(all);
+
     if (read === feed) expect(all[0]).not.toHaveProperty("missionary_id");
   },
 );
+
 it("looks up comment authors by login within the authenticated tenant (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [
@@ -120,6 +135,7 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
     error: null,
     count: 1,
   });
+
   const rpc = authorsOf({
     user_id: "person",
     profile_id: "person-profile",
@@ -128,10 +144,13 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
     full_name: null,
     avatar_url: null,
   });
+
   mocks.session.mockResolvedValue({ from: vi.fn(() => rows), rpc });
+
   const response = await comments(
     new NextRequest("https://core.test/api/admin/comments?limit=20"),
   );
+
   expect(response.status).toBe(200);
   expect(rpc).toHaveBeenCalledWith("admin_comment_authors", {
     p_user_ids: ["person"],
@@ -148,10 +167,12 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
       "tenant_id",
     ]),
   );
+
   const {
     comments: [comment],
     total,
   } = await response.json();
+
   expect(total).toBe(1);
   expect(comment).toMatchObject({
     id: "comment",
@@ -167,11 +188,13 @@ it("looks up comment authors by login within the authenticated tenant (D-18: AL-
     avatar_url: null,
   });
 });
+
 it("reports author lookup errors explicitly (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "person" }],
     error: null,
   });
+
   mocks.session.mockResolvedValue({
     from: () => rows,
     rpc: vi.fn(async () => ({
@@ -179,23 +202,30 @@ it("reports author lookup errors explicitly (D-18: AL-2677 WP4b Wave 3: authors 
       error: { message: "Profile lookup failed" },
     })),
   });
+
   const response = await comments(
     new NextRequest("https://core.test/api/admin/comments"),
   );
+
   expect(response.status).toBe(500);
   expect((await response.json()).error).toBe("Profile lookup failed");
 });
+
 it("keeps a missing tenant author anonymous (D-18: AL-2677 WP4b Wave 3: authors come from admin_comment_authors on the reviewer's session)", async () => {
   const rows = query({
     data: [{ id: "comment", user_id: "outside" }],
     error: null,
   });
+
   mocks.session.mockResolvedValue({ from: () => rows, rpc: authorsOf() });
+
   const response = await comments(
     new NextRequest("https://core.test/api/admin/comments"),
   );
+
   expect((await response.json()).comments[0].author).toBeNull();
 });
+
 it("supports a multi-status review queue and returns its exact filtered count, read on the reviewer's own token", async () => {
   const q = query({
     data: [
@@ -209,16 +239,19 @@ it("supports a multi-status review queue and returns its exact filtered count, r
     error: null,
     count: 7,
   });
+
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
   mocks.session.mockResolvedValue({ from: () => q, rpc });
   mocks.admin.mockImplementation(() => {
     throw new Error("getAdminClient must not be called by admin posts");
   });
+
   const response = await posts(
     new NextRequest(
       "https://core.test/api/admin/posts?status=flagged,hidden,pending_review&limit=100",
     ),
   );
+
   expect(response.status).toBe(200);
   expect(q.in).toHaveBeenCalledWith("status", [
     "flagged",
@@ -234,6 +267,7 @@ it("supports a multi-status review queue and returns its exact filtered count, r
     content: "News",
   });
 });
+
 it("filters by review state and counts the updates waiting for review (AL-2680, WP7 pull request 1)", async () => {
   const q = query({ data: [], error: null, count: 3 });
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
@@ -241,16 +275,19 @@ it("filters by review state and counts the updates waiting for review (AL-2680, 
   mocks.admin.mockImplementation(() => {
     throw new Error("getAdminClient must not be called by admin posts");
   });
+
   const response = await posts(
     new NextRequest(
       "https://core.test/api/admin/posts?reviewState=submitted&status=published",
     ),
   );
+
   expect(response.status).toBe(200);
   expect(q.eq).toHaveBeenCalledWith("review_state", "submitted");
   expect(q.eq).toHaveBeenCalledWith("status", "published");
   expect((await response.json()).stats.waiting).toBe(3);
 });
+
 it("reads updates and author public names/photos on the reviewer's own token via staff_post_authors without calling getAdminClient, showing restricted aliases", async () => {
   const rows = query({
     data: [
@@ -260,6 +297,7 @@ it("reads updates and author public names/photos on the reviewer's own token via
     error: null,
     count: 2,
   });
+
   const rpc = vi.fn().mockResolvedValue({
     data: [
       {
@@ -275,13 +313,16 @@ it("reads updates and author public names/photos on the reviewer's own token via
     ],
     error: null,
   });
+
   mocks.session.mockResolvedValue({ from: () => rows, rpc });
   mocks.admin.mockImplementation(() => {
     throw new Error("getAdminClient must not be called by admin posts");
   });
+
   const response = await posts(
     new NextRequest("https://core.test/api/admin/posts"),
   );
+
   expect(response.status).toBe(200);
   expect(rpc).toHaveBeenCalledExactlyOnceWith("staff_post_authors", {
     p_post_ids: ["post-1", "post-2"],
@@ -300,44 +341,54 @@ it("reads updates and author public names/photos on the reviewer's own token via
     avatar_url: null,
   });
 });
+
 it("fails the read when a count fails rather than claiming zero", async () => {
   const rows = query({ data: [], error: null, count: 0 });
+
   const failed = query({
     count: null,
     error: { message: "Count unavailable" },
   });
+
   const from = vi.fn().mockReturnValueOnce(rows).mockReturnValue(failed);
   const rpc = vi.fn().mockResolvedValue({ data: [], error: null });
   mocks.session.mockResolvedValue({ from, rpc });
   mocks.admin.mockImplementation(() => {
     throw new Error("getAdminClient must not be called by admin posts");
   });
+
   const response = await posts(
     new NextRequest("https://core.test/api/admin/posts"),
   );
+
   expect(response.status).toBe(500);
   expect((await response.json()).error).toBe("Count unavailable");
 });
+
 it("T5 partners.24 (AL-2680): Mission Control writes no update of its own: its POST answers 403 and opens no client", async () => {
   mocks.admin.mockReset();
   mocks.session.mockReset();
+
   const response = await createAdminPost(
     new NextRequest("https://core.test/api/admin/posts", {
       method: "POST",
       body: JSON.stringify({ content: "x" }),
     }),
   );
+
   expect(response.status).toBe(403);
   expect(await response.json()).toEqual({ error: "Read-only demo" });
   expect(mocks.admin).not.toHaveBeenCalled();
   expect(mocks.session).not.toHaveBeenCalled();
 });
+
 it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer's own token and names its author via staff_post_authors with zero getAdminClient calls", async () => {
   const order: string[] = [];
   const row = query({ data: null, error: null });
   Object.assign(row, {
     single: vi.fn(async () => {
       order.push("token read");
+
       return {
         data: {
           id: "post-1",
@@ -350,8 +401,10 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
       };
     }),
   });
+
   const rpc = vi.fn(async (fn: string, args: unknown) => {
     order.push(`session rpc ${fn} ${JSON.stringify(args)}`);
+
     return {
       data: [
         {
@@ -363,14 +416,17 @@ it("T5 races.11 (AL-2680): the single-update read takes the row on the reviewer'
       error: null,
     };
   });
+
   mocks.session.mockResolvedValue({ from: () => row, rpc });
   mocks.admin.mockImplementation(() => {
     throw new Error("getAdminClient must not be called by admin posts");
   });
+
   const response = await onePost(
     new NextRequest("https://core.test/api/admin/posts/post-1"),
     { params: Promise.resolve({ postId: "post-1" }) },
   );
+
   expect(response.status).toBe(200);
   expect((await response.json()).post).toMatchObject({
     media: [],

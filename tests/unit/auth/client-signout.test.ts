@@ -14,6 +14,7 @@ afterEach(() => {
 describe("signOutOnServer", () => {
   it("returns ok true on successful server signout", async () => {
     global.fetch = vi.fn(async () => new Response("", { status: 200 }));
+
     const { signOutOnServer } =
       await import("../../../packages/auth/client-signout");
 
@@ -32,6 +33,7 @@ describe("signOutOnServer", () => {
           },
         ),
     );
+
     const { signOutOnServer } =
       await import("../../../packages/auth/client-signout");
 
@@ -44,6 +46,7 @@ describe("signOutOnServer", () => {
     global.fetch = vi.fn(async () => {
       throw new Error("network down");
     });
+
     const { signOutOnServer } =
       await import("../../../packages/auth/client-signout");
 

@@ -16,8 +16,10 @@ import { afterEach, describe } from "vitest";
 export const describeLinux = describe.skipIf(process.platform !== "linux");
 
 export const TIMEOUT_FLAG = "timeout --kill-after=10s";
+
 export const POSITIVE_INSTALL_TIMEOUT_PATTERN =
   '[[ "$APT_GET_INSTALL_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]';
+
 export const POSITIVE_UPDATE_TIMEOUT_PATTERN =
   '[[ "$APT_GET_TIMEOUT_SECONDS" =~ ^[1-9][0-9]*$ ]]';
 
@@ -26,6 +28,7 @@ export const aptScripts = [
   "install-canvas-deps.sh",
   "install-postgresql-client.sh",
 ] as const;
+
 export type AptScript = (typeof aptScripts)[number];
 
 export const updateCalls = [
@@ -106,8 +109,10 @@ const fixtureRoots: string[] = [];
 
 export function lockHolderRunning(pid: number | undefined) {
   if (pid === undefined) return false;
+
   try {
     process.kill(pid, 0);
+
     return true;
   } catch {
     return false;
@@ -121,6 +126,7 @@ export function endLockHolder(pid: number | undefined) {
 afterEach(() => {
   for (const root of fixtureRoots.splice(0)) {
     const holder = path.join(root, "state", "holder");
+
     if (existsSync(holder))
       endLockHolder(Number.parseInt(readFileSync(holder, "utf8"), 10));
     rmSync(root, { recursive: true, force: true });
@@ -157,6 +163,7 @@ export function aptFixture(files: Record<string, string> = {}) {
   const aptDir = path.join(root, "etc", "apt");
   const binDir = path.join(root, "bin");
   const stateDir = path.join(root, "state");
+
   for (const directory of [
     binDir,
     stateDir,
@@ -166,6 +173,7 @@ export function aptFixture(files: Record<string, string> = {}) {
   ]) {
     mkdirSync(directory, { recursive: true });
   }
+
   for (const script of readdirSync("scripts/github").filter((name) =>
     name.endsWith(".sh"),
   )) {
@@ -174,10 +182,12 @@ export function aptFixture(files: Record<string, string> = {}) {
       readScript(`scripts/github/${script}`),
     );
   }
+
   for (const [file, contents] of Object.entries(files)) {
     mkdirSync(path.dirname(path.join(aptDir, file)), { recursive: true });
     writeFileSync(path.join(aptDir, file), contents);
   }
+
   const fakes: Record<string, string> = {
     sudo: `for argument in "$@"; do
   case "$argument" in
@@ -513,6 +523,7 @@ if [ -f "$FIXTURE_STATE/sleep-advances-clock" ] && [ -f "$FIXTURE_STATE/clock" ]
   printf '%s.00 0.00\\n' "$((now_sec + $1))" > "$FIXTURE_STATE/clock"
 fi`,
   };
+
   for (const [command, body] of Object.entries(fakes)) {
     const file = path.join(binDir, command);
     writeFileSync(file, `#!/usr/bin/env bash\nset -euo pipefail\n${body}\n`);
@@ -563,11 +574,13 @@ fi`,
       writeFileSync(path.join(stateDir, "update-uris"), "");
       writeFileSync(path.join(stateDir, "install-uris"), "");
       writeFileSync(path.join(stateDir, "contacted-hosts"), "");
+
       if (removeClockBeforeRun) {
         rmSync(path.join(stateDir, "clock"), { force: true });
       } else {
         writeFileSync(path.join(stateDir, "clock"), initialClockContent);
       }
+
       rmSync(path.join(stateDir, "index-ready"), { force: true });
       rmSync(path.join(stateDir, "timeout-count"), { force: true });
       rmSync(path.join(stateDir, "date-count"), { force: true });
@@ -601,14 +614,17 @@ fi`,
       );
       setFlag("lock-holder-on-first-install", lockHolder === "first-install");
       rmSync(path.join(stateDir, "holder"), { force: true });
+
       if (lockHolder === "not-started-here") {
         const foreign = spawn("/usr/bin/sleep", ["30"], {
           detached: true,
           stdio: "ignore",
         });
+
         foreign.unref();
         writeFileSync(path.join(stateDir, "holder"), `${foreign.pid}\n`);
       }
+
       setFlag(
         "timeout-advances",
         timeoutAdvances !== undefined,
@@ -644,6 +660,7 @@ fi`,
         );
         rmSync(path.join(stateDir, `${operation}-count`), { force: true });
       }
+
       const result = spawnSync("bash", [`scripts/github/${script}`], {
         cwd: root,
         encoding: "utf8",
@@ -660,17 +677,22 @@ fi`,
           ...env,
         },
       });
+
       const holderPath = path.join(stateDir, "holder");
+
       const holder = existsSync(holderPath)
         ? Number.parseInt(readFileSync(holderPath, "utf8"), 10)
         : undefined;
+
       const clockPath = path.join(stateDir, "clock");
+
       const finalClock = existsSync(clockPath)
         ? Number.parseInt(
             readFileSync(clockPath, "utf8").split(/[.\s]/)[0] ?? "1000",
             10,
           )
         : Number.NaN;
+
       return {
         status: result.status,
         stderr: result.stderr,

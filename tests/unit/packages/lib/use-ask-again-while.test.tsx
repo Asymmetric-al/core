@@ -11,12 +11,14 @@ afterEach(() => {
 
 it("WP7 1e fix round F6: no second ask starts while the first is still under way, so focus and visibility together ask once", async () => {
   let finish: () => void = () => {};
+
   const ask = vi.fn(
     () =>
       new Promise<void>((resolve) => {
         finish = resolve;
       }),
   );
+
   renderHook(() => useAskAgainWhile(true, ask));
   act(() => {
     window.dispatchEvent(new Event("focus"));

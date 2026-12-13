@@ -6,10 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DataGrid } from "../../../../packages/ui/components/shadcn/data-grid/data-grid";
 
 const data = [{ name: "Fixture member", email: "fixture@example.invalid" }];
+
 const columns = [
   { id: "name", header: "Name", accessorKey: "name" as const },
   { id: "email", header: "Email", accessorKey: "email" as const },
 ];
+
 const config = { virtualizeRows: false, enableSelection: false };
 
 beforeEach(() => {

@@ -25,8 +25,10 @@ const ISSUE = 12;
 const PUBLISHED_AT = "2026-11-10T09:00:00Z";
 const REQUIRED = ["ci-gate", "e2e-smoke-gate", "migrate", "smoke"];
 const ALL_PASSED = `All 4 required checks passed on ${HEAD}`;
+
 const THREAD_URL =
   "https://github.com/Asymmetric-al/core/pull/42#discussion_r9001";
+
 const REPLY_URL =
   "https://github.com/Asymmetric-al/core/pull/42#discussion_r9002";
 
@@ -39,6 +41,7 @@ type CheckRun = {
   started_at: string | null;
   app: { id: number };
 };
+
 type Review = {
   user: { login: string };
   commit_id: string;
@@ -47,12 +50,14 @@ type Review = {
   body?: string;
   html_url?: string;
 };
+
 type ThreadComment = {
   url: string;
   id?: string;
   databaseId?: number;
   body?: string;
 };
+
 type Thread = {
   id: string;
   isResolved: boolean;
@@ -60,6 +65,7 @@ type Thread = {
   comments: { nodes: ThreadComment[] };
   recent?: { nodes: ThreadComment[] };
 };
+
 type IssueComment = {
   id: number;
   user: { login: string; type?: string };
@@ -68,7 +74,9 @@ type IssueComment = {
   created_at?: string;
   updated_at?: string;
 };
+
 type Rule = { type: string; parameters?: Record<string, unknown> };
+
 type Protection = {
   required_status_checks?: {
     strict: boolean;
@@ -79,6 +87,7 @@ type Protection = {
     require_code_owner_reviews: boolean;
   };
 } | null;
+
 type ReadinessInput = {
   workItem: {
     issue: number;
@@ -212,11 +221,13 @@ function ready(): ReadinessInput {
 function decide(change: (input: ReadinessInput) => void = () => {}) {
   const input = ready();
   change(input);
+
   return evaluateReadiness(input);
 }
 
 function pull(input: ReadinessInput) {
   if (!input.pr) throw new Error("baseline has a pull request");
+
   return input.pr;
 }
 
@@ -937,6 +948,7 @@ describe("evaluateReadiness REPAIR", () => {
     expect(
       decide((input) => {
         Object.assign(input.workItem.final!, { taskStatus: "DONE" });
+
         for (const review of Object.values(input.workItem.reviews!))
           Object.assign(review, {
             acceptance: input.workItem.acceptance!.revision,
@@ -1829,6 +1841,7 @@ describe("evaluateReadiness current scope authority (I7)", () => {
 describe("evaluateReadiness configured review providers", () => {
   const CODERABBIT = "coderabbitai[bot]";
   const SKIP = "Review skipped";
+
   const provider = (required = true) => ({
     login: CODERABBIT,
     required,
@@ -1925,12 +1938,14 @@ describe("evaluateReadiness configured review providers", () => {
 describe("evaluateReadiness provider coverage by check run and first-head review", () => {
   const CODERABBIT = "coderabbitai[bot]";
   const CURSOR = "cursor[bot]";
+
   const byCheck = {
     login: CODERABBIT,
     required: true,
     skipMarkers: [],
     appSlug: "coderabbitai",
   };
+
   const once = {
     login: CURSOR,
     required: true,
@@ -1938,6 +1953,7 @@ describe("evaluateReadiness provider coverage by check run and first-head review
     appSlug: "cursor",
     coverage: "once",
   };
+
   const appRun = (slug: string, overrides: Partial<CheckRun> = {}) =>
     checkRun(slug, 900, {
       app: { id: 77, slug },
@@ -1963,6 +1979,7 @@ describe("evaluateReadiness provider coverage by check run and first-head review
           appRun("coderabbitai", { conclusion } as Partial<CheckRun>),
         ];
       });
+
       expect(result).toMatchObject({
         verdict: "PR_READY",
         humanReviewPending: true,
@@ -1982,6 +1999,7 @@ describe("evaluateReadiness provider coverage by check run and first-head review
         appRun("cursor", { conclusion: "skipped" } as Partial<CheckRun>),
       ];
     });
+
     expect(result.verdict).toBe("MERGE");
   });
 
@@ -2029,6 +2047,7 @@ describe("evaluateReadiness provider coverage by check run and first-head review
       input.reviewProviders = [once];
       input.reviews = [review(CURSOR, "COMMENTED", STALE_HEAD)];
     });
+
     expect(result.verdict).toBe("MERGE");
     expect(result.reasons).toContain(
       `Review provider ${CURSOR} reviews each pull request once and reviewed an earlier head`,
@@ -2260,6 +2279,7 @@ describe("feedback identity", () => {
       ],
       reviews: [],
     });
+
     expect(items).toEqual([
       { id: "comment-1", url: "c1", updatedAt: "2026-11-10T10:00:00Z" },
       { id: "comment-2", url: "c2" },
@@ -2297,6 +2317,7 @@ describe("feedback identity", () => {
       ],
       dispositions: { PRRT_9: { action: "rebut", lastComment: "C9" } },
     });
+
     expect(items.map((item: { id: string }) => item.id)).toEqual([
       "PRRT_1",
       "comment-7",
@@ -2350,6 +2371,7 @@ describe("resolved threads with a newer reply", () => {
       },
     };
   }
+
   const rebutted = {
     PRRT_1: {
       action: "rebut",
@@ -2376,6 +2398,7 @@ describe("resolved threads with a newer reply", () => {
       threads: [resolvedWithReply()],
       dispositions: rebutted,
     });
+
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       id: "PRRT_1",
@@ -2454,6 +2477,7 @@ describe("base integration never stands in for a pending repair", () => {
   function behind(input: ReadinessInput) {
     pull(input).mergeable_state = "behind";
   }
+
   const accepted = {
     PRRT_1: {
       action: "fix-implementation",
@@ -2476,6 +2500,7 @@ describe("base integration never stands in for a pending repair", () => {
       input.threads = [unresolvedThread("PRRT_1")];
       input.dispositions = accepted;
     });
+
     expect(decision).toMatchObject({
       verdict: "REPAIR",
       repair: {
@@ -2491,6 +2516,7 @@ describe("base integration never stands in for a pending repair", () => {
       pull(input).mergeable_state = "dirty";
       setRun(input, "smoke", { conclusion: "failure" });
     });
+
     expect(decision).toMatchObject({
       verdict: "REPAIR",
       repair: { implementation: ["check smoke: failure"] },
@@ -2506,6 +2532,7 @@ describe("base integration never stands in for a pending repair", () => {
         current: "context-8",
       };
     });
+
     expect(decision).toMatchObject({
       verdict: "REPAIR",
       repair: { acceptance: [expect.any(String)] },
@@ -2555,6 +2582,7 @@ describe("a thread a person reopened after the factory resolved it", () => {
       threads: [unresolvedThread("PRRT_1")],
       dispositions: resolvedByFactory,
     });
+
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({
       id: "PRRT_1",
@@ -2580,6 +2608,7 @@ describe("a thread a person reopened after the factory resolved it", () => {
     const pendingResolution = {
       PRRT_1: { ...resolvedByFactory.PRRT_1, resolvedAt: undefined },
     };
+
     expect(
       feedbackItems({
         threads: [unresolvedThread("PRRT_1")],

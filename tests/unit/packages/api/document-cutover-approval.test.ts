@@ -16,6 +16,7 @@ import {
 import type { DocumentCutoverAssessment } from "../../../../packages/api/src/document-cutover";
 
 const OWNER = { ownerId: "owner-blake", ownerRole: "platform_owner" };
+
 const AUTHORIZATION = {
   owners: [{ id: OWNER.ownerId, role: OWNER.ownerRole }],
 };
@@ -37,6 +38,7 @@ async function cleanAssessment(): Promise<DocumentCutoverAssessment> {
 async function stoppedAssessment(): Promise<DocumentCutoverAssessment> {
   const fixture = new DocumentEnvironmentFixture();
   fixture.seedRow("pdf_templates", { id: "t1", tenant_id: "tenant-1" });
+
   return assessDocumentCutoverEnvironment(buildAssessmentInput(fixture));
 }
 
@@ -62,6 +64,7 @@ describe("recordDocumentCutoverApproval", () => {
     expect(proof.proofPath).toBe(
       `${DOCUMENT_CUTOVER_PROOFS_DIR}/${proof.recordedAt.replaceAll(":", "-")}-${proof.proofId}.json`,
     );
+
     for (const legacy of ["attestation", "attestedBy", "attestationContext"]) {
       expect(proof).not.toHaveProperty(legacy);
     }
@@ -94,6 +97,7 @@ describe("recordDocumentCutoverApproval", () => {
 
   it("rejects go approval of an incomplete assessment", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const assessment = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture, {
         resolveEnvironment: async () => {
@@ -206,6 +210,7 @@ describe("recordDocumentCutoverApproval", () => {
       authorization: AUTHORIZATION,
       store,
     });
+
     const second = await recordDocumentCutoverApproval({
       assessment: await cleanAssessment(),
       owner: OWNER,
@@ -222,6 +227,7 @@ describe("recordDocumentCutoverApproval", () => {
 
     // Mutating a read copy never affects the stored record.
     const copy = await store.getById(first.proofId);
+
     if (copy) copy.outcome = "stop_the_line";
     expect((await store.getById(first.proofId))?.outcome).toBe(
       "clean_preproduction_proof",
@@ -230,6 +236,7 @@ describe("recordDocumentCutoverApproval", () => {
 
   it("throws instead of clean-proofing when an operator substitutes tenant or environment identity", async () => {
     const fixture = new DocumentEnvironmentFixture();
+
     const assessment = await assessDocumentCutoverEnvironment(
       buildAssessmentInput(fixture, {
         expectedEnvironment: { databaseProjectId: "different-project" },
@@ -253,9 +260,11 @@ describe("approval re-derives safety from primitive evidence", () => {
   it("rejects a forged assessment that claims clean over a production classification", async () => {
     const assessment = await cleanAssessment();
     const forged = structuredClone(assessment);
+
     if (forged.environment) {
       forged.environment.productionClassification = "production";
     }
+
     // Summary fields still claim clean; evidence digests remain valid.
     expect(forged.proposedOutcome).toBe("clean_preproduction_proof");
     expect(forged.blockingReasons).toEqual([]);
@@ -383,6 +392,7 @@ describe("approval re-derives safety from primitive evidence", () => {
       authorization: AUTHORIZATION,
       store,
     });
+
     expect(proof.outcome).toBe("clean_preproduction_proof");
   });
 

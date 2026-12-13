@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 type Rule = (args: {
   merged: Record<string, unknown>;
 }) => Array<{ path: string }>;
+
 let isSafeExternalHref: (href: string) => boolean;
 let navigationItemsRule: Rule;
 
@@ -42,6 +43,7 @@ describe("test 7: a navigation item is one page of its Site or one absolute http
   it("refuses both a page and an address, neither, and an empty address; keeps exactly one", () => {
     const paths = (items: unknown[]) =>
       navigationItemsRule({ merged: { items } }).map((item) => item.path);
+
     expect(paths([{ label: "a", page: "p", href: "https://x.test" }])).toEqual([
       "items.0",
     ]);

@@ -43,6 +43,7 @@ const NOW = "2026-11-11T16:00:00.000Z";
 const POLICY = "c".repeat(64);
 const RESERVATIONS = "core/reservations";
 const EXIT = new Error("Script stopped before writers");
+
 type Document = { name: string; revision: number; value: any; lease: any };
 
 function assignment(issue = 12) {
@@ -61,6 +62,7 @@ function assignment(issue = 12) {
 
 function store() {
   const documents = new Map<string, Document>();
+
   const archon = {
     get: vi.fn(async (name: string): Promise<Document> =>
       structuredClone(
@@ -79,29 +81,36 @@ function store() {
           value: null,
           lease: null,
         };
+
         if (previous.revision !== options.ifRevision)
           throw new StateConflict("Concurrent revision", null);
+
         const document = {
           name,
           revision: previous.revision + 1,
           value: structuredClone(value),
           lease: options.lease === "release" ? null : previous.lease,
         };
+
         documents.set(name, document);
+
         return structuredClone(document);
       },
     ),
   };
+
   const apply = (plan: any) =>
     archon.put(plan.name, plan.value, {
       ifRevision: plan.ifRevision,
       lease: plan.lease,
     });
+
   return { archon, documents, apply };
 }
 
 async function claim(state: ReturnType<typeof store>, runId: string) {
   const document = await state.archon.get("core/issues/12");
+
   const receipt = await state.apply(
     planClaim(document, {
       runId,
@@ -110,6 +119,7 @@ async function claim(state: ReturnType<typeof store>, runId: string) {
       now: NOW,
     }),
   );
+
   state.documents.get(receipt.name)!.lease = { runId, live: true };
 }
 
@@ -137,6 +147,7 @@ function prepareRound(state: ReturnType<typeof store>, route = "repair") {
     ["claim", { route }],
     ["context", { changed: false, fingerprint: "fixture-context" }],
   ]);
+
   fixture.round = {
     issue: 12,
     assignment: "a12-reservation",
@@ -159,6 +170,7 @@ function prepareRound(state: ReturnType<typeof store>, route = "repair") {
     },
     materials: () => materials.replaceAll("\\", "/"),
   };
+
   return ledger;
 }
 
@@ -212,6 +224,7 @@ async function resumeFeedback(
   expect(
     await releaseInactiveReservations(state.archon, { issues: [12] }),
   ).toMatchObject({ written: true, released: ["lockfile", "migrations"] });
+
   if (competingHolder)
     await reserveAreas(state.archon, { issue: 13, areas: ["lockfile"] });
   await state.apply(
@@ -228,6 +241,7 @@ async function resumeFeedback(
   expect(claimed.value.run.route).toBe(route);
   const ledger = prepareRound(state, claimed.value.run.route);
   ledger.set("context", { changed: true, fingerprint: "fixture-context" });
+
   return { state, ledger, claimed };
 }
 
@@ -370,6 +384,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       state.archon.put.mockImplementationOnce(
         async (acquiredName, acquiredValue, acquiredOptions) => {
           receipt = await originalPut(name, value, options);
+
           return originalPut(acquiredName, acquiredValue, acquiredOptions);
         },
       );
@@ -377,6 +392,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       vi.resetModules();
       await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts");
       expect(receipt).toBeDefined();
+
       return receipt!;
     });
 
@@ -435,12 +451,14 @@ describe("reservation ownership across lifecycle and after-scope", () => {
 
   it("revalidates cleanup when the same holder reacquires between the fresh read and deletion CAS", async () => {
     const state = store();
+
     const listed = {
       ...assignment(),
       status: "BLOCKED",
       route: null,
       blocker: { route: "repair" },
     };
+
     await state.archon.put("core/issues/12", listed, { ifRevision: 0 });
     await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
     const originalPut = state.archon.put.getMockImplementation()!;
@@ -457,6 +475,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       );
       await claim(state, "retry-run");
       await reserveAreas(state.archon, { issue: 12, areas: ["lockfile"] });
+
       return originalPut(name, value, options);
     });
 
@@ -464,6 +483,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       archon: state.archon,
       items: new Map([[12, listed]]),
     });
+
     const competitor = await reserveAreas(state.archon, {
       issue: 13,
       areas: ["lockfile"],
@@ -482,12 +502,14 @@ describe("reservation ownership across lifecycle and after-scope", () => {
 
   it("keeps a restarted active holder when cleanup resumes from a terminal listing", async () => {
     const state = store();
+
     const listed = {
       ...assignment(),
       status: "BLOCKED",
       route: null,
       blocker: { route: "repair" },
     };
+
     await state.archon.put("core/issues/12", listed, { ifRevision: 0 });
     const items = new Map([[12, structuredClone(listed)]]);
     await state.apply(
@@ -506,6 +528,7 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       archon: state.archon,
       items,
     });
+
     const competitor = await reserveAreas(state.archon, {
       issue: 13,
       areas: ["lockfile"],
@@ -578,11 +601,13 @@ describe("reservation ownership across lifecycle and after-scope", () => {
       const ledger = prepareRound(state, route);
       vi.resetModules();
       let failure: unknown;
+
       try {
         await import("../../../scripts/archon-factory/pack/deliver/scripts/after-scope.ts");
       } catch (error) {
         failure = error;
       }
+
       expect({
         failure,
         output: fixture.emitted.at(-1),
@@ -782,6 +807,7 @@ describe("fresh ownership-aware reservation release", () => {
         { v: 1, areas: { lockfile: 13 } },
         options,
       );
+
       return originalPut(name, value, options);
     });
 
@@ -803,6 +829,7 @@ describe("fresh ownership-aware reservation release", () => {
     const originalGet = state.archon.get.getMockImplementation()!;
     state.archon.get.mockImplementation(async (name) => {
       if (name === "core/issues/12") throw new Error("Holder read unavailable");
+
       return originalGet(name);
     });
 

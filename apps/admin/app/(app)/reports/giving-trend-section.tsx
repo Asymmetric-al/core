@@ -12,6 +12,7 @@ export async function ReportsGivingTrend() {
   const auth = await getAuthContext(undefined, { roleClass: "staff" });
 
   let stats: Awaited<ReturnType<typeof loadDashboardStats>>;
+
   try {
     stats = await loadDashboardStats(auth);
   } catch (error) {
@@ -20,8 +21,10 @@ export async function ReportsGivingTrend() {
         auth,
         `/login?next=${encodeURIComponent("/reports")}`,
       );
+
       return redirectInTenant(refused ?? "/no-access");
     }
+
     throw error;
   }
 

@@ -68,6 +68,7 @@ function domain(
   surfaces: string[],
 ) {
   const proved = state !== "claimed" ? "2026-12-01T00:04:00Z" : null;
+
   return {
     host,
     generation: 10,
@@ -123,8 +124,10 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
       if ((init?.method ?? "GET") === "GET" && url === "/api/admin/domains") {
         return jsonResponse(state);
       }
+
       return jsonResponse({ ok: true });
     });
+
     return render(
       <QueryClientProvider client={client}>
         <DomainOnboardingSection
@@ -157,9 +160,11 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
         expect.objectContaining({ method: "POST" }),
       ),
     );
+
     const [, init] = h.fetch.mock.calls.find(
       ([url, call]) => url === "/api/admin/domains" && call?.method === "POST",
     )!;
+
     expect(JSON.parse(String(init.body)).surfaces).toEqual(["website"]);
   });
 
@@ -173,16 +178,19 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
   it("Sites disables Check and Cancel for an attempt Core no longer supports, and keeps them for a website attempt", async () => {
     const view = showSection();
     await view.findByText("legacy.hope-missions.org");
+
     const supported = within(
       view.getByRole("group", {
         name: "Verification for give.hope-missions.org",
       }),
     );
+
     const legacy = within(
       view.getByRole("group", {
         name: "Verification for legacy.hope-missions.org",
       }),
     );
+
     for (const name of [/check again/i, /cancel/i]) {
       expect(supported.getByRole("button", { name })).toHaveProperty(
         "disabled",
@@ -204,12 +212,15 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
         ),
       ],
     });
+
     await view.findByText("give.hope-missions.org");
+
     const unknown = within(
       view.getByRole("group", {
         name: "Verification for give.hope-missions.org",
       }),
     );
+
     for (const name of [/check again/i, /cancel/i]) {
       expect(unknown.getByRole("button", { name })).toHaveProperty(
         "disabled",
@@ -236,6 +247,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
           domains: [],
         });
       }
+
       return jsonResponse({ ok: true });
     });
     const view = render(<OperatorDomainsPanel />);
@@ -252,6 +264,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
 
   it("Sites shows the refusal proof only for a name whose latest refusals check passed, a failed latest check with its time and never as done, and gives an older active name with no refusals check a neutral label", async () => {
     const failedAt = "2026-12-03T09:30:00.123456+00:00";
+
     const view = showSection({
       ...STATE,
       attempts: [],
@@ -267,19 +280,24 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
         },
       ],
     });
+
     await view.findByText("older.hope-missions.org");
     expect(view.getAllByText(/sign-in refused: recorded/i)).toHaveLength(1);
     expect(
       view.getAllByText(/earlier readiness check: recorded/i),
     ).toHaveLength(1);
+
     const failed = view.getAllByText(/sign-in refusal check failed/i, {
       selector: ".sr-only",
     });
+
     expect(failed).toHaveLength(1);
     expect(failed[0]?.textContent).not.toMatch(/recorded/i);
+
     const when = view.container.querySelectorAll(
       `time[datetime="${failedAt}"]`,
     );
+
     expect(when).toHaveLength(1);
     expect(when[0]?.parentElement?.textContent).toMatch(
       /sign-in refusal check failed/i,
@@ -318,6 +336,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
           domains: [domain("home.hope-missions.org", "ready", ALL)],
         });
       }
+
       return jsonResponse({ ok: true });
     });
     const view = render(<OperatorDomainsPanel />);
@@ -354,6 +373,7 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
           domains: [],
         });
       }
+
       return jsonResponse({ ok: true });
     });
     const view = render(<OperatorDomainsPanel />);
@@ -381,10 +401,12 @@ describe("the domain screens offer only website names (AL-2671 N5 part 2 PR 1b, 
         expect.objectContaining({ method: "POST" }),
       ),
     );
+
     const [, init] = h.fetch.mock.calls.find(
       ([url, call]) =>
         url === "/api/operator/domains" && call?.method === "POST",
     )!;
+
     expect(JSON.parse(String(init.body)).surfaces).toEqual(["website"]);
   });
 });

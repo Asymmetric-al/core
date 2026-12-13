@@ -27,6 +27,7 @@ export function MediaNativeEditView(props: DocumentViewClientProps) {
   const alt = (data as { alt?: unknown } | undefined)?.alt;
   const label = typeof alt === "string" && alt.trim() ? alt : "This image";
   const canContain = canContainMediaAsset(user);
+
   return (
     <NativeCollectionEditView
       {...props}

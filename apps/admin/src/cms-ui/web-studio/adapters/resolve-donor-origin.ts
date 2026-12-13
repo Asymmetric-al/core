@@ -15,12 +15,16 @@ export function resolveDonorOrigin(): string {
 
 export function resolveConfiguredDonorOrigin(): string | null {
   const fromPublic = process.env.NEXT_PUBLIC_DONOR_URL;
+
   if (fromPublic) {
     return stripTrailingSlash(fromPublic);
   }
+
   const fromServer = process.env.DONOR_APP_URL;
+
   if (fromServer) {
     return stripTrailingSlash(fromServer);
   }
+
   return null;
 }

@@ -39,6 +39,7 @@ const SETTLED_DONATION_STATUSES = new Set([
   "succeeded",
   "success",
 ]);
+
 const FAILED_DONATION_STATUSES = new Set(["failed", "canceled", "cancelled"]);
 
 /**
@@ -50,10 +51,15 @@ export function deriveGiftReceiptStatus(input: {
   donationStatus: string;
 }): GiftReceiptStatus {
   const status = input.donationStatus.trim().toLowerCase();
+
   if (SETTLED_DONATION_STATUSES.has(status)) return "paid";
+
   if (status === "refunded") return "refunded";
+
   if (FAILED_DONATION_STATUSES.has(status)) return "failed";
+
   if (status === "processing") return "processing";
+
   // pending, or anything unrecognized → conservative "pending" (never silently paid).
   return "pending";
 }
@@ -86,6 +92,7 @@ export function buildReceiptNumber(input: {
 }): string {
   const stamp = toReceiptDateStamp(input.giftDate);
   const suffix = input.donationId.replace(/-/g, "").slice(0, 8).toUpperCase();
+
   return `RCPT-${stamp}-${suffix}`;
 }
 
@@ -246,17 +253,21 @@ export async function recordGiftReceipt(
         .eq("tenant_id", snapshot.tenantId)
         .eq("donation_id", snapshot.donationId)
         .maybeSingle();
+
       if (existing.error) {
         throw new Error(existing.error.message);
       }
+
       const row = isRecord(existing.data)
         ? (existing.data as unknown as GiftReceiptRow)
         : null;
+
       if (!row) {
         throw new Error(
           "Duplicate gift receipt reported but existing row not found.",
         );
       }
+
       return {
         id: row.id,
         receiptNumber: row.receipt_number,
@@ -264,10 +275,12 @@ export async function recordGiftReceipt(
         created: false,
       };
     }
+
     throw new Error(insert.error.message);
   }
 
   const id = isRecord(insert.data) ? asString(insert.data.id) : null;
+
   if (!id) {
     throw new Error("Gift receipt insert returned no id.");
   }
