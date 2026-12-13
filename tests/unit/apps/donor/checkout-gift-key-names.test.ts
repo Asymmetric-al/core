@@ -139,4 +139,65 @@ describe("the checkout's gift-key book names its locks and records exactly as be
       ).resolves.toBe(false);
     },
   );
+
+  it("AL-2681: signed-in gift claims distinguish legal name edits so retries after fixing a typo take a fresh key", async () => {
+    const shared = memoryStorage();
+    const tab = memoryStorage();
+    const book = createGiftBook({
+      locks: recordingLocks(),
+      events: null,
+      settleMs: 0,
+    });
+    const base: GiftKeyInputs = {
+      lines: [{ fundId: "fund-1", amountCents: 2500 }],
+      coverFees: false,
+      isAnonymous: false,
+      surface: "donor_account",
+      mode: "signed_in",
+      contact: {
+        email: "dana@example.test",
+        firstName: "Ada",
+        lastName: "Lovelace",
+      },
+      sourceSiteId: null,
+    };
+    const first = await book.claim(base, shared, {
+      tab,
+      target: SCOPE,
+      owner: "session-1",
+    });
+    const same = await book.claim(base, shared, {
+      tab,
+      target: SCOPE,
+      owner: "session-1",
+    });
+    const edited = await book.claim(
+      {
+        ...base,
+        contact: {
+          email: "dana@example.test",
+          firstName: "Grace",
+          lastName: "Hopper",
+        },
+      },
+      shared,
+      {
+        tab,
+        target: SCOPE,
+        owner: "session-1",
+      },
+    );
+    expect(first.state).toBe("held");
+    expect(same.state).toBe("held");
+    expect(edited.state).toBe("held");
+    if (
+      first.state === "held" &&
+      same.state === "held" &&
+      edited.state === "held"
+    ) {
+      expect(same.key).toBe(first.key);
+      expect(edited.key).not.toBe(first.key);
+      expect(edited.digest).not.toBe(first.digest);
+    }
+  });
 });

@@ -419,6 +419,31 @@ export async function joinAsDonor(db: pg.Client, user: string, tenant: string) {
   );
 }
 
+export async function linkNamedDonor(
+  db: pg.Client,
+  user: string,
+  tenant: string,
+  email: string,
+  name: string,
+) {
+  const party = randomUUID();
+  await db.query(
+    `INSERT INTO public.parties (id, tenant_id, display_name)
+     VALUES ($1, $2, $3)`,
+    [party, tenant, name],
+  );
+  await db.query(
+    `INSERT INTO public.donors (tenant_id, party_id, name, email)
+     VALUES ($1, $2, $3, $4)`,
+    [tenant, party, name, email],
+  );
+  await db.query(
+    `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+     VALUES ($1, $2, $3, 'account_claim')`,
+    [tenant, user, party],
+  );
+}
+
 export async function signInOnCore(
   page: Page,
   email: string,

@@ -25,6 +25,7 @@ import {
   JOURNEY_INTERNAL_FUND_NOTE,
   JOURNEY_WORKER_ALIAS,
   journeyAccounts,
+  linkNamedDonor,
   origin,
   paymentIntentsOn,
   removeDonorLogin,
@@ -145,9 +146,15 @@ async function withDonorLogin(
   const password = `Journey-${Date.now()}-pass!`;
   const login = await createDonorLogin(email, password);
   try {
-    if (donorOf) await joinAsDonor(db, login, donorOf);
+    if (donorOf) {
+      await joinAsDonor(db, login, donorOf);
+      await linkNamedDonor(db, login, donorOf, email, "Journey Donor");
+    }
     await run(email, password, login);
   } finally {
+    await db
+      .query("DELETE FROM public.account_links WHERE user_id = $1", [login])
+      .catch(() => undefined);
     await removeDonorLogin(login);
   }
 }
