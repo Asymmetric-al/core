@@ -221,14 +221,8 @@ export function workspaceFixture() {
           (${q("postYB")}, ${q("TB")}, ${u("Y")}, ${q("wYB")}, ${u("Y")}, 'Y in B', '<p>YB</p>', 'draft', 'public');
       `);
       await db.query(
-        "alter table public.missionary_tasks disable trigger zz_wp5_assignment_key_insert",
-      );
-      await db.query(
         "insert into public.missionary_tasks (id, tenant_id, missionary_id, title, ministry_assignment_id) values ($1, $2, $3, 'No key', null)",
         [id.tNull, id.TA, user.X],
-      );
-      await db.query(
-        "alter table public.missionary_tasks enable trigger zz_wp5_assignment_key_insert",
       );
       await db.query("commit");
     } catch (error) {

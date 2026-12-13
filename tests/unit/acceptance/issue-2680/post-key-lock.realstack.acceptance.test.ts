@@ -6,8 +6,11 @@ import pg from "pg";
 import { describe, expect, it } from "vitest";
 
 import { ADMIN_URL, IN_MIGRATE_JOB, backendPid } from "./harness";
-import { settlesWithoutWaiting } from "../issue-2678/harness";
-import { checkSql, downSql } from "../issue-2678/assignment-keys.helpers";
+import {
+  checkSql,
+  downSql,
+  settlesWithoutWaiting,
+} from "../issue-2678/harness";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -20,7 +23,7 @@ const RESTRICT =
   "select public.restrict_worker_publication($1, $2, 'restricted', 'Cedar', null, 'Threat reported')";
 
 const MOVE =
-  "insert into public.account_links (tenant_id, user_id, party_id, linked_via) select m.tenant_id, $1, m.party_id, 'account_claim' from public.missionaries m where m.id = $2";
+  "update public.posts set ministry_assignment_id = $2 where id = $1";
 
 const REACTIONS = [
   "atomic_like_post",
@@ -240,12 +243,12 @@ describe.skipIf(!ADMIN_URL)(
         )
       ).rows[0];
 
-    it("a restriction waiting on a move of a post's key to its worker runs after it, and the moved post ends withheld (D-18, AL-2678 WP5-Expand: the move is the author's account link to the worker's Party, never missionaries.profile_id)", () =>
+    it("a restriction waiting on a move of a post's key to its worker runs after it, and the moved post ends withheld (D-18, AL-2678 worker-keys expand: derivation ended, so a post's key moves by updating posts.ministry_assignment_id directly)", () =>
       withFixture(false, async (f, post, [mover, restrictor, observer]) => {
         const moverPid = await backendPid(mover);
         const restrictorPid = await backendPid(restrictor);
         await mover.query("begin");
-        await mover.query(MOVE, [f.author, f.ministry]);
+        await mover.query(MOVE, [post, f.ministry]);
         expect(await stateOf(mover, post)).toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: false,
@@ -273,14 +276,14 @@ describe.skipIf(!ADMIN_URL)(
         expect(waited).toBe(true);
       }));
 
-    it("a move of a post's key waiting on a restriction of the worker it moves to runs after it, and the moved post ends withheld (D-18, AL-2678 WP5-Expand: the move is the author's account link to the worker's Party, never missionaries.profile_id)", () =>
+    it("a move of a post's key waiting on a restriction of the worker it moves to runs after it, and the moved post ends withheld (D-18, AL-2678 worker-keys expand: derivation ended, so a post's key moves by updating posts.ministry_assignment_id directly)", () =>
       withFixture(false, async (f, post, [restrictor, mover, observer]) => {
         const restrictorPid = await backendPid(restrictor);
         const moverPid = await backendPid(mover);
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
         await restrictor.query(RESTRICT, [f.tenant, f.party]);
         await mover.query("begin");
-        const move = outcome(mover.query(MOVE, [f.author, f.ministry]));
+        const move = outcome(mover.query(MOVE, [post, f.ministry]));
         const waited = await waitedOn(observer, move, moverPid, restrictorPid);
         await restrictor.query("commit");
         expect(await move).toBe("done");
@@ -328,8 +331,15 @@ describe.skipIf(!ADMIN_URL)(
       );
     }
 
-    it("pull request 2869's acceptance waiting on a restriction of the Party it links runs after it, and the post it moves to that worker ends withheld (a guard: the two meet first on the organization's row)", () =>
+    it("pull request 2869's acceptance waiting on a restriction of the Party it links runs after it, withholding the worker's keyed post while leaving an unkeyed post untouched (D-18, AL-2678 worker-keys expand: accepting an account link no longer re-keys posts)", () =>
       withFixture(false, async (f, post, [restrictor, acceptor, observer]) => {
+        const keyedPost = (
+          await observer.query(
+            "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
+            [f.tenant, f.author, f.ministry],
+          )
+        ).rows[0].id as string;
+
         const link = await invitation(acceptor, f);
         const restrictorPid = await backendPid(restrictor);
         const acceptorPid = await backendPid(acceptor);
@@ -351,22 +361,37 @@ describe.skipIf(!ADMIN_URL)(
         await restrictor.query("commit");
         expect(await acceptance).toBe("done");
         await acceptor.query("commit");
-        expect(await stateOf(observer, post)).toEqual({
+        expect(await stateOf(observer, keyedPost)).toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: true,
+        });
+        expect(await stateOf(observer, post)).toEqual({
+          ministry_assignment_id: null,
+          worker_withheld: false,
         });
         expect(waited).toBe(true);
       }));
 
-    it("a restriction waiting on pull request 2869's acceptance of the Party it restricts runs after it, and the post the acceptance moved ends withheld (a guard)", () =>
+    it("a restriction waiting on pull request 2869's acceptance of the Party it restricts runs after it, withholding the worker's keyed post while leaving an unkeyed post untouched (D-18, AL-2678 worker-keys expand: accepting an account link no longer re-keys posts)", () =>
       withFixture(false, async (f, post, [acceptor, restrictor, observer]) => {
+        const keyedPost = (
+          await observer.query(
+            "insert into public.posts (tenant_id, missionary_id, ministry_assignment_id, title, content, status, visibility) values ($1, $2, $3, 'Keyed', 'Body', 'published', 'public') returning id",
+            [f.tenant, f.author, f.ministry],
+          )
+        ).rows[0].id as string;
+
         const link = await invitation(acceptor, f);
         const acceptorPid = await backendPid(acceptor);
         const restrictorPid = await backendPid(restrictor);
         await asInvited(acceptor, f);
         await acceptor.query(ACCEPT, [link.selector, link.verifier]);
-        expect(await stateOf(acceptor, post)).toEqual({
+        expect(await stateOf(acceptor, keyedPost)).toEqual({
           ministry_assignment_id: f.ministry,
+          worker_withheld: false,
+        });
+        expect(await stateOf(acceptor, post)).toEqual({
+          ministry_assignment_id: null,
           worker_withheld: false,
         });
         await signIn(restrictor, f.admin, f.tenant, f.adminAssignment);
@@ -385,9 +410,13 @@ describe.skipIf(!ADMIN_URL)(
         await acceptor.query("commit");
         expect(await restriction).toBe("done");
         await restrictor.query("commit");
-        expect(await stateOf(observer, post)).toEqual({
+        expect(await stateOf(observer, keyedPost)).toEqual({
           ministry_assignment_id: f.ministry,
           worker_withheld: true,
+        });
+        expect(await stateOf(observer, post)).toEqual({
+          ministry_assignment_id: null,
+          worker_withheld: false,
         });
         expect(waited).toBe(true);
       }));
