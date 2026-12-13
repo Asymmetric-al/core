@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "d56867cfde6579a8338cf58debaa33043f2ca5e3",
+  "revision": "73c30b3bf6cbf1e6014f840f44e39abaade2e501",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -984,7 +984,7 @@
       "rule": "eslint/curly",
       "workspace": "scripts",
       "scope": "scripts",
-      "count": 2663
+      "count": 2662
     },
     {
       "rule": "eslint/curly",
@@ -4600,12 +4600,6 @@
     },
     {
       "rule": "typescript/no-unsafe-assignment",
-      "workspace": "(root)",
-      "scope": "scripts",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unsafe-assignment",
       "workspace": "apps/admin",
       "scope": "product",
       "count": 19
@@ -4684,12 +4678,6 @@
     },
     {
       "rule": "typescript/no-unsafe-call",
-      "workspace": "(root)",
-      "scope": "scripts",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unsafe-call",
       "workspace": "apps/admin",
       "scope": "product",
       "count": 14
@@ -4729,12 +4717,6 @@
       "workspace": "apps/admin",
       "scope": "product",
       "count": 1
-    },
-    {
-      "rule": "typescript/no-unsafe-member-access",
-      "workspace": "(root)",
-      "scope": "scripts",
-      "count": 2
     },
     {
       "rule": "typescript/no-unsafe-member-access",
@@ -4828,12 +4810,6 @@
     },
     {
       "rule": "typescript/no-unsafe-return",
-      "workspace": "(root)",
-      "scope": "scripts",
-      "count": 1
-    },
-    {
-      "rule": "typescript/no-unsafe-return",
       "workspace": "apps/admin",
       "scope": "product",
       "count": 12
@@ -4897,12 +4873,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 963
-    },
-    {
-      "rule": "typescript/no-unsafe-type-assertion",
-      "workspace": "(root)",
-      "scope": "scripts",
-      "count": 8
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -5449,12 +5419,6 @@
       "workspace": "tests",
       "scope": "tests",
       "count": 581
-    },
-    {
-      "rule": "typescript/strict-boolean-expressions",
-      "workspace": "(root)",
-      "scope": "scripts",
-      "count": 2
     },
     {
       "rule": "typescript/strict-boolean-expressions",

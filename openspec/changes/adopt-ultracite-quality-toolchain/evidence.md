@@ -3046,3 +3046,52 @@ Applied on `chore/AL-2728-m1-spacing` from post-#3228 `develop` (`69202a4f23`):
   `tgname = 'authz_memberships_lifecycle'` in `tests/unit/acceptance/issue-2675/membership-core.realstack.acceptance.test.ts`
   (fixing a pre-existing unordered `rows[0]` trigger read exposed when `20270174010000_al2676_revoke_admin_invitations.sql`
   added a second non-internal trigger on `authz.memberships`).
+
+## E116. Audit-gap hardening after M1 [X]
+
+Applied on `chore/AL-2728-audit-hardening` from post-#3229 `develop` (`5aad98a9ff`), one commit per gap, each
+behavior change test-first (the new cases failed before the change and pass after):
+
+- **ESLint directives (`1a22e6fbea`):** `core/no-comments` treated every `eslint-disable`/`eslint-enable` comment
+  as machine-read, although Oxlint ignores them (`respectEslintDisableDirectives: false`) and only the UI bridge
+  reads them. A directive now counts as machine-read only in one of the six UI workspaces when every rule it names
+  is a `shadcn/*` rule, or in the vendored ReUI grid files; `verify:eslint` applies the same rule to every
+  directive in the tree and rejects `eslint.config.*`, `.prettierrc*`, `prettier.config.*`, `biome.json` and
+  `biome.jsonc` anywhere. The UI workspace list moved to `tooling/eslint-config/ui-workspaces.mjs` so the Oxlint
+  plugin does not load `@shadcn/lint`. The three dead `eslint-disable` lines in
+  `tests/unit/apps/admin/app/contribution-gift-holds.test.tsx` and the dead `oxlint-disable` line in
+  `packages/ui/components/shadcn/data-table/types.ts` were deleted (typed lint with every rule on reports nothing
+  new without them; `types.ts` is not a proof source in `tooling/shadcn/upstream-review-baseline.json`). The string
+  at `scripts/dev/postprocess-payload-importmap.mjs:17` is a literal the postprocessor strips, pinned by
+  `formatter-generators.test.ts`, not a comment, and stays. The `verify-eslint-config` cases (17 failed before)
+  and `no-comments-lint-rule.test.ts` (78 cases) pass.
+- **Root configuration files (`ab3f54cc15`):** no `tsconfig.json` covers them, so TSRS checked them against a
+  non-strict inferred program. A scoped override (`excludeFiles: ["*/**"]`, reason as data) turns the typed rules
+  off there; `tsconfig.root.json` still typechecks them. The six `(root)` pending entries go (743 -> 737). The new
+  scope case failed before the override.
+- **`bun run fix` (`05ab1b64f1`):** `tooling/quality/fix.mts` passes the root `.gitignore` and `.prettierignore` to
+  Oxfmt, so a run from a workspace directory no longer formats generated files such as `payload-types.ts`, and a
+  spawn that fails to start writes its error to stderr. `quality-fix.test.ts`: 10 cases pass.
+- **Supabase client inventory (`1c83177a0e`):** `verify:supabase-client-inventory` runs in the required `integrity`
+  job and as a full-profile preflight stage; the fast profile leaves it out (65 s alone on a loaded Windows host).
+  The `verify-lint-pending` stage inputs now cover everything typed lint reads. `check` and `validate:full` are
+  unchanged (`local-gates.contract.test.ts` pins `check`; `validate:full` already runs `format:check`).
+- **ESLint config package (`73c30b3bf6`):** the turbo inputs name `tsconfig.root.json` and the Ultracite patch instead
+  of a root `tsconfig.json` that does not exist; the per-workspace `eslint` dependency of the six UI workspaces, the
+  unused `@asym/eslint-config` dependency of `apps/factory-console`, the `eslint-config-next` dependency and
+  `typescript` peer of `@asym/eslint-config`, and its unused `noCommentsConfig` export are gone.
+- **Records:** `lint-counts.json` regenerated with `node scripts/verify/lint-pending.mts --write` at `73c30b3bf6`
+  (104,608 -> 104,592 findings; scripts 4,770 -> 4,754; 1,348 -> 1,342 rows). Every changed row went down: the six
+  `(root)` typed rows to 0 and `eslint/curly` in scripts 2,663 -> 2,662. `program-inventory.json` refreshed: the
+  tests program gains `ui-workspaces.mjs` (3,646 -> 3,647 members).
+- **Verification on Windows at `73c30b3bf6`:** `CORE_LINT_PARALLEL=1 bun run lint` (typed Oxlint 0 warnings and 0
+  errors on 5,948 files with 728 rules, then the residual, query and UI bridges); `CORE_LINT_PARALLEL=1 bun run
+  verify:lint-pending -- --base origin/develop` (737 scopes, none added or widened) and `-- --check`;
+  `bun run verify:comments -- --base origin/develop` (2,306 files, 18,434 comments, none new);
+  `bun run format:check` (9,448 files); `bun run typecheck` (15/15); `bun run verify:eslint`;
+  `bun run verify:supabase-client-inventory`; `bun run verify:workspace-contract`; `bun run verify:bun-lock-drift`;
+  `bun run openspec:validate` (110 items). The seven changed test files pass 356 cases. Of the 119 test files that
+  name a changed file, 114 passed; two timeouts under load pass alone, and the four other failures are
+  Windows-only and also fail without this change (`.github/CODEOWNERS` checked out with CRLF, `chmod` a no-op in
+  `review-class.test.ts`, and a `/new.tsx` suffix match against ESLint's backslash paths in
+  `design-system-suppressions.test.ts`).
