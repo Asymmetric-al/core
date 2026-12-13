@@ -20,7 +20,8 @@ type Analysis = {
 };
 
 type TableFetchResult =
-  { ok: true; rows: Record<string, unknown>[] } | { ok: false; error: string };
+  | { ok: true; rows: Record<string, unknown>[] }
+  | { ok: false; error: string };
 
 /** The only key this script authenticates with; there is no fallback. */
 const AUTH_KEY_VAR = "SUPABASE_SERVICE_ROLE_KEY";

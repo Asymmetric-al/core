@@ -18,7 +18,12 @@ type EngineRun = {
   workflow_name: string;
   codebase_id: string;
   status:
-    "pending" | "running" | "paused" | "completed" | "failed" | "cancelled";
+    | "pending"
+    | "running"
+    | "paused"
+    | "completed"
+    | "failed"
+    | "cancelled";
   started_at: string;
   completed_at: string | null;
   last_activity_at: string | null;

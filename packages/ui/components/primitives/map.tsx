@@ -135,7 +135,8 @@ function isGpuInitializationError(error: unknown): boolean {
 }
 
 type MapEvent =
-  { type: "ready"; map: maplibregl.Map } | { type: "reset" | "failed" };
+  | { type: "ready"; map: maplibregl.Map }
+  | { type: "reset" | "failed" };
 
 function mapLifecycle(
   previous: MapContextValue,
@@ -516,7 +517,11 @@ export function MapOverlay({
   children: ReactNode;
   className?: string;
   position?:
-    "top-left" | "top-right" | "bottom-left" | "bottom-right" | "center";
+    | "top-left"
+    | "top-right"
+    | "bottom-left"
+    | "bottom-right"
+    | "center";
 }) {
   return (
     <div

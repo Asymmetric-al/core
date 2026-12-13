@@ -195,7 +195,8 @@ function isFromCurrentDocument(
 }
 
 type AuthenticationOutcome =
-  { user: CmsAuthUser } | { user: null; refusal: WebStudioRefusal | null };
+  | { user: CmsAuthUser }
+  | { user: null; refusal: WebStudioRefusal | null };
 
 const refused = (refusal: WebStudioRefusal | null): AuthenticationOutcome => ({
   user: null,

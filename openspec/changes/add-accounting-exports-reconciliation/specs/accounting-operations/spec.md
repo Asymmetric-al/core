@@ -142,7 +142,7 @@ Every clause in `openspec/contracts/accounting-operations.md#contract-cf15666ac1
 - THEN Phase 20 rejects it before Accounting Posting Intent or Accounting
   Release creation
 - AND it creates no QBO or Xero Accounting object, including Xero `DRAFT
-ACCPAY`
+  ACCPAY`
 - AND regional Xero Payroll authorization is not treated as Xero Accounting
   authorization
 - AND unrelated certified accounting source families remain operable

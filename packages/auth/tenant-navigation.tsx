@@ -361,7 +361,8 @@ function withEntryQuery(
 type LinkHref = ComponentProps<typeof Link>["href"];
 
 export type TenantLinkHref =
-  string | (Exclude<LinkHref, string> & { href?: never });
+  | string
+  | (Exclude<LinkHref, string> & { href?: never });
 
 function prefixLinkHref(
   href: LinkHref,

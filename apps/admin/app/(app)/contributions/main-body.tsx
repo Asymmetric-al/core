@@ -1621,7 +1621,8 @@ function ContributionResultsGrid({
   const hiddenSelectedCount = selectedTotal - selectedRows.length;
   const searchValue =
     (columnFilters.find((filter) => filter.id === SEARCH_COLUMN_ID)?.value as
-      string | undefined) ?? "";
+      | string
+      | undefined) ?? "";
   const isCompactToolbar = useMediaQuery(COMPACT_TOOLBAR_MEDIA_QUERY);
   const primaryFilters = isCompactToolbar
     ? PRIMARY_FILTERS.filter((filter) => filter.id === "status")

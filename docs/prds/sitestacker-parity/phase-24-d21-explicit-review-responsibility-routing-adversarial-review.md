@@ -808,7 +808,7 @@ survives and which amendment is mandatory.
 
 - **What could go wrong:** Nullable scope combinations admit malformed routes;
   a mutable row rewrites history; `USING` permits a row while missing `WITH
-CHECK` lets an update move it; service-role/RPC paths bypass policy; actor or
+  CHECK` lets an update move it; service-role/RPC paths bypass policy; actor or
   qualified status comes from the caller; cascade deletes erase evidence.
 - **Why it matters:** Application-only checks cannot protect alternate clients,
   concurrency, privileged workers, or later maintenance code.

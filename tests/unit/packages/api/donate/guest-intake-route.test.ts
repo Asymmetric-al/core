@@ -4,7 +4,8 @@ const env = vi.hoisted(() => ({
   serverEnv: {
     GUEST_GIVING_ENABLED: false as boolean,
     TURNSTILE_SECRET_KEY: "1x0000000000000000000000000000000AA" as
-      string | undefined,
+      | string
+      | undefined,
   },
 }));
 

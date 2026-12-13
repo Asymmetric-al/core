@@ -1105,7 +1105,7 @@ from leaving authority, lifecycle, UX, and failure behavior undefined.
     AA and Core's accessibility contract: keyboard/screen reader, associated
     labels/help/errors, visible and unobscured focus, text-plus-icon state,
     `24 × 24` CSS-pixel targets or the defined spacing exception, Core `44 ×
-44` important mobile controls, forced colors, reduced motion, 320px reflow,
+    44` important mobile controls, forced colors, reduced motion, 320px reflow,
     400% zoom, and long/CJK/RTL proof. Core Plan read/create/replace/cancel also
     pass a client-JavaScript-failure test through server-rendered HTML/forms;
     Preview may remain enhanced.
@@ -1355,7 +1355,7 @@ Completed by this evidence package:
   intent in the operational Site domain.
 - [Sanity Content Releases](https://www.sanity.io/docs/user-guides/content-releases)
   let staff plan, preview, validate, and later run a release; `ASAP`, `At
-time`, and `Undecided` distinguish intent. Their document snapshots,
+  time`, and `Undecided` distinguish intent. Their document snapshots,
   scheduling, release layering, quotas, and calendar are evidence that the
   problem exists—not justification for a D17 release engine.
 - [Contentful locale-based publishing](https://www.contentful.com/help/localization/locale-based-publishing/)

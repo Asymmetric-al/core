@@ -6,7 +6,10 @@ import {
 } from "./payload-database-config";
 
 export type PayloadPoolVerdict =
-  "runtime" | "refused" | "unchecked" | "unavailable";
+  | "runtime"
+  | "refused"
+  | "unchecked"
+  | "unavailable";
 
 type PooledSession = PayloadDatabaseSessionClient & {
   release: (destroy?: boolean) => void;

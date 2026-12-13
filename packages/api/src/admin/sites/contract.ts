@@ -114,7 +114,11 @@ export const SITE_ERRORS = {
 export type SiteErrorCode = keyof typeof SITE_ERRORS;
 
 export type SitesOperation =
-  "read" | "create" | "status" | "brand" | "identity";
+  | "read"
+  | "create"
+  | "status"
+  | "brand"
+  | "identity";
 
 export interface SitesRpcClient {
   rpc(

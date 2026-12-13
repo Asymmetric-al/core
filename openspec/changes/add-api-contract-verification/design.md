@@ -129,7 +129,7 @@ those branches are marked in-flight.
      id, which proves its subject (the profile policies key on `auth.uid()`),
      and a row of its own tenant in `funds`, `campaigns` or `assets`, whose
      only SELECT policy for `authenticated` is `tenant_id =
-authz.current_tenant_id()`, which proves its `app_metadata.tenant_id`
+     authz.current_tenant_id()`, which proves its `app_metadata.tenant_id`
      reached the database and resolved to that tenant. Tokens with tenant A's
      claims and an unknown subject, with tenant A's subject and tenant B's
      claim, and with tenant A's subject and no claim must each fail it.

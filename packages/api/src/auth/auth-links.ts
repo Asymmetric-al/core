@@ -135,7 +135,10 @@ const changedLoginSchema = z.object({
 const refusalCodeSchema = z.object({ error_code: z.string() });
 
 export type LoginAddressChange =
-  "changed" | "taken" | "refused" | "unavailable";
+  | "changed"
+  | "taken"
+  | "refused"
+  | "unavailable";
 
 export async function setLoginAddress(
   userId: string,

@@ -1,6 +1,6 @@
 {
   "command": "CORE_LINT_AUDIT_PENDING=1 node tooling/quality/lint.mts --typed --format json",
-  "revision": "f5d22767459ed220841361a035064d1134974dbf",
+  "revision": "65bef3f3d68432471c9e8ce2584130c32db7f7ae",
   "counts": [
     {
       "rule": "anti-slop/no-array-filter-map",
@@ -942,13 +942,13 @@
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "scripts",
       "scope": "scripts",
-      "count": 8467
+      "count": 8454
     },
     {
       "rule": "anti-slop/require-readable-spacing",
       "workspace": "tests",
       "scope": "tests",
-      "count": 61333
+      "count": 61339
     },
     {
       "rule": "anti-slop/require-readable-spacing",
@@ -1128,7 +1128,7 @@
       "rule": "eslint/curly",
       "workspace": "scripts",
       "scope": "scripts",
-      "count": 2651
+      "count": 2647
     },
     {
       "rule": "eslint/curly",
@@ -2760,7 +2760,7 @@
       "rule": "import/no-named-as-default-member",
       "workspace": "tests",
       "scope": "tests",
-      "count": 605
+      "count": 607
     },
     {
       "rule": "import/no-named-default",
@@ -4404,7 +4404,7 @@
       "rule": "typescript/no-non-null-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 8216
+      "count": 8224
     },
     {
       "rule": "typescript/no-redundant-type-constituents",
@@ -4560,7 +4560,7 @@
       "rule": "typescript/no-unnecessary-type-assertion",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 34
+      "count": 35
     },
     {
       "rule": "typescript/no-unnecessary-type-assertion",
@@ -4794,7 +4794,7 @@
       "rule": "typescript/no-unsafe-argument",
       "workspace": "tests",
       "scope": "tests",
-      "count": 653
+      "count": 651
     },
     {
       "rule": "typescript/no-unsafe-assignment",
@@ -4884,7 +4884,7 @@
       "rule": "typescript/no-unsafe-assignment",
       "workspace": "tests",
       "scope": "tests",
-      "count": 3240
+      "count": 3237
     },
     {
       "rule": "typescript/no-unsafe-call",
@@ -4926,7 +4926,7 @@
       "rule": "typescript/no-unsafe-call",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1029
+      "count": 1030
     },
     {
       "rule": "typescript/no-unsafe-enum-comparison",
@@ -5028,7 +5028,7 @@
       "rule": "typescript/no-unsafe-member-access",
       "workspace": "tests",
       "scope": "tests",
-      "count": 5358
+      "count": 5347
     },
     {
       "rule": "typescript/no-unsafe-return",
@@ -5100,7 +5100,7 @@
       "rule": "typescript/no-unsafe-return",
       "workspace": "tests",
       "scope": "tests",
-      "count": 922
+      "count": 921
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -5112,7 +5112,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "apps/admin",
       "scope": "product",
-      "count": 211
+      "count": 212
     },
     {
       "rule": "typescript/no-unsafe-type-assertion",
@@ -5220,7 +5220,7 @@
       "rule": "typescript/no-unsafe-type-assertion",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6071
+      "count": 6069
     },
     {
       "rule": "typescript/no-useless-default-assignment",
@@ -7968,7 +7968,7 @@
       "rule": "unicorn/text-encoding-identifier-case",
       "workspace": "tests",
       "scope": "tests",
-      "count": 2356
+      "count": 2355
     },
     {
       "rule": "unicorn/text-encoding-identifier-case",
@@ -7998,7 +7998,7 @@
       "rule": "vitest/consistent-test-it",
       "workspace": "tests",
       "scope": "tests",
-      "count": 1711
+      "count": 1712
     },
     {
       "rule": "vitest/expect-expect",
@@ -8058,7 +8058,7 @@
       "rule": "vitest/padding-around-after-all-blocks",
       "workspace": "tests",
       "scope": "tests",
-      "count": 270
+      "count": 271
     },
     {
       "rule": "vitest/padding-around-test-blocks",
@@ -8142,7 +8142,7 @@
       "rule": "vitest/prefer-expect-resolves",
       "workspace": "tests",
       "scope": "tests",
-      "count": 6649
+      "count": 6652
     },
     {
       "rule": "vitest/prefer-expect-type-of",

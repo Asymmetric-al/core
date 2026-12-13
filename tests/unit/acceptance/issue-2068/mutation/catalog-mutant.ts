@@ -24,7 +24,8 @@ function deepFreeze<T>(value: T): T {
 function mutate(): typeof REAL_CATALOG {
   const purposeId = process.env.ACC_2068_MUTANT_PURPOSE ?? "";
   const leafPath = JSON.parse(process.env.ACC_2068_MUTANT_PATH ?? "[]") as (
-    string | number
+    | string
+    | number
   )[];
   const catalog = structuredClone(REAL_CATALOG) as Record<string, unknown>;
   if (!(purposeId in catalog) || leafPath.length === 0) {

@@ -22,7 +22,11 @@ const nativeCompiler = path.join(
 const followUp = "#2732 (Central test compiler coverage)";
 
 export type Role =
-  "typecheck" | "other-gate" | "negative-fixture" | "evidence" | "lint-context";
+  | "typecheck"
+  | "other-gate"
+  | "negative-fixture"
+  | "evidence"
+  | "lint-context";
 
 export type Program = {
   config: string;

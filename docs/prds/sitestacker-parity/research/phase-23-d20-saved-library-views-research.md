@@ -348,7 +348,7 @@ view**.
 > **C-prime-R — Bounded personal and Site-shared Saved Library Views over
 > current authority.** Phase 23 shall provide one staff-only **Saved Library
 > View** capability for the D18 Content Library, scoped to exactly one `Tenant ×
-environment × Site × Content Library surface`. `Query Preset` is provider
+> environment × Site × Content Library surface`. `Query Preset` is provider
 > terminology and shall not appear in ordinary staff UX. A Saved Library View
 > is only a reusable live lens over content the current actor may already read;
 > it grants no record, field, family, folder, Topic, Site, locale, tenant,

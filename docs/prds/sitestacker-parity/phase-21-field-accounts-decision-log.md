@@ -1696,8 +1696,8 @@ occurrence.
   `Not approved`, and `Withdrawn`, followed by internal `Recorded` and
   `Included through [close date]`. External states remain source-labelled:
   `Approved for external disposition`, `Submitted to [payment owner] on
-[date]`, `Outcome not yet confirmed`, and `Payment confirmed by [evidence
-source] on [date]`. The worker-safe exception is **Finance is reviewing a
+  [date]`, `Outcome not yet confirmed`, and `Payment confirmed by [evidence
+  source] on [date]`. The worker-safe exception is **Finance is reviewing a
   delay**.
 - Internal reasons and missionary-safe explanations are separate. Restricted
   source identities, other accounts, finance holds, provider payloads,
@@ -4101,7 +4101,7 @@ checklist.
    in the timeline.
 9. QBO/Xero or a provider outage does not block Field Account integrity proof.
    The independently owned accounting comparison says `Accounting check
-delayed` and recovers separately.
+   delayed` and recovers separately.
 10. A verifier crash leaves explicit incomplete execution state and resumes
     from its checkpoint. It never publishes a partial green result.
 11. Double-click, network loss, and close-command retry resolve to zero or one
@@ -5910,7 +5910,7 @@ Phase 21 adopts:
 > source-labelled evidence observations and applied through many-to-many
 > non-overlapping coverage with typed residual, failure, return, correction,
 > dispute, and post-return restitution review; a complete `Handle outside
-Asym` lane, evidence-strength-aware status, conflict-safe
+> Asym` lane, evidence-strength-aware status, conflict-safe
 > insider/private-benefit routing, payroll and setoff fail-closed behavior,
 > exact externally owned FX evidence, a closed Phase 20 source catalog with
 > independently assigned Phase 20 D17 posting ownership, and calm role-scoped
@@ -6905,7 +6905,7 @@ Account subject and its participant/access boundary as D19 below.
   exactly one Tenant and Legal Entity. It is not owned by a missionary, spouse,
   household, team member, leader, donor, login, or external provider.
 - Exactly one Field Account may exist for each `Tenant × Legal Entity × Support
-Assignment × ISO currency`. D6 sibling currencies remain separate Field
+  Assignment × ISO currency`. D6 sibling currencies remain separate Field
   Accounts. Participant count and identity never enter account arithmetic.
 - A Support Assignment may have no participant, one participant, or several
   participants. One Party may participate in no assignment, one assignment, or
@@ -7707,7 +7707,7 @@ Phase 21 adopts:
 > reporting, and API projections unless prospectively activated as
 > available-when-helpful or required-for-selected-expenses through D13's bounded
 > non-stacking scope lattice; with one fast accessible four-question `Plan an
-expense` flow; separate immutable requester-authored Request Versions, private
+> expense` flow; separate immutable requester-authored Request Versions, private
 > plan-evidence coverage, submission-time Governance Resolutions and
 > operation-scoped finite Approval Assignment Snapshots, current-authority-
 > rechecked human Review Actions, and exact Organization Authorization Decisions
@@ -7853,7 +7853,7 @@ may release it. Uncertain residual stays quarantined and non-reusable.
 ### Quiet requester and reviewer experience
 
 - When authorized and enabled, the existing Expenses doorway keeps `Add
-expense` primary and shows `Plan an expense` as a secondary action.
+  expense` primary and shows `Plan an expense` as a secondary action.
 - The ordinary mobile-first plan asks what is planned, estimated maximum and
   ISO currency, expected incurrence date/window, and ministry purpose/project.
   Known identity and scope are confirmed rather than re-entered; private quote,
@@ -7865,7 +7865,7 @@ expense` primary and shows `Plan an expense` as a secondary action.
   optimistic financial state.
 - The requester sees exact terms, current owner role, a target review date
   labelled as a target, one next action, and expandable history. `Add expense to
-this plan` prefills safe context but never supplies actual amount/date,
+  this plan` prefills safe context but never supplies actual amount/date,
   merchant/payee, economic payer, splits, substantiation, or D10 approval.
 - Staff use one `Planned expenses` view inside the existing expense workspace.
   Low-sensitivity task rows, role queues, exact reason/term/change displays,

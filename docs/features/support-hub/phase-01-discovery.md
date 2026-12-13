@@ -90,7 +90,7 @@ true. Each is grounded in a current file in the repo.
 
 - Root layout: `apps/admin/app/layout.tsx` mounts
   `ThemeProvider (forcedTheme="light") → BoneyardRegistry → QueryProvider →
-MotionProvider → Suspense → NuqsAdapter → MCShell`.
+  MotionProvider → Suspense → NuqsAdapter → MCShell`.
 - Shell: `apps/admin/app/mc-shell.tsx` (`MCShell`,
   `ApplicationShell`, `AppSidebar`, `AppHeader`,
   `RouteMainViewTransitionBoundary`).

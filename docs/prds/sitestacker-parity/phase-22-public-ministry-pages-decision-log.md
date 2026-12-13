@@ -501,13 +501,13 @@ Project/Campaign Page continues to use D17's separately typed subject arms.
 > immutable, tenant-owned Public Content Review & Release Profile Version
 > scoped exactly by Tenant, Legal Entity, Site, Page Family, environment, and
 > publication path, giving the tenant one honest choice between `Publish after
-checks` and `Review before publishing` for Missionary Ministry Page
+> checks` and `Review before publishing` for Missionary Ministry Page
 > revisions, Project/Campaign Page revisions, and Ministry Updates through
 > progressive customization; with a disclosed built-in default of `Publish after
-checks` for non-restricted missionaries (while sensitive/restricted workers
+> checks` for non-restricted missionaries (while sensitive/restricted workers
 > always remain staff-gated/capped under Phase 10 and unreadable, stale,
 > incompatible, or unauthorized profile truth still fails closed to `Review
-before publishing`), private autosave, explicit contributor release
+> before publishing`), private autosave, explicit contributor release
 > intent, and one immutable Public Content Release Candidate pinned to the
 > exact live base, normalized content, complete canonical semantic diff and
 > public-egress manifest, locale, actor and contributor assignment,
@@ -550,19 +550,19 @@ before publishing`), private autosave, explicit contributor release
   Missionary Ministry Page revisions, Project/Campaign Page revisions, and
   Ministry Updates that the tenant uses.
 - The two modes are exactly `Publish after checks` and `Review before
-publishing`. `Publish after checks` is a genuine no-staff-review path for any
+  publishing`. `Publish after checks` is a genuine no-staff-review path for any
   D3 contributor-editable candidate that passes every current required proof; it
   is not limited to copy edits, and it may govern the first content release
   after the staff-owned page, route, reach, profile, and safety setup is valid.
 - _(Amended 2026-11-30 by founder ruling:)_ Absent an organization override
   switching to staff review, Asym exposes **`Built-in default: Publish after
-checks`** for non-restricted missionaries across both Public Page revisions
+  checks`** for non-restricted missionaries across both Public Page revisions
   and Ministry Updates (never misrepresenting that built-in default as a saved
   organization override). Organizations may switch any or all paths to `Review
-before publishing` at any time. Sensitive/restricted-country workers ALWAYS
+  before publishing` at any time. Sensitive/restricted-country workers ALWAYS
   remain staff-gated/capped under Phase 10, and unreadable, stale, incompatible,
   or unauthorized profile lookups still fail closed to `Review before
-publishing`.
+  publishing`.
 - Tightening an active profile stops queued automatic work at current-policy
   reproof. Loosening never reinterprets or releases an existing review backlog;
   staff may decide the existing candidate or the contributor may submit a new
@@ -580,7 +580,7 @@ publishing`.
 ### Candidate, review, and release truth
 
 - Autosave is always private. One deliberate `Submit for review` or `Publish
-changes` action freezes a Public Content Release Candidate containing the
+  changes` action freezes a Public Content Release Candidate containing the
   exact normalized revision and digest, live base and pointer generation,
   scope, locale, actor and contributor assignment, governing profile/catalog/
   renderer versions, media and feed references, complete semantic diff and
@@ -634,10 +634,10 @@ changes` action freezes a Public Content Release Candidate containing the
 ### UX, accessibility, and tenant operation
 
 - Staff configure one guided choice under `Settings -> Public ministry pages ->
-Review and publishing`. A consequence preview identifies affected paths and
+  Review and publishing`. A consequence preview identifies affected paths and
   existing review backlog; profile activation never releases that backlog.
 - Contributors always see that autosave is private. Review mode uses `Submit
-for review`; automatic mode uses `Publish changes`; a production-rendered
+  for review`; automatic mode uses `Publish changes`; a production-rendered
   consequence preview precedes either submission.
 - Missionary states use exact truth: Draft saved, Checking your changes, In
   review, Changes requested, Publishing, Live, Needs attention, Superseded, or
@@ -756,7 +756,7 @@ re-proves the selected Update audience where applicable.
 
 - D5 does not introduce another workflow. D4's Public Content Review & Release
   Profile Version remains the sole tenant choice between `Review before
-publishing` and `Publish after checks`.
+  publishing` and `Publish after checks`.
 - Setup presents one plain organization default. `Customize` progressively
   reveals separate choices only for Missionary Ministry Page revisions,
   Project/Campaign Page revisions, and Ministry Updates that the tenant uses.
@@ -897,7 +897,7 @@ publishing` and `Publish after checks`.
 
 - Every released Public Ministry Page resolves one explicit progress posture:
   `Do not show public progress` or `Show one compatible public progress
-metric`. A missing legacy binding is fail-safe hidden; it is never runtime
+  metric`. A missing legacy binding is fail-safe hidden; it is never runtime
   inheritance from a tenant setting.
 - Tenant and Page-Family defaults are creation conveniences only. They seed a
   new draft and preserve their source policy for provenance, but the page
@@ -1986,7 +1986,7 @@ announcements, and recoverable errors.
 ### Binding interpretation
 
 - _(Amended 2026-11-30 by founder ruling:)_ Every tenant begins with **`Like + I
-prayed`** as the built-in default for logged-in, purpose-authorized supporters
+  prayed`** as the built-in default for logged-in, purpose-authorized supporters
   (anonymous public pages remain strictly read-only). Comments appear only after
   the tenant deliberately enables **`Like + I prayed + comments`** and chooses
   one plain-language publication posture and an already authorized moderation
@@ -3684,7 +3684,7 @@ fabricated, or relabelled as project truth.
 - Each optional editorial section has two progressive controls in the staff
   profile setup: **Use on this page family** (`Off`, `Available`, `Expected`) and,
   only when applicable, **Who can edit** (`Staff only`, `Assigned page
-contributors`). `Expected` affects draft prompts and completeness review only;
+  contributors`). `Expected` affects draft prompts and completeness review only;
   it never releases empty filler or blocks mandatory adverse safety action.
 - Profile setup starts from one accessible built-in default, displays only the
   chosen Page Family, and uses plain section names. Staff can use bounded
@@ -3731,7 +3731,7 @@ The current repository is implementation evidence, not the D20 target:
   mock-backed and there is no corresponding project route.
 - Existing Payload block/version tables, fixtures, templates, pages, and tests
   receive one explicit `adopt`, `transform`, `quarantine`, `compatible legacy
-renderer`, or `retire` disposition. Generic headings, IDs, CTA URLs, FAQ,
+  renderer`, or `retire` disposition. Generic headings, IDs, CTA URLs, FAQ,
   testimonial, or impact-stat content never infer a new semantic role or managed
   authority.
 - Launch migration is additive: one shadow compiler validates exact family and
@@ -4213,7 +4213,7 @@ activation.
 > may know exists. These are navigation views, never Page states. D5's `Draft`,
 > `Waiting for review`, `Changes requested`, and `Published`; D18's `Public`,
 > `Updating`, and `Not public`; D7's `Ready`, `Giving unavailable`, and `Staff
-action needed`; and every other owner outcome remain separate
+> action needed`; and every other owner outcome remain separate
 > plain-language facets, with no overall Healthy, Failed, Live, broken,
 > completion-percentage, or red-amber-green Page score.**
 >
@@ -4309,7 +4309,7 @@ action needed`; and every other owner outcome remain separate
 > locale comprehension testing—without a mutable task or alert ledger, ticket
 > or workflow engine, custom status/priority/due-date/assignment matrix,
 > arbitrary action URL, bulk approval or resolution, `Dismiss`, `Snooze`, `Mark
-fixed`, `Force live`, generic retry or purge, direct database repair, raw
+> fixed`, `Force live`, generic retry or purge, direct database repair, raw
 > provider error, broad notification, relationship-derived access, public
 > diagnostic leakage, absence-as-resolution, substituted Giving, duplicate
 > owner authority, or any claim that drafted, reviewed, published, public,
@@ -4590,7 +4590,7 @@ production activation.
 > locale, or publication-path dimensions; read and change capabilities;
 > owner-supplied consequences and effective/through-time; and one literal
 > owner action. The projection distinguishes `Organization choice`, `Built-in
-default`, `Safe fallback — not yet chosen`, `Default for new items`, `Off`,
+> default`, `Safe fallback — not yet chosen`, `Default for new items`, `Off`,
 > `Unavailable`, `Partial`, `Unknown`, and `Not applicable` rather than
 > collapsing them into a value. It cannot define or inherit a policy, infer a
 > tenant choice from absence, copy a profile, reinterpret an owner default, or
@@ -4601,9 +4601,9 @@ default`, `Safe fallback — not yet chosen`, `Default for new items`, `Off`,
 > environment, Site, and locale context visible and URL-addressable and
 > foregrounds only the deliberate
 > choices needed to begin safely: `Who can find new Missionary pages?`, `Who
-can find new Project pages?`, and `Should staff review contributor changes?`.
+> can find new Project pages?`, and `Should staff review contributor changes?`.
 > Missing D2 choices say that new release requests remain Not public (`Safe
-fallback — not yet chosen: Not public`). Uncustomized D4 review posture
+> fallback — not yet chosen: Not public`). Uncustomized D4 review posture
 > displays honestly as `Built-in default: Publish after checks` for
 > non-restricted missionaries (while sensitive/restricted workers always remain
 > staff-gated/capped under Phase 10, and unreadable/invalid profile truth fails
@@ -4616,10 +4616,10 @@ fallback — not yet chosen: Not public`). Uncustomized D4 review posture
 > a completion percentage, success wall, or forced tour. Ongoing use keeps the
 > same scope-first surface and four calm groups: `Visibility and publishing`,
 > `Page appearance and discovery`, `Optional features`, and `Chosen on each
-page`. Each row states `Current choice`, `Source`, `Applies to`, `What this
-changes`, `What this does not change`, `Existing content`, and authorized
+> page`. Each row states `Current choice`, `Source`, `Applies to`, `What this
+> changes`, `What this does not change`, `Existing content`, and authorized
 > last-change evidence, followed by one uniquely named action such as `Change
-Project page reach`. D6 and D11 seeds are labelled for new items only; final
+> Project page reach`. D6 and D11 seeds are labelled for new items only; final
 > D6 progress, D7 Giving, D11 audience where deliberately changed per Update,
 > D17 subject, and D19 people and access remain explicitly page- or
 > Update-owned.**
@@ -5371,7 +5371,7 @@ relies on `maxPerDoc` to decide evidence retention.
 > the item and opens a private operational exception rather than guessing.
 >
 > **A submitted Page candidate remains immutable and visible in D22's `To
-review` view to currently authorized staff until an existing D4/D5 review
+> review` view to currently authorized staff until an existing D4/D5 review
 > outcome or explicit withdrawal.** Age never hides organizational
 > responsibility. A real owner-domain change may prevent approval or release
 > while still allowing independently authorized actions such as **View
@@ -5872,9 +5872,9 @@ explicit later amendments named in this decision.
 > explicit link to another independently eligible locale.**
 >
 > **One quiet UI names the boundary literally: staff see `Page design — all
-languages` only in the D23 family settings surface, with exact affected Page
+> languages` only in the D23 family settings surface, with exact affected Page
 > and language counts, representative preview, `What will change / What will
-not change`, and one descriptive activation action; contributors and staff
+> not change`, and one descriptive activation action; contributors and staff
 > edit `Content — this language` through a compact locale selector showing
 > `Live`, `Draft`, `In review`, or `Not started`. Single-locale Sites see no
 > locale machinery, contributors see tenant-managed structure rather than

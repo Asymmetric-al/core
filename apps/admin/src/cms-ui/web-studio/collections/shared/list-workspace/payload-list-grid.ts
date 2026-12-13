@@ -190,7 +190,8 @@ export function resolveDocumentThumbnail(
     return doc.thumbnailURL;
   }
   const sizes = doc.sizes as
-    Record<string, { url?: unknown } | undefined> | undefined;
+    | Record<string, { url?: unknown } | undefined>
+    | undefined;
   const sized = sizes?.thumbnail?.url;
   if (typeof sized === "string" && sized) return sized;
   if (

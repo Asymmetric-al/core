@@ -25,12 +25,12 @@ Nia keywords:
 ## Monorepo and Tooling
 
 - Turborepo
-- ESLint, Prettier
+- ESLint, Oxfmt
 
 Nia keywords:
 
 - turbo.json, pipelines, cache
-- eslint, prettier
+- eslint, oxfmt
 
 ## UI and Frontend Standards
 

@@ -257,12 +257,14 @@ variable blocks the push. The fast profile checks what the branch changed
 against `origin/develop` (working tree included), in the full profile's
 order. Stages marked _scoped_ run only when the push changes one of their
 inputs and otherwise print `==> SKIP <stage> (no change to its inputs; …)`.
+The shared inputs include `oxfmt.config.mts`, `scripts/lib/format-options.mts`,
+`.gitignore`, `.prettierignore` and EditorConfig files.
 When the branch diff cannot be read, every stage runs on the whole
 repository; when it is empty, every scoped stage runs. Every stage runs
 without the network:
 
 1. `verify:node-version`
-2. Prettier `--check` on the changed files that still exist
+2. `format:check` (Oxfmt) on the changed files that still exist
 3. `verify:phase25-spec`, `verify:phase27-spec`, `verify:phase28-spec`
    (scoped)
 4. `openspec:validate`, `verify:openspec-deltas`, `verify:oracles` (scoped)
@@ -430,7 +432,7 @@ bun run openspec:validate
 
 ### `format`
 
-- _What it checks:_ Runs `bun run format:check` (Prettier).
+- _What it checks:_ Runs `bun run format:check` (Oxfmt from the root, with nested configs disabled).
 - _Why it exists:_ Reports formatting problems as formatting problems.
 - _Debug locally:_ Run `bun run format:check`; if needed run `bun run format`.
 

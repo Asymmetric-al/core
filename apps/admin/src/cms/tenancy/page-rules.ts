@@ -141,7 +141,8 @@ export const refuseRestoreUnderLock: CollectionBeforeOperationHook = async ({
     },
   });
   const lock = docs[0] as
-    { updatedAt?: unknown; user?: { value?: unknown } } | undefined;
+    | { updatedAt?: unknown; user?: { value?: unknown } }
+    | undefined;
   if (!lock) return args;
   const updatedAt = new Date(String(lock.updatedAt)).getTime();
   const fresh = Date.now() - updatedAt <= lockSeconds(req) * 1000;

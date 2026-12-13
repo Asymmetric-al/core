@@ -25,7 +25,8 @@ export const adminContributionStatusSchema = z.enum([
 ]);
 
 export type ContributionGridStatus =
-  SharedContributionPaymentStatus | "processing";
+  | SharedContributionPaymentStatus
+  | "processing";
 
 export interface ContributionGridRow {
   id: string;
@@ -53,7 +54,12 @@ export interface ContributionGridRow {
   subStatus: string | null;
   type: "One-time" | "Recurring" | "Pledge" | "In-kind";
   paymentMethod:
-    "Credit Card" | "Bank Transfer" | "Check" | "Cash" | "PayPal" | "Other";
+    | "Credit Card"
+    | "Bank Transfer"
+    | "Check"
+    | "Cash"
+    | "PayPal"
+    | "Other";
   source: "Online" | "Mobile" | "In-person" | "Mail" | "Phone" | "Import";
   fundId: string | null;
   fundCode: string | null;

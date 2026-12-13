@@ -17,7 +17,8 @@ import { Kbd } from "../shadcn/kbd";
 import type { ComponentProps, RefObject } from "react";
 
 type ElementSource =
-  RefObject<Element | null> | (() => Element | null | undefined);
+  | RefObject<Element | null>
+  | (() => Element | null | undefined);
 
 export type ShortcutOptions = {
   /** What the shortcut does, for `listShortcuts()` and help surfaces. */

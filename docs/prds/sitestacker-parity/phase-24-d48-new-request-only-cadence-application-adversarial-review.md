@@ -305,7 +305,7 @@ without freezing a database lock, schema shape, clock, or worker.
   re-evaluating on retry.
   [RFC 9110 §9.2.2](https://www.rfc-editor.org/rfc/rfc9110.html#section-9.2.2)
 - PostgreSQL RLS distinguishes existing-row `USING` and proposed-row `WITH
-CHECK`, while owners/`BYPASSRLS` may bypass unless constrained. OWASP requires
+  CHECK`, while owners/`BYPASSRLS` may bypass unless constrained. OWASP requires
   least privilege, deny by default, and authorization on every request. This
   supports same-Tenant creation/policy evidence and privileged-path parity.
   [PostgreSQL row security](https://www.postgresql.org/docs/current/ddl-rowsecurity.html),

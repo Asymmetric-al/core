@@ -41,7 +41,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 type Settled =
-  { value: unknown } | { error: { code?: string; message?: string } };
+  | { value: unknown }
+  | { error: { code?: string; message?: string } };
 
 describe.skipIf(!ADMIN_URL)(
   "AL-2681 WP8a part 2 rest, PR 1: two sessions at once (identity serialized, resolution against promotion, revocation, two sweeps, two reviewers, and the fix round's F3, F4 and F9: the sweep, the apply, the disconnect and the worker in one order, the first threshold audited; real stack; each test commits two tenants, closes its sessions, then removes the tenants in its finally)",

@@ -352,7 +352,7 @@ These amendments narrow and complete Option 1; they do not replace it.
 > recipient role, timestamps, current/request heads, authorization basis,
 > audit attribution, and cutover. Base relations have browser writes revoked;
 > hardened server commands use `ENABLE`/`FORCE RLS`, correct `USING` and `WITH
-CHECK`, pinned `search_path`, explicit execute grants, and owner/service/
+> CHECK`, pinned `search_path`, explicit execute grants, and owner/service/
 > `BYPASSRLS`/worker/support parity. An allowed update cannot retarget a member,
 > route, request, or recipient across Tenant or assignment boundaries.
 >
@@ -389,7 +389,7 @@ CHECK`, pinned `search_path`, explicit execute grants, and owner/service/
 - The current staff bell in
   `packages/ui/components/shadcn-studio/blocks/dropdown-notification.tsx`, wired
   by `apps/admin/app/mc-shell.tsx`, is hard-coded demonstration content (`8
-New`, fake avatars/actions). Its shell button is 32 CSS pixels (`size-8`),
+  New`, fake avatars/actions). Its shell button is 32 CSS pixels (`size-8`),
   below this decision's 44-pixel important-target contract. It proves neither
   Phase 17 current-source semantics nor D44 authorization, counts, reflow, or
   accessibility and is not the implementation precedent.

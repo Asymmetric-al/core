@@ -26,8 +26,8 @@ property of direct charges.
 
 1. **Stripe Connect with direct charges** on a controller-properties connected
    account with full-dashboard behaviour (`controller.stripe_dashboard.type =
-full`, `controller.losses.payments = stripe`, `controller.fees.payer =
-account`, `controller.requirement_collection = stripe`), onboarded through
+   full`, `controller.losses.payments = stripe`, `controller.fees.payer =
+   account`, `controller.requirement_collection = stripe`), onboarded through
    Stripe-hosted Account Links. No OAuth and no legacy account-type labels. The
    tenant bears disputes, losses and Stripe's fees; Asym holds no balance and is
    never in the flow of funds.

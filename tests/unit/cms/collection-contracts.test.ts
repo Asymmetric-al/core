@@ -167,7 +167,8 @@ describe("CMS collection contracts (D-18: WP6 part 2b replaces the ten prototype
   it("registers native Mission Control list and edit views for pages, navigation and media", () => {
     for (const slug of ["pages", "navigation", "media"]) {
       const views = collections[slug]!.admin?.components?.views as
-        Record<string, unknown> | undefined;
+        | Record<string, unknown>
+        | undefined;
       expect(views?.list, slug).toBeDefined();
       expect(views?.edit, slug).toBeDefined();
     }

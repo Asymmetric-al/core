@@ -42,7 +42,9 @@ import {
 import { useRereadAfterUnknown } from "@/features/mission-control/use-reread-after-unknown";
 
 type OverlayActionType =
-  "approve_staged_gift" | "retry_staged_gift" | "resend_receipt";
+  | "approve_staged_gift"
+  | "retry_staged_gift"
+  | "resend_receipt";
 
 async function postContributionOperation(input: {
   actionType: OverlayActionType;

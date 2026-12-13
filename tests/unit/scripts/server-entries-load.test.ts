@@ -974,7 +974,8 @@ describe("AL-2671 issue 2874 item 32 fix round R7: nothing is dropped or lost wi
 });
 
 type Resolved =
-  { path: string; external?: boolean; namespace?: string } | undefined;
+  | { path: string; external?: boolean; namespace?: string }
+  | undefined;
 type ResolveArgs = { path: string; resolveDir: string; kind?: string };
 type Loaded = { contents: string; loader: string } | undefined;
 

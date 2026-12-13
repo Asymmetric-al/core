@@ -105,7 +105,7 @@ contribution triggers (area 25).
   verification.)_
 - **0B-3** This Phase 0 plan. _(Done.)_
 - **0B-4** OpenSpec entry governing the program (`openspec/changes/
-sitestacker-parity/`). _(Done.)_
+  sitestacker-parity/`). _(Done.)_
 - **0B-5** Add `SiteStacker parity` to the root `CONTEXT.md` glossary. _(Done.)_
 
 ## GitHub issue breakdown (for when issues are created)

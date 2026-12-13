@@ -455,7 +455,8 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     );
     const redirect = vi.fn();
     let result:
-      Awaited<ReturnType<typeof mod.signOutClientSession>> | undefined;
+      | Awaited<ReturnType<typeof mod.signOutClientSession>>
+      | undefined;
     try {
       result = await mod.signOutClientSession({
         redirect,
@@ -526,7 +527,8 @@ describe("sign-out clears scoped browser storage keys while preserving guest che
     );
     const redirect = vi.fn();
     let result:
-      Awaited<ReturnType<typeof mod.signOutClientSession>> | undefined;
+      | Awaited<ReturnType<typeof mod.signOutClientSession>>
+      | undefined;
     try {
       result = await mod.signOutClientSession({
         redirect,

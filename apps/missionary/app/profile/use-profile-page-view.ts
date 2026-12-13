@@ -55,7 +55,8 @@ type ProfilePageUiAction =
   | {
       type: "SET_VALIDATION_ERRORS";
       payload:
-        ValidationErrors | ((prev: ValidationErrors) => ValidationErrors);
+        | ValidationErrors
+        | ((prev: ValidationErrors) => ValidationErrors);
     }
   | { type: "REJECT_SAVE" };
 

@@ -815,7 +815,7 @@ detail, but the relational contract requires:
 
 - one route head/revision relation keyed by `(tenant_id, route_purpose)`;
 - immutable route-member rows keyed by `(tenant_id, route_revision_id,
-active_tenant_assignment_id)` with composite same-Tenant foreign keys;
+  active_tenant_assignment_id)` with composite same-Tenant foreign keys;
 - one current-responsibility application/generation identity tied to exact route
   and request-set heads;
 - one request-recipient generation keyed by Tenant, exact D43 request, route/
