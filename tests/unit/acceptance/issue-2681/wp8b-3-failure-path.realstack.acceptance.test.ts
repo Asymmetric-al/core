@@ -189,7 +189,10 @@ describe.skipIf(!ADMIN_URL)(
       await db.end();
     });
 
-    async function committedGift(amount: number) {
+    async function committedGift(
+      amount: number,
+      onBeforeGiftLookup?: (donationId: string) => Promise<void>,
+    ) {
       await db.query("BEGIN");
       const fx = await seedTwoTenants(db);
       await db.query(
@@ -211,6 +214,7 @@ describe.skipIf(!ADMIN_URL)(
       await role(db, null);
 
       for (const statement of GUARD_TEST_REVOKES) await db.query(statement);
+      await onBeforeGiftLookup?.(intake.donationId);
       const id = (await giftOf(db, intake.donationId))?.id;
 
       if (typeof id !== "string")
@@ -325,6 +329,7 @@ describe.skipIf(!ADMIN_URL)(
     async function scenario(
       amount: number,
       fn: (world: World) => Promise<void>,
+      onBeforeGiftLookup?: (donationId: string) => Promise<void>,
     ) {
       const w = new pg.Client(SESSION);
       const s = new pg.Client(SESSION);
@@ -332,7 +337,7 @@ describe.skipIf(!ADMIN_URL)(
       let fx: Fixture | undefined;
 
       try {
-        const made = await committedGift(amount);
+        const made = await committedGift(amount, onBeforeGiftLookup);
         fx = made.fx;
         await Promise.all([w.connect(), s.connect()]);
         pids.push(...(await Promise.all([pidOf(w), pidOf(s)])));
@@ -550,27 +555,22 @@ describe.skipIf(!ADMIN_URL)(
     it("keeps the staged gift private until its fixture lookup succeeds", async () => {
       const observer = new pg.Client({ connectionString: ADMIN_URL });
       await observer.connect();
-      const harness = await import("./wp8a-rest2a-harness");
-      const lookup = harness.giftOf;
       let visible: number | null = null;
 
-      const observed = vi
-        .spyOn(harness, "giftOf")
-        .mockImplementationOnce(async (client, donation) => {
-          visible = (
-            await observer.query(
-              "SELECT id FROM public.staged_gifts WHERE donation_id = $1",
-              [donation],
-            )
-          ).rowCount;
-
-          return lookup(client, donation);
-        });
-
       try {
-        await scenario(4400, async () => expect(visible).toBe(0));
+        await scenario(
+          4400,
+          async () => expect(visible).toBe(0),
+          async (donation) => {
+            visible = (
+              await observer.query(
+                "SELECT id FROM public.staged_gifts WHERE donation_id = $1",
+                [donation],
+              )
+            ).rowCount;
+          },
+        );
       } finally {
-        observed.mockRestore();
         await observer.end();
       }
     });

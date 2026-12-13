@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { mapMissionaryTask } from "../../src/missionary-portal/model";
+
 const fake = vi.hoisted(() => ({ rpc: vi.fn() }));
 
 const auth = {
@@ -21,9 +23,11 @@ vi.mock("../../src/shared/with-operation", () => ({
       ),
 }));
 
-import * as model from "../../src/missionary-portal/model";
 import { PATCH } from "../../src/missionary-portal/task";
-import { GET, POST } from "../../src/missionary-portal/tasks";
+import {
+  createMissionaryTasksGetHandler,
+  POST,
+} from "../../src/missionary-portal/tasks";
 
 function request(method: string, body: unknown) {
   return new NextRequest("https://app.test/api/missionary/tasks", {
@@ -51,17 +55,18 @@ describe("missionary task routes (AL-2678)", () => {
   });
 
   it("lists a task without adding the caller's login to the row or response", async () => {
-    const mapper = vi.spyOn(model, "mapMissionaryTask");
     fake.rpc.mockReturnValue({
       order: vi.fn().mockReturnThis(),
       data: [{ id: taskId, title: "Call", donor_id: null, sort_key: 1 }],
       error: null,
     });
 
-    const response = await GET(request("GET", undefined));
-    expect(fake.rpc).toHaveBeenCalledWith("missionary_own_tasks");
+    const mapper = vi.fn(mapMissionaryTask);
+    const getHandler = createMissionaryTasksGetHandler({ mapTask: mapper });
+    const response = await getHandler(request("GET", undefined));
     expect(mapper.mock.calls[0]?.[0]).toMatchObject({ id: taskId });
     expect(mapper.mock.calls[0]?.[0]).not.toHaveProperty("missionary_id");
+    expect(fake.rpc).toHaveBeenCalledWith("missionary_own_tasks");
     const { tasks } = await response.json();
     expect(tasks).toMatchObject([{ id: taskId, title: "Call" }]);
     expect(tasks[0]).not.toHaveProperty("missionary_id");

@@ -29,6 +29,7 @@ export const policyFiles = [
   "tooling/eslint-config/no-comments.mjs",
   "tooling/eslint-config/reui-data-grid-exceptions.mjs",
   "tooling/eslint-config/ui-workspaces.mjs",
+  "tooling/quality/no-mock-evasion.mjs",
   "scripts/verify/lint-pending.mts",
   "tests/fixtures/base-ui-compliance/tsconfig.json",
 ];

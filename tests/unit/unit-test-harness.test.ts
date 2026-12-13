@@ -16,6 +16,10 @@ describe("unit test harness", () => {
     expect(process.env.SUPABASE_SERVICE_ROLE_KEY).toBeUndefined();
   });
 
+  it("clears STRIPE_SECRET_KEY in unit-env setup", () => {
+    expect(process.env.STRIPE_SECRET_KEY).toBeUndefined();
+  });
+
   it("sets PAYLOAD_SECRET via unit-env setup", () => {
     expect(process.env.PAYLOAD_SECRET).toBe("unit-test-payload-secret");
   });

@@ -1,6 +1,13 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useSyncExternalStore,
+} from "react";
+
+import type { ReactNode } from "react";
 
 const emptySubscribe = () => () => {};
 
@@ -170,6 +177,18 @@ const BROWSER_FORMATTERS = createLocaleFormatters(
   true,
 );
 
+const LocaleFormatContext = createContext<LocaleFormatters | null>(null);
+
+export function LocaleFormatProvider({
+  value,
+  children,
+}: {
+  value: LocaleFormatters;
+  children: ReactNode;
+}) {
+  return createElement(LocaleFormatContext.Provider, { value }, children);
+}
+
 /**
  * Locale- and time-zone-aware date formatting that is safe to call during
  * render. The server render and the hydration render use a fixed
@@ -177,7 +196,8 @@ const BROWSER_FORMATTERS = createLocaleFormatters(
  * render switches to the visitor's locale and time zone.
  */
 export function useLocaleFormat(): LocaleFormatters {
+  const override = useContext(LocaleFormatContext);
   const hydrated = useIsHydrated();
 
-  return hydrated ? BROWSER_FORMATTERS : SERVER_FORMATTERS;
+  return override ?? (hydrated ? BROWSER_FORMATTERS : SERVER_FORMATTERS);
 }

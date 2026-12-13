@@ -552,7 +552,26 @@ const playwrightRules: DummyRuleMap = {
   "playwright/no-skipped-test": ["error", { allowConditional: true }],
 };
 
-const vitestRules = vitest.overrides[0]?.rules ?? {};
+const vitestRules: DummyRuleMap = {
+  ...vitest.overrides[0]?.rules,
+};
+
+const mockEvasionRules: DummyRuleMap = {
+  "vitest/no-restricted-vi-methods": [
+    "error",
+    {
+      mockObject:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      importMock:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      unmock:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+      unstable_mockModule:
+        "Design 4.5 (MK-1): replace module mocking with dependency injection or a boundary test double.",
+    },
+  ],
+  "core-testing/no-mock-evasion": "error",
+};
 
 const profiles: DummyRuleMap[] = [
   { ...core.rules, ...antiSlop.rules },
@@ -563,6 +582,7 @@ const profiles: DummyRuleMap[] = [
   },
   next.rules,
   vitestRules,
+  mockEvasionRules,
   queryRules,
   playwrightRules,
 ];
@@ -856,6 +876,22 @@ const scoped: Reasoned[] = [
   },
   {
     reason:
+      "Design 4.5: MK-1 mock-evasion checks cover both test suites and imported test helper modules.",
+    override: {
+      files: [
+        "tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/api/tests/unit/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/auth/**/*.test.ts",
+        "apps/factory-console/tests/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "tests/integration/api-contract/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+        "packages/{api,auth}/tests/oracles/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}",
+      ],
+      excludeFiles: e2e,
+      rules: mockEvasionRules,
+    },
+  },
+  {
+    reason:
       "Design 4.2: the recommended Playwright rules apply only to browser spec and test files.",
     override: { files: e2e, rules: playwrightRules },
   },
@@ -1028,6 +1064,10 @@ export default defineConfig({
       specifier: "./tooling/quality/tenant-navigation.mjs",
     },
     { name: "core", specifier: "./tooling/quality/no-comments.mjs" },
+    {
+      name: "core-testing",
+      specifier: "./tooling/quality/no-mock-evasion.mjs",
+    },
     { name: "query", specifier: "@tanstack/eslint-plugin-query" },
     { name: "playwright", specifier: "eslint-plugin-playwright" },
   ],

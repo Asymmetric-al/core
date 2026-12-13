@@ -37,7 +37,6 @@ import {
 } from "../../../../packages/api/src/giving/receipts";
 import { CORRECTED_RECEIPT_BOUNDARY_MESSAGE } from "../../../../packages/api/src/admin/contribution-operations/catalog";
 import { applyContributionCorrection } from "../../../../packages/api/src/admin/contribution-operations/operations";
-import * as mailProvider from "@asym/email";
 import { runMailPart } from "../../../../packages/api/src/email/mail-part";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
@@ -456,7 +455,7 @@ describe.skipIf(!ADMIN_URL)(
           });
 
         const send = vi
-          .spyOn(mailProvider, "sendEmail")
+          .spyOn(globalThis, "fetch")
           .mockImplementation(async () => {
             throw new Error("unexpected provider send");
           });

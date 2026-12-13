@@ -39,6 +39,7 @@ export interface DispatchRecoveryScanDeps {
   dispatcher?: (
     input: WorkflowDispatchInput,
   ) => Promise<WorkflowDispatchResult>;
+  inboundRecovery?: Parameters<typeof resumeDeferredInboundRecovery>[3];
 }
 
 export interface DispatchRecoveryScanOptions {
@@ -149,14 +150,17 @@ export async function runDispatchRecoveryScan(
 
   const failures: RecoveryFailure[] = [];
 
-  await resumeDeferredInboundRecovery(deps.client, now, limit).catch(
-    (error: unknown) => {
-      if (error instanceof DeferredRecoveryError)
-        failures.push(...error.failures);
-      else failures.push({ operation: "resume-inbound" });
-      console.error("[workflows] inbound_recovery_resume_failed");
-    },
-  );
+  await resumeDeferredInboundRecovery(
+    deps.client,
+    now,
+    limit,
+    deps.inboundRecovery,
+  ).catch((error: unknown) => {
+    if (error instanceof DeferredRecoveryError)
+      failures.push(...error.failures);
+    else failures.push({ operation: "resume-inbound" });
+    console.error("[workflows] inbound_recovery_resume_failed");
+  });
 
   const missing = await findInboundMessagesWithoutDispatch(
     deps.client,
