@@ -435,7 +435,10 @@ describe.skipIf(!ADMIN_URL)(
     async function newLegacyGift(label: string) {
       const s = await mailSide(db, label);
       sides.push(s);
-      process.env.RESEND_ENCRYPTION_KEY ??= "0123456789abcdef".repeat(4);
+
+      if (!process.env.RESEND_ENCRYPTION_KEY) {
+        process.env.RESEND_ENCRYPTION_KEY = "0123456789abcdef".repeat(4);
+      }
 
       await db.query(
         `INSERT INTO public.tenant_email_settings

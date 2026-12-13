@@ -76,6 +76,12 @@ testApi.it("evades via vitest namespace", async () => {
   renamed.doMock("./target");
   const dynamicVitest = await import("vitest");
   dynamicVitest.vi.mock("./target");
+  await import("vitest").then(({ vi: promisedVi }) => {
+    promisedVi.doMock("./target");
+  });
+  await import("vitest").then(({ vi: { doMock: promisedDoMock } }) => {
+    promisedDoMock("./target");
+  });
   testApi.expect(true).toBe(true);
 });
 `,
@@ -101,6 +107,14 @@ it("evades via module namespace spyOn", async () => {
   await import("./subject").then((mod) => {
     vi.spyOn(mod, "run");
   });
+  let outerTarget: { run(): number } = subject;
+
+  function resetLater() {
+    outerTarget = { run: () => 0 };
+  }
+
+  vi.spyOn(outerTarget, "run");
+  resetLater();
   expect(true).toBe(true);
 });
 `,
@@ -157,9 +171,12 @@ it("uses denied vi mock methods", async () => {
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
+        "core-testing(no-mock-evasion)",
       ]);
 
       expect(byFile("tests/unit/mk1-evasion-spy-ns.test.ts")).toEqual([
+        "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",
         "core-testing(no-mock-evasion)",

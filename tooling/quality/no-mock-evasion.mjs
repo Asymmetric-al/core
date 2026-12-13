@@ -187,6 +187,10 @@ const noMockEvasion = {
         const scope = scopes[index];
 
         if (scope && scope.has(name)) {
+          if (kind === "other" && index < scopes.length - 1) {
+            return;
+          }
+
           scope.set(name, kind);
 
           return;
@@ -296,8 +300,15 @@ const noMockEvasion = {
       return "other";
     }
 
-    function bindPatternFromExpression(pattern, initExpr, setter = define) {
-      const initKind = classifyExpression(initExpr);
+    function bindPatternFromKind(rawPattern, initKind, setter = define) {
+      const pattern =
+        rawPattern && rawPattern.type === "AssignmentPattern"
+          ? rawPattern.left
+          : rawPattern;
+
+      if (!pattern) {
+        return;
+      }
 
       if (pattern.type === "Identifier") {
         if (
@@ -347,24 +358,14 @@ const noMockEvasion = {
               ? prop.value.left
               : prop.value;
 
-          if (target.type !== "Identifier") {
-            const names = [];
-
-            collectPatternNames(target, names);
-
-            for (const name of names) {
-              setter(name, "other");
-            }
-
-            continue;
-          }
+          let propertyKind = "other";
 
           if (
             initKind === "framework-namespace" &&
             keyName &&
             FRAMEWORK_EXPORTS.has(keyName)
           ) {
-            setter(target.name, "framework-alias");
+            propertyKind = "framework-alias";
           } else if (
             (initKind === "framework-direct" ||
               initKind === "framework-alias" ||
@@ -372,17 +373,17 @@ const noMockEvasion = {
             keyName &&
             MOCK_METHODS.has(keyName)
           ) {
-            setter(target.name, "extracted-mock");
+            propertyKind = "extracted-mock";
           } else if (
             (initKind === "framework-direct" ||
               initKind === "framework-alias" ||
               initKind === "framework-namespace-member") &&
             keyName === "spyOn"
           ) {
-            setter(target.name, "extracted-spyon");
-          } else {
-            setter(target.name, "other");
+            propertyKind = "extracted-spyon";
           }
+
+          bindPatternFromKind(target, propertyKind, setter);
         }
 
         return;
@@ -395,6 +396,10 @@ const noMockEvasion = {
       for (const name of names) {
         setter(name, "other");
       }
+    }
+
+    function bindPatternFromExpression(pattern, initExpr, setter = define) {
+      bindPatternFromKind(pattern, classifyExpression(initExpr), setter);
     }
 
     const promiseCallbackKinds = new WeakMap();
@@ -451,8 +456,8 @@ const noMockEvasion = {
       for (let index = 0; index < node.params.length; index += 1) {
         const param = node.params[index];
 
-        if (index === 0 && firstParamKind && param.type === "Identifier") {
-          define(param.name, firstParamKind);
+        if (index === 0 && firstParamKind) {
+          bindPatternFromKind(param, firstParamKind, define);
           continue;
         }
 
