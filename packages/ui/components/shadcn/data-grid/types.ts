@@ -1,4 +1,3 @@
-import type { ColumnDef, Row } from "../data-table/tanstack";
 import type { VirtualizationConfig } from "../data-table/types";
 
 export type DataGridCellType =
@@ -91,4 +90,4 @@ export const DEFAULT_ROW_HEIGHT = 44;
 export const DEFAULT_HEADER_HEIGHT = 48;
 export const DEFAULT_COLUMN_WIDTH = 150;
 
-export type { ColumnDef, Row };
+export type { ColumnDef, Row } from "../data-table/tanstack";
