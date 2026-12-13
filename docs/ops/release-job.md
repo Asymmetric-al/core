@@ -24,11 +24,104 @@ The [2 December decision](../../openspec/changes/adopt-tenant-owned-domains/desi
 4. **After Release 11 succeeds**, record the Release run ID and time, migration head, deployed commit from each app, and redacted surface-to-host comparison. Count active organization names from the hosted inventory. Check a public page and its handoff, confirm any return stays on a public page of the same organization, and verify organization names refuse callbacks and session issuance or refresh. Inspect response headers for absence of session `Set-Cookie`. Check protected doorway headers and Core-only link destinations, the staff/missionary tenant and assignment scope, and the donor portal’s ambiguous-membership refusal.
 5. Record guest giving and receipt-file rendering as off and record the public release flag against its separate approval. Keep a failed or unobserved check open. Use the [partial-promotion procedure](#if-a-promotion-fails-part-way) for an interrupted release. Enter hosted results in the implementation record only after the release executes.
 
-## Donor key and donation outbox preflight
+## Batch tenant keys, donor key, and donation outbox preflight
 
 For an existing database, run these read-only checks before the push to
 `production` or manual dispatch that will first apply the migrations.
 The push starts the release automatically.
+
+Before `20270152010000`–`20270152020000`, count cross-tenant mismatches across
+all ten batch-key child-to-parent foreign-key pairs. Expect `0` mismatches for
+every constraint. If any count is above zero, stop and reconcile those rows out
+of band before dispatching the release (otherwise `20270152010000` commits the
+ten composite keys `NOT VALID` and `20270152020000` fails validation with
+`23503`).
+
+```sql
+SELECT constraint_name, mismatches
+FROM (
+  SELECT 'contribution_operation_batch_items_batch_id_fkey' AS constraint_name,
+         count(*) AS mismatches
+  FROM public.contribution_operation_batch_items c
+  LEFT JOIN public.contribution_operation_batches p ON p.id = c.batch_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.batch_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'contribution_operation_batch_items_donation_id_fkey',
+         count(*)
+  FROM public.contribution_operation_batch_items c
+  LEFT JOIN public.donations p ON p.id = c.donation_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.donation_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'contribution_operation_batch_items_staged_gift_id_fkey',
+         count(*)
+  FROM public.contribution_operation_batch_items c
+  LEFT JOIN public.staged_gifts p ON p.id = c.staged_gift_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.staged_gift_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'contribution_operation_batch_item_operation_audit_event_id_fkey',
+         count(*)
+  FROM public.contribution_operation_batch_items c
+  LEFT JOIN public.contribution_operation_audit_events p ON p.id = c.operation_audit_event_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.operation_audit_event_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'contribution_operation_batch_items_task_id_fkey',
+         count(*)
+  FROM public.contribution_operation_batch_items c
+  LEFT JOIN public.mission_control_tasks p ON p.id = c.task_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.task_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'contribution_operation_batches_activity_audit_event_id_fkey',
+         count(*)
+  FROM public.contribution_operation_batches c
+  LEFT JOIN public.contribution_operation_audit_events p ON p.id = c.activity_audit_event_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.activity_audit_event_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'contribution_operation_audit_events_donor_id_fkey',
+         count(*)
+  FROM public.contribution_operation_audit_events c
+  LEFT JOIN public.donors p ON p.id = c.donor_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.donor_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'contribution_notification_events_email_send_log_id_fkey',
+         count(*)
+  FROM public.contribution_notification_events c
+  LEFT JOIN public.email_send_logs p ON p.id = c.email_send_log_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.email_send_log_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'follower_requests_donor_id_fkey',
+         count(*)
+  FROM public.follower_requests c
+  LEFT JOIN public.donors p ON p.id = c.donor_id
+  WHERE c.tenant_id IS NOT NULL
+    AND c.donor_id IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+  UNION ALL
+  SELECT 'support_bulk_move_operations_retry_of_fkey',
+         count(*)
+  FROM public.support_bulk_move_operations c
+  LEFT JOIN public.support_bulk_move_operations p ON p.id = c.retry_of
+  WHERE c.tenant_id IS NOT NULL
+    AND c.retry_of IS NOT NULL
+    AND p.tenant_id IS DISTINCT FROM c.tenant_id
+) AS preflight
+ORDER BY constraint_name;
+```
 
 Before `20270155010000`, count donor groups that would fail the unique index
 build. Expect zero. If any exist, stop for a decision on those records.
@@ -171,10 +264,15 @@ file applied and not recorded, and the next run applies it again (see
    target check refuses, no CA); after both ledgers are checked, the sweep
    gives every Site without a presentation its one presentation (see
    [Site presentations](#site-presentations-wp6-rest-pull-request-1)).
-   **When `db push` stops part way.** An ordinary transactional migration
-   rolls back alone. Files that commit their own transaction or build an
-   index concurrently can leave committed changes without a ledger row.
-   Earlier migrations stay applied and later ones do not run.
+   **When `db push` stops part way.** Pinned `supabase@2.121.0`
+   (`@effect/sql-pg`) runs `RESET ALL`, executes each split statement of a
+   migration file individually over `exec_simple_query` with no outer
+   transaction wrapper, and writes `supabase_migrations.schema_migrations` in a
+   separate extended-protocol `INSERT` transaction afterwards. A file wrapped in
+   its own `BEGIN ... COMMIT` rolls back atomically on a SQL error, while a stop
+   between `COMMIT` (or a standalone concurrent statement) and the separate
+   ledger `INSERT` can leave committed changes without a ledger row. Earlier
+   migrations stay applied and later ones do not run.
    The step then reads the Supabase ledger and stops. After
    `Supabase migrations failed (exit N).` its message says only what the
    ledger holds: how many of the release's Supabase migrations it holds
@@ -211,23 +309,32 @@ file applied and not recorded, and the next run applies it again (see
    applied the last two and its fingerprint matched a fresh replay.
    **A migration that builds an index concurrently** is not one
    transaction. PostgreSQL refuses `CREATE INDEX CONCURRENTLY` and
-   `DROP INDEX CONCURRENTLY` inside a transaction block, and the pinned CLI
-   treats both as statements it may not pipeline with the rest of a file
-   (`20260704140000` is applied this way), so a build commits on its own
-   and nothing later in the file can roll it back. A build that fails, as a
-   unique build over duplicate rows does, leaves the index in place and
-   marked invalid (`pg_index.indisvalid` false), and, like any migration
+   `DROP INDEX CONCURRENTLY` inside a transaction block. Because pinned
+   `supabase@2.121.0` (`@effect/sql-pg`) executes each split statement
+   individually over `exec_simple_query` with no outer transaction wrapper and
+   writes the ledger row in a separate extended-protocol `INSERT` transaction
+   afterwards, each concurrent statement commits on its own (`20260704140000`,
+   `20270152000100`–`20270152000500`, `20270155010000`, and `20270157010000`
+   apply this way) and nothing later in the file can roll it back. A build that
+   fails, as a unique build over duplicate rows does, leaves the index in place
+   and marked invalid (`pg_index.indisvalid` false), and, like any migration
    that fails, the file has no ledger row, so the next dispatch applies it
    again. `CREATE INDEX CONCURRENTLY IF NOT EXISTS` then finds the invalid
    index and builds nothing. The form `supabase/AGENTS.md` asks for
    ("Locks on large tables": the build alone in its file, preceded only by
    `DROP INDEX CONCURRENTLY IF EXISTS` of the same index) drops it and
-   builds it again. Proved on PostgreSQL 17.11 with `psql -f`, the way the
-   replay applies each file (AL-2671): a unique build over a duplicate
-   failed and left the index invalid; the `IF NOT EXISTS` form then exited
-   0 twice and left it invalid, the second time after the duplicate was
-   gone; the safe form left one valid index, and a second run in a row did
-   the same. **A valid index alone does not prove the migration ran.**
+   builds it again. Proved on PostgreSQL 17.11 with both `psql -f` (the way the
+   replay applies each file) and the pinned `supabase@2.121.0` CLI binary
+   (AL-2671): a unique build over a duplicate or an interrupted concurrent build
+   failed and left the index invalid without a ledger row; the `IF NOT EXISTS`
+   form exited 0 twice and left it invalid, the second time after the duplicate
+   was gone; the safe drop-and-build form cleared the invalid index, built one
+   valid index, and matched the replay fingerprint on clean and repeated runs.
+   This local CLI rehearsal still requires a hosted `preview-database` rehearsal
+   (`qa-smoke-preview-deploy.yml`) before production so TLS
+   (`sslmode=verify-full`), hosted Supabase roles and privileges,
+   `release-database.mjs`, and Payload migrations are exercised end-to-end on
+   hosted infrastructure. **A valid index alone does not prove the migration ran.**
    A stop before the drop can leave a valid older index under the same name.
    For a missing ledger row, run the migration's committed-check and inspect
    `SELECT indrelid::regclass, indisvalid, indisready, pg_get_indexdef(indexrelid) FROM pg_index WHERE indexrelid = to_regclass('<schema>.<index>')`.
@@ -1093,6 +1200,80 @@ and `20261126190000` give none: work the three out from the file, as the
 worked example does, before any repair.
 
 WP7 4b's committed-check (`20261208010000`, in its header) answers `false` once WP4b Wave 3 (`20270144010000`) has committed, because Wave 3 grants `authenticated` `SELECT` on `public.locations` under "locations staff tenant select": during a ledger recovery at or after Wave 3, a `false` from that check does not mean 4b is missing, so do not run 4b again on it (`tests/unit/acceptance/issue-2680/anon-closed-migration.realstack.acceptance.test.ts`, the check's case).
+
+**Batch tenant key (`20270152000100`–`20270152020000`) and donor key (`20270155010000`–`20270157010000`) recovery (AL-2671).**
+
+- **`20270152000100`–`20270152000500`, `20270152020000`, `20270155010000`, and `20270157010000` are idempotent on direct fresh dispatch**, even after a commit-before-ledger-write gap or an interrupted concurrent build or drop. `20270152000100`–`20270152000500` and `20270155010000` drop any invalid or unattached index before rebuilding concurrently; `20270152020000` repeats `VALIDATE CONSTRAINT` as a no-op on already-validated constraints; `20270157010000` drops `public.donors_tenant_party_idx` with `DROP INDEX CONCURRENTLY IF EXISTS`. Resolve any blocking cause (for example duplicate donor rows or lock contention) and start a fresh dispatch rather than repairing the ledger. **Never** mark a concurrent-build migration applied with `supabase migration repair --status applied` when its index has `indisvalid = false` (`to_regclass(...) IS NOT NULL` still returns `true` for an invalid index, and marking it applied makes `20270152010000` or `20270156010000` fail with `SQLSTATE 55000`, `index "..." is not valid`).
+- **`20270152010000` requires a committed-check before ledger repair.** Because it attaches five `UNIQUE` constraints using the indexes from `20270152000100`–`20270152000500` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "staged_gifts_tenant_id_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270152010000` with `supabase migration repair --status applied 20270152010000` only when both `unique_constraints_attached` and `composite_fks_present` read `t`:
+
+  ```sql
+  SELECT
+    (
+      SELECT count(*) = 5
+      FROM pg_catalog.pg_constraint c
+      JOIN pg_catalog.pg_class r ON r.oid = c.conrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+      JOIN pg_catalog.pg_index i ON i.indexrelid = c.conindid
+      WHERE n.nspname = 'public'
+        AND c.contype = 'u'
+        AND i.indisvalid
+        AND i.indisready
+        AND (r.relname, c.conname) IN (
+          ('staged_gifts', 'staged_gifts_tenant_id_id_key'),
+          ('contribution_operation_batches', 'contribution_operation_batches_tenant_id_id_key'),
+          ('contribution_operation_audit_events', 'contribution_operation_audit_events_tenant_id_id_key'),
+          ('mission_control_tasks', 'mission_control_tasks_tenant_id_id_key'),
+          ('email_send_logs', 'email_send_logs_tenant_id_id_key')
+        )
+    ) AS unique_constraints_attached,
+    (
+      SELECT count(*) = 10
+      FROM pg_catalog.pg_constraint c
+      JOIN pg_catalog.pg_class r ON r.oid = c.conrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+      WHERE n.nspname = 'public'
+        AND c.contype = 'f'
+        AND (
+          r.relname,
+          c.conname,
+          replace(
+            regexp_replace(pg_catalog.pg_get_constraintdef(c.oid), ' NOT VALID$', ''),
+            'REFERENCES public.',
+            'REFERENCES '
+          )
+        ) IN (
+          ('contribution_operation_batch_items', 'contribution_operation_batch_items_batch_id_fkey', 'FOREIGN KEY (tenant_id, batch_id) REFERENCES contribution_operation_batches(tenant_id, id) ON DELETE CASCADE'),
+          ('contribution_operation_batch_items', 'contribution_operation_batch_items_donation_id_fkey', 'FOREIGN KEY (tenant_id, donation_id) REFERENCES donations(tenant_id, id) ON DELETE SET NULL (donation_id)'),
+          ('contribution_operation_batch_items', 'contribution_operation_batch_items_staged_gift_id_fkey', 'FOREIGN KEY (tenant_id, staged_gift_id) REFERENCES staged_gifts(tenant_id, id) ON DELETE SET NULL (staged_gift_id)'),
+          ('contribution_operation_batch_items', 'contribution_operation_batch_item_operation_audit_event_id_fkey', 'FOREIGN KEY (tenant_id, operation_audit_event_id) REFERENCES contribution_operation_audit_events(tenant_id, id) ON DELETE SET NULL (operation_audit_event_id)'),
+          ('contribution_operation_batch_items', 'contribution_operation_batch_items_task_id_fkey', 'FOREIGN KEY (tenant_id, task_id) REFERENCES mission_control_tasks(tenant_id, id) ON DELETE SET NULL (task_id)'),
+          ('contribution_operation_batches', 'contribution_operation_batches_activity_audit_event_id_fkey', 'FOREIGN KEY (tenant_id, activity_audit_event_id) REFERENCES contribution_operation_audit_events(tenant_id, id) ON DELETE SET NULL (activity_audit_event_id)'),
+          ('contribution_operation_audit_events', 'contribution_operation_audit_events_donor_id_fkey', 'FOREIGN KEY (tenant_id, donor_id) REFERENCES donors(tenant_id, id) ON DELETE SET NULL (donor_id)'),
+          ('contribution_notification_events', 'contribution_notification_events_email_send_log_id_fkey', 'FOREIGN KEY (tenant_id, email_send_log_id) REFERENCES email_send_logs(tenant_id, id) ON DELETE SET NULL (email_send_log_id)'),
+          ('follower_requests', 'follower_requests_donor_id_fkey', 'FOREIGN KEY (tenant_id, donor_id) REFERENCES donors(tenant_id, id)'),
+          ('support_bulk_move_operations', 'support_bulk_move_operations_retry_of_fkey', 'FOREIGN KEY (tenant_id, retry_of) REFERENCES support_bulk_move_operations(tenant_id, id) ON DELETE SET NULL (retry_of)')
+        )
+    ) AS composite_fks_present;
+  ```
+
+- **`20270156010000` requires a committed-check before ledger repair.** Because it attaches `donors_tenant_id_party_id_key` with `UNIQUE USING INDEX` inside `BEGIN ... COMMIT`, a commit-before-ledger-write gap makes a blind rerun fail with `SQLSTATE 55000` (`index "donors_tenant_id_party_id_key" is already associated with a constraint`). Run this read-only check first and repair `20270156010000` with `supabase migration repair --status applied 20270156010000` only when `donors_party_unique_attached` reads `t`:
+
+  ```sql
+  SELECT EXISTS (
+    SELECT 1
+    FROM pg_catalog.pg_constraint c
+    JOIN pg_catalog.pg_class r ON r.oid = c.conrelid
+    JOIN pg_catalog.pg_namespace n ON n.oid = r.relnamespace
+    JOIN pg_catalog.pg_index i ON i.indexrelid = c.conindid
+    WHERE n.nspname = 'public'
+      AND r.relname = 'donors'
+      AND c.contype = 'u'
+      AND c.conname = 'donors_tenant_id_party_id_key'
+      AND i.indisvalid
+      AND i.indisready
+      AND pg_catalog.pg_get_constraintdef(c.oid) = 'UNIQUE (tenant_id, party_id)'
+  ) AS donors_party_unique_attached;
+  ```
 
 `20261119135300` sets `lock_timeout` to 5s. If a long reader holds one of the
 fifty tables it alters, it fails fast with `55P03` and nothing is applied;
