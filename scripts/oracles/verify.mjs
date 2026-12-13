@@ -243,7 +243,7 @@ function touchedRequirements(deltaText) {
 
     if (heading !== null) {
       section = heading[1];
-    } else if (/^## /.test(line)) {
+    } else if (line.startsWith("## ")) {
       section = null;
     }
 

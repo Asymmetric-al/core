@@ -3075,11 +3075,6 @@
     "count": 53
   },
   {
-    "rule": "unicorn/prefer-string-starts-ends-with",
-    "task": "RS-unicorn",
-    "count": 11
-  },
-  {
     "rule": "unicorn/prefer-structured-clone",
     "workspace": "tests",
     "task": "RS-tests",

@@ -710,7 +710,7 @@ export function validatePhase24(root) {
     if (!/^\|\s*(?:D\d|US24-)/.test(line)) {
       if (
         normativeTable &&
-        /^\|/.test(line) &&
+        line.startsWith("|") &&
         !/^\|\s*(?:Decision ID|Story ID|[- ]+\|)/.test(line)
       ) {
         add(
