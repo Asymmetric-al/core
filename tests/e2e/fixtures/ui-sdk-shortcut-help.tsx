@@ -30,7 +30,9 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@asym/ui/components/shadcn/sheet";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef } from "react";
+
+import { useIsHydrated } from "../../../packages/lib/hooks/use-locale-format";
 import { hydrateRoot } from "react-dom/client";
 
 declare global {
@@ -98,11 +100,10 @@ function FiltersBody() {
 // a list with its own typing outside Base UI and an account menu. `window.__secondHost` mounts a second help host, as a
 // page with its own host inside a shell would.
 export function App() {
-  const [hostTwice, setHostTwice] = useState(false);
+  const hostTwice = useIsHydrated() && window.__secondHost;
   useShortcut("mod+j", ran("page"), { description: "Page action" });
 
   useEffect(() => {
-    if (window.__secondHost) setHostTwice(true);
     document.documentElement.dataset.hydrated = "true";
   }, []);
 

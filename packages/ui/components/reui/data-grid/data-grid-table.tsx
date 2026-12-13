@@ -160,10 +160,12 @@ function isDataGridPortalEvent(event: {
 }
 
 type DataGridResizeStartEvent =
-  ReactMouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>;
+  | ReactMouseEvent<HTMLElement>
+  | ReactTouchEvent<HTMLElement>;
 
 type DataGridResizeDocumentEvent =
-  globalThis.MouseEvent | globalThis.TouchEvent;
+  | globalThis.MouseEvent
+  | globalThis.TouchEvent;
 
 function isDataGridTouchEvent(
   event: DataGridResizeStartEvent | DataGridResizeDocumentEvent,

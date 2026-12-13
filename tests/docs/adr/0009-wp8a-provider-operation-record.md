@@ -211,7 +211,7 @@ writes a line-based intake, a provider request or a connected payment event.
     `donation_intake_contacts` (2b's intake brings it); R2a's `lineIntake`
     writes one contact row with an address of its own, because a paid intake
     with no account to resolve and no email now refuses (`22023
-giver_email_missing`); `removeTwoTenants` also removes holds, event
+    giver_email_missing`); `removeTwoTenants` also removes holds, event
     cases, contacts, threshold rows, links, memberships, donors, workers and
     Parties of the two tenants.
 23. **"Same" for names is JavaScript's `trim()` then `lower()`**, the trim set
@@ -245,7 +245,7 @@ giver_email_missing`); `removeTwoTenants` also removes holds, event
     schema-qualification check (`issue-2250` criterion 14) reads a CTE's
     name as an unqualified relation, so the sweep, the disconnect and the
     core collect ids with `ARRAY(SELECT ...)` or lock with `PERFORM ... FOR
-NO KEY UPDATE` first.
+    NO KEY UPDATE` first.
 30. **Who gave sits on the intake's contact row (fix round F1).** The login,
     its address at intake and whether Auth had confirmed it are columns of
     `donation_intake_contacts`, not of `donations`: `authenticated` selects
@@ -394,13 +394,13 @@ NO KEY UPDATE` first.
     refuses a fee cover above five percent of the donor's lines plus 100
     cents (`22023 fee_cover_out_of_range`) and a US-dollar total outside 50
     to 99,999,999 cents, the range Stripe takes (`22023
-amount_out_of_range`), before any write; keeps the client key and the
+    amount_out_of_range`), before any write; keeps the client key and the
     request as SHA-256 digests only; answers a replay with its first
     intake and refuses the key with another request (`23505`); and names
     the gift's state (`gift_state`): `paid` on any recorded evidence that
     money was taken, the intake completed, a success observation or a
     `paid_after_abandon` or `paid_while_parked` case (answered `409
-gift_already_completed`, never `gift_closed`), `closed` once it is
+    gift_already_completed`, never `gift_closed`), `closed` once it is
     abandoned, its create request is `refused`, `dead_letter` or
     `abandoned`, or its PaymentIntent was reported cancelled (answered
     `409 gift_closed`),
@@ -509,7 +509,7 @@ gift_already_completed`, never `gift_closed`), `closed` once it is
     build and goes with WP8b's contract.
 61. **The limit is two buckets over a rolling ten minutes (decided thing 2;
     replaces decision 50).** `public.take_intake_attempt(host, surface,
-address, key, user)` keeps one row per admitted attempt in
+    address, key, user)` keeps one row per admitted attempt in
     `private.intake_rate_attempts` (SHA-256 digests of the bucket and the
     client key, the organization by `ON DELETE RESTRICT`, no grant to any API
     role). The address bucket (the Site the gift is recorded on, or the
@@ -526,7 +526,7 @@ address, key, user)` keeps one row per admitted attempt in
     `GUEST_GIVING_ENABLED` is never on in a build older than this file.
 62. **The config read knows which surface asks (item zero 5; amends
     decision 51).** `public.checkout_giving_config(host, targets, surface,
-source_site)` admits a website ask only on an active Site's website name
+    source_site)` admits a website ask only on an active Site's website name
     and an account ask only on the organization's home, so an inactive
     non-default Site on a shared home gets no account; given a source Site,
     it answers that Site's primary domain when it is a current Site of the
@@ -563,7 +563,7 @@ source_site)` admits a website ask only on an active Site's website name
     `429` or `503`. The thank-you reads the payment's state with Stripe.js
     (no new server read) and the route sends no referrer.
 66. **What retires with the legacy route.** The legacy `POST` and `GET
-/api/donate` (`packages/api/src/donate/index.ts`) go with their suites
+    /api/donate` (`packages/api/src/donate/index.ts`) go with their suites
     and their checkout fixture and mocks, so decision 15's F1 and the forms
     it used retire with the route (record line 1064); the legacy checkout
     modules go with the pins that read their source. Level 1's journeys run

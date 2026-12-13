@@ -49,6 +49,11 @@ import {
 import { DetailDrawer } from "./detail-drawer";
 import { KanbanView } from "./kanban-view";
 import {
+  gridOwnerRead,
+  resolveCrmOwnerRead,
+  type CrmOwnerRead,
+} from "./record-owner";
+import {
   CrmBoardActions,
   CrmBoardFilters,
   CrmRecordsGrid,
@@ -68,6 +73,7 @@ import type { CrmGridRow, CrmRecord } from "./types";
 
 type SelectedCrmRecordSnapshot = {
   record: CrmRecord;
+  owner: CrmOwnerRead;
   detailUpdatedAt: number;
   source: "grid" | "detail" | "selection";
 };
@@ -247,6 +253,20 @@ export default function MissionControlCRM() {
       if (!selectedDonorId) {
         return null;
       }
+      const matchingSnapshot =
+        selectedRecordSnapshot?.record.id === selectedDonorId
+          ? selectedRecordSnapshot
+          : null;
+      const detail =
+        routeDonorDetailQuery.data?.donor.id === selectedDonorId
+          ? routeDonorDetailQuery.data
+          : undefined;
+      const owner = resolveCrmOwnerRead(
+        routeDonorRow,
+        detail?.donor,
+        matchingSnapshot?.owner,
+      );
+      if (!owner) return null;
       if (routeDonorRow) {
         const record = toCrmRecord(routeDonorRow);
         // Keep the cache baseline tied to these grid values, so a detail
@@ -256,32 +276,30 @@ export default function MissionControlCRM() {
           JSON.stringify(selectedRecordSnapshot.record) ===
             JSON.stringify(record)
         ) {
-          return selectedRecordSnapshot;
+          return { ...selectedRecordSnapshot, owner };
         }
         return {
           record,
+          owner,
           detailUpdatedAt,
           source: "grid",
         };
       }
-      const matchingSnapshot =
-        selectedRecordSnapshot?.record.id === selectedDonorId
-          ? selectedRecordSnapshot
-          : null;
       if (
-        routeDonorDetailQuery.data?.donor.id === selectedDonorId &&
+        detail &&
         (!matchingSnapshot ||
           detailUpdatedAt > matchingSnapshot.detailUpdatedAt ||
           (matchingSnapshot.source === "detail" &&
             detailUpdatedAt === matchingSnapshot.detailUpdatedAt))
       ) {
         return {
-          record: toCrmRecordFromDetail(routeDonorDetailQuery.data),
+          record: toCrmRecordFromDetail(detail),
+          owner,
           detailUpdatedAt,
           source: "detail",
         };
       }
-      return matchingSnapshot;
+      return matchingSnapshot && { ...matchingSnapshot, owner };
     }, [
       detailUpdatedAt,
       selectedDonorId,
@@ -289,7 +307,20 @@ export default function MissionControlCRM() {
       routeDonorRow,
       selectedRecordSnapshot,
     ]);
-  const selectedRecord = resolvedRecordSnapshot?.record ?? null;
+  const snapshot =
+    JSON.stringify(selectedRecordSnapshot) ===
+    JSON.stringify(resolvedRecordSnapshot)
+      ? selectedRecordSnapshot
+      : resolvedRecordSnapshot;
+  const selectedRecord = useMemo(() => {
+    if (!snapshot) return null;
+    const { record, owner } = snapshot;
+    return {
+      ...record,
+      ownerAssignmentId: owner.ownerAssignmentId,
+      assignedMissionaryName: owner.assignedMissionaryName,
+    };
+  }, [snapshot]);
   // The drawer keeps showing the record it closed until its slide-out ends.
   const [closingRecord, setClosingRecord] = useState<CrmRecord | null>(null);
   const [previousSelected, setPreviousSelected] = useState(selectedRecord);
@@ -306,12 +337,8 @@ export default function MissionControlCRM() {
   // Keep the latest resolved values before a row disappears. These records
   // contain only serializable values; comparing those values also prevents
   // the allocating converters from triggering repeated render updates.
-  if (
-    resolvedRecordSnapshot &&
-    JSON.stringify(selectedRecordSnapshot) !==
-      JSON.stringify(resolvedRecordSnapshot)
-  ) {
-    setSelectedRecordSnapshot(resolvedRecordSnapshot);
+  if (snapshot && selectedRecordSnapshot !== snapshot) {
+    setSelectedRecordSnapshot(snapshot);
   }
 
   const selectRecord = useCallback(
@@ -322,6 +349,7 @@ export default function MissionControlCRM() {
         record
           ? {
               record,
+              owner: gridOwnerRead(record),
               detailUpdatedAt:
                 queryClient.getQueryState([
                   ...ADMIN_CRM_RECORD_DETAIL_QUERY_KEY,

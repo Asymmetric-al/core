@@ -34,6 +34,52 @@ function renderContent(children: ReactNode) {
 }
 
 describe("shared chart content contracts", () => {
+  it("counts only visible tooltip entries when passing the formatter index", () => {
+    const row = { donations: 0, pledges: -10 };
+
+    const donations = {
+      dataKey: "donations",
+      name: "donations",
+      value: 0,
+      payload: row,
+    };
+
+    const pledges = {
+      dataKey: "pledges",
+      name: "pledges",
+      value: -10,
+      payload: row,
+    };
+
+    const formatter = vi.fn(() => <span>Amount</span>);
+
+    renderContent(
+      <ChartTooltipContent
+        active
+        payload={[{ type: "none" }, donations, { type: "none" }, pledges]}
+        formatter={formatter}
+      />,
+    );
+
+    expect(formatter).toHaveBeenCalledTimes(2);
+    expect(formatter).toHaveBeenNthCalledWith(
+      1,
+      0,
+      "donations",
+      donations,
+      0,
+      row,
+    );
+    expect(formatter).toHaveBeenNthCalledWith(
+      2,
+      -10,
+      "pledges",
+      pledges,
+      1,
+      row,
+    );
+  });
+
   it("renders configured tooltip labels and formatted values", () => {
     const markup = renderContent(
       <ChartTooltipContent

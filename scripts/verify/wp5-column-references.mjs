@@ -100,7 +100,7 @@ export const RELEASE_12_RETIREMENT_LIST = Object.freeze([
       pinned(
         "sql-write",
         "donors",
-        "INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, name, email, type, status, created_at, updated_at)",
+        "INSERT INTO public.donors (id, tenant_id, party_id, profile_id, missionary_id, ministry_assignment_id, name, email, type, status, created_at, updated_at)",
         ["profile_id"],
       ),
     ],
@@ -1504,7 +1504,7 @@ function topLevel(text, pattern, quoted) {
   let depth = 0;
   for (let i = 0; i < text.length; i += 1) {
     if (text[i] === "(") depth += 1;
-    depths.push(depth);
+    depths[i] = depth;
     if (text[i] === ")") depth -= 1;
   }
   const matches = keywordMatches(text, pattern, quoted);

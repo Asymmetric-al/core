@@ -5,7 +5,8 @@ import type { EditDonorPatch } from "./edit-donor-form-model";
 
 export type DonorActivityType = "note" | "call" | "meeting" | "email";
 export type DonorMutationResult =
-  { ok: true } | { ok: false; error: unknown; status?: number; code?: string };
+  | { ok: true }
+  | { ok: false; error: unknown; status?: number; code?: string };
 
 function readDonorMutationRefusal(response: Response) {
   return readRouteRefusal(

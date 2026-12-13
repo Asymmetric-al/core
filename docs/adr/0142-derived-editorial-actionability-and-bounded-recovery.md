@@ -74,7 +74,7 @@ Adopt the exact founder-ratified Phase 22 D25 C-prime-R formulation:
 > the item and opens a private operational exception rather than guessing.
 >
 > **A submitted Page candidate remains immutable and visible in D22's `To
-review` view to currently authorized staff until an existing D4/D5 review
+> review` view to currently authorized staff until an existing D4/D5 review
 > outcome or explicit withdrawal.** Age never hides organizational
 > responsibility. A real owner-domain change may prevent approval or release
 > while still allowing independently authorized actions such as **View

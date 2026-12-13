@@ -19,10 +19,7 @@
 body {
   background: var(--bg);
   color: var(--text);
-  font-family:
-    "Inter",
-    -apple-system,
-    sans-serif;
+  font-family: "Inter", -apple-system, sans-serif;
   font-size: 13px;
   line-height: 1.5;
 }

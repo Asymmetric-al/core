@@ -171,6 +171,9 @@ const STAGE_INPUT_SAMPLES: Record<string, string[]> = {
     "supabase/migrations/20270135010000_wp4b_pr2_support_hub.sql",
     "scripts/verify/migration-expand-only.mjs",
     "scripts/lib/sql-signature.mjs",
+    "scripts/lib/migration-sql.mjs",
+    "scripts/lib/migration-lock-state.mjs",
+    "scripts/lib/migration-locks.mjs",
   ],
   "verify-comments": [
     "apps/donor/app/page.tsx",
@@ -219,7 +222,12 @@ const SHARED_INPUT_SAMPLES = [
   "apps/admin/package.json",
   "bun.lock",
   ".node-version",
-  "docs/.prettierrc.json",
+  "oxfmt.config.mts",
+  "scripts/lib/format-options.mts",
+  "scripts/lib/format-source.mts",
+  ".prettierignore",
+  ".gitignore",
+  "docs/.editorconfig",
   "scripts/verify/ci-preflight.mjs",
 ];
 
@@ -475,7 +483,13 @@ describe("fast pre-push profile", () => {
   it("checks formatting of the changed files that still exist", () => {
     const format = stage(
       fastStages(
-        ["apps/donor/app/page.tsx", "docs/removed.md", "README.md"],
+        [
+          "apps/donor/app/page.tsx",
+          "docs/removed.md",
+          "README.md",
+          "--write",
+          "!notes.md",
+        ],
         (file) => file !== "docs/removed.md",
       ),
       "format",
@@ -485,11 +499,11 @@ describe("fast pre-push profile", () => {
       {
         args: [
           "run",
-          "prettier",
-          "--check",
-          "--ignore-unknown",
-          "apps/donor/app/page.tsx",
-          "README.md",
+          "format:check",
+          "./apps/donor/app/page.tsx",
+          "./README.md",
+          "./--write",
+          "./!notes.md",
         ],
       },
     ]);

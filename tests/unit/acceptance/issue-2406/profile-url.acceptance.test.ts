@@ -190,7 +190,8 @@ function fakeAdmin() {
       }
       if (name === "missionary_own_workspace_record") {
         const assignment = m.auth.assignment as
-          { assignmentId?: string } | undefined;
+          | { assignmentId?: string }
+          | undefined;
         return {
           select: () => ({
             maybeSingle: async () => {

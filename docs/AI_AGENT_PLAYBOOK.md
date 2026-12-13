@@ -18,7 +18,7 @@
 - Skills CLI operations that restore or update skills are mutating. Refresh an
   upstream skill only with the pinned, targeted form in
   `docs/ai/rules/agent-skill-routing.md` (`npx --yes skills@1.5.7 add
-<reviewed-checkout> --skill <name> --agent codex --copy -y`, run from an
+  <reviewed-checkout> --skill <name> --agent codex --copy -y`, run from an
   isolated scratch directory), never a bare `npx skills add <package> -y`, which
   installs the whole pack. Do not use `npx skills check` as a read-only check
   because it can rewrite `.agents/skills/*` and `skills-lock.json`.

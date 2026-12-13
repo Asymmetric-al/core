@@ -50,7 +50,10 @@ export type CreateCrmNoteCommandArgs = {
   p_visibility: "standard" | "restricted";
   p_linked_record_id: string | null;
   p_linked_record_type:
-    "donor_profile" | "missionary_profile" | "organization" | null;
+    | "donor_profile"
+    | "missionary_profile"
+    | "organization"
+    | null;
   p_linked_record_label: string | null;
   p_request_id: string | null;
 };
@@ -66,7 +69,10 @@ export interface CreateMissionControlCrmNoteInput {
   body: string;
   linkedRecordId?: string | null;
   linkedRecordType?:
-    "donor_profile" | "missionary_profile" | "organization" | null;
+    | "donor_profile"
+    | "missionary_profile"
+    | "organization"
+    | null;
   linkedRecordLabel?: string | null;
   visibility?: "standard" | "restricted";
 }

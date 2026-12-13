@@ -60,7 +60,11 @@ const UNKNOWN_DISCONNECT =
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
 type ConnectionStatus =
-  "disconnected" | "connecting" | "connected" | "error" | "unread";
+  | "disconnected"
+  | "connecting"
+  | "connected"
+  | "error"
+  | "unread";
 type TestEmailStatus = "idle" | "sending" | "success" | "error" | "unknown";
 
 interface ConnectionState {

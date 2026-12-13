@@ -543,7 +543,7 @@
       "kind": "service_role_key",
       "count": 1,
       "lines": [
-        26
+        27
       ],
       "path_ref": "K ops script",
       "reason": "Operator script reads the key from its environment; not part of an app runtime. Frozen by Q4; follow-up #2265.",

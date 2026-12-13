@@ -1,7 +1,13 @@
 /** @vitest-environment jsdom */
 
 import React from "react";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -60,6 +66,68 @@ function EditorRoundTripProbe({
 }
 
 describe("rich-text-editor/rich-text-editor", () => {
+  it("keeps resize bounds and keyboard steps on the live image handles", async () => {
+    const value = JSON.stringify({
+      type: "doc",
+      content: [
+        {
+          type: "image",
+          attrs: {
+            src: "https://example.com/photo.jpg",
+            alt: "Photo",
+            width: "240px",
+          },
+        },
+      ],
+    });
+
+    render(
+      <EditorRoot value={value} onChange={vi.fn<() => void>()}>
+        <EditorContent />
+      </EditorRoot>,
+    );
+
+    const right = await screen.findByRole("separator", {
+      name: "Resize image from the right",
+    });
+
+    const left = screen.getByRole("separator", {
+      name: "Resize image from the left",
+    });
+
+    const picture = screen.getByRole("img", { name: "Photo" });
+
+    const container = picture.closest(".image-resizable")?.parentElement;
+
+    if (!container) {
+      throw new Error("Expected the image container");
+    }
+
+    Object.defineProperty(container, "offsetWidth", {
+      value: 280,
+      configurable: true,
+    });
+    Object.defineProperty(picture, "offsetWidth", {
+      value: 240,
+      configurable: true,
+    });
+    expect(right.getAttribute("aria-valuenow")).toBe("240");
+    expect(right.getAttribute("aria-valuemax")).toBe("240");
+    right.focus();
+    fireEvent.keyDown(right, { key: "ArrowRight", shiftKey: true });
+    await waitFor(() =>
+      expect(right.getAttribute("aria-valuenow")).toBe("280"),
+    );
+    expect(left.getAttribute("aria-valuemax")).toBe("280");
+    expect(picture.closest(".image-resizable")).toHaveProperty(
+      "style.width",
+      "280px",
+    );
+    expect(document.activeElement).toBe(right);
+    fireEvent.keyDown(left, { key: "ArrowRight" });
+    await waitFor(() => expect(left.getAttribute("aria-valuenow")).toBe("230"));
+  });
+
   it("mounts with immediate render disabled and renders editor content", () => {
     const onChange = vi.fn();
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});

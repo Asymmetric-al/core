@@ -28,7 +28,8 @@ const { editorState } = vi.hoisted(() => ({
     extensions: undefined as unknown[] | undefined,
     fireReady: undefined as (() => void) | undefined,
     onUploadImage: undefined as
-      ((file: File) => Promise<{ url: string }>) | undefined,
+      | ((file: File) => Promise<{ url: string }>)
+      | undefined,
   },
 }));
 
@@ -86,7 +87,7 @@ vi.mock("next/dynamic", async () => {
     },
     ref,
   ) {
-    editorState.extensions = props.extensions;
+    const readyRef = React.useRef(!editorState.deferReady);
     const editorApi = {
       getJSON: editorState.getJSONMock,
       extensionManager: { extensions: [] },
@@ -108,22 +109,19 @@ vi.mock("next/dynamic", async () => {
       }),
       chain: createChain,
     };
-    const handle: {
-      getJSON: typeof editorState.getJSONMock;
-      getEmail: typeof editorState.getEmailMock;
-      editor: typeof editorApi | undefined;
-    } = {
+    React.useImperativeHandle(ref, () => ({
       getJSON: editorState.getJSONMock,
       getEmail: editorState.getEmailMock,
-      editor: editorState.deferReady ? undefined : editorApi,
-    };
-
-    React.useImperativeHandle(ref, () => handle);
+      get editor() {
+        return readyRef.current ? editorApi : undefined;
+      },
+    }));
 
     React.useEffect(() => {
+      editorState.extensions = props.extensions;
       editorState.onUploadImage = props.onUploadImage;
       const fireReady = () => {
-        handle.editor = editorApi;
+        readyRef.current = true;
         props.onReady?.();
         props.onUpdate?.({ getJSON: editorState.getJSONMock });
       };

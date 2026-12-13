@@ -1,0 +1,17 @@
+{
+  "editor.defaultFormatter": "oxc.oxc-vscode",
+  "editor.formatOnSave": false,
+  "editor.codeActionsOnSave": {
+    "source.fixAll": "never",
+    "source.fixAll.oxc": "never",
+    "source.fixAll.eslint": "never",
+    "source.organizeImports": "never"
+  },
+  "oxc.fmt.configPath": "oxfmt.config.mts",
+  "oxc.fmt.disableNestedConfig": true,
+  "oxc.configPath": "oxlint.config.mts",
+  "oxc.disableNestedConfig": true,
+  "eslint.enable": false,
+  "prettier.enable": false,
+  "typescript.tsdk": "node_modules/typescript/lib"
+}

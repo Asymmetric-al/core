@@ -31,7 +31,8 @@ const boundAdminSnapshots = new WeakMap<
 const boundAdminSessions = new Map<string, BoundAdminSession>();
 
 let githubWorkerAdminClientProvider:
-  (() => Promise<AdminSupabaseClient | null>) | null = null;
+  | (() => Promise<AdminSupabaseClient | null>)
+  | null = null;
 
 function pruneExpiredSessions(now: number): void {
   for (const [sessionId, entry] of boundAdminSessions) {

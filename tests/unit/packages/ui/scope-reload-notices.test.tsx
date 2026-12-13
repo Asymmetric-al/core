@@ -39,15 +39,17 @@ afterEach(() => {
 describe("the app's view of the scope reload notice", () => {
   it("announces the reload, then offers the shared buttons and focuses Reload", () => {
     vi.useFakeTimers();
-    render(
+
+    const { rerender } = render(
       <ScopeReloadNotices>
         <ScopeReloadNotice homeHref="/donor-dashboard" />
       </ScopeReloadNotices>,
     );
+
     expect(screen.getByRole("status").textContent).toBe(
       "Loading this page again…",
     );
-    expect(reloadDocument).toHaveBeenCalledTimes(1);
+    expect(reloadDocument).toHaveBeenCalledOnce();
     expect(screen.queryByRole("button")).toBeNull();
 
     act(() => {
@@ -64,5 +66,15 @@ describe("the app's view of the scope reload notice", () => {
     // The shared components, not a style of the notice's own.
     expect(reload.getAttribute("data-slot")).toBe("button");
     expect(home.getAttribute("data-slot")).toBe("button-link");
+
+    rerender(
+      <ScopeReloadNotices>
+        <ScopeReloadNotice homeHref="/another-home" />
+      </ScopeReloadNotices>,
+    );
+    expect(screen.getByRole("button", { name: "Reload" })).toBe(reload);
+    expect(document.activeElement).toBe(reload);
+    expect(home.getAttribute("href")).toBe("/another-home");
+    expect(reloadDocument).toHaveBeenCalledOnce();
   });
 });

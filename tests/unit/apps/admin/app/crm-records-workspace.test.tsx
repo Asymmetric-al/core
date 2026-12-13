@@ -156,6 +156,21 @@ function makeRow(index: number, overrides: Partial<CrmGridRow> = {}) {
 
 const SIXTY_ROWS = Array.from({ length: 60 }, (_, index) => makeRow(index));
 
+function ownerRows() {
+  return [
+    makeRow(1, {
+      ownerAssignmentId: "worker-a",
+      assignedMissionaryName: "Priya Nair",
+    }),
+    makeRow(2, { ownerAssignmentId: "worker-b" }),
+    makeRow(3, { ownerAssignmentId: null }),
+    makeRow(4, {
+      ownerAssignmentId: "worker-c",
+      assignedMissionaryName: "   ",
+    }),
+  ];
+}
+
 function gridState(overrides: Record<string, unknown> = {}) {
   return {
     columnFilters: [],
@@ -353,6 +368,25 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     expect(await screen.findByText("$2,410.00")).toBeTruthy();
     expect(screen.queryByText("$241,000.00")).toBeNull();
+  });
+
+  it("distinguishes an unnamed assignment from an empty Owner cell", async () => {
+    grid.hook.mockReturnValue(gridState({ rows: ownerRows() }));
+    renderWorkspace();
+    const table = await screen.findByRole("table");
+    const header = within(table).getByText("Owner").closest("th")!;
+    const cells = (await waitFor(() => recordButtons())).map(
+      (button) => button.closest("tr")!.cells[header.cellIndex]!,
+    );
+    expect(cells).toHaveLength(4);
+    expect(within(cells[0]!).getByText("Priya Nair")).toBeTruthy();
+    expect(within(cells[2]!).getByText("Not set")).toBeTruthy();
+    for (const cell of [cells[1]!, cells[3]!]) {
+      expect(
+        within(cell).getByText("Assigned (name unavailable)"),
+      ).toBeTruthy();
+    }
+    expect(table.innerHTML).not.toContain("worker-");
   });
 
   it("opens a record from its row primary through the donor URL contract", async () => {
@@ -562,6 +596,19 @@ describe("CRM records workspace", () => {
     });
     afterEach(() => {
       window.innerWidth = innerWidth;
+    });
+
+    it("labels an unnamed owner on phone cards and omits an empty owner", async () => {
+      grid.hook.mockReturnValue(gridState({ rows: ownerRows() }));
+      renderWorkspace();
+      const list = await screen.findByRole("list", { name: "CRM records" });
+      const cards = within(list).getAllByRole("listitem");
+      expect(cards[0]!.textContent).toContain("Owner: Priya Nair");
+      expect(cards[1]!.textContent).toContain(
+        "Owner: Assigned (name unavailable)",
+      );
+      expect(cards[2]!.textContent).not.toContain("Owner:");
+      expect(list.innerHTML).not.toContain("worker-");
     });
 
     it("gives a long record name its own line, apart from the status badge", async () => {
@@ -791,6 +838,19 @@ describe("CRM records workspace", () => {
       expect(headers()).not.toContain("Tags");
     });
 
+    it("includes an unnamed owner in the record button when the Owner column is hidden", async () => {
+      grid.hook.mockReturnValue(gridState({ rows: ownerRows() }));
+      renderWorkspace();
+      await waitFor(() => recordButtons());
+      expect(headers()).not.toContain("Owner");
+      expect(
+        screen.getByRole("button", {
+          name: /Record person 03.*Owner:\s*Assigned \(name unavailable\)/,
+        }),
+      ).toBeTruthy();
+      expect(recordButtons()[2]!.textContent).not.toContain("Owner:");
+    });
+
     it("moves the hidden type and owner under the record name", async () => {
       grid.hook.mockReturnValue(
         gridState({
@@ -959,7 +1019,8 @@ describe("CRM records workspace", () => {
     renderWorkspace();
     await waitFor(() => expect(state.onFiltersChange).toHaveBeenCalled());
     const update = state.onFiltersChange.mock.calls[0]![0] as
-      unknown[] | ((current: unknown[]) => unknown[]);
+      | unknown[]
+      | ((current: unknown[]) => unknown[]);
     const next = typeof update === "function" ? update([]) : update;
     expect(next).toEqual([{ id: "displayName", value: "alice@example.org" }]);
   });
@@ -1273,6 +1334,23 @@ describe("CRM records workspace", () => {
     expect(await screen.findByText("No CRM records")).toBeTruthy();
   });
 
+  it("reserves No owner on the board for records without an assignment", async () => {
+    grid.hook.mockReturnValue(gridState({ rows: ownerRows() }));
+    renderWorkspace();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show CRM kanban view" }),
+    );
+    const active = await screen.findByRole("region", { name: /^Active/ });
+    const cards = within(active).getAllByRole("listitem");
+    expect(within(cards[0]!).getByText("Priya Nair")).toBeTruthy();
+    expect(
+      within(cards[1]!).getByText("Assigned (name unavailable)"),
+    ).toBeTruthy();
+    expect(within(cards[2]!).getByText("No owner")).toBeTruthy();
+    expect(within(active).getAllByText("No owner")).toHaveLength(1);
+    expect(active.innerHTML).not.toContain("worker-");
+  });
+
   it("groups loaded records by status on the kanban board and opens them", async () => {
     grid.hook.mockReturnValue(
       gridState({
@@ -1384,7 +1462,8 @@ describe("CRM records workspace", () => {
     fireEvent.click(within(board).getByRole("button", { name: /^Status/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Inactive/ }));
     const update = state.onFiltersChange.mock.calls.at(-1)![0] as
-      unknown[] | ((current: unknown[]) => unknown[]);
+      | unknown[]
+      | ((current: unknown[]) => unknown[]);
     const next =
       typeof update === "function" ? update(state.columnFilters) : update;
     expect(next).toEqual(

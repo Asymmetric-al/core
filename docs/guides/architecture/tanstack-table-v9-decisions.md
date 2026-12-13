@@ -68,7 +68,7 @@ bridges.
   cannot be used with `createTableHook`.
 - The boundary-module strategy (ADR-1) made a direct cutover safe: type
   aliases in `tanstack.ts` keep v8-compatible names (`ColumnDef<TData,
-TValue>` etc.) bound to the shared feature set, so consumer files compiled
+  TValue>` etc.) bound to the shared feature set, so consumer files compiled
   unchanged on flag day.
 - v9 silently degrades when a feature/row model is missing (e.g.
   `getSortedRowModel()` falls back to the unsorted model instead of throwing;

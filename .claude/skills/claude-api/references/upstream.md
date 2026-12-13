@@ -90,7 +90,7 @@ How each client reaches it:
 This skill is **not** updated by `bun run skills:refresh-upstream`.
 
 1. Clone with LF bytes: `git -c core.autocrlf=false clone --filter=blob:none
---sparse https://github.com/anthropics/skills.git`, then
+   --sparse https://github.com/anthropics/skills.git`, then
    `git sparse-checkout set skills/claude-api`. Review
    `git log -- skills/claude-api` since the reviewed commit, including the
    `LICENSE.txt`, every new or removed file, and any new executable script.

@@ -199,7 +199,8 @@ export type WorkflowDocument = {
 /** Parse workflow YAML text with Bun's YAML parser (in-process under Bun, else via `bun`). */
 export function parseWorkflowSource(source: string): WorkflowDocument {
   const bun = globalThis.Bun as
-    { YAML: { parse(input: string): unknown } } | undefined;
+    | { YAML: { parse(input: string): unknown } }
+    | undefined;
   if (bun?.YAML) {
     return bun.YAML.parse(source) as WorkflowDocument;
   }
@@ -1068,7 +1069,8 @@ export const RUNNER_FALLBACK_VAR = "CI_RUNNER_FALLBACK";
 export const RUNNER_FALLBACK_HOSTED = "github-hosted";
 export const RUNNER_FALLBACK_UNSET = "";
 export type RunnerFallback =
-  typeof RUNNER_FALLBACK_UNSET | typeof RUNNER_FALLBACK_HOSTED;
+  | typeof RUNNER_FALLBACK_UNSET
+  | typeof RUNNER_FALLBACK_HOSTED;
 /** Every modelled value of {@link RUNNER_FALLBACK_VAR}. */
 export const RUNNER_FALLBACK_VALUES: readonly RunnerFallback[] = [
   RUNNER_FALLBACK_UNSET,
@@ -2314,7 +2316,8 @@ type ShellWord = {
 };
 type ShellOp = ";" | "&&" | "||" | "\n";
 type ShellToken =
-  { kind: "word"; word: ShellWord } | { kind: "op"; op: ShellOp };
+  | { kind: "word"; word: ShellWord }
+  | { kind: "op"; op: ShellOp };
 
 function notAllowed(what: string): never {
   throw new Error(`${what} is not allowed in reject/gate run bodies`);

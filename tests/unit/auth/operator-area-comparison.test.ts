@@ -135,7 +135,7 @@ const TAILS = [
   "/x.segments/y.json",
 ];
 
-const RAW_ONLY = ["\t", "\\", "\n", " ", "é", "//"];
+const RAW_ONLY = ["\t", "\\", "\n", "\u2028", "é", "//"];
 
 const NAMED_PATHS = [
   "/api/operator",
@@ -372,6 +372,34 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
+});
+
+describe("operator path reach", () => {
+  it("keeps both API and domains reach when decoding adds a more specific root", () => {
+    expect(operatorPathFacts("/api/operator/%64omains")).toEqual({
+      area: false,
+      api: true,
+      domains: true,
+      eve: false,
+      behindTenant: false,
+      behindSubRole: false,
+    });
+  });
+
+  it.each(["\u2028", "\u2029"])(
+    "stops a data page at the Unicode separator %j",
+    (separator) => {
+      const prefix = "/_next/data/b/api/operator/domains/";
+      expect(operatorPathFacts(`${prefix}${separator}.json`)).toEqual({
+        area: false,
+        api: false,
+        domains: false,
+        eve: false,
+        behindTenant: false,
+        behindSubRole: false,
+      });
+    },
+  );
 });
 
 describe("AL-2910 lane A2d: the bounded host gate answers as the unbounded gate it replaced", () => {

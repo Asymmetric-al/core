@@ -152,7 +152,6 @@ interface OwnTaskRpcRow {
 
 interface WrittenTaskRow {
   id: string;
-  missionary_id: string;
   donor_id: string | null;
   title: string;
   description: string | null;
@@ -196,13 +195,9 @@ function assertArrayResult<T>(
   return result.data ?? [];
 }
 
-function toTaskRow(
-  row: OwnTaskRpcRow,
-  profileId: string,
-): MissionaryPortalTaskRow {
+function toTaskRow(row: OwnTaskRpcRow): MissionaryPortalTaskRow {
   return {
     id: row.id,
-    missionary_id: profileId,
     donor_id: row.donor_id,
     title: row.title,
     description: row.description,
@@ -346,7 +341,9 @@ export async function getMissionaryPortalSnapshot(
       cover_url: (projectedSelf.cover_url as string | null | undefined) ?? null,
       social_links:
         (projectedSelf.social_links as
-          Record<string, unknown> | null | undefined) ?? null,
+          | Record<string, unknown>
+          | null
+          | undefined) ?? null,
     };
   }
 
@@ -514,7 +511,7 @@ export async function getMissionaryPortalSnapshot(
     donors,
     pledges,
     tasks: tasksResult
-      .map((row) => toTaskRow(row, input.profileId))
+      .map(toTaskRow)
       .filter(
         (row) => !CLOSED_TASK_STATUSES.has(mapMissionaryTask(row).status),
       ),
@@ -539,7 +536,7 @@ export async function listMissionaryTasks(
     "Unable to load missionary tasks",
   );
 
-  return rows.map((row) => mapMissionaryTask(toTaskRow(row, input.profileId)));
+  return rows.map((row) => mapMissionaryTask(toTaskRow(row)));
 }
 
 export async function writeMissionaryTask(
@@ -559,7 +556,7 @@ export async function writeMissionaryTask(
       .select(
         operation === "delete"
           ? "id"
-          : "id, missionary_id, donor_id, title, description, task_type, status, priority, sort_key, due_date, completed_at, created_at, updated_at",
+          : "id, donor_id, title, description, task_type, status, priority, sort_key, due_date, completed_at, created_at, updated_at",
       )
       .single()) as unknown as SupabaseResult<WrittenTaskRow>,
     "Missionary task or donor relationship not found",

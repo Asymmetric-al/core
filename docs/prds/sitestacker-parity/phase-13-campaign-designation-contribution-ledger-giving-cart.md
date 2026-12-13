@@ -481,7 +481,7 @@ Stories are grouped by actor and numbered continuously. Every story is grounded 
      derived from named facts and reasons, so I can distinguish donor action,
      provider-control loss, reconciliation staleness, repeated ordinary misses,
      and a voluntary pause without decoding provider statuses. `[Amended
-2026-07-13, P16 D12/D16]`
+     2026-07-13, P16 D12/D16]`
 152. As **development staff**, I want shared provider-control failures collapsed
      into one tenant incident with an affected count and drill-down, so one
      account problem never creates a task storm. `[Amended 2026-07-13, P16 D16]`
@@ -497,12 +497,12 @@ Stories are grouped by actor and numbered continuously. Every story is grounded 
 156. As **donor-care staff**, I want one clear summary plus separate donor-
      intent, schedule, collection, payment, provider-control, and health facts,
      so a convenient label never hides what is actually happening. `[Amended
-2026-07-13, P16 D12/D15/D16]`
+     2026-07-13, P16 D12/D15/D16]`
 157. As **donor-care staff**, I want recurring lines grouped for the donor and
      split into clearly explained compatible collection cohorts only when
      execution requires it, so I can explain one or several charges without
      implying every destination always creates its own debit. `[Amended
-2026-07-13, P16 D2]`
+     2026-07-13, P16 D2]`
 
 ### Organization admin — Stripe onboarding & configuration
 
@@ -587,7 +587,7 @@ Stories are grouped by actor and numbered continuously. Every story is grounded 
 206. As a **developer**, I want Phase 16 Asym intent to remain authoritative
      while Stripe objects remain exact-bound executor references, so that
      provider state cannot silently rewrite donor intent. `[Amended
-2026-07-13, P16 D1/D2/D16]`
+     2026-07-13, P16 D1/D2/D16]`
 207. As a **developer**, I want separate donor-intent, schedule, collection,
      payment, provider-control, reconciliation, and support-health facts, so
      that useful display labels never become a collapsed writable lifecycle.
@@ -612,7 +612,7 @@ Stories are grouped by actor and numbered continuously. Every story is grounded 
      changes represented by append-only commands and effective-dated schedule
      epochs, with CAS/lease guards and provider confirmation where execution is
      required, so races cannot resurrect stale intent. `[Amended 2026-07-13,
-P16 D4/D5/D16]`
+     P16 D4/D5/D16]`
 213. As a **developer**, I want fixed-total pledge completion and optional
      reminders to use the separate Phase 16 pledge domain and D19 explicit
      enrollment, so stale recurring continuation fields cannot become an
@@ -1130,7 +1130,7 @@ Derived flags (1098-C-required, appraisal-required, 8283-section) are computed *
 - A non-cash _subtype_, not a tender (the tender is the check/transfer; the car is _what_ was given).
 - Facts: `vin / year / make / model / odometer / condition` plus the read-only
   `asset_disposition` projection (`sold_arms_length | significant_use |
-material_improvement | needy_below_fmv | retained`; `date_of_sale`;
+  material_improvement | needy_below_fmv | retained`; `date_of_sale`;
   `gross_proceeds`). The staff workflow appends the underlying Phase 15 source
   fact; Phase 13 never keeps a second mutable sale row.
 - Derived `form_1098c_required = claimed_value > $500`.

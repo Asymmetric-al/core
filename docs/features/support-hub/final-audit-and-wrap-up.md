@@ -269,7 +269,7 @@ the file-level references.
 > See the Open risks section for the full description. The Supabase
 > implementation in step 2 below should translate the in-memory
 > `tenantScopeForReads()` filter into `tenant_id = (auth.jwt() ->
-'app_metadata' ->> 'tenant_id')::uuid` RLS policies on every
+> 'app_metadata' ->> 'tenant_id')::uuid` RLS policies on every
 > `support_*` table. The new `tenant-isolation.test.ts` is the
 > regression net while the in-memory adapter is still in use; Phase 8
 > should port the same three assertions onto the Supabase adapter as a

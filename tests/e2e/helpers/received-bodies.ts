@@ -8,7 +8,9 @@ export type PageCopy = {
 };
 
 export type ReceivedBody = { url: string; status: number } & (
-  { text: string } | { unread: string } | { leftWithItsDocument: true }
+  | { text: string }
+  | { unread: string }
+  | { leftWithItsDocument: true }
 );
 
 export function bodyFromPageCopy(

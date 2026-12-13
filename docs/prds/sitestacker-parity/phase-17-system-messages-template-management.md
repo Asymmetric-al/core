@@ -1284,19 +1284,19 @@ The caller supplies no key or hash. The server derives and stores:
 
 1. **Occurrence-slot hash** — `occurrence_slot_hash@1`, a domain-separated hash
    of `{environment, scope kind, scope owner, stable producer namespace id,
-token bytes}`. A permanent unique constraint on
+   token bytes}`. A permanent unique constraint on
    `(scope_kind, scope_owner_id, environment, occurrence_slot_hash)` makes this
    the stable lock for one producer-authorized recipient-and-channel-step slot.
 2. **Semantic identity hash** — `semantic_identity_hash@1`, which covers the
    occurrence-slot hash plus `{environment, producer implementation version,
-token schema version, scope kind, scope owner, contract key, activation
-generation, immutable binding-projection id, binding id/version, producer
-event key/version, delivery-plan contract id/version, effective plan
-id/version, source occurrence type/id and fence/epoch, step key/ordinal,
-publication slot, recipient role/resolver/fact-adapter/action-issuer/condition
-versions, concrete tenant Party/contact-point revision (or the exact qualified
-P28 native-confirmation non-constituent authority revision/source occurrence)
-or platform recipient-authority kind/revision/epoch, channel}`.
+   token schema version, scope kind, scope owner, contract key, activation
+   generation, immutable binding-projection id, binding id/version, producer
+   event key/version, delivery-plan contract id/version, effective plan
+   id/version, source occurrence type/id and fence/epoch, step key/ordinal,
+   publication slot, recipient role/resolver/fact-adapter/action-issuer/condition
+   versions, concrete tenant Party/contact-point revision (or the exact qualified
+   P28 native-confirmation non-constituent authority revision/source occurrence)
+   or platform recipient-authority kind/revision/epoch, channel}`.
 3. **Immutable-command hash** — `immutable_command_hash@1`, which covers the
    canonical complete producer command and resolved relation envelope: typed
    fact values or immutable snapshot digest, ordered collection-item digest,
@@ -2338,17 +2338,17 @@ The sealed artifact contains or immutably references:
 Destination, body and protected-action material live in purpose-separated encrypted restricted storage under two closed, non-interchangeable associated-data schemas:
 
 - `prepared_artifact_aad@1` binds `{scope_kind, scope_owner_id, environment,
-preparation_id, artifact_schema_version, material_hash, encryption_key_version,
-recipient_authority_revision, delivery_profile_revision}`. The tenant branch's
+  preparation_id, artifact_schema_version, material_hash, encryption_key_version,
+  recipient_authority_revision, delivery_profile_revision}`. The tenant branch's
   recipient authority is the exact Party/contact-point revision or the qualified
   P28 native-confirmation non-constituent authority revision/source occurrence;
   its profile is the tenant connection/profile revision; the platform branch uses the exact
   platform recipient-authority and fixed platform connection/profile revisions
   with every tenant field null.
 - `provider_submission_envelope_aad@1` binds `{scope_kind, scope_owner_id,
-environment, submission_id, envelope_schema_version, request_digest,
-encryption_key_version, connection_revision, credential_revision,
-ordered_member_map_digest}`. It never pretends a multi-member envelope has one
+  environment, submission_id, envelope_schema_version, request_digest,
+  encryption_key_version, connection_revision, credential_revision,
+  ordered_member_map_digest}`. It never pretends a multi-member envelope has one
   preparation id.
 
 Any changed, missing, cross-owner or cross-environment component makes
@@ -2943,7 +2943,9 @@ type ProviderOutcome =
     };
 
 type CommunicationExecutionEnvironment =
-  "development" | "preview" | "production";
+  | "development"
+  | "preview"
+  | "production";
 
 type AuthenticatedTenantContext = {
   tenantId: string;

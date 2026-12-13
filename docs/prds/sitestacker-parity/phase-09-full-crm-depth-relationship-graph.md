@@ -105,8 +105,8 @@ shell → list engine → search → writes** — replacing the legacy donor sur
 outright. Ten moving parts:
 
 1. **A thin `parties` supertype with shared-PK subtyping.** `persons.id =
-parties.id` (same for household and org subtype rows); `party_kind ∈
-{person, household, org}` with `'group'` reserved-not-built; churches are
+   parties.id` (same for household and org subtype rows); `party_kind ∈
+   {person, household, org}` with `'group'` reserved-not-built; churches are
    org-kind parties with an `org_type` discriminator. `donors.party_id` ships
    `NOT NULL` with a composite tenant FK **from the first migration**;
    `donors.party_type` is **never created**. (A1–A3.)
@@ -330,12 +330,12 @@ parties.id` (same for household and org subtype rows); `party_kind ∈
   the "CRM record" is the **party**. (D1.)
 
 - **A2 — Shared-PK subtyping on a thin `parties` supertype.** `persons.id =
-parties.id` (same for household and org subtype rows — every subtype row IS
+  parties.id` (same for household and org subtype rows — every subtype row IS
   its party, same id, composite tenant FK). `party_kind` is TEXT+CHECK over
   `{person, household, org}` with `'group'` reserved-not-built; canonical
   value name is **`person`** (not `individual`). Church is **not** a kind:
   `kind='org'` + `org_type ∈ {church, school, foundation, business,
-daf_sponsor, partner, agency, …}` on the org subtype. The dual person/party
+  daf_sponsor, partner, agency, …}` on the org subtype. The dual person/party
   bridge disappears structurally: a person id IS a party id; `missionaries` /
   `profiles` bind via their existing `person_id` (= party id). (D3 R1, D7.3.)
 
@@ -647,8 +647,8 @@ daf_sponsor, partner, agency, …}` on the org subtype. The dual person/party
   cursor envelope; sort whitelist; all-or-nothing server filter/sort/page.
 - **B11 — Saved-views store.** Generalized named-views machinery; **the
   definition JSON schema is pinned: `{ version, filters: nested
-{and:[…]|or:[…]} groups over typed predicates (field, op, value), sort:
-[{field, dir}], columns: [ids], viewType: 'table' ('board' reserved) }` —
+  {and:[…]|or:[…]} groups over typed predicates (field, op, value), sort:
+  [{field, dir}], columns: [ids], viewType: 'table' ('board' reserved) }` —
   deltas-from-defaults stored.**
 - **B12 — Facet-options endpoint.** Distinct kinds/tags/statuses per tenant,
   server-computed.
@@ -705,9 +705,9 @@ daf_sponsor, partner, agency, …}` on the org subtype. The dual person/party
   Phase-4-owned (#514); Phase 9 surfaces and links.
 - **C2 — Phase 7 §D/T4 amendment (the party-spine restructuring).** Phase 7's
   committed flat `party_type ∈ {individual, household, organization, church,
-business, daf_sponsor, foundation}` becomes **`party_kind ∈ {person,
-household, org}` + reserved `'group'`, with `org_type ∈ {church, school,
-foundation, business, daf_sponsor, partner, agency, …}` on the org
+  business, daf_sponsor, foundation}` becomes **`party_kind ∈ {person,
+  household, org}` + reserved `'group'`, with `org_type ∈ {church, school,
+  foundation, business, daf_sponsor, partner, agency, …}` on the org
   subtype**; the canonical value name is **`person`** (not `individual`);
   frozen receipt snapshots **copy the resolved taxonomy at issuance**
   (frozen copy ≠ live dual truth). Plus: thin `parties` supertype with
@@ -791,9 +791,9 @@ catalog per the disposition table below; derived views per A6.
 **Engagement:**
 
 - `crm_notes(id, tenant_id, party_id [composite FK], author_profile_id NULL
-ON DELETE SET NULL, author_name_snapshot, body jsonb /*Tiptap*/, body_text
-NOT NULL, visibility CHECK (standard|restricted) DEFAULT 'standard',
-pinned_at NULL, edited_at NULL, created_at/updated_at, deleted_at NULL)`.
+  ON DELETE SET NULL, author_name_snapshot, body jsonb /*Tiptap*/, body_text
+  NOT NULL, visibility CHECK (standard|restricted) DEFAULT 'standard',
+  pinned_at NULL, edited_at NULL, created_at/updated_at, deleted_at NULL)`.
   Indexes: `(tenant_id, party_id, created_at DESC, id)`; partial pinned. NO
   title column (Twenty artifact). Deferred: attachments → P29 (no schema
   reservation); @-mentions → later (zero schema cost — marks live in body
@@ -801,16 +801,16 @@ pinned_at NULL, edited_at NULL, created_at/updated_at, deleted_at NULL)`.
   = the audit event's before/after snapshots (`edited_at` flag only);
   threaded note comments rejected (tasks own discussion). _Dated note (2026-11-10): PR #1325 (merged 2026-08-19) already created an interim native `public.crm_notes` (`supabase/migrations/20260818000000_crm_notes.sql`) in a different shape — `title` NOT NULL, text `body`, polymorphic text `linked_record_id`/`linked_record_type`/`linked_record_label`, no `party_id`, SELECT/INSERT grants only, command audit through `crm_command_logs`. #616 must reach the columns above through an explicit forward migration that reshapes or replaces that table (a `CREATE TABLE IF NOT EXISTS` would silently no-op); the disposition of existing rows is an open owner decision, not settled here._
 - `crm_activity_events(id, tenant_id, party_id [composite FK], event_type
-CHECK [seeded], actor_profile_id NULL, actor_kind CHECK (human|system)
-DEFAULT 'system', subject_type/subject_id [pointer — diffs live in the
-audit event, never duplicated], summary NOT NULL [frozen one-liner],
-details jsonb, occurred_at DEFAULT now(), created_at)`. Index
+  CHECK [seeded], actor_profile_id NULL, actor_kind CHECK (human|system)
+  DEFAULT 'system', subject_type/subject_id [pointer — diffs live in the
+  audit event, never duplicated], summary NOT NULL [frozen one-liner],
+  details jsonb, occurred_at DEFAULT now(), created_at)`. Index
   `(tenant_id, party_id, occurred_at DESC, id)`. CiviCRM `activity_contact`
   named as the upgrade if events routinely target many parties (P37).
 - `crm_audit_events(id, tenant_id, actor_profile_id, actor_kind, operation,
-resource_type CHECK (party|relationship|note), resource_id, source_surface
-CHECK (crm_record|crm_list|merge_workbench|api), reason NULL,
-before_snapshot/after_snapshot jsonb, created_at)` — feeds the Audit tab
+  resource_type CHECK (party|relationship|note), resource_id, source_surface
+  CHECK (crm_record|crm_list|merge_workbench|api), reason NULL,
+  before_snapshot/after_snapshot jsonb, created_at)` — feeds the Audit tab
   and IS the notes edit history; follows the per-domain audit-event
   precedent (`contribution_operation_audit_events` vocabulary), **not**
   `crm_command_logs`.

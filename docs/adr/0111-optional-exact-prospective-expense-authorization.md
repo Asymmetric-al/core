@@ -29,7 +29,7 @@ products.
 > reporting, and API projections unless prospectively activated as
 > available-when-helpful or required-for-selected-expenses through D13's bounded
 > non-stacking scope lattice; with one fast accessible four-question `Plan an
-expense` flow; separate immutable requester-authored Request Versions, private
+> expense` flow; separate immutable requester-authored Request Versions, private
 > plan-evidence coverage, submission-time Governance Resolutions and
 > operation-scoped finite Approval Assignment Snapshots, current-authority-
 > rechecked human Review Actions, and exact Organization Authorization Decisions

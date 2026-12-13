@@ -77,7 +77,7 @@ and runs a bounded follow-up when the request authorizes implementation.
 3. Reconcile the reviewed upstream diff into
    `docs/ai/skills/council/SKILL.md`, preserving the Core adaptations and
    marked overlay. Re-copy `LICENSE` if it changed. Then run
-   `bunx prettier --write docs/ai/skills/council/SKILL.md`.
+   `bun run format docs/ai/skills/council/SKILL.md`.
 4. Update the commit, hashes, and dates above, plus the `council` entry in
    `skills-lock.json`. Publish them together with the tree.
 5. Run `bun run skills:sync` and `bun run skills:verify`, then update the

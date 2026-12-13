@@ -82,7 +82,8 @@ const fakeState = vi.hoisted(() => ({
   streamDownloadCalls: [] as string[],
   onBeforeCasUpdate: null as null | ((id: string) => void | Promise<void>),
   onBeforeStagingDownload: null as
-    null | ((path: string) => void | Promise<void>),
+    | null
+    | ((path: string) => void | Promise<void>),
   onAfterUpload: null as null | ((path: string) => void),
   nextDownloadError: null as null | { message: string; statusCode: string },
   nextStreamError: null as null | { message: string; statusCode: string },
@@ -96,7 +97,8 @@ const fakeState = vi.hoisted(() => ({
   rpcCalls: [] as Array<{ fn: string; params: Record<string, unknown> }>,
   existsCalls: [] as string[],
   existsOverride: null as
-    ((objectPath: string) => Promise<{ data: boolean; error: unknown }>) | null,
+    | ((objectPath: string) => Promise<{ data: boolean; error: unknown }>)
+    | null,
   customRpcHandler: null as
     | null
     | ((
@@ -438,9 +440,11 @@ function createFakeAdminClient() {
         },
         then<TResult1 = unknown, TResult2 = never>(
           onfulfilled?:
-            ((value: unknown) => TResult1 | PromiseLike<TResult1>) | null,
+            | ((value: unknown) => TResult1 | PromiseLike<TResult1>)
+            | null,
           onrejected?:
-            ((reason: unknown) => TResult2 | PromiseLike<TResult2>) | null,
+            | ((reason: unknown) => TResult2 | PromiseLike<TResult2>)
+            | null,
         ) {
           return Promise.resolve(execute("many")).then(onfulfilled, onrejected);
         },

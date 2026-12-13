@@ -65,7 +65,6 @@ export const GET = withOperation(
     const offset = parseInt(searchParams.get("offset") || "0");
     const statuses = listOf(searchParams.get("status"));
     const reviewStates = listOf(searchParams.get("reviewState"));
-    const missionaryId = searchParams.get("missionaryId");
     const visibility = searchParams.get("visibility");
     const postType = searchParams.get("postType");
 
@@ -82,7 +81,6 @@ export const GET = withOperation(
       query = query.eq("review_state", reviewStates[0]!);
     else if (reviewStates.length > 1)
       query = query.in("review_state", reviewStates);
-    if (missionaryId) query = query.eq("missionary_id", missionaryId);
     if (visibility) query = query.eq("visibility", visibility);
     if (postType) query = query.eq("post_type", postType);
 

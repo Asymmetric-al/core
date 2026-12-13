@@ -4,7 +4,8 @@ import { ZodError, type ZodType } from "zod";
 import { ApiHttpError, ensureJsonBody } from "../../shared/http-errors";
 
 type JsonResult<T = unknown> =
-  { ok: true; body: T } | { ok: false; response: NextResponse };
+  | { ok: true; body: T }
+  | { ok: false; response: NextResponse };
 
 function getPgErrorCode(error: unknown): string | null {
   if (

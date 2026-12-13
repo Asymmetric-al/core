@@ -25,19 +25,26 @@ handoff of task CL-1 replaces it.
 
 ### Merge train update
 
-The owner confirmed #3147 stays separate and authorized merging all ten pull requests. #3139 landed on
-`develop` as `28e2751f86`. The remaining nine heads in section 0.1 are ancestors of the train commit
-`efbc8b836a`, with a separate merge for #3147. The train preserves the GraphQL retirement in `19f9f836d1`.
-The original branch order and measurements in sections 0.1 and 0.2 describe the inputs to the train.
+#3139 landed on `develop` as `28e2751f86`. #3202 merged the other nine heads as `da515a51e1`.
+This integrated TK-1, the LC-0 repairs, UP-1, SD-2 and PS-1. The train kept #3147 separate from #3143 and
+preserved the GraphQL retirement in `19f9f836d1`. Section 0.1 records the inputs before integration.
 
 At `efbc8b836a`, `node tooling/quality/lint.mts --typed --format json` checked 5,911 files with zero diagnostics
 after applying the pending list. The pending verifier accepted 787 scopes against `28e2751f86`. The program
 inventory and lint counts were regenerated in `beeae13a73` and `f85ecdc4eb`. The latter records 195,375
 findings with all rules enabled. These tools remain inactive in the default lint and formatting commands.
-Use the records on the merged revision for subsequent work.
 
-After the train lands, steps 1 to 3 below are integrated. Continue with the pre-cutover measurements and
-formatter work in steps 4 and 5. The formatter and lint cutovers and the removal of pending entries remain open.
+#3211 merged into develop as `5dab24b101`. It restored clean candidate lint and added a check for TypeScript
+program ownership. #3215 then fixed a sign-in race on develop at `b2c20613d6`.
+#3216 merged as `b0d4d03946` and removed sixteen temporary React exceptions. E107 records
+the measurements for that change. #3218 then merged at `cdd69030b1`, the base for formatter integration.
+
+Steps 1 to 3 below are integrated. On the formatter branch (`chore/AL-2728-oxfmt`, base `cdd69030b1`),
+the public commands, preflight, read-only staged checks and edit-time formatting use Oxfmt (E108–E110).
+The direct Prettier dependency is gone, `7f1439f1e9` applies the mechanical pass (reproduced byte for byte
+by independent replay) and `d460beec18` records it in `.git-blame-ignore-revs`. The lint command and
+edit-time lint feedback still use ESLint until LC-1. Decision 6.12 is implemented in
+`ban-source-comments` D5 and design L7.
 
 ### 0.1 Pull requests before integration
 
@@ -57,12 +64,23 @@ Heads and bases checked on 11 December 2026, and #3147's on 12 December.
 | #3147 | The staff idle-limit sign-out retry (decision 6.17), on develop `7f94f3a91` (E101) | develop | `c692ffa11` |
 | #3158 (draft) | SD-2, the shadcn upstream-review baseline (task 4.5a) | develop | `097aa0f30` |
 
-#3139 took develop `e26640683` late on 11 December 2026 (E100). Its branch moved, so #3141 conflicts with its base
-until it takes the new head. #3147 took develop `7f94f3a91` on 12 December 2026 (E101). #3158 branches from
-`34f6a9d11` (#3154) and merges cleanly. Develop keeps moving, so bring each up to date at merge and regenerate
-the records then.
+#3139 took develop `e26640683` late on 11 December 2026 (E100). #3147 took develop `7f94f3a91` on
+12 December 2026 (E101). #3158 branched from `34f6a9d11` (#3154).
 
 ### 0.2 Current figures
+
+At `65bef3f3d6` (E109), before the mechanical pass, typed lint with the pending list applied reported zero findings in 5,933 files.
+The verifier accepted 771 pending scopes against `cdd69030b1`. All sixteen temporary React entries and matching admission
+rows have been removed. The three earlier, non-React admissions remain until their repairs.
+
+- With all rules on, 1,382 rows account for 198,144 findings. Readable spacing accounts for 94,814,
+  leaving 103,330 others, including 15,843 brace findings.
+- The inventory covers 5,759 files and 29 programs, including 14 product workspaces. On same-repository
+  pull requests the unit matrix checks tracked TypeScript ownership and compiles the root, scripts and tooling
+  programs even when the affected workspace step selects nothing. The Base UI fixture has its own compiler
+  step in `bun run test:e2e:base-ui`. Fork pull requests skip the unit matrix.
+
+**Pre-integration measurements**
 
 - **Pending list.** At the heads above, `lint-pending.mts --base origin/develop` verified 802 entries on #3141,
   #3143 and #3144 and 786 on #3145. None adds or widens an entry against its merge base. Develop has 833 at
@@ -80,8 +98,8 @@ the records then.
   pending list verified with 802 entries, and `eslint-parity.mts --check` passed. The program inventory of one
   branch does not describe the combined tree; it is regenerated from the merged revision. With develop's change up
   to `236ddca17` added on 11 December, typed lint reports four findings in test code develop added, and the parity
-  record gains one oracle path. On #3139's new head, develop's test code adds seven findings (E100). Task 5.5a
-  still requires all four pull requests to merge and the records to be regenerated from the merged revision.
+  record gains one oracle path. On #3139's new head, develop's test code adds seven findings (E100). E102 records the
+  integrated result for task 5.5a.
 - **The size of the repair work** (E92). At `1f9d6dd9f`, 91,308 of #3141's 191,975 findings (47.6%) are
   `anti-slop/require-readable-spacing`, which M1 clears. That leaves 100,667 others before M2, including 15,086
   `eslint/curly`. Measure progress from the count record at a stated revision. The pending list counts scopes.
@@ -97,29 +115,23 @@ the records then.
 This is the one current order. Section 7 holds the detailed lists for the formatter, LC-1, M1 and M2, the repairs and
 close-out.
 
-1. **Land TK-1** (#3139, with the WP-B fixes). Retarget each layer above it after it merges and re-check against the
-   new merge base: `lint-pending.mts --base` reads the list at the merge base.
-2. **LC-0:** #3141, #3143, #3144 and #3147. Done when one revision that holds all four reports zero with the pending
-   list applied, `bun run lint:query` passes, and the records are regenerated from that combined tree (task 5.5a).
-   When #3141 takes #3139's new head, it repairs the seven findings in develop's new test code: the four that E95
-   lists and three newer ones (E100).
-3. **UP-1** (#3145), with the Windows qualification of VR-2 and VR-1 to VR-5 and VR-8 (task 2.6). From here the
-   cohort is frozen through M1, M2 and the manual repairs, and the compiler stays at 7.1.0-beta (decision 6.16).
-   **PS-1** (task 5.2a, decision 6.20) follows on top of the plan update #3153: the parity rules a preset also turns
-   on get that preset's scope, and 19 pairs are listed once. The answers to the review threads left open on #3139
-   follow PS-1 (E99).
+1. **TK-1** merged in #3139, including the WP-B fixes.
+2. **LC-0** merged in #3202. E102 covers the subsequent findings on develop and both regenerated records.
+3. **UP-1, PS-1 and SD-2** merged in #3202, including the plan update and review responses. The cohort stays
+   frozen through M1, M2 and the manual repairs. The compiler stays at 7.1.0-beta (decision 6.16).
 4. **PF-1, the "before" record** (task 4.5b), recorded on develop at `bad6bc1e9` before any switchover (E94).
 5. **FC-1, FC-2 and WF-2's formatter half**, in one pull request and one owner-coordinated develop window (decision
-   6.5; section 7 step 1). The shadcn upstream-review baseline is reconciled first (task 4.5a, #3158).
+   6.5; section 7 step 1). Recheck the live shadcn baseline on FC-2’s immediate parent (task 4.5a).
 6. **BC-1, then LC-1 and WF-2's lint half** (section 7 steps 4 and 5). LC-1 carries into CI all six oracle rules
    (design L10), Core's own rules (decision 6.3) and the Query bridge, checks the parity record on the cutover
    revision before any ESLint input changes, moves its rule list into config-owned data before the JSON goes, settles `react/no-deprecated` (decision 6.7), and decides each
-   Landmines rule under decision 6.13. Before LC-1 merges, RS-react and RS-tests delete PS-1's 16 one-time React
-   entries in pull requests of their own (design L5, second amendment; task 7.1).
+   Landmines rule under decision 6.13. LC-1 must keep the prohibition on one-time React entries
+   (design L5, second amendment, E106).
 7. **M1, then M2** (section 7 step 6).
 8. **MK-1, then the RS-\* work** (section 7 step 7), including RS-db-types (#3142, task 7.2) and RS-up1-rules (task
    7.3).
-9. **Close-out** (section 7 step 8): WF-5, WF-7, PF-1's "after" record, CL-1 and OS-1. There is no compiler step.
+9. **Close-out** (section 7 step 8): WF-5, WF-7, PF-1's "after" record, CL-1 and OS-1. Complete the three negative TS-3
+   controls through the hosted unit sharding used by CI (task 3.4, E104 to E106). Decision 6.16 freezes the compiler version only.
 
 **Review and authority.** Required CI on a stacked pull request, a review by another model family and an owner
 decision each answer a different question: whether the head passes the gates, whether the change is right, and
@@ -506,10 +518,10 @@ This section is current. **Status on 10 December 2026.**
   - 6.4: option (a), by the same decider; the repair is part of LC-0.
 - **Replaced:** 6.6. The cohort moves once, before the formatter (UP-1, design L1), with releases at least a week old,
   and then stays frozen; the compiler does not move (6.16).
+- **Reviewed:** 6.9. The independent compiler review and the record checks are in E103.
 - **Open:**
-  - 6.5, 6.10, 6.11 and 6.12.
+  - 6.5, 6.10 and 6.11. Section 0 records the resolution of 6.12.
   - 6.7, needed before LC-1.
-  - 6.9: every reviewer of another family was at a usage limit on 10 December.
 
 <!-- prettier-ignore -->
 | # | Decision | Needed before | Recommendation |
@@ -544,8 +556,8 @@ reading the committed record. The old decision "`ci.yml` was not edited" no long
 ## 7. What is left, in order
 
 **History.** Section 0.3 gives the current order: UP-1 comes before the formatter, LC-0 is four pull requests, and
-there is no compiler step (decision 6.16). The lists below still hold for what each step does where section 0 does
-not say otherwise. Steps 0 (TK-1) and 2 (UP-1) are implemented; step 3's figures are those of 1 December.
+the compiler version stays fixed (decision 6.16). Section 0 governs the remaining verification.
+The lists below still hold where section 0 does not say otherwise. Steps 0 (TK-1) and 2 (UP-1) are implemented; step 3's figures are those of 1 December.
 
 Each numbered step is its own pull request unless noted (design L13). Every pull request follows the
 implementation guide sections 3 to 4a, adds no comments, and refreshes the records of section 8.2 that it stales.
@@ -866,8 +878,8 @@ Measured on Ubuntu at `6cf20a1ea` with every policy rule on. `lint-counts.json` 
 
 1. **Pull-request CI type-checks only affected workspaces.** A change only to root configuration, `scripts/` or
    `tooling/` may select no workspace, so `typecheck:programs` does not run; the unit test
-   `typescript-root-programs.test.ts` covers the gap. `ci.yml` steps can now be edited, so add the step (section 7,
-   step 1).
+   `typescript-root-programs.test.ts` covers the gap on same-repository pull requests (design section 7, E104).
+   Fork pull requests skip the unit matrix.
 2. **Program coverage is checked in the unit run.** A new `tsconfig` that `scripts/verify/typescript-programs.mts`
    does not classify fails `typescript-programs.test.ts`; the message names the fix. The parity list is deliberately
    not checked there, so it goes stale unnoticed: run its `--check` on resuming.

@@ -2,18 +2,19 @@
 
 import {
   createContext,
+  useCallback,
   useContext,
+  useSyncExternalStore,
   useEffect,
   useRef,
   useState,
-  type ComponentType,
 } from "react";
 
 import { withAppBasePath } from "./document-reload";
-import {
-  requestDocumentReload,
-  type DocumentReloadCause,
-} from "./document-reload-claim";
+import { requestDocumentReload } from "./document-reload-claim";
+
+import type { DocumentReloadCause } from "./document-reload-claim";
+import type { ReactElement } from "react";
 
 /**
  * What a scope guard renders in place of a page it must not show (council on
@@ -41,8 +42,9 @@ export interface ScopeReloadViewProps {
   homeHref: string;
 }
 
-const ScopeReloadViewContext =
-  createContext<ComponentType<ScopeReloadViewProps> | null>(null);
+const ScopeReloadViewContext = createContext<
+  ((props: ScopeReloadViewProps) => ReactElement) | null
+>(null);
 
 /** Gives every scope guard below it the app's view of the notice. */
 export const ScopeReloadViewProvider = ScopeReloadViewContext.Provider;
@@ -51,6 +53,48 @@ export const SCOPE_RELOAD_MESSAGES = {
   reloading: "Loading this page again…",
   stuck: "This page could not load again.",
 } as const;
+
+function createReloadStatus() {
+  let stuck = false;
+
+  return {
+    read: () => stuck,
+    stop() {
+      stuck = true;
+    },
+  };
+}
+
+export function useReloadStuck(
+  request: boolean,
+  cause: DocumentReloadCause,
+  timeout?: number,
+) {
+  const [status] = useState(createReloadStatus);
+
+  const subscribe = useCallback(
+    (notify: () => void) => {
+      const stop = () => {
+        status.stop();
+        notify();
+      };
+
+      if (request && !requestDocumentReload(cause)) {
+        stop();
+      }
+
+      const timer =
+        timeout !== undefined && !status.read()
+          ? window.setTimeout(stop, timeout)
+          : undefined;
+
+      return () => window.clearTimeout(timer);
+    },
+    [cause, request, status, timeout],
+  );
+
+  return useSyncExternalStore(subscribe, status.read, status.read);
+}
 
 export function ScopeReloadNotice({
   requestReload = true,
@@ -66,25 +110,16 @@ export function ScopeReloadNotice({
   cause?: DocumentReloadCause;
   homeHref?: string;
 }) {
-  const [stuck, setStuck] = useState(false);
+  const stuck = useReloadStuck(requestReload, cause, STUCK_AFTER_MS);
 
-  useEffect(() => {
-    if (requestReload && !requestDocumentReload(cause)) {
-      setStuck(true);
-      return;
-    }
-    const timer = window.setTimeout(() => setStuck(true), STUCK_AFTER_MS);
-    return () => window.clearTimeout(timer);
-  }, [requestReload, cause]);
+  const renderView = useContext(ScopeReloadViewContext);
+  const props = {
+    stuck,
+    reload: () => window.location.reload(),
+    homeHref: withAppBasePath(homeHref),
+  };
 
-  const View = useContext(ScopeReloadViewContext) ?? PlainScopeReloadView;
-  return (
-    <View
-      stuck={stuck}
-      reload={() => window.location.reload()}
-      homeHref={withAppBasePath(homeHref)}
-    />
-  );
+  return renderView ? renderView(props) : <PlainScopeReloadView {...props} />;
 }
 
 /** The view without the app's components: the same content and roles. */

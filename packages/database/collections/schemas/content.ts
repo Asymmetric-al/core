@@ -10,7 +10,7 @@ export const mediaItemSchema = z.object({
 export const postSchema = z.object({
   id: z.string().min(1),
   tenant_id: z.string().min(1),
-  missionary_id: z.string().min(1),
+  ministry_assignment_id: z.string().min(1).nullable(),
   content: z.string(),
   media: z.array(mediaItemSchema),
   like_count: z.number().int(),
@@ -41,7 +41,7 @@ export const followSchema = z.object({
   id: z.string().min(1),
   tenant_id: z.string().nullable(),
   donor_id: z.string().nullable(),
-  missionary_id: z.string().nullable(),
+  ministry_assignment_id: z.string().min(1).nullable(),
   status: z.string().min(1),
   is_donor: z.boolean(),
   approved_at: z.string().nullable(),

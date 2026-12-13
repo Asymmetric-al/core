@@ -1553,7 +1553,7 @@ After TK-1, at `74f7c5b5e`:
   12,407 in scripts and tooling (146,691 at E83).
 - **Pending list.** The list falls from 833 entries to 806. 19 entries go because decisions 6.1 and 6.8 turned
   their rules off, and 8 because their rules were already clean. `node scripts/verify/lint-pending.mts --base
-origin/develop` verifies all 806 scopes.
+  origin/develop` verifies all 806 scopes.
 - **Records.** The parity record lists 75 rules at `error` (E85). The program inventory, the parity record and
   `lint-counts.json` pass their `--check` modes.
 - **Reasons as data.** The resolved config is byte-identical before and after the reasons became data, both with the
@@ -1663,7 +1663,7 @@ repair, with every rule on:
   `no-unknown-parameters` and `no-runtime-typeof`: in `packages/api/src/shared/json-coerce.ts`, `isRecord` is
   reported by neither, and the functions around it are. A type guard is the parser those rules ask for.
 - **The repairs that followed:** the media helper became `isAnotherOrganizationRefusal(error): error is
-AnotherOrganizationRefusal`, an `Error` whose message contains the refusal. That guard is sound in both branches.
+  AnotherOrganizationRefusal`, an `Error` whose message contains the refusal. That guard is sound in both branches.
   Each proxy reads Next's request meta through `carriesInitUrl(meta): meta is { initURL: string }`, with the same
   checks as before. The harness imports `types` by name. The test with the empty message uses half the phrase, and
   the assertion is gone.
@@ -2463,3 +2463,393 @@ Codex review ran on `c692ffa11` and reported no findings, and the review bot ope
 
 **Not checked.** No delegate of another family was briefed on it: the Codex review above is the automatic one.
 Nothing here was run on Windows.
+
+## E102. LC-0 after integration and the TypeScript coverage check [X/I]
+
+In a local Linux run on 12 December 2026, `git merge-base --is-ancestor` confirmed that `a3fd593cf2` contains #3139
+(`28e2751f86`) and #3202 (`da515a51e1`). The latter integrated #3141, #3143, #3144, #3147, #3145,
+#3153, #3158, #3181 and #3183. The records in `96766528bf` measure `a3fd593cf2`.
+
+- `node tooling/quality/lint.mts --typed --format json` checked 5,925 files under 724 rules at each code revision.
+  It exited 1 at `3c51e1e908` with 58 findings and 0 at `a3fd593cf2` with no diagnostics. The eight changed
+  source and test paths went from 1,519 to 1,459 findings with `CORE_LINT_AUDIT_PENDING=1`. No count rose
+  for any file and rule. The operator tests rejected a short-circuiting flag union and a missing paragraph
+  separator. Both SQL tests lost their expected finding when a code point walk replaced UTF-16 indexes.
+- `node scripts/verify/lint-pending.mts --write` recorded 198,225 findings in 1,397 rows with all rules on.
+  `--check` matched. `--base origin/develop` verified 787 scopes against `3c51e1e908`. The list was unchanged.
+  `node scripts/verify/eslint-parity.mts --check` passed. `bun run lint:query` passed all six tasks uncached.
+- `node scripts/verify/typescript-programs.mts --write` and `--check` passed. The inventory grew from 5,748
+  files at `9668918df0` to 5,752 across 29 programs. Of these, 2,737 compile under `typecheck`, 31 compile
+  separately, 2,870 have only a lint context, four are negative fixtures, three are evidence and 107 have a
+  named reason for belonging to no program. The 19 additions and 15 removals account for the change.
+  No retained file changed class.
+- `bun run verify:typescript-toolchain` confirmed 14 product workspaces on 7.1.0-beta, classic 6.0.3 and TSRS
+  7.1.0-beta.tsrs7. `bunx vitest run tests/unit/scripts/typescript-{programs,root-programs}.test.ts` passed
+  18 cases. The earlier tests accepted an index with four unowned paths. The new test rejected each extension
+  (`.ts`, `.tsx`, `.mts`, `.cts`) and accepted the actual index, including two import-only declarations.
+  The `test-unit` matrix runs this check without comparing snapshots. It also compiles all three root programs
+  on same-repository pull requests regardless of which workspaces the affected filter selects.
+- `bunx vitest run tests/unit/scripts/quality-{parity-scope,lint-pending,lint-launcher,antislop-patch,tsrs-backend,query-bridge}.test.ts tests/unit/scripts/{typescript-toolchain,format-source,formatter-policy,formatter-generators}.test.ts`
+  passed 506 cases, including 413 in the first three suites. This run covers one platform. Task 2.6 records the
+  separate Windows run at `da6acec45`.
+- `git diff --exit-code 6521e616af HEAD -- tooling/shadcn/upstream-review-baseline.json` exited 0 at
+  `a3fd593cf2`. The integrated baseline includes the alert-dialog update relative to #3158. The live check
+  on the immediate parent of FC-2 remains required.
+
+## E103. Reproducible Admin image types and compiler review [X/I]
+
+On Ubuntu on 12 December 2026 the independent review of #2731's active compiler work at `3c51e1e908` found
+no blocker in the compiler pins or root programs (decision 6.9). It identified stale inventory counts, the
+lack of a per-file gate and an overstatement of affected-workspace coverage. E102 records the ownership check.
+The five cache experiments in VR-6 and the separate root, script and tooling controls in VR-7 still need proof.
+
+A fresh frozen install at `27d40fc3cb` reproduced the 198,225 findings of E102. After Admin ran `next typegen`,
+four disappeared from the sign-in layout. The two WebP imports had lacked Next's image declarations. Importing
+`next/image-types/global` from a tracked Admin declaration makes those types available before generation.
+The native compiler fixture excludes generated declarations. It failed with TS2307 before the change and now
+accepts the string URL and rejects only the numeric consumer with TS2322. All 31 toolchain tests passed in
+both environments.
+
+At `a902e48739`, `node scripts/verify/lint-pending.mts --write` and `node scripts/verify/typescript-programs.mts --write`
+produced the records in `33f69a236c`. Both passed `--check`. The lint counts also matched in an independent
+checkout without generated Next declarations. The only count changes were two fewer unsafe assignments and
+two fewer unsafe member accesses in Admin. This leaves 198,221 findings in 1,397 rows with every rule enabled.
+The only new program member was the declaration itself, for 5,753 tracked TypeScript files, 2,738 compiled
+by the main typecheck. `node scripts/verify/eslint-parity.mts --check` passed. With pending scopes applied,
+`node tooling/quality/lint.mts --typed --format json` checked 5,926 files under 724 rules with no diagnostics.
+
+At `33f69a236c` the coordinator reran `bun run verify:typescript-toolchain` and the ten Vitest suites in E102.
+All 507 cases passed, including the added image control. `node scripts/verify/lint-pending.mts --base origin/develop`
+verified 787 scopes against `3c51e1e908`. `bunx turbo run lint typecheck --filter=@asym/admin` and
+`bun run lint:query -- --force` passed all 13 and six tasks respectively, with no cache hits.
+
+## E104. Compiler invalidation and the root unit gate [X]
+
+The review of #3211 identified an overstatement in task 3.4. The earlier TS-3 probes used a direct Turbo task.
+Today's same-repository pull requests rely on `test-unit` when no workspace is selected. The compiler version
+freeze in decision 6.16 leaves verification in scope.
+
+On Ubuntu at `980894306a` with Bun 1.4.3, Node 24.22.3 and Turbo 2.11.10, a disposable checkout ran
+`bun run typecheck --cache=local:rw --cache-dir=<private-cache> --concurrency=3 --summarize`.
+The first run executed all 15 tasks and the second hit all 15. Each probe changed one input or the compiler
+cohort and restored it before the next probe. Filtered controls hit all 11 tasks for `@asym/missionary-app`
+and all 10 for `@asym/donor`. No run forced a cache miss.
+
+<!-- prettier-ignore -->
+| Input changed | Observation |
+|---|---|
+| Optional string member on `Task` in `packages/lib/hooks/use-tasks.ts` | Missionary, which imports that type, reran and passed. All 11 tasks missed. |
+| Enable `noErrorTruncation` in `tooling/typescript-config/base.json` | The root and Donor tasks reran. All 10 missed and passed. |
+| Optional boolean member on `DocumentCutoverAssessment` in `packages/api/src/document-cutover/types.ts` | `scripts/document-cutover/assess-document-cutover.ts` imports this type. The root task reran, and all 10 tasks in the Donor run missed and passed. |
+| Replace Donor's `/api/auth/activity` exports with a `GET` returning a number | The Donor task ran `next typegen`. The generated validator rejected the handler with TS2344 and the public command exited 2. Restoring the route gave 10 hits. |
+| Roll back the native alias, 14 product pins, lockfile and verifier expectation to 7.0.2 | The frozen install and version verifier passed. All 15 tasks missed and passed. Restoring 7.1.0-beta and reinstalling frozen gave 15 hits. The classic API stayed on 6.0.3 and TSRS stayed on 7.1.0-beta.tsrs7. |
+
+For VR-7 append `export const coreProgramControl: string = 42;` to one file at a time and restore it after
+each run. At `oxfmt.config.mts:14`, `scripts/verify/typescript-programs.mts:672` and `tooling/quality/lint.mts:445`,
+the public typecheck missed its cached root task and exited 2. In each case
+`bun run test:unit tests/unit/scripts/typescript-root-programs.test.ts` exited 1 with the same TS2322
+at the seeded line. Only the matching program failed. After restoration all four tests passed and the
+public typecheck hit all 15 tasks.
+
+A second compiler trial isolated the pin from the verifier edit. After checking the 7.0.2 installation,
+restore the verifier before running the Donor filter. The only differences then were the 15 manifests and
+`bun.lock`. All 10 tasks missed and passed. Reinstalling the original frozen tree returned 15 of 15 hits.
+
+A focused replay of the CI matrix used `CI=true bun run test:unit --shard=1/3 tests/unit/scripts/typescript-*.test.ts`.
+The filter offered four files to Vitest, which selected two including the root compiler suite. Each independent
+seed failed exactly one of 15 tests with the same diagnostic, and restoring the files passed 15 of 15.
+A single-file run with three shards is invalid and was excluded. These negative runs were local. The hosted
+workflow runs its full matrix on the clean change. Confirm that run on the final head before checking task 3.4.
+The public lint gate still uses the incumbent cache policy until LC-1.
+
+## E105. Three hosted compiler controls on #3211 [X]
+
+The [first unit shard of run 49006146367](https://github.com/Asymmetric-al/core/actions/runs/49006146367/job/150734092877)
+checked the test merge of `9d4df88a2a` into `3c51e1e908`. A temporary step in that job repeated the three
+VR-7 controls of E104 separately before the ordinary unit run. For each file, `bun run typecheck` with a
+private local cache exited 2 and `bun run test:unit tests/unit/scripts/typescript-root-programs.test.ts`
+exited 1. Both commands had to report TS2322 at the injected assignment. The job confirmed the exact positions
+`oxfmt.config.mts(14,14)`, `scripts/verify/typescript-programs.mts(672,14)` and `tooling/quality/lint.mts(445,14)`.
+
+The step restored each file and checked its bytes with `cmp` before the next case. The normal
+`bun run test:unit --shard=1/3` then passed 11,062 tests with 57 skipped. The temporary step was removed.
+The workflow once again matches `3c51e1e908` byte for byte. Task 3.4 awaits all three hosted unit shards
+on the head without the probe.
+
+## E106. The sixteen temporary React scopes [X]
+
+On the integration branch the launcher checked all sixteen PS-1 pairs under the applied policy. Each control pairs
+a known violation with a clean example in the same workspace. Before deleting the last database entry
+and matching admission, exactly two tests failed. One found the leftover admission and one found the
+silent violation. Both suites then passed all 361 tests. The verifier accepted 771 scopes against
+`5dab24b101`. Only the three earlier, non-React admissions remain. The public lint and formatter commands remain unchanged.
+
+The reduced memoization case in `tests/unit/scripts/quality-parity-scope.test.ts` comes from
+`packages/ui/components/shadcn/data-grid/data-grid.tsx` at `3c51e1e908`. The scroll ref, row model,
+virtualization hook, conditional row mapping and selection callback reproduce the dependency error.
+On the original seed the package-path launcher reported `react/preserve-manual-memoization` by rule URL.
+From `packages/ui`, the same input through
+`bunx eslint --stdin --stdin-filename components/shadcn/data-grid/data-grid.tsx --rule react-hooks/preserve-manual-memoization:error --format json`
+reported one error at line 20. Both commands exited 1. Adding the selection setter to the dependency list
+cleared both. The grid test also checks that changing the callback keeps the editor mounted and invokes
+the new callback on the next keyboard activation. Adding that callback to the column dependencies
+remounted the editor and failed the test. This closes PL-0 F2. The earlier silent control stays in place. The setter is stable and including it leaves the callback behavior unchanged.
+
+The repairs keep query keys, sort order, keyboard behavior, request cancellation, form validation and
+the existing storage owners. The following controls changed the initial implementation.
+
+- TanStack DB binds a collection ID before the render commits. Both grids failed a suspended sort and
+  retry when the new allocation reused a derived ID. The grid reuses the stage by fingerprint,
+  but new allocations receive their own TanStack IDs. The two interrupted sorts now finish. The test
+  programs target ES2022, so their deferred operations use the typed Promise constructor.
+- A task response queued just before midnight could be processed the next day. The new control failed
+  with the time captured at enqueue. The hook samples the shared local calendar for the changed task
+  list. A filter-only render still leaves the counts unchanged. The clock and task batch passed 142 tests.
+- Both analyzers treated the stable context view as a new component. The view slot now renders a
+  module-level component. Replacing the home address on the mounted notice keeps the same focused
+  Reload button and does not request another reload. No rule was disabled.
+- The component baseline in `3bbe8ff671` reconciles eight local hashes for the responsive hook, map,
+  numeric form and two proof files. The three changed upstream diffs cover carousel subscription cleanup,
+  visible tooltip indexes and Select trigger naming. No preview changed. The live
+  `node scripts/verify/shadcn-diff.mjs` check passed for 53 installed components, 54 explicit file diffs
+  and 34 local adapters. It must run again immediately before FC-2.
+
+### Document authority
+
+The initial checkout decision precedes child effects. Moving all checks into a passive or layout effect
+let a stale checkout read a saved payment. The committed implementation carries the enclosing session
+through context for initialization, including a browser wrapper with no cookie. A stale render withholds
+both the tab payment and the shared gift snapshot. The previous screen read the shared gift snapshot during
+stale initialization. The new guard prevents that read. Retirement still clears the outgoing owner's data only.
+
+**Decision under L5 and §4.5.** A discarded render cannot retire the current document solely
+because it carried a conflicting server signal. This applies to a proposed scoped replacement and
+an unscoped page. It assumes no actual browser identity change or server refusal. The first scoped
+render still fixes the tenant and segment. A confirmed change of person, a refusal or a committed
+conflict still retires the document permanently, including across remounts.
+
+WP2 §5.2 in `docs/audits/core-crm-cms-database-target-architecture.md` fixes one scope per document.
+ADR 0174 clause 7 requires a deliberate switch before a new scope is shown. An abandoned render
+has shown no new scope. The previous implementation could reload the live page even when the
+browser session had not changed. Keeping that behavior through a lint override would preserve an
+unnecessary reload and the render-time write that caused it. The unscoped suspension test failed
+on the old implementation. While authority is withheld, checkout hides the guest and hand-off
+options and reads neither saved payment snapshot. This prevents an old page from offering an
+action based on another person's state.
+
+The first insertion marker was enough for incoming effects. It missed outgoing layout cleanup when
+the child, the entire keyed provider or a nested provider changed. Two keyed controls reproduced a 200
+instead of the required 401. Delaying scope lookup until after commit then failed three more controls.
+The address and mutable inputs could change before dispatch, and an incoming nested conflict could still
+allow a send.
+
+The OpenSpec review of the integration branch identified a gap in the deferred check. In
+`unscoped-session-document.test.tsx`, retiring the document between capturing a request and sending it
+let three queued requests reach the test transport. The correction checks retirement and dispatches in
+the same continuation. All three requests now return 401 and the transport receives zero calls.
+
+A separate jsdom probe mounted a matching `DocumentScopeProvider` under `SessionDocument`.
+It repeated the queued-request check, then separately rendered a conflicting scoped provider and
+a suspending sibling under one Suspense boundary. With the live cookie unchanged, discarding the
+suspended tree preserved the original scope. Changing the cookie and firing focus during suspension
+retired the document and requested one reload. All three cases failed on the tree of `b2c20613d6`
+and passed on `100ef1b81a`. This was a temporary verification fixture.
+
+The wrappers decide scope once and construct the request with its headers and body at call time.
+For a session-bound document, transport waits until the commit can cancel a conflicting send.
+The final check reads only the two retirement flags. Neither a later page address nor a second cookie read supplies
+authority. Invalid paths still throw synchronously, and a malformed Request still rejects its promise.
+The same-session controls require one send for each of Core's own API, Web Studio REST and a Payload
+server action, with unchanged request body, tenant, assignment and generation even after the address
+and inputs change. Conflicting replacements reach none of the three transports.
+
+### Compiler verification carried forward
+
+[Run 49007291172](https://github.com/Asymmetric-al/core/actions/runs/49007291172) passed all three
+ordinary unit shards on the clean #3211 head `1855929b06`. E105 exercised each failure through a focused
+Vitest command in a hosted job. The separate local shard trial used a file filter. Neither demonstrated
+each negative case under the full hosted shard selection. TS-3 stays open for that part of VR-7.
+
+### Integrated measurements
+
+The source revision was `100ef1b81a` on Ubuntu after merging #3215 at `b2c20613d6`.
+`node tooling/quality/lint.mts --typed --format json` checked 5,927 files under 724 rules with zero
+diagnostics after the pending policy was applied. `node scripts/verify/lint-pending.mts --base b2c20613d6`
+accepted 771 entries, down from 787. The fixed admission list has three rows left. The two parity and
+pending test files passed all 361 cases in the integrated run.
+
+The sixteen removed pairs covered 55 findings. Twelve pairs belonged to five packages and four to tests.
+With `CORE_LINT_AUDIT_PENDING=1`, the typed JSON comparison used 55 existing source paths on the base
+and 56 on the branch, including the new grid staging hook. The totals fell from 2,571 to 2,421 with no
+increase for any file and rule. On changed lines the cookie fixture, numeric field check, declaration
+order and pixel match warnings also occurred on the corresponding original lines. The remaining
+changed-line findings were spacing and braces. No disable or rule override was added.
+
+`node scripts/verify/lint-pending.mts --write` recorded 198,048 findings in 1,381 rows across the tree
+with all rules enabled. `node scripts/verify/typescript-programs.mts --write` classified 5,754 tracked
+files across 29 programs. Both commands passed with `--check`, as did
+`node scripts/verify/eslint-parity.mts --check`. The all-rules totals still include migration work.
+
+### Verification and review
+
+The integration run covered 251 Vitest files with 4,290 passes and two opt-in skips. Running
+`CORE_ESLINT_PARITY=live bunx vitest run tests/unit/scripts/quality-eslint-parity.test.ts`
+passed all 141 cases, including both skips. The D17 and D19 donor form probes passed all five
+cases with their own Vitest configs. All 22 uncached lint and typecheck tasks and six serial
+Query bridge tasks passed. The changed controls passed `bun run lint:ui` and the live shadcn check.
+
+On the corrected request code, 441 database-package tests and 113 focused request and boundary
+tests passed in overlapping runs. The 85 files naming the four changed paths also passed
+all 1,604 tests on the delivery tree. `bunx vitest list` across the 25 changed test files returned
+208 names on the base and 237 on the repaired tree. The only removed name described four test
+exceptions. Its replacement requires all four violations to fire under the normal policy.
+
+The local Chromium runs used the hermetic demo fixture. On the delivery tree, 19 Admin cases
+passed against a migrated and seeded disposable PostgreSQL instance. Two Missionary cases and
+six donor login, request and checkout cases passed. The earlier integration run also passed
+43 standalone component cases and 14 Missionary workspace cases. Both Settings viewports in
+`ui-sdk-real-apps-portals.spec.ts` expected a whole profile after a surname edit. Both also
+failed on the unchanged merge tree of #3215. The approved partial updates in `bc85c93afd`
+send only the edited field. Applying the test-only patch `bab6e6013d` from #3214 to a temporary
+copy passed both viewports without retries. That correction stays with #3214. The synthetic
+checkout run skips the mutually exclusive verified-session case.
+
+GPT 6.3 Astra and Claude Opus 5.5 reviewed the integration independently at xhigh effort.
+The OpenSpec review found the queued-send gap. Opus confirmed the fix on the four-file patch.
+The delivery commits group each hash with its protected source or test. The resulting Git tree
+`4002e90ba7263b9d62236ee365436476365ba1a7` matches the corrected integration tree.
+
+## E107. React parity fixtures and grid identity on #3216 [X]
+
+At `2663d87fc3`, the grid test renders `useGridStaging` directly. A repeated fingerprint keeps the
+collection and its row. Changing from A to B and back to A yields two empty replacements and three
+distinct IDs in total. Three temporary variants failed the new test independently. They recreated
+the collection on an unchanged fingerprint, kept it after a change or used the fingerprint as the ID.
+
+The E106 seed and React controls moved to `tests/fixtures/quality/react-parity.ts`. Comparing the
+evaluated catalog with `5c3209d2b3` found identical strings and workspace lists for all nine rules
+and sixteen pairs. `quality-parity-scope.test.ts` still launches the violations and clean controls
+together with the other scoped seeds. ESLint still reported the reduced case at line 20 and
+accepted the corrected dependency list.
+
+The seven focused Vitest files passed 480 tests. The four changed TypeScript files passed the
+native compiler with a temporary configuration extending `tests/tsconfig.json`. Typed lint with
+the pending policy applied checked 5,928 files with zero diagnostics. The inventory gained one
+central test fixture, bringing it to 5,755 files in 29 programs. All 1,381 rows in the all-rules
+report matched E106, with 198,048 findings in total.
+
+After #3214 landed at `2e9d512a57`, the integration at `f5d2276745` matched the predicted merge
+tree. The three shared task files each lost only the retired field. Both comment reductions survived.
+The 27 focused Vitest files passed 642 tests. The Kanban pickup case emitted two React insertion
+effect warnings. An isolated run with the board and test from `2e9d512a57` reproduced both.
+
+All 22 Chromium cases in `tests/e2e/ui-sdk-real-apps-portals.spec.ts` passed without retries.
+They included the donor Settings and Missionary composer checks at 375 and 1280 pixels.
+The Settings correction now comes from develop, with no local patch.
+
+Repeating the E106 checks on Ubuntu with Bun 1.4.3 and Node 24.22.3 gave zero applied diagnostics
+in 5,929 files. The pending verifier accepted 771 scopes against `2e9d512a57`. ESLint parity and
+both generated records passed `--check`. The inventory covers 5,756 TypeScript files in 29 programs.
+With every rule enabled, the 57 changed source paths had 2,421 findings, unchanged by file and rule
+from E106 with zero in the new fixture. The repository total after integrating #3214 was 198,157
+findings in 1,382 rows. The remaining repairs are still open.
+
+## E108. Formatter wiring on Linux (FC-1 and the formatter half of WF-2) [X]
+
+At `71fe246146` on base `3c51e1e908`, `bun install --frozen-lockfile` checked 2,008 installs across 2,304 packages.
+With the two stale root links from the previous install removed, a repeat frozen install left no root Prettier
+resolution. `bun why prettier` lists three consumers (`@react-email/render`, `@tanstack/create` and
+`json-schema-to-typescript`) and Ultracite's optional peer. The only direct call left in tracked source is
+historical evidence in `docs/qa/admin-workspaces-hillclimb`. No caller loads it in the active toolchain.
+
+The following command passed 305 tests in 15 files, including 74 edit-hook tests and six real Git hook tests.
+
+```bash
+bunx vitest run \
+  tests/unit/format-gate.contract.test.ts \
+  tests/unit/scripts/{pre-commit,ci-preflight.contract,agent-hooks,delete-comments}.test.ts \
+  tests/unit/scripts/{format-source,formatter-generators,formatter-policy,managed-skill-compatibility}.test.ts \
+  tests/unit/scripts/{skill-refresh-transaction,taste-charts-adapter,openspec-contracts}.test.ts \
+  tests/unit/cms/payload-import-map.test.ts \
+  tests/unit/scripts/{shadcn-diff-inputs,verify-skills-sync-drift}.test.ts
+```
+
+The old hook accepted a partially staged addition whose working copy was formatted and a save during lint.
+The new hook refused both by name and preserved the index and working bytes. A rename ran tasks, empty and
+deletion-only stages ran none, and formatting and lint failures stopped the commit. Oxfmt 0.81.0 rejects
+`--write --list-different` together (exit 1). The edit hook compares bytes around one write and keeps the
+ESLint report. Codex users review and trust the updated project hook in `/hooks`.
+
+Before the record update, `bunx --no-install oxfmt --no-error-on-unmatched-pattern --disable-nested-config --list-different`
+listed 295 paths (exit 1). FC-2 must be produced again on the integrated parent. Its replay, the final checks
+on that revision and Windows qualification are separate from these results.
+
+## E109. Integrated formatter checks before the mechanical pass [X]
+
+The formatter branch integrated develop `cdd69030b1` after #3218. At `65bef3f3d6` on Ubuntu and
+Windows, Node 24.22.3 and Bun 1.4.3 used the frozen lockfile, Oxfmt 0.81.0 and classic TypeScript
+6.0.3. The root no longer resolved Prettier. The fifteen-file command in E108 passed 312 tests
+on Ubuntu. Windows passed 138 tests in the format gate, pre-commit, fast preflight and agent hook
+suites plus 22 in the comment removal, formatter policy, source and generator suites.
+
+The staged hook checks the full cached diff, including files taken unchanged from the other parent
+of a merge. A temporary repository with an unrelated `package.json` on the module search path
+accepted an unformatted file with `--config package.json`. Passing the absolute repository path
+made the case fail as required and kept the original index and working copy. The suite also covers
+an untracked nested configuration, a partial addition, a rename, a deletion, an empty index,
+a tool failure and a save during lint. The normal commit printed the factory's task receipt.
+When a file disappears before or after Oxfmt, the edit hook still reports the other changes and
+lints the surviving files. A change to the formatter adapter now selects the dependent render checks.
+
+On Ubuntu, `node tooling/quality/lint.mts --typed --format json` reported no findings across
+5,933 files with the pending list applied. `node scripts/verify/lint-pending.mts --base cdd69030b1`
+accepted 771 scopes. With every rule enabled, findings on the nine changed scripts and tests
+fell from 568 to 520, with no increase per file and rule. The repository count was 198,144
+across 1,382 rows. The inventory classified 5,759 TypeScript files in 29 programs.
+
+A separate Windows editor probe at `e52b0de99b` confirmed the workspace settings but opened in
+Restricted Mode. That run cannot establish active Oxc feedback, format on command or the selected
+TypeScript server. Live editor and harness verification remains with WF-7.
+
+## E110. Mechanical formatting pass, independent replay and final verification (FC-2) [X]
+
+Before running the mechanical pass, the live shadcn upstream review passed on parent `ff88642247`
+(tree `7a55e5a392`, base `cdd69030b1`): 53 installed components, 54 explicit file diffs, 34 local
+adapters reviewed and 4 owned toolkit directories outside the stock registry (exit 0). Both Linux
+checkouts and the Windows standalone checkout independently selected the same 292 files for
+formatting, with no root Prettier resolution on clean frozen installs.
+
+Within the coordinated develop window, `7f1439f1e9` applied the repository Oxfmt pass and derived
+record refreshes (337 files: 292 formatted directly, 42 skill mirror copies via `bun run skills:sync`,
+13 skill audit `treeHash` updates, one local shadcn hash refresh for
+`packages/ui/components/primitives/map.tsx` and the line 26 to 27 update for
+`scripts/verify-money-units.ts` in `docs/security/service-role-client-allowlist.json`), followed by
+`.git-blame-ignore-revs` at `d460beec18`.
+
+An independent different-family review (`claude-opus-5-5`) replayed the commit commands on a clean
+detached checkout of `ff88642247` and reproduced `7f1439f1e9`'s tree byte for byte
+(`4080635af2cae017d92d460a4de4a3f7ae07b401`), with an empty second write and no blocking concerns.
+All 196 changed TypeScript and JavaScript files matched parent AST leaf tokens except for leading
+`|` tokens on multiline unions, package `exports` order held, protected paths and verbatim skill
+assets stayed untouched, and all 13 canonical skill hashes matched their mirrors.
+
+At `d460beec18`:
+
+- Linux and Windows `bun run format:check` and a second `bun run format` pass exited 0 on 9,420
+  files with zero edits.
+- All-rules typed diagnostics on the 205 changed source files matched the parent exactly (14,069
+  before and after, zero increases and zero drops); Vitest, Playwright and N2 test listings were
+  identical before and after (633, 473 and 6).
+- Repository verifiers exited 0: `verify:comments -- --base cdd69030b14f3e2242d4b858612f74015eb5e5ff`
+  (2,330 files, 18,650 comments, none new), applied typed lint (`0` diagnostics across 724 rules),
+  uncached `turbo run typecheck --force` (15/15 tasks), `eslint-parity.mts --check`,
+  `lint-pending.mts --base cdd69030b14f3e2242d4b858612f74015eb5e5ff` (771 scopes),
+  `lint-pending.mts --check` (1,382 rows), `typescript-programs.mts --check`,
+  `verify:program-roadmap`, `openspec:validate` (110/110), `verify:openspec-deltas`,
+  `skills:verify`, `verify:workspace-contract`, `verify:bun-lock-drift` and `verify:bun-version`.
+- Focused suites exited 0 on Linux: the 15 E108 wiring, hook, consumer and contract files (312
+  tests), `tests/unit/docs` plus manifest, compiler-program and allowlist-pin guards including
+  `tests/unit/acceptance/issue-2419/static.acceptance.test.ts` (32 files, 606 tests), the 27
+  non-realstack directly formatted Vitest files (838 tests), and the two named oracle workspaces
+  (`packages/api`: 5 files, 1,327 tests; `packages/auth`: 1 file, 295 tests). Whole unit,
+  acceptance, migration and E2E suites run in required CI on GitHub.

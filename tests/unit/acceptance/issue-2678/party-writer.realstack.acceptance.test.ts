@@ -11,6 +11,7 @@ import {
   fixtureSql,
   migration,
 } from "./harness";
+import { expectSecondDonorRefused } from "../shared/donor-party";
 
 it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)("migrate supplies its database", () =>
   expect(ADMIN_URL).toBeTruthy(),
@@ -153,6 +154,22 @@ describe.skipIf(!ADMIN_URL)(
           [tenant, profile],
         )
       ).rows;
+
+    it("even the owner cannot add a second donor for a Party in one organization. Other Parties can have donors and party_id is already NOT NULL", () =>
+      tx(db, async () => {
+        await db.query(fixtureSql(id));
+        await expectSecondDonorRefused(db, id.TA, id.pDA);
+        const key = await db.query(
+          `SELECT pg_get_constraintdef(oid) AS definition,
+                  to_regclass('public.donors_tenant_party_idx') AS old_index
+             FROM pg_constraint
+            WHERE conrelid = 'public.donors'::regclass
+              AND conname = 'donors_tenant_id_party_id_key'`,
+        );
+        expect(key.rows).toEqual([
+          { definition: "UNIQUE (tenant_id, party_id)", old_index: null },
+        ]);
+      }));
 
     it("the writer is a postgres-owned definer with an empty search path, EXECUTE for tenant_guard and service_role only, reading nothing from auth (red: 42883, no writer)", async () => {
       const r = await db.query(
@@ -413,7 +430,7 @@ describe.skipIf(!ADMIN_URL)(
         await droppedFor(id.TA, person);
       }));
 
-    it("F2: a signed-in person whose Party already has two donors in the organization gets 42883 from either legacy writer, and nothing is written (D-18, AL-2681 WP8b; 21000 at the base)", () =>
+    it("F2: after the key refuses a second donor, both retired gift writers still return 42883 and write nothing for the linked login", () =>
       tx(db, async () => {
         await db.query(fixtureSql(id));
         const party = randomUUID();
@@ -422,9 +439,10 @@ describe.skipIf(!ADMIN_URL)(
           [party, id.TA],
         );
         await db.query(
-          "insert into public.donors (tenant_id, party_id, name) values ($1, $2, 'Twin one'), ($1, $2, 'Twin two')",
+          "insert into public.donors (tenant_id, party_id, name) values ($1, $2, 'First donor')",
           [id.TA, party],
         );
+        await expectSecondDonorRefused(db, id.TA, party);
         const person = await newPerson("Twin login", null);
         await db.query(
           "insert into public.account_links (tenant_id, user_id, party_id, linked_via) values ($1, $2, $3, 'account_claim')",

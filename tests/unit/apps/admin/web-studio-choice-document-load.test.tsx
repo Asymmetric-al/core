@@ -151,7 +151,8 @@ describe("on: the choice's action", () => {
   it("sets the cookie and answers the address to load, under the base path (base: no such action)", async () => {
     onName(true);
     const chooseToLoad = real.chooseWebStudioOrganizationToLoad as
-      ((state: unknown, data: FormData) => Promise<unknown>) | undefined;
+      | ((state: unknown, data: FormData) => Promise<unknown>)
+      | undefined;
     expect(typeof chooseToLoad).toBe("function");
     await expect(
       chooseToLoad!(

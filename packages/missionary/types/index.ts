@@ -28,7 +28,7 @@ export interface Missionary {
 export interface Donor {
   id: string;
   tenant_id: string;
-  missionary_id: string;
+  ministry_assignment_id: string | null;
   first_name: string;
   last_name?: string;
   email?: string;
@@ -95,14 +95,22 @@ export interface RecurringAgreement {
 }
 
 export type TaskType =
-  "call" | "email" | "to_do" | "follow_up" | "thank_you" | "meeting";
+  | "call"
+  | "email"
+  | "to_do"
+  | "follow_up"
+  | "thank_you"
+  | "meeting";
 export type TaskStatus =
-  "not_started" | "in_progress" | "waiting" | "completed" | "deferred";
+  | "not_started"
+  | "in_progress"
+  | "waiting"
+  | "completed"
+  | "deferred";
 export type TaskPriority = "none" | "low" | "medium" | "high";
 
 export interface Task {
   id: string;
-  missionary_id: string;
   donor_id?: string | null;
   donor?: {
     id: string;
@@ -150,7 +158,7 @@ export interface TaskFilters {
 export interface Post {
   id: string;
   tenant_id: string;
-  missionary_id: string;
+  ministry_assignment_id: string | null;
   title?: string;
   content: string;
   media_urls: string[];
@@ -188,7 +196,7 @@ export interface Comment {
 
 export interface Follower {
   id: string;
-  missionary_id: string;
+  ministry_assignment_id: string | null;
   user_id: string;
   user_email?: string;
   user_name?: string;
@@ -202,7 +210,6 @@ export interface Notification {
   id: string;
   tenant_id: string;
   user_id: string;
-  missionary_id: string;
   notification_type: string;
   title: string;
   message?: string;

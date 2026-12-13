@@ -118,7 +118,8 @@ function getServerOnboardingNoticeSnapshot(): "return" | "refresh" | null {
 }
 
 type FetchPaymentAccountsResult =
-  { ok: true; data: PaymentAccountsResponse } | { ok: false; error: string };
+  | { ok: true; data: PaymentAccountsResponse }
+  | { ok: false; error: string };
 
 async function fetchPaymentAccounts(): Promise<FetchPaymentAccountsResult> {
   try {

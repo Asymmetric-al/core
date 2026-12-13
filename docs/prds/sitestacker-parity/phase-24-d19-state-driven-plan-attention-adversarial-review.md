@@ -1186,7 +1186,7 @@ or adds an enforceable requirement above.
     end, extend history, or alter the closed end reason.
 52. **D19-AC52 — Operation-correct policy matrix.** `SELECT` and `DELETE` test
     `USING`; `INSERT` tests `WITH CHECK`; `UPDATE` tests both `USING` and `WITH
-CHECK`. Denial/grant cases run for every admitted operation, and an allowed
+    CHECK`. Denial/grant cases run for every admitted operation, and an allowed
     update cannot move a row into unauthorized scope. `anon` and unauthorized
     authenticated clients have no base-table access.
 53. **D19-AC53 — Engagement command integrity.** Exact item+viewer Party+role,

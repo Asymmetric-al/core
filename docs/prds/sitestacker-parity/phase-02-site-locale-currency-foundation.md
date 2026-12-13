@@ -521,7 +521,7 @@ Supabase query; no Payload import), shared by the CMS public API and the giving 
 Assembles a gift's four attribution axes and hardens the user-controlled input.
 
 - Interface (shape): `buildAttribution({ host, params, authContext, entrySurface }) →
-{ site_id, entry_method, source_code }`.
+  { site_id, entry_method, source_code }`.
 - Entry-method vocabulary (kept separate from gift/commitment type):
   `public_checkout | portal | offline | import | api | admin | legacy`, enforced by the canonical
   owner contract's DB check/enum. **Caller → entry_method mapping** (the `entrySurface` is

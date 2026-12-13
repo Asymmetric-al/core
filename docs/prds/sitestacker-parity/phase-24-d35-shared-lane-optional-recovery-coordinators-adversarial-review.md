@@ -1106,7 +1106,7 @@ and a local Website choice can become a generic workflow policy by accident.
 - **D35-AC090:** An ordinary save cannot affect current Needs-assignment work;
   only D36’s separately authorized explicit application may do so.
 - **D35-AC091:** The lane lives at `Website → Changes requested → Needs
-assignment` as a source view, not under a queue or task settings page.
+  assignment` as a source view, not under a queue or task settings page.
 - **D35-AC092:** Lane rows use action-led copy, safe Site/locale/action context,
   and one **Assign work** source CTA.
 - **D35-AC093:** Lane filtering supports safe Site, locale, and action filters;

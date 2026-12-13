@@ -28,7 +28,10 @@ export interface ActionAvailabilityStagedGiftInput {
 }
 
 export type LineBasedRefundApprovalBlock =
-  "reserved_or_pending" | "refunded" | { recoveryReason: string } | null;
+  | "reserved_or_pending"
+  | "refunded"
+  | { recoveryReason: string }
+  | null;
 
 export interface BuildContributionActionAvailabilityInput {
   stagedGift: ActionAvailabilityStagedGiftInput | null;

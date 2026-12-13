@@ -9,7 +9,10 @@ export type CoreReleaseHeadState = {
 };
 
 export type CoreReleaseHeadStatus =
-  "idle" | "loading" | "ready" | "unavailable";
+  | "idle"
+  | "loading"
+  | "ready"
+  | "unavailable";
 
 export type NativeDocumentPrimaryStateInput = {
   backgroundProcessing: boolean;
@@ -29,7 +32,11 @@ export type NativeDocumentPrimaryStateInput = {
 };
 
 export type NativeDocumentStateTone =
-  "danger" | "info" | "muted" | "success" | "warning";
+  | "danger"
+  | "info"
+  | "muted"
+  | "success"
+  | "warning";
 
 export type NativeDocumentPrimaryState = {
   description: string;

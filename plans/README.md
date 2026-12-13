@@ -103,7 +103,7 @@ human decision; they are recorded here, not turned into plans:
 - **`packages/ui/components/shadcn/data-table/types.ts:163` fails the repo's own
   `scripts/verify-eslint-config.mjs`** with "Invalid eslint-disable format". It
   is a block `/* eslint-disable @typescript-eslint/no-unused-vars,
-unused-imports/no-unused-vars — … */` on the v9 `ColumnMeta` `declare module`
+  unused-imports/no-unused-vars — … */` on the v9 `ColumnMeta` `declare module`
   augmentation; the verifier's `DISABLE_FORMAT` rejects this shape. Pre-existing
   (untouched by any plan) — surfaced only because plan 004's verification ran
   the script. This corroborates the "branch never ran CI" maintainer action:

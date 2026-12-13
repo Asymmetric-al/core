@@ -10,6 +10,8 @@ import {
   discoverPrograms,
   type FileEntry,
   listMembers,
+  listRoots,
+  noProgramRules,
   type Program,
   programsScriptConfigs,
   rollUp,
@@ -129,7 +131,7 @@ describe("root, scripts and tooling programs", () => {
     .split("\n")
     .filter((file) => /\.(?:ts|tsx|mts|cts)$/.test(file));
 
-  it("wires typecheck:programs into every Turbo typecheck, so CI runs it without a workflow change", () => {
+  it("runs typecheck:programs whenever Turbo selects a workspace typecheck", () => {
     const manifest: unknown = JSON.parse(
       readFileSync(path.join(root, "package.json"), "utf8"),
     );
@@ -155,7 +157,7 @@ describe("root, scripts and tooling programs", () => {
       path.join(root, ".github/workflows/ci.yml"),
       "utf8",
     );
-    // The pull-request job runs `turbo run typecheck --affected`, which pulls in the root task.
+    // The same-repository unit matrix also covers changes that select no workspace.
     expect(workflow).toContain("run: bunx turbo run typecheck --affected");
   });
 
@@ -177,6 +179,40 @@ describe("root, scripts and tooling programs", () => {
     expect(() =>
       checkProgramCoverage(discoverPrograms(), configs),
     ).not.toThrow();
+  });
+
+  it("accounts for every tracked TypeScript file by program or named exception", async () => {
+    const programs = discoverPrograms();
+    const roots = new Set(programs.flatMap(({ config }) => listRoots(config)));
+
+    const files = execFileSync(
+      "git",
+      ["ls-files", "-z", "--", "*.ts", "*.tsx", "*.mts", "*.cts"],
+      { cwd: root, encoding: "utf-8" },
+    )
+      .split("\0")
+      .filter(Boolean);
+
+    const unowned = new Set(
+      files.filter(
+        (file) =>
+          !roots.has(file) &&
+          !noProgramRules.some(({ prefix }) => file.startsWith(prefix)),
+      ),
+    );
+
+    for (const { config } of programs) {
+      if (unowned.size === 0) {
+        break;
+      }
+
+      for (const member of await listMembers(config)) {
+        unowned.delete(member);
+      }
+    }
+
+    expect(files.length).toBeGreaterThan(0);
+    expect([...unowned]).toEqual([]);
   });
 
   it.each([

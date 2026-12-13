@@ -42,7 +42,9 @@ export interface ResetPasswordScreenProps {
    * read; the form refuses to save after it.
    */
   recovery:
-    { email: string | null; secondsLeft: number } | null | "unavailable";
+    | { email: string | null; secondsLeft: number }
+    | null
+    | "unavailable";
   requestHref?: string;
   loginHref?: string;
 }

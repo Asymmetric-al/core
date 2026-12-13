@@ -15,7 +15,8 @@ import type { PropsWithChildren } from "react";
 
 const h = vi.hoisted(() => ({
   onState: null as
-    null | ((state: { user: { id: string } | null; loading: boolean }) => void),
+    | null
+    | ((state: { user: { id: string } | null; loading: boolean }) => void),
   retireDocumentScope: vi.fn(),
 }));
 

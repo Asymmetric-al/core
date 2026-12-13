@@ -79,7 +79,8 @@ export async function findInboundMessagesWithoutDispatch(
 }
 
 export type InboundDispatchResult =
-  { outcome: "held" } | RequestWorkflowDispatchResult;
+  | { outcome: "held" }
+  | RequestWorkflowDispatchResult;
 
 type Dispatcher = RequestWorkflowDispatchDeps["dispatcher"];
 

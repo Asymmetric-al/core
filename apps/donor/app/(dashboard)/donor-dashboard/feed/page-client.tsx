@@ -57,7 +57,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { updateAnchor, useFeedRecovery } from "./use-feed-recovery";
 
-import type { PostWithAuthor } from "@asym/database/types";
+import type { DonorFeedPost } from "@asym/database/hooks";
 
 interface Post {
   id: string | number;
@@ -227,11 +227,10 @@ function PostCard({ post }: { post: Post }) {
   );
 }
 
-/** Map a server feed post (`PostWithAuthor`) into the feed's view shape. */
-function toFeedPost(post: PostWithAuthor): Post {
+function toFeedPost(post: DonorFeedPost): Post {
   return {
     id: post.id,
-    workerId: post.missionary_id ?? ORGANIZATION,
+    workerId: post.ministry_assignment_id ?? ORGANIZATION,
     workerName: postAuthorName(post),
     workerAvatar: custodyImageSource(post.author?.avatar_url) ?? "",
     time: formatPostRelativeTime(post.created_at),

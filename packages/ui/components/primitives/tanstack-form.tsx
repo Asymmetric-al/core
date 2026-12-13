@@ -358,15 +358,18 @@ function AsymNumberField({
     field,
     isInvalid,
   } = useAsymFieldMeta(description, id);
-  const [numericValue, setNumericValue] = React.useState<number | null>(
-    typeof field.state.value === "number" ? field.state.value : null,
-  );
 
-  React.useEffect(() => {
-    setNumericValue(
-      typeof field.state.value === "number" ? field.state.value : null,
-    );
-  }, [field.state.value]);
+  const fieldValue = field.state.value;
+
+  const fieldNumber = typeof fieldValue === "number" ? fieldValue : null;
+
+  const [previousValue, setPreviousValue] = React.useState(() => fieldValue);
+  const [numericValue, setNumericValue] = React.useState(fieldNumber);
+
+  if (!Object.is(fieldValue, previousValue)) {
+    setPreviousValue(() => fieldValue);
+    setNumericValue(fieldNumber);
+  }
 
   return (
     <AsymFieldShell

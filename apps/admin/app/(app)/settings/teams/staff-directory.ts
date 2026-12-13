@@ -7,7 +7,11 @@ import { ownApiFetch } from "@asym/database/own-api";
 import { z } from "zod";
 
 export type StaffSubroleValue =
-  "development" | "finance" | "hr" | "member_care" | "mobilizer";
+  | "development"
+  | "finance"
+  | "hr"
+  | "member_care"
+  | "mobilizer";
 
 export interface StaffAccount {
   id: string;

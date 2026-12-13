@@ -34,16 +34,36 @@ export interface ReceiptReissueDue {
 }
 
 export type UserRole =
-  "donor" | "missionary" | "admin" | "staff" | "super_admin";
+  | "donor"
+  | "missionary"
+  | "admin"
+  | "staff"
+  | "super_admin";
 export type MembershipRole = "donor" | "missionary" | "staff";
 export type StaffSubrole =
-  "finance" | "mobilizer" | "development" | "hr" | "member_care";
+  | "finance"
+  | "mobilizer"
+  | "development"
+  | "hr"
+  | "member_care";
 export type DonationStatus =
-  "pending" | "processing" | "completed" | "failed" | "refunded";
+  | "pending"
+  | "processing"
+  | "completed"
+  | "failed"
+  | "refunded";
 export type GivingFrequency =
-  "weekly" | "biweekly" | "monthly" | "quarterly" | "yearly";
+  | "weekly"
+  | "biweekly"
+  | "monthly"
+  | "quarterly"
+  | "yearly";
 export type DonationSource =
-  "direct" | "one_time" | "pledge" | "import" | string;
+  | "direct"
+  | "one_time"
+  | "pledge"
+  | "import"
+  | string;
 export type MoneyCents = number;
 
 export interface Profile {
@@ -358,7 +378,7 @@ export interface Donor {
   id: string;
   tenant_id: string;
   profile_id: string | null;
-  missionary_id: string | null;
+  ministry_assignment_id: string | null;
   name: string | null;
   email: string | null;
   phone: string | null;
@@ -426,7 +446,7 @@ export interface Follow {
   id: string;
   tenant_id: string | null;
   donor_id: string | null;
-  missionary_id: string | null;
+  ministry_assignment_id: string | null;
   status: string;
   is_donor: boolean;
   approved_at: string | null;
@@ -539,7 +559,10 @@ export type ContributionCorrectionType =
   | "stripe_replay";
 
 export type ContributionCorrectionStatus =
-  "pending" | "applied" | "failed" | "voided";
+  | "pending"
+  | "applied"
+  | "failed"
+  | "voided";
 
 export interface ContributionOperationPromptSettings {
   tenant_id: string;
@@ -625,7 +648,9 @@ export interface ContributionAdjustment {
 export interface ContributionApprovalPolicy {
   tenant_id: string;
   ownership_mode:
-    "no_approval_required" | "one_approver" | "separation_of_duties";
+    | "no_approval_required"
+    | "one_approver"
+    | "separation_of_duties";
   suppressed_gates: string[];
   stronger_approval_categories: string[];
   reminder_hours: number;
@@ -703,10 +728,16 @@ export interface ContributionApprovalNotification {
 }
 
 export type ContributionNotificationMode =
-  "auto_notify" | "always_ask" | "staff_chooses";
+  | "auto_notify"
+  | "always_ask"
+  | "staff_chooses";
 
 export type ContributionNotificationDecision =
-  "sent" | "suppressed" | "blocked" | "failed" | "not_required";
+  | "sent"
+  | "suppressed"
+  | "blocked"
+  | "failed"
+  | "not_required";
 
 export interface EmailTemplateSystemBinding {
   id: string;
@@ -761,10 +792,17 @@ export interface ContributionNotificationEvent {
 }
 
 export type MissionControlTaskStatus =
-  "open" | "in_progress" | "completed" | "dismissed" | "suppressed";
+  | "open"
+  | "in_progress"
+  | "completed"
+  | "dismissed"
+  | "suppressed";
 export type MissionControlTaskUrgency = "normal" | "high" | "critical";
 export type MissionControlAttentionStatus =
-  "open" | "resolved" | "dismissed" | "suppressed";
+  | "open"
+  | "resolved"
+  | "dismissed"
+  | "suppressed";
 
 export interface MissionControlQueue {
   id: string;
@@ -877,11 +915,20 @@ export interface MissionControlAutomationActivityLog {
 }
 
 export type ContributionOperationBatchStatus =
-  "running" | "complete" | "complete_with_issues" | "failed" | "cancelled";
+  | "running"
+  | "complete"
+  | "complete_with_issues"
+  | "failed"
+  | "cancelled";
 export type ContributionOperationBatchExecutionMode =
-  "immediate" | "background";
+  | "immediate"
+  | "background";
 export type ContributionOperationBatchItemStatus =
-  "pending" | "running" | "succeeded" | "skipped" | "failed";
+  | "pending"
+  | "running"
+  | "succeeded"
+  | "skipped"
+  | "failed";
 
 export interface ContributionOperationBatch {
   id: string;
@@ -1057,7 +1104,7 @@ export interface MediaItem {
 export interface Post {
   id: string;
   tenant_id: string;
-  missionary_id: string | null;
+  ministry_assignment_id: string | null;
   content: string;
   media: MediaItem[];
   like_count: number;

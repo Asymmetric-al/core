@@ -1,7 +1,7 @@
 "use client";
 
 import { documentStorageKey } from "@asym/database/document-storage";
-import { useCallback, useState, useEffect } from "react";
+import { useCallback, useReducer, useState, useEffect } from "react";
 
 import type { ColumnSizingState, RowData, Header } from "../tanstack";
 import type { ColumnResizingOptions } from "./column-resizing-options";
@@ -57,6 +57,19 @@ function removeFromStorage(persistKey: string) {
   } catch {}
 }
 
+type SizingChange =
+  | { type: "replace"; sizes: ColumnSizingState }
+  | { type: "resize"; id: string; width: number };
+
+function updateSizing(
+  sizes: ColumnSizingState,
+  change: SizingChange,
+): ColumnSizingState {
+  return change.type === "replace"
+    ? change.sizes
+    : { ...sizes, [change.id]: change.width };
+}
+
 export function useColumnResizing(
   options: ColumnResizingOptions = {},
 ): UseColumnResizingReturn {
@@ -68,9 +81,7 @@ export function useColumnResizing(
     onColumnSizeChange,
   } = options;
 
-  const [columnSizingState, setColumnSizingState] = useState<ColumnSizingState>(
-    {},
-  );
+  const [columnSizingState, dispatchSizing] = useReducer(updateSizing, {});
 
   const [isResizing, setIsResizing] = useState(false);
 
@@ -79,7 +90,7 @@ export function useColumnResizing(
 
     const stored = loadFromStorage(persistKey);
     if (stored) {
-      setColumnSizingState(stored);
+      dispatchSizing({ type: "replace", sizes: stored });
     }
   }, [persistKey]);
 
@@ -91,14 +102,14 @@ export function useColumnResizing(
 
   const setColumnSizing = useCallback(
     (sizing: ColumnSizingState) => {
-      setColumnSizingState(sizing);
+      dispatchSizing({ type: "replace", sizes: sizing });
       onColumnSizeChange?.(sizing);
     },
     [onColumnSizeChange],
   );
 
   const resetColumnSizing = useCallback(() => {
-    setColumnSizingState({});
+    dispatchSizing({ type: "replace", sizes: {} });
     if (persistKey) {
       removeFromStorage(persistKey);
     }
@@ -134,10 +145,7 @@ export function useColumnResizing(
             Math.min(maxColumnSize, startSize + delta),
           );
 
-          setColumnSizingState((prev) => ({
-            ...prev,
-            [columnId]: newSize,
-          }));
+          dispatchSizing({ type: "resize", id: columnId, width: newSize });
         };
 
         const handleEnd = () => {

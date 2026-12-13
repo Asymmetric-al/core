@@ -13,9 +13,8 @@ same hook and accepts the push only when the output contains that line.
 
 Required CI runs `verify:shadcn-config` in the `lint` job. The live
 `verify:shadcn-diff` registry comparison runs locally. Lint and typecheck on pull requests use
-`turbo --affected` against `origin/develop`. The pre-commit hook runs
-`node tooling/eslint-config/lint.mjs --fix` and `prettier --ignore-unknown
---write` on staged files.
+`turbo --affected` against `origin/develop`. Under AL-2728 the pre-commit hook
+checks staged paths with ESLint and Oxfmt and refuses partial selections.
 
 The owner's ruling and the factory constraint are in proposal.md.
 
@@ -73,7 +72,7 @@ Order follows the full profile so the two stay comparable:
 | Stage                                                                         | Command                                                                             | Scope                                                                                 |
 | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
 | runtime                                                                       | `verify:node-version`                                                               | always                                                                                |
-| format                                                                        | Prettier `--check --ignore-unknown` on changed files                                | changed files that still exist, in batches; whole repository when the diff is unknown |
+| format                                                                        | `bun run format:check` (Oxfmt) on changed files                                     | changed files that still exist, in batches; whole repository when the diff is unknown |
 | verify-phase25/27/28-spec                                                     | the scripts                                                                         | when the push changes their inputs                                                    |
 | openspec-validate, verify-openspec-deltas                                     | the scripts                                                                         | when the push changes their inputs                                                    |
 | lint                                                                          | `turbo run lint --affected` with the CI filters and `TURBO_SCM_BASE=origin/develop` | affected workspaces                                                                   |
@@ -97,8 +96,8 @@ tree changes, untracked files), so the profile and the compilation policy use
 one definition. It reads git's lists NUL-separated (`-z`): plain
 `--name-only` output quotes a path with non-ASCII bytes, quotes, backslashes
 or tabs, and the format stage would have dropped such a file as deleted. The
-format stage passes only files it has checked exist, so it no longer needs
-Prettier's `--no-error-on-unmatched-pattern`. When the reader returns `null`,
+format stage passes existing files to the root check, which ignores
+unsupported file types. When the reader returns `null`,
 every stage runs: the format stage checks the whole repository and lint and
 typecheck run for every workspace.
 
@@ -129,8 +128,8 @@ all.
   misses is still caught before merge.
 - **Shared inputs** run every traced verifier: `bun.lock`, `bunfig.toml`,
   `.npmrc`, `.node-version`, any `package.json` or `package.yaml` (workspace
-  manifests, script definitions and Prettier's option lookup), any Prettier
-  or EditorConfig file, and the selection code itself.
+  manifests and script definitions), the root Oxfmt config and imported
+  options, root ignore files, any EditorConfig file and the selection code itself.
 - **`verify:shadcn-diff`** takes exactly what `shadcnDiffInputs(baseline)` in
   `scripts/verify/shadcn-diff.mjs` derives from the verifier and its review
   baseline: the script, `tooling/shadcn/upstream-review-baseline.json`, every
@@ -221,24 +220,22 @@ its module URL before running. Each harness starts the checkout's own copy (Clau
 project directory, the Codex repository top level, Cursor's project root), so
 a session in a worktree runs that worktree's hook and tools; a file in any
 other tree is skipped, even one that holds `tooling/eslint-config/lint.mjs`,
-so the hook never executes another tree's ESLint, Prettier or configuration.
+so the hook never executes another tree's ESLint, Oxfmt or configuration.
 It also skips deleted files, generated, mirrored and vendored trees from
 `docs/ai/protected-paths.md`, `.next`, `.next-docs` and `.agents`, and files
-Prettier ignores.
+Oxfmt ignores.
 
 For one edit it starts at most two processes, from the checkout root, with
 Node directly (never a `.cmd` shim, so it works on Windows):
 
-1. Prettier (`node node_modules/prettier/bin/prettier.cjs`) with
-   `--ignore-unknown --write --list-different` over every handled file. With
-   `--write`, Prettier 3.9 then prints each file it rewrote and keeps exit 0;
-   the hook reports each one as "reformatted by Prettier; re-read it before
-   the next edit", because the harness still holds the text the agent wrote
-   and a later edit taken from it would not match;
+1. Oxfmt (`node node_modules/oxfmt/bin/oxfmt`) with
+   `--no-error-on-unmatched-pattern --disable-nested-config --write` over
+   every handled file. The hook compares bytes before and after the run
+   and names each changed file so the agent re-reads it before editing again.
 2. then ESLint `--format json` over the source files among them (under
    `apps/`, `packages/` or `tooling/`, the lint-staged glob), with exactly the
    arguments `tooling/eslint-config/lint.mjs` builds from the repository root
-   (root `eslint.config.mjs`, the shared suppressions file) except `--fix`.
+   (root `eslint.config.mjs`, the shared suppressions file).
    A unit test compares the arguments with `lintInvocation`, so they cannot
    drift. It skips `lint.mjs`'s design-system health probe, which pre-commit
    and CI still run: on the loaded Windows host the probe added about 6 s to
@@ -274,12 +271,12 @@ configuration with ESLint's `calculateConfigForFile` for `.ts`, `.tsx` and
 | `@typescript-eslint/no-explicit-any`             | `any` to `unknown` only with `fixToUnknown`   | rewrites code  |
 | `react-hooks/exhaustive-deps`                    | edits a dependency array                      | rewrites code  |
 
-None changes only layout, which Prettier already owns. Several rewrites are
+None changes only layout, which Oxfmt already owns. Several rewrites are
 harmless in finished code, but mid-task each one can break the next edit:
 `prefer-const` turns `let x` into `const x` before the edit that reassigns
 it. So the hook applies no ESLint fix. It reports errors and every fixable
 problem it left in place, warnings included (`[fixable, not fixed]`), and
-pre-commit's `eslint --fix` applies those fixes once the code is complete. A
+the author applies fixes explicitly before staging. A
 test runs the hook in a scratch checkout on a file whose new import is not
 used yet and on one with misordered imports, and checks both files are
 unchanged and both problems are reported.

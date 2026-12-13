@@ -12,7 +12,8 @@ it.runIf(IN_MIGRATE_JOB && !ADMIN_URL)(
 );
 
 type Outcome =
-  { ok: true; r: Record<string, unknown> } | { ok: false; code?: string };
+  | { ok: true; r: Record<string, unknown> }
+  | { ok: false; code?: string };
 
 function answerRow(result: pg.QueryResult): Record<string, unknown> {
   const answer: unknown = result.rows.length === 1 ? result.rows[0].r : null;

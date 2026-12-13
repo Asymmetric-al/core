@@ -4523,7 +4523,7 @@ resolved one at a time.
 > **C-prime-R — Bounded personal and Site-shared Saved Library Views over
 > current authority.** Phase 23 shall provide one staff-only **Saved Library
 > View** capability for the D18 Content Library, scoped to exactly one `Tenant ×
-environment × Site × Content Library surface`. `Query Preset` is provider
+> environment × Site × Content Library surface`. `Query Preset` is provider
 > terminology and shall not appear in ordinary staff UX. A Saved Library View
 > is only a reusable live lens over content the current actor may already read;
 > it grants no record, field, family, folder, Topic, Site, locale, tenant,
@@ -5780,7 +5780,7 @@ implementation proofs and will be resolved one at a time.
 > While running it shows an announced busy/reconciliation state and prevents a
 > second submission. Success navigates in the same tab to the target editor,
 > focuses its heading, and persistently shows **`<Site> · <domain> · <locale> ·
-Draft — not live`**, calm independent-copy provenance, and release-blocking
+> Draft — not live`**, calm independent-copy provenance, and release-blocking
 > repairs before review-only items. Every repair links to the affected field or
 > block; no essential state exists only in a toast, color, icon, hover, or
 > motion. Cancel restores focus and submitted errors retain input, expose a

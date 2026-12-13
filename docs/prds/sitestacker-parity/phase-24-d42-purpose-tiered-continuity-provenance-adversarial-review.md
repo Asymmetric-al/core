@@ -752,7 +752,7 @@ database rows, protected domain values, or secrets.
 ### RLS, views, RPCs, privileged paths, and read audit
 
 - **D42-AC061:** Grant/basis/audit/projection relations carry `tenant_id NOT
-NULL` and same-Tenant relationships to viewer/subject context.
+  NULL` and same-Tenant relationships to viewer/subject context.
 - **D42-AC062:** Raw grant-basis/audit relations grant no browser SELECT.
 - **D42-AC063:** Required relations/projections ENABLE/FORCE RLS or provably
   preserve the same underlying forced-RLS boundary.
