@@ -1,5 +1,6 @@
 import {
   getAuthContext,
+  requestScopeOf,
   requireCapability,
   type AuthenticatedContext,
 } from "@asym/auth/context";
@@ -10,6 +11,10 @@ import { type AdminContributionsListAnswer } from "./answers";
 import { parseAdminContributionsParams } from "./query";
 import { listAdminContributions } from "./service";
 import { toErrorResponse } from "../../shared/http-errors";
+import {
+  createRequestSessionClient,
+  requestCarriesSupabaseSession,
+} from "../../shared/request-session-client";
 
 function requireAdminSupabase() {
   const { client, error } = getAdminClient();
@@ -30,10 +35,16 @@ export async function GET(request: NextRequest) {
     const params = parseAdminContributionsParams(
       new URL(request.url).searchParams,
     );
+    const scope = requestScopeOf(ctx);
+    const postedClient =
+      scope && requestCarriesSupabaseSession(request)
+        ? await createRequestSessionClient(request, scope)
+        : undefined;
     const result = await listAdminContributions(
       supabaseAdmin,
       ctx.tenantId,
       params,
+      postedClient ? { postedClient } : undefined,
     );
 
     return NextResponse.json(result satisfies AdminContributionsListAnswer);

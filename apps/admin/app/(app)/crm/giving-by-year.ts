@@ -41,7 +41,9 @@ export function crmGivingByYear(
 
   for (const { shared } of detail.giftHistory) {
     if (shared.paymentStatus !== "completed") continue;
-    const netCents = shared.amountCents - shared.refundedAmountCents;
+    const netCents = shared.amountNetOfRefunds
+      ? shared.amountCents
+      : shared.amountCents - shared.refundedAmountCents;
     if (netCents <= 0) continue;
     const currency = shared.currencyCode.toUpperCase();
     if (currencyCode && currency !== currencyCode) {

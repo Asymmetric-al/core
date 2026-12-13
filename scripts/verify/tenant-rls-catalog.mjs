@@ -183,6 +183,7 @@ export const AUTHENTICATED_DEFINERS = Object.freeze([
   "public.set_donor_avatar(p_tenant_id uuid, p_asset_id uuid)",
   "public.staff_donor_recipient_anonymity(p_donor_ids uuid[])",
   "public.staff_post_authors(p_post_ids uuid[])",
+  "public.staff_posted_contribution_rows(p_tenant_id uuid, p_donation_ids uuid[])",
   "public.staff_resolve_metrics_worker(p_identifier uuid)",
   "public.start_donor_avatar_upload(p_tenant_id uuid, p_byte_size bigint, p_mime_type text)",
   "public.support_member_names(p_tenant_id uuid, p_profile_ids uuid[])",

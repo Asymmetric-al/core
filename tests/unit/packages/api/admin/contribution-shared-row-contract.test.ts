@@ -311,4 +311,30 @@ describe("admin/contribution-shared/row-contract", () => {
     expect(isSharedReceiptSuppressed(build("sent"))).toBe(false);
     expect(isSharedReceiptSuppressed(build(null))).toBe(false);
   });
+
+  it("marks posted balances as net of refunds only when requested while keeping the original refund basis", () => {
+    const base = {
+      donation: makeDonation({ amount: 6_500, refund_amount: 1_500 }),
+      donor: null,
+      profile: null,
+      fund: null,
+      missionary: null,
+      stagedGift: null,
+      refundBasis: { originalAmountCents: 10_000 },
+    };
+
+    const legacy = buildSharedContributionRowFields(base);
+    expect(legacy).not.toHaveProperty("amountNetOfRefunds");
+    expect(legacy.refundState).toBe("partial_refund");
+
+    const posted = buildSharedContributionRowFields({
+      ...base,
+      amountNetOfRefunds: true,
+    });
+    expect(posted.amountNetOfRefunds).toBe(true);
+    expect(posted.amountCents).toBe(6_500);
+    expect(posted.refundedAmountCents).toBe(1_500);
+    expect(posted.refundState).toBe("partial_refund");
+    expect(posted.paymentStatus).toBe("completed");
+  });
 });

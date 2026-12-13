@@ -8,6 +8,11 @@ import {
   mapContributionAdjustmentRow,
   type EffectiveContributionResult,
 } from "./effective-values";
+import {
+  loadStaffPostedContributionRows,
+  type PostedContributionRowsClient,
+  type StaffPostedContributionRow,
+} from "./posted-rows";
 import { resolveContributionProfileLabel } from "./profile-label";
 import { SHARED_FEE_COVER_FUND_NAME } from "./row-contract";
 import { ApiHttpError } from "../../shared/api-http-error";
@@ -34,6 +39,7 @@ export interface SharedRowDonationSource {
   fund_id: string | null;
   missionary_id: string | null;
   status: string | null;
+  intake_format?: string | null;
 }
 
 export interface SharedRowStagedGiftSource {
@@ -41,6 +47,7 @@ export interface SharedRowStagedGiftSource {
   donation_id: string;
   fund_id?: string | null;
   missionary_id?: string | null;
+  status?: string | null;
 }
 
 export interface SharedRowCorrectionSource {
@@ -88,6 +95,7 @@ export function assembleSharedContributionEffectiveState(input: {
   corrections: SharedRowCorrectionSource[];
   correctionRequests: SharedRowCorrectionSource[];
   adjustments: Array<Record<string, unknown>>;
+  postedRowsByDonationId?: Map<string, StaffPostedContributionRow>;
 }): SharedContributionEffectiveState {
   const correctionsByDonationId = new Map<string, Array<{ status: string }>>();
   for (const correction of [
@@ -97,6 +105,15 @@ export function assembleSharedContributionEffectiveState(input: {
     const existing = correctionsByDonationId.get(correction.donation_id) ?? [];
     existing.push({ status: correction.status });
     correctionsByDonationId.set(correction.donation_id, existing);
+  }
+  if (input.postedRowsByDonationId) {
+    for (const [donationId, postedRow] of input.postedRowsByDonationId) {
+      if (postedRow.correctionState !== "none") {
+        const existing = correctionsByDonationId.get(donationId) ?? [];
+        existing.push({ status: postedRow.correctionState });
+        correctionsByDonationId.set(donationId, existing);
+      }
+    }
   }
 
   const adjustmentsByDonationId = new Map<
@@ -122,6 +139,7 @@ export function assembleSharedContributionEffectiveState(input: {
           paymentStatus: donation.status ?? "pending",
         },
         adjustments: adjustmentsByDonationId.get(donation.id) ?? [],
+        postedLines: input.postedRowsByDonationId?.get(donation.id)?.lines,
       }),
     ]),
   );
@@ -186,6 +204,7 @@ export function buildSharedContributionDesignationSets(input: {
   effectiveByDonationId: Map<string, EffectiveContributionResult>;
   funds: Map<string, DesignationFundInput>;
   missionaries: Map<string, string | null>;
+  postedRowsByDonationId?: Map<string, StaffPostedContributionRow>;
 }): Map<string, ContributionDesignationSet> {
   const stagedGiftIdByDonationId = new Map(
     input.stagedGifts.map((gift) => [gift.donation_id, gift.id]),
@@ -214,22 +233,30 @@ export function buildSharedContributionDesignationSets(input: {
         ? (input.allocationsByStagedGiftId.get(stagedGiftId) ?? [])
         : [];
 
-    sets.set(
-      donation.id,
-      buildContributionDesignationSet({
-        donation: {
-          id: donation.id,
-          amount: effective.amountCents,
-          currency: donation.currency ?? "usd",
-          fund_id: effective.fundId,
-          missionary_id: effective.missionaryId,
-        },
-        effectiveAmountCents: effective.amountCents,
-        allocations,
-        funds: input.funds,
-        missionaries: input.missionaries,
-      }),
-    );
+    const designationSet = buildContributionDesignationSet({
+      donation: {
+        id: donation.id,
+        amount: effective.amountCents,
+        currency: donation.currency ?? "usd",
+        fund_id: effective.fundId,
+        missionary_id: effective.missionaryId,
+      },
+      effectiveAmountCents: effective.amountCents,
+      allocations,
+      funds: input.funds,
+      missionaries: input.missionaries,
+    });
+    const postedRow = input.postedRowsByDonationId?.get(donation.id);
+    if (postedRow) {
+      for (const [index, posted] of postedRow.lines.entries()) {
+        const line = designationSet.lines[index];
+        if (line) {
+          line.fundName = posted.fund_name ?? line.fundName;
+          line.missionaryName = posted.worker_public_name;
+        }
+      }
+    }
+    sets.set(donation.id, designationSet);
   }
 
   return sets;
@@ -267,6 +294,7 @@ export interface SharedContributionRowInputs extends SharedContributionEffective
   fundsById: Map<string, DesignationFundInput>;
   fundNamesById: Map<string, string | null>;
   missionaryLabelsById: Map<string, string | null>;
+  postedDonationIds: Set<string>;
 }
 
 type SupabaseErrorShape = { message?: string | null } | null;
@@ -354,12 +382,18 @@ export async function loadSharedContributionRowInputs(
     readMissionaryLabels?: (
       ids: string[],
     ) => Promise<Map<string, string | null>>;
+    postedClient?: PostedContributionRowsClient;
     extraFundIds?: Array<string | null | undefined>;
     extraMissionaryIds?: Array<string | null | undefined>;
   },
 ): Promise<SharedContributionRowInputs> {
   const donationIds = mergeUniqueIds(
     input.donations.map((donation) => donation.id),
+  );
+  const lineBasedDonationIds = mergeUniqueIds(
+    input.donations
+      .filter((donation) => donation.intake_format === "line_based")
+      .map((donation) => donation.id),
   );
   const stagedGiftIds = mergeUniqueIds(
     input.stagedGifts.map((gift) => gift.id),
@@ -370,6 +404,7 @@ export async function loadSharedContributionRowInputs(
     correctionRequestsResult,
     adjustmentsResult,
     allocationsResult,
+    postedGiftsResult,
   ] = await Promise.all([
     donationIds.length > 0
       ? client
@@ -402,6 +437,13 @@ export async function loadSharedContributionRowInputs(
           .in("staged_gift_id", stagedGiftIds)
           .order("created_at", { ascending: true })
       : Promise.resolve({ data: [], error: null }),
+    lineBasedDonationIds.length > 0
+      ? client
+          .from("posted_gifts")
+          .select("donation_id, id")
+          .eq("tenant_id", input.tenantId)
+          .in("donation_id", lineBasedDonationIds)
+      : Promise.resolve({ data: [], error: null }),
   ]);
   assertNoRowInputError(
     correctionsResult.error,
@@ -419,6 +461,43 @@ export async function loadSharedContributionRowInputs(
     allocationsResult.error,
     "Failed to load designation lines.",
   );
+  assertNoRowInputError(
+    postedGiftsResult.error,
+    "Failed to load posted gift headers.",
+  );
+
+  const postedHeaderDonationIds = new Set<string>(
+    ((postedGiftsResult.data ?? []) as Array<{ donation_id?: unknown }>)
+      .map((row) =>
+        typeof row.donation_id === "string" ? row.donation_id : null,
+      )
+      .filter((id): id is string => Boolean(id)),
+  );
+  const lineBasedDonationIdSet = new Set(lineBasedDonationIds);
+  for (const staged of input.stagedGifts) {
+    if (
+      staged.status === "posted" &&
+      lineBasedDonationIdSet.has(staged.donation_id) &&
+      !postedHeaderDonationIds.has(staged.donation_id)
+    ) {
+      throw new ApiHttpError(
+        500,
+        "Posted gift header missing for posted line-based donation.",
+      );
+    }
+  }
+  const postedDonationIdList = lineBasedDonationIds.filter((id) =>
+    postedHeaderDonationIds.has(id),
+  );
+  const postedRowsByDonationId =
+    postedDonationIdList.length > 0
+      ? await loadStaffPostedContributionRows(
+          input.postedClient ??
+            (client as Partial<PostedContributionRowsClient>),
+          input.tenantId,
+          postedDonationIdList,
+        )
+      : new Map<string, StaffPostedContributionRow>();
 
   const allocations: SharedRowAllocationSource[] = (
     (allocationsResult.data ?? []) as AllocationRow[]
@@ -441,6 +520,7 @@ export async function loadSharedContributionRowInputs(
       adjustments: (adjustmentsResult.data ?? []) as Array<
         Record<string, unknown>
       >,
+      postedRowsByDonationId,
     });
 
   const { fundIds, missionaryIds } = collectSharedContributionLookupIds({
@@ -534,6 +614,7 @@ export async function loadSharedContributionRowInputs(
     effectiveByDonationId,
     funds: fundsById,
     missionaries: missionaryLabelsById,
+    postedRowsByDonationId,
   });
 
   return {
@@ -544,5 +625,6 @@ export async function loadSharedContributionRowInputs(
     fundsById,
     fundNamesById,
     missionaryLabelsById,
+    postedDonationIds: new Set(postedDonationIdList),
   };
 }

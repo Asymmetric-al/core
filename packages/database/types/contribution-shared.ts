@@ -93,6 +93,7 @@ export interface SharedContributionRowFields {
    * send one, so clients planning a send read this flag.
    */
   receiptSuppressed?: true;
+  amountNetOfRefunds?: true;
   /** Canonical staff-facing gift identity (`donation.id`). */
   donationId: string;
   amountCents: number;
