@@ -81,7 +81,7 @@ describe("Eve operator notification delivery: the time left and the budget windo
         config: {
           ...createEveNotificationChannelDefaults({
             policyVersion: 7,
-            tenantId: tenantId,
+            tenantId,
           })[1]!,
           enabled: true,
           paused: false,
@@ -92,11 +92,11 @@ describe("Eve operator notification delivery: the time left and the budget windo
           initiatorId: recordId,
           initiatorType: "schedule",
           serviceId: "eve-notification-delivery",
-          tenantId: tenantId,
+          tenantId,
         }),
         record: {
           id: recordId,
-          tenantId: tenantId,
+          tenantId,
           channel: "discord",
           destinationClass: "discord:ops-primary",
           envelope,

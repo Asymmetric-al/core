@@ -1195,11 +1195,6 @@
     "count": 10
   },
   {
-    "rule": "eslint/object-shorthand",
-    "task": "RS-javascript",
-    "count": 50
-  },
-  {
     "rule": "eslint/prefer-arrow-callback",
     "task": "RS-javascript",
     "count": 21

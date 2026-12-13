@@ -1374,7 +1374,7 @@ describe.skipIf(!ADMIN_URL)(
               rows: res.rows as Record<string, unknown>[],
             }),
           (error: { code?: string; message?: string }): Settled =>
-            (state.done = { error: error, rows: [] }),
+            (state.done = { error, rows: [] }),
         );
 
         pending.push(settled);

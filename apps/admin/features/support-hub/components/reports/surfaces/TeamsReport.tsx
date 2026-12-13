@@ -28,7 +28,7 @@ export function TeamsReport() {
           hideBusinessHours
           trailing={
             <ReportExportMenu
-              items={[{ label: "Conversations per team", series: series }]}
+              items={[{ label: "Conversations per team", series }]}
               disabled
               disabledReason={
                 reportStatus.isError
@@ -64,7 +64,7 @@ export function TeamsReport() {
         hideBusinessHours
         trailing={
           <ReportExportMenu
-            items={[{ label: "Conversations per team", series: series }]}
+            items={[{ label: "Conversations per team", series }]}
           />
         }
       />

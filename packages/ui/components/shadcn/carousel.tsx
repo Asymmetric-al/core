@@ -124,7 +124,7 @@ function Carousel({
   const contextValue = React.useMemo<CarouselContextProps>(
     () => ({
       carouselRef,
-      api: api,
+      api,
       opts,
       orientation:
         orientation || (opts?.axis === "y" ? "vertical" : "horizontal"),

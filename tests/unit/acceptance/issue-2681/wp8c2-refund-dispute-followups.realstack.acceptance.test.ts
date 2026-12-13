@@ -179,7 +179,7 @@ describe.skipIf(!ADMIN_URL)("refund and dispute follow-ups", () => {
       [eventId, job.attempt],
     );
 
-    return { ...result, eventId: eventId };
+    return { ...result, eventId };
   }
 
   const dispute = (
