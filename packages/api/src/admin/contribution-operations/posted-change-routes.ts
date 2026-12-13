@@ -130,11 +130,11 @@ export const postedChangesPOST = withOperation(
       const body = change.parse(await ensureJsonBody(request));
       requireCapability(
         auth,
-        !body.execute
-          ? "contributions.request_corrections"
-          : body.action === "refund"
+        body.execute
+          ? body.action === "refund"
             ? "contributions.run_refunds"
-            : "contributions.apply_corrections",
+            : "contributions.apply_corrections"
+          : "contributions.request_corrections",
       );
 
       if (body.execute) {

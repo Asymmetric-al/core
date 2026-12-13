@@ -306,7 +306,7 @@ function DataGridSummary({
   return (
     <div className="flex items-center justify-between border-t px-4 py-2 text-sm text-muted-foreground">
       <span>
-        {rowCount} row{rowCount !== 1 ? "s" : ""}
+        {rowCount} row{rowCount === 1 ? "" : "s"}
         {selectedRowCount > 0 && ` • ${selectedRowCount} selected`}
       </span>
       <span>{copiedRowCount > 0 && `${copiedRowCount} row(s) copied`}</span>

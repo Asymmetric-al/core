@@ -813,12 +813,12 @@ async function loadContributionOperationDetail(input: {
       : null;
 
   const primaryFund =
-    donation.fundId !== null
-      ? (designationData.funds.find((fund) => fund.id === donation.fundId) ?? {
+    donation.fundId === null
+      ? null
+      : (designationData.funds.find((fund) => fund.id === donation.fundId) ?? {
           id: donation.fundId,
           name: null,
-        })
-      : null;
+        });
 
   const primaryMissionary = effectivePreview.effective.missionaryId
     ? (designationData.missionaries.find(
@@ -1443,11 +1443,11 @@ export async function applyContributionCorrection(input: {
 
   const decision: ReceiptDecision | null = keyed
     ? keyed.receiptDecision
-    : !dueBeforeAndAfter
-      ? "not_due"
-      : firstReceiptNotGone(before.shared.receiptStatus)
+    : dueBeforeAndAfter
+      ? firstReceiptNotGone(before.shared.receiptStatus)
         ? "replace_first"
-        : "follow_up";
+        : "follow_up"
+      : "not_due";
 
   const receiptAffected =
     decision === "replace_first" || decision === "follow_up";

@@ -281,11 +281,7 @@ export function OperatorDomainsPanel() {
         ) : null}
 
         {state && loadedTenantId && tenantId.trim() === loadedTenantId ? (
-          !state.onboarding_enabled ? (
-            <p className="text-sm text-muted-foreground">
-              Domain onboarding is not enabled for this organization yet.
-            </p>
-          ) : (
+          state.onboarding_enabled ? (
             <div className="flex flex-col gap-4">
               <div className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge variant="outline">Status: {state.tenant_status}</Badge>
@@ -458,95 +454,101 @@ export function OperatorDomainsPanel() {
                       </div>
                     </div>
 
-                    {!isWebsiteName(domain) ? (
+                    {isWebsiteName(domain) ? (
+                      domain.attached_at === null ? (
+                        <div className="flex flex-col gap-2">
+                          <p className="text-xs text-muted-foreground">
+                            {attachHeld
+                              ? `Attachment: ${NOT_CONFIRMED}`
+                              : "Awaiting manual attachment to the hosting project."}
+                          </p>
+                          <Field>
+                            <FieldLabel
+                              htmlFor={`${attachReasonId}-${domain.host}`}
+                            >
+                              Attachment reason
+                            </FieldLabel>
+                            <Input
+                              id={`${attachReasonId}-${domain.host}`}
+                              value={attachReason}
+                              onChange={(event) =>
+                                setAttachReason(event.target.value)
+                              }
+                            />
+                          </Field>
+                          <div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              disabled={
+                                busy ||
+                                attachHeld ||
+                                attachReason.trim().length === 0
+                              }
+                              onClick={() =>
+                                void act(
+                                  attachThing(domain.host),
+                                  async (tenant) => {
+                                    await recordAttachment({
+                                      tenantId: tenant,
+                                      host: domain.host,
+                                      reason: attachReason,
+                                    });
+
+                                    return {
+                                      passed: true,
+                                      said: `Recorded manual attachment for ${domain.host}.`,
+                                    };
+                                  },
+                                )
+                              }
+                            >
+                              Record manual attachment
+                            </Button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busy || checkHeld}
+                              onClick={() =>
+                                void act(
+                                  checkThing(domain.host),
+                                  async (tenant) =>
+                                    checked(
+                                      await checkDomain({
+                                        tenantId: tenant,
+                                        host: domain.host,
+                                        generation: domain.generation,
+                                      }),
+                                      `Verified proofs for ${domain.host}.`,
+                                    ),
+                                )
+                              }
+                            >
+                              Check proofs
+                            </Button>
+                          </div>
+                        </div>
+                      )
+                    ) : (
                       <p className="text-xs text-muted-foreground">
                         Read-only here; Core now serves an organization&apos;s
                         name only as its website.
                       </p>
-                    ) : domain.attached_at === null ? (
-                      <div className="flex flex-col gap-2">
-                        <p className="text-xs text-muted-foreground">
-                          {attachHeld
-                            ? `Attachment: ${NOT_CONFIRMED}`
-                            : "Awaiting manual attachment to the hosting project."}
-                        </p>
-                        <Field>
-                          <FieldLabel
-                            htmlFor={`${attachReasonId}-${domain.host}`}
-                          >
-                            Attachment reason
-                          </FieldLabel>
-                          <Input
-                            id={`${attachReasonId}-${domain.host}`}
-                            value={attachReason}
-                            onChange={(event) =>
-                              setAttachReason(event.target.value)
-                            }
-                          />
-                        </Field>
-                        <div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            disabled={
-                              busy ||
-                              attachHeld ||
-                              attachReason.trim().length === 0
-                            }
-                            onClick={() =>
-                              void act(
-                                attachThing(domain.host),
-                                async (tenant) => {
-                                  await recordAttachment({
-                                    tenantId: tenant,
-                                    host: domain.host,
-                                    reason: attachReason,
-                                  });
-
-                                  return {
-                                    passed: true,
-                                    said: `Recorded manual attachment for ${domain.host}.`,
-                                  };
-                                },
-                              )
-                            }
-                          >
-                            Record manual attachment
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col gap-2">
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            disabled={busy || checkHeld}
-                            onClick={() =>
-                              void act(
-                                checkThing(domain.host),
-                                async (tenant) =>
-                                  checked(
-                                    await checkDomain({
-                                      tenantId: tenant,
-                                      host: domain.host,
-                                      generation: domain.generation,
-                                    }),
-                                    `Verified proofs for ${domain.host}.`,
-                                  ),
-                              )
-                            }
-                          >
-                            Check proofs
-                          </Button>
-                        </div>
-                      </div>
                     )}
                   </div>
                 );
               })}
             </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Domain onboarding is not enabled for this organization yet.
+            </p>
           )
         ) : null}
       </CardContent>

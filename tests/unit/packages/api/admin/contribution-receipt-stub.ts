@@ -967,9 +967,7 @@ async function runClaimCorrectionReceiptSnapshotStub(
         row.status === "applied",
     );
 
-    if (!own) {
-      hasNewer = true;
-    } else {
+    if (own) {
       const ownNs = parseStubTimestampNs(own.created_at);
       hasNewer = state.adjustments.some((other) => {
         if (
@@ -989,6 +987,8 @@ async function runClaimCorrectionReceiptSnapshotStub(
 
         return String(other.id) > adjustmentId;
       });
+    } else {
+      hasNewer = true;
     }
   }
 

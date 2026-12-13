@@ -107,7 +107,7 @@ function request(
   return new Request(`https://${host}${path}`, {
     method: init.method ?? "GET",
     headers: { host, ...init.headers },
-    ...(init.body !== undefined ? { body: init.body } : {}),
+    ...(init.body === undefined ? {} : { body: init.body }),
   });
 }
 

@@ -1925,7 +1925,7 @@ async function rewriteAskSonnerToasterImport(skillName, targetRoot) {
     await writeFile(skillPath, rewritten, "utf-8");
   }
 
-  const nextContent = rewritten !== content ? rewritten : content;
+  const nextContent = rewritten === content ? content : rewritten;
 
   if (
     nextContent.includes(ASK_SONNER_UPSTREAM_TOASTER_IMPORT) ||

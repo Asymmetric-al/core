@@ -270,7 +270,7 @@ export async function signedInStep(
 
   const a = await attempt(
     db,
-    first.fund !== undefined ? SIGNED_IN_SQL.fund : SIGNED_IN_SQL.missionary,
+    first.fund === undefined ? SIGNED_IN_SQL.missionary : SIGNED_IN_SQL.fund,
     [
       first.fund ?? first.missionary,
       step,

@@ -153,13 +153,7 @@ export class Stack {
       )
     ).rows[0].present as boolean;
 
-    if (!spine) {
-      await this.db
-        .query(`insert into public.donors(id,tenant_id,profile_id) values
-      (${q("dD")},${q("A")},${q("pD")}),(${q("dO")},${q("A")},${q("pO")}),(${q("dB")},${q("B")},${q("pB")});
-      insert into public.missionaries(id,tenant_id,profile_id) values
-      (${q("mA")},${q("A")},${q("pM")}),(${q("mOther")},${q("A")},${q("pO")}),(${q("mB")},${q("B")},${q("pB")});`);
-    } else {
+    if (spine) {
       await this.db
         .query(`insert into public.parties(id,tenant_id,display_name) values
       (${q("mA")},${q("A")},'Fixture'),(${q("mOther")},${q("A")},'Fixture'),(${q("mB")},${q("B")},'Fixture');
@@ -171,6 +165,12 @@ export class Stack {
       select distinct tenant_id, profile_id, party_id, 'profile_backfill' from (
         select tenant_id, profile_id, party_id from public.donors where id in (${q("dD")},${q("dO")},${q("dB")})
         union select tenant_id, profile_id, party_id from public.missionaries where id in (${q("mA")},${q("mOther")},${q("mB")})) as linked;`);
+    } else {
+      await this.db
+        .query(`insert into public.donors(id,tenant_id,profile_id) values
+      (${q("dD")},${q("A")},${q("pD")}),(${q("dO")},${q("A")},${q("pO")}),(${q("dB")},${q("B")},${q("pB")});
+      insert into public.missionaries(id,tenant_id,profile_id) values
+      (${q("mA")},${q("A")},${q("pM")}),(${q("mOther")},${q("A")},${q("pO")}),(${q("mB")},${q("B")},${q("pB")});`);
     }
 
     for (const table of ["donations", "donor_pledges"]) {

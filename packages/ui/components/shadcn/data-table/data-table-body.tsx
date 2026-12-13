@@ -402,9 +402,9 @@ function DataTableBodyTableFrame<TData extends RowData>({
                         )}
                         style={{
                           width:
-                            header.getSize() !== 150
-                              ? header.getSize()
-                              : undefined,
+                            header.getSize() === 150
+                              ? undefined
+                              : header.getSize(),
                         }}
                       >
                         {header.isPlaceholder

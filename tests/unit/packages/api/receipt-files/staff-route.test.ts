@@ -58,8 +58,9 @@ function fakeClient(input: {
           info: async () => ({
             data: {
               metadata:
-                input.printedWorker !== undefined
-                  ? {
+                input.printedWorker === undefined
+                  ? {}
+                  : {
                       receiptProjection: createHash("sha256")
                         .update(
                           JSON.stringify(
@@ -69,8 +70,7 @@ function fakeClient(input: {
                           ),
                         )
                         .digest("hex"),
-                    }
-                  : {},
+                    },
             },
             error: null,
           }),

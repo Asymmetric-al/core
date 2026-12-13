@@ -367,7 +367,7 @@ function WorkflowName({ name }: { name: string }) {
   return (
     <span title={name}>
       {label}
-      {label !== name ? <span className="sr-only"> ({name})</span> : null}
+      {label === name ? null : <span className="sr-only"> ({name})</span>}
     </span>
   );
 }
@@ -378,9 +378,9 @@ function WorkflowError({ code }: { code: string }) {
   return (
     <span className="flex min-w-0 flex-col">
       <span>{label}</span>
-      {label !== code ? (
+      {label === code ? null : (
         <span className="font-mono text-xs">{code}</span>
-      ) : null}
+      )}
     </span>
   );
 }

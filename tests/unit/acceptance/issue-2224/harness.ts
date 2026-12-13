@@ -1222,11 +1222,11 @@ function makeRequestContext(w: World) {
 
       const u = w.cfg.upload;
 
-      const status = !auth
-        ? u.missing
-        : auth === "Bearer invalid-token"
+      const status = auth
+        ? auth === "Bearer invalid-token"
           ? u.invalid
-          : u.other;
+          : u.other
+        : u.missing;
 
       const body =
         status === 401 && u.errorBody ? { error: "Unauthorized" } : {};

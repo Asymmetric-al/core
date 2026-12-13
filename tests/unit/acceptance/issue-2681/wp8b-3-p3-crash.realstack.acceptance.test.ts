@@ -144,13 +144,13 @@ describe.skipIf(!ADMIN_URL)(
         const [record] = await recordsOf(db, s.tenant);
         expect(record).toMatchObject({ status: "submitting" });
 
-        if (build !== "current") {
+        if (build === "current") {
+          expect(record!.metadata).toMatchObject({ address_format: 2 });
+        } else {
           await db.query(
             "UPDATE public.email_send_logs SET metadata=metadata-'address_format' WHERE id=$1",
             [record!.id],
           );
-        } else {
-          expect(record!.metadata).toMatchObject({ address_format: 2 });
         }
 
         await age(record!.id, "submitting", 30);

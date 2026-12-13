@@ -226,15 +226,15 @@ export function useTasks(options: UseTasksOptions = {}): UseTasksReturn {
       return;
     }
 
-    if (!result.ok) {
+    if (result.ok) {
+      setNotSetUp(false);
+      setTasks(result.data.tasks);
+      initialFetchDone.current = true;
+    } else {
       setError(result.error.message);
       const refused = isWorkerRecordNotSetUpError(result.error);
       setNotSetUp((earlier) => earlier || refused);
       console.error("Tasks fetch error:", result.error);
-    } else {
-      setNotSetUp(false);
-      setTasks(result.data.tasks);
-      initialFetchDone.current = true;
     }
 
     setLoading(false);

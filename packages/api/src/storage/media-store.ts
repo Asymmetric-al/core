@@ -1934,9 +1934,9 @@ async function executeMediaPurgeAndSweep(options: {
       {
         p_fencing_token: fencingToken,
         p_limit: limit,
-        ...(options.disposableTenantId !== null
-          ? { p_disposable_tenant_id: options.disposableTenantId }
-          : {}),
+        ...(options.disposableTenantId === null
+          ? {}
+          : { p_disposable_tenant_id: options.disposableTenantId }),
       },
     );
 

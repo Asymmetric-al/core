@@ -110,9 +110,9 @@ function jsonReq(
     method,
     headers: {
       authorization: "Bearer test-jwt-token",
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 

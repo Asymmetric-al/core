@@ -220,15 +220,15 @@ function Workspace({ scope, identity, fixtureLabel }: ConsoleProps) {
           ? "Paused"
           : "Live";
 
-  const authorityReason = !snapshot
-    ? "No current observation has been read yet."
-    : query.isError
+  const authorityReason = snapshot
+    ? query.isError
       ? "The latest read failed; refresh before acting."
       : stale
         ? "The observation is stale; refresh before acting."
         : snapshot.factory.state === "unavailable"
           ? "Factory state is unavailable, so no control can be confirmed."
-          : null;
+          : null
+    : "No current observation has been read yet.";
 
   const connectionDescription =
     snapshot?.factory.state === "unavailable" &&

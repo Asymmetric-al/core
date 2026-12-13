@@ -1836,16 +1836,16 @@ function owedPosted(plan: PostedPlan): Outcome<PostedObservation>[] {
     };
 
     const changedFields = [
-      ...(effective.amountCents !== plan.original.amountCents
-        ? ["amountCents"]
-        : []),
-      ...(effective.fundId !== baselineFundId ? ["fundId"] : []),
-      ...(effective.missionaryId !== baselineMissionaryId
-        ? ["missionaryId"]
-        : []),
-      ...(effective.paymentStatus !== plan.original.paymentStatus
-        ? ["paymentStatus"]
-        : []),
+      ...(effective.amountCents === plan.original.amountCents
+        ? []
+        : ["amountCents"]),
+      ...(effective.fundId === baselineFundId ? [] : ["fundId"]),
+      ...(effective.missionaryId === baselineMissionaryId
+        ? []
+        : ["missionaryId"]),
+      ...(effective.paymentStatus === plan.original.paymentStatus
+        ? []
+        : ["paymentStatus"]),
       ...(designationsChanged ? ["designationLines"] : []),
     ].sort();
 

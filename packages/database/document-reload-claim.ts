@@ -150,9 +150,9 @@ export function forgetDocumentReload(): void {
 }
 
 export function pruneRefusedDocumentReloadClaims(
-  currentHref: string | null = typeof window !== "undefined"
-    ? window.location.href
-    : null,
+  currentHref: string | null = typeof window === "undefined"
+    ? null
+    : window.location.href,
 ): void {
   if (typeof window === "undefined") {
     return;

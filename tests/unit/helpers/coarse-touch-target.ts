@@ -73,11 +73,11 @@ function context(decl: CssNode) {
   let selector = "";
 
   for (const part of selectors) {
-    selector = !selector
-      ? part
-      : part.includes("&")
+    selector = selector
+      ? part.includes("&")
         ? part.replaceAll("&", `:is(${selector})`)
-        : `${selector} ${part}`;
+        : `${selector} ${part}`
+      : part;
   }
 
   return { selector, coarse: media.some((m) => m.includes("pointer: coarse")) };

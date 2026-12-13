@@ -762,11 +762,11 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
     });
 
     return {
-      action: !result.applied
-        ? "refund_claim_already_resolved"
-        : outcomeStatus === "succeeded"
+      action: result.applied
+        ? outcomeStatus === "succeeded"
           ? "refund_succeeded"
-          : "refund_local_update_failed",
+          : "refund_local_update_failed"
+        : "refund_claim_already_resolved",
       donationId: attempt.donationId,
       handled: true,
       providerRefundId: matchedRefund.id,
@@ -789,13 +789,13 @@ export async function reconcileAgedClaimedContributionRefundAttempt(params: {
   });
 
   return {
-    action: !result.applied
-      ? "refund_claim_already_resolved"
-      : providerStatus === "canceled"
+    action: result.applied
+      ? providerStatus === "canceled"
         ? "refund_canceled"
         : providerStatus === "failed"
           ? "refund_failed"
-          : "refund_pending",
+          : "refund_pending"
+      : "refund_claim_already_resolved",
     donationId: attempt.donationId,
     handled: true,
     providerRefundId: matchedRefund.id,

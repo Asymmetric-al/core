@@ -50,14 +50,14 @@ export function ClaimRequest() {
         </Button>
       </div>
       <div role="status" aria-atomic="true" className="empty:sr-only">
-        {asked !== "idle" ? (
+        {asked === "idle" ? null : (
           <Alert
             role="presentation"
             variant={asked === "refused" ? "destructive" : "default"}
           >
             <AlertDescription>{ANSWERS[asked]}</AlertDescription>
           </Alert>
-        ) : null}
+        )}
       </div>
     </div>
   );

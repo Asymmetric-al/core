@@ -119,11 +119,11 @@ function RuleIdentity({ rule }: { rule: MissionControlAutomationRuleDto }) {
       <span className="truncate text-sm font-medium text-foreground">
         {title}
       </span>
-      {title !== rule.name ? (
+      {title === rule.name ? null : (
         <span className="truncate font-mono text-xs text-muted-foreground">
           {rule.name}
         </span>
-      ) : null}
+      )}
       {repair ? (
         <div className="mt-1 flex flex-col gap-0.5 text-xs">
           <p className="text-destructive">{repair.problem}</p>

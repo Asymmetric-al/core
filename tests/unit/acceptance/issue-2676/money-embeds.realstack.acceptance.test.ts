@@ -99,7 +99,7 @@ function resourceNameOf(embed: string): string {
 
   const bang = withoutAlias.indexOf("!");
 
-  return bang !== -1 ? withoutAlias.slice(0, bang) : withoutAlias;
+  return bang === -1 ? withoutAlias : withoutAlias.slice(0, bang);
 }
 
 function hintsOf(embed: string): string[] {

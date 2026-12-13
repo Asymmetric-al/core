@@ -104,7 +104,7 @@ export function Overview({ loading }: { loading: boolean }) {
             responsesId={responsesId}
           />
         </div>
-        {!awaitingSnapshot ? (
+        {awaitingSnapshot ? null : (
           <>
             <div className="min-w-0">
               <NeedsYou factory={factory} engine={engine} loading={loading} />
@@ -125,7 +125,7 @@ export function Overview({ loading }: { loading: boolean }) {
               <SelectionPanel factory={factory} loading={loading} />
             </div>
           </>
-        ) : null}
+        )}
       </div>
       {hasControls ? (
         <section
@@ -962,16 +962,16 @@ function NeedsYou({
       title="Needs you"
       description="Held, stopped and blocked issues, open attention items, flagged or failed runs on the current engine page, and malformed documents."
     >
-      {factory?.state !== "available" ? (
+      {factory?.state === "available" ? null : (
         <Section value={factory} loading={loading} label={FACTORY_LABEL}>
           {() => null}
         </Section>
-      ) : null}
-      {engine?.state !== "available" ? (
+      )}
+      {engine?.state === "available" ? null : (
         <Section value={engine} loading={loading} label="engine">
           {() => null}
         </Section>
-      ) : null}
+      )}
       {needs.length ? (
         <ul className="flex min-w-0 flex-col gap-3">
           {needs.map((need) => (

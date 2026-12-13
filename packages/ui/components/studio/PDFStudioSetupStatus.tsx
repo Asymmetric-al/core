@@ -229,7 +229,7 @@ function PDFStudioSetupPanel({ config, status }: PDFStudioSetupPanelProps) {
         </p>
       )}
       <p role="status" className="sr-only">
-        {copiedStep !== null ? "Setting copied to clipboard." : ""}
+        {copiedStep === null ? "" : "Setting copied to clipboard."}
       </p>
       <div className="grid grid-cols-2 gap-3">
         <div className="p-3 rounded-lg bg-muted/50 border border-border">

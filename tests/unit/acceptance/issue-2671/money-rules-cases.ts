@@ -641,9 +641,9 @@ export function editOf(
 export const asArgument = (elements: Element[]) =>
   JSON.stringify(
     elements.map((e) =>
-      e.fund_id !== undefined
-        ? { fund_id: e.fund_id, amount: e.amount }
-        : { missionary_id: e.missionary_id, amount: e.amount },
+      e.fund_id === undefined
+        ? { missionary_id: e.missionary_id, amount: e.amount }
+        : { fund_id: e.fund_id, amount: e.amount },
     ),
   );
 

@@ -1353,9 +1353,9 @@ export class Factory {
         );
 
         const endState =
-          operation.endState !== "unchanged"
-            ? operation.endState
-            : (overrides.endState ?? scope?.endState);
+          operation.endState === "unchanged"
+            ? (overrides.endState ?? scope?.endState)
+            : operation.endState;
 
         if (!endState) {
           throw new BackendError(
@@ -1481,7 +1481,7 @@ export function mergedOutside(item: WorkItem): boolean | null {
     return true;
   }
 
-  return item.assignment.endState !== "MERGED" ? true : null;
+  return item.assignment.endState === "MERGED" ? null : true;
 }
 
 /** The issue cancel-run reports it held, if any. */

@@ -662,8 +662,8 @@ function formatFilterValue(
     }
 
     if ("min" in value && "max" in value) {
-      const min = value.min !== null ? value.min : "...";
-      const max = value.max !== null ? value.max : "...";
+      const min = value.min === null ? "..." : value.min;
+      const max = value.max === null ? "..." : value.max;
 
       return `${min} - ${max}`;
     }

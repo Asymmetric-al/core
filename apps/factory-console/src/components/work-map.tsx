@@ -530,7 +530,7 @@ function RoleLine({ role }: { role: StepRole }) {
       {timing?.startedAt ? (
         <p className="break-words text-xs text-muted-foreground">
           Started <When value={timing.startedAt} />
-          {running !== null ? ` · running for ${duration(running)}` : ""}
+          {running === null ? "" : ` · running for ${duration(running)}`}
         </p>
       ) : null}
       {timing?.endedAt ? (
@@ -602,7 +602,7 @@ function RoleSentence({
   return (
     <>
       {` ${role.name}, node ${role.node}`}
-      {role.state !== stepState ? `, ${STATE_WORD[role.state]}` : ""}
+      {role.state === stepState ? "" : `, ${STATE_WORD[role.state]}`}
       {`, ${modelText(role)}`}
       {timing?.startedAt ? (
         <>

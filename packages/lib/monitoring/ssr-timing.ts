@@ -19,9 +19,9 @@ export function recordSSRTiming(route: string, duration: number) {
     duration,
     timestamp: Date.now(),
     memoryUsage:
-      typeof process !== "undefined"
-        ? process.memoryUsage?.().heapUsed
-        : undefined,
+      typeof process === "undefined"
+        ? undefined
+        : process.memoryUsage?.().heapUsed,
   };
 
   metricsBuffer.push(metric);

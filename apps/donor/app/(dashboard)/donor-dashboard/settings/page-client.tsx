@@ -582,10 +582,10 @@ function ProfileTab() {
     const savePatch = buildDonorProfileSettingsPatch(form, baseline);
 
     if (!savePatch.ok) {
-      if (!form.firstName.trim()) {
-        setNameError({ field: "firstName", message: savePatch.errorMessage });
-      } else {
+      if (form.firstName.trim()) {
         setErrorMessage(savePatch.errorMessage);
+      } else {
+        setNameError({ field: "firstName", message: savePatch.errorMessage });
       }
 
       return;
@@ -677,14 +677,14 @@ function ProfileTab() {
       animate={{ opacity: 1, y: 0 }}
       className="space-y-6"
     >
-      {!retained.canWrite ? (
+      {retained.canWrite ? null : (
         <p role="status">
           Your profile is read-only.{" "}
           {retained.dirty
             ? "Your readable draft is kept, but cannot be submitted."
             : "Changes cannot be submitted."}
         </p>
-      ) : null}
+      )}
       <PhotoCard
         avatarUrl={form.avatarUrl}
         disabled={!retained.canWrite}

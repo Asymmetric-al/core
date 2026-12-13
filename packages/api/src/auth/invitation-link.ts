@@ -124,11 +124,11 @@ const refusedFor = (outcome: {
   status: string;
   consent: { reason?: string | null };
 }): InvitationMailReason =>
-  outcome.status !== "suppressed"
-    ? "unavailable"
-    : outcome.consent.reason === "do_not_contact"
+  outcome.status === "suppressed"
+    ? outcome.consent.reason === "do_not_contact"
       ? "do_not_contact"
-      : "suppressed";
+      : "suppressed"
+    : "unavailable";
 
 function lifetimeOf(expiresAt: string): number {
   const left = Math.floor((Date.parse(expiresAt) - Date.now()) / 1000);
@@ -240,11 +240,11 @@ export async function mailInvitationLink(
         return "unavailable";
       }
 
-      const base = !isServeUnderPathsEnabled()
-        ? ""
-        : surface === "staff"
+      const base = isServeUnderPathsEnabled()
+        ? surface === "staff"
           ? APP_BASE_PATHS.admin
-          : APP_BASE_PATHS.missionary;
+          : APP_BASE_PATHS.missionary
+        : "";
 
       const url = `${linkOrigin(issued.host)}${base}/${delivery.dispatch ? "invite" : "auth/link"}/${selector}#v1.${verifier}`;
       let asked = false;

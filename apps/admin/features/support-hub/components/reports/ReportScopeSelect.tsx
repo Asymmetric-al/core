@@ -96,7 +96,7 @@ export function ReportScopeSelect({
 
   return (
     <div className="flex flex-wrap items-end gap-2">
-      {!lockKind ? (
+      {lockKind ? null : (
         <div className="flex w-35 flex-col gap-1.5">
           <Select<SupportReportScopeKind>
             items={kinds.map((kind) => ({
@@ -128,7 +128,7 @@ export function ReportScopeSelect({
             </SelectContent>
           </Select>
         </div>
-      ) : null}
+      )}
       {activeKind === "team" &&
       (teams.isError || teams.isLoading || teams.data.length === 0) ? (
         <p role="status" className="text-sm text-muted-foreground">

@@ -112,15 +112,15 @@ interface HubSharedFilterChip {
 /** Chips the Hub renders for the shared filters, in registry order. */
 export const hubSharedContributionFilterChips: HubSharedFilterChip[] =
   SHARED_CONTRIBUTION_FILTERS.flatMap((definition) =>
-    !HUB_SHARED_CHIP_EXCLUDED_IDS.has(definition.id)
-      ? [
+    HUB_SHARED_CHIP_EXCLUDED_IDS.has(definition.id)
+      ? []
+      : [
           {
             id: definition.id,
             label: definition.label,
             options: buildChipOptions(definition),
           },
-        ]
-      : [],
+        ],
   );
 
 /**

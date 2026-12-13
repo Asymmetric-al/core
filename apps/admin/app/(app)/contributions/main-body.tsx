@@ -604,16 +604,15 @@ function BulkReceiptConfirmDialog({
               gifts that already have a receipt, so the dialog asks about a
               resend instead of promising first receipts. */}
           <AlertDialogTitle>
-            {earlierBatch !== null
-              ? "Resume the earlier receipt batch?"
-              : onlyResends
+            {earlierBatch === null
+              ? onlyResends
                 ? "Resend receipts?"
-                : "Send receipts?"}
+                : "Send receipts?"
+              : "Resume the earlier receipt batch?"}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            {earlierBatch !== null
-              ? describeEarlierBatch(eligibleCount, earlierBatch)
-              : onlyResends
+            {earlierBatch === null
+              ? onlyResends
                 ? describeResendOnly({
                     alreadySentCount,
                     selectedCount,
@@ -621,11 +620,12 @@ function BulkReceiptConfirmDialog({
                     includeResends,
                     resendLocked,
                   })
-                : `Sends a receipt for each ready gift among ${formatSelectedContributionCount(selectedCount)}.`}
+                : `Sends a receipt for each ready gift among ${formatSelectedContributionCount(selectedCount)}.`
+              : describeEarlierBatch(eligibleCount, earlierBatch)}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {earlierBatch !== null ? (
+        {earlierBatch === null ? null : (
           <div className="flex flex-col gap-1 text-sm">
             <p id={earlierListId} className="font-medium text-foreground">
               Gifts in the earlier batch
@@ -644,7 +644,7 @@ function BulkReceiptConfirmDialog({
               ) : null}
             </ul>
           </div>
-        ) : null}
+        )}
 
         {/* Two by two on phones, one row from sm. The 1px gap over the
             border colour draws the dividers in either layout. */}

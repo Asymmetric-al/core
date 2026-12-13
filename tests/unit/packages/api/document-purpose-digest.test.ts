@@ -44,9 +44,9 @@ const MUTATION_RUN_ENV = "ACC_2068_MUTANT_MODULE";
 const localeMatrixSkipReason: string | undefined =
   process.env[SKIP_LOCALE_MATRIX_ENV] === "1"
     ? `${SKIP_LOCALE_MATRIX_ENV}=1`
-    : process.env[MUTATION_RUN_ENV] !== undefined
-      ? `${MUTATION_RUN_ENV} is set (mutation run)`
-      : undefined;
+    : process.env[MUTATION_RUN_ENV] === undefined
+      ? undefined
+      : `${MUTATION_RUN_ENV} is set (mutation run)`;
 
 if (localeReportPath === undefined && localeMatrixSkipReason !== undefined) {
   console.warn(

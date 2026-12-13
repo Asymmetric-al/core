@@ -86,10 +86,10 @@ function clientKey(entry: string): string | null {
   let text = entry.trim();
   const bracketed = BRACKETED.exec(text)?.[1];
 
-  if (bracketed !== undefined) {
-    text = bracketed;
-  } else {
+  if (bracketed === undefined) {
     text = IPV4_WITH_PORT.exec(text)?.[1] ?? text;
+  } else {
+    text = bracketed;
   }
 
   if (IPV4.test(text)) {

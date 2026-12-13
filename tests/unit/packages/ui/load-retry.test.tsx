@@ -48,7 +48,13 @@ function Page({
       <h1>Partners</h1>
       <button type="button">Elsewhere</button>
       <div role="tabpanel" aria-label="Partner list" tabIndex={-1}>
-        {retry.error != null ? (
+        {retry.error == null ? (
+          load.loading ? (
+            <p role="status">Loading partners</p>
+          ) : (
+            loaded
+          )
+        ) : (
           <div ref={retry.failureView}>
             <p key={retry.failedRetries} role="alert">
               {retry.error}
@@ -57,10 +63,6 @@ function Page({
               {retry.retrying ? "Trying again…" : "Try again"}
             </button>
           </div>
-        ) : load.loading ? (
-          <p role="status">Loading partners</p>
-        ) : (
-          loaded
         )}
       </div>
     </main>
@@ -541,16 +543,16 @@ function ReplacedPage() {
     <main>
       <h1>Partners</h1>
       {/* The recovered list replaces the failure view's container too. */}
-      {retry.error != null ? (
+      {retry.error == null ? (
+        <section key="loaded" aria-label="Loaded">
+          <p>Partners loaded</p>
+        </section>
+      ) : (
         <section key="failed" aria-label="Failed">
           <div ref={retry.failureView}>
             <p role="alert">{retry.error}</p>
             <button type="button">Try again</button>
           </div>
-        </section>
-      ) : (
-        <section key="loaded" aria-label="Loaded">
-          <p>Partners loaded</p>
         </section>
       )}
     </main>

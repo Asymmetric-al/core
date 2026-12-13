@@ -433,9 +433,9 @@ describe("the CA file the CMS builder hands psql (phase 15, P3)", () => {
         () => runPsqlFile("x.sql", { databaseUrl }),
       ]) {
         expect(call).toThrow(
-          databaseUrl !== hosted
-            ? /must set sslmode=verify-full/
-            : /CMS database connection is refused: .*Set PGSSLROOTCERT to a file holding the project's CA certificate/,
+          databaseUrl === hosted
+            ? /CMS database connection is refused: .*Set PGSSLROOTCERT to a file holding the project's CA certificate/
+            : /must set sslmode=verify-full/,
         );
       }
 

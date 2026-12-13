@@ -173,14 +173,14 @@ export function getExportableColumns<TData extends RowData>(
   table: Table<TData>,
 ): ExportColumn[] {
   return table.getAllLeafColumns().flatMap((column) =>
-    !["select", "actions"].includes(column.id)
-      ? [
+    ["select", "actions"].includes(column.id)
+      ? []
+      : [
           {
             id: column.id,
             header: getColumnHeader(column),
           },
-        ]
-      : [],
+        ],
   );
 }
 

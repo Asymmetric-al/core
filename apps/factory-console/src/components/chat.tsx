@@ -414,11 +414,11 @@ function describeOperation(
         : "(no issues named)";
 
       const end =
-        operation.endState !== "unchanged"
-          ? operation.endState
-          : currentEnd
+        operation.endState === "unchanged"
+          ? currentEnd
             ? `${currentEnd} (current end state)`
-            : "an end state you choose";
+            : "an end state you choose"
+          : operation.endState;
 
       return `Assign scope ${issues} → ${end}`;
     }
@@ -568,9 +568,8 @@ export function Chat({ active: shown }: { active: boolean }) {
   const pending =
     sending || unconfirmed || ((waiting || replyRecorded) && !timedOut);
 
-  const blockedReason = !authority
-    ? (authorityReason ?? "No current observation authorizes sending.")
-    : chat.isPending
+  const blockedReason = authority
+    ? chat.isPending
       ? "Reading Samson's conversations…"
       : chat.isError
         ? "Samson's conversations could not be read; retry the read before sending."
@@ -580,7 +579,8 @@ export function Chat({ active: shown }: { active: boolean }) {
             ? "The previous message is unconfirmed. Retry it with the same request id, or edit the text to send it as a new request."
             : pending
               ? "Waiting for Samson's recorded reply to the previous message."
-              : null;
+              : null
+    : (authorityReason ?? "No current observation authorizes sending.");
 
   const submit = async () => {
     const question = draft.trim();
@@ -645,7 +645,7 @@ export function Chat({ active: shown }: { active: boolean }) {
               className="flex h-72 min-w-0 flex-col-reverse overflow-y-scroll rounded-lg focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:h-96"
             >
               <div className="flex min-w-0 shrink-0 flex-col gap-4">
-                {!authority ? (
+                {authority ? null : (
                   <Unavailable title="Samson chat is disconnected">
                     <p>{authorityReason}</p>
                     <p className="mt-1 text-xs">
@@ -654,7 +654,7 @@ export function Chat({ active: shown }: { active: boolean }) {
                       as history.
                     </p>
                   </Unavailable>
-                ) : null}
+                )}
                 {chat.isPending ? (
                   <LoadingRows label="Loading the conversation…" rows={2} />
                 ) : (
@@ -789,46 +789,48 @@ function ConversationsPanel({
       >
         {loading ? (
           <LoadingRows label="Loading Samson's conversations…" />
-        ) : !view ? (
-          <EmptyNote>Samson&apos;s conversations have not been read.</EmptyNote>
-        ) : view.conversations.length ? (
-          <ul
-            aria-label="Conversations with Samson"
-            className="flex min-w-0 flex-col gap-1"
-          >
-            {view.conversations.map((conversation) => {
-              const current = conversation.id === selectedId;
+        ) : view ? (
+          view.conversations.length ? (
+            <ul
+              aria-label="Conversations with Samson"
+              className="flex min-w-0 flex-col gap-1"
+            >
+              {view.conversations.map((conversation) => {
+                const current = conversation.id === selectedId;
 
-              return (
-                <li key={conversation.id} className="min-w-0">
-                  <Button
-                    variant={current ? "secondary" : "ghost"}
-                    className="w-full"
-                    aria-current={current ? "true" : undefined}
-                    onClick={() => onSelect(conversation.id)}
-                  >
-                    <span className="flex min-w-0 grow items-center justify-between gap-2 text-left">
-                      <span className="truncate">
-                        {previewOf(conversation)}
+                return (
+                  <li key={conversation.id} className="min-w-0">
+                    <Button
+                      variant={current ? "secondary" : "ghost"}
+                      className="w-full"
+                      aria-current={current ? "true" : undefined}
+                      onClick={() => onSelect(conversation.id)}
+                    >
+                      <span className="flex min-w-0 grow items-center justify-between gap-2 text-left">
+                        <span className="truncate">
+                          {previewOf(conversation)}
+                        </span>
+                        <span className="w-20 shrink-0 text-right text-xs tabular-nums">
+                          {conversation.updatedAt ? (
+                            <Ago value={conversation.updatedAt} />
+                          ) : (
+                            "no messages"
+                          )}
+                        </span>
                       </span>
-                      <span className="w-20 shrink-0 text-right text-xs tabular-nums">
-                        {conversation.updatedAt ? (
-                          <Ago value={conversation.updatedAt} />
-                        ) : (
-                          "no messages"
-                        )}
-                      </span>
-                    </span>
-                  </Button>
-                </li>
-              );
-            })}
-          </ul>
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          ) : (
+            <div className="flex flex-col gap-1">
+              <EmptyNote>No conversations yet.</EmptyNote>
+              <EmptyNote>Send Samson a message to start one.</EmptyNote>
+            </div>
+          )
         ) : (
-          <div className="flex flex-col gap-1">
-            <EmptyNote>No conversations yet.</EmptyNote>
-            <EmptyNote>Send Samson a message to start one.</EmptyNote>
-          </div>
+          <EmptyNote>Samson&apos;s conversations have not been read.</EmptyNote>
         )}
         {view?.malformed.length ? (
           <ErrorNote>
@@ -979,9 +981,9 @@ function Proposal({
 
   const running = control.state.phase === "running";
 
-  const reason = !authority
-    ? (authorityReason ?? "No current observation authorizes Apply.")
-    : missing;
+  const reason = authority
+    ? missing
+    : (authorityReason ?? "No current observation authorizes Apply.");
 
   const blocked = running || reason !== null;
   const applied = message.applied;
@@ -1090,11 +1092,13 @@ function Proposal({
           {running ? <Spinner aria-hidden="true" /> : null}
           Apply
         </Button>
-        {!authority ? (
+        {authority ? (
+          missing && !running ? (
+            <p className="min-w-0 text-xs text-muted-foreground">{missing}</p>
+          ) : null
+        ) : (
           <span className="sr-only">Unavailable: {reason}</span>
-        ) : missing && !running ? (
-          <p className="min-w-0 text-xs text-muted-foreground">{missing}</p>
-        ) : null}
+        )}
       </div>
       <ReceiptView
         control={{

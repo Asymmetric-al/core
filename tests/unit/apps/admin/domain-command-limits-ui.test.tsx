@@ -67,7 +67,7 @@ function domain(
   state: "claimed" | "ready" | "active",
   surfaces: string[],
 ) {
-  const proved = state !== "claimed" ? "2026-12-01T00:04:00Z" : null;
+  const proved = state === "claimed" ? null : "2026-12-01T00:04:00Z";
 
   return {
     host,

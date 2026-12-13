@@ -250,7 +250,7 @@ export function deriveSteps(
     return {
       name,
       node,
-      state: !detail ? "unobserved" : (observed?.state ?? "pending"),
+      state: detail ? (observed?.state ?? "pending") : "unobserved",
       timing: detail?.timings[node] ?? null,
       error: observed?.error ?? null,
     };
@@ -277,9 +277,7 @@ export function deriveSteps(
     const isPlanned = planned.has(definition.id) || roleRan;
     let state: StepState;
 
-    if (!detail) {
-      state = "unobserved";
-    } else {
+    if (detail) {
       const seen = members.filter((member) => nodes.has(member.node));
       state = seen.length
         ? combine(seen.map((member) => member.state))
@@ -298,6 +296,8 @@ export function deriveSteps(
       if (state === "pending" && !isPlanned) {
         state = "not-planned";
       }
+    } else {
+      state = "unobserved";
     }
 
     let note: string | null = null;

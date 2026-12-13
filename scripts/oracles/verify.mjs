@@ -163,15 +163,15 @@ export async function verifyOracles(root = repositoryRoot) {
 
     const companion = companionOf(file);
 
-    if (!existsSync(path.join(root, companion))) {
-      problems.push(`${file}: companion ${companion} is missing`);
-    } else {
+    if (existsSync(path.join(root, companion))) {
       problems.push(
         ...companionProblems(
           readFileSync(path.join(root, companion), "utf-8"),
           properties.filter((property) => property.problems.length === 0),
         ).map((problem) => `${companion}: ${problem}`),
       );
+    } else {
+      problems.push(`${file}: companion ${companion} is missing`);
     }
   }
 
@@ -358,7 +358,7 @@ export async function main(
   const baseIndex = argv.indexOf("--changed-since");
 
   const base =
-    (baseIndex !== -1 ? argv[baseIndex + 1] : undefined) ||
+    (baseIndex === -1 ? undefined : argv[baseIndex + 1]) ||
     env[REVIEW_BASE_VARIABLE];
 
   const notes = await changedSourceNotes(root, base ? changed(root, base) : []);

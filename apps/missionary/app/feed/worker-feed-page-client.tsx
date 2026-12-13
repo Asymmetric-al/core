@@ -333,7 +333,7 @@ function PostComposerCard({
         ) : null}
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {!vm.canWrite ? (
+        {vm.canWrite ? null : (
           <p
             id={noticeId}
             role="status"
@@ -344,7 +344,7 @@ function PostComposerCard({
               ? "Your readable draft is kept, but cannot be submitted."
               : "Changes cannot be submitted."}
           </p>
-        ) : null}
+        )}
         <div
           className={
             vm.saveHold ? "flex flex-wrap items-center gap-2" : "sr-only"

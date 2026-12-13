@@ -129,9 +129,9 @@ export function clearScopedBrowserStorage(
   const retiringOwner = options.owner ?? null;
 
   const liveOwner =
-    options.liveOwner !== undefined
-      ? options.liveOwner
-      : (readBrowserSessionSignal() ?? null);
+    options.liveOwner === undefined
+      ? (readBrowserSessionSignal() ?? null)
+      : options.liveOwner;
 
   const hasDifferentLiveSession =
     liveOwner !== null &&

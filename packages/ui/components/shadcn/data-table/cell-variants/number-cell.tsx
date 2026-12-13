@@ -217,14 +217,14 @@ export function NumberCell<TData extends RowData>({
   }
 
   const displayValue =
-    formattedValue !== null ? (
+    formattedValue === null ? (
+      <span className="text-muted-foreground italic">N/A</span>
+    ) : (
       <>
         {prefix && <span className="text-muted-foreground">{prefix}</span>}
         {formattedValue}
         {suffix && <span className="text-muted-foreground">{suffix}</span>}
       </>
-    ) : (
-      <span className="text-muted-foreground italic">N/A</span>
     );
 
   return (

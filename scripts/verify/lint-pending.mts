@@ -194,11 +194,11 @@ export function countFindings(report: unknown): Count[] {
       throw new Error(`Expected repository-relative path: ${file}`);
     }
 
-    const workspace = !second
-      ? "(root)"
-      : ["apps", "packages", "tooling"].includes(first)
+    const workspace = second
+      ? ["apps", "packages", "tooling"].includes(first)
         ? `${first}/${second}`
-        : first;
+        : first
+      : "(root)";
 
     const scope = /(?:^|\/)(?:tests|__tests__)\/|\.(?:test|spec)\./.test(file)
       ? "tests"

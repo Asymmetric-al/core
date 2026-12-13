@@ -192,7 +192,7 @@ export function useAuthority() {
     allowed: authority && viewReason === null,
     /** The global reason is already shown in the connection banner. */
     global: !authority,
-    reason: !authority ? authorityReason : viewReason,
+    reason: authority ? viewReason : authorityReason,
   };
 }
 
@@ -322,7 +322,7 @@ export function ControlButton({
           {feedbackTarget
             ? createPortal(
                 <div>
-                  {!authority.global ? unavailable : null}
+                  {authority.global ? null : unavailable}
                   {receipt}
                 </div>,
                 feedbackTarget,

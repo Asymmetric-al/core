@@ -2154,7 +2154,7 @@ export function ciGateFailsClosedWhenHeavyNeedsSkippedOnFork(
   requiredNeeds?: readonly string[],
 ): boolean {
   const heavyNeedIds =
-    requiredNeeds !== undefined ? requiredNeeds : DEFAULT_CI_GATE_HEAVY_NEEDS;
+    requiredNeeds === undefined ? DEFAULT_CI_GATE_HEAVY_NEEDS : requiredNeeds;
 
   if (heavyNeedIds.length === 0) {
     return false;

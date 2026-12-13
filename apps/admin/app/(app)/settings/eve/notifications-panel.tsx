@@ -188,11 +188,11 @@ export function EveNotificationsPanel() {
                     >
                       {unconfirmed
                         ? NOT_CONFIRMED
-                        : !channel.enabled
-                          ? "Disabled"
-                          : channel.paused
+                        : channel.enabled
+                          ? channel.paused
                             ? "Paused"
-                            : "Enabled"}
+                            : "Enabled"
+                          : "Disabled"}
                     </Badge>
                   </div>
                   {unconfirmed ? null : (

@@ -302,9 +302,9 @@ export function createGivingConfigHandler(deps: GivingConfigDeps) {
                 actorUserId: actor.user_id,
               }
             : {}),
-          ...(row.data.needs_legal_name !== undefined
-            ? { needsLegalName: row.data.needs_legal_name }
-            : {}),
+          ...(row.data.needs_legal_name === undefined
+            ? {}
+            : { needsLegalName: row.data.needs_legal_name }),
         })
       : unavailable();
   };

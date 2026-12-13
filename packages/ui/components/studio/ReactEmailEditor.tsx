@@ -279,12 +279,12 @@ export const ReactEmailEditor = forwardRef<
 
       const pending = pendingDesignRef.current;
 
-      if (pending !== null) {
-        pendingDesignRef.current = null;
-        applyLoadedDesign(editor, pending);
-      } else {
+      if (pending === null) {
         // A blank email shows its starting prompt before anyone clicks in.
         revealEmptyPlaceholders(editor);
+      } else {
+        pendingDesignRef.current = null;
+        applyLoadedDesign(editor, pending);
       }
 
       setIsReady(true);

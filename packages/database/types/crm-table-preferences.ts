@@ -158,9 +158,9 @@ export function applyCrmTablePreferencePatch(
     user: {
       ...(response.user ?? {}),
       actionId:
-        patch.pinnedActionId !== undefined
-          ? patch.pinnedActionId
-          : (response.user?.actionId ?? null),
+        patch.pinnedActionId === undefined
+          ? (response.user?.actionId ?? null)
+          : patch.pinnedActionId,
       schemaVersion: response.user?.schemaVersion ?? response.schemaVersion,
       settings: applyCrmViewSettingsPatch(
         response.user?.settings ?? null,

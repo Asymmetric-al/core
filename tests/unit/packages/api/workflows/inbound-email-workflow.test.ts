@@ -269,12 +269,12 @@ function createInboundClientMock(
           values: {
             attachment_retrieval_status: args.p_status,
             attachment_retrieval_attempts: args.p_attempts,
-            ...(args.p_count !== null
-              ? { attachment_count: args.p_count }
-              : {}),
-            ...(args.p_error !== null
-              ? { attachment_retrieval_error: args.p_error }
-              : {}),
+            ...(args.p_count === null
+              ? {}
+              : { attachment_count: args.p_count }),
+            ...(args.p_error === null
+              ? {}
+              : { attachment_retrieval_error: args.p_error }),
           },
         });
       }

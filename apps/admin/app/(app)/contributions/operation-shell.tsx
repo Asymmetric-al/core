@@ -178,11 +178,11 @@ async function submitOperation(input: {
           reason: input.reason,
           confirmationToken: input.confirmationToken,
           expectedRevision: input.expectedRevision,
-          ...(input.expectedStagedGiftUpdatedAt !== undefined
-            ? {
+          ...(input.expectedStagedGiftUpdatedAt === undefined
+            ? {}
+            : {
                 expectedStagedGiftUpdatedAt: input.expectedStagedGiftUpdatedAt,
-              }
-            : {}),
+              }),
           idempotencyKey: input.idempotencyKey,
           payload: input.payload,
         }),

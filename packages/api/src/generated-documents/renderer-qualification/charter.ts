@@ -1113,15 +1113,7 @@ function validateCase(
       );
     }
 
-    if (!manifest.expected) {
-      issues.push(
-        issue(
-          path,
-          "corpus_invalid",
-          "Open cases carry their expected results.",
-        ),
-      );
-    } else {
+    if (manifest.expected) {
       if (
         manifest.expected.protected_facts.length === 0 &&
         manifest.expected.layout_assertions.length === 0 &&
@@ -1163,6 +1155,14 @@ function validateCase(
       ]) {
         scanForRealData(path, text, issues);
       }
+    } else {
+      issues.push(
+        issue(
+          path,
+          "corpus_invalid",
+          "Open cases carry their expected results.",
+        ),
+      );
     }
 
     if (manifest.sealed_expectation_digest) {

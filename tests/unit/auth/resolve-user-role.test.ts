@@ -65,9 +65,9 @@ function fakeSupabase({
         throw throwError;
       }
 
-      return returnError !== undefined
-        ? { data: null, error: returnError }
-        : { data: rows, error: null };
+      return returnError === undefined
+        ? { data: rows, error: null }
+        : { data: null, error: returnError };
     },
   } as never;
 }

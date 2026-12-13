@@ -45,18 +45,18 @@ function matchPair(
 function extractFunction(source: string, name: string): string {
   const fnStart = source.indexOf(`function ${name}`);
   const constStart = source.indexOf(`const ${name} =`);
-  const start = fnStart !== -1 ? fnStart : constStart;
+  const start = fnStart === -1 ? constStart : fnStart;
   expect(start, `missing function ${name}`).toBeGreaterThan(-1);
 
   let bodyStart: number;
 
-  if (fnStart !== -1) {
+  if (fnStart === -1) {
+    const arrow = source.indexOf("=>", start);
+    bodyStart = source.indexOf("{", arrow);
+  } else {
     const parenStart = source.indexOf("(", start);
     const parenEnd = matchPair(source, parenStart, "(", ")");
     bodyStart = source.indexOf("{", parenEnd);
-  } else {
-    const arrow = source.indexOf("=>", start);
-    bodyStart = source.indexOf("{", arrow);
   }
 
   const bodyEnd = matchPair(source, bodyStart, "{", "}");

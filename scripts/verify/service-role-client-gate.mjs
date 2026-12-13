@@ -479,9 +479,7 @@ export function scanSource(file, text) {
       const target = importTarget(file, node.arguments[0].text);
       fileImports.push({ target, line: at(node), names: null });
 
-      if (target !== "packages/api/src/shared/with-operation") {
-        imports.push({ target, line: at(node), names: null });
-      } else {
+      if (target === "packages/api/src/shared/with-operation") {
         const declaration = unwrap(node).parent;
 
         if (
@@ -508,6 +506,8 @@ export function scanSource(file, text) {
         ) {
           callsCaller = true;
         }
+      } else {
+        imports.push({ target, line: at(node), names: null });
       }
 
       if (target === "packages/api/src/storage/media-store") {

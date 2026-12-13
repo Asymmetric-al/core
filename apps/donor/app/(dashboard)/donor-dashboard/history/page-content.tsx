@@ -419,15 +419,17 @@ function YearSummaryCard({
       ))}
       details={
         <>
-          {!complete ? (
+          {complete ? (
+            totals.length <= 1 ? (
+              <p className="text-foreground">
+                {yearSummary(transactions, year, currentYear)}
+              </p>
+            ) : null
+          ) : (
             <p className="text-muted-foreground">
               Older gifts may be missing from the records shown for {year}.
             </p>
-          ) : totals.length <= 1 ? (
-            <p className="text-foreground">
-              {yearSummary(transactions, year, currentYear)}
-            </p>
-          ) : null}
+          )}
           {note ? (
             <p className="text-muted-foreground">Not counted: {note}.</p>
           ) : null}

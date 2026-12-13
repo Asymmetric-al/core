@@ -405,9 +405,9 @@ export async function createE2EAuthCookieValue(
     userId: session.userId,
     role: session.role,
     tenantId: session.tenantId,
-    ...(session.profileId !== undefined
-      ? { profileId: session.profileId }
-      : {}),
+    ...(session.profileId === undefined
+      ? {}
+      : { profileId: session.profileId }),
     ...(session.memberships ? { memberships: session.memberships } : {}),
     exp: Math.floor(Date.now() / 1000) + E2E_AUTH_TOKEN_TTL_SECONDS,
   };
@@ -513,7 +513,7 @@ export async function parseE2EAuthCookieValue(
     userId: parsed.userId,
     role: parsed.role as UserRole,
     tenantId: typeof parsed.tenantId === "string" ? parsed.tenantId : null,
-    ...(profileId !== undefined ? { profileId } : {}),
+    ...(profileId === undefined ? {} : { profileId }),
     ...(memberships ? { memberships } : {}),
   };
 }

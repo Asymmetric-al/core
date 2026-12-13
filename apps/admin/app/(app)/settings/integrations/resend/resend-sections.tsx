@@ -236,15 +236,15 @@ export function ResendConnectedView({
 
   const sendDisabledReason = unconfirmed
     ? DISCONNECT_UNCONFIRMED
-    : !connection.hasValidationMetadata
-      ? "Reconnect Resend to refresh test-send readiness."
-      : (blockingWarning?.message ??
+    : connection.hasValidationMetadata
+      ? (blockingWarning?.message ??
         (!connection.domainAuthentication.some((domain) => domain.valid) &&
         !connection.warnings.some(
           (warning) => warning.code === "RESTRICTED_API_KEY",
         )
           ? "Verify a sending domain in Resend before sending a test."
-          : "Reconnect Resend to refresh test-send readiness."));
+          : "Reconnect Resend to refresh test-send readiness."))
+      : "Reconnect Resend to refresh test-send readiness.";
 
   async function handleDisconnect() {
     setIsDisconnecting(true);
@@ -412,7 +412,7 @@ export function ResendConnectedView({
           <div className="flex flex-wrap items-center gap-3">
             <Button
               disabled={!sendable}
-              aria-describedby={!sendable ? sendDisabledReasonId : undefined}
+              aria-describedby={sendable ? undefined : sendDisabledReasonId}
               onClick={onOpenTestDialog}
             >
               <Send className="mr-2 size-4" />
@@ -429,14 +429,14 @@ export function ResendConnectedView({
               <span className="sr-only">(opens in a new tab)</span>
             </ButtonLink>
           </div>
-          {!sendable ? (
+          {sendable ? null : (
             <p
               id={sendDisabledReasonId}
               className="text-sm text-muted-foreground"
             >
               {sendDisabledReason}
             </p>
-          ) : null}
+          )}
         </CardContent>
       </Card>
 

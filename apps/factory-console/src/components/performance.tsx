@@ -87,9 +87,9 @@ export function Performance({ active }: { active: boolean }) {
         <PerformanceBody view={view} />
       ) : read.isPending && read.fetchStatus !== "idle" ? (
         <LoadingRows label="Loading performance…" rows={6} />
-      ) : !read.isError ? (
+      ) : read.isError ? null : (
         <Unavailable>Performance has not been read yet.</Unavailable>
-      ) : null}
+      )}
     </div>
   );
 }

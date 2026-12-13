@@ -296,10 +296,10 @@ function RecentUpdatesCard({
     <Card role="region" aria-labelledby={titleId}>
       <CardHeader>
         <CardTitle>
-          <h2 id={titleId} className={!showAllLink ? "sr-only" : undefined}>
+          <h2 id={titleId} className={showAllLink ? undefined : "sr-only"}>
             More updates
           </h2>
-          {!showAllLink ? <Skeleton className="h-5 w-24" /> : null}
+          {showAllLink ? null : <Skeleton className="h-5 w-24" />}
         </CardTitle>
         <CardAction className="-mt-1.5">
           {showAllLink ? (
@@ -539,7 +539,7 @@ export function DonorDashboardMainBody() {
         </div>
       </PageHeader>
 
-      {!attentionPending ? <NeedsAttention alerts={alerts} /> : null}
+      {attentionPending ? null : <NeedsAttention alerts={alerts} />}
 
       {/* With nothing cached, a retry loads afresh; the error view stays so
           Try again keeps focus. */}

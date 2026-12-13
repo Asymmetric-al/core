@@ -116,11 +116,11 @@ export async function loadActiveEveModelPolicyBinding(input: {
     }
 
     const candidate =
-      catalog.data.active_policy !== undefined
-        ? catalog.data.active_policy
-        : catalog.data.policies.find(
+      catalog.data.active_policy === undefined
+        ? catalog.data.policies.find(
             (row) => row.status === "active" && row.eval_status === "passed",
-          );
+          )
+        : catalog.data.active_policy;
 
     const active =
       candidate &&

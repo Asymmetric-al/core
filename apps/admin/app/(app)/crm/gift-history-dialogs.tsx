@@ -204,8 +204,9 @@ export function DeleteNamedViewDialog({
             onValueChange={onNextDefaultChoiceChange}
           >
             {views.flatMap((candidate) =>
-              candidate.id !== view.id
-                ? [
+              candidate.id === view.id
+                ? []
+                : [
                     <div
                       key={candidate.id}
                       className="flex items-center gap-2 text-sm"
@@ -218,8 +219,7 @@ export function DeleteNamedViewDialog({
                         Make “{candidate.name}” the default
                       </Label>
                     </div>,
-                  ]
-                : [],
+                  ],
             )}
             <div className="flex items-center gap-2 text-sm">
               <RadioGroupItem value="" id="next-default-view-none" />

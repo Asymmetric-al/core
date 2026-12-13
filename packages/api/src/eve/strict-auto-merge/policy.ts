@@ -153,9 +153,7 @@ export function evaluateEveStrictAutoMerge(
     reasons.push("unverified_issue_provenance");
   }
 
-  if (!evidence.protection) {
-    reasons.push("branch_protection_missing");
-  } else {
+  if (evidence.protection) {
     if (!evidence.protection.enforceAdmins) {
       reasons.push("protection_not_enforced_for_admins");
     }
@@ -171,6 +169,8 @@ export function evaluateEveStrictAutoMerge(
     if (!evidence.protection.requiredConversationResolution) {
       reasons.push("conversation_resolution_not_required");
     }
+  } else {
+    reasons.push("branch_protection_missing");
   }
 
   if (evidence.activeRulesetCount > 0) {

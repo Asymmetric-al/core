@@ -1055,12 +1055,7 @@ export async function main(argv = process.argv.slice(2)) {
       )
     ).rows[0].n;
 
-    if (!proof) {
-      record("Payload starts as cms_runtime with schema push off", false, {
-        exit: startup.status,
-        tail: tail(startup.output, 40),
-      });
-    } else {
+    if (proof) {
       record(
         "Payload starts as cms_runtime with schema push off; its statement log has no schema change",
         // The sentinel shows the recorder sees the adapter's statements; the
@@ -1123,6 +1118,11 @@ export async function main(argv = process.argv.slice(2)) {
           files.missionControlApiOnPayload.length === 0,
         { routes, files },
       );
+    } else {
+      record("Payload starts as cms_runtime with schema push off", false, {
+        exit: startup.status,
+        tail: tail(startup.output, 40),
+      });
     }
 
     qualificationConfig = writeQualificationConfig();

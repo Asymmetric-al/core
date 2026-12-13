@@ -2020,9 +2020,7 @@ function readPolicyExceptions(exceptions) {
 
   if (exceptions instanceof Error) {
     malformed(exceptions.message);
-  } else if (!Array.isArray(exceptions?.entries)) {
-    malformed("expected an object with an entries array");
-  } else {
+  } else if (Array.isArray(exceptions?.entries)) {
     for (const [i, entry] of exceptions.entries.entries()) {
       const key = `${entry?.table}|${entry?.policy}`;
 
@@ -2051,6 +2049,8 @@ function readPolicyExceptions(exceptions) {
         listed.set(key, entry);
       }
     }
+  } else {
+    malformed("expected an object with an entries array");
   }
 
   return { listed, failures };
@@ -2065,9 +2065,7 @@ function readExceptions(exceptions) {
 
   if (exceptions instanceof Error) {
     malformed(exceptions.message);
-  } else if (!Array.isArray(exceptions?.entries)) {
-    malformed("expected an object with an entries array");
-  } else {
+  } else if (Array.isArray(exceptions?.entries)) {
     for (const [i, entry] of exceptions.entries.entries()) {
       const table = entry?.table;
 
@@ -2079,6 +2077,8 @@ function readExceptions(exceptions) {
         listed.add(table);
       }
     }
+  } else {
+    malformed("expected an object with an entries array");
   }
 
   return { listed, failures, usable: Array.isArray(exceptions?.entries) };
@@ -2098,9 +2098,7 @@ function readAnonAllowlist(allowlist) {
 
   if (allowlist instanceof Error) {
     malformed(allowlist.message);
-  } else if (!Array.isArray(allowlist?.entries)) {
-    malformed("expected an object with an entries array");
-  } else {
+  } else if (Array.isArray(allowlist?.entries)) {
     for (const [i, entry] of allowlist.entries.entries()) {
       const fn = entry?.function;
 
@@ -2114,6 +2112,8 @@ function readAnonAllowlist(allowlist) {
         allowed.add(fn);
       }
     }
+  } else {
+    malformed("expected an object with an entries array");
   }
 
   return { allowed, failures };
@@ -2133,9 +2133,7 @@ function readServiceRoleExceptions(list) {
 
   if (list instanceof Error) {
     malformed(list.message);
-  } else if (!Array.isArray(list?.entries)) {
-    malformed("expected an object with an entries array");
-  } else {
+  } else if (Array.isArray(list?.entries)) {
     for (const [i, entry] of list.entries.entries()) {
       if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
         malformed(`entry ${i} is not an object`);
@@ -2175,6 +2173,8 @@ function readServiceRoleExceptions(list) {
         listed.set(key, name);
       }
     }
+  } else {
+    malformed("expected an object with an entries array");
   }
 
   return { listed, failures };
@@ -2477,13 +2477,13 @@ export function evaluateTenantRlsCatalog(
   for (const table of listed) {
     const t = tables.get(table);
 
-    const code = !t
-      ? "STALE_MISSING_TABLE"
-      : !t.tenant
-        ? "STALE_NOT_TENANT"
-        : Number(t.policies) > 0
+    const code = t
+      ? t.tenant
+        ? Number(t.policies) > 0
           ? "STALE_HAS_POLICY"
-          : null;
+          : null
+        : "STALE_NOT_TENANT"
+      : "STALE_MISSING_TABLE";
 
     if (!code) {
       continue;
@@ -2659,13 +2659,13 @@ export function evaluateTenantRlsCatalog(
     }
 
     if (c.schema === "tenant_guard") {
-      const problem = !c.definer
-        ? "is not SECURITY DEFINER"
-        : c.owner !== COMMAND_OWNER
-          ? `is owned by ${c.owner}, not ${COMMAND_OWNER}`
-          : preMembership.allowed.has(c.function)
+      const problem = c.definer
+        ? c.owner === COMMAND_OWNER
+          ? preMembership.allowed.has(c.function)
             ? null
-            : laneCheckProblem(c);
+            : laneCheckProblem(c)
+          : `is owned by ${c.owner}, not ${COMMAND_OWNER}`
+        : "is not SECURITY DEFINER";
 
       if (problem) {
         failFn(
@@ -2982,14 +2982,14 @@ export function evaluateTenantRlsCatalog(
     }
 
     const schema =
-      match[1] !== undefined
-        ? match[1].replaceAll('""', '"')
-        : match[2].trim().toLowerCase();
+      match[1] === undefined
+        ? match[2].trim().toLowerCase()
+        : match[1].replaceAll('""', '"');
 
     const name =
-      match[3] !== undefined
-        ? match[3].replaceAll('""', '"')
-        : match[4].trim().toLowerCase();
+      match[3] === undefined
+        ? match[4].trim().toLowerCase()
+        : match[3].replaceAll('""', '"');
 
     return { fn, schema, name };
   };
@@ -3176,9 +3176,9 @@ export function evaluateTenantRlsCatalog(
 
     for (const match of String(sp).matchAll(/"((?:[^"]|"")*)"|([^,\s"]+)/g)) {
       const item =
-        match[1] !== undefined
-          ? match[1].replaceAll('""', '"')
-          : match[2].toLowerCase();
+        match[1] === undefined
+          ? match[2].toLowerCase()
+          : match[1].replaceAll('""', '"');
 
       if (item) {
         schemas.push(item);
@@ -3201,9 +3201,9 @@ export function evaluateTenantRlsCatalog(
 
     while ((m = re.exec(clean)) !== null) {
       const name =
-        m[1] !== undefined
-          ? m[1].replaceAll('""', '"')
-          : (m[2] ?? "").toLowerCase();
+        m[1] === undefined
+          ? (m[2] ?? "").toLowerCase()
+          : m[1].replaceAll('""', '"');
 
       if (!name || POLICY_SQL_BUILTINS.has(name.toLowerCase())) {
         continue;
@@ -3431,16 +3431,16 @@ export function evaluateTenantRlsCatalog(
     if (listedEntry) {
       seen.add(key);
 
-      if (!pinMatches(listedEntry, p)) {
+      if (pinMatches(listedEntry, p)) {
+        for (const e of exprs) {
+          lookups(e);
+        }
+      } else {
         fail(
           "POLICY_EXCEPTION_CHANGED",
           p.table,
           `policy "${p.policy}" differs from its reviewed text, command, roles or kind in ${TENANT_POLICY_EXCEPTIONS_PATH}: review it again`,
         );
-      } else {
-        for (const e of exprs) {
-          lookups(e);
-        }
       }
 
       continue;
@@ -3555,7 +3555,7 @@ export function evaluateTenantRlsCatalog(
       );
     }
 
-    const writeThrough = e.cmd !== "SELECT" ? staffReadThrough(reached) : [];
+    const writeThrough = e.cmd === "SELECT" ? [] : staffReadThrough(reached);
 
     if (
       e.cmd !== "SELECT" &&
@@ -3609,16 +3609,16 @@ export function evaluateTenantRlsCatalog(
       if (
         h === sessionReader
           ? readsTokenClaim(body.replaceAll(SESSION_ID_FROM_CLAIMS, " "))
-          : h.root !== false
-            ? readsTokenClaim(body)
-            : readsClaimBeyondSubject(body)
+          : h.root === false
+            ? readsClaimBeyondSubject(body)
+            : readsTokenClaim(body)
       ) {
         failFn(
           "TENANT_HELPER_READS_CLAIM",
           h.function,
-          h.root !== false
-            ? "the request's tenant comes from the x-asym-tenant header and a live membership, never the token's claims"
-            : "a request-tenant helper calls this function, which reads the token beyond its subject",
+          h.root === false
+            ? "a request-tenant helper calls this function, which reads the token beyond its subject"
+            : "the request's tenant comes from the x-asym-tenant header and a live membership, never the token's claims",
         );
       }
 

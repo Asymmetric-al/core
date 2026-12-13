@@ -161,12 +161,12 @@ function animate(
   }
 
   function refresh() {
-    if (!canDraw()) {
+    if (canDraw()) {
+      schedule();
+    } else {
       cancelAnimationFrame(frame);
       frame = 0;
       previous = null;
-    } else {
-      schedule();
     }
   }
 

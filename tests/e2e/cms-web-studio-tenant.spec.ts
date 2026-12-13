@@ -1864,12 +1864,7 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
       await expect(card.getByRole("alert")).toHaveCount(0);
     }
   } finally {
-    if (!signsInThroughStub) {
-      await deleteDocumentsInDb(
-        "pages",
-        created.map(([, id]) => id),
-      );
-    } else {
+    if (signsInThroughStub) {
       const tab = await page.context().newPage();
 
       for (const [tenant, id] of created) {
@@ -1882,6 +1877,11 @@ test('@cms the overview\'s "Your documents" card lists what the person viewed, i
       }
 
       await closeLoaded(tab, "tab");
+    } else {
+      await deleteDocumentsInDb(
+        "pages",
+        created.map(([, id]) => id),
+      );
     }
   }
 });
@@ -2118,12 +2118,7 @@ test("@cms a server function from a page opened for one organization, after anot
     ).toHaveCount(0);
     await closeLoaded(other, "other");
   } finally {
-    if (!signsInThroughStub) {
-      await deleteDocumentsInDb(
-        "pages",
-        created.map(([, id]) => id),
-      );
-    } else {
+    if (signsInThroughStub) {
       const tab = await page.context().newPage();
 
       for (const [tenant, id] of created) {
@@ -2136,6 +2131,11 @@ test("@cms a server function from a page opened for one organization, after anot
       }
 
       await closeLoaded(tab, "tab");
+    } else {
+      await deleteDocumentsInDb(
+        "pages",
+        created.map(([, id]) => id),
+      );
     }
   }
 });
@@ -2327,12 +2327,7 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
       ).toBe(true);
     }
   } finally {
-    if (!signsInThroughStub) {
-      await deleteDocumentsInDb(
-        "pages",
-        planted.map(([, id]) => id),
-      );
-    } else {
+    if (signsInThroughStub) {
       for (const [tenant, id] of planted) {
         await switchOrganization(page, base, tenant);
         await page.request.delete(`${base}/web-studio/api/pages/${id}`, {
@@ -2342,6 +2337,11 @@ test("@cms Web Studio's missionary and fund pickers, and a saved document's miss
           },
         });
       }
+    } else {
+      await deleteDocumentsInDb(
+        "pages",
+        planted.map(([, id]) => id),
+      );
     }
   }
 });

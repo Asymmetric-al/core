@@ -124,7 +124,7 @@ export function GridViewMenu({
                       className="size-8 shrink-0 pointer-coarse:size-11"
                     />
                     {visibility(column, lockedId)}
-                    {!column.canHide ? (
+                    {column.canHide ? null : (
                       // Its checkbox is disabled; say why rather than leave a
                       // control that looks broken.
                       <span
@@ -133,7 +133,7 @@ export function GridViewMenu({
                       >
                         Always shown
                       </span>
-                    ) : null}
+                    )}
                   </li>
                 );
               })}

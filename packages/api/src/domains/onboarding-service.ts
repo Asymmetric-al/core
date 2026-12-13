@@ -753,9 +753,9 @@ async function checkBeforeDeadline(
     frontAnswer.status !== 200 ||
     frontAnswer.digest !== frontProbe.expectedDigest
   ) {
-    const reason = !frontAnswer.ok
-      ? frontAnswer.reason
-      : "HTTPS certificate and front routing probe did not verify yet.";
+    const reason = frontAnswer.ok
+      ? "HTTPS certificate and front routing probe did not verify yet."
+      : frontAnswer.reason;
 
     observations.push({
       proofStep: "https",

@@ -306,12 +306,12 @@ export async function getSupportTicket(
           | undefined)
       : undefined;
 
-  const assignedToName = !profile
-    ? undefined
-    : [profile.first_name, profile.last_name]
+  const assignedToName = profile
+    ? [profile.first_name, profile.last_name]
         .filter(Boolean)
         .join(" ")
-        .trim() || undefined;
+        .trim() || undefined
+    : undefined;
 
   return { ...ticket, assignedToName };
 }

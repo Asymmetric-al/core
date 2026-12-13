@@ -2230,9 +2230,8 @@ function projectionRelation(statement, body, columns, ctes) {
   const branches = queryBranches(query, quoted);
   const [branch] = branches;
 
-  const unread = !branches.some((part) => part.unread)
-    ? null
-    : branches.length === 1
+  const unread = branches.some((part) => part.unread)
+    ? branches.length === 1
       ? unreadBody(
           query,
           branch.start,
@@ -2245,7 +2244,8 @@ function projectionRelation(statement, body, columns, ctes) {
               column,
             ),
         )
-      : everyRetired;
+      : everyRetired
+    : null;
 
   const aliases = body.aliases
     ?.slice(1, -1)
@@ -2361,11 +2361,11 @@ function projectionRelation(statement, body, columns, ctes) {
         continue;
       }
 
-      const sources = !star[1]
-        ? tables
-        : byAlias.has(star[1])
+      const sources = star[1]
+        ? byAlias.has(star[1])
           ? [byAlias.get(star[1])]
-          : outerStar(star[1], statement, columns, ctes, at - 1);
+          : outerStar(star[1], statement, columns, ctes, at - 1)
+        : tables;
 
       for (const source of sources) {
         const found = source.resolve(column);

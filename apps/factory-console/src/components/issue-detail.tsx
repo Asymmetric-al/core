@@ -125,9 +125,9 @@ function IssueBody({ issue, open }: { issue: number; open: boolean }) {
     ? `The latest read of #${issue} failed; refresh before acting.`
     : stale
       ? `This observation of #${issue} is stale; refresh before acting.`
-      : !query.isFetchedAfterMount
-        ? `Re-reading #${issue}…`
-        : null;
+      : query.isFetchedAfterMount
+        ? null
+        : `Re-reading #${issue}…`;
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto p-6">
@@ -665,11 +665,11 @@ function PriorityControl({ view }: { view: IssueDetailView }) {
   const valid = Number.isInteger(parsed) && parsed >= 0 && parsed <= 100;
   const showError = text !== "" && !valid;
 
-  const problem = !view.inScope
-    ? `#${view.issue} is not in the authorized scope, so its priority cannot be set.`
-    : !valid
-      ? "Enter a whole number from 0 to 100."
-      : null;
+  const problem = view.inScope
+    ? valid
+      ? null
+      : "Enter a whole number from 0 to 100."
+    : `#${view.issue} is not in the authorized scope, so its priority cannot be set.`;
 
   return (
     <div className="flex min-w-0 flex-col gap-3">

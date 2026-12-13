@@ -232,9 +232,9 @@ export function FilterMultiSelectInput({
         >
           {selectedOptions.length > 2 ? (
             <Badge variant="secondary">{selectedOptions.length} selected</Badge>
-          ) : !selectedOptions.length ? (
+          ) : selectedOptions.length ? null : (
             <span>{field.placeholder ?? "Select options..."}</span>
-          ) : null}
+          )}
           <ChevronDown className="ml-auto size-3.5 shrink-0 opacity-50" />
         </ComboboxTrigger>
       </div>

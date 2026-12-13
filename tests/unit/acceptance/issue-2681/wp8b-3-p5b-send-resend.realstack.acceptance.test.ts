@@ -310,10 +310,10 @@ describe.skipIf(!ADMIN_URL)("posted receipt PDF delivery", () => {
           const bytes = JSON.stringify(options);
           const previous = retained.get(key);
 
-          if (previous !== undefined) {
-            expect(bytes).toBe(previous);
-          } else {
+          if (previous === undefined) {
             retained.set(key, bytes);
+          } else {
+            expect(bytes).toBe(previous);
           }
 
           return await send(sender, options);

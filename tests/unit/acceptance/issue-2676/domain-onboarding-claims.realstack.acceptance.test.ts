@@ -115,14 +115,14 @@ async function runPsqlFileWithDeadline(options: {
 
       settled = true;
 
-      if (child.pid !== undefined) {
+      if (child.pid === undefined) {
+        child.kill("SIGKILL");
+      } else {
         try {
           process.kill(child.pid, "SIGKILL");
         } catch {
           child.kill("SIGKILL");
         }
-      } else {
-        child.kill("SIGKILL");
       }
 
       reject(

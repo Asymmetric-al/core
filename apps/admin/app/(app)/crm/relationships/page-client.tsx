@@ -183,15 +183,15 @@ function CrmRelationshipsMetrics({
   const commitmentsState: MetricState =
     state === "ready" && !commitments ? "unavailable" : state;
 
-  const monthly = !commitments
-    ? undefined
-    : commitments.monthlyByCurrency.length > 0
+  const monthly = commitments
+    ? commitments.monthlyByCurrency.length > 0
       ? commitments.monthlyByCurrency
           .map((entry) =>
             formatCrmMoneyCents(entry.monthlyCents, entry.currency),
           )
           .join(" + ")
-      : formatCrmMoneyCents(0);
+      : formatCrmMoneyCents(0)
+    : undefined;
 
   const pledges = commitments
     ? describeActivePledges(
@@ -207,11 +207,11 @@ function CrmRelationshipsMetrics({
     ? `${counts.people} people, ${counts.churches + counts.organizations} churches and organizations`
     : null;
 
-  const activityDetail = !report
-    ? null
-    : excludedCare > 0
+  const activityDetail = report
+    ? excludedCare > 0
       ? `Leaves out ${excludedCare} private care ${excludedCare === 1 ? "entry" : "entries"}`
-      : "From Member Care";
+      : "From Member Care"
+    : null;
 
   return (
     <MetricGrid

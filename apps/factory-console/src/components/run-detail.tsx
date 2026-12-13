@@ -118,9 +118,9 @@ function RunBody({ run }: { run: string }) {
     ? "The latest read of this run failed; refresh before acting."
     : stale
       ? "This observation of the run is stale; refresh before acting."
-      : !query.isFetchedAfterMount
-        ? "Re-reading this run…"
-        : null;
+      : query.isFetchedAfterMount
+        ? null
+        : "Re-reading this run…";
 
   if (query.isPending) {
     return <LoadingRows label="Loading run detail…" rows={4} />;

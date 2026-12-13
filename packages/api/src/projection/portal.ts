@@ -122,16 +122,16 @@ export function projectPortalRow<Row extends Readonly<Record<string, unknown>>>(
       ownership: NOT_APPLICABLE,
       relationship: NOT_APPLICABLE,
       anonymity:
-        anonymous !== undefined
-          ? {
+        anonymous === undefined
+          ? NOT_APPLICABLE
+          : {
               kind: "applicable",
               intent: anonymous ? "anonymous" : "named",
               audience: "identity_restricted",
               identityFields: [...(identityFields ?? [])],
               identityField: "id",
               identityRequired: false,
-            }
-          : NOT_APPLICABLE,
+            },
       flags: NOT_APPLICABLE,
       state: NOT_APPLICABLE,
       predicates: [],

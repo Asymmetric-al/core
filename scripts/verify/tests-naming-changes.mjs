@@ -355,10 +355,7 @@ export function searchFor(
   const patterns = [];
   const locals = [];
 
-  if (!oneWord) {
-    const lead = atRoot && sharedByAnother(suffix) ? BEFORE_AT_ROOT : BEFORE;
-    patterns.push(reference(named(suffix, lead), above(taken)));
-  } else {
+  if (oneWord) {
     if (isCode) {
       patterns.push(
         reference(named(name, BEFORE, CODE_EXTENSION_REQUIRED), above(1)),
@@ -370,6 +367,9 @@ export function searchFor(
         reference(named(segments.slice(-2).join("/"), BEFORE), above(2)),
       );
     }
+  } else {
+    const lead = atRoot && sharedByAnother(suffix) ? BEFORE_AT_ROOT : BEFORE;
+    patterns.push(reference(named(suffix, lead), above(taken)));
   }
 
   if (!atRoot && (taken > 1 || oneWord)) {

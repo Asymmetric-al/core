@@ -493,12 +493,12 @@ function ApplicationShell({ children }: { children: ReactNode }) {
       >
         Skip to main content
       </a>
-      {!fullscreen ? <AppSidebar /> : null}
+      {fullscreen ? null : <AppSidebar />}
       <div className="flex min-w-0 flex-1 flex-col">
-        {!fullscreen ? (
-          <AppHeader />
-        ) : (
+        {fullscreen ? (
           <div inert aria-hidden="true" className="h-12 border-b" />
+        ) : (
+          <AppHeader />
         )}
         <RouteMainViewTransitionBoundary>
           <main

@@ -483,8 +483,8 @@ function DonorRosterActiveFilters({
 }) {
   const chipKeys = React.useMemo(
     () => [
-      ...(statusFilter !== "All" ? ["status"] : []),
-      ...(pledgeFilter !== "All" ? ["pledge"] : []),
+      ...(statusFilter === "All" ? [] : ["status"]),
+      ...(pledgeFilter === "All" ? [] : ["pledge"]),
       ...tagFilter.map((tag) => `tag:${tag}`),
     ],
     [statusFilter, pledgeFilter, tagFilter],

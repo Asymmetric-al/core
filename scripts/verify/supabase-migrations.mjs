@@ -190,7 +190,7 @@ export function runNosuperuserReplay({
     }
   }
 
-  return replayStatus !== 0 ? replayStatus : cleanupStatus;
+  return replayStatus === 0 ? cleanupStatus : replayStatus;
 }
 
 function main() {

@@ -808,20 +808,7 @@ for (const app of APPS) {
               ? expect(sheet).toBeHidden()
               : expect(sidebar).toHaveAttribute("data-state", "expanded");
 
-          if (!viewport.phone) {
-            await expect(sidebar).toHaveAttribute("data-state", "expanded");
-            await focusBody(page);
-            await page.keyboard.press("Control+B");
-            await expect(sidebar).toHaveAttribute("data-state", "collapsed");
-            expect(await lastKey(page)).toEqual(takenFromBrowser("b"));
-            await snap(
-              page,
-              testInfo,
-              `${app.role}-sidebar-collapsed-${viewport.label}`,
-            );
-            await page.keyboard.press("Control+B");
-            await expect(sidebar).toHaveAttribute("data-state", "expanded");
-          } else {
+          if (viewport.phone) {
             await expect(sheet).toBeHidden();
             await focusBody(page);
             await page.keyboard.press("Control+B");
@@ -844,6 +831,19 @@ for (const app of APPS) {
             // From inside the sheet the same keys close it.
             await page.keyboard.press("Control+B");
             await expect(sheet).toBeHidden();
+          } else {
+            await expect(sidebar).toHaveAttribute("data-state", "expanded");
+            await focusBody(page);
+            await page.keyboard.press("Control+B");
+            await expect(sidebar).toHaveAttribute("data-state", "collapsed");
+            expect(await lastKey(page)).toEqual(takenFromBrowser("b"));
+            await snap(
+              page,
+              testInfo,
+              `${app.role}-sidebar-collapsed-${viewport.label}`,
+            );
+            await page.keyboard.press("Control+B");
+            await expect(sidebar).toHaveAttribute("data-state", "expanded");
           }
 
           // With the palette open, Ctrl+B leaves the sidebar behind it alone.

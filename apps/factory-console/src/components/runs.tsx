@@ -547,16 +547,18 @@ function RunList({
       >
         Showing {shown.length} of {engine.runs.length} runs on this page.
       </p>
-      {!engine.runs.length ? (
-        <EmptyNote>
-          The engine reports no runs on this page for this codebase.
-        </EmptyNote>
-      ) : shown.length ? (
-        <RunTable runs={shown} />
+      {engine.runs.length ? (
+        shown.length ? (
+          <RunTable runs={shown} />
+        ) : (
+          <EmptyNote>
+            No run on this page matches the search and status filter. Clear them
+            or try another page.
+          </EmptyNote>
+        )
       ) : (
         <EmptyNote>
-          No run on this page matches the search and status filter. Clear them
-          or try another page.
+          The engine reports no runs on this page for this codebase.
         </EmptyNote>
       )}
       <Pagination

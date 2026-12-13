@@ -166,7 +166,7 @@ export function SlaPolicyList() {
                     >
                       <Pencil aria-hidden="true" />
                     </SettingsIconButton>
-                    {!row.isDefault ? (
+                    {row.isDefault ? null : (
                       <SettingsIconButton
                         label={`Make ${row.name} default`}
                         tooltip="Make default"
@@ -175,7 +175,7 @@ export function SlaPolicyList() {
                       >
                         <Star aria-hidden="true" />
                       </SettingsIconButton>
-                    ) : null}
+                    )}
                     <SettingsIconButton
                       label={`Delete ${row.name}`}
                       tooltip="Delete"

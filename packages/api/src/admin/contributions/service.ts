@@ -516,27 +516,27 @@ export async function listAdminContributions(
       : null;
 
     const donorProfile =
-      donor?.login_id != null
-        ? (relationData.profilesById.get(donor.login_id) ?? null)
-        : null;
+      donor?.login_id == null
+        ? null
+        : (relationData.profilesById.get(donor.login_id) ?? null);
 
     const fund =
-      donation.fund_id != null
-        ? {
+      donation.fund_id == null
+        ? null
+        : {
             id: donation.fund_id,
             name: sharedInputs.fundNamesById.get(donation.fund_id) ?? null,
-          }
-        : null;
+          };
 
     const missionary =
-      donation.missionary_id != null
-        ? {
+      donation.missionary_id == null
+        ? null
+        : {
             id: donation.missionary_id,
             display_name:
               sharedInputs.missionaryLabelsById.get(donation.missionary_id) ??
               null,
-          }
-        : null;
+          };
 
     const stagedGift = relationData.stagedGiftsByDonationId.get(donation.id);
 

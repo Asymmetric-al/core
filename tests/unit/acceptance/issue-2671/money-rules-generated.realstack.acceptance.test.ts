@@ -99,11 +99,11 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           accepted: created !== null && atCommit === null,
-          refusal: !a.ok
-            ? refusalOf(a)
-            : atCommit === null
+          refusal: a.ok
+            ? atCommit === null
               ? null
-              : `at commit: ${atCommit}`,
+              : `at commit: ${atCommit}`
+            : refusalOf(a),
           charged: created?.amount ?? null,
           donation,
           lines,

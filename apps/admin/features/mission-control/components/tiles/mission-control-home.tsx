@@ -382,11 +382,11 @@ function ModuleCatalogDialog({
                     </p>
                   )}
                   <Badge variant={available ? "success" : "secondary"}>
-                    {!hasAccess
-                      ? "Not in your role"
-                      : available
+                    {hasAccess
+                      ? available
                         ? "Available"
-                        : "Not set up"}
+                        : "Not set up"
+                      : "Not in your role"}
                   </Badge>
                   {hasAccess && tile.unavailableReason && (
                     <p className="text-xs text-muted-foreground">

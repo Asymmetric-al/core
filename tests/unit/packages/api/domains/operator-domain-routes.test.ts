@@ -69,12 +69,12 @@ function opRequest(
     headers: {
       host,
       authorization: "Bearer operator-fixture",
-      ...(init.body !== undefined
-        ? { "content-type": "application/json" }
-        : {}),
+      ...(init.body === undefined
+        ? {}
+        : { "content-type": "application/json" }),
       ...init.headers,
     },
-    ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
+    ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
   });
 }
 

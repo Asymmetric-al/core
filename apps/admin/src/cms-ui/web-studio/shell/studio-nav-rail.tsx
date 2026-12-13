@@ -303,12 +303,12 @@ function StudioNavRailHeader({
         collapsed ? "justify-center" : "justify-between",
       )}
     >
-      {!collapsed ? (
+      {collapsed ? (
+        <span className="sr-only">Web Studio navigation</span>
+      ) : (
         <span className="px-2 text-xs font-medium text-muted-foreground">
           Web Studio
         </span>
-      ) : (
-        <span className="sr-only">Web Studio navigation</span>
       )}
       <Tooltip>
         <TooltipTrigger

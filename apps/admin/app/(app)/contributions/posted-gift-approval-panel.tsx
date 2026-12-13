@@ -403,9 +403,9 @@ function RequestForm({
         key: key.current.value,
         reason,
         confirmed,
-        ...(confirmation.revision !== undefined
-          ? { revision: confirmation.revision }
-          : {}),
+        ...(confirmation.revision === undefined
+          ? {}
+          : { revision: confirmation.revision }),
         ...(direct ? { execute: true } : {}),
       };
     }

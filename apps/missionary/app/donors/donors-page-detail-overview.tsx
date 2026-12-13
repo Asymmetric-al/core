@@ -194,7 +194,7 @@ export function DonorsPageDetailOverview() {
                         <span className="text-sm font-semibold text-foreground">
                           {activity.title}
                         </span>
-                        {activity.amount !== undefined ? (
+                        {activity.amount === undefined ? null : (
                           <Badge
                             className={cn(
                               "font-semibold px-2 h-5 rounded-lg uppercase tracking-widest border-0",
@@ -205,7 +205,7 @@ export function DonorsPageDetailOverview() {
                           >
                             {formatCurrency(activity.amount, activity.currency)}
                           </Badge>
-                        ) : null}
+                        )}
                         {activity.gift_type ? (
                           <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
                             {getGiftTypeIcon(activity.gift_type)}

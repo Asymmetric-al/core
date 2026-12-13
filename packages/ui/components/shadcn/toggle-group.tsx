@@ -43,7 +43,7 @@ function ToggleGroup({
   const [uncontrolledValue, setUncontrolledValue] =
     React.useState(defaultValue);
 
-  const groupValue = value !== undefined ? value : uncontrolledValue;
+  const groupValue = value === undefined ? uncontrolledValue : value;
   // A single-select group behaves like a radio group, so its tab stop starts on
   // the pressed item; a multi-select group keeps starting on the first item.
   const activeValue = multiple || disabled ? undefined : groupValue?.[0];

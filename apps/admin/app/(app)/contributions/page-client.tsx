@@ -266,9 +266,9 @@ export default function ContributionsPage({
   const errorMessage =
     contributionsQuery.error instanceof Error
       ? contributionsQuery.error.message
-      : contributionsQuery.error != null
-        ? String(contributionsQuery.error)
-        : null;
+      : contributionsQuery.error == null
+        ? null
+        : String(contributionsQuery.error);
 
   const isLoadingOlder =
     !USE_MOCK_CONTRIBUTIONS_UI && Boolean(contributionsQuery.isLoadingOlder);

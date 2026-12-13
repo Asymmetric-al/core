@@ -188,12 +188,12 @@ export function renderSummary(summary, { headSha } = {}) {
   for (const app of summary.applications) {
     if (!app.discovered) {
       lines.push(`- ${code(app.packageDir)}: not discovered`);
-    } else if (!app.failingRules?.length) {
-      lines.push(`- ${code(app.packageDir)}: none`);
-    } else {
+    } else if (app.failingRules?.length) {
       lines.push(
         `- ${code(app.packageDir)} (${app.failingRules.length}): ${app.failingRules.map(code).join(", ")}`,
       );
+    } else {
+      lines.push(`- ${code(app.packageDir)}: none`);
     }
   }
 

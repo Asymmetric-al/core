@@ -703,7 +703,7 @@ export async function deliverMail(
       payload && "attachment" in payload ? payload.reissueAmount : undefined;
 
     const amounts =
-      reissueAmount !== undefined ? [reissueAmount, undefined] : [undefined];
+      reissueAmount === undefined ? [undefined] : [reissueAmount, undefined];
 
     const stamps =
       submission.purpose === "receipt"
@@ -816,9 +816,9 @@ export async function deliverMail(
       const endOfMillisecond = claimTime.toISOString().replace("Z", "999Z");
 
       const amounts =
-        claimed.reissueAmount !== undefined
-          ? [claimed.reissueAmount, undefined]
-          : [undefined];
+        claimed.reissueAmount === undefined
+          ? [undefined]
+          : [claimed.reissueAmount, undefined];
 
       const attempts = [claimStamp, endOfMillisecond].flatMap((stamp) =>
         amounts.map((amount) => ({ stamp, amount })),

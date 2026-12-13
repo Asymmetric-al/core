@@ -392,7 +392,7 @@ export async function getMissionaryPortalSnapshot(
       const rightDate = right.gift_date || right.created_at || "";
       const byDate = rightDate.localeCompare(leftDate);
 
-      return byDate !== 0 ? byDate : right.id.localeCompare(left.id);
+      return byDate === 0 ? right.id.localeCompare(left.id) : byDate;
     })
     .slice(0, 250);
 

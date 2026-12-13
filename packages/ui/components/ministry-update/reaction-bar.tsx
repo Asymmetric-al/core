@@ -507,14 +507,14 @@ function InteractiveReactionBar({
               0
             </span>
           </span>
-        ) : comments !== "hidden" ? (
+        ) : comments === "hidden" ? null : (
           <CommentsButton
             appearance={appearance}
             count={snapshot.commentCount}
             onOpen={openComments}
             describedBy={describedBy}
           />
-        ) : null}
+        )}
       </div>
       {(comments === "dialog" || comments === "read") && commentsMounted && (
         <CommentsDialog

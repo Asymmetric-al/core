@@ -84,9 +84,9 @@ function makeRequest(method: string, path: string, body?: unknown) {
     method,
     headers: {
       cookie: "__Host-sb-127-auth-token=test-session",
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
 

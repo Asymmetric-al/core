@@ -1825,15 +1825,15 @@ function CheckoutGift(props: CheckoutPageClientProps) {
     config: Config;
   } | null>(null);
 
-  const config: Config = !link.target
-    ? IDLE
-    : signedOutOnCore
+  const config: Config = link.target
+    ? signedOutOnCore
       ? SIGN_IN
       : sessionUnread
         ? NOT_KNOWN
         : answered && answered.owner === owner
           ? answered.config
-          : LOADING;
+          : LOADING
+    : IDLE;
 
   const [held, setHeld] = useState<Outcome | null>(null);
   const [formFinal, setFormFinal] = useState(false);
@@ -2318,14 +2318,158 @@ function CheckoutGift(props: CheckoutPageClientProps) {
       <div className="container mx-auto max-w-2xl px-4">
         <Card className="flex flex-col gap-6 p-6">
           <h1 className="text-2xl font-semibold tracking-tight">Give</h1>
-          {!link.target ? (
-            <Alert role="status">
-              <AlertDescription>
-                {CHECKOUT_WORDS.chooseDesignation}
-              </AlertDescription>
-            </Alert>
-          ) : !onceChosen ? (
-            noAccountNotice ? (
+          {link.target ? (
+            onceChosen ? (
+              held?.final ? (
+                <FinalView
+                  client={props}
+                  outcome={held}
+                  anotherPayment={paymentUnknown}
+                  wayBack={wayBack}
+                  onAgain={startAgain}
+                />
+              ) : (
+                <>
+                  {showDetails ? (
+                    <p className="text-sm text-muted-foreground">
+                      {CHECKOUT_WORDS.oneEntityNotice}
+                    </p>
+                  ) : null}
+                  {showDetails ? (
+                    configPending ? (
+                      <CheckoutDetailsSkeleton />
+                    ) : (
+                      <>
+                        {config.state === "ready" ? (
+                          <p className="text-base font-medium">
+                            {recipientLine(
+                              link.target.kind,
+                              config.recipientName,
+                            )}
+                          </p>
+                        ) : null}
+                        <Field>
+                          <FieldLabel htmlFor="checkout-amount">
+                            Amount (USD)
+                          </FieldLabel>
+                          <Input
+                            id="checkout-amount"
+                            inputMode="decimal"
+                            disabled={giving}
+                            value={amountText}
+                            aria-invalid={amountError !== null}
+                            aria-describedby={
+                              amountError === null
+                                ? undefined
+                                : "checkout-amount-error"
+                            }
+                            onChange={(event) => {
+                              setAmountText(event.target.value);
+                              const next = parseTypedAmount(event.target.value);
+
+                              if (
+                                next !== null &&
+                                withinBounds(next, coverFees)
+                              ) {
+                                setLastCents(next);
+                              }
+                            }}
+                            onBlur={() => {
+                              if (typedCents !== null) {
+                                setAmountText(amountTextOf(typedCents));
+                              }
+                            }}
+                          />
+                          {amountError === null ? null : (
+                            <p
+                              id="checkout-amount-error"
+                              className="text-sm text-destructive"
+                            >
+                              {amountError}
+                            </p>
+                          )}
+                        </Field>
+                        <div className="flex items-center gap-3">
+                          <Checkbox
+                            id="checkout-cover"
+                            aria-labelledby="checkout-cover-label"
+                            disabled={giving}
+                            checked={coverFees}
+                            onCheckedChange={(checked) =>
+                              setCoverFees(checked === true)
+                            }
+                          />
+                          <label
+                            id="checkout-cover-label"
+                            htmlFor="checkout-cover"
+                            className="text-sm"
+                          >
+                            {COVER_FEE_LABEL}
+                          </label>
+                        </div>
+                        {giveSignedInLink}
+                      </>
+                    )
+                  ) : null}
+                  {heldReading ? (
+                    <p role="status" className="text-sm text-muted-foreground">
+                      {CHECKOUT_WORDS.checkingPayment}
+                    </p>
+                  ) : null}
+                  {heldReading ? null : signInLink}
+                  {formShown ? (
+                    <Elements
+                      stripe={stripePromise}
+                      options={{
+                        mode: "payment",
+                        amount: boundedTotal(total),
+                        currency: "usd",
+                        allowedPaymentMethodTypes: ["card"],
+                      }}
+                    >
+                      <GiveForm
+                        client={{ ...props, signedInEmail: email }}
+                        config={config}
+                        amountCents={cents}
+                        amountValid={typedCents !== null}
+                        amountInBounds={boundedCents !== null}
+                        onAmountRefused={() =>
+                          document.getElementById("checkout-amount")?.focus()
+                        }
+                        coverFees={coverFees}
+                        mode={mode}
+                        sourceSiteId={sourceSiteId}
+                        signInHref={props.accountLinks ? signInHref : null}
+                        guestInstead={guestInstead}
+                        guestHref={guestHref}
+                        wayBack={wayBack}
+                        owner={owner ?? ""}
+                        scope={scope}
+                        oldScope={oldScope}
+                        heldOutcome={held}
+                        paymentUnknown={paymentUnknown}
+                        onFinal={setFormFinal}
+                        onBusy={setGiving}
+                      />
+                    </Elements>
+                  ) : (
+                    <div
+                      role="alert"
+                      aria-atomic="true"
+                      className="empty:absolute"
+                    >
+                      {noAccountNotice ? (
+                        noAccountNotice
+                      ) : pageNotice ? (
+                        <Alert role="none" variant="destructive">
+                          <AlertDescription>{pageNotice}</AlertDescription>
+                        </Alert>
+                      ) : null}
+                    </div>
+                  )}
+                </>
+              )
+            ) : noAccountNotice ? (
               <div role="alert" aria-atomic="true">
                 {noAccountNotice}
               </div>
@@ -2345,142 +2489,12 @@ function CheckoutGift(props: CheckoutPageClientProps) {
                 {signInLink}
               </div>
             )
-          ) : held?.final ? (
-            <FinalView
-              client={props}
-              outcome={held}
-              anotherPayment={paymentUnknown}
-              wayBack={wayBack}
-              onAgain={startAgain}
-            />
           ) : (
-            <>
-              {showDetails ? (
-                <p className="text-sm text-muted-foreground">
-                  {CHECKOUT_WORDS.oneEntityNotice}
-                </p>
-              ) : null}
-              {!showDetails ? null : configPending ? (
-                <CheckoutDetailsSkeleton />
-              ) : (
-                <>
-                  {config.state === "ready" ? (
-                    <p className="text-base font-medium">
-                      {recipientLine(link.target.kind, config.recipientName)}
-                    </p>
-                  ) : null}
-                  <Field>
-                    <FieldLabel htmlFor="checkout-amount">
-                      Amount (USD)
-                    </FieldLabel>
-                    <Input
-                      id="checkout-amount"
-                      inputMode="decimal"
-                      disabled={giving}
-                      value={amountText}
-                      aria-invalid={amountError !== null}
-                      aria-describedby={
-                        amountError === null
-                          ? undefined
-                          : "checkout-amount-error"
-                      }
-                      onChange={(event) => {
-                        setAmountText(event.target.value);
-                        const next = parseTypedAmount(event.target.value);
-
-                        if (next !== null && withinBounds(next, coverFees)) {
-                          setLastCents(next);
-                        }
-                      }}
-                      onBlur={() => {
-                        if (typedCents !== null) {
-                          setAmountText(amountTextOf(typedCents));
-                        }
-                      }}
-                    />
-                    {amountError === null ? null : (
-                      <p
-                        id="checkout-amount-error"
-                        className="text-sm text-destructive"
-                      >
-                        {amountError}
-                      </p>
-                    )}
-                  </Field>
-                  <div className="flex items-center gap-3">
-                    <Checkbox
-                      id="checkout-cover"
-                      aria-labelledby="checkout-cover-label"
-                      disabled={giving}
-                      checked={coverFees}
-                      onCheckedChange={(checked) =>
-                        setCoverFees(checked === true)
-                      }
-                    />
-                    <label
-                      id="checkout-cover-label"
-                      htmlFor="checkout-cover"
-                      className="text-sm"
-                    >
-                      {COVER_FEE_LABEL}
-                    </label>
-                  </div>
-                  {giveSignedInLink}
-                </>
-              )}
-              {heldReading ? (
-                <p role="status" className="text-sm text-muted-foreground">
-                  {CHECKOUT_WORDS.checkingPayment}
-                </p>
-              ) : null}
-              {heldReading ? null : signInLink}
-              {formShown ? (
-                <Elements
-                  stripe={stripePromise}
-                  options={{
-                    mode: "payment",
-                    amount: boundedTotal(total),
-                    currency: "usd",
-                    allowedPaymentMethodTypes: ["card"],
-                  }}
-                >
-                  <GiveForm
-                    client={{ ...props, signedInEmail: email }}
-                    config={config}
-                    amountCents={cents}
-                    amountValid={typedCents !== null}
-                    amountInBounds={boundedCents !== null}
-                    onAmountRefused={() =>
-                      document.getElementById("checkout-amount")?.focus()
-                    }
-                    coverFees={coverFees}
-                    mode={mode}
-                    sourceSiteId={sourceSiteId}
-                    signInHref={props.accountLinks ? signInHref : null}
-                    guestInstead={guestInstead}
-                    guestHref={guestHref}
-                    wayBack={wayBack}
-                    owner={owner ?? ""}
-                    scope={scope}
-                    oldScope={oldScope}
-                    heldOutcome={held}
-                    paymentUnknown={paymentUnknown}
-                    onFinal={setFormFinal}
-                    onBusy={setGiving}
-                  />
-                </Elements>
-              ) : (
-                <div role="alert" aria-atomic="true" className="empty:absolute">
-                  {noAccountNotice ? (
-                    noAccountNotice
-                  ) : pageNotice ? (
-                    <Alert role="none" variant="destructive">
-                      <AlertDescription>{pageNotice}</AlertDescription>
-                    </Alert>
-                  ) : null}
-                </div>
-              )}
-            </>
+            <Alert role="status">
+              <AlertDescription>
+                {CHECKOUT_WORDS.chooseDesignation}
+              </AlertDescription>
+            </Alert>
           )}
         </Card>
       </div>

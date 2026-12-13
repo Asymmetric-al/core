@@ -772,11 +772,7 @@ export function createGiftBook(
         owner,
       );
 
-      if (!sameOwner) {
-        if (unsettled(found.entry)) {
-          return refuse(true, null);
-        }
-      } else {
+      if (sameOwner) {
         if (claimed.key && claimed.key !== found.entry.key) {
           return refuse(true, null);
         }
@@ -793,6 +789,10 @@ export function createGiftBook(
         claimed.owner = found.entry.owner ?? owner;
 
         return { state: "held", key: found.entry.key, reused: true, digest };
+      }
+
+      if (unsettled(found.entry)) {
+        return refuse(true, null);
       }
     }
 

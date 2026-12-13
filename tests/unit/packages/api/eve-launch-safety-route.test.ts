@@ -268,10 +268,7 @@ describe("launch safety control authority", () => {
       expect(confirmed).toHaveBeenCalledOnce();
       expect(rpc).not.toHaveBeenCalled();
 
-      if (!passed) {
-        expect(response.status).toBe(403);
-        expect(sessionRpc).not.toHaveBeenCalled();
-      } else {
+      if (passed) {
         expect(response.status).toBe(200);
         expect(sessionRpc).toHaveBeenCalledOnce();
         expect(sessionRpc).toHaveBeenCalledWith(
@@ -289,6 +286,9 @@ describe("launch safety control authority", () => {
                 p_reason: "Release safety review",
               },
         );
+      } else {
+        expect(response.status).toBe(403);
+        expect(sessionRpc).not.toHaveBeenCalled();
       }
     }
   });

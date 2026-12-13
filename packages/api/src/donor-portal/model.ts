@@ -761,13 +761,13 @@ export function buildDonorPortalSnapshot(input: {
         : postedCents + refundCents + reversedCents;
 
     const status =
-      postedCents !== undefined
-        ? postedCents > 0
+      postedCents === undefined
+        ? donationStatus(donation)
+        : postedCents > 0
           ? "Paid"
           : reversedCents > 0
             ? "Reversed"
-            : "Refunded"
-        : donationStatus(donation);
+            : "Refunded";
 
     const receipted = !lineBased.has(donation.id);
 

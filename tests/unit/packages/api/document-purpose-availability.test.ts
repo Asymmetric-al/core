@@ -608,7 +608,7 @@ describe("qualification evidence freshness and unknown outcomes", () => {
           outcome: "qualified",
           purpose_id,
           checked_at: "2026-07-01T00:00:00.000Z",
-          ...(expiresAt !== undefined ? { expires_at: expiresAt } : {}),
+          ...(expiresAt === undefined ? {} : { expires_at: expiresAt }),
         };
       },
     };

@@ -769,10 +769,9 @@ export async function createPendingCorrectionRequest<TContribution>(
   );
 
   const legacyIdempotencyKey =
-    explicitLegacyKey !== undefined
-      ? explicitLegacyKey
-      : !normalizedToken(input.idempotencyKey) &&
-          ignoredReceiptDelivery !== undefined
+    explicitLegacyKey === undefined
+      ? !normalizedToken(input.idempotencyKey) &&
+        ignoredReceiptDelivery !== undefined
         ? correctionRequestIdempotencyKey(
             {
               ...input,
@@ -780,7 +779,8 @@ export async function createPendingCorrectionRequest<TContribution>(
             },
             { receiptDeliveryProposal: null },
           )
-        : null;
+        : null
+      : explicitLegacyKey;
 
   const correctionRequestId = await createCorrectionRequest({
     tenantId: input.tenantId,

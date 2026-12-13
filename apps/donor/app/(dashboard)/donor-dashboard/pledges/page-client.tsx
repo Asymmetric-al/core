@@ -393,22 +393,22 @@ export default function DonorPledgesPage() {
                   : "Monthly total unavailable"}
               </p>
               <p className="text-sm text-muted-foreground">
-                {!giftsComplete
-                  ? `From at least ${activeCount} active gifts.`
-                  : activeCount === 1
+                {giftsComplete
+                  ? activeCount === 1
                     ? "From 1 active gift."
-                    : `From ${activeCount} active gifts.`}
+                    : `From ${activeCount} active gifts.`
+                  : `From at least ${activeCount} active gifts.`}
                 {spreadsGifts
                   ? " Gifts every 3 months or once a year are spread across the months."
                   : null}
               </p>
-              {!monthlyTotal ? (
+              {monthlyTotal ? null : (
                 <p className="text-sm text-muted-foreground">
                   {giftsComplete
                     ? "Gift amounts, currencies or schedules cannot be combined into one monthly total."
                     : "Only your newest recurring gifts are listed here, so they can’t be added up into a monthly total."}
                 </p>
-              ) : null}
+              )}
             </CardContent>
           </Card>
           <Card>

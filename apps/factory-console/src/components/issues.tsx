@@ -382,13 +382,13 @@ function AssignScopeForm({
   const ownerValid = OWNER_PATTERN.test(owner) && owners.includes(owner);
   const trimmedNote = note.trim();
 
-  const problem = !parsed.ok
-    ? parsed.message
-    : !ownerValid
-      ? "Choose a configured owner."
-      : trimmedNote.length > MAX_NOTE
+  const problem = parsed.ok
+    ? ownerValid
+      ? trimmedNote.length > MAX_NOTE
         ? `The note is limited to ${MAX_NOTE} characters.`
-        : null;
+        : null
+      : "Choose a configured owner."
+    : parsed.message;
 
   const issues = parsed.ok ? parsed.issues : [];
 
@@ -598,12 +598,12 @@ function ScopeChange({
           {removed.length
             ? `Removes ${listIssues(removed)} from the list (admitted work items are kept).`
             : "Removes no issues."}
-          {scope.endState !== endState
-            ? ` Changes the end state from ${END_STATE_TEXT[scope.endState]}.`
-            : ""}
-          {scope.owner !== owner
-            ? ` Changes the owner from ${scope.owner}.`
-            : ""}
+          {scope.endState === endState
+            ? ""
+            : ` Changes the end state from ${END_STATE_TEXT[scope.endState]}.`}
+          {scope.owner === owner
+            ? ""
+            : ` Changes the owner from ${scope.owner}.`}
         </p>
       ) : (
         <p className="text-muted-foreground">

@@ -957,146 +957,7 @@ test.describe("UI SDK flows in the real Mission Control", () => {
       await expect(card(1)).toBeFocused();
       await expect(card(1)).toHaveAttribute("aria-current", "false");
 
-      if (!viewport.phone) {
-        // j and k move the open conversation and focus with it.
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(card(1)).toHaveAttribute("aria-current", "true");
-        await expect(card(1)).toBeFocused();
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-2");
-        await expect(card(2)).toHaveAttribute("aria-current", "true");
-        await expect(card(1)).toHaveAttribute("aria-current", "false");
-        await expect(card(2)).toBeFocused();
-        await page.keyboard.press("k");
-        await expect.poll(selected).toBe("conversation-1");
-        await expect(card(1)).toHaveAttribute("aria-current", "true");
-        await expect(card(1)).toBeFocused();
-        expect(await sincePress(3)).toEqual([
-          { key: "j", defaultPrevented: true },
-          { key: "j", defaultPrevented: true },
-          { key: "k", defaultPrevented: true },
-        ]);
-        expect(conversationWrites()).toEqual([]);
-        await snap(page, testInfo, `inbox-k-${viewport.label}`);
-
-        // s opens the open conversation's snooze menu; choosing a time
-        // sends it once.
-        const pane = page.getByRole("complementary", {
-          name: "Conversation detail",
-        });
-
-        await page.keyboard.press("s");
-        const snoozeMenu = page.getByRole("menu");
-        await expect(snoozeMenu).toBeVisible();
-        await expect(snoozeMenu).toContainText("Snooze until");
-        await expect(
-          snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
-        ).toBeVisible();
-        expect(await sincePress(1)).toEqual([
-          { key: "s", defaultPrevented: true },
-        ]);
-        await snap(page, testInfo, `inbox-s-${viewport.label}`);
-        await page.keyboard.press("ArrowDown");
-        await expect(
-          snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
-        ).toBeFocused();
-        const beforeSnooze = Date.now();
-        await page.keyboard.press("Enter");
-        await expect(snoozeMenu).toBeHidden();
-        await expect.poll(() => conversationWrites().length).toBe(1);
-        const [snoozed] = conversationWrites();
-        expect(snoozed).toMatchObject({
-          method: "PATCH",
-          path: "conversations/conversation-1/snooze",
-          body: {
-            conversationId: "conversation-1",
-            snoozedUntil: expect.any(String),
-          },
-        });
-        const until = Date.parse(String(snoozed!.body!.snoozedUntil));
-        expect(until).toBeGreaterThan(beforeSnooze + 50 * 60_000);
-        expect(until).toBeLessThan(beforeSnooze + 70 * 60_000);
-        // The snoozed card leaves the Open lane: focus and the selection go
-        // to the card now in its place, and the next j steps on from there.
-        await expect(
-          lane("Snoozed").getByRole("button", {
-            name: new RegExp(`^${SUBJECTS[0]}, from .*, status snoozed`),
-          }),
-        ).toBeVisible();
-        await expect(card(2)).toBeFocused();
-        await expect.poll(selected).toBe("conversation-2");
-        await expect(card(2)).toHaveAttribute("aria-current", "true");
-        await expect(
-          pane.getByRole("heading", { name: SUBJECTS[1] }),
-        ).toBeVisible();
-        await snap(page, testInfo, `inbox-snoozed-${viewport.label}`);
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-3");
-        await expect(card(3)).toBeFocused();
-        await expect(card(3)).toHaveAttribute("aria-current", "true");
-        expect(await sincePress(1)).toEqual([
-          { key: "j", defaultPrevented: true },
-        ]);
-
-        // From a card, e resolves its conversation once; the card leaves the
-        // Open lane, focus and the selection go to the one left there, and
-        // the next j steps on from there.
-        await page.keyboard.press("e");
-        await expect.poll(() => conversationWrites().length).toBe(2);
-        expect(conversationWrites()[1]).toEqual({
-          method: "PATCH",
-          path: "conversations/conversation-3/status",
-          body: { conversationId: "conversation-3", status: "resolved" },
-        });
-        await expect(page.getByText("Conversation resolved.")).toBeVisible();
-        await expect(
-          lane("Resolved").getByRole("button", {
-            name: new RegExp(`^${SUBJECTS[2]}, from .*, status resolved`),
-          }),
-        ).toBeVisible();
-        await expect(card(2)).toBeFocused();
-        await expect.poll(selected).toBe("conversation-2");
-        await snap(page, testInfo, `inbox-resolved-${viewport.label}`);
-        await page.keyboard.press("j");
-        await expect.poll(selected).toBe("conversation-3");
-        await expect(card(3)).toBeFocused();
-        await expect(card(3)).toHaveAttribute("aria-current", "true");
-        await page.keyboard.press("k");
-        await expect.poll(selected).toBe("conversation-2");
-        await expect(card(2)).toBeFocused();
-        expect(await sincePress(3)).toEqual([
-          { key: "e", defaultPrevented: true },
-          { key: "j", defaultPrevented: true },
-          { key: "k", defaultPrevented: true },
-        ]);
-        expect(conversationWrites()).toHaveLength(2);
-
-        // From the open conversation's pane, e resolves it once and focus
-        // stays in the pane.
-        const thread = pane.getByRole("region", { name: "Messages" });
-        await thread.click();
-        await expect(thread).toBeFocused();
-        await page.keyboard.press("e");
-        await expect.poll(() => conversationWrites().length).toBe(3);
-        expect(conversationWrites()[2]).toEqual({
-          method: "PATCH",
-          path: "conversations/conversation-2/status",
-          body: { conversationId: "conversation-2", status: "resolved" },
-        });
-        await expect(thread).toBeFocused();
-        expect(selected()).toBe("conversation-2");
-        // Once the move has landed, that e has written exactly once: every
-        // request sent until now has reached the stub.
-        await expect(
-          lane("Resolved").getByRole("button", {
-            name: new RegExp(`^${SUBJECTS[1]}, from .*, status resolved`),
-          }),
-        ).toBeVisible();
-        await nextFrames(page);
-        await supportRequestsArrived(page);
-        expect(conversationWrites()).toHaveLength(WRITES);
-      } else {
+      if (viewport.phone) {
         // On a phone, j opens the next conversation in a sheet from the
         // board.
         await page.keyboard.press("j");
@@ -1324,6 +1185,145 @@ test.describe("UI SDK flows in the real Mission Control", () => {
         await expect(sheet(1)).toBeHidden();
         await expect(firstCardIn("Resolved")).toBeFocused();
         await expect(firstCardIn("Resolved")).toBeInViewport();
+        expect(conversationWrites()).toHaveLength(WRITES);
+      } else {
+        // j and k move the open conversation and focus with it.
+        await page.keyboard.press("j");
+        await expect.poll(selected).toBe("conversation-1");
+        await expect(card(1)).toHaveAttribute("aria-current", "true");
+        await expect(card(1)).toBeFocused();
+        await page.keyboard.press("j");
+        await expect.poll(selected).toBe("conversation-2");
+        await expect(card(2)).toHaveAttribute("aria-current", "true");
+        await expect(card(1)).toHaveAttribute("aria-current", "false");
+        await expect(card(2)).toBeFocused();
+        await page.keyboard.press("k");
+        await expect.poll(selected).toBe("conversation-1");
+        await expect(card(1)).toHaveAttribute("aria-current", "true");
+        await expect(card(1)).toBeFocused();
+        expect(await sincePress(3)).toEqual([
+          { key: "j", defaultPrevented: true },
+          { key: "j", defaultPrevented: true },
+          { key: "k", defaultPrevented: true },
+        ]);
+        expect(conversationWrites()).toEqual([]);
+        await snap(page, testInfo, `inbox-k-${viewport.label}`);
+
+        // s opens the open conversation's snooze menu; choosing a time
+        // sends it once.
+        const pane = page.getByRole("complementary", {
+          name: "Conversation detail",
+        });
+
+        await page.keyboard.press("s");
+        const snoozeMenu = page.getByRole("menu");
+        await expect(snoozeMenu).toBeVisible();
+        await expect(snoozeMenu).toContainText("Snooze until");
+        await expect(
+          snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
+        ).toBeVisible();
+        expect(await sincePress(1)).toEqual([
+          { key: "s", defaultPrevented: true },
+        ]);
+        await snap(page, testInfo, `inbox-s-${viewport.label}`);
+        await page.keyboard.press("ArrowDown");
+        await expect(
+          snoozeMenu.getByRole("menuitem", { name: /^In 1 hour/ }),
+        ).toBeFocused();
+        const beforeSnooze = Date.now();
+        await page.keyboard.press("Enter");
+        await expect(snoozeMenu).toBeHidden();
+        await expect.poll(() => conversationWrites().length).toBe(1);
+        const [snoozed] = conversationWrites();
+        expect(snoozed).toMatchObject({
+          method: "PATCH",
+          path: "conversations/conversation-1/snooze",
+          body: {
+            conversationId: "conversation-1",
+            snoozedUntil: expect.any(String),
+          },
+        });
+        const until = Date.parse(String(snoozed!.body!.snoozedUntil));
+        expect(until).toBeGreaterThan(beforeSnooze + 50 * 60_000);
+        expect(until).toBeLessThan(beforeSnooze + 70 * 60_000);
+        // The snoozed card leaves the Open lane: focus and the selection go
+        // to the card now in its place, and the next j steps on from there.
+        await expect(
+          lane("Snoozed").getByRole("button", {
+            name: new RegExp(`^${SUBJECTS[0]}, from .*, status snoozed`),
+          }),
+        ).toBeVisible();
+        await expect(card(2)).toBeFocused();
+        await expect.poll(selected).toBe("conversation-2");
+        await expect(card(2)).toHaveAttribute("aria-current", "true");
+        await expect(
+          pane.getByRole("heading", { name: SUBJECTS[1] }),
+        ).toBeVisible();
+        await snap(page, testInfo, `inbox-snoozed-${viewport.label}`);
+        await page.keyboard.press("j");
+        await expect.poll(selected).toBe("conversation-3");
+        await expect(card(3)).toBeFocused();
+        await expect(card(3)).toHaveAttribute("aria-current", "true");
+        expect(await sincePress(1)).toEqual([
+          { key: "j", defaultPrevented: true },
+        ]);
+
+        // From a card, e resolves its conversation once; the card leaves the
+        // Open lane, focus and the selection go to the one left there, and
+        // the next j steps on from there.
+        await page.keyboard.press("e");
+        await expect.poll(() => conversationWrites().length).toBe(2);
+        expect(conversationWrites()[1]).toEqual({
+          method: "PATCH",
+          path: "conversations/conversation-3/status",
+          body: { conversationId: "conversation-3", status: "resolved" },
+        });
+        await expect(page.getByText("Conversation resolved.")).toBeVisible();
+        await expect(
+          lane("Resolved").getByRole("button", {
+            name: new RegExp(`^${SUBJECTS[2]}, from .*, status resolved`),
+          }),
+        ).toBeVisible();
+        await expect(card(2)).toBeFocused();
+        await expect.poll(selected).toBe("conversation-2");
+        await snap(page, testInfo, `inbox-resolved-${viewport.label}`);
+        await page.keyboard.press("j");
+        await expect.poll(selected).toBe("conversation-3");
+        await expect(card(3)).toBeFocused();
+        await expect(card(3)).toHaveAttribute("aria-current", "true");
+        await page.keyboard.press("k");
+        await expect.poll(selected).toBe("conversation-2");
+        await expect(card(2)).toBeFocused();
+        expect(await sincePress(3)).toEqual([
+          { key: "e", defaultPrevented: true },
+          { key: "j", defaultPrevented: true },
+          { key: "k", defaultPrevented: true },
+        ]);
+        expect(conversationWrites()).toHaveLength(2);
+
+        // From the open conversation's pane, e resolves it once and focus
+        // stays in the pane.
+        const thread = pane.getByRole("region", { name: "Messages" });
+        await thread.click();
+        await expect(thread).toBeFocused();
+        await page.keyboard.press("e");
+        await expect.poll(() => conversationWrites().length).toBe(3);
+        expect(conversationWrites()[2]).toEqual({
+          method: "PATCH",
+          path: "conversations/conversation-2/status",
+          body: { conversationId: "conversation-2", status: "resolved" },
+        });
+        await expect(thread).toBeFocused();
+        expect(selected()).toBe("conversation-2");
+        // Once the move has landed, that e has written exactly once: every
+        // request sent until now has reached the stub.
+        await expect(
+          lane("Resolved").getByRole("button", {
+            name: new RegExp(`^${SUBJECTS[1]}, from .*, status resolved`),
+          }),
+        ).toBeVisible();
+        await nextFrames(page);
+        await supportRequestsArrived(page);
         expect(conversationWrites()).toHaveLength(WRITES);
       }
 

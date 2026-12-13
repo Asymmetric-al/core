@@ -238,18 +238,18 @@ function sessionBaseline(
 
 function notifyScopeRetired(): void {
   const owner =
-    retiringSessionUser !== undefined
-      ? retiringSessionUser
-      : (fixedSessionUser ?? null);
+    retiringSessionUser === undefined
+      ? (fixedSessionUser ?? null)
+      : retiringSessionUser;
 
   clearScopedBrowserStorage({
     reloadClaims: "crossing",
     owner,
     liveOwner: readBrowserSessionSignal() ?? null,
     userId:
-      retiringUserId !== undefined
-        ? retiringUserId
-        : (fixedScope?.userId ?? null),
+      retiringUserId === undefined
+        ? (fixedScope?.userId ?? null)
+        : retiringUserId,
   });
   fixedScopeListeners.forEach((listener) => listener());
 

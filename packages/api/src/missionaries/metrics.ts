@@ -459,9 +459,9 @@ export async function readMissionaryGiftHistory(
           String(right.created_at ?? ""),
         );
 
-        return byDate !== 0
-          ? byDate
-          : String(left.id).localeCompare(String(right.id));
+        return byDate === 0
+          ? String(left.id).localeCompare(String(right.id))
+          : byDate;
       });
 
       const adjustments =
@@ -629,9 +629,9 @@ export async function readMissionaryGiftHistory(
             String(right.created_at ?? ""),
           );
 
-          return byDate !== 0
-            ? byDate
-            : String(left.id).localeCompare(String(right.id));
+          return byDate === 0
+            ? String(left.id).localeCompare(String(right.id))
+            : byDate;
         });
       }
     } catch (postedError) {

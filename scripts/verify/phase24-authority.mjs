@@ -886,9 +886,7 @@ export function validatePhase24(root) {
               fail(key, "authority-owner");
             }
 
-            if (!target) {
-              fail(key, "authority-unknown");
-            } else {
+            if (target) {
               const authority = read(target, owner, key, matrix, loc);
 
               if (
@@ -911,6 +909,8 @@ export function validatePhase24(root) {
               ) {
                 fail(key, "message-authority-content");
               }
+            } else {
+              fail(key, "authority-unknown");
             }
           }
         } else if (logRef) {
@@ -927,10 +927,10 @@ export function validatePhase24(root) {
         } else if (/^[a-z0-9-]+\.md$/.test(clause)) {
           declared.add(clause);
 
-          if (!expected.includes(clause)) {
-            fail(clause, "authority-owner");
-          } else {
+          if (expected.includes(clause)) {
             read(base + clause, owner, clause, matrix, loc);
+          } else {
+            fail(clause, "authority-owner");
           }
         } else {
           fail(clause, "authority-unknown");
@@ -958,12 +958,12 @@ export function validatePhase24(root) {
     for (const req of reqs) {
       const owners = caps.filter((cap) => specs.get(cap)?.has(req));
 
-      if (owners.length !== 1) {
-        fail(req, "requirement-owner");
-      } else {
+      if (owners.length === 1) {
         const cap = owners[0];
         resolved.push([cap, req, specs.get(cap).get(req)]);
         coveredReq.add(`${cap}/${req}`);
+      } else {
+        fail(req, "requirement-owner");
       }
     }
 
@@ -977,10 +977,10 @@ export function validatePhase24(root) {
     )) {
       const matches = resolved.filter(([, , r]) => r.scenarios.has(scenario));
 
-      if (matches.length !== 1) {
-        fail(scenario, "scenario-owner");
-      } else {
+      if (matches.length === 1) {
         coveredScenarios.add(`${matches[0][0]}/${matches[0][1]}/${scenario}`);
+      } else {
+        fail(scenario, "scenario-owner");
       }
     }
 

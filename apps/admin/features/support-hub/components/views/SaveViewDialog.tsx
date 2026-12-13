@@ -185,7 +185,7 @@ function SaveViewForm({
                   id="scope-workspace"
                   disabled={!access.canManageAll}
                   aria-describedby={
-                    !access.canManageAll ? "workspace-scope-reason" : undefined
+                    access.canManageAll ? undefined : "workspace-scope-reason"
                   }
                 />
                 <Label htmlFor="scope-workspace">Whole workspace</Label>

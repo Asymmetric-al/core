@@ -284,13 +284,13 @@ export function useDocumentReleaseHead(
 
   const confirmedHead = confirmedData ? confirmedData.head : null;
 
-  const status: DocumentReleaseHeadStatus = !targetKey
-    ? "idle"
-    : query.isError
+  const status: DocumentReleaseHeadStatus = targetKey
+    ? query.isError
       ? "unavailable"
       : activeData
         ? "ready"
-        : "loading";
+        : "loading"
+    : "idle";
 
   return {
     apiRoute: api,

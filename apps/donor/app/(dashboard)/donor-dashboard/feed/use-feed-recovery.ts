@@ -106,7 +106,7 @@ export function useFeedRecovery(
   // A busy button says what it waits for. Offline, a press waits for the
   // connection with nothing fetching.
   const pressLabel = (busy: boolean, idle: string, running: string) =>
-    !busy ? idle : feedQuery.isPaused ? "Waiting for connection…" : running;
+    busy ? (feedQuery.isPaused ? "Waiting for connection…" : running) : idle;
 
   // Load more, Try again and Show all updates each remove themselves once
   // they work, so focus moves on to the updates they brought back.

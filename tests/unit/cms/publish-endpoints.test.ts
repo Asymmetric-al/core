@@ -76,9 +76,9 @@ function makeReq(
     method,
     headers: {
       cookie: "sb-token=1",
-      ...(body !== undefined ? { "content-type": "application/json" } : {}),
+      ...(body === undefined ? {} : { "content-type": "application/json" }),
     },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   };
 
   return Object.assign(new Request(url, init), {

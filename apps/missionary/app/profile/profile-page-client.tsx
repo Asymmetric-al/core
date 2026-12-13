@@ -218,7 +218,7 @@ export function ProfilePageClient() {
           </motion.div>
         ) : (
           <>
-            {refreshFailure !== null ? (
+            {refreshFailure === null ? null : (
               <RefreshFailure
                 error={refreshFailure}
                 failedRetries={refreshRetry.failedRetries}
@@ -227,7 +227,7 @@ export function ProfilePageClient() {
                 retryRef={refreshRetryButton}
                 returnFocusTo={headerRef}
               />
-            ) : null}
+            )}
             {vm.publicProfileNotice ? (
               <p role="alert" className="text-sm text-destructive">
                 {vm.publicProfileNotice}

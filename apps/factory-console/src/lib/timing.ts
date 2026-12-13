@@ -742,11 +742,11 @@ export function issueTiming({
           )
         : null,
       githubWaitMs: githubIncomplete ? null : githubWait,
-      reason: !observedRounds.length
-        ? "No engine records were read for this issue's rounds."
-        : githubIncomplete
+      reason: observedRounds.length
+        ? githubIncomplete
           ? "A feedback round or the round before it has no recorded start or end."
-          : null,
+          : null
+        : "No engine records were read for this issue's rounds.",
     },
     roles: roleTotals(entries.flatMap((entry) => entry.attempts)),
     rounds: entries.map((entry) => ({

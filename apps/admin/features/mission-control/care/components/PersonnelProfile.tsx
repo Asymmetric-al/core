@@ -414,12 +414,12 @@ function OverviewTab({
                     </span>
                   </div>
                   {/* A measurement on a 0–100 scale, not a task's progress. */}
-                  {value !== null ? (
+                  {value === null ? null : (
                     <Meter
                       value={value}
                       aria-label={`${HEALTH_SIGNAL_LABELS[key]} health ${value} out of 100`}
                     />
-                  ) : null}
+                  )}
                 </li>
               );
             })}

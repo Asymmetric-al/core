@@ -739,12 +739,7 @@ export function DomainOnboardingSection({
                 <CardContent className="flex flex-col gap-3">
                   <ProofChecklist domain={domain} />
 
-                  {!isWebsiteName(domain) ? (
-                    <p className="text-sm text-muted-foreground">
-                      Read-only here; Core now serves an organization&apos;s
-                      name only as its website.
-                    </p>
-                  ) : (
+                  {isWebsiteName(domain) ? (
                     <>
                       {domain.pointing.visible &&
                       domain.pointing.records.length > 0 ? (
@@ -777,7 +772,7 @@ export function DomainOnboardingSection({
                       )}
 
                       <div className="flex flex-wrap items-center gap-2">
-                        {domain.state !== "active" ? (
+                        {domain.state === "active" ? null : (
                           <Button
                             type="button"
                             variant="outline"
@@ -787,7 +782,7 @@ export function DomainOnboardingSection({
                           >
                             Check again
                           </Button>
-                        ) : null}
+                        )}
 
                         {domain.reviewUrl ? (
                           <a
@@ -812,6 +807,11 @@ export function DomainOnboardingSection({
                         ) : null}
                       </div>
                     </>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      Read-only here; Core now serves an organization&apos;s
+                      name only as its website.
+                    </p>
                   )}
                 </CardContent>
               </Card>

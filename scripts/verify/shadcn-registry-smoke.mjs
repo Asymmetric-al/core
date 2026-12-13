@@ -183,7 +183,9 @@ async function main() {
   attempted += 1;
   const baseResult = runView(BASE_VIEW_ITEM);
 
-  if (!baseResult.ok) {
+  if (baseResult.ok) {
+    console.log(`[shadcn-registry-smoke] PASS ${BASE_VIEW_ITEM}`);
+  } else {
     failures.push({
       label: BASE_VIEW_ITEM,
       detail: baseResult.detail,
@@ -191,8 +193,6 @@ async function main() {
     console.error(
       `[shadcn-registry-smoke] FAIL ${BASE_VIEW_ITEM}: ${baseResult.detail}`,
     );
-  } else {
-    console.log(`[shadcn-registry-smoke] PASS ${BASE_VIEW_ITEM}`);
   }
 
   for (const item of plan) {

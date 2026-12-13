@@ -1065,9 +1065,9 @@ function useTasksPageController() {
     }
 
     const target =
-      stayed !== -1
-        ? stayed
-        : Math.min(pending.index, displayedTasks.length - 1);
+      stayed === -1
+        ? Math.min(pending.index, displayedTasks.length - 1)
+        : stayed;
 
     const control =
       target === -1

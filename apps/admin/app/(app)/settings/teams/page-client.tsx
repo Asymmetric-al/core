@@ -454,7 +454,7 @@ function MembersDirectory({
                   Give up admin
                 </Button>
               ) : null}
-              {!self ? (
+              {self ? null : (
                 <Button
                   type="button"
                   variant="outline"
@@ -465,7 +465,7 @@ function MembersDirectory({
                 >
                   Revoke
                 </Button>
-              ) : null}
+              )}
             </div>
           );
         },
@@ -635,7 +635,7 @@ function MembersDirectory({
                             Give up admin
                           </Button>
                         ) : null}
-                        {!self ? (
+                        {self ? null : (
                           <Button
                             type="button"
                             variant="outline"
@@ -647,7 +647,7 @@ function MembersDirectory({
                           >
                             Revoke
                           </Button>
-                        ) : null}
+                        )}
                       </ItemActions>
                     ) : null}
                   </Item>
@@ -795,7 +795,7 @@ function MembersDirectory({
           </section>
         ) : null}
 
-        {!canManage ? (
+        {canManage ? null : (
           <Alert role="note">
             <AlertTitle>Read-only directory</AlertTitle>
             <AlertDescription>
@@ -805,7 +805,7 @@ function MembersDirectory({
               </p>
             </AlertDescription>
           </Alert>
-        ) : null}
+        )}
       </div>
 
       {canManage ? (
@@ -1368,7 +1368,7 @@ function ChangeRoleDialog({
             </Alert>
           ) : null}
 
-          {!isSelf ? (
+          {isSelf ? null : (
             <>
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor={subroleId}>Staff sub-role</Label>
@@ -1404,7 +1404,7 @@ function ChangeRoleDialog({
                 <Label htmlFor={adminId}>Organization administrator</Label>
               </div>
             </>
-          ) : null}
+          )}
 
           <div className="flex flex-col gap-1.5">
             <Label htmlFor={reasonId}>Reason</Label>

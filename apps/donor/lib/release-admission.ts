@@ -128,9 +128,9 @@ export async function admitOnOrganizationName(
     ...(forwardNameTenant ? { nameTenantId: admission.tenantId } : {}),
     ...(admission.releaseId ? { releaseId: admission.releaseId } : {}),
     ...(admission.siteId ? { siteId: admission.siteId } : {}),
-    ...(admission.generation !== null
-      ? { nameGeneration: admission.generation }
-      : {}),
+    ...(admission.generation === null
+      ? {}
+      : { nameGeneration: admission.generation }),
     ...(siteChromeStamp ? { siteChromeStamp } : {}),
   });
 

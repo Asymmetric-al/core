@@ -262,7 +262,7 @@ export function serviceClient(url: string, session?: SessionContext) {
                   )
                   .join(", ")}`
               : "",
-            limit !== null ? `LIMIT ${limit}` : "",
+            limit === null ? "" : `LIMIT ${limit}`,
             offset > 0 ? `OFFSET ${offset}` : "",
           ].join(" ");
 

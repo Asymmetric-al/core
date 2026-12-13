@@ -83,13 +83,13 @@ export function DateRangeFilter({
 
   const handleCalendarSelect = useCallback(
     (range: DateRange | undefined) => {
-      if (!range) {
-        onChange(null);
-      } else {
+      if (range) {
         onChange({
           from: range.from ?? null,
           to: range.to ?? null,
         });
+      } else {
+        onChange(null);
       }
 
       setSelectedPreset(null);

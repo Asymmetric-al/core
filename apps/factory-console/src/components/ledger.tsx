@@ -356,9 +356,9 @@ function PageState({
         children(page)
       ) : query.isPending && query.fetchStatus !== "idle" ? (
         <LoadingRows label={`Loading ${label}…`} rows={5} />
-      ) : !query.isError ? (
+      ) : query.isError ? null : (
         <Unavailable>The {label} has not been read yet.</Unavailable>
-      ) : null}
+      )}
     </>
   );
 }

@@ -234,7 +234,7 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           writes,
-          stage: !a.ok ? "call" : atCommit === null ? "accepted" : "commit",
+          stage: a.ok ? (atCommit === null ? "accepted" : "commit") : "call",
           refusal: a.ok ? atCommit : refusalOf(a),
           before,
           after: await giftState(gift.id),
@@ -298,11 +298,11 @@ describe.skipIf(!ADMIN_URL)(
 
         return {
           deleteRefusal,
-          stage: !written.ok
-            ? "call"
-            : atCommit === null
+          stage: written.ok
+            ? atCommit === null
               ? "accepted"
-              : "commit",
+              : "commit"
+            : "call",
           refusal: written.ok ? atCommit : refusalOf(written),
           before,
           after: await giftState(gift.id),

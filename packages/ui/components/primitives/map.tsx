@@ -319,9 +319,9 @@ export function Map({
       >
         {mapState.initializationFailed ? (
           <InitializationFailed />
-        ) : !mapLoaded ? (
+        ) : mapLoaded ? null : (
           <Loader />
-        ) : null}
+        )}
         {mapLoaded && children}
       </div>
     </MapContext.Provider>

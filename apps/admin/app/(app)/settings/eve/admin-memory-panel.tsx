@@ -908,7 +908,7 @@ function MemoryEntriesSection({
                       · {formatDateTime(entry.updatedAt, TIMESTAMP_FORMAT)}
                     </p>
                   </div>
-                  {!entry.isDeleted ? (
+                  {entry.isDeleted ? null : (
                     <div className="flex gap-2">
                       <Button
                         id={`memory-entry-${entry.id}-edit`}
@@ -1010,7 +1010,7 @@ function MemoryEntriesSection({
                         </AlertDialogContent>
                       </AlertDialog>
                     </div>
-                  ) : null}
+                  )}
                 </div>
               )}
             </li>

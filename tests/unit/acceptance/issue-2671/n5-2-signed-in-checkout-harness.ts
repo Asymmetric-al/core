@@ -235,7 +235,7 @@ export type StepRequest = {
 
 export function stepRequest(r: StepRequest) {
   const actor =
-    r.actor !== undefined ? r.actor : r.giver ? actorOf(r.giver) : null;
+    r.actor === undefined ? (r.giver ? actorOf(r.giver) : null) : r.actor;
 
   return {
     host: CORE_DONOR_NAME,

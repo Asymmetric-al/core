@@ -388,15 +388,15 @@ interface AssignmentNarrowing {
 function selection(narrowing: AssignmentNarrowing, roleClass: RoleClass) {
   return {
     roleClass,
-    ...(narrowing.proposedAssignmentId !== undefined
-      ? { proposedAssignmentId: narrowing.proposedAssignmentId }
-      : {}),
-    ...(narrowing.expectedTenantId !== undefined
-      ? { expectedTenantId: narrowing.expectedTenantId }
-      : {}),
-    ...(narrowing.nameTenantId !== null
-      ? { nameTenantId: narrowing.nameTenantId }
-      : {}),
+    ...(narrowing.proposedAssignmentId === undefined
+      ? {}
+      : { proposedAssignmentId: narrowing.proposedAssignmentId }),
+    ...(narrowing.expectedTenantId === undefined
+      ? {}
+      : { expectedTenantId: narrowing.expectedTenantId }),
+    ...(narrowing.nameTenantId === null
+      ? {}
+      : { nameTenantId: narrowing.nameTenantId }),
   };
 }
 

@@ -239,7 +239,9 @@ function psql(url: string, args: string[]): Promise<number | null> {
     child.on("error", reject);
     child.on("close", (code) => {
       // Never echo the URL; psql errors name the file and line only.
-      if (code !== 0) {
+      if (code === 0) {
+        resolve(code);
+      } else {
         reject(
           new Error(
             `psql ${args.at(-1)} failed: ${stderr
@@ -248,8 +250,6 @@ function psql(url: string, args: string[]): Promise<number | null> {
               .join(" ")}`,
           ),
         );
-      } else {
-        resolve(code);
       }
     });
   });

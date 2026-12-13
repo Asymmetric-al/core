@@ -491,7 +491,7 @@ export function interpret(
       revision,
       outcome: "applied",
       message:
-        revision !== null ? `Recorded at revision ${revision}.` : "Recorded.",
+        revision === null ? "Recorded." : `Recorded at revision ${revision}.`,
     };
   }
 

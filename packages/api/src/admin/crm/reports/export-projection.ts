@@ -163,16 +163,16 @@ export function serializeAdminCrmReportCsv(
         ownership: notApplicable,
         relationship: notApplicable,
         anonymity:
-          report.slice !== "donors"
-            ? notApplicable
-            : {
+          report.slice === "donors"
+            ? {
                 kind: "applicable",
                 intent: anonymous ? "anonymous" : "named",
                 audience,
                 identityFields: ["id", "label"],
                 identityField: "id",
                 identityRequired: true,
-              },
+              }
+            : notApplicable,
         flags: notApplicable,
         state: notApplicable,
         predicates: [],

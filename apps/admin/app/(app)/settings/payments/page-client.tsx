@@ -485,7 +485,7 @@ export default function PaymentAccountsPage() {
           </Alert>
         ) : (
           <>
-            {!configured ? (
+            {configured ? null : (
               <Alert>
                 <AlertTriangle aria-hidden="true" className="size-4" />
                 <AlertTitle>Stripe Connect not configured</AlertTitle>
@@ -494,7 +494,7 @@ export default function PaymentAccountsPage() {
                   a connected Stripe account.
                 </AlertDescription>
               </Alert>
-            ) : null}
+            )}
 
             <div className="flex items-center justify-between gap-4">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">

@@ -56,11 +56,11 @@ function file(
     pending_reason:
       input.status === "pending" ? (input.reason ?? "awaiting_render") : null,
     claimed_at:
-      input.claimedAt !== undefined
-        ? input.claimedAt
-        : input.status === "rendering"
+      input.claimedAt === undefined
+        ? input.status === "rendering"
           ? minutesBefore(2)
-          : null,
+          : null
+        : input.claimedAt,
   };
 }
 

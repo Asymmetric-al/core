@@ -35,11 +35,11 @@ export function addressPrefixEnds(head: string): AddressPrefixEnds {
   const subRole = SUB_ROLE_HEAD.exec(head);
 
   return {
-    tenant: !tenant
-      ? []
-      : tenant[1]
+    tenant: tenant
+      ? tenant[1]
         ? [tenant[0].length, ORGANIZATION_PREFIX_LENGTH]
-        : [ORGANIZATION_PREFIX_LENGTH],
+        : [ORGANIZATION_PREFIX_LENGTH]
+      : [],
     subRole: subRole ? [subRole[0].length] : [],
   };
 }

@@ -2730,81 +2730,9 @@
   },
   {
     "rule": "unicorn/no-negated-condition",
-    "workspace": "apps/admin",
-    "task": "RS-apps-admin",
-    "count": 31
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "apps/donor",
-    "task": "RS-apps-donor",
-    "count": 7
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "apps/factory-console",
-    "task": "RS-apps-factory-console",
-    "count": 29
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "apps/missionary",
-    "task": "RS-apps-missionary",
-    "count": 7
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "packages/api",
-    "task": "RS-packages-api",
-    "count": 14
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "packages/auth",
-    "task": "RS-packages-auth",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "packages/database",
-    "task": "RS-packages-database",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "packages/email",
-    "task": "RS-packages-email",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "packages/lib",
-    "task": "RS-packages-lib",
-    "count": 2
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "packages/missionary",
-    "task": "RS-packages-missionary",
-    "count": 1
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "packages/ui",
-    "task": "RS-packages-ui",
-    "count": 19
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
-    "workspace": "scripts",
-    "task": "RS-scripts",
-    "count": 20
-  },
-  {
-    "rule": "unicorn/no-negated-condition",
     "workspace": "tests",
     "task": "RS-tests",
-    "count": 15
+    "count": 1
   },
   {
     "rule": "unicorn/no-new-array",

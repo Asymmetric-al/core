@@ -446,15 +446,7 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
           })
           .join("\n");
 
-        if (changedRows !== 1) {
-          fail(
-            "US24-119",
-            "US24-119",
-            "fixture-owner-missing",
-            "Restore exactly one US24-119 matrix row.",
-            matrix,
-          );
-        } else {
+        if (changedRows === 1) {
           writeFileSync(path.join(scratch, matrix), mutated);
 
           const adverse = validatePhase24(scratch);
@@ -524,6 +516,14 @@ export async function runPhase24ContractCheck(args, executedRunnerUrl) {
           if (!manifest.diagnostics.length) {
             manifest.outcome = "passed";
           }
+        } else {
+          fail(
+            "US24-119",
+            "US24-119",
+            "fixture-owner-missing",
+            "Restore exactly one US24-119 matrix row.",
+            matrix,
+          );
         }
       }
     }

@@ -161,10 +161,10 @@ export function markdownBlocks(file: string, source: string): Block[] {
       return;
     }
 
-    if (!current) {
-      current = { file, startLine: index + 1, text: line };
-    } else {
+    if (current) {
       current.text += `\n${line}`;
+    } else {
+      current = { file, startLine: index + 1, text: line };
     }
   });
 

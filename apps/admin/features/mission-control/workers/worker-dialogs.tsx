@@ -203,11 +203,11 @@ function useLatchedSubmit(
   };
 
   const write =
-    typeof thing !== "string"
-      ? reread?.write
-      : reread?.held(thing)
+    typeof thing === "string"
+      ? reread?.held(thing)
         ? reread.holds[thing]
-        : undefined;
+        : undefined
+      : reread?.write;
 
   return {
     inFlightRef,
@@ -644,7 +644,7 @@ export function RestrictDialog({
         void dialog.send({
           kind: "restrict",
           body: {
-            ...(level !== worker.securityLevel ? { level } : {}),
+            ...(level === worker.securityLevel ? {} : { level }),
             ...(normalizesToNothing(alias) ? {} : { alias }),
             ...(doNotPublish ? { doNotPublish: true as const } : {}),
             reason: dialog.reason,
@@ -1181,7 +1181,7 @@ export function CreateWorkerDialog({ read }: { read: ReadSource }) {
             : {}),
           ...(level ? { level } : {}),
           ...(filled(form.alias) ? { alias: form.alias } : {}),
-          ...(entity !== null ? { legalEntityId: entity } : {}),
+          ...(entity === null ? {} : { legalEntityId: entity }),
           reason,
         };
 

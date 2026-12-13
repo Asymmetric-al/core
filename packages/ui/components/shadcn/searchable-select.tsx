@@ -94,7 +94,7 @@ function SearchableSelect({
         {...(ariaLabel ? { "aria-label": ariaLabel } : {})}
         {...(ariaLabelledBy ? { "aria-labelledby": ariaLabelledBy } : {})}
         {...(ariaDescribedBy ? { "aria-describedby": ariaDescribedBy } : {})}
-        {...(ariaInvalid !== undefined ? { "aria-invalid": ariaInvalid } : {})}
+        {...(ariaInvalid === undefined ? {} : { "aria-invalid": ariaInvalid })}
         render={<Button variant="outline" />}
         className={mergeBaseUIClassName(
           "h-9 w-full justify-between text-sm font-normal",

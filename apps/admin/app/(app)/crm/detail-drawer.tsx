@@ -796,7 +796,7 @@ function DetailDrawerActivityTab({
               {duplicateWarnings.map((warning) => (
                 <li key={warning.id}>
                   {warning.reason}
-                  {warning.score != null ? ` (${warning.score})` : ""}
+                  {warning.score == null ? "" : ` (${warning.score})`}
                 </li>
               ))}
             </ul>
