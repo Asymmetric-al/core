@@ -403,10 +403,13 @@ export async function createDonorLogin(
 
 export async function removeDonorLogin(id: string) {
   const auth = localAuth();
-  await fetch(`${auth.url}/auth/v1/admin/users/${id}`, {
+  const removed = await fetch(`${auth.url}/auth/v1/admin/users/${id}`, {
     method: "DELETE",
     headers: auth.headers,
   });
+  if (!removed.ok && removed.status !== 404) {
+    throw new Error(`removing the journey login answered ${removed.status}`);
+  }
 }
 
 export const CORE_DONOR_HOST = "localhost";
@@ -416,6 +419,31 @@ export async function joinAsDonor(db: pg.Client, user: string, tenant: string) {
     `INSERT INTO authz.memberships (user_id, tenant_id, role, is_active)
      VALUES ($1, $2, 'donor', true)`,
     [user, tenant],
+  );
+}
+
+export async function linkNamedDonor(
+  db: pg.Client,
+  user: string,
+  tenant: string,
+  email: string,
+  name: string,
+) {
+  const party = randomUUID();
+  await db.query(
+    `INSERT INTO public.parties (id, tenant_id, display_name)
+     VALUES ($1, $2, $3)`,
+    [party, tenant, name],
+  );
+  await db.query(
+    `INSERT INTO public.donors (tenant_id, party_id, name, email)
+     VALUES ($1, $2, $3, $4)`,
+    [tenant, party, name, email],
+  );
+  await db.query(
+    `INSERT INTO public.account_links (tenant_id, user_id, party_id, linked_via)
+     VALUES ($1, $2, $3, 'account_claim')`,
+    [tenant, user, party],
   );
 }
 

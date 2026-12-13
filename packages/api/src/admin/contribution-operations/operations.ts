@@ -29,6 +29,7 @@ import {
   isCountedIntake,
   loadGiftHolds,
   loadLineBasedGiftLines,
+  type LineBasedGiftLine,
 } from "../../shared/line-based-gifts";
 import { missionariesWithLoginProfiles } from "../../shared/queries";
 import { tenantMemberProfileIds } from "../../shared/tenant-members";
@@ -36,6 +37,11 @@ import {
   deriveEffectiveContribution,
   mapContributionAdjustmentRow,
 } from "../contribution-shared/effective-values";
+import {
+  asPostedContributionRowsClient,
+  loadStaffPostedContributionRows,
+  type PostedContributionRowsSourceClient,
+} from "../contribution-shared/posted-rows";
 import { resolveContributionProfileLabel } from "../contribution-shared/profile-label";
 
 import type { CrmPostLinkInput } from "./crm-post-state";
@@ -58,6 +64,7 @@ import type {
   ContributionAdjustmentEffectiveValues,
   ContributionAdjustmentRecord,
 } from "../contribution-shared/effective-values";
+import type { SharedContributionCorrectionState } from "../contribution-shared/row-contract";
 import type { AdminSupabaseClient } from "@asym/database/supabase/admin";
 
 type SupabaseAdmin = AdminSupabaseClient;
@@ -414,6 +421,7 @@ async function loadContributionOperationDetail(input: {
   tenantId: string;
   contributionId: string;
   withHolds?: boolean;
+  postedClient?: PostedContributionRowsSourceClient;
 }): Promise<ContributionDetail> {
   const donationResult = await input.supabaseAdmin
     .from("donations")
@@ -623,13 +631,30 @@ async function loadContributionOperationDetail(input: {
   const isPostedLineBasedGift =
     isLineBasedGift &&
     (stagedGift?.status === "posted" || Boolean(await findPostedGiftId(input)));
-  const postedLines = isPostedLineBasedGift
-    ? ((
-        await loadLineBasedGiftLines(input.supabaseAdmin, input.tenantId, [
-          input.contributionId,
-        ])
-      ).get(input.contributionId) ?? [])
-    : undefined;
+  let postedLines: LineBasedGiftLine[] | undefined;
+  let postedCorrectionState: SharedContributionCorrectionState | undefined;
+  if (isPostedLineBasedGift) {
+    if (input.postedClient) {
+      const postedRows = await loadStaffPostedContributionRows(
+        asPostedContributionRowsClient(input.postedClient),
+        input.tenantId,
+        [input.contributionId],
+      );
+      const postedRow = postedRows.get(input.contributionId);
+      if (!postedRow) {
+        throw new ApiHttpError(500, "Posted contribution row missing.");
+      }
+      postedLines = postedRow.lines;
+      postedCorrectionState = postedRow.correctionState;
+    } else {
+      postedLines =
+        (
+          await loadLineBasedGiftLines(input.supabaseAdmin, input.tenantId, [
+            input.contributionId,
+          ])
+        ).get(input.contributionId) ?? [];
+    }
+  }
   const effectivePreview = deriveEffectiveContribution({
     original: {
       amountCents: donation.amount,
@@ -790,6 +815,7 @@ async function loadContributionOperationDetail(input: {
 
   return buildContributionDetail({
     postedLines,
+    postedCorrectionState,
     donation,
     donor: donorRow
       ? {
@@ -896,6 +922,7 @@ export async function loadContributionDetailFromSupabase(input: {
   supabaseAdmin: SupabaseAdmin;
   tenantId: string;
   contributionId: string;
+  postedClient?: PostedContributionRowsSourceClient;
 }): Promise<ContributionDetail> {
   return loadContributionOperationDetail(input);
 }

@@ -394,6 +394,10 @@ export async function loadOpenAttributionHeldDonationIds(
 
 const GIFT_HOLD_LABELS = new Map<string, string>([
   ["auto_post_failed", "Automatic posting failed. Review and post by hand."],
+  [
+    "donor_legal_name_missing",
+    "Donor legal name is missing. Add the donor's legal name before posting.",
+  ],
 ]);
 
 export async function loadGiftHolds(

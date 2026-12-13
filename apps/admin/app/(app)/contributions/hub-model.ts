@@ -170,7 +170,10 @@ export function summarizeContributions(
     }
     if (contribution.status === "completed") {
       if (contribution.shared.paymentStatus !== "refunded") {
-        addCents(received, currencyCode, Math.max(0, cents - refundedCents));
+        const receivedCents = contribution.shared.amountNetOfRefunds
+          ? Math.max(0, cents)
+          : Math.max(0, cents - refundedCents);
+        addCents(received, currencyCode, receivedCents);
       }
     } else if (
       contribution.status === "pending" ||
