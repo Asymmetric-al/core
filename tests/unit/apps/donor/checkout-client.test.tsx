@@ -5176,3 +5176,152 @@ describe("AL-2671 N5 part 2 PR 2 round 2: an earlier payment that may exist keep
     }
   });
 });
+
+describe("AL-2681 E1-3: signed-in checkout collects legal name only when needsLegalName is true", () => {
+  const signedInProps = () =>
+    props({
+      surface: "donor_account",
+      signedInEmail: "dana@example.test",
+      signedInUserId: "user-dana",
+    });
+
+  it("when needsLegalName is false, shows only Giving as <email> with no name inputs and submits email only", async () => {
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: null,
+        needsLegalName: false,
+      },
+    };
+    render(<CheckoutPageClient {...signedInProps()} />);
+    expect(await screen.findByText("Giving as dana@example.test")).toBeTruthy();
+    expect(screen.queryByLabelText("First name")).toBeNull();
+    expect(screen.queryByLabelText("Last name")).toBeNull();
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+    expect(donates()[0]!.body.contact).toEqual({ email: "dana@example.test" });
+    expect(stripe.confirms[0]).toMatchObject({
+      confirmParams: {
+        payment_method_data: {
+          billing_details: { email: "dana@example.test" },
+        },
+      },
+    });
+  });
+
+  it("when needsLegalName is true, requires non-blank first and last name with accessible validation and focus, then submits legal name in contact and billing_details", async () => {
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: null,
+        needsLegalName: true,
+      },
+    };
+    render(<CheckoutPageClient {...signedInProps()} />);
+    expect(await screen.findByText("Giving as dana@example.test")).toBeTruthy();
+    const firstInput = await screen.findByLabelText("First name");
+    const lastInput = screen.getByLabelText("Last name");
+    expect(firstInput.hasAttribute("required")).toBe(true);
+    expect(lastInput.hasAttribute("required")).toBe(true);
+    expect(firstInput.getAttribute("autocomplete")).toBe("given-name");
+    expect(lastInput.getAttribute("autocomplete")).toBe("family-name");
+
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+
+    fireEvent.change(firstInput, { target: { value: "   " } });
+    fireEvent.change(lastInput, { target: { value: "   " } });
+    fireEvent.click(giveButton());
+    expect(donates()).toEqual([]);
+    expect(stripe.submit).not.toHaveBeenCalled();
+    expect(firstInput.getAttribute("aria-invalid")).toBe("true");
+    expect(lastInput.getAttribute("aria-invalid")).toBe("true");
+    expect(firstInput.getAttribute("aria-describedby")).toBe(
+      "checkout-first-name-error",
+    );
+    expect(lastInput.getAttribute("aria-describedby")).toBe(
+      "checkout-last-name-error",
+    );
+    expect(document.activeElement).toBe(firstInput);
+
+    fireEvent.change(firstInput, { target: { value: "  Ada  " } });
+    expect(firstInput.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(giveButton());
+    expect(donates()).toEqual([]);
+    expect(document.activeElement).toBe(lastInput);
+
+    fireEvent.change(lastInput, { target: { value: "  Lovelace " } });
+    expect(lastInput.getAttribute("aria-invalid")).toBe("false");
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+    expect(donates()[0]!.body).toMatchObject({
+      mode: "signed_in",
+      contact: {
+        email: "dana@example.test",
+        firstName: "Ada",
+        lastName: "Lovelace",
+      },
+    });
+    expect(stripe.confirms[0]).toMatchObject({
+      confirmParams: {
+        payment_method_data: {
+          billing_details: {
+            email: "dana@example.test",
+            name: "Ada Lovelace",
+          },
+        },
+      },
+    });
+  });
+
+  it("when needsLegalName is true, editing the legal name after a card decline starts the next attempt with a fresh key", async () => {
+    configAnswer = {
+      status: 200,
+      body: {
+        publishableKey: "pk_test_1",
+        connectedAccountId: "acct_1",
+        wayBackHost: null,
+        needsLegalName: true,
+      },
+    };
+    stripe.outcomes = ["decline", "succeed"];
+    donateAnswers = [created(SECRET), created("pi_2_secret_def")];
+    render(<CheckoutPageClient {...signedInProps()} />);
+    fireEvent.change(await screen.findByLabelText("First name"), {
+      target: { value: "Ada" },
+    });
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: "Lovelac" },
+    });
+    await screen.findByTestId("payment-element");
+    await waitFor(() =>
+      expect(giveButton()).not.toHaveProperty("disabled", true),
+    );
+    fireEvent.click(giveButton());
+    await screen.findByText(/Your card was declined/);
+
+    fireEvent.change(screen.getByLabelText("Last name"), {
+      target: { value: "Lovelace" },
+    });
+    await waitFor(() => expect(turnstile.resets).toBe(1));
+    fireEvent.click(giveButton());
+    await screen.findByText("Your gift was received.");
+    expect(donates()).toHaveLength(2);
+    expect(donates()[1]!.body.key).not.toBe(donates()[0]!.body.key);
+    expect(donates()[1]!.body.contact).toEqual({
+      email: "dana@example.test",
+      firstName: "Ada",
+      lastName: "Lovelace",
+    });
+  });
+});
